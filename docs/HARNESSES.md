@@ -23,7 +23,7 @@ What each agent (harness) can do in mtty, and how to keep them level. The truth 
 | Switch terminal and chat only | both ways | both ways | both ways | both ways | both ways | both ways (Antigravity), no (Cursor) | no |
 | Image attach | yes | yes | yes | yes (terminal: an `@path` mention; chat: base64) | yes | yes | yes (chat) |
 | Stop | yes | yes | yes | yes | yes | yes | yes (chat) |
-| Background shells chip and sheet | yes (the terminal: the footer count; chat only: `task_started` events) | no (no background shell event) | no (no background shell) | no | no | no (ACP client terminals end with their tool call) | no |
+| Background tasks chip and sheet (shells, monitors, scheduled jobs) | yes (the terminal: the footer count and the CronCreate results; chat only: `task_started` events and the CronCreate results of the run) | no (no background shell event) | no (no background shell) | no | no | no (ACP client terminals end with their tool call) | no |
 | Model and effort | yes | yes | yes | yes | model only | effort in chat only (Antigravity), model only (Cursor) | model only |
 | Permission modes (plan, accept edits, auto) | yes | yes (plan: chat only, `collaborationMode`) | plan (chat only: the plan agent) | no | if the agent names them | yes (Antigravity, chat only) | no |
 | Plan approval card | yes | chat only (not run live) | no (OpenCode 2 has no plan-exit event: the plan agent ends with text; the mode pill moves it to build) | no | no | yes (Antigravity, chat only) | no |
@@ -32,6 +32,7 @@ What each agent (harness) can do in mtty, and how to keep them level. The truth 
 | Retry shown beside the working spinner | chat only | chat only | chat only | chat only | no | no | no |
 | Done alert with the reply | yes | yes (the terminal: `task_complete` of the rollout) | chat only | yes (the terminal: `agent_end` of the extension) | chat only | chat only | yes |
 | Show Steps (subagents) | yes | yes (`spawn_agent`, not run live) | yes | yes | yes | yes (Antigravity), no (Cursor) | no |
+| Task notifications as their own row | yes | no (no task event) | no | no | no | Antigravity (a subagent that ended) | no |
 | Resume from History | yes | yes | yes | yes | yes | both modes (Antigravity), chat only (Cursor) | chat only |
 | Slash hints | yes | yes | yes | yes | yes | yes | yes |
 | Context and tokens in the usage | yes | yes | yes (the window from the models.dev catalog) | yes | yes | Antigravity yes (`usage_update`), Grok yes (`response_completed`), Cursor no (its ACP sends no usage) | yes (`usage_update`) |

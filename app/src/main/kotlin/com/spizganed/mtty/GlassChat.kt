@@ -3,6 +3,9 @@ package com.spizganed.mtty
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.Shield
@@ -287,8 +290,7 @@ fun GlassChat(
         val changes = openChanges != null && folder != null && gitNow?.repo == true
         // The caps say if this chat has a terminal (canOpenTerminal).
         val terminal = canOpenTerminal(session)
-        // More shows when it has an item: the subagents button below keeps to the usage ring.
-        val more = changes || terminal
+        var subagentsOpen by remember { mutableStateOf(false) }
         // The top: the sessions button, the title in a glass capsule, the buttons. The terminal draws the same bar (GlassSessionTop).
         run {
             // The folder, then the agent mark and the title of the chat. The model and the effort are in the chip over the message
@@ -315,21 +317,23 @@ fun GlassChat(
                 }
                 else if (terminal) GlassSwitchButton(Icons.Rounded.Terminal, "Open the Terminal", onTerminal)
                 else if (changes) GlassIconButton(Icons.Rounded.Difference, changesLabel, { openChanges!!(folder!!, null) })
+                // The running subagents: the last button of the bar, at the right edge (the user asked). A small count only when more
+                // than one runs; a tap opens the list. No subagent runs: no button. It grows in from the side, as a bar button comes.
+                androidx.compose.animation.AnimatedVisibility(
+                    subagents.isNotEmpty(),
+                    enter = androidx.compose.animation.fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandHorizontally(GlassMotion.settle()),
+                    exit = androidx.compose.animation.fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkHorizontally(GlassMotion.collapse()),
+                ) {
+                    Box {
+                        GlassIconButton(Icons.Rounded.AccountTree, if (subagents.size == 1) "Subagent: 1" else "Subagents: ${subagents.size}", { subagentsOpen = true })
+                        if (subagents.size > 1) Text(
+                            if (subagents.size > 99) "99+" else "${subagents.size}", Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(50)).background(p.label).padding(horizontal = 5.dp),
+                            style = GlassTokens.caption1.copy(fontWeight = FontWeight.SemiBold), color = p.content,
+                        )
+                    }
+                }
             }
             traceEnd()
-        }
-        // The running subagents: a glass button with the subagent icon under the bar, at the right below the usage ring (the user
-        // asked). A tap opens the list of them. No subagent runs: no button.
-        var subagentsOpen by remember { mutableStateOf(false) }
-        GlassReveal(subagents.isNotEmpty(), Modifier.align(Alignment.TopEnd).padding(top = topBar, end = GlassTokens.margin + if (more) GlassTokens.hit + GlassTokens.gap else 0.dp)) {
-            // The subagent icon; a small count only when more than one runs.
-            Box {
-                GlassIconButton(Icons.Rounded.AccountTree, if (subagents.size == 1) "Subagent: 1" else "Subagents: ${subagents.size}", { subagentsOpen = true })
-                if (subagents.size > 1) Text(
-                    if (subagents.size > 99) "99+" else "${subagents.size}", Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(50)).background(p.label).padding(horizontal = 5.dp),
-                    style = GlassTokens.caption1.copy(fontWeight = FontWeight.SemiBold), color = p.content,
-                )
-            }
         }
         if (subagentsOpen) SubagentsScreen(subagents, onPick = { subagentOpen = it }) { subagentsOpen = false }
         // The bottom: the permission card (when the agent asks) over the composer. Both are glass: they are controls.
@@ -405,7 +409,7 @@ fun GlassChat(
                 enter = slideInVertically(GlassMotion.settle()) { it / 2 } + fadeIn(GlassMotion.fade()),
                 exit = slideOutVertically(GlassMotion.fade(Motion.SCREEN)) { it / 2 } + fadeOut(GlassMotion.fade()),
             ) { lastPrompt?.let { PermissionCard(it, mttyd, onTerminal) } }
-            val shells = backgroundShells(items, session?.shells ?: 0, session?.shellTools.orEmpty())
+            val shells = backgroundTasks(items, session)
             // The model and the effort of the chat, first in the row: a tap opens the sheet on the model. The effort shows always
             // where the agent has efforts: "default" when none is set (the agent's own default). The level alone, with no word
             // "effort" (the user asked): "Opus 5.5 · medium".
@@ -427,11 +431,12 @@ fun GlassChat(
                     }
                     GlassReveal(shells.isNotEmpty()) {
                         Row(
-                            pill.clickable(role = Role.Button, onClickLabel = "Show the shells") { shellsOpen = true }.padding(horizontal = Space.md),
+                            pill.clickable(role = Role.Button, onClickLabel = "Show the background tasks") { shellsOpen = true }.padding(horizontal = Space.md),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
                         ) {
-                            Icon(Icons.Rounded.Terminal, null, Modifier.size(16.dp), tint = p.label)
-                            Text(if (shells.size == 1) shellName(shells.first()).take(SESSION_TAB_MAX) else "${shells.size} shells", style = GlassTokens.footnote, color = p.label, maxLines = 1)
+                            val kinds = shells.map { taskIcon(it) }.distinct()
+                            Icon(kinds.singleOrNull() ?: Icons.Rounded.Layers, null, Modifier.size(16.dp), tint = p.label)
+                            Text(if (shells.size == 1) taskTitle(shells.first()).take(SESSION_TAB_MAX) else "${shells.size} tasks", style = GlassTokens.footnote, color = p.label, maxLines = 1)
                         }
                     }
                 }
@@ -535,7 +540,7 @@ fun GlassChat(
         // The errors of the agent show over the composer.
         snackbar?.let { GlassSnackbarHost(it, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomBar)) }
         subagentOpen?.let { t -> SubagentScreen(t) { subagentOpen = null } }
-        GlassSheet(shellsOpen, onDismiss = { shellsOpen = false }) { _ -> GlassShells(backgroundShells(items, session?.shells ?: 0, session?.shellTools.orEmpty())) }
+        GlassSheet(shellsOpen, onDismiss = { shellsOpen = false }) { _ -> GlassShells(backgroundTasks(items, session)) }
         GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ ->
             GlassModels(
                 mttyd, session?.window.orEmpty(), usage, modelsFor(models, session?.window), sessionEfforts(session?.window, session?.caps, usage?.modelId, models), session?.mode,
@@ -844,13 +849,44 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
         // A short line (a finished task) is a small grey caption, not a bubble. A recap or a long text reads whole, as below.
         // A reaction of the agent to the line hangs from its lower edge, as on your bubble.
         is ChatItem.Notice -> Box(Modifier.padding(bottom = if (reaction != null) REACTION_DROP else 0.dp)) {
-            if (item.text.length <= 110) Text(item.text, Modifier.popIn(popped).padding(horizontal = 4.dp, vertical = if (reaction != null) 4.dp else 0.dp), style = GlassTokens.caption1, color = p.secondary, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (item.task) GlassTaskNotice(item, Modifier.popIn(popped), p)
+            else if (item.text.length <= 110) Text(item.text, Modifier.popIn(popped).padding(horizontal = 4.dp, vertical = if (reaction != null) 4.dp else 0.dp), style = GlassTokens.caption1, color = p.secondary, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             else Box(Modifier.fillMaxWidth(0.94f)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.06f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
                 Text(item.text, style = GlassTokens.subhead, color = p.secondary)
             } }
             if (reaction != null) ReactionMark(reaction, p)
         }
         is ChatItem.Image -> GlassUserImages(listOf(item.src), mttyd)
+    }
+}
+
+/**
+ * A task notification: a background task ended, or a monitor saw an event. Its own row, not a bubble: an icon that says how
+ * (green done, red failed, grey stopped, a bell for an event), the summary, and the event text in a code box.
+ */
+@Composable
+private fun GlassTaskNotice(item: ChatItem.Notice, modifier: Modifier, p: GlassTokens.Palette) {
+    val (icon, tint, said) = when (item.status) {
+        null, "" -> Triple(Icons.Rounded.Notifications, p.accent, "Event")
+        "completed" -> Triple(Icons.Rounded.CheckCircle, p.green, "Done")
+        "failed" -> Triple(Icons.Rounded.ErrorOutline, MaterialTheme.colorScheme.error, "Failed")
+        else -> Triple(Icons.Rounded.Stop, p.secondary, "Stopped")
+    }
+    Row(
+        modifier.fillMaxWidth(0.94f).clip(RoundedCornerShape(GlassTokens.fieldRadius)).background(p.label.copy(alpha = 0.06f))
+            .semantics(mergeDescendants = true) {}.padding(horizontal = GlassTokens.gap, vertical = Space.sm),
+        horizontalArrangement = Arrangement.spacedBy(Space.sm),
+    ) {
+        Icon(icon, said, Modifier.padding(top = 2.dp).size(16.dp), tint = tint)
+        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            Text(item.text, style = GlassTokens.footnote, color = p.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            item.event?.let {
+                Text(
+                    it, Modifier.clip(RoundedCornerShape(Space.xs)).background(p.label.copy(alpha = 0.06f)).padding(horizontal = Space.sm, vertical = Space.xxs),
+                    style = GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = p.label, maxLines = 6, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
@@ -1492,60 +1528,97 @@ internal fun shellOutputFile(result: String?): String? =
     result?.let { Regex("""Output is being written to: (\S+?)\.?(?:\s|$)""").find(it)?.groupValues?.get(1) }
 
 /**
- * The shells that run in the background now. [running] is the count of the Claude Code footer; [ids] are the calls that chat only
- * names. The chat keeps every background call, also the ones that ended: the newest ones are the ones that still run.
+ * The background tasks that run now: shells (Bash with run_in_background), monitors (Monitor) and scheduled jobs (CronCreate).
+ * Chat only: mttyd names the calls ([Session.shellTools], [Session.cronTools]). A terminal: [Session.shells] is the count of the
+ * Claude Code footer; the newest calls that no notice ended are the ones that run. A scheduled job runs until a CronDelete.
  */
-internal fun backgroundShells(items: List<ChatItem>, running: Int, ids: Collection<String>): List<ChatItem.Tool> {
-    if (running == 0) return emptyList()
-    val all = items.filterIsInstance<ChatItem.Tool>().filter { it.name == "Bash" && it.input["run_in_background"] == "true" }
-    return if (ids.isNotEmpty()) all.filter { it.id in ids } else all.takeLast(running)
+internal fun backgroundTasks(items: List<ChatItem>, session: Session?): List<ChatItem.Tool> {
+    val tools = items.filterIsInstance<ChatItem.Tool>()
+    if (session?.headless == true) {
+        val ids = session.shellTools.toSet() + session.cronTools
+        return tools.filter { it.id in ids }
+    }
+    val running = session?.shells ?: 0
+    val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
+    val shells = if (running == 0) emptyList() else tools.filter {
+        it.id !in ended && ((it.name == "Bash" && it.input["run_in_background"] == "true") || (it.name == "Monitor" && it.result != null && !it.error))
+    }.takeLast(running)
+    val deleted = tools.filter { it.name == "CronDelete" }.mapNotNullTo(HashSet()) { it.input["id"] }
+    val crons = tools.filter { t -> t.name == "CronCreate" && !t.error && cronJob(t.result)?.let { it.second && it.first !in deleted } == true }
+    return shells + crons
+}
+
+/** The job id of a CronCreate result and whether it repeats, or null for any other text. */
+internal fun cronJob(result: String?): Pair<String, Boolean>? =
+    result?.let { Regex("""Scheduled (recurring |one-shot )?job (\w+)""").find(it) }?.let { it.groupValues[2] to (it.groupValues[1] == "recurring ") }
+
+/** The schedule that Claude Code names in a CronCreate result ("Every hour at :07"), else the cron expression of the call. */
+private fun cronSchedule(t: ChatItem.Tool) =
+    t.result?.let { Regex("""job \w+ \(([^)]*)\)""").find(it)?.groupValues?.get(1) } ?: t.input["cron"].orEmpty()
+
+/** The name of a background task in one line, for the chip and the sheet. */
+internal fun taskTitle(t: ChatItem.Tool) = when (t.name) {
+    "Monitor" -> t.input["description"]?.lineSequence()?.firstOrNull()?.trim()?.ifBlank { null } ?: "Monitor"
+    "CronCreate" -> cronSchedule(t).ifBlank { "Scheduled job" }
+    else -> shellName(t)
+}
+
+private fun taskIcon(t: ChatItem.Tool) = when (t.name) {
+    "Monitor" -> Icons.Rounded.Visibility
+    "CronCreate" -> Icons.Rounded.Schedule
+    else -> Icons.Rounded.Terminal
 }
 
 /**
- * The shells in the background, in a sheet. Each one: a breathing dot (it runs), its name, its folder, and the command in a
- * code box without the leading `cd`. A tap opens the whole command and the output file. The note of Claude Code ("Command
- * running in background with ID ...") does not show: the output file is the part of it that helps.
+ * The background tasks, in a sheet. Each one: a breathing dot (it runs), its icon and name, what it is, and the command (a shell
+ * without the leading `cd`, a monitor) or the prompt (a scheduled job) in a box. A tap opens the whole text and the facts.
+ * The note of Claude Code ("Command running in background with ID ...") does not show: the output file is the part of it that helps.
  */
 @Composable
 private fun GlassShells(shells: List<ChatItem.Tool>) {
     val p = glassPalette()
     val mono = GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
     Column(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
-        Text("Shells in the Background", style = GlassTokens.headline, color = p.label)
+        Text("In the Background", style = GlassTokens.headline, color = p.label)
         Text(
-            if (shells.size == 1) "1 runs now. Tap it for the whole command." else "${shells.size} run now. Tap one for the whole command.",
+            if (shells.size == 1) "1 task runs now. Tap it for the whole text." else "${shells.size} tasks run now. Tap one for the whole text.",
             Modifier.padding(top = Space.xxs, bottom = GlassTokens.gap), style = GlassTokens.footnote, color = p.secondary,
         )
-        if (shells.isEmpty()) GlassNote("No shell runs in the background.")
+        if (shells.isEmpty()) GlassNote("No task runs in the background.")
         else GlassGroup {
             shells.forEach { t ->
                 row {
                     var open by remember(t.id) { mutableStateOf(false) }
-                    val (dir, command) = shellParts(t.input["command"].orEmpty())
-                    val file = shellOutputFile(t.result)
-                    val output = t.result?.takeIf { file == null && it.isNotBlank() }
+                    val cron = t.name == "CronCreate"
+                    val (dir, command) = if (cron) null to t.input["prompt"].orEmpty() else shellParts(t.input["command"].orEmpty())
+                    val file = if (cron) null else shellOutputFile(t.result)
+                    val output = t.result?.takeIf { t.name == "Bash" && file == null && it.isNotBlank() }
+                    val what = when (t.name) {
+                        "Monitor" -> "Monitor · watches the output"
+                        "CronCreate" -> if (cronJob(t.result)?.second == false) "Scheduled once" else "Scheduled job · repeats"
+                        else -> listOfNotNull(dir?.trimEnd('/')?.substringAfterLast('/')?.ifEmpty { dir }, "Shell · running").joinToString(" · ")
+                    }
                     Column(
-                        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Show less" else "Show the whole command") { open = !open }
+                        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Show less" else "Show the whole text") { open = !open }
                             .animateContentSize(GlassMotion.settle()).padding(GlassTokens.margin),
                         verticalArrangement = Arrangement.spacedBy(Space.sm),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                             StatusDot(p.accent, breathing(true))
+                            Icon(taskIcon(t), null, Modifier.size(18.dp), tint = p.secondary)
                             Column(Modifier.weight(1f)) {
-                                Text(shellName(t), style = GlassTokens.body.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    listOfNotNull(dir?.trimEnd('/')?.substringAfterLast('/')?.ifEmpty { dir }, "Running").joinToString(" · "),
-                                    style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                )
+                                Text(taskTitle(t), style = GlassTokens.body.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                                Text(what, style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         if (command.isNotBlank()) Text(
                             command, Modifier.fillMaxWidth().clip(RoundedCornerShape(Space.sm)).background(p.label.copy(alpha = 0.06f)).padding(horizontal = Space.md, vertical = Space.sm),
-                            style = mono, color = p.label, maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+                            style = if (cron) GlassTokens.footnote else mono, color = p.label, maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
                         )
                         if (open) {
                             dir?.let { ShellFact("Folder", it, mono, p) }
                             file?.let { ShellFact("Output file", it, mono, p) }
+                            cronJob(t.result)?.let { ShellFact("Job", it.first, mono, p) }
                             output?.let { ShellFact("Output", it.lines().takeLast(12).joinToString("\n"), mono, p) }
                         } else output?.let { Text(it.lines().last { l -> l.isNotBlank() }, style = mono, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }

@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.ui.Modifier
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -10,7 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -100,23 +101,25 @@ internal fun CrashDialog() {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Text("An error stopped the app. The report stays on this phone. Share it to report the bug.")
-                Text(cause, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, maxLines = 4)
+                Text(cause, style = GlassTokens.caption1, fontFamily = FontFamily.Monospace, maxLines = 4)
             }
         },
         confirmButton = {
-            TextButton({
+            GlassAlertButton("Share", main = true) {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "mtty crash report").putExtra(Intent.EXTRA_TEXT, text)
                 context.startActivity(Intent.createChooser(send, null))
                 close()
-            }) { Text("Share") }
+            }
         },
         dismissButton = {
             Row {
-                TextButton({
-                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("mtty crash report", text))
-                    close()
-                }) { Text("Copy") }
-                TextButton({ close() }) { Text("Close") }
+                Box(Modifier.weight(1f)) {
+                    GlassAlertButton("Copy") {
+                        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("mtty crash report", text))
+                        close()
+                    }
+                }
+                Box(Modifier.weight(1f)) { GlassAlertButton("Close") { close() } }
             }
         },
     )

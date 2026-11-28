@@ -20,12 +20,22 @@ class GlassPortsTest {
         assertEquals(false, isTypedOption("Yes"))
     }
 
-    @Test fun onlyTheShellsThatRunShow() {
+    @Test fun onlyTheTasksThatRunShow() {
         fun bash(id: String) = ChatItem.Tool(id, "Bash", mapOf("command" to "sleep 9", "run_in_background" to "true"))
-        val items = listOf(bash("a"), ChatItem.Tool("x", "Read", emptyMap()), bash("b"), bash("c"))
-        assertTrue(backgroundShells(items, 0, emptyList()).isEmpty())
-        assertEquals(listOf("b", "c"), backgroundShells(items, 2, emptyList()).map { it.id })
-        assertEquals(listOf("a"), backgroundShells(items, 1, listOf("a")).map { it.id })
+        fun s(shells: Int, headless: Boolean = false, ids: List<String> = emptyList(), crons: List<String> = emptyList()) =
+            Session("a", "/", "claude", "", false, mode = null, prompt = null, login = null, shells = shells, headless = headless, shellTools = ids, cronTools = crons)
+        val monitor = ChatItem.Tool("m", "Monitor", mapOf("command" to "tail -F x", "description" to "watch log"), result = "Monitor started (task b1)")
+        val cron = ChatItem.Tool("c", "CronCreate", mapOf("cron" to "4,19 * * * *", "prompt" to "check"), result = "Scheduled recurring job 3290dce6 (4,19 * * * *). Next run: 6pm.")
+        val items = listOf(bash("a"), ChatItem.Tool("x", "Read", emptyMap()), bash("b"), bash("c0"), monitor, cron)
+        assertEquals(listOf("c"), backgroundTasks(items, s(0)).map { it.id }) // a scheduled job runs with no shell
+        assertEquals(listOf("c0", "m", "c"), backgroundTasks(items, s(2)).map { it.id })
+        assertEquals(listOf("a", "m", "c"), backgroundTasks(items, s(2, true, listOf("a", "m"), listOf("c"))).map { it.id }) // chat only: mttyd names them
+        assertEquals(listOf("b", "c0"), backgroundTasks(items + ChatItem.Notice("n", "stopped", tool = "m", task = true), s(2)).map { it.id }.filter { it != "c" })
+        val deleted = items + ChatItem.Tool("d", "CronDelete", mapOf("id" to "3290dce6"))
+        assertTrue(backgroundTasks(deleted, s(0)).isEmpty())
         assertEquals("sleep 9", shellName(bash("a")))
+        assertEquals("watch log", taskTitle(monitor))
+        assertEquals("4,19 * * * *", taskTitle(cron))
+        assertEquals("3290dce6" to true, cronJob(cron.result))
     }
 }

@@ -68,11 +68,15 @@ export function permissionAnswer(requestId, answer) {
  * { items } chat items (a block that grows has the id "live" or "live-think"), plus the state read from `state`.
  * `chatItems` turns an assistant or user line into items (the transcript parser of mttyd: both have the same shape).
  */
+/** The tool call ids of the scheduled jobs that are still due at [now]: a one-shot job that fired is gone. */
+export const cronTools = (state, now = Date.now()) => [...state.crons.values()].filter(j => !j.once || j.next > now).map(j => j.tool);
+
 export function streamParser(chatItems) {
   const state = {
     busy: false, since: 0, tokens: 0, sessionId: null, model: null, permissionMode: null,
     live: '', think: '', toolLive: null, limits: null, limitsAt: 0, effort: null, usage: null, lastUsage: null, lastUsageAt: null, modelUsage: null, cost: null, commands: [], pending: new Map(), error: null,
     bg: new Map(), tasks: new Map(), // the background shells that still run (task id -> tool use id), and every Bash task (see trackShells)
+    crons: new Map(), // the scheduled jobs of this process (job id -> { tool, once, next }), see trackCrons
     turnSeen: false, // a reply of the agent came after the last user message
     retry: null, turns: 0, reply: '', // the turns that ended (a turn that the user stopped does not count), and the last text reply of the agent
     cmd: new Map(), // message uuid -> its last command_lifecycle state: queued, started, completed or cancelled
@@ -104,6 +108,19 @@ export function streamParser(chatItems) {
       else if (e.patch?.is_backgrounded && state.tasks.has(e.task_id)) state.bg.set(e.task_id, state.tasks.get(e.task_id));
     } else if (e.subtype === 'task_notification') { state.bg.delete(e.task_id); state.tasks.delete(e.task_id); }
   };
+  // Scheduled jobs (CronCreate). The stream has no frame for them: the result of CronCreate names the job, CronDelete ends it.
+  // A job lives only as long as this process; a one-shot job ends when it fired.
+  const trackCrons = e => {
+    const c = e.message?.content;
+    if (!Array.isArray(c)) return;
+    for (const b of c) {
+      if (e.type === 'assistant' && b?.type === 'tool_use' && b.name === 'CronDelete') state.crons.delete(String(b.input?.id || ''));
+      const r = e.tool_use_result;
+      if (e.type === 'user' && b?.type === 'tool_result' && r?.id && r.humanSchedule) {
+        state.crons.set(String(r.id), { tool: b.tool_use_id, once: r.recurring === false, next: Number(r.nextFireAt) || 0 });
+      }
+    }
+  };
   const feed = line => {
     let e;
     try { e = JSON.parse(line); } catch { return { items: [] }; }
@@ -111,6 +128,7 @@ export function streamParser(chatItems) {
     // The time of the last line: a turn with no line for a long time and no tool that runs shows how long the agent is silent.
     state.lastAt = Date.now();
     trackShells(e);
+    trackCrons(e);
     trackTools(e);
     switch (e.type) {
       case 'command_lifecycle':
@@ -206,6 +224,9 @@ export function streamParser(chatItems) {
       case 'control_response':
         // The answer to a Stop (mttyd names it stop-<time>). With no reply started there is no turn to end, so no result comes.
         if (String(e.response?.request_id || '').startsWith('stop-') && state.busy && !state.turnSeen) { state.busy = false; state.since = 0; state.tokens = 0; }
+        // The answer to a change of the model (model-<time>): the model holds from now on. The init frame names only the first one,
+        // so a stream that mttyd reads again after a restart ends on the right model.
+        if (String(e.response?.request_id || '').startsWith('model-') && e.response?.subtype === 'success' && e.response.response?.model) state.model = String(e.response.response.model);
         return { items: [] };
       case 'control_cancel_request':
         state.pending.delete(e.request_id);

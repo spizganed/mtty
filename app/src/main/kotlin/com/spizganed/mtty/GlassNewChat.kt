@@ -246,15 +246,15 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                     }
                 }
             },
-            confirm = { androidx.compose.material3.TextButton({ branchOpen = false }) { Text("Cancel", color = p.label) } }, dismiss = null,
+            confirm = { GlassAlertButton("Cancel") { branchOpen = false } }, dismiss = null,
         )
     }
     if (askDirty) {
         GlassAlert(
             onDismiss = { askDirty = false }, title = { Text("This workspace has changes") },
             text = { Text("Switch here: the changes stay in the files if they do not clash with $branchPick. Worktree: this chat gets its own folder and the changes stay on ${branches?.current}.") },
-            confirm = { androidx.compose.material3.TextButton({ askDirty = false; useBranch("checkout") }) { Text("Switch here", color = p.label) } },
-            dismiss = { androidx.compose.material3.TextButton({ askDirty = false; useBranch("worktree") }) { Text("Use a worktree", color = p.label) } },
+            confirm = { GlassAlertButton("Switch here", main = true) { askDirty = false; useBranch("checkout") } },
+            dismiss = { GlassAlertButton("Use a worktree") { askDirty = false; useBranch("worktree") } },
         )
     }
     // Hold a folder: a saved folder (outside ~/projects) leaves the list; a project folder moves to the trash. Nothing is deleted.
@@ -273,13 +273,13 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                 )
             },
             confirm = {
-                if (pr.saved || !busy) androidx.compose.material3.TextButton({
+                if (pr.saved || !busy) GlassAlertButton(if (pr.saved) "Remove" else "Move to Trash", destructive = true) {
                     if (pr.saved) mttyd.send("workspace-remove", "path" to pr.path) else mttyd.send("project-trash", "name" to pr.name)
                     held = null
-                }) { Text(if (pr.saved) "Remove" else "Move to Trash", color = MaterialTheme.colorScheme.error) }
-                else androidx.compose.material3.TextButton({ held = null }) { Text("Close", color = p.label) }
+                }
+                else GlassAlertButton("Close") { held = null }
             },
-            dismiss = if (pr.saved || !busy) ({ androidx.compose.material3.TextButton({ held = null }) { Text("Cancel", color = p.label) } }) else null,
+            dismiss = if (pr.saved || !busy) ({ GlassAlertButton("Cancel") { held = null } }) else null,
         )
     }
     if (finding) {
@@ -299,7 +299,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                     }
                 }
             },
-            confirm = { androidx.compose.material3.TextButton({ finding = false }) { Text("Done", color = p.label) } }, dismiss = null,
+            confirm = { GlassAlertButton("Done", main = true) { finding = false } }, dismiss = null,
         )
     }
     if (cloning) RepoSheet(mttyd, projects.map { it.name }.toSet()) { cloning = false }

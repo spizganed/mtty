@@ -20,8 +20,8 @@ import { SLASH as CODEX_SLASH } from './codex-bridge.mjs';
 import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
 import { agySubagentSteps } from './agy-subagents.js';
-import { controlRequest, jsonLine, permissionAnswer, plainError, streamParser, userMessage } from './headless.js';
-import { limitInfo, outputLog, loginScreenState, agyQuotaState, agyTranscript, ART, hermesGatewayNote, queuedNotice, queuedPrompt, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, retryLine } from './parsers.js';
+import { controlRequest, jsonLine, permissionAnswer, cronTools, plainError, streamParser, userMessage } from './headless.js';
+import { limitInfo, outputLog, loginScreenState, agyQuotaState, agyTranscript, ART, hermesGatewayNote, queuedNotice, queuedPrompt, subagentResult, taskNotice, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, retryLine } from './parsers.js';
 import { HEADLESS_NOTE, agyTerminalCommand, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { createTail, mergeByTime, runFailure } from './transcript.js';
@@ -1262,7 +1262,7 @@ async function sessionsNow() {
     const st = hostList.find(x => x.id === name)?.status?.state;
     state.busy = hl ? headlessSync(hl).parser.state.busy : st && st !== 'clear' ? st === 'working' : steadyBusy(name, state.busy);
     if (hl) state.mode = HL_MODES[hl.parser.state.permissionMode] || null;
-    if (hl) { state.shells = hl.parser.state.bg.size; state.shellTools = [...hl.parser.state.bg.values()]; } // chat only has no footer to count them
+    if (hl) { state.shells = hl.parser.state.bg.size; state.shellTools = [...hl.parser.state.bg.values()]; state.cronTools = cronTools(hl.parser.state); } // chat only has no footer to count them
     const perm = isClaude(window) || hl ? pendingPermission(sf, text) : null;
     if (perm) state.prompt = perm.prompt;
     // Chat only: a bridge that signs its agent in over ACP names the link of the sign-in page (headless.js, auth).
@@ -2466,7 +2466,8 @@ async function claudeQueueCheck(session) {
   const hl = await headlessOf(session);
   if (hl) {
     // Chat only has no screen: the stream says when Claude Code takes a queued message (started) or drops it (cancelled).
-    const gone = x => x.claude && x.uuid && ['started', 'completed', 'cancelled'].includes(hl.parser.state.cmd.get(x.uuid));
+    // A message from the queue file whose uuid the stream does not know belongs to an earlier run of the agent.
+    const gone = x => x.claude && x.uuid && (['started', 'completed', 'cancelled'].includes(hl.parser.state.cmd.get(x.uuid)) || (x.restored && !hl.parser.state.cmd.has(x.uuid)));
     const left = q.filter(x => !gone(x));
     if (left.length !== q.length) { if (left.length) queues.set(session, left); else queues.delete(session); tellQueue(session); }
     return;
@@ -2719,22 +2720,19 @@ function chatItems(line, images, sidechain = false) {
     return [...pics.map((src, j) => ({ id: `${e.uuid}.img${j}`, kind: 'image', src, ts })), { id: e.uuid, kind: 'user', text: queued, ts }];
   }
   // A finished background task, a monitor event or a scheduled prompt: one muted line, so the turn that follows has a reason.
-  const notice = queued ? '' : queuedNotice(a);
-  // A notice that came during a turn names its tool call too, so the tab of a background subagent ends.
-  const noticeTool = notice && /<tool-use-id>([^<]*)<\/tool-use-id>/.exec(String(a?.prompt || ''))?.[1]?.trim();
-  if (notice) return [{ id: e.uuid, kind: 'notice', text: notice, ...(noticeTool ? { tool: noticeTool } : {}), ts: e.timestamp ? Date.parse(e.timestamp) : undefined }];
+  // A task notification is its own kind of notice (task: true); it names its tool call, so the tab of a background subagent ends.
+  const raw = a?.type === 'queued_command' ? (typeof a.prompt === 'string' ? a.prompt : Array.isArray(a.prompt) ? a.prompt.map(b => b?.text || '').join('\n') : '') : '';
+  const task = queued ? null : taskNotice(raw);
+  const notice = queued || task ? '' : queuedNotice(a);
+  if (task || notice) return [{ id: e.uuid, kind: 'notice', ...(task || { text: notice }), ts: e.timestamp ? Date.parse(e.timestamp) : undefined }];
   if ((e.type !== 'user' && e.type !== 'assistant') || side || e.isMeta) return [];
   const content = e.message?.content;
   const ts = e.timestamp ? Date.parse(e.timestamp) : undefined;
   if (typeof content === 'string') {
     // A background task that ended (Claude Code sends it as a user line): a notice. [tool] names the call that started it,
     // so the app ends the tab of a background subagent.
-    const tn = /^<task-notification>/.test(content) ? content : '';
-    if (tn) {
-      const summary = /<summary>([\s\S]*?)<\/summary>/.exec(tn)?.[1]?.trim() || 'A background task sent an update';
-      const tool = /<tool-use-id>([^<]*)<\/tool-use-id>/.exec(tn)?.[1]?.trim();
-      return [{ id: e.uuid, kind: 'notice', text: summary.length > 160 ? `${summary.slice(0, 157)}...` : summary, ...(tool ? { tool } : {}), ts }];
-    }
+    const tn = /^<task-notification>/.test(content) ? taskNotice(content) : null;
+    if (tn) return [{ id: e.uuid, kind: 'notice', ...tn, ts }];
     const text = userText(content);
     return text ? [{ id: e.uuid, kind: 'user', text, ts }] : [];
   }
@@ -2764,13 +2762,6 @@ function chatItems(line, images, sidechain = false) {
   return ts == null ? items : items.map(x => ({ ...x, ts }));
 }
 
-// The subagent marks of a Claude Code tool result (D4). running: the subagent works on after this result, until a notice
-// names its call: a background subagent ("Async agent launched"), or a SendMessage that resumed a subagent (its result names
-// resumedAgentId). subagent: the call starts a subagent (the SendMessage).
-function subagentResult(text) {
-  const resumed = text.includes('"resumedAgentId"');
-  return resumed ? { running: true, subagent: true } : /^Async agent launched/.test(text) ? { running: true } : {};
-}
 
 // The steps of one Claude Code subagent (the Agent or Task tool). Claude Code writes each subagent next to the chat:
 // <chat>/subagents/agent-<id>.jsonl, and agent-<id>.meta.json names the tool call (toolUseId) that started it.
@@ -4609,7 +4600,8 @@ async function switchModel(session, model) {
   const window = (await tmux('display-message', '-p', '-t', session, '#{window_name}')).trim();
   const hl = await headlessOf(session);
   const how = need(kindOf(window), 'setModel', modeOf(hl));
-  if (how === 'control') { await headlessWrite(hl, controlRequest(`model-${Date.now()}`, { subtype: 'set_model', model })); hl.parser.state.model = model; return; }
+  // The answer of Claude Code sets the model (headless.js, control_response): the stream keeps it, so a restart of mttyd reads it again.
+  if (how === 'control') return headlessWrite(hl, controlRequest(`model-${Date.now()}`, { subtype: 'set_model', model }));
   if (how === 'opencode-tui') return ocSwitchModel(session, model);
   if (how === 'codex-tui') return codexSwitch(session, model, null);
   return send(session, `/model ${model}`); // slash

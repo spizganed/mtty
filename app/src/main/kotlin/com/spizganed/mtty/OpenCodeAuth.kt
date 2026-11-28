@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -84,7 +83,7 @@ fun OpenCodeAccounts(mttyd: Mttyd) {
                 none -> row { GlassRow("Nothing is connected yet", enabled = false) }
                 else -> list.forEach { line ->
                     val cols = line.split(Regex("\\s{2,}"))
-                    row { GlassRow(cols.first(), copy = false, leading = brandMark(cols.first()), detail = cols.drop(1).joinToString(" · ").ifBlank { null }, trailing = { TextButton({ start(cols.first(), out = true) }) { Text("Sign out") } }) }
+                    row { GlassRow(cols.first(), copy = false, leading = brandMark(cols.first()), detail = cols.drop(1).joinToString(" · ").ifBlank { null }, trailing = { GlassButton("Sign out", destructive = true) { start(cols.first(), out = true) } }) }
                 }
             }
         }

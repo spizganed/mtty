@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -194,6 +195,10 @@ object GlassMotion {
     /** The spring of the switch between a chat and its terminal ([switchReveal]): the push spring, on a 0..1 value. */
     fun reveal(): androidx.compose.animation.core.FiniteAnimationSpec<Float> =
         androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = PUSH_STIFFNESS, visibilityThreshold = 0.001f)
+
+    /** The shake of a key in the edit mode of the keys row: a short back and forth, repeated. The caller skips it with Reduce Motion. */
+    fun wiggle(): androidx.compose.animation.core.DurationBasedAnimationSpec<Float> = androidx.compose.animation.core.tween(WIGGLE_MS)
+    private const val WIGGLE_MS = 140
 
     /** The spring that moves the tab pages when a tab is tapped. */
     fun <T> tab(): androidx.compose.animation.core.AnimationSpec<T> = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = PUSH_STIFFNESS)
@@ -436,6 +441,7 @@ fun GlassShell(
     onSettings: (String) -> Unit,
     window: SessionWindow, snackbar: androidx.compose.material3.SnackbarHostState,
     newChatState: androidx.compose.runtime.MutableState<Boolean>, opening: androidx.compose.runtime.MutableState<Set<String>?>,
+    resuming: androidx.compose.runtime.MutableState<HistoryEntry?>,
     storage: @Composable (active: Boolean, onBack: () -> Unit, menu: () -> Unit) -> Unit,
     settings: @Composable (menu: () -> Unit) -> Unit,
 ) {
@@ -484,6 +490,8 @@ fun GlassShell(
         mttyd.chatSize.value = null
         mttyd.send("chat-size", "harness" to e.harness, "id" to e.id)
     }
+    // An earlier chat that the menu drawer resumes (SessionNav.resume), from any screen.
+    LaunchedEffect(resuming.value) { resuming.value?.let { resuming.value = null; resume(it) } }
     fun resumeNow(e: HistoryEntry) {
         before = sessions.map { it.name }.toSet()
         mttyd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray()))
@@ -800,3 +808,51 @@ internal fun AlertDialog(
 ) {
     GlassAlert(onDismissRequest, title, text, confirmButton, dismissButton)
 }
+
+/**
+ * A button of an alert (Apple): a full-width label in a [GlassAlert] slot. Colors follow the color rule: [destructive] is red,
+ * [main] (the one action the alert asks for) is the accent and bold, else the label color. A press tints the button.
+ */
+@Composable
+fun GlassAlertButton(label: String, destructive: Boolean = false, main: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val p = glassPaletteOf()
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val ink by androidx.compose.animation.animateColorAsState(
+        when { !enabled -> p.secondary; destructive -> MaterialTheme.colorScheme.error; main -> p.accentText; else -> p.label },
+        GlassMotion.fade(), label = "alertInk",
+    )
+    val wash by androidx.compose.animation.animateColorAsState(p.label.copy(alpha = if (pressed) 0.10f else 0f), GlassMotion.press(), label = "alertWash")
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).background(wash)
+            .clickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = GlassTokens.gap),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            glassTitle(label), style = GlassTokens.body.copy(fontWeight = if (main || destructive) FontWeight.SemiBold else FontWeight.Normal),
+            color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+    }
+}
+
+/** The ground of a tray that holds keys or chips inside a group: a faint wash of the label color. */
+@Composable
+internal fun trayColor(): Color = glassPaletteOf().label.copy(alpha = 0.06f)
+
+/**
+ * The "more" button of a page bar: a round glass button that opens a popup menu. [content] gets `close`. Items are [GlassMenuItem].
+ * [label] is the accessibility label.
+ */
+@Composable
+fun GlassMenuButton(label: String = "More", icon: ImageVector = Icons.Rounded.MoreVert, content: @Composable androidx.compose.foundation.layout.ColumnScope.(close: () -> Unit) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        GlassIconButton(icon, label, { open = true })
+        androidx.compose.material3.DropdownMenu(open, { open = false }) { content { open = false } }
+    }
+}
+
+/** The motion of a list item that comes, goes or moves in a lazy list: fade in, settle to its new place, fade out. Role: list item. */
+@Composable
+fun androidx.compose.foundation.lazy.LazyItemScope.glassItem(): Modifier =
+    Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())

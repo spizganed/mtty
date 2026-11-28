@@ -2,7 +2,7 @@
 // The stream of a headless Claude Code (`claude -p --output-format stream-json`), shaped as in Claude Code 2.1.319.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { controlRequest, permissionAnswer, streamParser, userMessage } from './headless.js';
+import { controlRequest, cronTools, permissionAnswer, streamParser, userMessage } from './headless.js';
 
 const line = o => JSON.stringify(o);
 const items = l => (JSON.parse(l).type === 'assistant' ? [{ id: 'a1', kind: 'text', text: JSON.parse(l).message.content[0].text }] : []);
@@ -262,4 +262,26 @@ test('an ACP bridge names the tool call that runs: no silence line while a long 
   assert.equal(headlessWorking(p.state, later).working.detail, null);
   p.feed(line({ type: 'system', subtype: 'tool_ended', tool_use_id: 'b1' }));
   assert.equal(headlessWorking(p.state, p.state.lastAt + STALL_MS + 11_000).working.detail, 'No answer from the service for 31 s');
+});
+
+test('headless: a monitor is a background task, a scheduled job lasts until CronDelete or its one fire', () => {
+  const p = streamParser(items);
+  p.feed(line({ type: 'system', subtype: 'task_started', task_id: 'm1', tool_use_id: 'tm', task_type: 'local_bash', is_backgrounded: true, description: 'watch log' }));
+  assert.deepEqual([...p.state.bg.values()], ['tm']);
+  const made = (tool, r) => line({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: tool, content: 'Scheduled' }] }, tool_use_result: r });
+  p.feed(made('tc1', { id: 'j1', humanSchedule: '4,19,34,49 * * * *', recurring: true, nextFireAt: 10 }));
+  p.feed(made('tc2', { id: 'j2', humanSchedule: 'once', recurring: false, nextFireAt: 100 }));
+  assert.deepEqual(cronTools(p.state, 50), ['tc1', 'tc2']);
+  assert.deepEqual(cronTools(p.state, 150), ['tc1']); // the one-shot job fired
+  p.feed(line({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'td', name: 'CronDelete', input: { id: 'j1' } }] } }));
+  assert.deepEqual(cronTools(p.state, 50), ['tc2']);
+});
+
+test('headless: the answer to a model change sets the model, also when mttyd reads the stream again', () => {
+  const p = streamParser(items);
+  p.feed(line({ type: 'system', subtype: 'init', session_id: 's1', model: 'claude-sonnet-5-5' }));
+  p.feed(line({ type: 'control_response', response: { subtype: 'success', request_id: 'model-1', response: { model: 'claude-opus-5-5' } } }));
+  assert.equal(p.state.model, 'claude-opus-5-5');
+  p.feed(line({ type: 'control_response', response: { subtype: 'error', request_id: 'model-2', error: 'no' } }));
+  assert.equal(p.state.model, 'claude-opus-5-5');
 });

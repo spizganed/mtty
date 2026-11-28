@@ -413,19 +413,19 @@ fun GlassActionRow(label: String, icon: ImageVector? = null, destructive: Boolea
     }
 }
 
-/** A capsule button. [prominent]: the one main action of a page, in the accent. Else a grey capsule. A press dims it. */
+/** A capsule button. [prominent]: the one main action of a page, in the accent. Else a grey capsule. [destructive]: red text (Delete, Revert). A press dims it. */
 @Composable
-fun GlassButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, prominent: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+fun GlassButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, prominent: Boolean = false, enabled: Boolean = true, destructive: Boolean = false, onClick: () -> Unit) {
     val p = glassPaletteOf()
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.96f else 1f, GlassMotion.press(), label = "button")
     // A change of state (Start to Stop, enabled to disabled) fades: the colors move, the label and icon cross fade.
     val bg by androidx.compose.animation.animateColorAsState(
-        when { prominent && enabled -> p.accent; prominent -> p.accent.copy(alpha = 0.4f); else -> p.label.copy(alpha = if (enabled) 0.12f else 0.06f) },
+        when { prominent && enabled -> p.accent; prominent -> p.accent.copy(alpha = 0.4f); destructive && enabled -> MaterialTheme.colorScheme.error.copy(alpha = 0.16f); else -> p.label.copy(alpha = if (enabled) 0.12f else 0.06f) },
         GlassMotion.fade(), label = "buttonBg",
     )
-    val ink by androidx.compose.animation.animateColorAsState(if (prominent) p.onAccent else if (enabled) p.label else p.secondary, GlassMotion.fade(), label = "buttonInk")
+    val ink by androidx.compose.animation.animateColorAsState(if (prominent) p.onAccent else if (!enabled) p.secondary else if (destructive) MaterialTheme.colorScheme.error else p.label, GlassMotion.fade(), label = "buttonInk")
     Box(
         modifier.graphicsLayer { scaleX = scale; scaleY = scale }.heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(bg)
             .combinedClickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = GlassTokens.margin),

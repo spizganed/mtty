@@ -7,7 +7,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.dp
@@ -28,10 +27,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -172,7 +169,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
             title = { Text(title) },
             text = { Text(text) },
             confirmButton = {
-                TextButton({
+                GlassAlertButton(ok, destructive = a is DistroAsk.Remove, main = a !is DistroAsk.Remove) {
                     ask = null
                     when (a) {
                         is DistroAsk.Install -> { installing = a.d; app.install(a.d) }
@@ -187,7 +184,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                         }
                         is DistroAsk.Remove -> scope.launch { userland.remove(a.d)?.let { fixDone = a.d to it }; changes++ }
                         is DistroAsk.Copy -> {
-                            val to = inUse ?: return@TextButton
+                            val to = inUse ?: return@GlassAlertButton
                             copyBusy = true
                             copyFiles = 0
                             copyStarted = System.currentTimeMillis(); copyNow = copyStarted
@@ -215,9 +212,9 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                             }
                         }
                     }
-                }) { Text(ok) }
+                }
             },
-            dismissButton = { TextButton({ ask = null }) { Text("Cancel") } },
+            dismissButton = { GlassAlertButton("Cancel") { ask = null } },
         )
     }
 }

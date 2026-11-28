@@ -20,7 +20,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.ui.draw.alpha
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,16 +53,18 @@ import androidx.compose.ui.unit.dp
 internal fun TermFindBar(term: Term, modifier: Modifier = Modifier) {
     val open by term.finding.collectAsState()
     val reduced = Motion.reduced()
+    val slide = GlassMotion.settle<androidx.compose.ui.unit.IntOffset>()
     AnimatedVisibility(
         open, modifier,
-        enter = if (reduced) fadeIn(tween(Motion.SMALL)) else fadeIn(tween(Motion.SMALL)) + slideInVertically(tween(Motion.SMALL)) { -it / 2 },
-        exit = if (reduced) fadeOut(tween(Motion.SMALL)) else fadeOut(tween(Motion.SMALL)) + slideOutVertically(tween(Motion.SMALL)) { -it / 2 },
+        enter = if (reduced) fadeIn(GlassMotion.fade()) else fadeIn(GlassMotion.fade()) + slideInVertically(slide) { -it / 2 },
+        exit = if (reduced) fadeOut(GlassMotion.fade()) else fadeOut(GlassMotion.fade()) + slideOutVertically(GlassMotion.collapse()) { -it / 2 },
     ) { FindBar(term) }
 }
 
 @Composable
 private fun FindBar(term: Term) {
     val cs = MaterialTheme.colorScheme
+    val p = glassPaletteOf()
     var query by remember { mutableStateOf("") }
     var count by remember { mutableIntStateOf(0) }
     var index by remember { mutableIntStateOf(-1) }
@@ -79,17 +81,17 @@ private fun FindBar(term: Term) {
         index = term.view.findIndex
     }
     Row(
-        Modifier.fillMaxWidth().padding(Space.sm).clip(Corners.large).background(cs.surface).padding(start = Space.md),
+        Modifier.fillMaxWidth().padding(Space.sm).glass(Corners.pill).background(p.group).padding(start = GlassTokens.margin),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f).heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-            if (query.isEmpty()) Text("Search the terminal", color = cs.onSurfaceVariant, fontSize = TextSize.body)
+            if (query.isEmpty()) Text("Search the terminal", style = GlassTokens.body, color = p.secondary)
             BasicTextField(
                 query, { query = it },
                 Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Search the terminal" },
                 singleLine = true,
-                textStyle = TextStyle(color = cs.onSurface, fontSize = TextSize.body),
-                cursorBrush = SolidColor(cs.primary),
+                textStyle = GlassTokens.body.copy(color = p.label),
+                cursorBrush = SolidColor(p.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 // The keyboard key goes to the next older hit, as the up arrow does: the newest one shows first.
                 keyboardActions = KeyboardActions(onSearch = { step(false) }),
@@ -98,11 +100,12 @@ private fun FindBar(term: Term) {
         if (query.isNotEmpty()) Text(
             if (count == 0) "No match" else "${index + 1} of $count",
             Modifier.padding(horizontal = Space.sm).semantics { liveRegion = LiveRegionMode.Polite },
-            color = if (count == 0) cs.error else cs.onSurfaceVariant, fontSize = TextSize.caption,
+            style = GlassTokens.caption1, color = if (count == 0) cs.error else p.secondary,
         )
-        IconButton({ step(false) }, enabled = count > 1) { Icon(Icons.Rounded.KeyboardArrowUp, "Older match", tint = if (count > 1) cs.onSurface else cs.onSurfaceVariant) }
-        IconButton({ step(true) }, enabled = count > 1) { Icon(Icons.Rounded.KeyboardArrowDown, "Newer match", tint = if (count > 1) cs.onSurface else cs.onSurfaceVariant) }
-        IconButton(::close) { Icon(Icons.Rounded.Close, "Close search", tint = cs.onSurface) }
+        val moveAlpha by androidx.compose.animation.core.animateFloatAsState(if (count > 1) 1f else 0.4f, GlassMotion.fade(), label = "findMove")
+        GlassIconButton(Icons.Rounded.KeyboardArrowUp, "Older match", { if (count > 1) step(false) }, Modifier.alpha(moveAlpha))
+        GlassIconButton(Icons.Rounded.KeyboardArrowDown, "Newer match", { if (count > 1) step(true) }, Modifier.alpha(moveAlpha))
+        GlassIconButton(Icons.Rounded.Close, "Close search", ::close)
     }
 }
 

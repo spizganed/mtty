@@ -30,9 +30,7 @@ import androidx.compose.material.icons.rounded.SettingsBackupRestore
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -260,7 +258,7 @@ internal fun BackupSettings() {
                 }
             },
             confirmButton = {
-                TextButton(enabled = blocked == null && (restoreKind != RestoreKind.Encrypted || restorePass.isNotEmpty()), onClick = {
+                GlassAlertButton("Restore", main = true, enabled = blocked == null && (restoreKind != RestoreKind.Encrypted || restorePass.isNotEmpty()), onClick = {
                     val kind = restoreKind
                     val typedPass = restorePass
                     restoreUri = null
@@ -283,9 +281,9 @@ internal fun BackupSettings() {
                         BackupJob.markRestored()
                         "Restored. Start the app again." + (warn?.let { " $it" } ?: "")
                     }
-                }) { Text("Restore") }
+                })
             },
-            dismissButton = { TextButton({ restoreUri = null }) { Text("Cancel") } },
+            dismissButton = { GlassAlertButton("Cancel") { restoreUri = null } },
         )
     }
 }
@@ -311,7 +309,7 @@ private fun PassphraseDialog(onCancel: () -> Unit, onOk: (CharArray) -> Unit) {
                 Text("It encrypts the backup. Nobody can recover it.")
                 OutlinedTextField(
                     pass, { pass = it }, Modifier.fillMaxWidth(), placeholder = { Text("Passphrase") }, singleLine = true, visualTransformation = look, isError = short,
-                    trailingIcon = { IconButton({ show = !show }) { Icon(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide the passphrase" else "Show the passphrase") } },
+                    trailingIcon = { GlassIconButton(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide the passphrase" else "Show the passphrase", { show = !show }) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                     supportingText = if (short) { { Text("At least ${Backup.MIN_PASS} characters.") } } else null,
                 )
@@ -322,7 +320,7 @@ private fun PassphraseDialog(onCancel: () -> Unit, onOk: (CharArray) -> Unit) {
                 )
             }
         },
-        confirmButton = { TextButton({ onOk(typed.toCharArray()) }, enabled = ok) { Text("Back Up") } },
-        dismissButton = { TextButton(onCancel) { Text("Cancel") } },
+        confirmButton = { GlassAlertButton("Back Up", main = true, enabled = ok) { onOk(typed.toCharArray()) } },
+        dismissButton = { GlassAlertButton("Cancel", onClick = onCancel) },
     )
 }

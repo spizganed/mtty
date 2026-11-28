@@ -4,9 +4,13 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -174,7 +178,10 @@ private fun GlassFilesList(
         Row(Modifier.fillMaxWidth().horizontalScroll(scroll), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             list.forEachIndexed { i, (name, path) ->
                 val last = i == list.lastIndex
-                androidx.compose.material3.TextButton({ if (!last) onUp(path) }, enabled = !last) {
+                Box(
+                    Modifier.heightIn(min = GlassTokens.hit).clip(Corners.pill).clickable(enabled = !last, role = androidx.compose.ui.semantics.Role.Button) { onUp(path) }.padding(horizontal = GlassTokens.gap),
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) {
                     Text(if (name == "root" && path == "/root") "~" else name, style = GlassTokens.subhead, color = if (last) p.label else p.accentText, maxLines = 1)
                 }
                 if (!last) androidx.compose.material3.Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = p.secondary)
@@ -210,8 +217,9 @@ private fun GlassFilesList(
                         e.name, copy = false, icon = if (e.dir) Icons.Rounded.Folder else Icons.Rounded.Description, value = if (e.dir || editing) null else sizeText(e.size),
                         chevron = e.dir && !editing, onLongClick = if (canEdit) ({ menuFor = e.name }) else null,
                         trailing = if (editing) ({
-                            androidx.compose.material3.IconButton({ onExport(e) }) { androidx.compose.material3.Icon(Icons.Rounded.Download, if (e.dir) "Export ${e.name} as .tar" else "Export ${e.name}", tint = glassPaletteOf().label) }
-                            androidx.compose.material3.IconButton({ onDelete(e) }) { androidx.compose.material3.Icon(Icons.Rounded.Delete, "Delete ${e.name}", tint = MaterialTheme.colorScheme.error) }
+                            GlassIconButton(Icons.Rounded.Download, if (e.dir) "Export ${e.name} as .tar" else "Export ${e.name}", { onExport(e) })
+                            Spacer(Modifier.width(Space.sm))
+                            GlassIconButton(Icons.Rounded.Delete, "Delete ${e.name}", { onDelete(e) })
                         }) else kind?.let { k -> { KindBadge(k) } },
                         onClick = { onOpen(e) },
                     )

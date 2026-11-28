@@ -39,7 +39,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -142,9 +141,9 @@ internal fun SignInSheet(
                     Column(verticalArrangement = Arrangement.spacedBy(GlassTokens.gap)) { StepBody(s, p, onOpen, onChoose, onSend, onRetry) }
                 }
                 extra?.invoke()
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    if (onBack != null) TextButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, Modifier.size(18.dp)); Text(" Back") }
-                    TextButton(onDismiss) { Text(if (step is SignInStep.Done) "Close" else "Cancel") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap, androidx.compose.ui.Alignment.End)) {
+                    if (onBack != null) GlassButton("Back", icon = Icons.AutoMirrored.Rounded.ArrowBack, onClick = onBack)
+                    GlassButton(if (step is SignInStep.Done) "Close" else "Cancel", onClick = onDismiss)
                 }
             }
         }
@@ -296,7 +295,7 @@ internal fun SignInField(placeholder: String, secret: Boolean, onSend: (String) 
         typed, { typed = it }, Modifier.fillMaxWidth(),
         placeholder = { Text(placeholder) }, singleLine = true,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-        trailingIcon = { TextButton({ onSend(typed.trim()); typed = "" }, enabled = allowEmpty || typed.isNotBlank()) { Text(if (secret) "Save" else "Send") } },
+        trailingIcon = { GlassButton(if (secret) "Save" else "Send", prominent = true, enabled = allowEmpty || typed.isNotBlank()) { onSend(typed.trim()); typed = "" } },
     )
 }
 

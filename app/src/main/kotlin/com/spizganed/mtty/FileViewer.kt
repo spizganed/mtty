@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,11 +53,9 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -183,7 +182,7 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: (
                 }
             }
         }
-        AnimatedVisibility(finding, enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.collapse())) {
+        GlassReveal(finding) {
             FindBar(query, { query = it; hit = 0 }, hits.size, hit, caseSensitive, { caseSensitive = it; hit = 0 }, onMove = { d -> if (hits.isNotEmpty()) hit = (hit + d + hits.size) % hits.size })
         }
         when {
@@ -208,18 +207,18 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: (
                     modifier = Modifier.weight(1f),
                 )
                 val picked = rangeStart?.let { s -> val e = rangeEnd ?: s; minOf(s, e)..maxOf(s, e) }
-                AnimatedVisibility(picked != null, enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.collapse())) {
+                GlassReveal(picked != null) {
                     val r = picked ?: 0..0
                     val label = if (r.first == r.last) "Line ${r.first + 1}" else "Lines ${r.first + 1}–${r.last + 1}"
                     val text = lines.subList(r.first.coerceIn(0, lines.size), (r.last + 1).coerceIn(0, lines.size)).joinToString("\n")
                     Row(
-                        Modifier.fillMaxWidth().padding(GlassTokens.margin).glass(RoundedCornerShape(50)).padding(horizontal = GlassTokens.margin),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        Modifier.fillMaxWidth().padding(GlassTokens.margin).glass(Corners.pill).padding(horizontal = GlassTokens.margin, vertical = Space.xs),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
                     ) {
                         Text(label, Modifier.weight(1f), style = GlassTokens.subhead, color = p.label)
-                        TextButton({ copy("Lines", text) }) { Text("Copy", color = p.label) }
-                        if (ask != null) TextButton({ ask("About ${shortPath(f.path)}:${r.first + 1}${if (r.last != r.first) "-${r.last + 1}" else ""}\n```\n$text\n```\n") }) { Text("Ask", color = p.accent) }
-                        IconButton({ rangeStart = null; rangeEnd = null }) { Icon(Icons.Rounded.Close, "Clear the lines", tint = p.secondary) }
+                        GlassButton("Copy") { copy("Lines", text) }
+                        if (ask != null) GlassButton("Ask", prominent = true) { ask("About ${shortPath(f.path)}:${r.first + 1}${if (r.last != r.first) "-${r.last + 1}" else ""}\n```\n$text\n```\n") }
+                        GlassIconButton(Icons.Rounded.Close, "Clear the lines", { rangeStart = null; rangeEnd = null })
                     }
                 }
             }
@@ -239,10 +238,10 @@ private fun FindBar(query: String, onQuery: (String) -> Unit, count: Int, at: In
             when { query.isEmpty() -> ""; count == 0 -> "None"; else -> "${at + 1} of ${if (count >= DiffText.FIND_MAX) "${DiffText.FIND_MAX}+" else count}" },
             style = GlassTokens.footnote, color = if (query.isNotEmpty() && count == 0) MaterialTheme.colorScheme.error else p.secondary,
         )
-        val caseInk by androidx.compose.animation.animateColorAsState(if (caseSensitive) p.accent else p.secondary, GlassMotion.fade(), label = "caseInk")
-        TextButton({ onCase(!caseSensitive) }, Modifier.heightIn(min = 48.dp)) { Text("Aa", style = GlassTokens.headline, color = caseInk) }
-        IconButton({ onMove(-1) }, enabled = count > 0) { Icon(Icons.Rounded.KeyboardArrowUp, "Previous match", tint = p.label) }
-        IconButton({ onMove(1) }, enabled = count > 0) { Icon(Icons.Rounded.KeyboardArrowDown, "Next match", tint = p.label) }
+        GlassButton("Aa", prominent = caseSensitive) { onCase(!caseSensitive) }
+        val moveAlpha by androidx.compose.animation.core.animateFloatAsState(if (count > 0) 1f else 0.4f, GlassMotion.fade(), label = "findMove")
+        GlassIconButton(Icons.Rounded.KeyboardArrowUp, "Previous match", { if (count > 0) onMove(-1) }, Modifier.alpha(moveAlpha))
+        GlassIconButton(Icons.Rounded.KeyboardArrowDown, "Next match", { if (count > 0) onMove(1) }, Modifier.alpha(moveAlpha))
     }
 }
 
@@ -338,8 +337,8 @@ private fun GoToLine(count: Int, onDismiss: () -> Unit, onGo: (Int) -> Unit) {
                 isError = text.isNotEmpty() && n == null,
             )
         },
-        confirm = { TextButton({ n?.let(onGo) }, enabled = n != null) { Text("Go") } },
-        dismiss = { TextButton(onDismiss) { Text("Cancel") } },
+        confirm = { GlassAlertButton("Go", main = true, enabled = n != null) { n?.let(onGo) } },
+        dismiss = { GlassAlertButton("Cancel", onClick = onDismiss) },
     )
 }
 
@@ -379,9 +378,7 @@ private fun FileEditor(mttyd: Mttyd, f: FileView, onDone: () -> Unit) {
                 redo.removeLastOrNull()?.let { undo += value; value = it }
             })
             if (saving) GlassSpinner()
-            TextButton({ saving = true; mttyd.files.saveError.value = null; mttyd.send("save", "path" to f.path, "text" to value.text, "mtime" to f.mtime) }, enabled = changed && !saving) {
-                Text("Save", style = GlassTokens.headline, color = if (changed) p.accent else p.secondary)
-            }
+            GlassButton("Save", prominent = true, enabled = changed && !saving) { saving = true; mttyd.files.saveError.value = null; mttyd.send("save", "path" to f.path, "text" to value.text, "mtime" to f.mtime) }
         },
     ) {
         saveError?.let { GlassNote(it, error = true) }
@@ -404,8 +401,8 @@ private fun FileEditor(mttyd: Mttyd, f: FileView, onDone: () -> Unit) {
     }
     if (leave) GlassAlert(
         { leave = false }, title = { Text("Discard Changes?") }, text = { Text("Your edits of ${f.path.substringAfterLast('/')} are not saved.") },
-        confirm = { TextButton({ leave = false; onDone() }) { Text("Discard", color = MaterialTheme.colorScheme.error) } },
-        dismiss = { TextButton({ leave = false }) { Text("Keep Editing") } },
+        confirm = { GlassAlertButton("Discard", destructive = true) { leave = false; onDone() } },
+        dismiss = { GlassAlertButton("Keep Editing") { leave = false } },
     )
 }
 
@@ -436,8 +433,7 @@ internal fun FileSearchPage(
     GlassFrame("Search", copy = true, subtitle = shortPath(folder)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             GlassSearchField(query, onQuery, Modifier.weight(1f), placeholder = "Text in these files")
-            val caseInk by androidx.compose.animation.animateColorAsState(if (caseSensitive) p.accent else p.secondary, GlassMotion.fade(), label = "searchCase")
-            TextButton({ onCase(!caseSensitive) }, Modifier.heightIn(min = 48.dp)) { Text("Aa", style = GlassTokens.headline, color = caseInk) }
+            GlassButton("Aa", prominent = caseSensitive) { onCase(!caseSensitive) }
         }
         Spacer(Modifier.height(GlassTokens.gap))
         val groups = remember(shown) { shown?.hits?.groupBy { it.file }.orEmpty() }
@@ -457,7 +453,7 @@ internal fun FileSearchPage(
                     }
                     groups.forEach { (file, hits) ->
                         item(key = "f:$file") {
-                            Text(file, Modifier.fillMaxWidth().padding(start = GlassTokens.margin, end = GlassTokens.margin, top = GlassTokens.gap, bottom = 4.dp), style = GlassTokens.subhead.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = p.label)
+                            Text(file, glassItem().fillMaxWidth().padding(start = GlassTokens.margin, end = GlassTokens.margin, top = GlassTokens.gap, bottom = 4.dp), style = GlassTokens.subhead.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = p.label)
                         }
                         items(hits.size, key = { "h:$file:${hits[it].line}:$it" }) { i ->
                             val h = hits[i]
@@ -470,7 +466,7 @@ internal fun FileSearchPage(
                                 }
                             }
                             Row(
-                                Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open $file at line ${h.line}") { onOpen(folder.trimEnd('/') + "/" + file, h.line) }
+                                glassItem().fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open $file at line ${h.line}") { onOpen(folder.trimEnd('/') + "/" + file, h.line) }
                                     .heightIn(min = 48.dp).padding(horizontal = GlassTokens.margin, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {

@@ -109,7 +109,7 @@ internal fun ColumnScope.SessionPane(mttyd: Mttyd, term: Term, launch: LaunchPre
     }
     // The keys row belongs to a shown terminal: the empty screen has none (a window with no session counts as terminal).
     // Only a fade: a height animation would resize the terminal on each frame, and tmux would redraw each time.
-    AnimatedVisibility(terminal && wanted != null, enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.PRESS))) {
+    AnimatedVisibility(terminal && wanted != null, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade(Motion.PRESS))) {
         KeysRow(term, launch.keys.keys.collectAsState().value)
     }
 }
@@ -121,12 +121,8 @@ private fun ZoomLock(term: Term, modifier: Modifier) {
     val stamp by term.zoomStamp.collectAsState()
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(stamp) { if (stamp > 0) { shown = true; kotlinx.coroutines.delay(3000); shown = false } }
-    androidx.compose.animation.AnimatedVisibility(shown, modifier.padding(Space.md), enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
-        androidx.compose.material3.FilledTonalButton({ term.lockZoom(!locked) }, Modifier.heightIn(min = 48.dp)) {
-            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Lock, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(Space.sm))
-            androidx.compose.material3.Text(if (locked) "Zoom locked" else "Lock zoom")
-        }
+    androidx.compose.animation.AnimatedVisibility(shown, modifier.padding(Space.md), enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) {
+        GlassButton(if (locked) "Zoom locked" else "Lock zoom", Modifier.glass(Corners.pill), icon = androidx.compose.material.icons.Icons.Rounded.Lock) { term.lockZoom(!locked) }
     }
 }
 

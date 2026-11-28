@@ -40,12 +40,14 @@ export function createLinkGate() {
 }
 
 /**
- * The queues of mttyd in the queue file: { session: [message] }. Claude Code holds its own queue (claude: true), so those
- * messages stay out of the file.
+ * The queues in the queue file: { session: [message] }. A message in the queue of Claude Code (claude: true) stays in the file
+ * only with its uuid (chat only): the stream that mttyd reads again after a restart says when Claude Code took it. A terminal
+ * message has no uuid, and its chip goes with the screen check.
  */
+const keptInFile = x => !x.claude || typeof x.uuid === 'string';
 export function queueFileData(queues) {
   const out = {};
-  for (const [s, q] of queues) { const own = q.filter(x => !x.claude); if (own.length) out[s] = own; }
+  for (const [s, q] of queues) { const own = q.filter(keptInFile); if (own.length) out[s] = own; }
   return out;
 }
 
@@ -54,10 +56,11 @@ export function queuesFromFile(data) {
   const list = [];
   let seq = 0;
   for (const [s, q] of Object.entries(data && typeof data === 'object' ? data : {})) {
-    const own = (Array.isArray(q) ? q : []).filter(x => x && typeof x.text === 'string' && typeof x.id === 'string' && !x.claude);
+    const own = (Array.isArray(q) ? q : []).filter(x => x && typeof x.text === 'string' && typeof x.id === 'string' && keptInFile(x));
     if (!own.length) continue;
-    // A message that was in the write when mttyd stopped goes again after the restart.
-    list.push([s, own.map(({ sending, ...x }) => x)]);
+    // A message that was in the write when mttyd stopped goes again after the restart. A message of the queue of Claude Code is
+    // marked restored: when the stream no longer knows its uuid (a new run of the agent), it is gone.
+    list.push([s, own.map(({ sending, ...x }) => (x.claude ? { ...x, restored: true } : x))]);
     for (const x of own) seq = Math.max(seq, Number(x.id.slice(1)) || 0);
   }
   return { list, seq };

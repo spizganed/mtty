@@ -14,3 +14,7 @@ tab Settings; see "Look and Feel"
 tab Storage; see "Overview"
 step "Back goes to Chats"
 back; see "Search chats and messages"
+step "the drawer actions sit at its foot; the earlier chats are in it, by project (2026-11-28)"
+tap "Open menu"; see "Close Sessions" 5
+see "New Chat"; see "New Shell"
+back

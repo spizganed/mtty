@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.rounded.ContentCopy
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -46,7 +47,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -220,8 +220,8 @@ private fun FileDialogs(
                     )
                 }
             },
-            confirmButton = { TextButton({ onNewFile(false); work("Saving $name…") { File(folder, name).writeText(text) } }, enabled = valid) { Text("Save") } },
-            dismissButton = { TextButton({ onNewFile(false) }) { Text("Cancel") } },
+            confirmButton = { GlassAlertButton("Save", main = true, enabled = valid) { onNewFile(false); work("Saving $name…") { File(folder, name).writeText(text) } } },
+            dismissButton = { GlassAlertButton("Cancel") { onNewFile(false) } },
         )
     }
     deleting?.let { e ->
@@ -230,9 +230,9 @@ private fun FileDialogs(
             title = { Text("Delete ${e.name}?") },
             text = { Text(if (e.dir) "The folder and everything in it is deleted. This cannot be undone." else "The file is deleted. This cannot be undone.") },
             confirmButton = {
-                TextButton({ onDeleting(null); work("Deleting ${e.name}…") { FilesOps.delete(File(folder, e.name)) } }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                GlassAlertButton("Delete", destructive = true) { onDeleting(null); work("Deleting ${e.name}…") { FilesOps.delete(File(folder, e.name)) } }
             },
-            dismissButton = { TextButton({ onDeleting(null) }) { Text("Cancel") } },
+            dismissButton = { GlassAlertButton("Cancel") { onDeleting(null) } },
         )
     }
     if (incoming.isNotEmpty()) {
@@ -251,13 +251,13 @@ private fun FileDialogs(
                 })
             },
             confirmButton = {
-                if (tar) TextButton({ onIncoming(emptyList()); work("Unpacking ${names[0]}…") { FilesOps.unpack(context, incoming[0], names[0], folder) } }) { Text("Unpack") }
-                else TextButton({ onIncoming(emptyList()); copyAll() }) { Text("Import") }
+                if (tar) GlassAlertButton("Unpack", main = true) { onIncoming(emptyList()); work("Unpacking ${names[0]}…") { FilesOps.unpack(context, incoming[0], names[0], folder) } }
+                else GlassAlertButton("Import", main = true) { onIncoming(emptyList()); copyAll() }
             },
             dismissButton = {
-                Row {
-                    if (tar) TextButton({ onIncoming(emptyList()); copyAll() }) { Text("Copy as file") }
-                    TextButton({ onIncoming(emptyList()) }) { Text("Cancel") }
+                Column {
+                    if (tar) GlassAlertButton("Copy as file") { onIncoming(emptyList()); copyAll() }
+                    GlassAlertButton("Cancel") { onIncoming(emptyList()) }
                 }
             },
         )
@@ -272,6 +272,5 @@ internal fun CopyText(label: String, text: String, wide: Boolean = false) {
         view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
     }
-    if (wide) OutlinedButton(copy, androidx.compose.ui.Modifier.fillMaxWidth()) { Text(label) }
-    else TextButton(copy) { Text(label) }
+    GlassButton(label, if (wide) androidx.compose.ui.Modifier.fillMaxWidth() else androidx.compose.ui.Modifier, icon = androidx.compose.material.icons.Icons.Rounded.ContentCopy, onClick = copy)
 }

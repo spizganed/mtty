@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { queuedNotice, queuedPrompt, ghostSuggestion, SPINNER, backgroundShells, codexItems, codexUsage, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt } from './parsers.js';
+import { queuedNotice, queuedPrompt, subagentResult, taskNotice, ghostSuggestion, SPINNER, backgroundShells, codexItems, codexUsage, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, parsePrompt } from './parsers.js';
 
 const line = (o) => JSON.stringify(o);
 const codex = (payload, type = 'response_item') => line({ timestamp: '2026-01-01T00:00:00Z', type, payload });
@@ -472,4 +472,18 @@ test('loginScreenState: the line prompts of the Hermes wizard', async () => {
   // Not a prompt: progress lines and a line that only names a link.
   assert.equal(l('Starting Hermes login via Nous Portal...').kind, 'wait');
   assert.equal(l('Portal: https://portal.nousresearch.com').kind, 'link');
+});
+
+test('taskNotice: a monitor event and a task that ended, from Claude Code 2.1 transcripts', () => {
+  const ev = '<task-notification>\n<task-id>b2yacu3ou</task-id>\n<summary>Monitor event: "droplet ready + upload to amd"</summary>\n<event>READY</event>\n</task-notification>';
+  assert.deepEqual(taskNotice(ev), { text: 'Monitor event: "droplet ready + upload to amd"', task: true, event: 'READY' });
+  const end = '<task-notification>\n<task-id>b2yacu3ou</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n<status>stopped</status>\n<summary>Background command "tail -F x &amp;&amp; y" was stopped</summary>\n</task-notification>';
+  assert.deepEqual(taskNotice(end), { text: 'Background command "tail -F x && y" was stopped', task: true, status: 'stopped', tool: 'toolu_1' });
+  assert.equal(taskNotice('hello'), null);
+});
+
+test('subagentResult: only the JSON of SendMessage resumes a subagent, not a command output that quotes the key (2026-11-28)', () => {
+  assert.deepEqual(subagentResult('{"success":true,"message":"Resuming agent a4cd6be","resumedAgentId":"a4cd6be4b11deb936"}'), { running: true, subagent: true });
+  assert.deepEqual(subagentResult('function subagentResult(text) {\n  const resumed = text.includes(\'"resumedAgentId"\');'), {});
+  assert.deepEqual(subagentResult('Async agent launched successfully.'), { running: true });
 });

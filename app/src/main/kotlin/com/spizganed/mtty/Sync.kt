@@ -9,6 +9,10 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,16 +28,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -179,23 +178,26 @@ fun SyncPanel(api: SyncApi) {
     }
 
     val v = view ?: run {
-        Text(error ?: "Connecting to Syncthing…", color = if (error != null) cs.error else cs.onSurfaceVariant, fontSize = TextSize.small)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            if (error == null) GlassSpinner()
+            Text(error ?: "Connecting to Syncthing…", style = GlassTokens.footnote, color = if (error != null) cs.error else glassPaletteOf().secondary)
+        }
         return
     }
-    error?.let { Text(it, Modifier.padding(vertical = Space.xs), color = cs.error, fontSize = TextSize.small) }
+    GlassReveal(error != null) { Text(error.orEmpty(), Modifier.padding(vertical = Space.xs), style = GlassTokens.footnote, color = cs.error) }
     val names = v.devices.associate { it.id to it.name }
 
     // Offers first: they wait for the user.
     v.pendingDevices.forEach { p ->
         OfferCard("${p.name} wants to connect", p.id) {
-            TextButton({ act { api.call("DELETE", "cluster/pending/devices?device=${enc(p.id)}") } }) { Text("Ignore") }
-            Button({ adding = p }) { Text("Add") }
+            GlassButton("Ignore") { act { api.call("DELETE", "cluster/pending/devices?device=${enc(p.id)}") } }
+            GlassButton("Add", prominent = true) { adding = p }
         }
     }
     v.pendingFolders.forEach { p ->
         OfferCard("${p.fromName} shares \"${p.label}\"", "Folder ID: ${p.id}") {
-            TextButton({ act { api.call("DELETE", "cluster/pending/folders?folder=${enc(p.id)}&device=${enc(p.from)}") } }) { Text("Ignore") }
-            Button({ accepting = p }) { Text("Accept") }
+            GlassButton("Ignore") { act { api.call("DELETE", "cluster/pending/folders?folder=${enc(p.id)}&device=${enc(p.from)}") } }
+            GlassButton("Accept", prominent = true) { accepting = p }
         }
     }
 
@@ -260,13 +262,13 @@ fun SyncPanel(api: SyncApi) {
                 }
             },
             confirmButton = {
-                TextButton({
+                GlassAlertButton("Add", main = true, enabled = id.length >= 56) {
                     val dev = JSONObject().put("deviceID", id).put("name", name.ifBlank { id.take(7) }).put("addresses", JSONArray().put("dynamic"))
                     act { api.call("POST", "config/devices", dev.toString()) }
                     adding = null
-                }, enabled = id.length >= 56) { Text("Add") }
+                }
             },
-            dismissButton = { TextButton({ adding = null }) { Text("Cancel") } },
+            dismissButton = { GlassAlertButton("Cancel") { adding = null } },
         )
     }
     accepting?.let { p ->
@@ -281,14 +283,14 @@ fun SyncPanel(api: SyncApi) {
                 }
             },
             confirmButton = {
-                TextButton({
+                GlassAlertButton("Accept", main = true, enabled = path.startsWith("/")) {
                     val folder = JSONObject().put("id", p.id).put("label", p.label).put("path", path)
                         .put("devices", JSONArray().put(JSONObject().put("deviceID", p.from)))
                     act { api.call("POST", "config/folders", folder.toString()) }
                     accepting = null
-                }, enabled = path.startsWith("/")) { Text("Accept") }
+                }
             },
-            dismissButton = { TextButton({ accepting = null }) { Text("Cancel") } },
+            dismissButton = { GlassAlertButton("Cancel") { accepting = null } },
         )
     }
     sharing?.let { f ->
@@ -298,35 +300,36 @@ fun SyncPanel(api: SyncApi) {
             title = { Text("Share \"${f.label}\"") },
             text = {
                 Column {
-                    if (v.devices.isEmpty()) Text("Add a computer first.", fontSize = TextSize.small)
+                    if (v.devices.isEmpty()) Text("Add a computer first.", style = GlassTokens.footnote)
                     v.devices.forEach { d ->
+                        val on = d.id in picked
                         Row(
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { picked = if (d.id in picked) picked - d.id else picked + d.id },
+                            Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).toggleable(on, role = Role.Switch) { picked = if (on) picked - d.id else picked + d.id },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(d.id in picked, null)
+                            Text(d.name, Modifier.weight(1f), style = GlassTokens.body.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Start))
                             Spacer(Modifier.width(Space.sm))
-                            Text(d.name)
+                            GlassSwitch(on)
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton({
+                GlassAlertButton("Save", main = true) {
                     val devs = JSONArray().apply { (picked + v.me).forEach { put(JSONObject().put("deviceID", it)) } }
                     act { api.call("PATCH", "config/folders/${enc(f.id)}", JSONObject().put("devices", devs).toString()) }
                     sharing = null
-                }) { Text("Save") }
+                }
             },
-            dismissButton = { TextButton({ sharing = null }) { Text("Cancel") } },
+            dismissButton = { GlassAlertButton("Cancel") { sharing = null } },
         )
     }
     removing?.let { (question, go) ->
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text(question) },
-            confirmButton = { TextButton({ go(); removing = null }) { Text("Remove") } },
-            dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
+            confirmButton = { GlassAlertButton("Remove", destructive = true) { go(); removing = null } },
+            dismissButton = { GlassAlertButton("Cancel") { removing = null } },
         )
     }
 }
@@ -334,12 +337,13 @@ fun SyncPanel(api: SyncApi) {
 /** An offer from another computer, with its two buttons. */
 @Composable
 private fun OfferCard(title: String, detail: String, buttons: @Composable () -> Unit) {
-    val cs = MaterialTheme.colorScheme
+    val p = glassPaletteOf()
     Column(
-        Modifier.fillMaxWidth().padding(vertical = Space.xs).clip(Corners.large).background(cs.primaryContainer).padding(Space.lg),
+        Modifier.fillMaxWidth().padding(bottom = GlassTokens.gap).clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group)
+            .animateContentSize(GlassMotion.settle()).padding(GlassTokens.margin),
     ) {
-        Text(title, color = cs.onPrimaryContainer, fontWeight = FontWeight.SemiBold)
-        Text(detail, color = cs.onPrimaryContainer, fontSize = TextSize.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, style = GlassTokens.body.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+        Text(detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(Modifier.align(Alignment.End).padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) { buttons() }
     }
 }
@@ -352,7 +356,7 @@ private fun SyncMenuRow(title: String, icon: androidx.compose.ui.graphics.vector
     var open by remember { mutableStateOf(false) }
     Box {
         GlassRow(title, icon = icon, detail = detail, copy = false, destructive = bad, trailing = {
-            IconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, "Actions for $title", tint = glassPaletteOf().secondary) }
+            GlassIconButton(Icons.Rounded.MoreVert, "Actions for $title", { open = true })
         }) { open = true }
         DropdownMenu(open, { open = false }) {
             menu.forEach { (label, i, go) -> GlassMenuItem(label, i, destructive = label == "Remove") { open = false; go() } }

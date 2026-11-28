@@ -37,7 +37,6 @@ import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -136,7 +135,7 @@ private fun kindMark(kind: String): Pair<String, Color> {
 @Composable
 internal fun KindBadge(kind: String) {
     val (letter, color) = kindMark(kind)
-    Box(Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(color.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(28.dp).clip(Corners.small).background(color.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
         Text(letter, style = GlassTokens.footnote.copy(fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace), color = color)
     }
 }
@@ -186,9 +185,7 @@ private fun FileRow(f: GitFile, staged: Boolean, onPick: (Pick) -> Unit, onToggl
         name, detail = listOfNotNull(kindWord(f.kind), f.old?.let { "from $it" }, folder).joinToString(" · "), copy = false,
         leading = { KindBadge(f.kind) },
         trailing = {
-            androidx.compose.material3.IconButton(onToggle) {
-                Icon(if (staged) Icons.Rounded.Remove else Icons.Rounded.Add, if (staged) "Unstage $name" else "Stage $name", tint = p.label)
-            }
+            GlassIconButton(if (staged) Icons.Rounded.Remove else Icons.Rounded.Add, if (staged) "Unstage $name" else "Stage $name", onToggle)
         },
         onClick = { onPick(Pick(f, staged)) },
     )
@@ -214,8 +211,8 @@ private fun ConfirmAction(pd: Pending, onDismiss: () -> Unit, onConfirm: () -> U
     }
     GlassAlert(
         onDismiss, title = { Text(title) }, text = { Text(text) },
-        confirm = { TextButton(onConfirm) { Text(verb, color = if (pd.action == "revert") MaterialTheme.colorScheme.error else glassPaletteOf().accent) } },
-        dismiss = { TextButton(onDismiss) { Text("Cancel") } },
+        confirm = { GlassAlertButton(verb, destructive = pd.action == "revert", main = pd.action != "revert", onClick = onConfirm) },
+        dismiss = { GlassAlertButton("Cancel", onClick = onDismiss) },
     )
 }
 
@@ -295,7 +292,7 @@ private fun DiffPage(mttyd: Mttyd, root: String, pick: Pick, error: GitError?, o
                                 val shut = collapsed[hi] == true
                                 item(key = "h$hi") {
                                     HunkHeader(
-                                        h, shut, Modifier.animateItem(),
+                                        h, shut, glassItem(),
                                         actions = !full && !untracked,
                                         staged = pick.staged,
                                         onToggle = { collapsed[hi] = !shut },
@@ -306,12 +303,10 @@ private fun DiffPage(mttyd: Mttyd, root: String, pick: Pick, error: GitError?, o
                                     val shown = more[hi] ?: HUNK_LINES
                                     val lines = h.lines.take(shown)
                                     items(lines.size, key = { "l$hi.$it" }) { li ->
-                                        DiffRow(lines[li], marks[hi][li], ext, colors, app, gutter, style, wrap, Modifier.animateItem())
+                                        DiffRow(lines[li], marks[hi][li], ext, colors, app, gutter, style, wrap, glassItem())
                                     }
                                     if (h.lines.size > shown) item(key = "m$hi") {
-                                        TextButton({ more[hi] = shown + HUNK_LINES }, Modifier.padding(horizontal = GlassTokens.margin).animateItem()) {
-                                            Text("Show ${minOf(HUNK_LINES, h.lines.size - shown)} more of ${h.lines.size - shown} lines", color = p.accent)
-                                        }
+                                        GlassButton("Show ${minOf(HUNK_LINES, h.lines.size - shown)} more of ${h.lines.size - shown} lines", glassItem().padding(horizontal = GlassTokens.margin)) { more[hi] = shown + HUNK_LINES }
                                     }
                                 }
                             }
@@ -343,10 +338,10 @@ private fun HunkHeader(h: DiffHunk, shut: Boolean, modifier: Modifier, actions: 
             style = GlassTokens.caption1.copy(fontFamily = FontFamily.Monospace), color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         if (actions) {
-            if (staged) TextButton({ onAction("unstage") }) { Text("Unstage", style = GlassTokens.footnote, color = p.label) }
+            if (staged) GlassButton("Unstage") { onAction("unstage") }
             else {
-                TextButton({ onAction("stage") }) { Text("Stage", style = GlassTokens.footnote, color = p.label) }
-                TextButton({ onAction("revert") }) { Text("Revert", style = GlassTokens.footnote, color = MaterialTheme.colorScheme.error) }
+                GlassButton("Stage") { onAction("stage") }
+                GlassButton("Revert", destructive = true) { onAction("revert") }
             }
         }
     }

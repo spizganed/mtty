@@ -56,6 +56,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.Color
 
 /**
  * The top of a session in the Glass style, one row: the sessions button at the start (it opens [SessionsDrawer]), the title in a
@@ -128,24 +133,56 @@ private val DRAWER_WIDTH = 320.dp
 private const val DRAWER_SHARE = 0.85f
 
 /**
- * What the sessions drawer offers besides the sessions: a new chat or shell, the pages of the home, the desktop, and a close for each
- * session. The app gives it ([MainActivity]); a bubble has no drawer. [page] takes the id of a top page ([GLASS_TABS]).
+ * What the sessions drawer offers besides the sessions: a new chat or shell, the pages of the home, the desktop, a close for each
+ * session, the earlier chats ([history]) and their resume. The app gives it ([MainActivity]); a bubble has no drawer. [page] takes
+ * the id of a top page ([GLASS_TABS]).
  */
-internal class SessionNav(val newChat: () -> Unit, val newShell: () -> Unit, val page: (String) -> Unit, val desktop: () -> Unit, val close: (Session) -> Unit)
+internal class SessionNav(
+    val newChat: () -> Unit, val newShell: () -> Unit, val page: (String) -> Unit, val desktop: () -> Unit, val close: (Session) -> Unit,
+    val history: kotlinx.coroutines.flow.StateFlow<List<HistoryEntry>?>, val resume: (HistoryEntry) -> Unit,
+)
 
 internal val LocalSessionNav = androidx.compose.runtime.staticCompositionLocalOf<SessionNav?> { null }
 
+/** One project of the drawer: its folder, the sessions open in it, and its earlier chats that no session shows. */
+internal data class DrawerGroup(val path: String, val sessions: List<Session>, val recent: List<HistoryEntry>)
+
+/** Ours: the earlier chats in the drawer, at most, and at most for one project. All of them are on the Chats page. */
+internal const val DRAWER_RECENT = 12
+internal const val DRAWER_RECENT_EACH = 3
+
 /**
- * The menu drawer: the one navigation of the app, from a chat, a terminal and every top page of the home. The open sessions in a
- * glass panel that slides in from the start edge over a dim screen. A tap on a session shows it and closes the panel; a tap on the
- * dim part or Back closes it. The panel also starts a chat or a shell, closes a session (two taps: the first arms the button) and
- * opens the top pages of the home ([SessionNav]); [page] is the top page on screen (it gets the check), null over a session.
+ * The drawer list, by project. The project of [current] comes first, then the projects with open sessions, then the projects of
+ * the newest earlier chats. An earlier chat that a session shows, a failed run and a chat that runs outside mtty are not in it.
+ */
+internal fun drawerGroups(sessions: List<Session>, history: List<HistoryEntry>, current: String?): List<DrawerGroup> {
+    val open = sessions.mapNotNullTo(HashSet()) { it.chat }
+    val recent = history.asSequence().filter { it.id !in open && it.failed == null && !it.external }.sortedByDescending { it.modified }
+        .groupBy { it.cwd }.mapValues { it.value.take(DRAWER_RECENT_EACH) }
+    var left = DRAWER_RECENT
+    val kept = recent.entries.sortedByDescending { g -> g.value.first().modified }.associate { g ->
+        g.key to g.value.take(left.coerceAtLeast(0)).also { left -= it.size }
+    }
+    val live = sessions.groupBy { it.path }
+    val here = sessions.firstOrNull { it.name == current }?.path
+    val paths = (listOfNotNull(here) + live.keys + kept.filterValues { it.isNotEmpty() }.keys).distinct()
+    return paths.map { DrawerGroup(it, live[it].orEmpty(), kept[it].orEmpty()) }
+}
+
+/**
+ * The menu drawer: the one navigation of the app, from a chat, a terminal and every top page of the home. A glass panel slides in
+ * from the start edge over a dim screen; a tap on the dim part or Back closes it. The list holds the projects: the open sessions
+ * of each (a tap shows one; the close button closes it on the second tap) and its recent earlier chats (a tap resumes one).
+ * The actions sit at the foot, in reach of the thumb: New Chat, New Shell, the Desktop (Settings, Appearance) and the top pages
+ * of the home ([SessionNav]); [page] is the top page on screen (it is in the accent), null over a session.
  */
 @Composable
 internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Session) -> Unit, page: String? = null, onClose: () -> Unit) {
     val nav = LocalSessionNav.current
     val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
     val desktopRow = rememberPref(prefs, TABBAR_DESKTOP) { it.getBoolean(TABBAR_DESKTOP, false) }
+    val history by (nav?.history ?: remember { kotlinx.coroutines.flow.MutableStateFlow<List<HistoryEntry>?>(null) }).collectAsState()
+    val groups = remember(tabs, history, current) { drawerGroups(tabs, history.orEmpty(), current) }
     FadeDialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { close ->
         val p = glassPaletteOf()
         val slide = remember { androidx.compose.animation.core.Animatable(-1f) }
@@ -167,61 +204,89 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                     .graphicsLayer { translationX = slide.value * (size.width + GlassTokens.gap.toPx()) }
                     .statusBarsPadding().navigationBarsPadding().padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
                     // A dialog window has no blur source: the ground of the app under a glass tint and edge.
-                    .clip(shape).background(p.content).glass(shape)
-                    .verticalScroll(rememberScrollState())
-                    .padding(vertical = GlassTokens.margin),
-                verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
+                    .clip(shape).background(p.content).glass(shape),
             ) {
-                Row(Modifier.padding(horizontal = GlassTokens.margin), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Sessions", Modifier.weight(1f), style = GlassTokens.title2, color = p.label)
-                    if (nav != null) GlassIconButton(Icons.Rounded.Add, "New Chat", { close(); nav.newChat() })
-                }
-                if (tabs.isNotEmpty()) Box(Modifier.padding(horizontal = 8.dp)) {
-                    GlassGroup {
-                        tabs.forEach { s ->
-                            val harness = s.window.takeIf { it != "shell" }
-                            // The chat title first: chats of one folder differ only by it. Then the folder and the state.
-                            val state = when { s.prompt != null -> "Waiting for you"; s.busy -> "Working"; else -> null }
-                            val detail = listOfNotNull(shortPath(s.path).ifEmpty { null }, state).joinToString(" · ")
-                            val title = if (harness == null) s.title.ifBlank { s.name } else s.title.ifBlank { "New chat" }
-                            row {
-                                GlassRow(
-                                    title, detail = detail, copy = false,
-                                    leading = {
-                                        val brand = harness?.let(::brandOfHarness)
-                                        if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, if (s.name == current) p.accent else p.secondary, 24.dp)
-                                        else Icon(Icons.Rounded.Terminal, null, Modifier.size(24.dp), tint = if (s.name == current) p.accent else p.secondary)
-                                    },
-                                    trailing = {
-                                        if (s.name == current) Icon(Icons.Rounded.Check, "Shown now", Modifier.size(22.dp), tint = p.accent)
-                                        if (nav != null) DrawerClose(title, armed == s.name) {
-                                            if (armed == s.name) { armed = null; nav.close(s); if (s.name == current) close() } else armed = s.name
-                                        }
-                                    },
-                                ) { close(); if (s.name != current) onTab(s) }
+                Text("Sessions", Modifier.padding(start = GlassTokens.margin, end = GlassTokens.margin, top = GlassTokens.margin, bottom = Space.sm), style = GlassTokens.title2, color = p.label)
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = GlassTokens.gap)
+                        .animateContentSize(GlassMotion.settle()),
+                ) {
+                    if (groups.isEmpty()) GlassNote("No chat is open. Start one below.")
+                    groups.forEach { g ->
+                        GlassGroup(header = folderName(g.path) ?: "Other") {
+                            g.sessions.forEach { s ->
+                                val harness = s.window.takeIf { it != "shell" }
+                                val state = when { s.prompt != null -> "Waiting for you"; s.busy -> "Working"; harness == null -> "Shell"; else -> "Open" }
+                                val title = if (harness == null) s.title.ifBlank { s.name } else s.title.ifBlank { "New chat" }
+                                row {
+                                    GlassRow(
+                                        title, detail = state, copy = false,
+                                        leading = { DrawerMark(harness, if (s.name == current) p.accent else p.label) },
+                                        trailing = {
+                                            if (s.name == current) Icon(Icons.Rounded.Check, "Shown now", Modifier.size(22.dp), tint = p.accent)
+                                            if (nav != null) DrawerClose(title, armed == s.name) {
+                                                if (armed == s.name) { armed = null; nav.close(s); if (s.name == current) close() } else armed = s.name
+                                            }
+                                        },
+                                    ) { close(); if (s.name != current) onTab(s) }
+                                }
+                            }
+                            g.recent.forEach { e ->
+                                row {
+                                    GlassRow(
+                                        e.title.ifBlank { "Chat" }, detail = "${agentLabel(e.harness)} · ${e.whenText()}", copy = false,
+                                        leading = { DrawerMark(e.harness, p.secondary) },
+                                    ) { close(); nav?.resume?.invoke(e) }
+                                }
                             }
                         }
                     }
-                }
-                if (nav != null) Box(Modifier.padding(horizontal = 8.dp)) {
-                    GlassGroup {
-                        row { GlassRow("New Shell", icon = Icons.Rounded.Terminal) { close(); nav.newShell() } }
-                        if (desktopRow) row { GlassRow("Desktop", icon = Icons.Rounded.DesktopWindows) { close(); nav.desktop() } }
+                    if (nav != null && history.orEmpty().isNotEmpty()) Box(Modifier.padding(top = GlassTokens.gap)) {
+                        GlassGroup { row { GlassRow("All Chats and Search", icon = Icons.Rounded.History, chevron = true, copy = false) { close(); nav.page("chats") } } }
                     }
                 }
-                if (nav != null) Box(Modifier.padding(horizontal = 8.dp)) {
-                    GlassGroup {
-                        // The top pages of the home. The page on screen has the check; a tap on it only closes the drawer.
-                        GLASS_TABS.forEach { t ->
-                            row {
-                                GlassRow(
-                                    t.label, icon = t.icon, copy = false,
-                                    trailing = if (t.id == page) ({ Icon(Icons.Rounded.Check, "Shown now", Modifier.size(22.dp), tint = p.accent) }) else null,
-                                    chevron = t.id != page,
-                                ) { close(); if (t.id != page) nav.page(t.id) }
-                            }
-                        }
-                    }
+                if (nav != null) DrawerFoot(page, desktopRow, nav, close)
+            }
+        }
+    }
+}
+
+/** The mark of a session or an earlier chat in the drawer: the brand of its agent, or the terminal for a shell. */
+@Composable
+private fun DrawerMark(harness: String?, tint: Color) {
+    val brand = harness?.takeIf { it != "shell" }?.let(::brandOfHarness)
+    if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, tint, 24.dp)
+    else Icon(Icons.Rounded.Terminal, null, Modifier.size(24.dp), tint = tint)
+}
+
+/**
+ * The foot of the drawer, in reach of the thumb: New Chat (the main action), New Shell and the Desktop, and under them the top
+ * pages of the home in one capsule, as the tab bar had them: an icon and a label each, the page on screen in the accent.
+ */
+@Composable
+private fun DrawerFoot(page: String?, desktop: Boolean, nav: SessionNav, close: () -> Unit) {
+    val p = glassPaletteOf()
+    Column(
+        Modifier.fillMaxWidth().background(p.label.copy(alpha = 0.04f)).padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            GlassButton("New Chat", Modifier.weight(1f), icon = Icons.Rounded.Add, prominent = true) { close(); nav.newChat() }
+            GlassIconButton(Icons.Rounded.Terminal, "New Shell", { close(); nav.newShell() })
+            if (desktop) GlassIconButton(Icons.Rounded.DesktopWindows, "Desktop", { close(); nav.desktop() })
+        }
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(p.group).padding(4.dp)) {
+            GLASS_TABS.forEach { t ->
+                val on = t.id == page
+                val ink by androidx.compose.animation.animateColorAsState(if (on) p.accent else p.label, GlassMotion.fade(), label = "pageInk")
+                val fill by androidx.compose.animation.animateColorAsState(if (on) p.label.copy(alpha = 0.12f) else Color.Transparent, GlassMotion.fade(), label = "pageFill")
+                Column(
+                    Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(50)).background(fill)
+                        .selectable(on, role = Role.Tab) { close(); if (!on) nav.page(t.id) },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(t.icon, null, Modifier.size(22.dp), tint = ink)
+                    Text(t.label, style = GlassTokens.caption1, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

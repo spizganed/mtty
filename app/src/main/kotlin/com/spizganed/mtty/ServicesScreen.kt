@@ -39,7 +39,6 @@ import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VpnLock
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -254,8 +253,8 @@ private fun ServiceDetail(
         onDismissRequest = { removing = false },
         title = { Text("Remove ${s.label}?") },
         text = { Text("The service stops and its entry leaves services.toml.") },
-        confirmButton = { TextButton({ services.remove(s.id); removing = false; onRemoved() }) { Text("Remove", color = androidx.compose.material3.MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton({ removing = false }) { Text("Cancel") } },
+        confirmButton = { GlassAlertButton("Remove", destructive = true) { services.remove(s.id); removing = false; onRemoved() } },
+        dismissButton = { GlassAlertButton("Cancel") { removing = false } },
     )
 }
 
@@ -280,7 +279,7 @@ private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit, onFeat
                 GlassRow("Custom", icon = Icons.Rounded.Tune, detail = "Fill in every field yourself.", chevron = true) { onPick(custom) }
             }
         },
-        confirmButton = { TextButton(onClose) { Text("Cancel") } },
+        confirmButton = { GlassAlertButton("Cancel", onClick = onClose) },
     )
 }
 
@@ -323,7 +322,7 @@ private fun ServiceEditScreen(
     fun save() = onSave(s.copy(id = id, label = label.ifBlank { id }, command = command.trim(), cwd = cwd.ifBlank { "/root" }, port = portNum, autostart = autostart, restart = restart, env = parseEnv(env)))
     val mono = GlassTokens.body.copy(fontFamily = FontFamily.Monospace)
     val field = Modifier.fillMaxWidth().padding(horizontal = GlassTokens.gap, vertical = Space.sm)
-    ScreenFrame(if (isNew) "New Service" else "Edit Service", onBack, action = { TextButton(::save, enabled = why == null) { Text("Save") } }) {
+    ScreenFrame(if (isNew) "New Service" else "Edit Service", onBack, action = { GlassButton("Save", prominent = true, enabled = why == null, onClick = ::save) }) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
             GlassGroup(header = "Service", footer = "The command runs in bash in the Linux system, in the folder.") {
                 row { OutlinedTextField(label, { label = it }, field, placeholder = { Text("Name") }, singleLine = true) }

@@ -495,15 +495,35 @@ export function queuedPrompt(attachment) {
  * (`<task-notification>` with a `<summary>`), or a prompt from a schedule. It is no bubble of the user. Returns '' for a human prompt.
  */
 const decodeEntities = t => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+/**
+ * A `<task-notification>` of Claude Code (also written by the ACP bridge for a subagent that ended): a background task
+ * ended, or a monitor sent an event. Returns null for any other text. [text] is the summary, [event] the line that a monitor
+ * saw, [status] completed, failed, killed or stopped (no status: an event, the task runs on), [tool] the call that started it.
+ */
+export function taskNotice(raw) {
+  if (typeof raw !== 'string' || !raw.includes('<task-notification>')) return null;
+  const tag = n => decodeEntities(new RegExp(`<${n}>([\\s\\S]*?)</${n}>`).exec(raw)?.[1]?.trim() || '');
+  const event = tag('event'), status = tag('status'), tool = tag('tool-use-id');
+  return {
+    text: shortSummary(tag('summary')) || 'A background task sent an update', task: true,
+    ...(event ? { event: event.length > 400 ? `${event.slice(0, 397)}...` : event } : {}),
+    ...(status ? { status } : {}), ...(tool ? { tool } : {}),
+  };
+}
+
+// A summary in one line. A finished background command names the whole command: keep its first words.
+function shortSummary(summary) {
+  const task = /^Background command "([\s\S]*)" (completed|failed|was stopped)(.*)$/.exec(summary);
+  if (task) { const cmd = task[1].replace(/\s+/g, ' ').trim(); return `Background command "${cmd.length > 40 ? `${cmd.slice(0, 37)}...` : cmd}" ${task[2]}${task[3]}`; }
+  return summary.length > 160 ? `${summary.slice(0, 157)}...` : summary;
+}
+
 export function queuedNotice(attachment) {
   const a = attachment;
   if (a?.type !== 'queued_command' || queuedPrompt(a)) return '';
   const raw = typeof a.prompt === 'string' ? a.prompt : Array.isArray(a.prompt) ? a.prompt.map(b => b?.text || '').join('\n') : '';
   const summary = decodeEntities(/<summary>([\s\S]*?)<\/summary>/.exec(raw)?.[1]?.trim() || '');
-  // A finished background command names the whole command: keep its first words.
-  const task = /^Background command "([\s\S]*)" (completed|failed|was stopped)(.*)$/.exec(summary);
-  if (task) { const cmd = task[1].replace(/\s+/g, ' ').trim(); return `Background command "${cmd.length > 40 ? `${cmd.slice(0, 37)}...` : cmd}" ${task[2]}${task[3]}`; }
-  if (summary) return summary.length > 160 ? `${summary.slice(0, 157)}...` : summary;
+  if (summary) return shortSummary(summary);
   if (a.commandMode === 'task-notification' || a.origin?.kind === 'task-notification') return 'A background task sent an update';
   const text = raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
   const who = a.origin?.kind && a.origin.kind !== 'human' ? a.origin.kind : (a.commandMode && a.commandMode !== 'prompt' ? a.commandMode : '');
@@ -823,4 +843,14 @@ export function limitInfo(text, now = Date.now()) {
     return { resetsAt: sec(d.getTime()) };
   }
   return { resetsAt: null };
+}
+
+// The subagent marks of a Claude Code tool result (D4). running: the subagent works on after this result, until a notice
+// names its call: a background subagent ("Async agent launched"), or a SendMessage that resumed a subagent (its result names
+// resumedAgentId). subagent: the call starts a subagent (the SendMessage).
+export function subagentResult(text) {
+  // The whole result is the JSON of SendMessage. A command output that only quotes the key (a grep of this file) is no subagent.
+  let resumed = false;
+  if (text.startsWith('{')) try { resumed = typeof JSON.parse(text)?.resumedAgentId === 'string'; } catch {}
+  return resumed ? { running: true, subagent: true } : /^Async agent launched/.test(text) ? { running: true } : {};
 }

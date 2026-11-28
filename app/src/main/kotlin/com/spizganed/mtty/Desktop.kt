@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.Android
@@ -24,6 +25,9 @@ import androidx.compose.material.icons.rounded.SportsEsports
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -60,7 +64,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.collectAsState
@@ -433,7 +436,7 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
             if (running) GlassGroup { row { GlassActionRow("Stop the desktop", icon = androidx.compose.material.icons.Icons.Rounded.Stop, destructive = true) { running = false; scope.launch { userland.stopDesktop() } } } }
             if (busy.isNotEmpty() && lines.isEmpty()) GlassNote(busy)
             error?.let { GlassNote(it, error = true) }
-            androidx.compose.animation.AnimatedVisibility(lines.isNotEmpty()) { LogBox(lines, Modifier.padding(bottom = GlassTokens.margin)) }
+            GlassReveal(lines.isNotEmpty()) { LogBox(lines, Modifier.padding(bottom = GlassTokens.margin)) }
         }
         GlassNote("A Linux desktop on this phone. It opens in landscape. More desktops: ~/.config/mtty/desktops (see README.txt).")
     }
@@ -655,11 +658,18 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
                     )
                 }
                 // The keys row of the terminal floats over the bottom of the desktop. It shows and hides with the button at the side.
-                if (keysShown) Box(Modifier.align(Alignment.BottomCenter).padding(end = SIDE_BAR)) {
+                androidx.compose.animation.AnimatedVisibility(
+                    keysShown, Modifier.align(Alignment.BottomCenter).padding(end = SIDE_BAR),
+                    enter = androidx.compose.animation.fadeIn(GlassMotion.fade()), exit = androidx.compose.animation.fadeOut(GlassMotion.fade()),
+                ) {
                     val ctrl = client.ctrl; val alt = client.alt; val shift = client.shift
                     KeysTray(keys, latched = { k -> (k.latch == "ctrl" && ctrl) || (k.latch == "alt" && alt) || (k.latch == "shift" && shift) }, hold = { k -> holdKeysym(k)?.let { sym -> { down: Boolean -> client.key(sym, down) } } }) { k -> desktopKey(client, k) }
                 }
-                if (padShown) {
+                androidx.compose.animation.AnimatedVisibility(
+                    padShown, Modifier.fillMaxSize(),
+                    enter = androidx.compose.animation.fadeIn(GlassMotion.fade()), exit = androidx.compose.animation.fadeOut(GlassMotion.fade()),
+                ) {
+                  Box(Modifier.fillMaxSize()) {
                     // The camera: a drag anywhere (under the buttons) moves the pointer by the finger's change, as a mouse does.
                     Box(Modifier.fillMaxSize().padding(end = SIDE_BAR).pointerInput(client) {
                         detectDragGestures { change, drag ->
@@ -668,6 +678,7 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
                         }
                     })
                     GamePad(client, Modifier.align(Alignment.BottomCenter).padding(end = SIDE_BAR, bottom = Space.lg))
+                  }
                 }
                 Column(
                     Modifier.align(Alignment.CenterEnd).padding(Space.xs),
@@ -719,12 +730,13 @@ private fun GamePad(client: DesktopLink, modifier: Modifier) {
 /** A round gamepad button: [hold] gets true when a finger goes down and false when it lifts. */
 @Composable
 private fun PadButton(label: String, hold: (Boolean) -> Unit) {
-    val cs = MaterialTheme.colorScheme
+    val p = glassPaletteOf()
     val view = androidx.compose.ui.platform.LocalView.current
     var down by remember { mutableStateOf(false) }
+    val fill by androidx.compose.animation.animateColorAsState(if (down) p.accent else Color.Transparent, GlassMotion.press(), label = "padFill")
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (down) 0.92f else 1f, GlassMotion.press(), label = "padPress")
     Box(
-        Modifier.size(56.dp).clip(androidx.compose.foundation.shape.CircleShape)
-            .background(if (down) cs.primary else cs.surface.copy(alpha = 0.7f))
+        Modifier.graphicsLayer { scaleX = scale; scaleY = scale }.size(56.dp).glass(androidx.compose.foundation.shape.CircleShape, down).background(fill)
             .pointerInput(hold) {
                 detectTapGestures(onPress = {
                     down = true
@@ -735,7 +747,7 @@ private fun PadButton(label: String, hold: (Boolean) -> Unit) {
             }
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = if (down) cs.onPrimary else cs.onSurface, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+    ) { Text(label, style = GlassTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = if (down) p.onAccent else p.label, maxLines = 1) }
 }
 
 /** The width of the column of buttons at the right edge of the desktop. */
@@ -744,14 +756,17 @@ private val SIDE_BAR = 56.dp
 /** A round button at the side of the desktop, on a dim disc so it shows on any picture. [on]: filled with the accent. */
 @Composable
 private fun SideButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    androidx.compose.material3.FilledIconButton(
-        onClick, Modifier.size(48.dp),
-        colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
-            containerColor = if (on) cs.primary else cs.surface.copy(alpha = 0.8f),
-            contentColor = if (on) cs.onPrimary else cs.onSurface,
-        ),
-    ) { Icon(icon, label) }
+    val p = glassPaletteOf()
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.9f else 1f, GlassMotion.press(), label = "sidePress")
+    val fill by androidx.compose.animation.animateColorAsState(if (on) p.accent else Color.Transparent, GlassMotion.fade(), label = "sideFill")
+    val ink by androidx.compose.animation.animateColorAsState(if (on) p.onAccent else p.label, GlassMotion.fade(), label = "sideInk")
+    Box(
+        Modifier.graphicsLayer { scaleX = scale; scaleY = scale }.size(48.dp).glass(androidx.compose.foundation.shape.CircleShape, pressed).background(fill)
+            .clickable(interaction, null, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, label, tint = ink) }
 }
 
 /** The X keysyms of the named keys of a combo (see [Combo.NAMED]). */
@@ -854,7 +869,7 @@ fun ToolsSettings() {
         }
         error?.let { GlassNote(it, error = true) }
         // The output of the install, live and after a failure.
-        androidx.compose.animation.AnimatedVisibility(liveLog.isNotEmpty() && (busy != null || error != null)) { LogBox(liveLog, Modifier.padding(bottom = GlassTokens.margin)) }
+        GlassReveal(liveLog.isNotEmpty() && (busy != null || error != null)) { LogBox(liveLog, Modifier.padding(bottom = GlassTokens.margin)) }
         GlassGroup { row { GlassRow("Install log", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Article, chevron = true) { log = userland.moduleLog() } } }
     }
     log?.let { text ->
@@ -862,7 +877,7 @@ fun ToolsSettings() {
             onDismissRequest = { log = null },
             title = { Text("Install log") },
             text = { Text(text, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = TextSize.small, textAlign = androidx.compose.ui.text.style.TextAlign.Start) },
-            confirmButton = { TextButton({ log = null }) { Text("Close") } },
+            confirmButton = { GlassAlertButton("Close", main = true) { log = null } },
         )
     }
 }

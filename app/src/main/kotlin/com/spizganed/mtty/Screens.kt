@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -34,7 +35,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.AnimatedVisibility
@@ -78,10 +78,7 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
@@ -90,7 +87,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
@@ -143,15 +139,6 @@ enum class Screen(val depth: Int) { Main(0), Glass(1), Files(1), Changes(2), Abo
 internal fun ScreenFrame(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null, icon: ImageVector? = null, menu: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     // Glass: a large title under a bar with a back arrow ([onBack]), or the menu button on a top page of the home.
     GlassFrame(title, actions = action?.let { a -> { a() } }, menu = menu, onBack = onBack) { content() }
-}
-
-/** A group of related settings on the surface colour. */
-@Composable
-internal fun SettingsCard(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(MaterialTheme.colorScheme.surface).padding(Space.lg),
-        content = content,
-    )
 }
 
 @Composable
@@ -287,15 +274,15 @@ fun SettingsScreen(
         onDismissRequest = { showErrors = false },
         title = { Text("Errors of mttyd") },
         text = { Text(errors.takeLast(20).joinToString("\n\n").ifBlank { "No error in the last 24 hours." }, fontSize = TextSize.caption, fontFamily = FontFamily.Monospace) },
-        confirmButton = { TextButton({ showErrors = false }) { Text("Close") } },
+        confirmButton = { GlassAlertButton("Close", main = true) { showErrors = false } },
         // All logs of the app, mttyd and fastroot in one text file, keys and tokens removed (Logs.share): for a bug report.
         dismissButton = {
-            TextButton({
+            GlassAlertButton("Share Logs") {
                 showErrors = false
                 val app = errorsContext.applicationContext as App
                 val d = app.userland.installed.value
                 Logs.share(errorsContext, d?.label, d?.let { File(app.userland.root(it), "root/.config/mtty/errors.log") })
-            }) { Text("Share Logs") }
+            }
         },
     )
     fun pageOf(start: String?) = when (start) { "accounts", "opencode" -> SettingsPage.AllAccounts; "agents" -> SettingsPage.Agents; else -> SettingsPage.entries.firstOrNull { it.name == start } }
@@ -585,7 +572,7 @@ private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: 
                 row {
                     GlassRow(
                         p.name, copy = false, leading = brandMark(p.name), detail = if (p.hasKey) "Key set" else "No key", onLongClick = if (p.hasKey) ({ onKey(p.id, "") }) else null,
-                        trailing = { if (p.hasKey) TextButton({ onKey(p.id, "") }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+                        trailing = { if (p.hasKey) GlassButton("Remove", icon = androidx.compose.material.icons.Icons.Rounded.Delete) { onKey(p.id, "") } },
                         chevron = true,
                     ) { keyFor = p }
                 }
@@ -603,8 +590,8 @@ private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: 
                     label = { Text("Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                 )
             },
-            confirmButton = { TextButton({ onKey(p.id, key); keyFor = null }, enabled = key.length >= 8) { Text("Save") } },
-            dismissButton = { TextButton({ keyFor = null }) { Text("Cancel") } },
+            confirmButton = { GlassAlertButton("Save", main = true, enabled = key.length >= 8) { onKey(p.id, key); keyFor = null } },
+            dismissButton = { GlassAlertButton("Cancel") { keyFor = null } },
         )
     }
 }
@@ -631,8 +618,8 @@ private fun LocalAiSettings(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${local[id]?.name ?: id}?") },
             text = { Text(if (local[id]?.custom == true) "The model file is deleted and the model leaves the list." else "The model file is deleted. You can install it again.") },
-            confirmButton = { TextButton({ mttyd.localAi.remove(id); removing = null }) { Text("Remove") } },
-            dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
+            confirmButton = { GlassAlertButton("Remove", destructive = true) { mttyd.localAi.remove(id); removing = null } },
+            dismissButton = { GlassAlertButton("Cancel") { removing = null } },
         )
     }
     GlassGroup(header = "Models", footer = "Models that run on this phone, with Oh My Pi. Up to 4B runs well on a mid-range phone. Low-end phones can be too slow for any model. Flagship phones run larger ones.") {
@@ -681,9 +668,8 @@ private fun HuggingFaceSearch(mttyd: Mttyd) {
         query, { query = it }, Modifier.fillMaxWidth(),
         placeholder = { Text("Search, or paste a link") }, singleLine = true,
         trailingIcon = {
-            if (searching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            else IconButton({ if (query.isNotBlank()) { searching = true; mttyd.hf.search(query) } }) {
-                Icon(Icons.Rounded.Search, "Search")
+            androidx.compose.animation.Crossfade(searching, animationSpec = GlassMotion.fade(), label = "hfSearch") { busy ->
+                if (busy) GlassSpinner() else GlassIconButton(Icons.Rounded.Search, "Search", { if (query.isNotBlank()) { searching = true; mttyd.hf.search(query) } })
             }
         },
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
@@ -751,11 +737,11 @@ private fun OpenRouterSettings(hasKey: Boolean, onKey: (String) -> Unit) {
                         key, { key = it.trim() }, Modifier.fillMaxWidth(),
                         label = { Text("Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     )
-                    TextButton({ key = clipboard.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty() }) { Text("Paste") }
+                    GlassButton("Paste", Modifier.padding(top = Space.sm), icon = androidx.compose.material.icons.Icons.Rounded.ContentPaste) { key = clipboard.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty() }
                 }
             },
-            confirmButton = { TextButton({ onKey(key); asking = false }, enabled = key.length >= 10) { Text("Save") } },
-            dismissButton = { TextButton({ asking = false }) { Text("Cancel") } },
+            confirmButton = { GlassAlertButton("Save", main = true, enabled = key.length >= 10) { onKey(key); asking = false } },
+            dismissButton = { GlassAlertButton("Cancel") { asking = false } },
         )
     }
 }

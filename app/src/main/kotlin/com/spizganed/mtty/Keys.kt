@@ -337,13 +337,13 @@ private fun KeyGrid(prefs: KeysPrefs) {
     var drag by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val shake = if (!Motion.reduced()) {
         androidx.compose.animation.core.rememberInfiniteTransition(label = "shake")
-            .animateFloat(-1.5f, 1.5f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(140), androidx.compose.animation.core.RepeatMode.Reverse), label = "angle").value
+            .animateFloat(-1.5f, 1.5f, androidx.compose.animation.core.infiniteRepeatable(GlassMotion.wiggle(), androidx.compose.animation.core.RepeatMode.Reverse), label = "angle").value
     } else 0f
     val cols = KeysLayout.perRow
     val rows = ((list.size + cols - 1) / cols).coerceAtLeast(1)
     val gap = Space.xs
     val tileH = KeysLayout.height.dp
-    Box(Modifier.fillMaxWidth().clip(Corners.large).background(cs.surface).padding(Space.sm)) {
+    Box(Modifier.fillMaxWidth().clip(Corners.large).background(trayColor()).padding(Space.sm)) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(tileH * rows + gap * (rows - 1))) {
             val tileW = (maxWidth - gap * (cols - 1)) / cols
             val stepX = with(density) { (tileW + gap).toPx() }
@@ -414,14 +414,14 @@ private fun KeyGrid(prefs: KeysPrefs) {
 private fun ComboKeyboard(mods: Set<String>, base: String?, onKey: (String) -> Unit) {
     val cs = MaterialTheme.colorScheme
     Column(
-        Modifier.fillMaxWidth().clip(Corners.large).background(cs.surface).padding(Space.xs),
+        Modifier.fillMaxWidth().clip(Corners.large).background(trayColor()).padding(Space.xs),
         verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         Combo.LAYOUT.forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(Space.xxs)) {
                 row.forEach { name ->
                     val on = name in mods || name == base
-                    val fill by androidx.compose.animation.animateColorAsState(if (on) cs.primary else capColor(), androidx.compose.animation.core.tween(Motion.SMALL), label = "cap")
+                    val fill by androidx.compose.animation.animateColorAsState(if (on) glassPaletteOf().accent else capColor(), GlassMotion.fade(), label = "cap")
                     // Wide keys (Space, Shift and the like) take more room, as on a real keyboard.
                     val wide = if (name == "space") 3f else if (name.length > 1 && !name.startsWith("f")) 1.5f else 1f
                     Box(
@@ -429,7 +429,7 @@ private fun ComboKeyboard(mods: Set<String>, base: String?, onKey: (String) -> U
                             .semantics { contentDescription = Combo.cap(name) + if (on) ", picked" else "" },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(Combo.cap(name), color = if (on) cs.onPrimary else cs.onSurface, fontSize = TextSize.caption, maxLines = 1)
+                        Text(Combo.cap(name), style = GlassTokens.caption1, color = if (on) glassPaletteOf().onAccent else cs.onSurface, maxLines = 1)
                     }
                 }
             }

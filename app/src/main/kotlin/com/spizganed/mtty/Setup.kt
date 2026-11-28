@@ -7,8 +7,6 @@ import androidx.compose.material.icons.rounded.BatteryFull
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Notifications
 import android.Manifest
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.selection.toggleable
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -20,16 +18,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,13 +38,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -65,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -89,15 +75,10 @@ fun SetupScreen(userland: Userland, onInstall: (Distro, Set<String>) -> Unit) {
     BackHandler(page == Page.KeepAlive) { page = Page.Welcome }
     BackHandler(page == Page.Install && !running) { page = Page.KeepAlive }
 
+    val reduced = Motion.reduced()
     AnimatedContent(
         page,
-        transitionSpec = {
-            if (targetState > initialState) {
-                slideInHorizontally(tween(Motion.SCREEN, easing = LinearOutSlowInEasing)) { it } togetherWith fadeOut(tween(Motion.SMALL))
-            } else {
-                fadeIn(tween(Motion.SMALL)) togetherWith slideOutHorizontally(tween(Motion.SMALL, easing = FastOutLinearInEasing)) { it }
-            }
-        },
+        transitionSpec = { GlassMotion.push(targetState > initialState, reduced) },
         label = "setup",
     ) { p ->
         when (p) {
@@ -114,23 +95,26 @@ fun SetupScreen(userland: Userland, onInstall: (Distro, Set<String>) -> Unit) {
 /** A setup page: black, in the safe area, the content scrolls, the main action is at the bottom. */
 @Composable
 private fun SetupFrame(action: String?, enabled: Boolean = true, onAction: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
-        Column(Modifier.weight(1f).padding(horizontal = Space.lg).verticalScroll(rememberScrollState()).padding(top = Space.xl, bottom = Space.lg)) {
+    Column(Modifier.fillMaxSize().background(glassPaletteOf().content).safeDrawingPadding()) {
+        Column(Modifier.weight(1f).padding(horizontal = GlassTokens.margin).verticalScroll(rememberScrollState()).padding(top = Space.xl, bottom = GlassTokens.margin)) {
             content()
         }
-        if (action != null) {
-            Button(onAction, Modifier.fillMaxWidth().padding(Space.lg).heightIn(min = 52.dp), enabled = enabled) { Text(action) }
+        // The main action fades in and out with the page state (the Try again button of a failed install).
+        val last = remember { arrayOf("") }
+        if (action != null) last[0] = action
+        GlassReveal(action != null) {
+            GlassButton(last[0], Modifier.fillMaxWidth().padding(GlassTokens.margin), prominent = true, enabled = enabled, onClick = onAction)
         }
     }
 }
 
 @Composable
 private fun Title(text: String) =
-    Text(text, Modifier.padding(bottom = Space.sm), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+    Text(text, Modifier.padding(bottom = Space.sm), style = GlassTokens.title2, color = glassPaletteOf().label)
 
 @Composable
 private fun Body(text: String, modifier: Modifier = Modifier) =
-    Text(text, modifier, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.body)
+    Text(text, modifier, style = GlassTokens.subhead, color = glassPaletteOf().secondary)
 
 /** Free space in the app's files, in MB. */
 private fun freeMb(context: Context) = context.filesDir.usableSpace shr 20
@@ -149,47 +133,18 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
         Title("Welcome to mtty")
         Body("mtty runs coding agents, such as Claude Code, on a Linux system inside the app. Pick the Linux system to install.")
         Spacer(Modifier.height(Space.lg))
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Distro.ordered.filter { it.listed }.forEachIndexed { n, d ->
-                // Ubuntu first, then the others under their own heading.
-                if (n == 1) Text("Other systems", Modifier.padding(top = Space.md, bottom = Space.xs), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold)
-                val on = d == distro
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(Corners.large)
-                        .background(MaterialTheme.colorScheme.surface)
-                        .clickable { onDistro(d) }.padding(horizontal = Space.lg, vertical = Space.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BrandIcon(d.brand, MaterialTheme.colorScheme.onSurface, 24.dp)
-                    Spacer(Modifier.width(Space.md))
-                    Column(Modifier.weight(1f)) {
-                        Text(d.label + if (d == Distro.RECOMMENDED) " (recommended)" else "", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                        Text("${d.line} ${d.size} MB download.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
-                    }
-                    if (on) Icon(Icons.Rounded.Check, "Picked", tint = MaterialTheme.colorScheme.primary)
-                }
-            }
-        }
+        // Ubuntu first, then the others under their own heading.
+        val listed = Distro.ordered.filter { it.listed }
+        listed.take(1).takeIf { it.isNotEmpty() }?.let { first -> GlassGroup { first.forEach { d -> row { DistroRow(d, d == distro) { onDistro(d) } } } } }
+        if (listed.size > 1) GlassGroup(header = "Other systems") { listed.drop(1).forEach { d -> row { DistroRow(d, d == distro) { onDistro(d) } } } }
         val offered = MODULES.filter { distro in it.distros }
         if (offered.isNotEmpty()) {
-            Spacer(Modifier.height(Space.lg))
-            Text("Optional tools", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-            Body("Install them now, or later in Settings, Developer tools.")
-            Spacer(Modifier.height(Space.sm))
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { offered.forEach { m ->
-                val on = m.id in modules
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(Corners.large).background(MaterialTheme.colorScheme.surface)
-                        .toggleable(on, role = Role.Checkbox) { onModules(if (on) modules - m.id else modules + m.id) }.padding(horizontal = Space.lg, vertical = Space.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(m.label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                        Text("${m.line} About ${m.sizeMb} MB.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
-                    }
-                    androidx.compose.material3.Checkbox(on, null)
+            GlassGroup(header = "Optional tools", footer = "Install them now, or later in Settings, Developer tools.") {
+                offered.forEach { m ->
+                    val on = m.id in modules
+                    row { GlassToggleRow(m.label, "${m.line} About ${m.sizeMb} MB.", on) { onModules(if (on) modules - m.id else modules + m.id) } }
                 }
-            } }
+            }
         } else if (MODULES.isNotEmpty()) {
             Spacer(Modifier.height(Space.md))
             Body("Optional developer tools need Debian or Ubuntu.")
@@ -202,6 +157,19 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
         )
         Body("Programs only for x86 PCs do not run: the phone is ARM.", Modifier.padding(top = Space.xs))
     }
+}
+
+/** One choice of the Linux system: its mark, name and download size; the check shows the pick. */
+@Composable
+private fun DistroRow(d: Distro, on: Boolean, onPick: () -> Unit) {
+    val p = glassPaletteOf()
+    val check by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, GlassMotion.settle(), label = "pick")
+    GlassRow(
+        d.label + if (d == Distro.RECOMMENDED) " (recommended)" else "", detail = "${d.line} ${d.size} MB download.", copy = false,
+        leading = { BrandIcon(d.brand, p.label, 24.dp) },
+        trailing = { Icon(Icons.Rounded.Check, "Picked", Modifier.alpha(check), tint = p.accent) },
+        onClick = onPick,
+    )
 }
 
 /** Notifications, the battery exemption and the child process limit: without them Android stops the agents. */
@@ -281,8 +249,8 @@ internal fun AccessReminder(onOpen: () -> Unit) {
         onDismissRequest = { done() },
         title = { Text("Allow app installs") },
         text = { Text("Agents can install the apps they build. Android asks on its own page.") },
-        confirmButton = { androidx.compose.material3.TextButton({ done(); onOpen() }) { Text("Open the list") } },
-        dismissButton = { androidx.compose.material3.TextButton({ done() }) { Text("Not now") } },
+        confirmButton = { GlassAlertButton("Open the list", main = true) { done(); onOpen() } },
+        dismissButton = { GlassAlertButton("Not now") { done() } },
     )
 }
 
@@ -309,37 +277,36 @@ private fun Install(steps: List<Step>, log: List<String>, running: Boolean, onRe
             steps.forEach { StepRow(it, detail = log.isEmpty()) }
         }
         // The output of the steps, live: a slow or failed step shows what it does.
-        androidx.compose.animation.AnimatedVisibility(log.isNotEmpty()) { LogBox(log, Modifier.padding(top = Space.lg)) }
+        GlassReveal(log.isNotEmpty()) { LogBox(log, Modifier.padding(top = Space.lg)) }
     }
 }
 
 @Composable
 internal fun StepRow(s: Step, detail: Boolean = true) {
+    val p = glassPaletteOf()
     Row(verticalAlignment = Alignment.Top) {
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-            when (s.state) {
-                Step.State.Done -> Icon(Icons.Rounded.Check, "Done", tint = MaterialTheme.colorScheme.primary)
-                Step.State.Failed -> Icon(Icons.Rounded.Close, "Failed", tint = MaterialTheme.colorScheme.error)
-                Step.State.Running -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                Step.State.Waiting -> Box(Modifier.size(8.dp).clip(Corners.pill).background(MaterialTheme.colorScheme.outline))
+            androidx.compose.animation.Crossfade(s.state, animationSpec = GlassMotion.fade(), label = "stepState") { state ->
+                when (state) {
+                    Step.State.Done -> Icon(Icons.Rounded.Check, "Done", tint = p.green)
+                    Step.State.Failed -> Icon(Icons.Rounded.Close, "Failed", tint = MaterialTheme.colorScheme.error)
+                    Step.State.Running -> GlassSpinner(18.dp)
+                    Step.State.Waiting -> Box(Modifier.size(8.dp).clip(Corners.pill).background(p.separator))
+                }
             }
         }
-        Spacer(Modifier.width(Space.md))
+        Spacer(Modifier.width(GlassTokens.gap))
         Column(Modifier.weight(1f)) {
-            Text(
-                s.name,
-                color = if (s.state == Step.State.Waiting) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-            )
-            if (s.state == Step.State.Running) {
-                Spacer(Modifier.height(6.dp))
-                if (s.progress != null) LinearProgressIndicator({ s.progress }, Modifier.fillMaxWidth())
-                else LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(s.name, style = GlassTokens.body, color = if (s.state == Step.State.Waiting) p.secondary else p.label)
+            // Determinate progress shows a bar; with none the spinner at the start says the step works.
+            val shown by androidx.compose.animation.core.animateFloatAsState(s.progress ?: 0f, GlassMotion.settle(), label = "stepProgress")
+            GlassReveal(s.state == Step.State.Running && s.progress != null) {
+                GlassBar(shown, Modifier.padding(top = Space.sm), color = p.accent)
             }
             if (s.detail.isNotEmpty() && (s.state == Step.State.Failed || detail && s.state != Step.State.Done)) {
                 Text(
-                    s.detail, Modifier.padding(top = Space.xs), maxLines = 3,
-                    color = if (s.state == Step.State.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = TextSize.caption,
+                    s.detail, Modifier.padding(top = Space.xs), maxLines = 3, style = GlassTokens.caption1,
+                    color = if (s.state == Step.State.Failed) MaterialTheme.colorScheme.error else p.secondary,
                 )
             }
         }

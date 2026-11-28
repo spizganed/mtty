@@ -79,11 +79,11 @@ fun SubagentsScreen(subagents: List<ChatItem.Tool>, onPick: (ChatItem.Tool) -> U
                 contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = topBar + GlassTokens.gap, bottom = GlassTokens.margin * 2),
             ) {
                 item(key = "list") {
-                    GlassGroup {
+                    Column(glassItem()) { GlassGroup {
                         subagents.forEach { t ->
                             row { GlassRow(summary(t, null).ifBlank { "Subagent" }, icon = Icons.Rounded.AccountTree, chevron = true, copy = false) { onPick(t) } }
                         }
-                    }
+                    } }
                 }
             }
             GlassSessionTop(
@@ -144,17 +144,17 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
             ) {
                 item(key = "numbers") { GlassReveal(details && steps?.stats != null) { steps?.stats?.let { Box(Modifier.padding(start = GlassTokens.margin)) { SubagentStatsLine(it, steps.done, p.secondary) } } } }
                 when {
-                    steps == null -> item(key = "loading") { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { WorkingSpinner() } }
-                    !steps.found -> item(key = "none") { GlassNote("No steps for this subagent yet. They show once the subagent starts.") }
-                    rows.isEmpty() -> item(key = "empty") { GlassNote("The subagent has no steps yet.") }
+                    steps == null -> item(key = "loading") { Box(glassItem().fillMaxWidth(), contentAlignment = Alignment.Center) { WorkingSpinner() } }
+                    !steps.found -> item(key = "none") { Box(glassItem()) { GlassNote("No steps for this subagent yet. They show once the subagent starts.") } }
+                    rows.isEmpty() -> item(key = "empty") { Box(glassItem()) { GlassNote("The subagent has no steps yet.") } }
                     else -> items(rows, key = { it.key }) { item ->
-                        Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) {
+                        Box(glassItem()) {
                             ChatTextScale { runs[item.key]?.let { GlassToolRun(it, p) } ?: GlassChatItem(item, p, mttyd) }
                         }
                     }
                 }
                 if (steps != null && steps.found && !steps.done) item(key = "working") {
-                    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(glassItem().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         WorkingSpinner(18)
                         Text("Working…", style = GlassTokens.footnote, color = p.secondary)
                     }

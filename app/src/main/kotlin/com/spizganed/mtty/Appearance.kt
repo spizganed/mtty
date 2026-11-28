@@ -41,7 +41,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -108,9 +107,12 @@ internal fun TermFontList() {
                         fontFamily = family ?: androidx.compose.ui.text.font.FontFamily.Monospace, maxLines = 1,
                     )
                 }
-                when {
-                    busy -> androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    picked -> Icon(Icons.Rounded.Check, "In use", tint = MaterialTheme.colorScheme.primary)
+                androidx.compose.animation.Crossfade(if (busy) 1 else if (picked) 2 else 0, animationSpec = GlassMotion.fade(), label = "fontState") { st ->
+                    when (st) {
+                        1 -> GlassSpinner()
+                        2 -> Icon(Icons.Rounded.Check, "In use", tint = glassPaletteOf().accent)
+                        else -> Spacer(Modifier.size(20.dp))
+                    }
                 }
             }
         }

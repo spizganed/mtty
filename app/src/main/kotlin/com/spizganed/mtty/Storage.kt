@@ -20,13 +20,9 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -93,8 +89,8 @@ internal fun StorageCleanup(mttyd: Mttyd) {
 private fun DeleteAsk(question: String, onDelete: () -> Unit, onCancel: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel, title = { Text(question) }, text = { Text("This cannot be undone.") },
-        confirmButton = { TextButton(onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onCancel) { Text("Cancel") } },
+        confirmButton = { GlassAlertButton("Delete", destructive = true, onClick = onDelete) },
+        dismissButton = { GlassAlertButton("Cancel", onClick = onCancel) },
     )
 }
 
@@ -153,9 +149,7 @@ private fun GlassCleanup(caches: Caches?, onAsk: (String, List<String>) -> Unit,
             c.items.forEach { item ->
                 row {
                     GlassRow(item.label, copy = false, detail = item.project ?: shortPath(item.path), value = bytesText(item.bytes), trailing = {
-                        androidx.compose.material3.IconButton({ onAsk("Delete ${item.label} (${bytesText(item.bytes)})?\n${shortPath(item.path)}", listOf(item.path)) }) {
-                            Icon(Icons.Rounded.Delete, "Delete ${item.label}", tint = glassPaletteOf().secondary)
-                        }
+                        GlassIconButton(Icons.Rounded.Delete, "Delete ${item.label}", { onAsk("Delete ${item.label} (${bytesText(item.bytes)})?\n${shortPath(item.path)}", listOf(item.path)) })
                     })
                 }
             }

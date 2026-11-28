@@ -24,10 +24,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -154,14 +152,10 @@ internal fun MttySyncSettings() {
         row { GlassRow(s.name, detail = "This phone  ·  ${s.id.take(13)}", icon = Icons.Rounded.PhoneAndroid, copy = false) }
         s.peers.forEach { d ->
             row {
-                var menu by remember { mutableStateOf(false) }
                 GlassRow(d.name, detail = if (d.online) "Online  ·  ${d.addr}" else "Offline", icon = Icons.Rounded.Computer, copy = false, trailing = {
                     StateDot(if (d.online) p.green else p.secondary)
-                    Box {
-                        IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More for ${d.name}", tint = p.secondary) }
-                        DropdownMenu(menu, { menu = false }) {
-                            GlassMenuItem("Remove", Icons.Rounded.Delete, destructive = true) { menu = false; act("peer-remove", "id" to d.id) }
-                        }
+                    GlassMenuButton("More for ${d.name}") { close ->
+                        GlassMenuItem("Remove", Icons.Rounded.Delete, destructive = true) { close(); act("peer-remove", "id" to d.id) }
                     }
                 })
             }
@@ -225,8 +219,8 @@ internal fun MttySyncSettings() {
             onDismissRequest = { pairing = false },
             title = { Text("Pair by Address") },
             text = { OutlinedTextField(addr, { addr = it.trim() }, Modifier.fillMaxWidth(), label = { Text("PC name or IP") }, placeholder = { Text("pc-name or 100.x.y.z") }, singleLine = true) },
-            confirmButton = { TextButton({ act("pair-addr", "addr" to (if (':' in addr) addr else "$addr:8391")); pairing = false }, enabled = addr.isNotEmpty()) { Text("Pair") } },
-            dismissButton = { TextButton({ pairing = false }) { Text("Cancel") } },
+            confirmButton = { GlassAlertButton("Pair", main = true, enabled = addr.isNotEmpty()) { act("pair-addr", "addr" to (if (':' in addr) addr else "$addr:8391")); pairing = false } },
+            dismissButton = { GlassAlertButton("Cancel") { pairing = false } },
         )
     }
     if (adding) {
@@ -236,12 +230,12 @@ internal fun MttySyncSettings() {
             title = { Text("Add a Folder") },
             text = { OutlinedTextField(path, { path = it }, Modifier.fillMaxWidth(), label = { Text("Path in the Linux system") }, singleLine = true) },
             confirmButton = {
-                TextButton({
+                GlassAlertButton("Add", main = true, enabled = path.startsWith("/")) {
                     val label = if (path.trimEnd('/') == s.projects.trimEnd('/')) "Projects" else path.trimEnd('/').substringAfterLast('/')
                     act("folder-add", "label" to label, "path" to path.trim()); adding = false
-                }, enabled = path.startsWith("/")) { Text("Add") }
+                }
             },
-            dismissButton = { TextButton({ adding = false }) { Text("Cancel") } },
+            dismissButton = { GlassAlertButton("Cancel") { adding = false } },
         )
     }
 }
@@ -259,20 +253,16 @@ private fun WaitRow(title: String, detail: String, buttons: @Composable androidx
 @Composable
 private fun FolderRow(f: SyncFolderState, s: SyncStatus, done: Float?, act: (String, Array<out Pair<String, Any>>) -> Unit) {
     val p = glassPaletteOf()
-    var menu by remember { mutableStateOf(false) }
     Column {
         GlassRow(f.label, detail = "${stateText(f, done)}  ·  ${plural(f.files, "file")}, ${sizeText(f.bytes)}\n${f.path}", icon = Icons.Rounded.Folder, copy = false, trailing = {
             StateDot(stateColor(f))
-            Box {
-                IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More for ${f.label}", tint = p.secondary) }
-                DropdownMenu(menu, { menu = false }) {
-                    GlassMenuItem(if (f.paused) "Resume" else "Pause", if (f.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause) { menu = false; act("folder-pause", arrayOf("id" to f.id, "paused" to !f.paused)) }
-                    GlassMenuItem("Remove", Icons.Rounded.Delete, destructive = true) { menu = false; act("folder-remove", arrayOf("id" to f.id)) }
-                }
+            GlassMenuButton("More for ${f.label}") { close ->
+                GlassMenuItem(if (f.paused) "Resume" else "Pause", if (f.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause) { close(); act("folder-pause", arrayOf("id" to f.id, "paused" to !f.paused)) }
+                GlassMenuItem("Remove", Icons.Rounded.Delete, destructive = true) { close(); act("folder-remove", arrayOf("id" to f.id)) }
             }
         })
         // While the folder syncs: a bar of the share that came (the same number as the text).
-        androidx.compose.animation.AnimatedVisibility(done != null) {
+        GlassReveal(done != null) {
             val shown by androidx.compose.animation.core.animateFloatAsState(done ?: 0f, GlassMotion.settle(), label = "syncBar")
             GlassBar(shown, Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.gap), color = p.accent)
         }

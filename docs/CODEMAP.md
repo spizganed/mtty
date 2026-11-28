@@ -5,14 +5,14 @@ Where things are in the big files. `ARCHITECTURE.md` says how the parts connect 
 ## Where to change what
 
 - **A chat row** (message, tool capsule, table, image): `GlassChat.kt`, `GlassChatRows`, `GlassChatItem`, `GlassToolCapsule`; Markdown and images in `Chat.kt` (`Markdown`, `ImageViewer`).
-- **Prompt card, waiting card, background shells, voice**: `GlassChat.kt`, `PermissionCard` (`promptLayout`), `GlassShells` (`backgroundShells`), the mic in the composer; the voice settings page is in `Screens.kt`.
+- **Prompt card, waiting card, background shells, voice**: `GlassChat.kt`, `PermissionCard` (`promptLayout`), `GlassShells` (`backgroundTasks`: shells, monitors, scheduled jobs), the mic in the composer; the voice settings page is in `Screens.kt`.
 - **Usage screen**: `GlassUsage.kt` (also `usageIcon`); `Chat.kt` has `usageBars` (with the pace of a limit) and `UsageScreen` (the window of the terminal bar). Order: `UsageOrder`.
 - **Usage that mttyd sends**: `server.js`, `reader` (Claude status line), `codexUsage`, `piUsage`; pure parts in `usage.js`.
-- **Key tray**: `MainActivity.kt`, `KeysRow`, `KeysTray`. **Session top bar** (chat and terminal) and **the menu drawer**: `GlassTerminal.kt`, `GlassSessionTop`, `SessionsDrawer`, `GlassMoreButton`; the terminal bar is `GlassTerminalBar`, the chat items are in `GlassChat`.
+- **Key tray**: `MainActivity.kt`, `KeysRow`, `KeysTray`. **Session top bar** (chat and terminal) and **the menu drawer**: `GlassTerminal.kt`, `GlassSessionTop`, `SessionsDrawer` (`drawerGroups`, `DrawerFoot`), `GlassMoreButton`; the terminal bar is `GlassTerminalBar`, the chat items are in `GlassChat`.
 - **The terminal of one session**: `Session.kt`, `SessionPane`; `SessionScreen.kt`, `SessionColumnContent`. The slide between two terminal tabs: `TermSwitchSlide`; `MainActivity.kt` starts it in `onTab`.
 - **New chat screen**: `GlassNewChat.kt` (`AgentChoice`); rules (effort, model source) with tests in `NewSessionRules.kt`.
 - **Settings pages**: `Screens.kt`, `SettingsPage` (the list), `SettingsScreen`, one `...Settings` function for each page.
-- **Chat options sheet** (head with usage tiles, open chats, account, mode, chat actions) and **model sheet** (model and effort; the glass model pill over the message box opens it): `GlassChat.kt`, `ChatSheetHead` and `GlassModels`. **Login card, launch prefs**: `Picker.kt`. **Smaller attached pictures**: `AttachImage.kt`. **Background shells sheet**: `GlassShells`, `shellParts` in `GlassChat.kt`. **Quick reactions and reply images**: `splitReaction`, `replyParts` in `Chat.kt`.
+- **Chat options sheet** (head with usage tiles, open chats, account, mode, chat actions) and **model sheet** (model and effort; the glass model pill over the message box opens it): `GlassChat.kt`, `ChatSheetHead` and `GlassModels`. **Login card, launch prefs**: `Picker.kt`. **Smaller attached pictures**: `AttachImage.kt`. **Background tasks sheet**: `GlassShells`, `GlassTaskNotice` (a task notification row), `shellParts` in `GlassChat.kt`. **Quick reactions and reply images**: `splitReaction`, `replyParts` in `Chat.kt`.
 - **A new message between mttyd and the app**: `server.js`, the `handlers` object in `serve` (app to mttyd), the `send({ t: ... })` calls (mttyd to app) and the `when` in `Mttyd.kt`. Document it in `PROTOCOL.md`, `PROTOCOL-SETTINGS.md` or `PROTOCOL-CHAT.md`.
 - **Motion and timing**: `MainActivity.kt`, `object Motion`. Colors, sizes and type: `Theme.kt`.
 

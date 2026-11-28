@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.automirrored.rounded.Login
 
 import androidx.compose.material.icons.automirrored.rounded.ViewList
@@ -57,8 +58,8 @@ fun AgentsPanel(mttyd: Mttyd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
             onDismissRequest = { removing = null },
             title = { Text("Remove ${a.name}?") },
             text = { Text("The program is deleted from the Linux system. Your chats and settings stay. You can install it again later.") },
-            confirmButton = { TextButton({ mttyd.agentSetup.remove(a.id); removing = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
+            confirmButton = { GlassAlertButton("Remove", destructive = true) { mttyd.agentSetup.remove(a.id); removing = null } },
+            dismissButton = { GlassAlertButton("Cancel") { removing = null } },
         )
     }
 }
@@ -116,8 +117,8 @@ fun AgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> Un
         onDismissRequest = { removing = false },
         title = { Text("Remove ${a.name}?") },
         text = { Text("The program is deleted from the Linux system. Your chats and settings stay. You can install it again later.") },
-        confirmButton = { TextButton({ mttyd.agentSetup.remove(a.id); removing = false; onRemoved() }) { Text("Remove", color = cs.error) } },
-        dismissButton = { TextButton({ removing = false }) { Text("Cancel") } },
+        confirmButton = { GlassAlertButton("Remove", destructive = true) { mttyd.agentSetup.remove(a.id); removing = false; onRemoved() } },
+        dismissButton = { GlassAlertButton("Cancel") { removing = false } },
     )
 }
 
@@ -127,27 +128,33 @@ fun AgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> Un
  */
 @Composable
 private fun AntigravityCard(mttyd: Mttyd, launch: LaunchPrefs) {
-    val cs = MaterialTheme.colorScheme
+    val p = glassPaletteOf()
     val usage by mttyd.agentSetup.agyUsage.collectAsState()
     val loading by mttyd.agentSetup.agyLoading.collectAsState()
-    Column(Modifier.fillMaxWidth().clip(Corners.large).background(cs.surface).padding(Space.lg)) {
-        Text("Usage", color = cs.onSurface, fontWeight = FontWeight.SemiBold)
-        Text("The quotas of your Google account. A Google Gemini key in Oh My Pi accounts needs no sign-in.", Modifier.padding(top = Space.xs), color = cs.onSurfaceVariant, fontSize = TextSize.small)
-        Row(Modifier.padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-            if (loading) WorkingSpinner() else Button({ mttyd.agentSetup.checkAgyUsage() }) { Text("Check usage") }
+    GlassGroup(header = "Usage", footer = "The quotas of your Google account. A Google Gemini key in Oh My Pi accounts needs no sign-in.") {
+        row {
+            if (loading) GlassRow("Checking Usage", trailing = { GlassSpinner() })
+            else GlassActionRow("Check Usage", icon = androidx.compose.material.icons.Icons.Rounded.Refresh) { mttyd.agentSetup.checkAgyUsage() }
         }
         usage?.let { u ->
-            u.error?.let { Text(it, Modifier.padding(top = Space.sm), color = cs.error, fontSize = TextSize.small) }
-            if (u.account.isNotBlank()) Text(u.account, Modifier.padding(top = Space.sm), color = cs.onSurfaceVariant, fontSize = TextSize.caption)
+            u.error?.let { e -> row { GlassRow(e, destructive = true, copy = false) } }
+            if (u.account.isNotBlank()) row { GlassRow(u.account, icon = androidx.compose.material.icons.Icons.Rounded.Person, copy = false) }
             u.groups.forEach { g ->
-                Text(g.name, Modifier.padding(top = Space.md), color = cs.onSurface, fontSize = TextSize.caption, fontWeight = FontWeight.SemiBold)
-                g.limits.forEach { l ->
-                    Row(Modifier.fillMaxWidth().padding(top = Space.xs)) {
-                        Text(l.label, Modifier.weight(1f), color = cs.onSurfaceVariant, fontSize = TextSize.small)
-                        Text(l.pct?.let { "%.1f %% left".format(it) } ?: "", color = cs.onSurface, fontSize = TextSize.small)
+                row {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap)) {
+                        Text(g.name, style = GlassTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+                        g.limits.forEach { l ->
+                            Row(Modifier.fillMaxWidth().padding(top = Space.sm)) {
+                                Text(l.label, Modifier.weight(1f), style = GlassTokens.footnote, color = p.secondary)
+                                Text(l.pct?.let { "%.1f %% left".format(it) } ?: "", style = GlassTokens.footnote, color = p.label)
+                            }
+                            l.pct?.let { pct ->
+                                val shown by androidx.compose.animation.core.animateFloatAsState((pct / 100.0).toFloat().coerceIn(0f, 1f), GlassMotion.settle(), label = "agyLimit")
+                                GlassBar(shown, Modifier.padding(top = Space.xs), color = p.accent)
+                            }
+                            if (l.note.isNotBlank()) Text(l.note, style = GlassTokens.caption1, color = p.secondary)
+                        }
                     }
-                    l.pct?.let { androidx.compose.material3.LinearProgressIndicator(progress = { (it / 100.0).toFloat().coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(top = 2.dp)) }
-                    if (l.note.isNotBlank()) Text(l.note, color = cs.onSurfaceVariant, fontSize = TextSize.caption)
                 }
             }
         }
@@ -168,7 +175,7 @@ private fun GlassAgents(mttyd: Mttyd, agents: List<Agent>, system: SystemUpdate,
         if (system.running) row { GlassBar(if (system.steps > 0) system.step.toFloat() / system.steps else 0f, Modifier.padding(GlassTokens.margin)) }
     }
     system.error?.let { GlassNote(it, error = true) }
-    androidx.compose.animation.AnimatedVisibility(system.log.isNotEmpty() && (system.running || showLog || system.error != null)) { LogBox(system.log, Modifier.padding(bottom = GlassTokens.margin)) }
+    GlassReveal(system.log.isNotEmpty() && (system.running || showLog || system.error != null)) { LogBox(system.log, Modifier.padding(bottom = GlassTokens.margin)) }
     GlassGroup(header = "Agents", footer = "Tap an installed agent for its version, accounts and models. Hold it to remove it.") {
         agents.forEach { a ->
             row {
@@ -185,7 +192,7 @@ private fun GlassAgents(mttyd: Mttyd, agents: List<Agent>, system: SystemUpdate,
                             else -> ({ InstalledMark() })
                         },
                     )
-                    androidx.compose.animation.AnimatedVisibility(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.gap)) }
+                    GlassReveal(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.gap)) }
                     a.error?.let { GlassNote(it, error = true) }
                 }
             }
@@ -203,7 +210,7 @@ private fun GlassAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version:
             else GlassActionRow(if (a.installed) "Update" else "Install", icon = if (a.installed) androidx.compose.material.icons.Icons.Rounded.Refresh else androidx.compose.material.icons.Icons.Rounded.Download) { mttyd.agentSetup.install(a.id) }
         }
     }
-    androidx.compose.animation.AnimatedVisibility(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(bottom = GlassTokens.margin)) }
+    GlassReveal(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(bottom = GlassTokens.margin)) }
     a.error?.let { GlassNote(it, error = true) }
     if (!a.installed) return
     if (a.login || a.key != null) {
@@ -219,7 +226,7 @@ private fun GlassAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version:
         }
         AgentSignInSheet(mttyd, signing, a.id, a.name, keyName = a.key, onDone = { mttyd.agentSetup.refreshAgents() }, onDismiss = { signing = false })
     }
-    if (a.id == "antigravity") GlassGroup(header = "Usage") { row { Box(Modifier.padding(GlassTokens.gap)) { AntigravityCard(mttyd, launch) } } }
+    if (a.id == "antigravity") AntigravityCard(mttyd, launch)
     val changes by launch.defaultsChanged.collectAsState()
     val d = remember(a.id, changes) { launch.agentDefault(a.id) }
     GlassGroup(header = "Account and models", footer = if (onAccounts == null) signInHint(a.id) else if (d == null) "No default model. Pick one in New chat and tap \"Make this the default\"." else null) {

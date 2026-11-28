@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,7 +42,7 @@ fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
                     a.name, copy = false, leading = brandMark("claude"), detail = if (a.signedIn) "Signed in" else "Not signed in", onLongClick = if (a.id != "main") ({ removing = a }) else null,
                     trailing = when {
                         !a.signedIn -> ({ GlassButton("Sign In") { signing = a } })
-                        a.id != "main" -> ({ androidx.compose.material3.TextButton({ removing = a }) { Text("Remove", color = MaterialTheme.colorScheme.error) } })
+                        a.id != "main" -> ({ GlassButton("Remove", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true) { removing = a } })
                         else -> null
                     },
                 )
@@ -67,9 +67,9 @@ fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
             title = { Text("Remove ${a.name}?") },
             text = { Text("This signs the account out of this phone and deletes its chats here. Your subscription stays. Close its sessions first.") },
             confirmButton = {
-                TextButton({ mttyd.accountSetup.removeClaude(a.id); removing = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                GlassAlertButton("Remove", destructive = true) { mttyd.accountSetup.removeClaude(a.id); removing = null }
             },
-            dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
+            dismissButton = { GlassAlertButton("Cancel") { removing = null } },
         )
     }
 }

@@ -1,9 +1,13 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import android.content.ClipboardManager
 import android.content.SharedPreferences
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,34 +56,41 @@ private val MODE_HELP = mapOf(
 )
 
 /** The OpenCode Go key. mttyd saves it in opencode.env. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GoKeySheet(onSave: (String) -> Unit, onDismiss: () -> Unit) {
     val context = LocalView.current.context
     var key by remember { mutableStateOf("") }
-    ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.padding(horizontal = Space.lg).padding(bottom = Space.xxl)) {
-            Text("OpenCode Go key", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(Space.sm))
-            Text(
-                "Paste the API key of your OpenCode Go workspace (opencode.ai).",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(Space.lg))
-            OutlinedTextField(
-                key, { key = it.trim() }, Modifier.fillMaxWidth(),
-                label = { Text("Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-            )
-            Spacer(Modifier.height(Space.md))
-            Row {
-                TextButton({
-                    val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
-                    key = clip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim() ?: ""
-                }) { Text("Paste") }
-                Spacer(Modifier.weight(1f))
-                Spacer(Modifier.width(Space.sm))
-                Button({ onSave(key) }, enabled = key.length >= 10) { Text("Save") }
+    // The sheet slides in once it is composed, and slides out before it leaves the composition.
+    var shown by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
+    val reduced = Motion.reduced()
+    LaunchedEffect(Unit) { shown = true }
+    LaunchedEffect(closing) {
+        if (!closing) return@LaunchedEffect
+        shown = false
+        kotlinx.coroutines.delay(if (reduced) 0L else Motion.SCREEN.toLong())
+        onDismiss()
+    }
+    GlassSheet(shown, onDismiss = { closing = true }) { _ ->
+        Column(Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.margin).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+            Text("OpenCode Go Key", Modifier.padding(bottom = GlassTokens.gap), style = GlassTokens.headline, color = glassPaletteOf().label)
+            GlassGroup(footer = "Paste the API key of your OpenCode Go workspace (opencode.ai).") {
+                row {
+                    Box(Modifier.padding(GlassTokens.gap)) {
+                        OutlinedTextField(
+                            key, { key = it.trim() }, Modifier.fillMaxWidth(),
+                            placeholder = { Text("Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                        )
+                    }
+                }
+                row {
+                    GlassActionRow("Paste", icon = androidx.compose.material.icons.Icons.Rounded.ContentPaste) {
+                        val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
+                        key = clip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim() ?: ""
+                    }
+                }
             }
+            GlassButton("Save", Modifier.fillMaxWidth(), prominent = true, enabled = key.length >= 10) { onSave(key) }
         }
     }
 }

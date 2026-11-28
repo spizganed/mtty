@@ -419,6 +419,7 @@ private fun Main(
     // The new chat page of Glass, and the sessions before a start (the new one opens when it shows up).
     val glassNewChat = remember { mutableStateOf(false) }
     val glassOpening = remember { mutableStateOf<Set<String>?>(null) }
+    val glassResume = remember { mutableStateOf<HistoryEntry?>(null) }
     // Android ended the app for memory: say so once. The agents' chats are saved; the user starts them again.
     var killedNotice by remember { mutableStateOf(LowMemory.consume(appContext)) }
     if (killedNotice) AlertDialog(
@@ -540,6 +541,9 @@ private fun Main(
                 glassChat = null; glassNewChat.value = false; screen = Screen.Glass
             },
             close = { s -> mttyd.kill(s.name) },
+            history = mttyd.history,
+            // The Glass home resumes it: a big chat asks first, a failed run opens read only.
+            resume = { e -> glassChat = null; glassNewChat.value = false; glassResume.value = e; screen = Screen.Glass },
         )
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalSessionNav provides sessionNav) {
@@ -661,7 +665,7 @@ private fun Main(
                 },
                 onDesktop = { settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB },
                 onSettings = { settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = it; glassTab = GLASS_SETTINGS_TAB },
-                window = window, snackbar = snackbar, newChatState = glassNewChat, opening = glassOpening,
+                window = window, snackbar = snackbar, newChatState = glassNewChat, opening = glassOpening, resuming = glassResume,
                 storage = { active, back, menu -> FilesScreen(mttyd, start = null, active = active, menu = menu, onBack = back) },
             ) { menu -> settingsScreen(menu) }
             Screen.Services -> ServicesScreen(appContext.let { (it as App).services }, onBack = { screen = home })

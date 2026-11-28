@@ -7,7 +7,7 @@ The `caps` of each agent are in `PROTOCOL.md` (`sessions`) and come from `mttyd/
 
 A `chat` message carries items. An item is one of:
 - `{ id, kind: 'user', text }`: a message of the user (also one sent during a turn: a `queued_command` of the transcript)
-- `{ id, kind: 'notice', text }`: one muted line for a finished background task, a monitor event or a scheduled prompt
+- `{ id, kind: 'notice', text, task?, event?, status?, tool? }`: a system line: a scheduled prompt (one muted line), or with `task: true` a task notification (`<task-notification>` of Claude Code, or of the ACP bridge for a subagent that ended): a background task ended (`status`: completed, failed, killed or stopped) or a monitor saw `event` (no `status`). `tool` names the call that started the task. The app shows a task notification as its own row with an icon for the status
 - `{ id, kind: 'text', text }`: a reply in Markdown
 - `{ id, kind: 'thinking', text }`: the reasoning of the agent (the app shows a thinking card)
 - `{ id, kind: 'error', text }`: an error that the agent reported (Codex)

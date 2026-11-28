@@ -51,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -105,14 +106,9 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -322,12 +318,10 @@ internal fun cleanPaste(text: String) = text.replace(PASTE_TAG, "").replace(IMAG
 @Composable
 internal fun CopyButton(text: String, label: String) {
     val view = LocalView.current
-    IconButton({
+    GlassIconButton(Icons.Rounded.ContentCopy, label, {
         view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-    }) {
-        Icon(Icons.Rounded.ContentCopy, label, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    })
 }
 
 /** One line that names what the tool does, for the folded card. */
@@ -481,7 +475,7 @@ internal fun Markdown(md: String, live: Boolean = false, selectable: Boolean = t
                 )
                 is Block.Table -> TableBlock(b, color)
                 is Block.Para -> LinkText(if (live && b === parts.last()) fadeIn(inline(b.text), color) else inline(b.text), color = color, fontSize = TextSize.reading, lineHeight = 22.sp)
-                Block.Rule -> HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                Block.Rule -> Box(Modifier.fillMaxWidth().height(0.5.dp).background(glassPaletteOf().separator))
                 is Block.Picture -> ChatImage(b.src, b.alt.ifBlank { b.src })
             }
         }
@@ -665,7 +659,7 @@ private fun ChatImage(src: String, label: String, thumb: Boolean = false, max: D
         Pic.Loading -> Box(
             (if (thumb) Modifier.size(Sizes.thumbnail) else Modifier.size(200.dp, 160.dp)).clip(Corners.medium).background(MaterialTheme.colorScheme.surface),
             contentAlignment = Alignment.Center,
-        ) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+        ) { GlassSpinner(20.dp) }
         is Pic.Failed -> Text(
             "Cannot show $src: ${pic.error}",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -706,7 +700,7 @@ internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit)
                 LaunchedEffect(src) { mttyd.image(src) }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     when (val pic = mttyd.images[src] ?: Pic.Loading) {
-                        Pic.Loading -> CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
+                        Pic.Loading -> GlassSpinner(28.dp)
                         is Pic.Failed -> Text("Cannot show $src: ${pic.error}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         is Pic.Ready -> ZoomableImage(pic.bitmap, src.substringAfterLast('/'), active = page == pager.currentPage) { zoomed = it }
                     }
@@ -815,13 +809,16 @@ private fun ZoomableImage(bitmap: ImageBitmap, label: String, active: Boolean, o
 @Composable
 private fun ViewerButton(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     val accent = glassPalette().accent
-    IconButton(
-        onClick,
-        Modifier.size(48.dp).clip(CircleShape).background(if (enabled) accent else accent.copy(alpha = 0.35f)),
-        enabled = enabled,
-    ) {
-        Icon(icon, label, tint = if (enabled) Color.Black else Color.Black.copy(alpha = 0.5f))
-    }
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.9f else 1f, GlassMotion.press(), label = "viewerPress")
+    val ground by androidx.compose.animation.animateColorAsState(if (enabled) accent else accent.copy(alpha = 0.35f), GlassMotion.fade(), label = "viewerGround")
+    val ink by androidx.compose.animation.animateColorAsState(if (enabled) Color.Black else Color.Black.copy(alpha = 0.5f), GlassMotion.fade(), label = "viewerInk")
+    Box(
+        Modifier.graphicsLayer { scaleX = scale; scaleY = scale }.size(48.dp).clip(CircleShape).background(ground)
+            .clickable(interaction, null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, label, tint = ink) }
 }
 
 /** Saves the image as PNG in Pictures/mtty. No permission is needed for the app's own files. */

@@ -1,9 +1,11 @@
 package com.spizganed.mtty
 
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -109,31 +111,34 @@ private val EXAMPLES = listOf(
 /** The guides: what each tool is and why, the steps, and a copy button for the prompt that an agent can follow. */
 @Composable
 fun GuidesScreen(onBack: () -> Unit) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val ink = MaterialTheme.colorScheme.onSurface
+    val p = glassPaletteOf()
     ScreenFrame("Guides", onBack, icon = androidx.compose.material.icons.Icons.Rounded.MenuBook) {
-        Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl)) {
+        Column(Modifier.padding(horizontal = GlassTokens.margin).scrollFaded().padding(bottom = glassFoot())) {
             GUIDES.forEach { g ->
-                SettingsCard(Modifier.padding(vertical = Space.xs)) {
-                    Text(g.title, color = ink, fontWeight = FontWeight.SemiBold, fontSize = TextSize.heading)
-                    Spacer(Modifier.height(Space.xs))
-                    Text(g.what, color = ink, fontSize = TextSize.body)
-                    Spacer(Modifier.height(Space.sm))
-                    Text("Why: ${g.why}", color = muted, fontSize = TextSize.small)
-                    g.notes.forEach { Text(it, Modifier.padding(top = Space.sm), color = muted, fontSize = TextSize.small) }
-                    if (g.steps.isNotEmpty()) {
-                        Text("Steps", Modifier.padding(top = Space.md, bottom = Space.xs), color = MaterialTheme.colorScheme.primary, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold)
-                        g.steps.forEachIndexed { i, step -> Text("${i + 1}. $step", Modifier.padding(vertical = Space.xxs), color = ink, fontSize = TextSize.body) }
+                GlassGroup(header = g.title) {
+                    row {
+                        Column(Modifier.fillMaxWidth().padding(GlassTokens.margin)) {
+                            Text(g.what, style = GlassTokens.body, color = p.label)
+                            Spacer(Modifier.height(Space.sm))
+                            Text("Why: ${g.why}", style = GlassTokens.footnote, color = p.secondary)
+                            g.notes.forEach { Text(it, Modifier.padding(top = Space.sm), style = GlassTokens.footnote, color = p.secondary) }
+                            if (g.steps.isNotEmpty()) {
+                                Text("Steps", Modifier.padding(top = Space.md, bottom = Space.xs), style = GlassTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.accentText)
+                                g.steps.forEachIndexed { i, step -> Text("${i + 1}. $step", Modifier.padding(vertical = Space.xxs), style = GlassTokens.subhead, color = p.label) }
+                            }
+                        }
                     }
-                    g.prompt?.let { Spacer(Modifier.height(Space.sm)); CopyText("Copy prompt", it, wide = true) }
+                    g.prompt?.let { prompt -> row { Box(Modifier.padding(GlassTokens.gap)) { CopyText("Copy prompt", prompt, wide = true) } } }
                 }
             }
-            SectionTitle("Example setups")
-            EXAMPLES.forEach { (title, text) ->
-                SettingsCard(Modifier.padding(vertical = Space.xs)) {
-                    Text(title, color = ink, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(Space.xs))
-                    Text(text, color = muted, fontSize = TextSize.small)
+            GlassGroup(header = "Example setups") {
+                EXAMPLES.forEach { (title, text) ->
+                    row {
+                        Column(Modifier.fillMaxWidth().padding(GlassTokens.margin)) {
+                            Text(title, style = GlassTokens.body.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+                            Text(text, Modifier.padding(top = Space.xs), style = GlassTokens.footnote, color = p.secondary)
+                        }
+                    }
                 }
             }
         }

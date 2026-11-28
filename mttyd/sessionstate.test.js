@@ -49,7 +49,7 @@ test('the queue file keeps the queue of mttyd across a restart, not the queue of
   const { queueFileData, queuesFromFile } = await import('./sessionstate.js');
   const queues = new Map([['home', [{ id: 'q24', text: 'red text', files: [] }, { id: 'q25', text: 'usage too', cid: 'c1', files: [] }]], ['cc', [{ id: 'q3', text: 'x', claude: true }]]]);
   const data = JSON.parse(JSON.stringify(queueFileData(queues)));
-  assert.deepEqual(Object.keys(data), ['home']);
+  assert.deepEqual(Object.keys(data), ['home']); // a terminal message of Claude Code has no uuid: the screen check owns its chip
   const back = queuesFromFile(data);
   assert.deepEqual(back.list, [['home', queues.get('home')]]);
   assert.equal(back.seq, 25); // the next queue id is q26: no id of a restored message comes again
@@ -143,4 +143,11 @@ test('a durable map comes back after a restart', async () => {
   a.flush();
   const b = createDurableMaps('f', io);
   assert.deepEqual([...b.map('cids', new Map())], [['c2', true]]);
+});
+
+test('a chat-only message in the queue of Claude Code stays across a restart of mttyd (eaten messages of 2026-11-28)', async () => {
+  const { queueFileData, queuesFromFile } = await import('./sessionstate.js');
+  const queues = new Map([['mtty', [{ id: 'q7', text: 'change it', claude: true, uuid: 'u1' }]]]);
+  const back = queuesFromFile(JSON.parse(JSON.stringify(queueFileData(queues))));
+  assert.deepEqual(back.list, [['mtty', [{ id: 'q7', text: 'change it', claude: true, uuid: 'u1', restored: true }]]]);
 });

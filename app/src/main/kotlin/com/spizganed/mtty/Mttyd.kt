@@ -38,6 +38,8 @@ data class Session(
     val headless: Boolean = false,
     /** Chat only: the tool call ids of the shells that still run, so the chip lists those and no finished one. */
     val shellTools: List<String> = emptyList(),
+    /** Chat only: the CronCreate call ids of the scheduled jobs that this agent process still runs. */
+    val cronTools: List<String> = emptyList(),
     /** The conversation id of the agent (any agent since D1). A resume of it opens this session. */
     val chat: String? = null,
     /** Claude Code at a plan limit: the reset and the other accounts. Null when no limit stops it. */
@@ -122,8 +124,13 @@ sealed interface ChatItem {
     /**
      * A system line: a finished background task, a monitor event or a scheduled prompt. It is no message of the user or the agent.
      * [tool]: the tool call that started the finished task (a background subagent), when the agent names it.
+     * [task]: a task notification of the agent (a background task ended, or a monitor saw an [event]); [status] says how a task
+     * ended (completed, failed, killed, stopped), null for an event.
      */
-    data class Notice(override val id: String, val text: String, val ts: Long? = null, val tool: String? = null) : ChatItem
+    data class Notice(
+        override val id: String, val text: String, val ts: Long? = null, val tool: String? = null,
+        val task: Boolean = false, val event: String? = null, val status: String? = null,
+    ) : ChatItem
 
     /** An image the user sent. [src] is an image source for [Mttyd.image]. */
     data class Image(override val id: String, val src: String, val ts: Long? = null) : ChatItem
@@ -883,7 +890,10 @@ class Mttyd(private val url: String) {
             if (id == "live") placed else placed.filterNot { (it is ChatItem.Reply && it.id == "live") || (it is ChatItem.Thinking && it.id == "live-think") }
         }
         "thinking" -> mergeThinking(items, ChatItem.Thinking(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 }))
-        "notice" -> if (items.any { it.id == o.getString("id") }) items else items + ChatItem.Notice(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 }, o.optString("tool").ifEmpty { null })
+        "notice" -> if (items.any { it.id == o.getString("id") }) items else items + ChatItem.Notice(
+            o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 }, o.optString("tool").ifEmpty { null },
+            o.optBoolean("task"), o.optString("event").ifEmpty { null }, o.optString("status").ifEmpty { null },
+        )
         "error" -> items + ChatItem.Failure(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 })
         "image" -> withImage(items, ChatItem.Image(o.getString("id"), o.getString("src"), o.optLong("ts").takeIf { it > 0 }))
         "tool" -> {
@@ -937,6 +947,7 @@ class Mttyd(private val url: String) {
         o.optJSONObject("waiting")?.let { Waiting(it.optString("type"), it.optString("message")) },
         o.optBoolean("headless"),
         o.optJSONArray("shellTools")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
+        o.optJSONArray("cronTools")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
         o.text("chat"),
         o.optJSONObject("limit")?.let { l ->
             val a = l.optJSONArray("accounts")

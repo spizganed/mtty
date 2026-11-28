@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -216,7 +215,7 @@ private fun UpdateDialog(ui: UpdateUi) {
             }
         },
         confirmButton = {
-            if (!downloading) TextButton({
+            if (!downloading) GlassAlertButton(if (ui.error != null) "Try Again" else "Download", main = true) {
                 ui.error = null
                 ui.progress = 0
                 scope.launch {
@@ -226,9 +225,9 @@ private fun UpdateDialog(ui: UpdateUi) {
                     apk.onSuccess { AppUpdate.install(context, it); close() }
                         .onFailure { ui.error = it.message ?: "no answer" }
                 }
-            }) { Text(if (ui.error != null) "Try Again" else "Download") }
+            }
         },
-        dismissButton = { if (!downloading) TextButton(close) { Text("Not Now") } },
+        dismissButton = { if (!downloading) GlassAlertButton("Not Now", onClick = close) },
     )
 }
 

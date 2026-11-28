@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Close
 import android.content.ClipboardManager
@@ -14,10 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,19 +62,19 @@ fun AccountsPanel(mttyd: Mttyd, accounts: List<Account>) {
                         )
                         Spacer(Modifier.height(Space.sm))
                     }
-                    OutlinedButton({ uri.openUri(tokenPage(a.id)) }) { Text("Make a token on ${a.host}") }
+                    GlassButton("Make a token on ${a.host}", Modifier.fillMaxWidth()) { uri.openUri(tokenPage(a.id)) }
                     Spacer(Modifier.height(Space.sm))
                     OutlinedTextField(
                         token, { token = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Token") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                     )
-                    TextButton({ token = clipboard.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty() }) { Text("Paste") }
+                    GlassButton("Paste", Modifier.padding(top = Space.sm), icon = androidx.compose.material.icons.Icons.Rounded.ContentPaste) { token = clipboard.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty() }
                 }
             },
             confirmButton = {
-                TextButton({ mttyd.accountSetup.loginWithToken(a.id, token); tokenFor = null }, enabled = token.length >= 8) { Text("Connect") }
+                GlassAlertButton("Connect", main = true, enabled = token.length >= 8) { mttyd.accountSetup.loginWithToken(a.id, token); tokenFor = null }
             },
-            dismissButton = { TextButton({ tokenFor = null }) { Text("Cancel") } },
+            dismissButton = { GlassAlertButton("Cancel") { tokenFor = null } },
         )
     }
 }
