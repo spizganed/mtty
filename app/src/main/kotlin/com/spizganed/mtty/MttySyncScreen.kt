@@ -67,12 +67,13 @@ internal fun MttySyncSettings() {
     var pairing by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var showLog by remember { mutableStateOf(false) }
+    val progress = remember { SyncProgress() }
 
     LaunchedEffect(on, tick) {
         if (!on) { status = null; return@LaunchedEffect }
         while (true) {
             val r = withContext(Dispatchers.IO) { sync.status() }
-            r.onSuccess { status = it; error = null; startError = null }.onFailure { if (!starting) error = it.message }
+            r.onSuccess { progress.track(it); status = it; error = null; startError = null }.onFailure { if (!starting) error = it.message }
             delay(2000)
         }
     }
@@ -137,7 +138,8 @@ internal fun MttySyncSettings() {
                     }
                 }
             }
-            s.agentsNew.forEach { a ->
+            // Found agents that do not sync: new ones and the ones turned off. A switch turns one on.
+            (s.agentsNew + s.agentsOff).forEach { a ->
                 row {
                     WaitRow(a.name, "Found at ${a.path}. Its memories, chats and skills can sync; its logins stay here.") {
                         GlassButton("Skip") { act("agent", "profile" to a.profile, "on" to false) }
@@ -172,15 +174,15 @@ internal fun MttySyncSettings() {
 
     val plain = s.folders.filter { it.agent == null }
     GlassGroup(header = "Folders", footer = if (plain.isEmpty()) "Add your projects folder. Git repos inside it get one writer at a time: the others mirror it." else null) {
-        plain.forEach { f -> row { FolderRow(f, s) { t, args -> act(t, *args) } } }
+        plain.forEach { f -> row { FolderRow(f, s, progress.done(f)) { t, args -> act(t, *args) } } }
         row { GlassActionRow("Add a Folder", icon = Icons.Rounded.Add) { adding = true } }
     }
 
     val agents = s.folders.filter { it.agent != null }
-    if (agents.isNotEmpty() || s.agentsNew.isNotEmpty()) {
+    if (agents.isNotEmpty() || s.agentsNew.isNotEmpty() || s.agentsOff.isNotEmpty()) {
         GlassGroup(header = "Agents", footer = "Logins, keys and caches never sync. Paths inside the data follow each machine.") {
             agents.forEach { f ->
-                row { GlassToggleRow(f.label, detail = "${stateText(f)}  ·  ${plural(f.files, "file")}", checked = true) { act("agent", "profile" to f.agent!!, "on" to false) } }
+                row { GlassToggleRow(f.label, detail = "${stateText(f, progress.done(f))}  ·  ${plural(f.files, "file")}", checked = true) { act("agent", "profile" to f.agent!!, "on" to false) } }
             }
             s.agentsNew.forEach { a ->
                 row { GlassToggleRow(a.name, detail = "Not synced", checked = false) { act("agent", "profile" to a.profile, "on" to true) } }
@@ -207,9 +209,14 @@ internal fun MttySyncSettings() {
             }
         }
     }
+    // Remote control: a paired PC opens the chats, files and terminals of mtty here (the mtty sync window, Phone).
+    // Off by default: it gives that PC the same power as this app.
+    GlassGroup(header = "Remote Control", footer = if (s.remote) "Your paired PCs can read and send chats, start agents and open files here." else "A paired PC can use the chats and files of mtty from its mtty sync window. Turn it on only for your own PCs.") {
+        row { GlassToggleRow("Control from Paired PCs", checked = s.remote) { act("remote", "on" to it) } }
+    }
     if (!s.git) GlassNote("Git is not installed in this Linux system: repos sync as plain folders.", error = true)
     GlassGroup {
-        row { GlassExpandRow("Activity", null, showLog, { showLog = !showLog }) { LogBox(s.log.takeLast(200), Modifier.padding(GlassTokens.gap)) } }
+        row { GlassExpandRow("Activity", null, showLog, { showLog = !showLog }) { LogBox(s.coloredLog(), Modifier.padding(GlassTokens.gap)) } }
     }
 
     if (pairing) {
@@ -250,11 +257,11 @@ private fun WaitRow(title: String, detail: String, buttons: @Composable androidx
 
 /** One synced folder: its state, then each git repo inside it with the device that writes there. */
 @Composable
-private fun FolderRow(f: SyncFolderState, s: SyncStatus, act: (String, Array<out Pair<String, Any>>) -> Unit) {
+private fun FolderRow(f: SyncFolderState, s: SyncStatus, done: Float?, act: (String, Array<out Pair<String, Any>>) -> Unit) {
     val p = glassPaletteOf()
     var menu by remember { mutableStateOf(false) }
     Column {
-        GlassRow(f.label, detail = "${stateText(f)}  ·  ${plural(f.files, "file")}, ${sizeText(f.bytes)}\n${f.path}", icon = Icons.Rounded.Folder, copy = false, trailing = {
+        GlassRow(f.label, detail = "${stateText(f, done)}  ·  ${plural(f.files, "file")}, ${sizeText(f.bytes)}\n${f.path}", icon = Icons.Rounded.Folder, copy = false, trailing = {
             StateDot(stateColor(f))
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More for ${f.label}", tint = p.secondary) }
@@ -264,6 +271,11 @@ private fun FolderRow(f: SyncFolderState, s: SyncStatus, act: (String, Array<out
                 }
             }
         })
+        // While the folder syncs: a bar of the share that came (the same number as the text).
+        androidx.compose.animation.AnimatedVisibility(done != null) {
+            val shown by androidx.compose.animation.core.animateFloatAsState(done ?: 0f, GlassMotion.settle(), label = "syncBar")
+            GlassBar(shown, Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.gap), color = p.accent)
+        }
         f.repos.forEach { r ->
             val mine = r.holder == s.id
             val who = when { r.holder.isEmpty() -> "nobody writes now"; mine -> "this phone writes here"; else -> "${r.holderName} writes here" }
@@ -279,9 +291,10 @@ private fun FolderRow(f: SyncFolderState, s: SyncStatus, act: (String, Array<out
     }
 }
 
-private fun stateText(f: SyncFolderState) = when (f.state) {
+/** The state of a folder; a sync names its share done ([done]) and what is left. */
+private fun stateText(f: SyncFolderState, done: Float?) = when (f.state) {
     "idle" -> "Up to date"
-    "syncing" -> "Syncing, ${f.need} to go"
+    "syncing" -> if (done != null) "Syncing, ${(done * 100).toInt()} %  ·  ${sizeText(f.needBytes)} left" else "Syncing, ${f.need} to go"
     "paused" -> "Paused"
     "error" -> "Error: ${f.error}"
     else -> "Scanning"

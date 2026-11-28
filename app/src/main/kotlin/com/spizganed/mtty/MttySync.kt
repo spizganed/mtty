@@ -111,6 +111,12 @@ data class SyncStatus(
     val id: String, val name: String, val projects: String, val git: Boolean,
     val peers: List<SyncPeer>, val folders: List<SyncFolderState>, val conflicts: List<SyncConflict>,
     val nearby: List<SyncNearby>, val asks: List<SyncNearby>, val asked: List<SyncNearby>, val offers: List<SyncOffer>, val agentsNew: List<SyncAgent>, val log: List<String>,
+    /** The log lines with their level ("info", "ok", "warn", "error"); empty from a daemon before 0.3. */
+    val events: List<SyncLogLine> = emptyList(),
+    /** Found agents that do not sync (answered no or turned off); empty from a daemon before 0.3. */
+    val agentsOff: List<SyncAgent> = emptyList(),
+    /** True when paired devices can control mtty here (mtty sync 0.3). */
+    val remote: Boolean = false,
 ) {
     companion object {
         private fun <T> JSONArray?.list(f: (JSONObject) -> T): List<T> = if (this == null) emptyList() else (0 until length()).map { f(getJSONObject(it)) }
@@ -123,6 +129,7 @@ data class SyncStatus(
                 SyncFolderState(
                     f.getString("id"), f.getString("label"), kindOf(f.optJSONObject("kind")), f.optString("path"), f.optBoolean("paused"),
                     f.optString("state"), f.optString("error"), f.optLong("files"), f.optLong("bytes"), f.optLong("need"),
+                    f.optLong("need_bytes"),
                     f.optJSONArray("repos").list { r -> SyncRepo(r.optString("path"), r.optString("branch"), r.optString("holder"), r.optString("holder_name"), r.optLong("waiting")) },
                 )
             },
@@ -133,16 +140,52 @@ data class SyncStatus(
             o.optJSONArray("offers").list { SyncOffer(it.getString("peer"), it.optString("peer_name"), it.getString("id"), it.getString("label"), kindOf(it.optJSONObject("kind")), it.optString("suggested")) },
             o.optJSONArray("agents_new").list { SyncAgent(it.getString("profile"), it.getString("name"), it.optString("path")) },
             o.optJSONArray("log").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.getString(it) } },
+            o.optJSONArray("events").list { SyncLogLine(it.optString("time"), it.optString("level"), it.optString("text")) },
+            o.optJSONArray("agents_off").list { SyncAgent(it.getString("profile"), it.getString("name"), it.optString("path")) },
+            o.optBoolean("remote"),
         )
     }
 }
+
+data class SyncLogLine(val time: String, val level: String, val text: String)
+
+/** The log for the terminal box of Activity: the time dim, an error red, a warning yellow, a device online green. */
+internal fun SyncStatus.coloredLog(): List<String> =
+    if (events.isEmpty()) log.takeLast(200)
+    else events.takeLast(200).map { l ->
+        val (color, tag) = when (l.level) { "error" -> "31" to "ERROR "; "warn" -> "33" to "WARN  "; "ok" -> "32" to ""; else -> "0" to "" }
+        "\u001b[2m${l.time.substringAfter(' ')}\u001b[0m  \u001b[${color}m$tag${l.text}\u001b[0m"
+    }
 
 data class SyncPeer(val id: String, val name: String, val online: Boolean, val addr: String)
 data class SyncRepo(val path: String, val branch: String, val holder: String, val holderName: String, val waiting: Long)
 data class SyncFolderState(
     val id: String, val label: String, val agent: String?, val path: String, val paused: Boolean, val state: String, val error: String,
-    val files: Long, val bytes: Long, val need: Long, val repos: List<SyncRepo>,
+    val files: Long, val bytes: Long, val need: Long, val needBytes: Long, val repos: List<SyncRepo>,
 )
+
+/**
+ * The progress of the syncs: for each folder that needs files, the most bytes and files it needed since its sync
+ * started. A folder that needs nothing leaves the map. [done] is the share that came already, as the PC window shows it.
+ */
+class SyncProgress {
+    private val peaks = HashMap<String, Pair<Long, Long>>()
+
+    fun track(s: SyncStatus) {
+        peaks.keys.retainAll(s.folders.filter { it.need > 0 }.map { it.id }.toSet())
+        s.folders.filter { it.need > 0 }.forEach { f ->
+            val (b, n) = peaks[f.id] ?: (0L to 0L)
+            peaks[f.id] = maxOf(b, f.needBytes) to maxOf(n, f.need)
+        }
+    }
+
+    /** 0 to 1, or null when the folder needs nothing. */
+    fun done(f: SyncFolderState): Float? {
+        val (b, n) = peaks[f.id] ?: return null
+        val d = if (b > 0) 1f - f.needBytes.toFloat() / b else if (n > 0) 1f - f.need.toFloat() / n else 0f
+        return d.coerceIn(0f, 1f)
+    }
+}
 data class SyncConflict(val id: String, val folder: String, val path: String, val keptBy: String, val savedBy: String)
 /** [code]: the pairing code of this device and that one (mtty sync 0.2 and newer; empty before). Both screens show it. */
 data class SyncNearby(val id: String, val name: String, val addr: String, val code: String = "")

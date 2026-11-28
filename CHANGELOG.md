@@ -6,6 +6,17 @@ Nightly builds have no section: their notes are the commit subjects (`docs/RELEA
 
 ## Next
 
+## 1.0.9
+
+- One way to move around: the menu button (top left of each page, or the sessions button in a chat) opens the menu with your sessions and the pages Chats, Storage, Tools and Settings. The tab bar at the bottom is gone.
+- Chats holds your open chats and all earlier chats, by folder, with the search. History is part of it now.
+- Each page has a back arrow at the top left.
+- A chat shows Open the Terminal as its own button when it is the only action. The chat options no longer repeat the list of open chats.
+- Tools has one row to the agents (Settings, Agents). Storage has one control for Projects, System, Overview and Cleanup.
+- The usage button shows the RAM when the agent reports no limits.
+- mtty sync 0.3: a progress bar and the percent done while a folder syncs; Activity shows errors in red; every found agent has a switch.
+- mtty sync: "Control from Paired PCs" lets your PC use the chats and files of mtty from the mtty sync window. Off by default.
+
 ## 1.0.8
 
 - Fixed: after a switch to another chat, the rows went away, came back one by one and the list jumped. The chat now shows at once.

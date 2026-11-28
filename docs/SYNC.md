@@ -16,7 +16,11 @@ Syncthing stays in the release app until mtty sync replaces it.
   after the Linux host gets renamed.
 - **The page** (`MttySyncScreen.kt`): what waits for an answer first (a device that asks to pair, a shared folder, an
   agent found here), then devices (with Nearby and Pair by Address), folders with their repos and the device that writes
-  there (Take Over), agents (switches), conflicts (Resolve) and the activity log. It reads the daemon every 2 s.
+  there (Take Over), agents (switches, also for an agent that does not sync), conflicts (Resolve), Remote Control and
+  the activity log (colored by level). A folder that syncs shows the percent done and a bar (`SyncProgress`). It
+  reads the daemon every 2 s.
+- **Remote control:** the switch "Control from Paired PCs" (off by default) lets a paired PC use mtty here from the
+  Phone page of its window: the daemon opens a WebSocket to mttyd (`MTTY_PORT`, the token of mtty) for each channel.
 - **The PC side:** the window `mtty-sync-gui` from the releases of mtty-sync (Linux x86_64, Windows x86_64). It does not
   show in the mtty desktop: gpui needs a Vulkan surface that the X servers of the app do not give.
 
