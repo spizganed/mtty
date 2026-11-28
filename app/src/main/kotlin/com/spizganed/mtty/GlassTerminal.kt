@@ -390,7 +390,14 @@ internal fun GlassTerminalBar(
         if (harness != null && (canChat || headless || usage != null)) GlassUsageButton(usage, onUsage)
         val terminal = headless && canOpenTerminal(session)
         val chatOnly = switchButton && onChatOnly != null
-        if (terminal || canChat || chatOnly) GlassMoreButton { close, fromHere ->
+        // One action alone is its own button: a menu with one item is one tap too many (as in the chat bar).
+        val count = listOf(terminal, canChat, chatOnly).count { it }
+        if (count == 1) when {
+            terminal -> GlassIconButton(Icons.Rounded.Terminal, "Open in the Terminal", onTerminal)
+            canChat -> GlassSwitchButton(Icons.AutoMirrored.Rounded.Chat, "Show Chat", onView)
+            else -> GlassSwitchButton(Icons.AutoMirrored.Rounded.Chat, "Continue in Chat") { onChatOnly!!() }
+        }
+        else if (count > 1) GlassMoreButton { close, fromHere ->
             // A chat-only window has no terminal view of its own: this item starts the terminal in the same session.
             if (terminal) GlassMenuItem("Open in the Terminal", Icons.Rounded.Terminal) { close(); onTerminal() }
             if (canChat) GlassMenuItem("Show Chat", Icons.AutoMirrored.Rounded.Chat) { close(); fromHere(); onView() }

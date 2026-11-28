@@ -545,9 +545,9 @@ fun GlassShell(
                     transitionSpec = { androidx.compose.animation.fadeIn(pageIn) togetherWith androidx.compose.animation.fadeOut(pageOut) },
                 ) { i ->
                     when (GLASS_TABS[i].id) {
-                        "chats" -> GlassChatList(mttyd, onMenu = openMenu, onSettings = onSettings, onNew = { newChat = true }, onShell = { before = sessions.map { it.name }.toSet(); mttyd.send("new", "harness" to "shell", *launch.fields()) }, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume)
+                        "chats" -> GlassChatList(mttyd, onMenu = openMenu, onSettings = onSettings, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume)
                         "storage" -> storage(tab == i, { onTab(0) }, openMenu)
-                        "tools" -> GlassTools(mttyd, onMenu = openMenu, onDesktop = onDesktop, onAdb = { onSettings("Adb") }, onAgents = { onSettings("agents") })
+                        "tools" -> GlassTools(mttyd, onMenu = openMenu, onAdb = { onSettings("Adb") })
                         else -> settings(openMenu)
                     }
                 }
@@ -582,7 +582,7 @@ private const val CHAT_PAGE = "\u0000chat"
  * chats whose messages hold the text.
  */
 @Composable
-fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit, onNew: () -> Unit, onShell: () -> Unit, onOpen: (String) -> Unit, onResume: (HistoryEntry) -> Unit) {
+fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit, onOpen: (String) -> Unit, onResume: (HistoryEntry) -> Unit) {
     val p = glassPaletteOf()
     val sessions by mttyd.sessions.collectAsState()
     val history by mttyd.history.collectAsState()
@@ -600,11 +600,6 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
     val search = rememberHistorySearch(mttyd, history, q, open = sessions.mapNotNull { it.chat }.toSet())
     GlassFrame(
         "Chats", menu = onMenu,
-        actions = {
-            // A shell starts at once in the last folder. The + button opens the full choice.
-            GlassIconButton(Icons.Rounded.Terminal, "New shell", onShell)
-            GlassIconButton(Icons.Rounded.Add, "New chat", onNew)
-        },
     ) {
         LazyColumn(
             Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m },
@@ -620,7 +615,7 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
                 }
             }
             else if (sessions.isEmpty() && q.isEmpty()) item(key = "none-open") {
-                Text("No chat is open. Tap + to start one.", style = GlassTokens.body, color = p.secondary, modifier = Modifier.padding(start = GlassTokens.margin, bottom = GlassTokens.gap))
+                Text("No chat is open. Start one with New Chat in the menu.", style = GlassTokens.body, color = p.secondary, modifier = Modifier.padding(start = GlassTokens.margin, bottom = GlassTokens.gap))
             }
             if (shown.isNotEmpty()) item(key = "open") {
                 Text("Open", Modifier.padding(start = GlassTokens.margin, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary)

@@ -1348,7 +1348,7 @@ private fun GlassModels(
         } else if (onMove != null) LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents() }
         // OpenCode lists the models of the accounts that are connected: its chats get a way to the accounts page.
         if (window == "opencode" && onAccounts != null) GlassGroup(footer = "OpenCode lists the models of the connected accounts.") {
-            row { GlassRow("Accounts and Models", icon = androidx.compose.material.icons.Icons.Rounded.Key, chevron = true, onClick = onAccounts) }
+            row { GlassRow("OpenCode Accounts", icon = androidx.compose.material.icons.Icons.Rounded.Key, chevron = true, onClick = onAccounts) }
         }
         // The same action as the long press in Chats (Apple: a context menu item also exists in the main interface).
         GlassGroup(footer = "Ends the agent. The chat stays in History.") { row { GlassActionRow("Close Chat", icon = androidx.compose.material.icons.Icons.Rounded.Close, destructive = true, onClick = onClose) } }

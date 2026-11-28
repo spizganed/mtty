@@ -34,14 +34,13 @@ import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
 
 /**
- * The Tools page of the Glass style: one row to the agents (Settings, Agents installs and removes them), the modules (agentADB,
- * Android app builds) and the desktop. The layout is Glass: a large title and grouped rows with one capsule button each.
+ * The Tools page of the Glass style: the modules (agentADB, Android app builds). Settings has the agents and the desktop: no second
+ * way to them here. The layout is Glass: a large title and grouped rows with one capsule button each.
  */
 @Composable
-fun GlassTools(mttyd: Mttyd, onMenu: () -> Unit, onDesktop: () -> Unit, onAdb: () -> Unit, onAgents: () -> Unit) {
+fun GlassTools(mttyd: Mttyd, onMenu: () -> Unit, onAdb: () -> Unit) {
     val p = glassPalette()
     val haze = LocalGlassHaze.current
-    val agents by mttyd.agentSetup.agents.collectAsState()
     val userland = (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).userland
     val distro by userland.installed.collectAsState()
     val moduleLog by userland.log.collectAsState()
@@ -60,22 +59,12 @@ fun GlassTools(mttyd: Mttyd, onMenu: () -> Unit, onDesktop: () -> Unit, onAdb: (
             if (m.id == "agentadb" && first && error == null && m.id in done) onAdb()
         }
     }
-    // Grouped lists (Apple): the agents, the modules, the desktop. One grey capsule button for each module row.
+    // Grouped lists (Apple). One grey capsule button for each module row.
     GlassFrame("Tools", menu = onMenu) {
         Column(
             Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m }.verticalScroll(rememberScrollState())
                 .padding(start = GlassTokens.margin, end = GlassTokens.margin, bottom = glassFoot()),
         ) {
-            GlassGroup {
-                val have = agents.count { it.installed }
-                val working = agents.firstOrNull { it.busy != null }
-                row {
-                    GlassRow(
-                        "Agents", icon = Icons.Rounded.SmartToy, chevron = true, onClick = onAgents,
-                        detail = working?.let { "${it.name}: ${if (it.busy == "install") "installing" else "removing"}" } ?: "$have of ${agents.size} installed",
-                    )
-                }
-            }
             GlassGroup(header = "Modules", footer = error) {
                 MODULES.forEach { m ->
                     val fits = distro?.let { it in m.distros } ?: false
@@ -96,10 +85,7 @@ fun GlassTools(mttyd: Mttyd, onMenu: () -> Unit, onDesktop: () -> Unit, onAdb: (
                 }
             }
             // The output of a module install, live and after a failure.
-            androidx.compose.animation.AnimatedVisibility(moduleLog.isNotEmpty() && (busy != null || error != null)) { LogBox(moduleLog, Modifier.padding(bottom = GlassTokens.margin)) }
-            GlassGroup(header = "Features") {
-                row { GlassRow("Desktop", detail = "KDE Plasma or XFCE, in Settings, Desktop.", icon = Icons.Rounded.DesktopWindows, chevron = true, onClick = onDesktop) }
-            }
+            GlassReveal(moduleLog.isNotEmpty() && (busy != null || error != null)) { LogBox(moduleLog, Modifier.padding(bottom = GlassTokens.margin)) }
         }
     }
 }
