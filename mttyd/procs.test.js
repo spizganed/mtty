@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BUILD_IDLE_MS, classify, lowMemory, memInfo, nameOf, parseStat, plan, readProcs, createTable } from './procs.js';
+import { BUILD_IDLE_MS, BUILD_RESTING_MS, classify, lowMemory, memInfo, nameOf, parseStat, plan, readProcs, createTable } from './procs.js';
 
 test('parseStat: a name with spaces and parentheses', () => {
   const s = parseStat('42 (my (odd) prog) S 7 42 42 0 -1 0 0 0 0 0 150 50 0 0 20 5 3 0 12345 0 2560 0');
@@ -35,12 +35,12 @@ test('lowMemory: needs little RAM and little free swap', () => {
   assert.equal(memInfo('MemTotal: 100 kB\nMemAvailable: 5 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB').available, 5120);
 });
 
-test('plan: sync goes to the background, builds get a low priority, an idle or the biggest build stops', () => {
+test('plan: sync goes to the background, builds get a low priority, an idle or the biggest resting build stops', () => {
   const g = 1 << 30, ok = { total: 10 * g, available: 5 * g, swapTotal: 8 * g, swapFree: 8 * g }, low = { ...ok, available: 0.2 * g, swapFree: 0.5 * g };
   const list = [
     { pid: 1, comm: 'mtty-sync', kind: 'mtty', idleMs: 0, rss: 1 },
-    { pid: 2, comm: 'java', kind: 'build', name: 'Gradle daemon', idleMs: 1000, rss: 2 * g },
-    { pid: 3, comm: 'java', kind: 'build', name: 'Kotlin daemon', idleMs: 1000, rss: g },
+    { pid: 2, comm: 'java', kind: 'build', name: 'Gradle daemon', idleMs: BUILD_RESTING_MS, rss: 2 * g },
+    { pid: 3, comm: 'java', kind: 'build', name: 'Kotlin daemon', idleMs: BUILD_RESTING_MS, rss: g },
     { pid: 4, comm: 'claude', kind: 'chat', idleMs: BUILD_IDLE_MS * 9, rss: 3 * g },
   ];
   assert.deepEqual(plan(list, ok).map(a => [a.pid, a.do]), [[1, 'background'], [2, 'build'], [3, 'build']]);
@@ -48,6 +48,14 @@ test('plan: sync goes to the background, builds get a low priority, an idle or t
   assert.deepEqual(plan(list, low, new Set([1, 2, 3])).map(a => [a.pid, a.do]), [[2, 'stop']]);
   list[2].idleMs = BUILD_IDLE_MS;
   assert.deepEqual(plan(list, low, new Set([1, 2, 3])).map(a => [a.pid, a.do]), [[3, 'stop']]);
+});
+
+test('plan: low memory never stops a build that works now', () => {
+  const g = 1 << 30, low = { total: 10 * g, available: 0.2 * g, swapTotal: 8 * g, swapFree: 0.5 * g };
+  const working = { pid: 2, comm: 'java', kind: 'build', name: 'Gradle daemon', idleMs: 0, rss: 3 * g };
+  const resting = { pid: 3, comm: 'java', kind: 'build', name: 'Kotlin daemon', idleMs: BUILD_RESTING_MS, rss: g };
+  assert.deepEqual(plan([working], low, new Set([2])), []);
+  assert.deepEqual(plan([working, resting], low, new Set([2, 3])).map(a => [a.pid, a.do]), [[3, 'stop']]);
 });
 
 test('readProcs and the table: this process is in the list, with its owner tag and a CPU share on the second sample', () => {

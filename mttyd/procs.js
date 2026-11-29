@@ -10,6 +10,8 @@ import { setPriority } from 'node:os';
 
 const TICK = 100; // clock ticks a second (USER_HZ)
 export const BUILD_IDLE_MS = 15 * 60 * 1000;
+/** A build daemon with no CPU use for this long works on nothing now: low memory may stop it. One sample of the rules. */
+export const BUILD_RESTING_MS = 30 * 1000;
 const IDLE_CPU = 0.005;
 /** Low memory: less than this share of RAM is available, and less than LOW_SWAP of the swap is free. */
 export const LOW_MEM = 0.08, LOW_SWAP = 0.2;
@@ -148,7 +150,8 @@ export function createTable({ self = process.pid, proc = '/proc', now = () => Da
  * 'stop', why }. [done]: the pids that got their priority already. [mem]: memInfo.
  * - mtty-sync: background (nice 10, idle disk class, the small cores).
  * - a build daemon: nice 10 and a high OOM score (the kernel kills it before a chat or the app); stopped after BUILD_IDLE_MS
- *   with no CPU use, or at once when memory is low (the biggest one first, one at a time).
+ *   with no CPU use, or at once when memory is low (the biggest resting one first, one at a time). A build that works keeps
+ *   running on low memory: its OOM score already makes the kernel kill it before the app, and a stop broke release builds.
  */
 export function plan(list, mem, done = new Set()) {
   const out = [];
@@ -160,7 +163,7 @@ export function plan(list, mem, done = new Set()) {
   const builds = list.filter(p => p.kind === 'build');
   for (const p of builds) if (p.idleMs >= BUILD_IDLE_MS) out.push({ pid: p.pid, do: 'stop', why: `${p.name} idle for ${Math.round(p.idleMs / 60000)} min` });
   if (lowMemory(mem) && !out.some(a => a.do === 'stop')) {
-    const big = builds.sort((a, b) => b.rss - a.rss)[0];
+    const big = builds.filter(p => p.idleMs >= BUILD_RESTING_MS).sort((a, b) => b.rss - a.rss)[0];
     if (big) out.push({ pid: big.pid, do: 'stop', why: `low memory: ${big.name} used ${Math.round(big.rss / 1048576)} MB` });
   }
   return out;

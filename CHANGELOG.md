@@ -6,6 +6,8 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+- Low memory no longer stops a build that is working; only a resting build daemon stops.
+
 ## 1.0.11
 
 - Chats: pin a chat to keep it on top. Swipe a chat to the right to pin it, to the left to close it. Open chats show the start of the last reply.
