@@ -160,9 +160,10 @@ class App : Application() {
     }
 }
 
-/** The name of the agent of a harness, for people: "Claude", "Codex", "OpenCode", "Oh My Pi", "pi", "Shell". */
+/** The name of the agent of a harness, for people: "Claude Code", "Codex", "OpenCode", "Oh My Pi", "pi", "Shell". */
 fun agentName(harness: String?): String = when (brandOfHarness(harness ?: "") ?: harness) {
-    "claude", "openrouter" -> "Claude"
+    "claudecode" -> "Claude Code"
+    "openrouter" -> "Claude"
     "codex" -> "Codex"
     "opencode" -> "OpenCode"
     "omp" -> "Oh My Pi"
@@ -179,7 +180,7 @@ fun agentName(harness: String?): String = when (brandOfHarness(harness ?: "") ?:
 /** The folder of a session as a name: "QuickBuds", or "Linux system" for "/". */
 fun projectName(path: String?): String? = path?.trimEnd('/')?.let { if (it.isEmpty()) "Linux system" else it.substringAfterLast('/') }
 
-/** "Claude · QuickBuds": the title of a session outside the app. Null when the harness is not known. */
+/** "Claude Code · QuickBuds": the title of a session outside the app. Null when the harness is not known. */
 fun sessionTitle(harness: String?, path: String?): String? =
     harness?.let { listOfNotNull(agentName(it), projectName(path)).joinToString(" · ") }
 
@@ -410,7 +411,7 @@ object Notify {
     /** The alert becomes a conversation with a bubble: a tap opens [BubbleActivity] on the session, over any app. */
     @androidx.annotation.RequiresApi(30)
     private fun bubble(context: Context, b: Notification.Builder, session: String, text: String, harness: String?, expand: Boolean = false, suppress: Boolean = expand, path: String? = null) {
-        // Each session is a person of its own: the agent and its folder ("Claude · QuickBuds"). The face is the project (its initials
+        // Each session is a person of its own: the agent and its folder ("Claude Code · QuickBuds"). The face is the project (its initials
         // and colour, projectBitmap), so two bubbles of one agent differ at a glance.
         val icon = android.graphics.drawable.Icon.createWithAdaptiveBitmap(projectBitmap(brandOfHarness(harness ?: ""), path?.let { folderName(it) }, 288))
         val name = sessionTitle(harness, path) ?: session
