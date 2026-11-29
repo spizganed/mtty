@@ -9,6 +9,12 @@ import org.json.JSONObject
 data class Agent(val id: String, val name: String, val about: String, val installed: Boolean, val busy: String?, val line: String, val error: String?, val log: List<String> = emptyList(), val caps: Caps? = null, val login: Boolean = false, val key: String? = null, val hasKey: Boolean = false)
 
 /**
+ * What mttyd knows about an installed agent or module, for the Tools page. [version] and [latest] are null when unknown;
+ * [update] is true when [latest] is higher. [signedIn] is null when mttyd cannot tell. [bytes] is the size on disk.
+ */
+data class ToolInfo(val id: String, val module: Boolean, val version: String?, val latest: String?, val update: Boolean, val signedIn: Boolean?, val bytes: Long)
+
+/**
  * A step of an agent sign-in: [kind] is wait, choice, text, link, done, error or none. A choice has [title], [options] and
  * [selected]; a text has [title] and [secret] (a key). [code] is null when the agent shows only a link. [input] "code": the agent
  * waits for a code that the page shows.
@@ -45,6 +51,8 @@ class AgentSetupClient(private val mttyd: Mttyd) {
     val agyLoading = MutableStateFlow(false)
     /** The step of the agent sign-in that runs now (null before the first answer). */
     val login = MutableStateFlow<AgentLogin?>(null)
+    /** The answers of `tools-info`, by agent or module id. An id that is not in the map has no answer yet. */
+    val tools = MutableStateFlow<Map<String, ToolInfo>>(emptyMap())
 
     /** [target] and [action]: the service of OpenCode, and "login" or "logout". */
     fun startLogin(id: String, target: String? = null, action: String? = null) {
@@ -65,6 +73,8 @@ class AgentSetupClient(private val mttyd: Mttyd) {
     fun checkAgyUsage() { agyLoading.value = true; mttyd.send("agy-usage") }
 
     fun refreshAgents() = mttyd.send("agents")
+    /** Asks for the version, update, sign-in and size of every installed agent and module. [fresh] asks mttyd to look again. */
+    fun refreshTools(fresh: Boolean = false) = mttyd.send("tools-info", "fresh" to fresh)
     fun refreshSystem() = mttyd.send("system")
     fun install(id: String) = mttyd.send("agent-install", "id" to id)
     fun remove(id: String) = mttyd.send("agent-remove", "id" to id)
@@ -94,6 +104,13 @@ class AgentSetupClient(private val mttyd: Mttyd) {
                     } }.orEmpty(),
                     if (m.optBoolean("ok")) null else m.optString("error", "Failed"),
                 )
+            }
+            "tools-info" -> {
+                val id = m.getString("id")
+                tools.value = tools.value + (id to ToolInfo(
+                    id, m.optString("kind") == "module", m.text("version"), m.text("latest"), m.optBoolean("update"),
+                    if (m.isNull("signedIn")) null else m.optBoolean("signedIn"), m.optLong("bytes"),
+                ))
             }
             "agent-key" -> keyResult.value = m.optBoolean("ok") to m.text("error")
             "agents" -> {

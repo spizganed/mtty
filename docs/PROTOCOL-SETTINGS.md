@@ -32,6 +32,10 @@ decoders in `Mttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `mttyd/pr
 | `hf-add` | `repo`, `file`, `size` | Adds the file as a local model and starts the download: `local`, then `hf-added`. |
 | `storage-scan` | `path` (empty: home), `fresh` | Scans a folder. A `storage` message grows until `done`. `fresh` measures again. |
 | `storage-caches` | `fresh` | Lists build caches: `storage-caches`, growing until `done`. |
+| `storage-projects` | `fresh` | Lists the folders of `~/projects`: `storage-projects` at once with `loading` rows, then one message each time a project has its branch, changed files and size, until `done`. |
+| `storage-safe` | | Lists the safe cleans that have something to remove: `storage-safe`, growing until `done`. |
+| `storage-clean` | `id` (`pip`, `gradle-logs`, `claude-tmp`) | Removes what that safe clean names now (mttyd finds the paths itself) and answers `storage-cleaned`. |
+| `tools-info` | `fresh` | Asks for the version, the newest version, the sign-in state and the size of each installed agent and module. mttyd sends one `tools-info` for each, as each is ready. It keeps an agent answer for 10 min; `fresh` asks again. |
 | `schedules` | | Answers `schedules`. |
 | `schedule-save` | `schedule`: `{ id, name, cwd, harness, model, prompt, repeat (once, daily, weekdays, hours), at (HH:MM; once: YYYY-MM-DDTHH:MM), every (hours), on }` | Adds or replaces a scheduled chat (`schedules.js`, `~/.config/mtty/schedules.json`). A schedule that cannot run gives an error. Every client gets `schedules`. |
 | `schedule-remove` | `id` | Removes a scheduled chat. Every client gets `schedules`. |
@@ -55,6 +59,10 @@ decoders in `Mttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `mttyd/pr
 | `hf-error` | `text` |
 | `storage` | `path`, `parent`, `entries`: `{ name, path, bytes, dir }`, `done`, `total`, `free`, `error`, `at` (ms of the oldest size) |
 | `storage-caches` | `items`: `{ path, label, project, bytes }`, `done`, `at` |
+| `storage-projects` | `items`: `{ name, path, bytes, branch (null: no repo or a detached HEAD), changed (null: no repo), repos (a folder with no repo of its own: the number of repos in it, whose changes it sums), last (ms of the last commit, git change or folder change), loading }`, newest first, `done` |
+| `storage-safe` | `items`: `{ id, label, detail, count, bytes }`, `done` |
+| `storage-cleaned` | `id`, `freed` (bytes) |
+| `tools-info` | `kind` (`agent`, `module`), `id`, `version` (null: unknown), `latest` (the newest npm version, null: unknown), `update` (`latest` is higher), `signedIn` (true, false, or null when mttyd cannot tell: it only checks that a login file or key is there), `bytes` (size of the program on disk) |
 | `storage-deleted` | `path`, `freed` (bytes) |
 | `schedules` | `list`: the schedules of `schedule-save`, each with `last` (ms of the last run, 0: none) and `next` (ms of the next run, null: none) |
 

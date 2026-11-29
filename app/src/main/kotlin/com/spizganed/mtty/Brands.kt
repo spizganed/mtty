@@ -193,6 +193,56 @@ fun brandBitmap(brand: String?, size: Int): android.graphics.Bitmap {
     return bmp
 }
 
+/** The ring colours of a project bubble, one picked by the folder name, so each project keeps its colour. */
+private val PROJECT_RINGS = longArrayOf(0xFFFF9F0A, 0xFF30D158, 0xFF0A84FF, 0xFFBF5AF2, 0xFFFF375F, 0xFF64D2FF, 0xFFFFD60A, 0xFFAC8E68)
+
+/** Up to 2 letters for a folder: the first letter of its first 2 words ("QuickBuds" "QB", "mtty-sync" "ms"), or its first 2 letters ("mtty" "mt"). */
+internal fun folderInitials(name: String): String {
+    val words = name.split(Regex("[-_ .]+|(?<=[a-z])(?=[A-Z])")).filter { it.isNotEmpty() }
+    return when {
+        words.isEmpty() -> "?"
+        words.size == 1 -> words[0].take(2)
+        else -> words.take(2).joinToString("") { it.take(1) }
+    }
+}
+
+/**
+ * The face of a bubble: the project, not the agent (the user could not tell the bubbles apart). A dark circle with a ring in the
+ * colour of the folder, the initials of the folder in the middle and the mark of the agent small above them. Everything stays in
+ * the inner part of an adaptive icon, which Android masks.
+ */
+fun projectBitmap(brand: String?, folder: String?, size: Int): android.graphics.Bitmap {
+    if (folder.isNullOrBlank()) return brandBitmap(brand, size)
+    val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    val c = size / 2f
+    paint.color = 0xFF111111.toInt()
+    canvas.drawCircle(c, c, c, paint)
+    paint.color = PROJECT_RINGS[Math.floorMod(folder.hashCode(), PROJECT_RINGS.size)].toInt()
+    paint.style = android.graphics.Paint.Style.STROKE
+    paint.strokeWidth = size * 0.035f
+    canvas.drawCircle(c, c, size * 0.31f, paint)
+    paint.style = android.graphics.Paint.Style.FILL
+    paint.color = 0xFFFFFFFF.toInt()
+    paint.textAlign = android.graphics.Paint.Align.CENTER
+    paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+    paint.textSize = size * 0.2f
+    canvas.drawText(folderInitials(folder), c, c + size * 0.1f, paint)
+    val path = BRAND_PATHS[brand]?.let { runCatching { PathParser().parsePathString(it).toPath().asAndroidPath() }.getOrNull() }
+    if (path != null) {
+        path.fillType = if (brand in EVEN_ODD) android.graphics.Path.FillType.EVEN_ODD else android.graphics.Path.FillType.WINDING
+        paint.color = (BRAND_COLORS[brand] ?: 0xFFE8E8E8).toInt()
+        val mark = size * 0.11f
+        canvas.save()
+        canvas.translate(c - mark / 2, c - size * 0.21f)
+        canvas.scale(mark / 24f, mark / 24f)
+        canvas.drawPath(path, paint)
+        canvas.restore()
+    }
+    return bmp
+}
+
 /** The brand key for the display name of a service ("Anthropic (API key)", "GitHub Copilot", "Google Gemini"), or null. */
 internal fun brandOfName(name: String): String? {
     val n = name.lowercase()

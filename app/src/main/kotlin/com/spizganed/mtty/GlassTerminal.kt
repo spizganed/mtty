@@ -86,7 +86,9 @@ internal fun GlassSessionTop(
     val here = tabs.indexOfFirst { it.name == current }
     fun by(step: Int) { tabs.getOrNull(here + step)?.let { onTab?.invoke(it) } }
     val switches = onTab != null && tabs.size > 1
-    var drawer by remember { mutableStateOf(false) }
+    // The chat shares this state with its swipe (LocalDrawerOpen); the terminal bar keeps its own.
+    val ownDrawer = remember { mutableStateOf(false) }
+    var drawer by (LocalDrawerOpen.current ?: ownDrawer)
     // Ours: the bottom edge of this bar, so the switch reveal leaves it in place (SwitchMemory.keepTop). Only the bar in front writes it.
     val memory = LocalSwitchMemory.current
     Row(

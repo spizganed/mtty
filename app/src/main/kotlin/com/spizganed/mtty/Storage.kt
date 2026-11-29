@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.InsertDriveFile
@@ -68,7 +69,20 @@ internal fun StorageOverview(mttyd: Mttyd) {
     val path by mttyd.storage.overviewPath.collectAsState() // "" is the home folder of the Linux system
     LaunchedEffect(path) { mttyd.storage.scanFolder(path, fresh = false) }
     val disk = remember(scan?.done) { android.os.StatFs(context.filesDir.path) }
-    GlassOverview(scan, disk, onPath = { mttyd.storage.overviewPath.value = it }, onScan = { mttyd.storage.scanFolder(path, fresh = true) })
+    // The safe cleans: mttyd names what each one removes. A tap asks first and says the size.
+    val safe by mttyd.storage.safe.collectAsState()
+    val cleaned by mttyd.storage.cleaned.collectAsState()
+    var asking by remember { mutableStateOf<SafeClean?>(null) }
+    LaunchedEffect(Unit) { mttyd.storage.scanSafe() }
+    GlassOverview(scan, disk, safe, cleaned, onClean = { asking = it }, onPath = { mttyd.storage.overviewPath.value = it }, onScan = { mttyd.storage.scanFolder(path, fresh = true); mttyd.storage.scanSafe() })
+    asking?.let { c ->
+        AlertDialog(
+            onDismissRequest = { asking = null }, title = { Text("Clean ${c.label} (${bytesText(c.bytes)})?") },
+            text = { Text("${c.detail} This cannot be undone.") },
+            confirmButton = { GlassAlertButton("Clean", destructive = true) { mttyd.storage.clean(c.id); asking = null } },
+            dismissButton = { GlassAlertButton("Cancel") { asking = null } },
+        )
+    }
 }
 
 /** The build caches. */
@@ -96,7 +110,10 @@ private fun DeleteAsk(question: String, onDelete: () -> Unit, onCancel: () -> Un
 
 /** The Space tab in the Glass style: the free space as a group with a bar, then the folders by size, each with a bar. */
 @Composable
-private fun GlassOverview(scan: StorageDir?, disk: android.os.StatFs, onPath: (String) -> Unit, onScan: () -> Unit) {
+private fun GlassOverview(
+    scan: StorageDir?, disk: android.os.StatFs, safe: SafeCleans?, cleaned: Pair<String, Long>?, onClean: (SafeClean) -> Unit,
+    onPath: (String) -> Unit, onScan: () -> Unit,
+) {
     GlassGroup(header = "Phone") {
         row {
             Column(Modifier.padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap)) {
@@ -106,12 +123,33 @@ private fun GlassOverview(scan: StorageDir?, disk: android.os.StatFs, onPath: (S
             }
         }
     }
+    // Safe to clean: each row names what goes, its size and the Clean button.
+    GlassGroup(
+        header = "Safe to Clean",
+        footer = cleaned?.let { "Freed ${bytesText(it.second)}." } ?: "mtty finds these again each time. Each one asks first.",
+    ) {
+        if (safe == null) row { GlassRow("Looking for things to clean", trailing = { GlassSpinner() }) }
+        else {
+            if (safe.items.isEmpty() && safe.done) row { GlassRow("Nothing to clean", detail = "No pip cache, old Gradle log or old Claude Code temp folder.", icon = Icons.Rounded.Check) }
+            safe.items.forEach { c ->
+                row {
+                    GlassInfoRow(
+                        c.label, detail = c.detail, icon = Icons.Rounded.Delete, status = bytesText(c.bytes), facts = listOf("${c.count} ${if (c.count == 1) "item" else "items"}"),
+                        actions = listOf(RowAction("Clean", Icons.Rounded.Delete) { onClean(c) }),
+                    )
+                }
+            }
+            if (!safe.done) row { GlassRow("Looking for more", trailing = { GlassSpinner() }) }
+        }
+    }
     val d = scan
     val done = d?.done == true
     val sorted = d?.entries.orEmpty().sortedByDescending { it.bytes }
     val biggest = sorted.firstOrNull()?.bytes?.coerceAtLeast(1L) ?: 1L
-    GlassGroup(header = d?.path?.let(::shortPath)?.let { "Folders in $it" } ?: "Measuring", footer = if (done) scannedText(d!!.at) else null) {
-        if (d?.parent != null) row { GlassRow("Parent folder", detail = shortPath(d.parent), icon = Icons.Rounded.Folder, chevron = true) { onPath(d.parent) } }
+    // The folders come in as du measures them: grey rows first, then the rows fill in.
+    if (d == null || (sorted.isEmpty() && !done)) { GlassSkeletonRows(5, "Measuring"); return }
+    GlassGroup(header = d.path.let(::shortPath).let { "Folders in $it" }, footer = if (done) scannedText(d.at) else null) {
+        if (d.parent != null) row { GlassRow("Parent folder", detail = shortPath(d.parent), icon = Icons.Rounded.Folder, chevron = true) { onPath(d.parent) } }
         sorted.forEach { e ->
             row {
                 Column(Modifier.combinedClickableIf(e.dir) { onPath(e.path) }) {
@@ -125,7 +163,7 @@ private fun GlassOverview(scan: StorageDir?, disk: android.os.StatFs, onPath: (S
             else GlassRow("Measuring", trailing = { GlassSpinner() })
         }
     }
-    d?.error?.let { GlassNote(it, error = true) }
+    d.error?.let { GlassNote(it, error = true) }
 }
 
 /** Cleanup in the Glass style: the total, Delete all as the one prominent button, then each cache with its delete action. */
@@ -142,6 +180,7 @@ private fun GlassCleanup(caches: Caches?, onAsk: (String, List<String>) -> Unit,
         }
         if (c?.done == true) row { GlassActionRow("Scan again", icon = androidx.compose.material.icons.Icons.Rounded.Refresh, onClick = onScan) }
     }
+    if (c == null) GlassSkeletonRows(4, "Caches")
     if (c != null && c.done && c.items.isNotEmpty()) {
         GlassButton("Delete all", Modifier.fillMaxWidth(), prominent = true) { onAsk("Delete all ${c.items.size} caches (${bytesText(total)})?", c.items.map { it.path }) }
         Spacer(Modifier.height(GlassTokens.margin))

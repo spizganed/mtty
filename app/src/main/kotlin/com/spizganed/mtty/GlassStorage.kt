@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Difference
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Visibility
@@ -76,6 +77,15 @@ internal fun GlassStorage(
     val git = listing?.path?.let { statuses[it] }
     LaunchedEffect(listing?.path, tab) { if (tab == 0) listing?.path?.let { mttyd.git.refresh(it) } }
     val openChanges = LocalOpenChanges.current
+    // The projects part: the top folder shows each project with its size, branch, changes and last activity (mttyd, storage-projects).
+    val projects by mttyd.storage.projects.collectAsState()
+    LaunchedEffect(tab, system) { if (tab == 0 && !system) mttyd.storage.scanProjects() }
+    val nav = LocalSessionNav.current
+    val launchPrefs = remember { LaunchPrefs(prefs) }
+    // New Chat opens with the folder picked: it reads the last project, and keeps the agent and model of the last chat.
+    val onNewChat: ((String) -> Unit)? = nav?.let { n ->
+        { path: String -> launchPrefs.saveLast(path, launchPrefs.lastHarness ?: "claude", launchPrefs.lastModel, launchPrefs.lastEffort, launchPrefs.lastSource); n.newChat() }
+    }
     // Three depths: the list, the search page, a file. A push goes deeper; Back comes up.
     val depth = when { open != null -> 2; searching -> 1; else -> 0 }
     AnimatedContent(depth to open, transitionSpec = { GlassMotion.push(forward = targetState.first > initialState.first, reduced) }, contentKey = { it.first to it.second?.path }, label = "glassFile") { (d, f) ->
@@ -129,7 +139,7 @@ internal fun GlassStorage(
                 0 -> GlassFilesList(
                     listing, system, onSystem, onOpen, message, busy, canEdit && editing, canEdit, onExport, onDelete,
                     sort, hidden, filter, { filter = it }, git, recent, onOpenPath, onChanges = openChanges?.let { o -> { listing?.path?.let { o(it, null) } } },
-                    onUp = { mttyd.files.list(it) },
+                    onUp = { mttyd.files.list(it) }, projects = projects, onNewChat = onNewChat, onProjectChanges = openChanges?.let { o -> { path: String -> o(path, null) } },
                 )
                 1 -> StorageOverview(mttyd)
                 else -> StorageCleanup(mttyd)
@@ -176,6 +186,7 @@ private fun GlassFilesList(
     editing: Boolean, canEdit: Boolean, onExport: (FileEntry) -> Unit, onDelete: (FileEntry) -> Unit,
     sort: String, hidden: Boolean, filter: String, onFilter: (String) -> Unit, git: GitStatus?,
     recent: List<String>, onOpenPath: (String) -> Unit, onChanges: (() -> Unit)?, onUp: (String) -> Unit,
+    projects: ProjectList? = null, onNewChat: ((String) -> Unit)? = null, onProjectChanges: ((String) -> Unit)? = null,
 ) {
     val p = glassPaletteOf()
     // Breadcrumbs: a tap goes to that folder.
@@ -199,7 +210,7 @@ private fun GlassFilesList(
     GlassSearchField(filter, onFilter, placeholder = "Filter by name")
     Spacer(Modifier.height(GlassTokens.gap))
     message?.let { GlassNote(it, error = !busy) }
-    if (listing == null) { GlassNote("Loading"); return }
+    if (listing == null) { GlassSkeletonRows(6); return }
     // A repo with changes: one row opens the Changes screen.
     val changed = git?.files?.size ?: 0
     if (onChanges != null && git?.repo == true && changed > 0) GlassGroup {
@@ -216,12 +227,17 @@ private fun GlassFilesList(
     if (listing.entries.isEmpty()) { GlassNote("This folder is empty."); return }
     if (rows.isEmpty()) { GlassNote(if (filter.isNotBlank()) "No name in this folder has \"${filter.trim()}\"." else "This folder has only hidden files. Show them in the menu."); return }
     var menuFor by remember { mutableStateOf<String?>(null) }
+    // The top folder of the projects: a folder row shows what mttyd knows about the project.
+    val projectsTop = !system && listing.path.trimEnd('/').endsWith("/$PROJECTS_ROOT")
     GlassGroup(footer = "Hold a row for its actions.") {
         rows.forEach { e ->
             row {
                 Box {
                     val kind = gitKind(git, listing.path, e)
-                    GlassRow(
+                    if (projectsTop && e.dir && !editing) {
+                        val full = listing.path.trimEnd('/') + "/" + e.name
+                        ProjectRow(e.name, full, projects?.items?.firstOrNull { it.path == full }, onNewChat, onProjectChanges, onClick = { onOpen(e) }, onLongClick = if (canEdit) ({ menuFor = e.name }) else null)
+                    } else GlassRow(
                         e.name, copy = false, icon = if (e.dir) Icons.Rounded.Folder else Icons.Rounded.Description, value = if (e.dir || editing) null else sizeText(e.size),
                         chevron = e.dir && !editing, onLongClick = if (canEdit) ({ menuFor = e.name }) else null,
                         trailing = if (editing) ({
@@ -239,4 +255,33 @@ private fun GlassFilesList(
             }
         }
     }
+}
+
+/**
+ * A project in the top folder of Projects: the name, the last activity, a pill for the changes (orange: you have work to commit;
+ * green: clean), the branch and the size, and the actions New Chat and Changes. [info] null or loading: grey bars until mttyd answers.
+ */
+@Composable
+private fun ProjectRow(
+    name: String, path: String, info: ProjectInfo?, onNewChat: ((String) -> Unit)?, onChanges: ((String) -> Unit)?,
+    onClick: () -> Unit, onLongClick: (() -> Unit)?,
+) {
+    val loading = info == null || info.loading
+    val changed = info?.changed
+    val repo = info?.branch != null
+    GlassInfoRow(
+        name, icon = Icons.Rounded.Folder, chevron = true, onClick = onClick, onLongClick = onLongClick,
+        detail = if (info == null) null else if (info.last > 0) "Last activity ${ago(info.last)}" else "No activity yet",
+        status = when { loading || changed == null -> null; changed > 0 -> "$changed changed"; else -> "Clean" },
+        tone = if ((changed ?: 0) > 0) PillTone.Act else PillTone.Good,
+        statusIcon = if (!loading && changed == 0) Icons.Rounded.Check else null,
+        facts = if (info == null || info.loading) emptyList() else listOfNotNull(
+            info.branch, if (info.repos > 0) "${info.repos} repos" else null, bytesText(info.bytes),
+        ),
+        loading = loading,
+        actions = if (loading) emptyList() else listOfNotNull(
+            onNewChat?.let { n -> RowAction("New Chat", Icons.Rounded.Forum) { n(path) } },
+            if (onChanges != null && repo && (changed ?: 0) > 0) RowAction("Changes", Icons.Rounded.Difference) { onChanges(path) } else null,
+        ),
+    )
 }

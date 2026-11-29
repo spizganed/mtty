@@ -24,6 +24,7 @@ import { controlRequest, jsonLine, permissionAnswer, cronTools, plainError, stre
 import { limitInfo, outputLog, loginScreenState, agyQuotaState, agyTranscript, ART, hermesGatewayNote, plainTitle, queuedNotice, queuedPrompt, subagentResult, taskNotice, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, retryLine } from './parsers.js';
 import { HEADLESS_NOTE, agyTerminalCommand, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
+import { firstVersion, isNewer } from './storageinfo.js';
 import { createTail, mergeByTime, runFailure } from './transcript.js';
 import { connect as hostConnect, ensureHost, keyBytes } from './ptyhost-client.mjs';
 import { envNotes, REACT_NOTES, TOOLS as NOTE_TOOLS, withBlock } from './notes.js';
@@ -5543,7 +5544,49 @@ function run(cmd, args, opts = {}) {
 }
 
 // Storage (the size of folders, build caches, deletes): storage.js.
-const { storageScan, storageCaches, storageDelete } = createStorage({ home: HOME, conf: CONF, fast, run });
+const { storageScan, storageCaches, storageDelete, storageProjects, storageSafe, storageClean, pathBytes } = createStorage({ home: HOME, conf: CONF, fast, run });
+
+// The Tools page: the version, the newest version, the sign-in state and the size of each installed agent and module. One answer
+// for each item (`tools-info`), so the rows of the page fill in as they come. The answers stay 10 minutes; `fresh` asks again.
+const TOOL_BIN = { claude: 'claude', pi: 'omp', pimono: 'pi', opencode: 'opencode', codex: 'codex', hermes: 'hermes', cursor: 'cursor-agent', grok: 'grok', deepseek: 'dsh', antigravity: 'agy' };
+const TOOL_NPM = { codex: '@openai/codex', pimono: PI_PKG, grok: '@xai-official/grok', deepseek: '@deepseek-ai/dsh@latest' };
+const TOOL_PATHS = {
+  claude: ['.local/share/claude'], opencode: ['.opencode'], hermes: ['.hermes/hermes-agent'], cursor: ['.local/share/cursor-agent'], grok: ['.grok'], pi: ['.local/bin/omp'],
+  codex: [join(NPM_ROOT, '@openai/codex')], pimono: [join(NPM_ROOT, PI_PKG)], deepseek: [join(NPM_ROOT, '@deepseek-ai/dsh')],
+};
+// A sign-in that a file shows: only that the file exists, never its content. null: mttyd cannot tell.
+const toolSignedIn = id => {
+  if (id === 'claude') return claudeSignedIn('claude');
+  if (id === 'deepseek') return agentKeySet('deepseek');
+  if (id === 'codex') return existsSync(join(HOME, '.codex', 'auth.json'));
+  if (id === 'opencode') return existsSync(join(HOME, '.local', 'share', 'opencode', 'auth.json'));
+  return null;
+};
+const toolMemo = new Map(); // id -> { at, info }
+async function toolAgentInfo(id, fresh) {
+  const hit = toolMemo.get(id);
+  if (hit && !fresh && Date.now() - hit.at < 600_000) return hit.info;
+  const bin = TOOL_BIN[id];
+  const shell = cmd => capture('timeout', ['30', 'sh', '-c', `PATH="$HOME/.local/bin:$HOME/.opencode/bin:${NODE_DIR}/node/bin:$PATH"; ${cmd}`]);
+  const [ver, newest, bytes] = await Promise.all([
+    bin ? shell(`${bin} --version 2>&1 | head -1`) : { text: '' },
+    TOOL_NPM[id] ? shell(`npm view ${TOOL_NPM[id]} version 2>/dev/null | tail -1`) : { text: '' },
+    Promise.all((TOOL_PATHS[id] || []).map(p => pathBytes(p.startsWith('/') ? p : join(HOME, p), false))).then(l => l.reduce((a, b) => a + b, 0)),
+  ]);
+  const version = firstVersion(ver.text);
+  const latest = firstVersion(newest.text);
+  const info = { kind: 'agent', id, version, latest, update: isNewer(latest, version), signedIn: toolSignedIn(id), bytes };
+  toolMemo.set(id, { at: Date.now(), info });
+  return info;
+}
+// The modules (Settings, Developer tools): their size on disk, and the version of the Android build tools.
+async function toolModuleInfo(id) {
+  const paths = { 'android-builds': [join(HOME, 'android-sdk'), '/usr/lib/jvm/java-21-openjdk-arm64'], agentadb: [join(HOME, '.local', 'share', 'agentADB')] }[id] || [];
+  const bytes = (await Promise.all(paths.filter(existsSync).map(p => pathBytes(p, false)))).reduce((a, b) => a + b, 0);
+  let version = null;
+  if (id === 'android-builds') { try { version = readdirSync(join(HOME, 'android-sdk', 'build-tools')).sort().pop() || null; } catch {} }
+  return { kind: 'module', id, version, latest: null, update: false, signedIn: null, bytes };
+}
 
 // A model server runs only while a window uses it. Two empty checks in a row stop it: the server starts before its window does.
 const idleLocal = new Map();
@@ -5850,7 +5893,7 @@ function serve(key) {
     let cwd = null;
 
     const reply = msg => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
-    const storageRun = { n: 0 }, cacheRun = { n: 0 }, fileSearchRun = { n: 0 }; // the newest scan of this connection
+    const storageRun = { n: 0 }, cacheRun = { n: 0 }, projRun = { n: 0 }, safeRun = { n: 0 }, fileSearchRun = { n: 0 }; // the newest scan of this connection
     clients.add(reply);
     reply({ t: 'wake', busy: wakeBusy });
     replayAlerts(reply);
@@ -6150,6 +6193,14 @@ function serve(key) {
       // `fresh`: measure again ("Scan again"). Without it, the sizes of the last scan come back at once.
       'storage-scan': m => { const id = ++storageRun.n; storageScan(m.path, r => reply({ t: 'storage', ...r }), () => storageRun.n === id, !!m.fresh); },
       'storage-caches': m => { const id = ++cacheRun.n; storageCaches(r => reply({ t: 'storage-caches', ...r }), () => cacheRun.n === id, !!m.fresh); },
+      'storage-projects': m => { const id = ++projRun.n; storageProjects(r => reply({ t: 'storage-projects', ...r }), () => projRun.n === id, !!m.fresh); },
+      'storage-safe': () => { const id = ++safeRun.n; storageSafe(r => reply({ t: 'storage-safe', ...r }), () => safeRun.n === id); },
+      'storage-clean': async m => { const freed = await storageClean(String(m.id)); reply({ t: 'storage-cleaned', id: m.id, freed }); },
+      'tools-info': async m => {
+        const installed = (await agentList()).filter(a => a.installed).map(a => a.id);
+        const jobs = [...installed.map(id => toolAgentInfo(id, !!m.fresh)), ...['android-builds', 'agentadb'].map(toolModuleInfo)];
+        await Promise.all(jobs.map(j => j.then(info => reply({ t: 'tools-info', ...info })).catch(() => {})));
+      },
       'storage-delete': m => { const freed = storageDelete(m.path); reply({ t: 'storage-deleted', path: m.path, freed }); },
       cat: async m => reply({ t: 'file', ...(await readTextFile(m.path, session)) }),
       save: m => {

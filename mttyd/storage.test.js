@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStorage } from './storage.js';
@@ -57,4 +57,50 @@ test('storageDelete removes a cache and refuses a protected folder', async () =>
   assert.throws(() => storage.storageDelete(conf), /does not delete/);
   assert.throws(() => storage.storageDelete('/etc'), /does not delete/);
   rmSync(home, { recursive: true, force: true });
+});
+
+test('storageProjects lists each project at once, then fills in git and size', async () => {
+  const { home, storage } = setup();
+  const repo = join(home, 'projects', 'app');
+  await run('git', ['-C', repo, 'init', '-q']);
+  writeFileSync(join(repo, 'a.txt'), 'x');
+  const sent = [];
+  await storage.storageProjects(m => sent.push(m), () => true, true);
+  assert.equal(sent[0].items[0].loading, true);
+  const last = sent.at(-1);
+  assert.equal(last.done, true);
+  const app = last.items.find(i => i.name === 'app');
+  assert.equal(app.loading, false);
+  assert.ok(app.bytes >= 5000);
+  assert.ok(app.changed >= 1);
+  assert.ok(app.branch);
+  rmSync(home, { recursive: true, force: true });
+});
+
+test('storageSafe and storageClean handle the pip cache and old temp folders', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'storage-safe-'));
+  const tmp = mkdtempSync(join(tmpdir(), 'storage-tmp-'));
+  mkdirSync(join(home, '.cache', 'pip'), { recursive: true });
+  writeFileSync(join(home, '.cache', 'pip', 'w.whl'), 'x'.repeat(3000));
+  for (const id of ['old', 'new']) {
+    mkdirSync(join(tmp, 'claude-0', 'proj', id), { recursive: true });
+    writeFileSync(join(tmp, 'claude-0', 'proj', id, 'f.txt'), 'hi');
+  }
+  const day = (Date.now() - 3 * 86_400_000) / 1000;
+  utimesSync(join(tmp, 'claude-0', 'proj', 'old', 'f.txt'), day, day);
+  utimesSync(join(tmp, 'claude-0', 'proj', 'old'), day, day);
+  const storage = createStorage({ home, conf: join(home, 'c'), fast, run, tmp });
+  const sent = [];
+  await storage.storageSafe(m => sent.push(m), () => true);
+  const items = sent.at(-1).items;
+  assert.ok(items.find(i => i.id === 'pip').bytes >= 3000);
+  assert.equal(items.find(i => i.id === 'claude-tmp').count, 1);
+  await storage.storageClean('claude-tmp');
+  assert.equal(existsSync(join(tmp, 'claude-0', 'proj', 'old')), false);
+  assert.equal(existsSync(join(tmp, 'claude-0', 'proj', 'new')), true);
+  await storage.storageClean('pip');
+  assert.equal(existsSync(join(home, '.cache', 'pip')), false);
+  await assert.rejects(() => storage.storageClean('../etc'), /No such clean/);
+  rmSync(home, { recursive: true, force: true });
+  rmSync(tmp, { recursive: true, force: true });
 });

@@ -409,8 +409,9 @@ object Notify {
     /** The alert becomes a conversation with a bubble: a tap opens [BubbleActivity] on the session, over any app. */
     @androidx.annotation.RequiresApi(30)
     private fun bubble(context: Context, b: Notification.Builder, session: String, text: String, harness: String?, expand: Boolean = false, suppress: Boolean = expand, path: String? = null) {
-        // Each session is a person of its own: the agent and its folder ("Claude · QuickBuds"), and the mark of its harness as the face.
-        val icon = android.graphics.drawable.Icon.createWithAdaptiveBitmap(brandBitmap(brandOfHarness(harness ?: ""), 288))
+        // Each session is a person of its own: the agent and its folder ("Claude · QuickBuds"). The face is the project (its initials
+        // and colour, projectBitmap), so two bubbles of one agent differ at a glance.
+        val icon = android.graphics.drawable.Icon.createWithAdaptiveBitmap(projectBitmap(brandOfHarness(harness ?: ""), path?.let { folderName(it) }, 288))
         val name = sessionTitle(harness, path) ?: session
         val person = android.app.Person.Builder().setKey(session).setName(name).setIcon(icon).build()
         val shortcut = android.content.pm.ShortcutInfo.Builder(context, session)

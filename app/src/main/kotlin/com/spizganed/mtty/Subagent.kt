@@ -63,38 +63,23 @@ internal fun subagentWorking(tool: ChatItem.Tool, ended: Set<String>) = tool.sub
 private const val SUBAGENT_POLL_MS = 2000L
 
 /**
- * The running subagents of a chat, full screen over the app: one row each, a tap opens it ([SubagentScreen]). The screen
- * closes when the last one ends. Back closes it.
+ * The running subagents of a chat, when more than one runs: a small glass dialog with one row each (a tap opens it,
+ * [SubagentScreen]). One subagent needs no list: the button opens it at once. The dialog closes when the last one ends.
  */
 @Composable
-fun SubagentsScreen(subagents: List<ChatItem.Tool>, onPick: (ChatItem.Tool) -> Unit, onClose: () -> Unit) {
+fun SubagentsDialog(subagents: List<ChatItem.Tool>, onPick: (ChatItem.Tool) -> Unit, onClose: () -> Unit) {
     LaunchedEffect(subagents.isEmpty()) { if (subagents.isEmpty()) onClose() }
-    FadeDialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { close ->
-        val p = glassPaletteOf()
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        var topBar by remember { mutableStateOf(104.dp) }
-        Box(Modifier.fillMaxSize().background(p.content)) {
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = topBar + GlassTokens.gap, bottom = GlassTokens.margin * 2),
-            ) {
-                item(key = "list") {
-                    Column(glassItem()) { GlassGroup {
-                        subagents.forEach { t ->
-                            row { GlassRow(summary(t, null).ifBlank { "Subagent" }, icon = Icons.Rounded.AccountTree, chevron = true, copy = false) { onPick(t) } }
-                        }
-                    } }
+    GlassAlert(
+        onDismiss = onClose, title = { Text(if (subagents.size == 1) "1 Subagent Works" else "${subagents.size} Subagents Work") },
+        text = {
+            Column {
+                subagents.forEach { t ->
+                    GlassRow(summary(t, null).ifBlank { "Subagent" }, icon = Icons.Rounded.AccountTree, chevron = true, copy = false) { onClose(); onPick(t) }
                 }
             }
-            GlassSessionTop(
-                title = "Subagents", sub = if (subagents.size == 1) "1 works now" else "${subagents.size} work now",
-                subColor = p.secondary, brand = null, titleLabel = "Subagents", onTitle = {},
-                tabs = emptyList(), current = null, onTab = null,
-                modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
-                leading = { GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to the chat", close) },
-            )
-        }
-    }
+        },
+        confirm = { GlassAlertButton("Close") { onClose() } }, dismiss = null,
+    )
 }
 
 /**

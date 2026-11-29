@@ -67,6 +67,16 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
     val states by services.states.collectAsState()
     val reasons by services.reasons.collectAsState()
     val since by services.since.collectAsState()
+    val live by services.logs.collectAsState()
+    val context = LocalContext.current
+    // The last log line of each service: the live lines first, else the end of its log file, read once.
+    var fileLast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(list.map { it.id }) { fileLast = list.mapNotNull { e -> services.readLog(e.id, 1).lastOrNull()?.let { e.id to it } }.toMap() }
+    // The Tailscale address, while Tailscale runs: a service with a port also answers there.
+    val userland = (context.applicationContext as App).userland
+    val tsRunning = states["tailscale"] == SvcState.Running
+    var tsIp by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(tsRunning) { tsIp = if (tsRunning) userland.tailscaleStatus()?.takeIf { it.state == "Running" }?.ip else null }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<SvcEntry?>(null) }
     var editingNew by remember { mutableStateOf(false) }
@@ -117,21 +127,34 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
                 GlassButton("Add a Service", Modifier.fillMaxWidth(), icon = Icons.Rounded.Add, prominent = true) { adding = true }
             } else GlassGroup(
                 header = "$running of ${list.size} running",
-                footer = "Tap a service for its page: its log, its address and its settings. The switch starts and stops it.",
+                footer = "Tap a service for its page: its log, its address and its settings. Start and Stop work on the row.",
             ) {
                 list.forEach { sv ->
                     row {
                         val st = states[sv.id] ?: SvcState.Stopped
                         val on = st == SvcState.Running || st == SvcState.Starting
-                        GlassRow(
-                            sv.label, copy = false, leading = { ServiceMark(sv, st) },
-                            detail = sv.error ?: reasons[sv.id] ?: listOfNotNull(
-                                stateText(st) + (since[sv.id]?.let { " for ${uptime(now - it)}" } ?: ""),
-                                sv.port?.let { "port $it" }, if (sv.autostart) "starts with the app" else null,
-                            ).joinToString(" · "),
-                            destructive = sv.error != null || st == SvcState.Failed,
-                            trailing = { GlassSwitch(on, enabled = sv.error == null) { if (it) services.start(sv.id) else services.stop(sv.id) } },
-                        ) { detailOf = sv.id }
+                        val last = (live[sv.id]?.lastOrNull() ?: fileLast[sv.id])?.trim()?.takeIf { it.isNotEmpty() }?.take(160)
+                        val crashed = st == SvcState.Failed || sv.error != null
+                        val up = since[sv.id]?.let { uptime(now - it) }
+                        val tsAddress = if (sv.port != null && tsIp != null && st == SvcState.Running) "$tsIp:${sv.port}" else null
+                        GlassInfoRow(
+                            sv.label, leading = { ServiceMark(sv, st) },
+                            // A crash is a red row: the reason first, then the last line of the log.
+                            error = if (crashed) (sv.error ?: reasons[sv.id] ?: "It stopped with an error. Open the log.") else null,
+                            detail = if (crashed) last?.let { "Last log line: $it" } else reasons[sv.id] ?: last,
+                            status = stateText(st).takeIf { st != SvcState.Stopped || sv.error == null },
+                            tone = when (st) { SvcState.Running -> PillTone.Good; SvcState.Starting -> PillTone.Act; SvcState.Failed -> PillTone.Bad; SvcState.Stopped -> PillTone.Neutral },
+                            facts = listOfNotNull(
+                                if (st == SvcState.Running && up != null) "Up $up" else null,
+                                sv.port?.let { "Port $it" }, tsAddress?.let { "Tailscale $it" }, if (sv.autostart) "Starts with the app" else null,
+                            ),
+                            actions = listOfNotNull(
+                                if (sv.port != null && st == SvcState.Running) RowAction("Open in Browser", Icons.Rounded.OpenInBrowser) { openLink(context, "http://127.0.0.1:${sv.port}/") } else null,
+                                if (on) RowAction("Stop", Icons.Rounded.Stop) { services.stop(sv.id) }
+                                else RowAction("Start", Icons.Rounded.PlayArrow, enabled = sv.error == null) { services.start(sv.id) },
+                            ),
+                            onClick = { detailOf = sv.id },
+                        )
                     }
                 }
             }

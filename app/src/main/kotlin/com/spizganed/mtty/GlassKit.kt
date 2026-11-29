@@ -10,7 +10,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -477,7 +480,11 @@ fun GlassNote(text: String, error: Boolean = false) {
 fun GlassAlert(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (@Composable () -> Unit)?, confirm: @Composable () -> Unit, dismiss: (@Composable () -> Unit)?) {
     val p = glassPaletteOf()
     FadeDialog(onDismiss) {
-        Column(Modifier.widthIn(max = GlassTokens.alertWidth).clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group)) {
+        // See-through glass (the user asked): the group fill at POPUP_ALPHA with the glass edge. A dialog window has no blur source.
+        Column(
+            Modifier.widthIn(max = GlassTokens.alertWidth).clip(RoundedCornerShape(GlassTokens.groupRadius))
+                .background(p.group.copy(alpha = GlassTokens.POPUP_ALPHA)).border(BorderStroke(1.dp, glassEdgeBrush(p)), RoundedCornerShape(GlassTokens.groupRadius)),
+        ) {
             Column(Modifier.fillMaxWidth().padding(GlassTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 title?.let {
                     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides GlassTokens.headline.copy(textAlign = TextAlign.Center, color = p.label)) { it() }
@@ -583,6 +590,105 @@ fun GlassSnackbarHost(state: androidx.compose.material3.SnackbarHostState, modif
                 .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
         ) {
             Text(data.visuals.message, style = GlassTokens.subhead, color = p.label)
+        }
+    }
+}
+
+/** The tone of a [GlassPill], by the color rule: [Act] is orange (act now, you), [Good] green (done, on), [Bad] red (stop, error), [Neutral] grey. */
+enum class PillTone { Neutral, Act, Good, Bad }
+
+/** A small capsule with a short state or fact ("Update available", "main", "3 changed"). Color is never the only sign: the text says it. */
+@Composable
+fun GlassPill(text: String, tone: PillTone = PillTone.Neutral, icon: ImageVector? = null) {
+    val p = glassPaletteOf()
+    val ink = when (tone) {
+        PillTone.Neutral -> p.secondary
+        PillTone.Act -> p.accentText
+        PillTone.Good -> p.green
+        PillTone.Bad -> MaterialTheme.colorScheme.error
+    }
+    Row(
+        Modifier.clip(Corners.pill).background(if (tone == PillTone.Neutral) p.label.copy(alpha = 0.10f) else ink.copy(alpha = 0.16f))
+            .padding(horizontal = Space.sm, vertical = Space.xs),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        icon?.let { Icon(it, null, Modifier.size(14.dp), tint = ink) }
+        Text(text, Modifier.widthIn(max = 160.dp), style = GlassTokens.caption1, color = if (tone == PillTone.Neutral) p.label else ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A grey bar where a text will come: a row that is still loading shows its shape first. */
+@Composable
+fun GlassSkeleton(modifier: Modifier = Modifier) {
+    Box(modifier.height(Space.md).clip(Corners.small).background(glassPaletteOf().label.copy(alpha = 0.08f)))
+}
+
+/** A small button under a [GlassInfoRow]. */
+class RowAction(val label: String, val icon: ImageVector? = null, val destructive: Boolean = false, val enabled: Boolean = true, val onClick: () -> Unit)
+
+/**
+ * The shared row of Tools, Storage and Servers: a [title], a [detail] line, a status pill at the end ([status] with its [tone]), small grey
+ * fact pills under the text ([facts]), a red [error] line, and a line of small buttons ([actions]). [loading] shows grey bars and a spinner
+ * where the facts will come, so the row fills in. An [error] turns the title and the icon red (the row of a crash). [copy] true gives the
+ * title title-style capitals; false keeps a name as it is.
+ */
+@Composable
+fun GlassInfoRow(
+    title: String, detail: String? = null, icon: ImageVector? = null, leading: (@Composable () -> Unit)? = null,
+    status: String? = null, tone: PillTone = PillTone.Neutral, statusIcon: ImageVector? = null,
+    facts: List<String> = emptyList(), loading: Boolean = false, error: String? = null, actions: List<RowAction> = emptyList(),
+    copy: Boolean = false, chevron: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: (() -> Unit)? = null,
+) {
+    val p = glassPaletteOf()
+    val red = MaterialTheme.colorScheme.error
+    val inset = if (leading != null || icon != null) 24.dp + GlassTokens.gap else 0.dp
+    Column(
+        Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight)
+            .let { if (onClick != null || onLongClick != null) it.combinedClickable(role = Role.Button, onLongClick = onLongClick, onClick = onClick ?: {}) else it }
+            .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            leading?.let { it(); Spacer(Modifier.width(GlassTokens.gap)) }
+            icon?.let { Icon(it, null, Modifier.size(24.dp), tint = if (error != null) red else p.secondary); Spacer(Modifier.width(GlassTokens.gap)) }
+            Column(Modifier.weight(1f)) {
+                Text(if (copy) glassTitle(title) else title, style = GlassTokens.body, color = if (error != null) red else p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (detail != null) Text(detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                else if (loading) GlassSkeleton(Modifier.padding(top = Space.xs).fillMaxWidth(0.5f))
+            }
+            status?.let { Spacer(Modifier.width(Space.sm)); GlassPill(it, tone, statusIcon) }
+            if (loading) { Spacer(Modifier.width(Space.sm)); GlassSpinner() }
+            if (chevron) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(22.dp), tint = p.secondary)
+        }
+        if (facts.isNotEmpty() || loading) {
+            Row(Modifier.padding(start = inset, top = Space.sm).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                if (facts.isEmpty()) { GlassSkeleton(Modifier.width(56.dp)); GlassSkeleton(Modifier.width(72.dp)) }
+                else facts.forEach { GlassPill(it) }
+            }
+        }
+        error?.let { Text(it, Modifier.padding(start = inset, top = Space.xs), style = GlassTokens.footnote, color = red, maxLines = 4, overflow = TextOverflow.Ellipsis) }
+        if (actions.isNotEmpty()) {
+            Row(Modifier.padding(start = inset, top = Space.sm).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                actions.forEach { a -> GlassButton(a.label, icon = a.icon, destructive = a.destructive, enabled = a.enabled, onClick = a.onClick) }
+            }
+        }
+    }
+}
+
+/** [count] grey placeholder rows in a group: a page that is loading shows its shape, then the rows fill in. */
+@Composable
+fun GlassSkeletonRows(count: Int = 4, header: String? = null) {
+    GlassGroup(header = header) {
+        repeat(count) { i ->
+            row {
+                Row(Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).padding(horizontal = GlassTokens.margin), verticalAlignment = Alignment.CenterVertically) {
+                    GlassSkeleton(Modifier.size(24.dp))
+                    Spacer(Modifier.width(GlassTokens.gap))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        GlassSkeleton(Modifier.fillMaxWidth(if (i % 2 == 0) 0.55f else 0.4f))
+                        GlassSkeleton(Modifier.fillMaxWidth(if (i % 2 == 0) 0.3f else 0.45f))
+                    }
+                }
+            }
         }
     }
 }

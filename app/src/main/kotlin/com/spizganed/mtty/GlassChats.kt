@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DoneAll
@@ -70,6 +72,9 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
     val history by mttyd.history.collectAsState()
     val agents by mttyd.agentSetup.agents.collectAsState()
     val pins by app.pins.keys.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val launch = remember { LaunchPrefs(context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)) }
+    val presets by launch.presets.collectAsState()
     LaunchedEffect(Unit) { if (mttyd.history.value == null) mttyd.send("history") }
     val haze = LocalGlassHaze.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
@@ -129,8 +134,23 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
                     menu = menuOf == s.name, onMenu = { menuOf = if (it) s.name else null }, onOpen = { onOpen(s.name) }, onPin = { app.pins.toggle(Pins.of(s)) },
                     onRead = { app.unread.read(s.name) }, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(s.path)) }, modifier = glassItem())
             }
+            // No chat is open: the next step is one tap (the newest Quick Start of New Chat, the newest earlier chat, a shell).
             if (sessions.isEmpty() && q.isEmpty() && !noAgent) item(key = "none-open") {
-                GlassNote("No chat is open. Start one with New Chat in the menu, or resume one below.")
+                val nav = LocalSessionNav.current
+                val preset = presets.firstOrNull()
+                val last = history.orEmpty().firstOrNull { it.failed == null && !it.external }
+                GlassGroup(header = "Nothing Open", footer = "Swipe right anywhere to open the menu.") {
+                    if (preset != null) row {
+                        GlassRow("New Chat in ${folderName(preset.cwd) ?: "/"}", icon = Icons.Rounded.Add, detail = listOfNotNull(harnessLabel(preset.harness), preset.model?.substringAfterLast('/')).joinToString(" · "), copy = false) {
+                            mttyd.send("new", "cwd" to preset.cwd, "harness" to preset.harness, "model" to preset.model, "effort" to preset.effort, *launch.fields(),
+                                *(if (launch.headlessFor(preset.harness)) arrayOf("headless" to true) else emptyArray()))
+                            onStarted()
+                        }
+                    }
+                    else if (nav != null) row { GlassRow("New Chat", icon = Icons.Rounded.Add, copy = false) { nav.newChat() } }
+                    if (last != null) row { GlassRow("Resume ${last.title.ifBlank { "Chat" }}", icon = Icons.Rounded.PlayArrow, detail = "${historyFolder(last.cwd)} · ${agentLabel(last.harness)}", copy = false) { onResume(last) } }
+                    if (nav != null) row { GlassRow("New Shell", icon = Icons.Rounded.Terminal, copy = false) { nav.newShell() } }
+                }
             }
             // The folder chips: one tap narrows the earlier chats to one project, a second tap shows all again.
             if (folders.size > 1 && q.isEmpty()) item(key = "folders") {

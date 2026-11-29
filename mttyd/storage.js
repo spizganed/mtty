@@ -1,11 +1,12 @@
 // Storage: the size of folders, the build caches and deletes. Used by the storage page of the app.
 import { execFile } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { writeAtomic } from './atomic.js';
+import { DAY_MS, gitSummary, isDaemonLog, oldPaths } from './storageinfo.js';
 
 /** [home] and [conf] are folders. [fast] and [run] come from mttyd: the single-core wrapper and the command runner. */
-export function createStorage({ home: HOME, conf: CONF, fast, run }) {
+export function createStorage({ home: HOME, conf: CONF, fast, run, tmp: TMP = '/tmp' }) {
   // Storage: the size of folders, the build caches, and deletes. du is slow on a big home folder,
   // so a scan sends each folder as soon as it has its size. The sizes stay in a file until a scan asks for fresh ones
   // ("Scan again"): the page opens on the last scan at once.
@@ -135,5 +136,133 @@ export function createStorage({ home: HOME, conf: CONF, fast, run }) {
     saveDu();
     return bytes;
   }
-  return { storageScan, storageCaches, storageDelete };
+  // The projects of ~/projects with size, branch, changed files and last activity. The list comes at once (names and folder times);
+  // each project fills in when its git and du answer. A folder with no repo of its own (a group of repos) sums its repos one level down.
+  async function repoSummary(dir) {
+    try {
+      const [st, log] = await Promise.all([run('git', ['-C', dir, 'status', '--porcelain', '-b']), run('git', ['-C', dir, 'log', '-1', '--format=%ct']).catch(() => '')]);
+      const s = gitSummary(st, log);
+      let touched = 0;
+      try { touched = statSync(join(dir, '.git', 'index')).mtimeMs; } catch {}
+      return { branch: s.head, changed: s.changed, last: Math.max(s.last, touched) };
+    } catch { return null; }
+  }
+  async function projectSummary(dir) {
+    const own = existsSync(join(dir, '.git')) ? await repoSummary(dir) : null;
+    if (own) return { ...own, repos: 0 };
+    let kids = [];
+    try { kids = readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory() && existsSync(join(dir, e.name, '.git'))); } catch {}
+    const subs = (await Promise.all(kids.map(e => repoSummary(join(dir, e.name))))).filter(Boolean);
+    if (!subs.length) return { branch: null, changed: null, last: 0, repos: 0 };
+    return { branch: null, changed: subs.reduce((n, s) => n + s.changed, 0), last: Math.max(...subs.map(s => s.last)), repos: subs.length };
+  }
+  async function storageProjects(send, live, fresh) {
+    const root = join(HOME, 'projects');
+    let dirs = [];
+    try { dirs = readdirSync(root, { withFileTypes: true }).filter(e => e.isDirectory() && !e.name.startsWith('.')); } catch {}
+    const items = dirs.map(e => {
+      const path = join(root, e.name);
+      let last = 0;
+      try { last = statSync(path).mtimeMs; } catch {}
+      return { name: e.name, path, bytes: 0, branch: null, changed: null, repos: 0, last, loading: true };
+    });
+    const push = done => send({ items: items.map(i => ({ ...i })).sort((a, b) => b.last - a.last), done });
+    push(false);
+    let i = 0;
+    const worker = async () => {
+      while (i < items.length && live()) {
+        const it = items[i++];
+        const [info, bytes] = await Promise.all([projectSummary(it.path), duBytes(it.path, fresh)]);
+        if (!live()) return;
+        Object.assign(it, { ...info, last: Math.max(it.last, info.last), bytes, loading: false });
+        push(false);
+      }
+    };
+    await Promise.all([worker(), worker()]);
+    if (live()) push(true);
+  }
+
+  // The safe cleans of the Space page. Each one names what it removes; mttyd finds the paths itself at each call, so the app
+  // never sends a path to delete here.
+  const SAFE = [
+    { id: 'pip', label: 'pip cache', detail: 'Downloaded Python packages. pip downloads them again when needed.' },
+    { id: 'gradle-logs', label: 'Gradle daemon logs', detail: 'Logs of Gradle daemons, older than 1 day.' },
+    { id: 'claude-tmp', label: 'Old Claude Code temp folders', detail: 'Session folders in /tmp/claude-0 that no file touched for 1 day.' },
+  ];
+  const newestIn = async path => {
+    // The newest file time in a folder: find prints one file that is newer than a day, else nothing.
+    try {
+      const out = await run('find', [path, '-mtime', '-1', '-print', '-quit'], { timeout: 60000 });
+      if (out.trim()) return Date.now();
+      return statSync(path).mtimeMs;
+    } catch { return Date.now(); }
+  };
+  async function safePaths(id) {
+    const now = Date.now();
+    if (id === 'pip') { const p = join(HOME, '.cache', 'pip'); return existsSync(p) ? [p] : []; }
+    if (id === 'gradle-logs') {
+      const base = join(HOME, '.gradle', 'daemon');
+      const out = [];
+      try {
+        for (const v of readdirSync(base, { withFileTypes: true })) {
+          if (!v.isDirectory()) continue;
+          for (const f of readdirSync(join(base, v.name))) {
+            if (!isDaemonLog(f)) continue;
+            try { const p = join(base, v.name, f); out.push({ path: p, newest: statSync(p).mtimeMs }); } catch {}
+          }
+        }
+      } catch {}
+      return oldPaths(out, now, DAY_MS);
+    }
+    if (id === 'claude-tmp') {
+      const base = join(TMP, 'claude-0');
+      const list = [];
+      try {
+        for (const proj of readdirSync(base, { withFileTypes: true })) {
+          if (!proj.isDirectory()) continue;
+          for (const s of readdirSync(join(base, proj.name), { withFileTypes: true })) {
+            if (s.isDirectory()) { const p = join(base, proj.name, s.name); list.push({ path: p, newest: await newestIn(p) }); }
+          }
+        }
+      } catch {}
+      return oldPaths(list, now, DAY_MS);
+    }
+    return [];
+  }
+  async function pathsBytes(paths) {
+    let n = 0;
+    for (const p of paths) {
+      try { n += lstatSync(p).isDirectory() ? await duBytes(p, true) : lstatSync(p).size; } catch {}
+    }
+    return n;
+  }
+  // Sends one `storage-safe` message with every item that has something to remove, then ends with done.
+  async function storageSafe(send, live) {
+    const items = [];
+    for (const meta of SAFE) {
+      const paths = await safePaths(meta.id);
+      if (!live()) return;
+      if (paths.length) items.push({ ...meta, count: paths.length, bytes: await pathsBytes(paths) });
+      send({ items: [...items], done: false });
+    }
+    if (live()) send({ items, done: true });
+  }
+  // Removes what a safe clean names now. Returns the bytes freed.
+  async function storageClean(id) {
+    if (!SAFE.some(s => s.id === id)) throw new Error(`No such clean: ${id}`);
+    const paths = await safePaths(id);
+    const freed = await pathsBytes(paths);
+    for (const p of paths) {
+      const ok = p.startsWith(HOME + '/') || p.startsWith(TMP + '/claude-0/');
+      if (ok) rmSync(p, { recursive: true, force: true });
+    }
+    if (id === 'claude-tmp') {
+      // A project folder that has no session left goes too.
+      try { for (const e of readdirSync(join(TMP, 'claude-0'))) { try { rmdirSync(join(TMP, 'claude-0', e)); } catch {} } } catch {}
+    }
+    for (const k of [...duCache.keys()]) if (paths.some(p => k === p || p.startsWith(k + '/') || k.startsWith(p + '/'))) duCache.delete(k);
+    saveDu();
+    return freed;
+  }
+  return { storageScan, storageCaches, storageDelete, storageProjects, storageSafe, storageClean, pathBytes: duBytes };
 }

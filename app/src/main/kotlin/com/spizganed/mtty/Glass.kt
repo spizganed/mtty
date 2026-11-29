@@ -121,6 +121,8 @@ object GlassTokens {
     /** Ours: the accent tint of a prominent glass button (New Chat, Start Chat, Create), and while it is disabled. */
     const val TINT = 0.16f
     const val TINT_OFF = 0.06f
+    /** Ours: the alpha of a popup menu and an alert: see-through, and the text still reads over a busy chat. */
+    const val POPUP_ALPHA = 0.86f
     /** Apple, HIG Typography: iOS text styles at the default size, in points (size, leading). Weights are Apple's. */
     val largeTitle = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold)
     val title2 = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
@@ -575,7 +577,8 @@ fun GlassShell(
     val blurContext = androidx.compose.ui.platform.LocalContext.current
     val blurOn = rememberPref(remember { blurContext.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, "glass_blur") { it.getBoolean("glass_blur", true) }
     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blurOn) hazeState else null)) {
-        Box(Modifier.fillMaxSize().background(p.content)) {
+        // A swipe to the right on a top page opens the menu drawer, as on a chat (drawerSwipe). A chat has its own.
+        Box(Modifier.fillMaxSize().background(p.content).drawerSwipe(enabled = chat == null && !newChat) { drawer = true }) {
             // A switch between two open chats keeps the same GlassChat (one content key for every chat): only its list slides,
             // the bar stays, its labels fade and its tab pill slides.
             fun isChat(n: String?) = n != null && n != NEW_CHAT
@@ -598,7 +601,7 @@ fun GlassShell(
                     when (GLASS_TABS[i].id) {
                         "chats" -> GlassChatList(mttyd, onMenu = openMenu, onSettings = onSettings, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onStarted = { before = sessions.map { it.name }.toSet() })
                         "storage" -> storage(tab == i, { onTab(0) }, openMenu)
-                        "tools" -> GlassTools(mttyd, onMenu = openMenu, onAdb = { onSettings("Adb") })
+                        "tools" -> GlassTools(mttyd, onMenu = openMenu, onAdb = { onSettings("Adb") }, onOpenAgent = { onSettings("agents") }, onSchedules = { onSettings("Schedules") })
                         else -> settings(openMenu)
                     }
                 }
@@ -831,7 +834,8 @@ fun GlassDropdownMenu(
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     val p = glassPaletteOf()
-    val fill = remember(p) { p.glass.compositeOver(p.group) }
+    // See-through (the user asked): the glass tint over the group fill, at POPUP_ALPHA. A popup window has no blur source.
+    val fill = remember(p) { p.glass.compositeOver(p.group).copy(alpha = GlassTokens.POPUP_ALPHA) }
     androidx.compose.material3.DropdownMenu(
         expanded, onDismissRequest, modifier, offset = offset,
         shape = RoundedCornerShape(GlassTokens.groupRadius), containerColor = fill, tonalElevation = 0.dp, shadowElevation = 8.dp,

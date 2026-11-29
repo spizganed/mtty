@@ -249,13 +249,16 @@ fun GlassChat(
     val reducedMotion = Motion.reduced()
     // LocalOpenImage and LocalUriHandler are static locals: a new value composes all of the content again. Both stay one object.
     val openImage = remember { { src: String -> viewing = src } }
+    // The menu drawer: the sessions button of the bar and a swipe to the right on the chat open it (drawerSwipe). A bubble has no
+    // drawer (no session switch), so it has no swipe.
+    val drawerOpen = remember { mutableStateOf(false) }
     traceEnd()
     androidx.compose.animation.AnimatedContent(usageOpen, transitionSpec = { GlassMotion.push(forward = targetState, reducedMotion) }, label = "usagePush") { showUsage ->
     if (showUsage) GlassUsage(usage, session?.title?.ifBlank { null } ?: name, mttyd.localAi.stats.collectAsState().value, window = session?.window, history = mttyd.usageHistory.collectAsState().value) else
     // A path in a reply opens Files (rememberFileLinks).
-    CompositionLocalProvider(LocalMttyd provides mttyd, LocalOpenImage provides openImage, androidx.compose.ui.platform.LocalUriHandler provides rememberFileLinks(mttyd, session?.path)) {
+    CompositionLocalProvider(LocalMttyd provides mttyd, LocalOpenImage provides openImage, androidx.compose.ui.platform.LocalUriHandler provides rememberFileLinks(mttyd, session?.path), LocalDrawerOpen provides drawerOpen) {
     // The keyboard shrinks the whole screen, so the height of the bars does not change while it opens.
-    Box(Modifier.fillMaxSize().background(p.content).imePadding()) {
+    Box(Modifier.fillMaxSize().background(p.content).imePadding().drawerSwipe(enabled = onSwitch != null) { drawerOpen.value = true }) {
         // One bar and one composer for every chat: a switch slides only the list. The order of the tabs gives the side.
         val order = sessions.map { it.name }
         androidx.compose.animation.AnimatedContent(
@@ -327,14 +330,15 @@ fun GlassChat(
                     exit = androidx.compose.animation.fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkHorizontally(GlassMotion.collapse()),
                 ) {
                     Box {
-                        GlassIconButton(Icons.Rounded.AccountTree, if (subagents.size == 1) "Subagent: 1" else "Subagents: ${subagents.size}", { subagentsOpen = true })
+                        GlassIconButton(Icons.Rounded.AccountTree, if (subagents.size == 1) "Open the subagent" else "Subagents: ${subagents.size}", { if (subagents.size == 1) subagentOpen = subagents.first() else subagentsOpen = true })
                         if (subagents.size > 1) GlassCountBadge(subagents.size)
                     }
                 }
             }
             traceEnd()
         }
-        if (subagentsOpen) SubagentsScreen(subagents, onPick = { subagentOpen = it }) { subagentsOpen = false }
+        // One subagent opens at once; with more, a small glass list (the user asked: no full screen page for a choice).
+        if (subagentsOpen) SubagentsDialog(subagents, onPick = { subagentOpen = it }) { subagentsOpen = false }
         // The bottom: the permission card (when the agent asks) over the composer. Both are glass: they are controls.
         traceBegin("GlassChat:bottom")
         Column(
@@ -436,6 +440,12 @@ fun GlassChat(
                             val kinds = shells.map { taskIcon(it) }.distinct()
                             Icon(kinds.singleOrNull() ?: Icons.Rounded.Layers, null, Modifier.size(16.dp), tint = p.label)
                             Text(if (shells.size == 1) taskTitle(shells.first()).take(SESSION_TAB_MAX) else "${shells.size} tasks", style = GlassTokens.footnote, color = p.label, maxLines = 1)
+                            // One task: its timer next to its name (how long it runs, or when a scheduled job runs next). With more,
+                            // the count alone keeps the pill short; the sheet has the timer of each.
+                            if (shells.size == 1) {
+                                val now by rememberNow(true)
+                                taskClock(shells.first(), now * 1000)?.let { Text(it, style = GlassTokens.footnote.copy(fontFeatureSettings = "tnum"), color = p.secondary, maxLines = 1) }
+                            }
                         }
                     }
                 }
@@ -1568,7 +1578,8 @@ private fun taskIcon(t: ChatItem.Tool) = when (t.name) {
 }
 
 /**
- * The background tasks, in a sheet. Each one: a breathing dot (it runs), its icon and name, what it is, and the command (a shell
+ * The background tasks, in a sheet. Each one: a breathing dot (it runs), its icon and name, what it is, its timer ([taskClock]),
+ * and the command (a shell
  * without the leading `cd`, a monitor) or the prompt (a scheduled job) in a box. A tap opens the whole text and the facts.
  * The note of Claude Code ("Command running in background with ID ...") does not show: the output file is the part of it that helps.
  */
@@ -1576,6 +1587,7 @@ private fun taskIcon(t: ChatItem.Tool) = when (t.name) {
 private fun GlassShells(shells: List<ChatItem.Tool>) {
     val p = glassPalette()
     val mono = GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+    val now by rememberNow(shells.isNotEmpty())
     Column(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
         Text("In the Background", style = GlassTokens.headline, color = p.label)
         Text(
@@ -1608,6 +1620,8 @@ private fun GlassShells(shells: List<ChatItem.Tool>) {
                                 Text(taskTitle(t), style = GlassTokens.body.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
                                 Text(what, style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                            // The timer: how long it runs, or the next run of a scheduled job. Tabular digits, so it does not jitter.
+                            taskClock(t, now * 1000)?.let { Text(it, style = GlassTokens.footnote.copy(fontFeatureSettings = "tnum"), color = p.secondary, maxLines = 1) }
                         }
                         if (command.isNotBlank()) Text(
                             command, Modifier.fillMaxWidth().clip(RoundedCornerShape(Space.sm)).background(p.label.copy(alpha = 0.06f)).padding(horizontal = Space.md, vertical = Space.sm),

@@ -34,6 +34,8 @@ The Apple pages give no numbers for spacing, radius, size or animation. These ar
   Reduce Motion (system animations off): a cross fade, no slide.
 - Glass edge: `glassEdgeBrush`, a gradient over the height (a bright top rim, a faint foot). `glass()` and `GlassDropdownMenu` use it.
 - Main buttons: tinted glass (`glassTint`: `glass()` with the accent at `GlassTokens.TINT`), the label in `accentText`. `GlassButton(prominent = true)`, Start Chat and the main button of a card use it. No solid orange capsule.
-- Popup menus: `GlassDropdownMenu` (group radius, glass tint over the group fill, glass edge; a popup is its own window, so it has no blur), with `GlassMenuItem` rows. No plain Material `DropdownMenu`.
+- Popup menus: `GlassDropdownMenu` (group radius, glass tint over the group fill at `GlassTokens.POPUP_ALPHA`, glass edge; a popup is its own window, so it has no blur), with `GlassMenuItem` rows. No plain Material `DropdownMenu`. Alerts (`GlassAlert`) use the same see-through fill and edge. A choice of a few items is an alert, not a full screen page.
+- Gestures: a swipe to the right opens the menu drawer (`drawerSwipe`). A new gesture reads its events after the children and needs a clear direction and distance, so it never fires by accident.
+- Timers: tabular digits (`fontFeatureSettings = "tnum"`), the secondary colour, at the end of the row.
 - Icons: Material rounded, grey (red on a destructive item). Each menu item (`GlassMenuItem`), each row that opens a page or acts (`GlassRow` with a chevron, `GlassActionRow`) and each row button (`GlassButton`) has one at the start. A row that only shows a value or a state has none. All rows of one group have an icon, or none has.
 - Text: title-style capitals for titles, section headers, buttons and menu items (Apple); sentence case for detail lines and footers. Names (files, models, chats) keep their spelling.
