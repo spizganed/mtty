@@ -49,6 +49,7 @@ export function envNotes(facts, kind, headless = null) {
     '',
     'Servers, services and scripts',
     '- To host something (a website, a game server, an API, a script that keeps running), prepare its files, then add an entry [service.<id>] (label, command, cwd, port, autostart, restart, env) to ~/.config/mtty/services.toml. The app shows it at once in Settings, "Servers, services and scripts". mtty-svc list|status|start|stop|restart|logs controls it.',
+    '- No systemd, but systemctl and journalctl work: "systemctl enable --now <unit>" runs a unit file as an mtty service; "journalctl -u <unit>" shows its log.',
     '- Ports below 1024 do not work. Pick a free port from 1024 up.',
     '- Your own mtty session id is in $MTTY_SESSION. Give it to a script or another agent that must reach your session.',
     '- mtty-screen <session> prints the screen of another session (no session: your own); "mtty-screen last <session>" the output and exit code of its last command; "mtty-screen list" names the sessions.',

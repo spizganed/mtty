@@ -53,6 +53,10 @@ How a service starts and stops:
 `mtty-svc` runs in the Linux system and asks the app through mttyd: `list [--json]`, `status <id>`, `start <id>`, `stop <id>`, `restart <id>`, `logs <id> [lines]` (200 by default).
 Exit code 0 on success, 1 when the app says no, 3 when mttyd does not answer. It waits until the service started or stopped, then prints the real state. It does not change the file: an agent that wants a lasting change edits `services.toml`.
 
+## systemctl
+
+`systemctl` and `journalctl` in the Linux system are mtty commands (`mttyd/mtty-systemctl.mjs`; `docs/ARCHITECTURE.md`, "systemctl with no systemd"). `systemctl start <unit>` adds the unit as a service with the id of the unit name (`postgresql@18-main` gives `postgresql-18-main`) and starts it. `enable` sets `autostart = true`; `--now` also starts it. `journalctl -u <unit> [-n N] [-f]` shows its log.
+
 ## Logs
 
 Each service writes to `~/.config/mtty/logs/<id>.log`. The app cuts it to the last 1000 lines when it grows past 512 KB. The Logs page shows the last 200 lines. A program that writes nothing has an empty log.

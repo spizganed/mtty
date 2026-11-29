@@ -248,6 +248,21 @@ Why: the user stays in the app, with no terminal. The CLIs differ, so mttyd read
 ## The /tmp clean
 
 The Linux system of mtty has no boot and no systemd, so nothing empties `/tmp`. mttyd does what systemd-tmpfiles does (`tmpclean.js`, in a worker thread): a minute after it starts and then every hour it removes the entries of `/tmp` that nothing changed for 6 h, and when the last session closes the ones that are 1 h old. The age of a folder is the newest change of anything in it. It keeps what a process holds (the working folder and the open files in `/proc/<pid>`), sockets, pipes, locks, the folders of tmux and X, `mtty-attach` (the pictures of chats), the bridge transcripts, and the `claude-0` folder of each open chat (by its session id). `/tmp/claude-0` is cleaned one session folder at a time. Storage, Space shows the last run and a switch (`tmp-clean`, `~/.config/mtty/tmp-clean.json`). The mttyd tests run through `run-tests.mjs`, which gives them their own `TMPDIR` and removes it at the end.
+The same run cleans more folders (`cleanSpot`, `leftoverSpots` in `server.js`). Claude Code makes a `session-env` folder for each session and never removes it: a folder older than a day goes, except the folder of an open chat. The status files of a session closed for 7 days go. The `.deb` files of `/var/cache/apt/archives` go when no process holds a file in `/var/lib/dpkg`. A process that holds a file keeps it in each folder.
+
+## The process manager
+
+A normal Linux has a PID 1 that knows each process, cgroups that limit a background job, and an OOM daemon. The Linux system of mtty has none of them: no cgroups, no PSI, and no PID 1 in `/proc`. `nice`, `ionice`, `taskset` and a higher `oom_score_adj` work. mttyd does the work itself (`procs.js`):
+
+- It reads `/proc/<pid>` for each process: `stat`, `cmdline`, `io` and the tags `MTTY_SESSION` (a session) and `MTTY_SVC` (a service) in `environ`. `createTable` keeps the last sample of each process, so the CPU share and the writes a minute are rates. A process with no tag and no visible parent has no owner.
+- Every 30 s the rules run (`plan`, `procRules`). mtty-sync gets nice 10, the idle disk class and the small cores (`smallCores`: the CPUs with the lowest top frequency). A Gradle or Kotlin daemon gets nice 10 and an `oom_score_adj` of 900, so the kernel kills it before a chat. A build daemon with less than 0.5 % of a core for 15 min stops. When less than 8 % of the RAM and less than 20 % of the swap are free, the biggest build daemon stops at once, and the app shows a notification (`notify` through `phoneApi`).
+- The Processes page (`Processes.kt`, Tools) asks `procs` every 3 s. It shows the RAM, the swap and the load, then the processes in groups by owner, the biggest first. Stop sends `proc-stop`.
+
+Android does not let an app read `/proc/uptime`, `/proc/loadavg` and `/proc/stat`. The app binds fake files there (`fakeProc` in `Userland.kt`) and writes them once at its start. mttyd keeps them live every 10 s (`createFakeProc`, `fakeProcLive`): the uptime goes on by the wall clock, the load is the average count of running processes (as the kernel counts it), and the CPU time is the time of the processes of the system. So `top`, `uptime` and `os.loadavg()` show real values.
+
+## systemctl with no systemd
+
+A package brings a unit file and tells the user to run `systemctl enable --now <unit>`. The real systemctl refuses: PID 1 is no systemd. mttyd installs `mtty-systemctl.mjs` as `/usr/local/bin/systemctl` and `/usr/local/bin/journalctl`, before the real ones in PATH. `start` reads the unit (`parseUnit`, `entryOf`) and adds an entry to `services.toml`, so the app runs it as a service. The command loads `EnvironmentFile` and `Environment`, runs `ExecStartPre`, and runs `ExecStart` in the front. A forking unit with a `PIDFile` waits while that process runs. `User=` runs it with `su`. `enable` sets autostart, `status` and `is-active` ask `mtty-svc`, and `journalctl -u` shows the service log. Package scripts check `/run/systemd/system` and do not call it.
 
 ## Usage of all accounts
 

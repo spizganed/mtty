@@ -418,6 +418,8 @@ class Mttyd(private val url: String) {
     val usageHistory = MutableStateFlow<UsageHistory?>(null)
     /** The plan limits of each Claude Code account and of Codex, for the Usage page of all agents (usage-all). */
     val usageAll = MutableStateFlow<List<AccountUsage>?>(null)
+    /** The processes of the Linux system (`procs`), for the Processes page. */
+    val procs = MutableStateFlow<Procs?>(null)
     /** Offline speech (mttyd/voice.js): the state of the install, and the listeners of a dictation and of Read Aloud. */
     val voiceStatus = MutableStateFlow<VoiceStatus?>(null)
     @Volatile var onVoiceText: ((String, Boolean) -> Unit)? = null
@@ -750,6 +752,7 @@ class Mttyd(private val url: String) {
             )
             "voice-text" -> if (m.has("error")) onVoiceError?.invoke(m.getString("error")) else onVoiceText?.invoke(m.optString("text"), m.optBoolean("final"))
             "voice-speech" -> onVoiceSpeech?.invoke(m)
+            "procs" -> procs.value = parseProcs(m)
             "usage-all" -> {
                 val list = m.getJSONArray("list")
                 usageAll.value = (0 until list.length()).map { i ->

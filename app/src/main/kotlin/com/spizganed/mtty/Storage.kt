@@ -127,10 +127,10 @@ private fun GlassOverview(
     }
     // The auto clean of /tmp (mttyd tmpclean.js): this Linux system never empties /tmp by a boot, so mttyd does it.
     GlassGroup(
-        header = "Temp Folder",
-        footer = "Every hour mtty removes what nothing used for 6 h in /tmp, and what is 1 h old when the last session closes. Open files and the folders of open chats stay.",
+        header = "Auto Clean",
+        footer = "Every hour mtty removes what nothing used for 6 h in /tmp, and what is 1 h old when the last session closes. It also removes the session folders that Claude Code leaves, the logs of chats closed for a week, and the apt downloads. Open files and the folders of open chats stay.",
     ) {
-        row { GlassToggleRow("Clean /tmp by Itself", detail = tmp?.last?.let { "Last: ${bytesText(it.bytes)}, ${it.count} ${if (it.count == 1) "item" else "items"}, ${ago(it.at)}" } ?: "Not run yet", checked = tmp?.off != true, busy = tmp == null) { onTmpOff(!it) } }
+        row { GlassToggleRow("Clean by Itself", detail = tmp?.last?.let { "Last: ${bytesText(it.bytes)}, ${it.count} ${if (it.count == 1) "item" else "items"}, ${ago(it.at)}" } ?: "Not run yet", checked = tmp?.off != true, busy = tmp == null) { onTmpOff(!it) } }
         row { if (tmp?.running == true) GlassRow("Cleaning", trailing = { GlassSpinner() }) else GlassActionRow("Clean Now", icon = Icons.Rounded.Delete, onClick = onTmpNow) }
     }
     // Safe to clean: each row names what goes, its size and the Clean button.

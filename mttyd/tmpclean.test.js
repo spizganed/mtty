@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync, existsSync } from 'node:fs';
+import { closeSync, openSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cleanTmp, tmpVictims } from './tmpclean.js';
+import { cleanSpot, cleanTmp, tmpVictims } from './tmpclean.js';
 
 const H = 3600 * 1000;
 
@@ -31,5 +31,25 @@ test('cleanTmp: removes an old folder, keeps a new one, and cleans claude-0 one 
     assert.equal(existsSync(join(root, 'claude-0/-root-x/old-session')), false);
     assert.equal(existsSync(join(root, 'claude-0/-root-x/live-session')), true);
     assert.equal(r.count, 2);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('cleanSpot: old names go; kept prefixes, other names, new entries and a busy spot stay', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cleanspot-'));
+  try {
+    const old = (Date.now() - 10 * H) / 1000;
+    const mk = (n, t) => { writeFileSync(join(root, n), 'x'); if (t) utimesSync(join(root, n), t, t); };
+    mk('a.deb', old); mk('b.deb'); mk('lock', old); mk('open.claude.json.stream', old); mk('gone.claude.json.stream', old);
+    assert.equal(cleanSpot({ dir: root, maxAge: 6 * H, only: '\\.deb$' }).count, 1);
+    assert.equal(existsSync(join(root, 'a.deb')), false);
+    assert.equal(existsSync(join(root, 'b.deb')), true);
+    assert.equal(existsSync(join(root, 'lock')), true);
+    cleanSpot({ dir: root, maxAge: 6 * H, keep: ['open.'] });
+    assert.equal(existsSync(join(root, 'open.claude.json.stream')), true);
+    assert.equal(existsSync(join(root, 'gone.claude.json.stream')), false);
+    mk('c.deb', old);
+    const busy = mkdtempSync(join(tmpdir(), 'cleanspot-busy-')), fd = openSync(join(busy, 'lock'), 'w');
+    try { assert.equal(cleanSpot({ dir: root, maxAge: 6 * H, busy }).count, 0); } finally { closeSync(fd); rmSync(busy, { recursive: true, force: true }); }
+    assert.equal(existsSync(join(root, 'c.deb')), true);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

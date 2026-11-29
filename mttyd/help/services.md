@@ -21,3 +21,14 @@ env = { REPORT_PORT = "48766" }
 - The user sees each service in Settings, Servers: state, log, Start, Stop, Edit.
 - Syncthing and Tailscale are app features, not entries of the file (see `mtty-help network`).
 - The user reaches a port from other devices over Tailscale: `http://<phone name>:<port>`.
+
+## systemctl and journalctl
+
+The Linux system has no systemd. `systemctl` and `journalctl` are mtty commands: they run a unit file as an mtty service.
+
+- `systemctl start <unit>`: add the unit to `~/.config/mtty/services.toml` and start it. The service id is the unit name (`postgresql@18-main` gives `postgresql-18-main`).
+- `systemctl enable [--now] <unit>`: set autostart (and start it now). `disable` turns autostart off.
+- `systemctl stop|restart|status|is-active|is-enabled|cat <unit>`.
+- `journalctl -u <unit> [-n N] [-f]`: the log of the service.
+
+Only `.service` units run. Timers and sockets do not. For a timer, use a scheduled chat or a cron service (`apt install cron`, then `systemctl enable --now cron`).

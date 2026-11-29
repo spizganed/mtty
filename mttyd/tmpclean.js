@@ -1,4 +1,4 @@
-// The /tmp clean of the Linux system. A normal Linux empties /tmp at boot or with systemd-tmpfiles; the system of mtty has
+// The /tmp clean of the Linux system, and the other leftovers (cleanSpot). A normal Linux empties /tmp at boot or with systemd-tmpfiles; the system of mtty has
 // neither, so mttyd does it: every hour (entries untouched for TMP_AGE_IDLE), and when the last session closes (entries
 // untouched for TMP_AGE_CLOSED). It never removes what a process uses (an open file, a working folder), a socket, a pipe, a
 // lock, or the folders of tmux and X. `/tmp/claude-0` holds a folder for each Claude Code session (claude-0/<folder>/<session>):
@@ -95,6 +95,31 @@ export function cleanTmp(root, maxAge, names = new Set(), now = Date.now()) {
   return { count, bytes, at: now };
 }
 
-// Run in a worker thread (mttyd: the walk of /tmp must not hold up the WebSocket server): workerData is { root, maxAge, names }.
+/**
+ * Cleans one more folder of leftovers that a normal Linux rotates or that no program removes (the session-env folders of
+ * Claude Code, old chat streams of mtty, downloaded .deb files of apt). [spot]: { dir, maxAge, only (a RegExp source: only
+ * these names), keep (name prefixes that stay: the open sessions), busy (a folder: when a process holds a file in it, the
+ * spot waits, for example /var/lib/dpkg while apt runs) }. Returns { count, bytes }.
+ */
+export function cleanSpot(spot, now = Date.now()) {
+  const { dir, maxAge, only, keep = [], busy } = spot;
+  if (busy && heldPaths(busy).size) return { count: 0, bytes: 0 };
+  const re = only ? new RegExp(only) : null;
+  const entries = entriesOf(dir).filter(e => (!re || re.test(e.name)) && !keep.some(k => e.name.startsWith(k)));
+  let count = 0, bytes = 0;
+  for (const v of tmpVictims(entries, heldPaths(dir), now, maxAge)) {
+    try { rmSync(v.path, { recursive: true, force: true }); count++; bytes += v.bytes; } catch {}
+  }
+  return { count, bytes };
+}
+
+/** The /tmp clean, then each spot: one total. */
+export function cleanAll(root, maxAge, names, spots = [], now = Date.now()) {
+  const r = cleanTmp(root, maxAge, names, now);
+  for (const s of spots) { const x = cleanSpot(s, now); r.count += x.count; r.bytes += x.bytes; }
+  return r;
+}
+
+// Run in a worker thread (mttyd: the walk of /tmp must not hold up the WebSocket server): workerData is { root, maxAge, names, spots }.
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
-if (!isMainThread && workerData?.tmpClean) parentPort.postMessage(cleanTmp(workerData.root, workerData.maxAge, new Set(workerData.names)));
+if (!isMainThread && workerData?.tmpClean) parentPort.postMessage(cleanAll(workerData.root, workerData.maxAge, new Set(workerData.names), workerData.spots));

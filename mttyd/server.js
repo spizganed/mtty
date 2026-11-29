@@ -2,11 +2,11 @@
 // Text frames are JSON messages. Binary frames are terminal bytes in both directions.
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { appendFileSync, chmodSync, closeSync, copyFileSync, cpSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, closeSync, copyFileSync, cpSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, writeSync, ftruncateSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
 import { handle as phoneMcpHandle } from './mcp-phone.mjs';
-import { homedir, hostname, tmpdir, totalmem } from 'node:os';
+import { cpus, homedir, hostname, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -43,6 +43,7 @@ import { subagentStats } from './subagent-stats.js';
 import { lineMessage, searchLines, snippet } from './search.js';
 import { Worker } from 'node:worker_threads';
 import { TMP_AGE_CLOSED, TMP_AGE_IDLE } from './tmpclean.js';
+import { createFakeProc, createTable, lower, memInfo, plan as procPlan, smallCores, stop as stopProc } from './procs.js';
 import { TITLE_KINDS, needsTitle, parseTitle, titlePrompt } from './titles.js';
 import { addUsage, lastDays, mergeDays, sumFacets, usageReader, dayOf } from './usagehistory.js';
 import { cleanSchedule, isDue, nextRun } from './schedules.js';
@@ -619,7 +620,10 @@ function claudeHarnessCommand(harness, { mode, bypass, shell, model, effort, res
     PostToolUse: [{ hooks: [release] }], PostToolUseFailure: [{ hooks: [release] }], UserPromptSubmit: [{ hooks: [release] }],
   };
   // A headless window has no screen, no status line and no permission hook: the process asks the app through its own protocol (`can_use_tool`).
-  writeAtomic(file, JSON.stringify(headless ? { hooks: { SessionStart: hooks.SessionStart, Stop: hooks.Stop } } : { statusLine, hooks }));
+  // Claude Code installs a new version of itself in the background (a download of about 200 MB and a new 370 MB file):
+  // on a phone that costs data, flash and battery during a chat. Tools in the app updates it when the user asks.
+  const env = { DISABLE_AUTOUPDATER: '1' };
+  writeAtomic(file, JSON.stringify(headless ? { env, hooks: { SessionStart: hooks.SessionStart, Stop: hooks.Stop } } : { env, statusLine, hooks }));
   // The notes say if this session has a terminal: chat only and the terminal mode each get their own file.
   const prompt = join(CONF, headless ? 'claude-prompt-headless.md' : 'claude-prompt.md');
   writeFileSync(prompt, envNotes(noteFacts(), 'claude', !!headless) + (reactionsOn() ? REACT_NOTES : ''));
@@ -1797,13 +1801,86 @@ function tmpCleanSave(patch) {
   mkdirSync(CONF, { recursive: true });
   writeAtomic(TMP_CLEAN, JSON.stringify({ ...tmpCleanState(), ...patch }));
 }
+// The process manager (procs.js): one table for the rules and the Processes screen. The rules run every 30 s.
+const procTable = createTable();
+const procDone = new Set(); // pids that have their low priority
+const procActions = []; // the last 20 things the rules did: { at, name, why }
+const littleCores = smallCores();
+let procList = [], procAt = 0;
+function procSample() {
+  procList = procTable();
+  procAt = Date.now();
+  for (const pid of procDone) if (!procList.some(p => p.pid === pid)) procDone.delete(pid);
+  return procList;
+}
+function procRules() {
+  const list = procSample(), mem = memInfo();
+  for (const a of procPlan(list, mem, procDone)) {
+    const p = list.find(x => x.pid === a.pid);
+    if (a.do === 'stop') {
+      if (!stopProc(p.pid, p.start)) continue;
+      procActions.unshift({ at: Date.now(), name: p.name, why: a.why });
+      procActions.length = Math.min(procActions.length, 20);
+      if (/^low memory/.test(a.why)) phoneApi('notify', `Low memory\nmtty stopped the ${p.name} (${Math.round(p.rss / 1048576)} MB) so that Android does not close the app.`, 'mtty');
+    } else {
+      lower(p.pid, a.do, littleCores, (cmd, args) => execFile(cmd, args, () => {}));
+      procDone.add(p.pid);
+    }
+  }
+}
+// The app binds fake /proc files that it writes once (Android does not let it read the real ones): mttyd keeps them live, so
+// top, ps, uptime and node os.loadavg() show the real time and load. Only a fake file (a plain file with text) is written.
+function fakeProcLive() {
+  let st, up;
+  try { st = statSync('/proc/uptime'); up = parseFloat(readFileSync('/proc/uptime', 'utf8')); } catch { return; }
+  if (!st.isFile() || !st.size || !(up > 0)) return;
+  const stat = readFileSync('/proc/stat', 'utf8'), cpu = (stat.match(/^cpu +(.*)$/m)?.[1] || '').split(/\s+/).map(Number);
+  const btime = +(stat.match(/^btime (\d+)/m)?.[1] || 0);
+  // The CPU times go on from the file: a restart of mttyd does not make them go back.
+  const seed = { busy: (cpu[0] || 0) + (cpu[1] || 0) + (cpu[2] || 0), idle: cpu[3] || 0 };
+  const texts = createFakeProc({ upAt: st.mtimeMs, upValue: up, cpus: cpus().length || 1, btime, seed });
+  const put = (path, text) => {
+    try { const fd = openSync(path, 'r+'); try { writeSync(fd, text, 0); ftruncateSync(fd, Buffer.byteLength(text)); } finally { closeSync(fd); } } catch {}
+  };
+  const tick = () => {
+    const t = texts(Date.now() - procAt < 5000 ? procList : procSample());
+    put('/proc/uptime', t.uptime); put('/proc/loadavg', t.loadavg); put('/proc/stat', t.stat);
+  };
+  tick();
+  setInterval(tick, 10_000).unref?.();
+}
+function procsMessage() {
+  if (Date.now() - procAt > 1500) procSample();
+  let load = '';
+  try { load = readFileSync('/proc/loadavg', 'utf8'); } catch {}
+  load = load.split(' ').slice(0, 3).map(Number);
+  const list = procList.map(({ pid, ppid, name, args, kind, owner, orphan, cpu, rss, writes, writeRate, idleMs, age, nice, state, start, self }) =>
+    ({ pid, ppid, name, args: args.slice(0, 300), kind, owner, orphan, cpu, rss, writes, writeRate, idleMs, age, nice, state, start, self }));
+  return { t: 'procs', list, mem: memInfo(), load, cores: littleCores, actions: procActions };
+}
+
+const DAY = 24 * 3600 * 1000;
+/**
+ * The other folders that the clean empties (tmpclean.js cleanSpot). Claude Code makes a session-env folder for each session
+ * and never removes it (thousands of empty folders that each sync scan walks). The status files of closed sessions (the
+ * stream, the error log, the input pipe) stay a week. The .deb files of apt wait until no apt or dpkg runs.
+ */
+function leftoverSpots(open, chats) {
+  const claude = [...new Set([join(HOME, '.claude'), ...claudeAccountList().map(a => CONFIG_DIR(a.harness))])];
+  return [
+    ...claude.map(d => ({ dir: join(d, 'session-env'), maxAge: DAY, keep: chats })),
+    { dir: STATUS, maxAge: 7 * DAY, keep: open.map(x => `${x.name}.`) },
+    { dir: '/var/cache/apt/archives', maxAge: 3600 * 1000, only: '\\.deb$', busy: '/var/lib/dpkg' },
+  ];
+}
 /** Cleans /tmp of entries untouched for [maxAge] ms ([why]: hourly, closed or manual). [done] gets the new state. */
 async function tmpClean(maxAge, why, done = () => {}) {
   if (tmpCleaning || (why !== 'manual' && tmpCleanState().off)) return;
   tmpCleaning = true;
   // The folders of the open chats in /tmp/claude-0 have the session id of the chat as their name: they stay.
-  const names = (await sessions().catch(() => [])).map(x => x.chat).filter(Boolean);
-  const worker = new Worker(new URL('./tmpclean.js', import.meta.url), { workerData: { tmpClean: true, root: '/tmp', maxAge, names } });
+  const open = await sessions().catch(() => []);
+  const names = open.map(x => x.chat).filter(Boolean);
+  const worker = new Worker(new URL('./tmpclean.js', import.meta.url), { workerData: { tmpClean: true, root: '/tmp', maxAge, names, spots: leftoverSpots(open, names) } });
   const end = r => { tmpCleaning = false; if (r) tmpCleanSave({ last: { ...r, why } }); done(tmpCleanState()); };
   worker.once('message', end);
   worker.once('error', e => { logError('tmp clean', e); end(null); });
@@ -4680,12 +4757,17 @@ async function switchModel(session, model) {
 // keeps them.
 const LIMITS_FILE = join(STATUS, '..', 'limits.json');
 // [at] is the time of the numbers (ms), not of their arrival: an older sample never overwrites a newer one.
+// mttyd is the only writer of limits.json: it reads the file once and keeps it in memory (the usage of each reader asks
+// for it many times a second).
+let limitsAll = null;
+const keptLimits = () => (limitsAll ??= readJson(LIMITS_FILE));
 function rememberLimits(harness, fiveHour, sevenDay, at) {
   if (!fiveHour && !sevenDay) return;
-  const all = readJson(LIMITS_FILE);
+  const all = keptLimits();
   const old = all[harness];
   if (old && (at <= (old.at || 0))) return;
   all[harness] = { fiveHour: fiveHour || null, sevenDay: sevenDay || null, at };
+  accountLimitsMemo.clear();
   try { writeAtomic(LIMITS_FILE, JSON.stringify(all)); } catch {}
 }
 // The context window of each model, from the last turn end that named it. A chat-only session learns its window only at the
@@ -4710,8 +4792,17 @@ function modelWindows(modelUsage) {
 }
 // Load the catalog once at start: the windows of the OpenCode models are known before the first chat.
 setTimeout(() => goModels().catch(() => {}), 5000).unref();
+// The status files change once a turn at most: their newest limits are kept for 2 s.
+const accountLimitsMemo = new Map();
 function accountLimits(harness, except) {
-  const kept = readJson(LIMITS_FILE)[harness];
+  const key = `${harness}\0${except || ''}`, hit = accountLimitsMemo.get(key);
+  if (hit && Date.now() - hit.at < 2000) return hit.best;
+  const best = accountLimitsNow(harness, except);
+  accountLimitsMemo.set(key, { at: Date.now(), best });
+  return best;
+}
+function accountLimitsNow(harness, except) {
+  const kept = keptLimits()[harness];
   let best = kept ? { fiveHour: kept.fiveHour, sevenDay: kept.sevenDay } : null, at = kept?.at || 0;
   try {
     for (const f of readdirSync(STATUS)) {
@@ -4760,7 +4851,7 @@ async function usageAll() {
     Promise.all(accounts.filter(a => a.signedIn).map(a => pollPlanUsage(a.harness).catch(() => {}))),
     new Promise(r => setTimeout(r, USAGE_ALL_WAIT)),
   ]);
-  const kept = readJson(LIMITS_FILE);
+  const kept = keptLimits();
   const list = accounts.map(a => {
     const poll = planPoll.get(a.harness);
     const k = kept[a.harness];
@@ -5771,6 +5862,11 @@ function installSvcCli() {
       if (existsSync(script)) writeFileSync(`/usr/local/bin/${name}`, `#!/bin/sh\nexec node ${script} "$@"\n`, { mode: 0o755 });
     } catch {}
   }
+  // No systemd: systemctl and journalctl run units as mtty services (mtty-systemctl.mjs). /usr/local/bin is before /usr/bin.
+  const sysctl = join(dirname(fileURLToPath(import.meta.url)), 'mtty-systemctl.mjs');
+  for (const as of ['systemctl', 'journalctl']) {
+    try { if (existsSync(sysctl)) writeFileSync(`/usr/local/bin/${as}`, `#!/bin/sh\nMTTY_SYSTEMCTL_AS=${as} exec node ${sysctl} "$@"\n`, { mode: 0o755 }); } catch {}
+  }
   try { copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'mtty-as-user.sh'), '/usr/local/bin/mtty-as-user'); chmodSync('/usr/local/bin/mtty-as-user', 0o755); } catch {}
 }
 
@@ -6243,6 +6339,13 @@ function serve(key) {
         for (const r of clients) r({ t: 'projects', list: await projects() });
         reply({ t: 'branch-ready', path, branch: m.branch });
       },
+      procs: () => reply(procsMessage()),
+      'proc-stop': m => {
+        const p = procList.find(x => x.pid === m.pid && x.start === m.start);
+        if (!p || p.self) return reply({ t: 'error', error: 'That process ended already.' });
+        stopProc(p.pid, p.start);
+        setTimeout(() => reply(procsMessage()), 600);
+      },
       ls: m => reply({ t: 'dir', ...listDir(m.path) }),
       // One scan at a time for each connection: a new one stops sending the old one.
       // `fresh`: measure again ("Scan again"). Without it, the sizes of the last scan come back at once.
@@ -6533,6 +6636,9 @@ if (MAIN) {
   // /tmp: a minute after the start, then every hour (tmpclean.js).
   setTimeout(() => tmpClean(TMP_AGE_IDLE, 'hourly'), 60_000).unref?.();
   setInterval(() => tmpClean(TMP_AGE_IDLE, 'hourly'), 3600_000).unref?.();
+  fakeProcLive();
+  setTimeout(procRules, 5000).unref?.();
+  setInterval(procRules, 30_000).unref?.();
   serve(token());
   restoreOpenSessions();
 }
