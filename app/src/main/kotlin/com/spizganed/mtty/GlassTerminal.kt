@@ -219,7 +219,18 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                 ) {
                     if (groups.isEmpty()) GlassNote("No chat is open. Start one below.")
                     groups.forEach { g ->
-                        GlassGroup(header = folderName(g.path) ?: "Other") {
+                        // Each project starts closed (OpenGroups); its header counts the open chats and marks a new reply.
+                        val open = g.path in OpenGroups.paths
+                        val detail = listOfNotNull(g.sessions.size.takeIf { it > 0 }?.let { "$it open" }, g.recent.size.takeIf { it > 0 }?.let { "$it earlier" }).joinToString(" · ")
+                        GlassGroupHeader(folderName(g.path) ?: "Other", detail.ifEmpty { null }, open, mark = g.sessions.any { it.name in unread && it.name != current }) {
+                            if (open) OpenGroups.paths -= g.path else OpenGroups.paths += g.path
+                        }
+                        androidx.compose.animation.AnimatedVisibility(
+                            open,
+                            enter = androidx.compose.animation.expandVertically(GlassMotion.settle()) + androidx.compose.animation.fadeIn(GlassMotion.fade()),
+                            exit = androidx.compose.animation.shrinkVertically(GlassMotion.collapse()) + androidx.compose.animation.fadeOut(GlassMotion.fade()),
+                        ) { Column {
+                        GlassGroup {
                             g.sessions.forEach { s ->
                                 val harness = s.window.takeIf { it != "shell" }
                                 val new = s.name in unread && s.name != current
@@ -249,6 +260,7 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                                 }
                             }
                         }
+                        } }
                     }
                     if (nav != null && history.orEmpty().isNotEmpty()) Box(Modifier.padding(top = GlassTokens.gap)) {
                         GlassGroup { row { GlassRow("All Chats and Search", icon = Icons.Rounded.History, chevron = true, copy = false) { close(); nav.page("chats") } } }

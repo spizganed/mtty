@@ -51,7 +51,7 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `claude-account-remove` | `id` | Deletes the account and its folder (login and chats). Refused while a session of it runs |
 | `agent-key` | `id`, `key` | Saves the API key of an agent with no sign-in (`AGENT_KEYS`: DeepSeek Harness, `DEEPSEEK_API_KEY` in `~/.dsh/.env`, mode 600). Replies `agent-key` (`ok`, `error`), then `agents` |
 | `go-key` | `key` | Saves the OpenCode Go key in `~/.config/mtty/opencode.env`. Replies `models` for `opencode` |
-| `projects` | | Replies `projects`: the folders in `~/projects`, newest first |
+| `projects` | | Replies `projects`: the folders in `~/projects`, newest first, each `{ name, path, git, modified, saved }`. A folder with no git of its own that holds git repos is a group: `path` is its main repo (the repo with the name of the folder, else the folder), `dir` is the folder, `repos` lists the other repos `{ name, path, git }` |
 | `project-new` | `name` | Makes `~/projects/<name>`. Replies `projects` |
 | `repos` | | Replies `repos`: the user's GitHub repos (`gh repo list`) |
 | `project-clone` | `repo` (`owner/name`) | Clones it into `~/projects/<name>` with `gh repo clone`. Replies `cloned` |

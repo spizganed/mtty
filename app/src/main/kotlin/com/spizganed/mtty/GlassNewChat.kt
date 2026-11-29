@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -90,12 +91,16 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
     var project by remember { mutableStateOf(launch.lastProject) }
     var other by remember { mutableStateOf(false) }
     var otherPath by remember { mutableStateOf("/root") }
+    // Every folder a chat can open in: the projects and the other repos of each group.
+    val choices = remember(projects) { projects.flatMap { listOf(it) + it.repos } }
     LaunchedEffect(projects) {
         val pr = project
         if (projects.isEmpty()) return@LaunchedEffect
-        val known = pr == "/" || projects.any { it.path == pr }
-        val gone = pr != null && !known && projects.any { it.path.substringBeforeLast('/') == pr.substringBeforeLast('/') }
+        val known = pr == "/" || choices.any { it.path == pr }
+        val gone = pr != null && !known && choices.any { it.path.substringBeforeLast('/') == pr.substringBeforeLast('/') }
         when {
+            // A group folder opens in its main repo, without a question.
+            pr != null && !known && projects.any { it.dir == pr } -> project = projects.first { it.dir == pr }.path
             pr == null || gone -> project = projects.first().path
             !known && !other -> { other = true; otherPath = pr }
         }
@@ -107,7 +112,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
     var branchOpen by remember { mutableStateOf(false) }
     var askDirty by remember { mutableStateOf(false) }
     var waitBranch by remember { mutableStateOf(false) }
-    val workspace = if (other) null else projects.firstOrNull { it.path == project }
+    val workspace = if (other) null else choices.firstOrNull { it.path == project }
     // A new list of projects keeps the pick; only another folder clears it.
     LaunchedEffect(project, other) { branchPick = null }
     LaunchedEffect(project, other, projects) {
@@ -168,6 +173,20 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                     row {
                         PickRow(pr.name, pr.branch ?: "folder, no git", !other && pr.path == project, null, onLongClick = { Haptic.confirm(view); held = pr }) {
                             project = pr.path; other = false
+                        }
+                    }
+                    // A group of repos: its main repo is the row above. The other repos are closed under it; the row starts
+                    // open when one of them is picked.
+                    if (pr.repos.isNotEmpty()) row {
+                        val picked = !other && pr.repos.any { it.path == project }
+                        var open by remember(pr.dir) { mutableStateOf(picked) }
+                        GlassExpandRow(
+                            "More in ${pr.name}", if (pr.repos.size == 1) "1 repo" else "${pr.repos.size} repos", open, { open = !open },
+                            icon = Icons.Rounded.FolderOpen,
+                        ) {
+                            pr.repos.forEach { r ->
+                                PickRow(r.name, r.branch ?: "folder, no git", !other && r.path == project, null) { project = r.path; other = false }
+                            }
                         }
                     }
                 }

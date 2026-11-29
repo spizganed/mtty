@@ -5550,10 +5550,28 @@ async function projects() {
   const dirs = readdirSync(PROJECTS, { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('.'));
   const paths = dirs.map(d => join(PROJECTS, d.name));
   const saved = loadWorkspaces(WORKSPACES).filter(p => !paths.includes(p));
-  const list = await Promise.all([...paths.map(p => [p, false]), ...saved.map(p => [p, true])].map(async ([path, own]) => {
-    return { name: basename(path), path, git: await gitState(path), modified: statSync(path).mtimeMs, saved: own };
+  const list = await Promise.all([...paths.map(p => [p, false]), ...saved.map(p => [p, true])].map(async ([dir, own]) => {
+    const group = own ? null : repoGroup(dir);
+    // A group of repos is one project: a new chat opens in its main repo, the other repos are a choice under it.
+    const path = group?.main || dir;
+    const repos = group ? await Promise.all(group.repos.filter(r => r !== path).map(async r => ({ name: basename(r), path: r, git: await gitState(r) }))) : undefined;
+    return { name: basename(dir), path, git: await gitState(path), modified: statSync(dir).mtimeMs, saved: own, ...(group ? { dir, repos } : {}) };
   }));
   return list.sort((a, b) => b.modified - a.modified);
+}
+
+// A folder of ~/projects with no git of its own that holds git repos (~/projects/mtty with mtty, mtty-sync, ...) is a group.
+// Its main repo has the name of the folder; with no such repo, the folder itself is the main choice. Null: not a group.
+function repoGroup(dir) {
+  if (existsSync(join(dir, '.git'))) return null;
+  let repos;
+  try {
+    repos = readdirSync(dir, { withFileTypes: true })
+      .filter(d => d.isDirectory() && !d.name.startsWith('.') && existsSync(join(dir, d.name, '.git'))).map(d => join(dir, d.name));
+  } catch { return null; }
+  if (!repos.length) return null;
+  const main = repos.find(r => basename(r) === basename(dir)) || null;
+  return { main, repos };
 }
 
 // A folder made or removed in ~/projects, by the app or by an agent, reaches every open app.

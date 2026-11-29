@@ -59,9 +59,17 @@ internal fun LazyListScope.historyItems(s: HistorySearch, list: List<HistoryEntr
         .sortedByDescending { g -> g.value.maxOf { it.modified } }
         .map { g -> g.key to g.value.sortedByDescending { it.modified } }
     groups.forEach { (cwd, rows) ->
-        item(key = "g-$cwd") { HistoryHeader(p, if (cwd == ACTIVE) "Active" else cwd.substringAfterLast('/').ifEmpty { "root" }) }
-        itemsIndexed(rows, key = { _, e -> "${e.harness}:${e.id}" }) { i, e ->
-            Column(Modifier.fillMaxWidth().clip(groupShape(i, rows.size)).background(p.group)) {
+        // Each project starts closed (OpenGroups); a search shows every match, so it opens all groups.
+        val open = q.isNotEmpty() || cwd in OpenGroups.paths
+        item(key = "g-$cwd") {
+            Box(glassItem().padding(top = GlassTokens.gap)) {
+                GlassGroupHeader(if (cwd == ACTIVE) "Active" else cwd.substringAfterLast('/').ifEmpty { "root" }, if (rows.size == 1) "1 chat" else "${rows.size} chats", open) {
+                    if (cwd in OpenGroups.paths) OpenGroups.paths -= cwd else OpenGroups.paths += cwd
+                }
+            }
+        }
+        if (open) itemsIndexed(rows, key = { _, e -> "${e.harness}:${e.id}" }) { i, e ->
+            Column(glassItem().fillMaxWidth().clip(groupShape(i, rows.size)).background(p.group)) {
                 GlassRow(
                     e.title.ifBlank { "Chat" }, copy = false,
                     detail = "${agentLabel(e.harness)} · ${if (e.failed != null) ago(e.modified) else e.whenText()}",

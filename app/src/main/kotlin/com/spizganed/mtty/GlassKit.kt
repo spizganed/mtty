@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -290,6 +291,37 @@ fun GlassMenuItem(
         leadingIcon = { Icon(icon, null, tint = tint) },
         trailingIcon = trailing,
     )
+}
+
+/**
+ * The project groups that are open in the menu drawer and on the Chats page, by folder path. Every group starts closed (the user
+ * asked); the app keeps the open ones until it stops. The drawer and the Chats page share it.
+ */
+internal object OpenGroups { val paths = androidx.compose.runtime.mutableStateSetOf<String>() }
+
+/**
+ * The header of a project group that opens and closes: the folder [title], a short [detail] (counts), an accent dot when [mark]
+ * (a reply not seen yet), and a chevron that turns down when [open]. The whole row is the tap target.
+ */
+@Composable
+fun GlassGroupHeader(title: String, detail: String?, open: Boolean, mark: Boolean = false, onToggle: () -> Unit) {
+    val p = glassPaletteOf()
+    val turn by animateFloatAsState(if (open) 90f else 0f, GlassMotion.settle(), label = "chevron")
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(GlassTokens.fieldRadius))
+            .clickable(role = Role.Button, onClick = onToggle)
+            .semantics(mergeDescendants = true) { stateDescription = if (open) "Open" else "Closed" }
+            .padding(horizontal = GlassTokens.margin),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // The title and the dot take the free width; the counts and the chevron keep their place at the end.
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(glassTitle(title), Modifier.weight(1f, fill = false), style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (mark) Box(Modifier.size(GlassTokens.unreadDot).clip(CircleShape).background(p.accent).semantics { contentDescription = "New reply" })
+        }
+        detail?.let { Text(it, style = GlassTokens.footnote, color = p.secondary) }
+        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(20.dp).graphicsLayer { rotationZ = turn }, tint = p.secondary)
+    }
 }
 
 /**

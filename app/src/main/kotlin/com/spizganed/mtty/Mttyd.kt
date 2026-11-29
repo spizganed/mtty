@@ -90,7 +90,14 @@ data class FormOption(val label: String, val description: String)
 data class FormQuestion(val question: String, val header: String, val multi: Boolean, val options: List<FormOption>)
 
 /** [branch] is null when the folder is not a git repo. */
-data class Project(val name: String, val path: String, val branch: String?, val changed: Int, val saved: Boolean = false)
+/**
+ * A project of ~/projects. A group folder of repos (mttyd `repoGroup`) is one project: [path] is its main repo, [dir] the folder,
+ * [repos] the other repos in it.
+ */
+data class Project(
+    val name: String, val path: String, val branch: String?, val changed: Int, val saved: Boolean = false,
+    val dir: String? = null, val repos: List<Project> = emptyList(),
+)
 
 /** The branches of the workspace at [path]: [current] is checked out, [dirty] means uncommitted changes. */
 data class BranchInfo(val path: String, val current: String, val list: List<String>, val dirty: Boolean)
@@ -694,7 +701,13 @@ class Mttyd(private val url: String) {
                 projects.value = (0 until list.length()).map {
                     val o = list.getJSONObject(it)
                     val git = o.optJSONObject("git")
-                    Project(o.getString("name"), o.getString("path"), git?.getString("branch"), git?.getInt("changed") ?: 0, o.optBoolean("saved"))
+                    val repos = o.optJSONArray("repos")?.let { a ->
+                        (0 until a.length()).map { i ->
+                            val r = a.getJSONObject(i); val rg = r.optJSONObject("git")
+                            Project(r.getString("name"), r.getString("path"), rg?.getString("branch"), rg?.getInt("changed") ?: 0)
+                        }
+                    }.orEmpty()
+                    Project(o.getString("name"), o.getString("path"), git?.getString("branch"), git?.getInt("changed") ?: 0, o.optBoolean("saved"), o.optString("dir").ifEmpty { null }, repos)
                 }
             }
             "subagent" -> {
