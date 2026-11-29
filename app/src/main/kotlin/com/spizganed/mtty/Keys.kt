@@ -318,7 +318,7 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
 @Composable
 private fun KeyFace(label: String, ink: androidx.compose.ui.graphics.Color) {
     val icon = KEY_ICONS[label]
-    if (icon != null) Icon(icon, label, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+    if (icon != null) Icon(icon, label, Modifier.size(20.dp), tint = ink)
     else Text(label, color = ink, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold, maxLines = 1)
 }
 
@@ -421,7 +421,7 @@ private fun ComboKeyboard(mods: Set<String>, base: String?, onKey: (String) -> U
             Row(horizontalArrangement = Arrangement.spacedBy(Space.xxs)) {
                 row.forEach { name ->
                     val on = name in mods || name == base
-                    val fill by androidx.compose.animation.animateColorAsState(if (on) glassPaletteOf().accent else capColor(), GlassMotion.fade(), label = "cap")
+                    val fill by androidx.compose.animation.animateColorAsState(if (on) glassPaletteOf().accent.copy(alpha = GlassTokens.FILL) else capColor(), GlassMotion.fade(), label = "cap")
                     // Wide keys (Space, Shift and the like) take more room, as on a real keyboard.
                     val wide = if (name == "space") 3f else if (name.length > 1 && !name.startsWith("f")) 1.5f else 1f
                     Box(
@@ -429,7 +429,7 @@ private fun ComboKeyboard(mods: Set<String>, base: String?, onKey: (String) -> U
                             .semantics { contentDescription = Combo.cap(name) + if (on) ", picked" else "" },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(Combo.cap(name), style = GlassTokens.caption1, color = if (on) glassPaletteOf().onAccent else cs.onSurface, maxLines = 1)
+                        Text(Combo.cap(name), style = GlassTokens.caption1, color = if (on) glassPaletteOf().accentText else cs.onSurface, maxLines = 1)
                     }
                 }
             }

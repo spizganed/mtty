@@ -223,7 +223,7 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                             val title = if (harness == null) s.title.ifBlank { s.name } else s.title.ifBlank { "New chat" }
                             row {
                                 GlassRow(
-                                    title, detail = if (harness == null) state else "${folderName(s.path) ?: "root"} · $state", copy = false, detailColor = if (waiting) p.accent else null,
+                                    title, detail = if (harness == null) state else "${folderName(s.path) ?: "root"} · $state", copy = false, detailColor = if (waiting) p.accent else null, compact = true,
                                     leading = { DrawerMark(harness, if (s.name == current) p.accent else p.label) },
                                     trailing = {
                                       // The marks keep a gap: the spinner touched the unread dot and the close button.
@@ -246,14 +246,14 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                         earlier.forEach { e ->
                             row {
                                 GlassRow(
-                                    e.title.ifBlank { "Chat" }, detail = "${folderName(e.cwd) ?: "root"} · ${historyTime(e.modified, now)}", copy = false,
+                                    e.title.ifBlank { "Chat" }, detail = "${folderName(e.cwd) ?: "root"} · ${historyTime(e.modified, now)}", copy = false, compact = true,
                                     leading = { DrawerMark(e.harness, p.secondary) },
                                 ) { close(); nav?.resume?.invoke(e) }
                             }
                         }
                     }
                     if (nav != null && history.orEmpty().isNotEmpty()) Box {
-                        GlassGroup { row { GlassRow("All Chats and Search", icon = Icons.Rounded.History, chevron = true, copy = false) { close(); nav.page("chats") } } }
+                        GlassGroup { row { GlassRow("All Chats and Search", icon = Icons.Rounded.History, chevron = true, copy = false, compact = true) { close(); nav.page("chats") } } }
                     }
                 }
                 if (nav != null) DrawerFoot(page, desktopRow, nav, close)
@@ -266,8 +266,8 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
 @Composable
 private fun DrawerMark(harness: String?, tint: Color) {
     val brand = harness?.takeIf { it != "shell" }?.let(::brandOfHarness)
-    if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, tint, 24.dp)
-    else Icon(Icons.Rounded.Terminal, null, Modifier.size(24.dp), tint = tint)
+    if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, tint, GlassTokens.compactMark)
+    else Icon(Icons.Rounded.Terminal, null, Modifier.size(GlassTokens.compactMark), tint = tint)
 }
 
 /**
@@ -408,14 +408,14 @@ internal fun GlassTerminalBar(
         // One action alone is its own button: a menu with one item is one tap too many (as in the chat bar).
         val count = listOf(terminal, canChat, chatOnly).count { it }
         if (count == 1) when {
-            terminal -> GlassIconButton(Icons.Rounded.Terminal, "Open in the Terminal", onTerminal)
-            canChat -> GlassSwitchButton(Icons.AutoMirrored.Rounded.Chat, "Show Chat", onView)
+            terminal -> GlassIconButton(Icons.Rounded.Terminal, "Switch to Terminal", onTerminal)
+            canChat -> GlassSwitchButton(Icons.AutoMirrored.Rounded.Chat, "Switch to Chat", onView)
             else -> GlassSwitchButton(Icons.AutoMirrored.Rounded.Chat, "Continue in Chat") { onChatOnly!!() }
         }
         else if (count > 1) GlassMoreButton { close, fromHere ->
             // A chat-only window has no terminal view of its own: this item starts the terminal in the same session.
-            if (terminal) GlassMenuItem("Terminal", Icons.Rounded.Terminal) { close(); onTerminal() }
-            if (canChat) GlassMenuItem("Show Chat", Icons.AutoMirrored.Rounded.Chat) { close(); fromHere(); onView() }
+            if (terminal) GlassMenuItem("Switch to Terminal", Icons.Rounded.Terminal) { close(); onTerminal() }
+            if (canChat) GlassMenuItem("Switch to Chat", Icons.AutoMirrored.Rounded.Chat) { close(); fromHere(); onView() }
             // No chat view (the default): this item resumes the conversation in chat only.
             if (chatOnly) GlassMenuItem("Continue in Chat", Icons.AutoMirrored.Rounded.Chat) { close(); fromHere(); onChatOnly!!() }
         }

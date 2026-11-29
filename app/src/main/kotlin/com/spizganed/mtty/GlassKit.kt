@@ -242,28 +242,29 @@ fun GlassGroup(header: String? = null, footer: String? = null, separate: Boolean
  * One row: an optional [icon] or [leading] mark, a title, an optional detail line, an optional value at the end, and a chevron when
  * it opens a page. [copy] false keeps the title as it is (a file, a model, a name); true gives it title-style capitals.
  * [destructive] makes the title red (Apple: a destructive action). [trailing] replaces the value (a button, a spinner, a switch).
- * [detailColor] colours the detail line (the accent for "Waiting for you").
+ * [detailColor] colours the detail line (the accent for "Waiting for you"). [compact]: a lower row with one line of title and
+ * one of detail, for long lists that are scanned (the sessions of the menu drawer).
  */
 @Composable
 fun GlassRow(
     title: String, detail: String? = null, icon: ImageVector? = null, value: String? = null, chevron: Boolean = false,
     destructive: Boolean = false, enabled: Boolean = true, copy: Boolean = true, onLongClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null, trailing: (@Composable RowScope.() -> Unit)? = null, detailColor: Color? = null,
-    onClick: (() -> Unit)? = null,
+    compact: Boolean = false, onClick: (() -> Unit)? = null,
 ) {
     val p = glassPaletteOf()
     val ink = when { !enabled -> p.secondary; destructive -> MaterialTheme.colorScheme.error; else -> p.label }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight)
+        Modifier.fillMaxWidth().heightIn(min = if (compact) GlassTokens.compactRow else GlassTokens.rowHeight)
             .let { if (onClick != null || onLongClick != null) it.combinedClickable(enabled = enabled, role = Role.Button, onLongClick = onLongClick, onClick = onClick ?: {}) else it }
-            .padding(horizontal = GlassTokens.margin, vertical = 10.dp),
+            .padding(horizontal = if (compact) GlassTokens.gap else GlassTokens.margin, vertical = if (compact) Space.xs else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading?.let { it(); Spacer(Modifier.width(GlassTokens.gap)) }
         icon?.let { Icon(it, null, Modifier.size(24.dp), tint = if (destructive) ink else p.secondary); Spacer(Modifier.width(GlassTokens.gap)) }
         Column(Modifier.weight(1f)) {
-            Text(if (copy) glassTitle(title) else title, style = GlassTokens.body, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = GlassTokens.footnote, color = detailColor ?: p.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+            Text(if (copy) glassTitle(title) else title, style = if (compact) GlassTokens.subhead else GlassTokens.body, color = ink, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
+            detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = if (compact) GlassTokens.caption1 else GlassTokens.footnote, color = detailColor ?: p.secondary, maxLines = if (compact) 1 else 3, overflow = TextOverflow.Ellipsis) }
         }
         value?.let { Spacer(Modifier.width(8.dp)); Text(it, Modifier.widthIn(max = 180.dp), style = GlassTokens.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         trailing?.let { Spacer(Modifier.width(8.dp)); it() }

@@ -126,6 +126,8 @@ object GlassTokens {
      * down): the colour as a tint, its icon or text in the colour. The user asked for no solid orange or red fills.
      */
     const val FILL = 0.26f
+    /** Ours: the size of the copy that the glass blur works on, as a part of the screen size. */
+    const val BLUR_SCALE = 1f / 3f
     /** Ours: the content colour over a tool call capsule behind its arguments and result (an inset box). */
     const val INSET = 0.45f
     /** Ours: the round badge of a tool call and the icons in its capsule (tool, state, chevron). */
@@ -157,6 +159,12 @@ object GlassTokens {
     val margin: Dp = 16.dp
     val gap: Dp = 12.dp
     val rowHeight: Dp = 56.dp
+    /** A compact row ([GlassRow] compact): the sessions of the menu drawer. Still above the 44 dp hit region. */
+    val compactRow: Dp = 48.dp
+    /** The mark at the start of a compact row. */
+    val compactMark: Dp = 20.dp
+    /** The width of a glass edge on a small part (a key of the keys row). */
+    val hairline: Dp = 0.5.dp
     val groupRadius: Dp = 26.dp
     /** The space between rows that stand apart as their own cards (chats, sessions). */
     val cardGap: Dp = 6.dp
@@ -399,8 +407,9 @@ fun Modifier.glass(shape: Shape, pressed: Boolean = false): Modifier {
     return (if (haze != null) base.hazeEffect(haze) {
         blurRadius = 32.dp
         // Blur a copy at a third of the size: the same look at this radius, about a ninth of the GPU work. At full size each glass
-        // element took a few ms of GPU time a frame, and the screen missed the 8 ms of a 120 Hz frame.
-        inputScale = dev.chrisbanes.haze.HazeInputScale.Auto
+        // element took a few ms of GPU time a frame, and the screen missed the 8 ms of a 120 Hz frame. Half the size took a GPU
+        // p50 of 14 ms a frame on the Chats page, a third 5.4 ms (Dev app, 2026-11-29).
+        inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(GlassTokens.BLUR_SCALE)
         backgroundColor = p.content
         tints = listOf(HazeTint(p.glass.copy(alpha = p.glass.alpha * 0.5f + 0.04f + press)))
         noiseFactor = 0.03f

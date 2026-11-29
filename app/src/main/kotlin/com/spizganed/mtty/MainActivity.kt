@@ -804,15 +804,18 @@ private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolea
     val pressed by source.collectIsPressedAsState()
     val s by animateFloatAsState(if (pressed) 0.9f else 1f, if (pressed) tween(Motion.PRESS) else Motion.pop(), label = "press")
     val cap = capColor()
-    // Glass: grey keys and icons; only a latched key (Ctrl, Alt, Shift on) takes the accent, and a press flashes grey.
-    val neutral = glassPaletteOf().label
+    // Glass: grey keys with a glass edge; a latched key (Ctrl, Alt, Shift on) is an accent tint with accent text, and a press
+    // flashes grey.
+    val p = glassPaletteOf()
+    val neutral = p.label
     val fill by androidx.compose.animation.animateColorAsState(
-        when { latched -> cs.primary; pressed -> neutral.copy(alpha = 0.25f); else -> cap },
+        when { latched -> p.accent.copy(alpha = GlassTokens.FILL); pressed -> neutral.copy(alpha = 0.25f); else -> cap },
         tween(if (pressed) Motion.PRESS else Motion.SMALL), label = "key",
     )
-    val ink = if (latched) cs.onPrimary else cs.onSurface
+    val ink = if (latched) p.accentText else cs.onSurface
     Box(
         Modifier.weight(1f).height(KeysLayout.height.dp).scale(s).clip(Corners.medium).background(fill)
+            .border(androidx.compose.foundation.BorderStroke(GlassTokens.hairline, glassEdgeBrush(p)), Corners.medium)
             .then(
                 // A hold key (the desktop): the key goes down with the finger and up with it, so a game sees a held key.
                 if (hold != null) Modifier.pointerInput(hold) {

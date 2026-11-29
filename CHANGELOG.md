@@ -6,6 +6,28 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+- Chats: pin a chat to keep it on top. Swipe a chat to the right to pin it, to the left to close it. Open chats show the start of the last reply.
+- Earlier chats are one list by day, with folder chips. Hold one for Preview, Resume, Pin, Continue in Another Agent, Copy Path or Remove.
+- Search "codex: text" finds only the chats of one agent. New Chat has Quick Start chips for your 3 newest starts.
+- The menu lists every open session first, the ones that wait for you on top, then your 5 newest earlier chats. Swipe right anywhere to open it.
+- Sessions in the menu, chats and background tasks are separate rounded cards. The menu rows are more compact. All corners are rounder.
+- Send, Stop, your messages, the first answer and desktop keys are see-through tints, not solid colour.
+- The spinner is a smooth arc. Tool calls show an icon, a spinner, check or error mark, and boxes for their input and result.
+- Background tasks show how long they run, or the next run of a scheduled job.
+- Tools has a Processes page: every process with its RAM, CPU and disk writes. Tap one to stop it.
+- Tools has a Metrics page: what mtty costs the phone over 1 h, 24 h and 7 days (CPU, writes, memory, frames, battery).
+- Tools has a Usage page: the limits of all Claude Code accounts and Codex, with no chat open.
+- Storage has three parts: Projects, Files and Space. Space can clean /tmp by itself. Each part scrolls.
+- The chat bar shows the chat title on top and the folder under it.
+- Rows and menu items show a highlight when you touch them. The buttons under a row are smaller.
+- Faster glass blur: smoother animations at 120 Hz.
+- top, uptime and load averages show real values.
+- mtty writes much less to the flash memory while OpenCode, Hermes or Antigravity chats are open.
+- Claude Code rows show the Claude Code mascot.
+- mtty sync 0.3.2: scans only the changed files.
+- Fixed: a git commit in a project failed on .git/index.lock while mtty read the git status.
+- Fixed: an agent with an update showed its version twice in Tools.
+
 ## 1.0.10
 
 - Update channels are Stable and Beta. Beta gets builds of the newest work, made by hand; the nightly builds are gone. A phone on Nightly moves to Beta.

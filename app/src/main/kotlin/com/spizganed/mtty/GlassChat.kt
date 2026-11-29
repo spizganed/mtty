@@ -327,9 +327,9 @@ fun GlassChat(
                 if (changes && terminal) GlassMoreButton { close, fromHere ->
                     // Short words; the count of changed files is a grey number at the end (the user asked for short labels).
                     GlassMenuItem("Changes", Icons.Rounded.Difference, trailing = if (changed > 0) ({ Text("$changed", style = GlassTokens.subhead, color = p.secondary) }) else null) { close(); openChanges!!(folder!!, null) }
-                    GlassMenuItem("Terminal", Icons.Rounded.Terminal) { close(); fromHere(); onTerminal() }
+                    GlassMenuItem("Switch to Terminal", Icons.Rounded.Terminal) { close(); fromHere(); onTerminal() }
                 }
-                else if (terminal) GlassSwitchButton(Icons.Rounded.Terminal, "Open the Terminal", onTerminal)
+                else if (terminal) GlassSwitchButton(Icons.Rounded.Terminal, "Switch to Terminal", onTerminal)
                 else if (changes) GlassIconButton(Icons.Rounded.Difference, changesLabel, { openChanges!!(folder!!, null) })
                 // The running subagents: the last button of the bar, at the right edge (the user asked). A small count only when more
                 // than one runs; a tap opens the list. No subagent runs: no button. It grows in from the side, as a bar button comes.
@@ -405,7 +405,7 @@ fun GlassChat(
                     Box(
                         Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).glassTint(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onTerminal),
                         contentAlignment = Alignment.Center,
-                    ) { Text("Open the Terminal", style = GlassTokens.headline, color = p.accentText) }
+                    ) { Text("Switch to Terminal", style = GlassTokens.headline, color = p.accentText) }
                     // A report of the screen for a bug: mttyd saves the pane and the state.
                     Box(
                         Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button) { mttyd.send("report", "session" to name) },
@@ -1080,7 +1080,7 @@ private fun PermissionCard(prompt: Prompt, mttyd: Mttyd, onTerminal: () -> Unit)
         if (prompt.kind != "permission") Box(
             Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onTerminal),
             contentAlignment = Alignment.Center,
-        ) { Text("Open the Terminal", style = GlassTokens.subhead, color = p.secondary) }
+        ) { Text("Switch to Terminal", style = GlassTokens.subhead, color = p.secondary) }
     }
 }
 
