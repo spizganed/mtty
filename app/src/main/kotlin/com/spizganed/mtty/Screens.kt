@@ -686,7 +686,7 @@ private fun HuggingFaceSearch(mttyd: Mttyd) {
     val f = files
     Spacer(Modifier.height(GlassTokens.gap))
     if (f != null) GlassGroup(header = f.repo, footer = if (f.files.isEmpty()) "This repo has no GGUF file." else "A Q4 file is the usual pick: small and still good.") {
-        row { GlassActionRow("Back to the results") { mttyd.hf.closeFiles() } }
+        row { GlassActionRow("Back to Results") { mttyd.hf.closeFiles() } }
         f.files.forEach { file ->
             val big = f.ram > 0 && file.size > f.ram / 2
             row {
@@ -843,7 +843,7 @@ internal fun SyncSettings(embedded: Boolean = false) {
             SyncPanel(api)
             // The page of the service has Open in Browser already.
             if (!embedded) GlassGroup(footer = "The full settings of Syncthing, in the browser.") {
-                row { GlassActionRow("Open the Web Page", icon = androidx.compose.material.icons.Icons.Rounded.OpenInBrowser) { openLink(context, "http://127.0.0.1:$SYNC_PORT") } }
+                row { GlassActionRow("Open Web Page", icon = androidx.compose.material.icons.Icons.Rounded.OpenInBrowser) { openLink(context, "http://127.0.0.1:$SYNC_PORT") } }
             }
         } else if (wanted) GlassNote("Connecting to Syncthing.")
         else GlassNote("Start Syncthing to see its folders and computers.")
@@ -951,7 +951,7 @@ internal fun TailscaleSettings(embedded: Boolean = false) {
                 }
             }
         } else {
-            row { GlassActionRow("Open the Sign-In Page", icon = I.OpenInBrowser) { openLink(context, url) } }
+            row { GlassActionRow("Sign In", icon = I.OpenInBrowser) { openLink(context, url) } }
             row { GlassRow("Copy the Link", icon = I.ContentCopy, detail = url, copy = false) { copy("Sign-in link", url) } }
         }
     }

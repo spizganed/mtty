@@ -298,13 +298,13 @@ fun GlassChat(
         var subagentsOpen by remember { mutableStateOf(false) }
         // The top: the sessions button, the title in a glass capsule, the buttons. The terminal draws the same bar (GlassSessionTop).
         run {
-            // The folder, then the agent mark and the title of the chat. The model and the effort are in the chip over the message
+            // The title of the chat, then the agent mark and the folder. The model and the effort are in the chip over the message
             // box, where they change. Only a question for you adds words.
             val waiting = session?.prompt != null
             traceBegin("GlassChat:top")
             GlassSessionTop(
-                title = folderName(session?.path) ?: name,
-                sub = chatSubtitle(session?.title, waiting),
+                title = chatTitle(session?.title),
+                sub = chatSubtitle(folderName(session?.path), waiting),
                 subColor = if (waiting) p.accent else p.secondary, brand = brandOfHarness(session?.window ?: ""),
                 titleLabel = "Chat options", onTitle = { modelFocus = null; modelOpen = true },
                 tabs = sessions, current = name, onTab = if (onSwitch != null) ::switchTo else null, active = attached == name,
@@ -317,8 +317,9 @@ fun GlassChat(
                 // Two actions share the More menu. One action alone is its own button: a menu with one item is one tap too many.
                 val changesLabel = if (changed == 0) "Changes" else "Changes ($changed ${if (changed == 1) "File" else "Files"})"
                 if (changes && terminal) GlassMoreButton { close, fromHere ->
-                    GlassMenuItem(changesLabel, Icons.Rounded.Difference) { close(); openChanges!!(folder!!, null) }
-                    GlassMenuItem("Open the Terminal", Icons.Rounded.Terminal) { close(); fromHere(); onTerminal() }
+                    // Short words; the count of changed files is a grey number at the end (the user asked for short labels).
+                    GlassMenuItem("Changes", Icons.Rounded.Difference, trailing = if (changed > 0) ({ Text("$changed", style = GlassTokens.subhead, color = p.secondary) }) else null) { close(); openChanges!!(folder!!, null) }
+                    GlassMenuItem("Terminal", Icons.Rounded.Terminal) { close(); fromHere(); onTerminal() }
                 }
                 else if (terminal) GlassSwitchButton(Icons.Rounded.Terminal, "Open the Terminal", onTerminal)
                 else if (changes) GlassIconButton(Icons.Rounded.Difference, changesLabel, { openChanges!!(folder!!, null) })

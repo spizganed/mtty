@@ -65,11 +65,10 @@ class StorageClient(private val mttyd: Mttyd) {
 
     /** Lists the safe cleans: it asks each time, because what is old changes. */
     fun scanSafe() { mttyd.send("storage-safe") }
-    /** The auto clean of /tmp: ask its state, turn it on or off, or clean now. */
+    /** The auto clean of /tmp: ask its state, turn it on or off. */
     val tmpClean = MutableStateFlow<TmpClean?>(null)
     fun tmpCleanState() { mttyd.send("tmp-clean-state") }
     fun tmpCleanOff(off: Boolean) { mttyd.send("tmp-clean", "off" to off) }
-    fun tmpCleanNow() { mttyd.send("tmp-clean", "now" to true) }
 
     fun clean(id: String) { cleaned.value = null; mttyd.send("storage-clean", "id" to id) }
 

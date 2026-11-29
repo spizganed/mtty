@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -267,17 +268,26 @@ fun GlassRow(
  * One item of a popup menu: an [icon] at the start, then the [label]. [destructive] makes both red (Delete, Remove, Close).
  * [trailing] shows a mark at the end (a check for an attribute that is on).
  */
+/** Ours: the narrowest and the widest popup menu (Material: 112 to 280 dp). */
+private val MENU_MIN_WIDTH = 160.dp
+private val MENU_MAX_WIDTH = 280.dp
+
 @Composable
 fun GlassMenuItem(
     label: String, icon: ImageVector, destructive: Boolean = false, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit,
 ) {
-    val tint = if (destructive) MaterialTheme.colorScheme.error else glassPaletteOf().secondary
-    androidx.compose.material3.DropdownMenuItem(
-        text = { Text(label, color = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified) },
-        onClick = onClick,
-        leadingIcon = { Icon(icon, null, tint = tint) },
-        trailingIcon = trailing,
-    )
+    // Body text, a 20 dp icon and the hit height: the Material item (17 sp semibold, 48 dp, wide padding) was too big for a menu.
+    val p = glassPaletteOf()
+    val red = MaterialTheme.colorScheme.error
+    Row(
+        Modifier.fillMaxWidth().widthIn(min = MENU_MIN_WIDTH, max = MENU_MAX_WIDTH).heightIn(min = GlassTokens.hit).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = GlassTokens.margin),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
+    ) {
+        Icon(icon, null, Modifier.size(20.dp), tint = if (destructive) red else p.secondary)
+        Text(label, Modifier.weight(1f), style = GlassTokens.subhead, color = if (destructive) red else p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        trailing?.let { Box(Modifier.heightIn(min = 20.dp), contentAlignment = Alignment.Center) { it() } }
+    }
 }
 
 /**
@@ -414,9 +424,12 @@ fun GlassActionRow(label: String, icon: ImageVector? = null, destructive: Boolea
     }
 }
 
-/** A capsule button. [prominent]: the one main action of a page, in the accent. Else a grey capsule. [destructive]: red text (Delete, Revert). A press dims it. */
+/**
+ * A capsule button. [prominent]: the one main action of a page, in the accent. Else a grey capsule. [destructive]: red text (Delete,
+ * Revert). [small]: a button under a row ([RowAction]): 32 dp high with footnote text; the touch area stays 48 dp. A press scales it.
+ */
 @Composable
-fun GlassButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, prominent: Boolean = false, enabled: Boolean = true, destructive: Boolean = false, onClick: () -> Unit) {
+fun GlassButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, prominent: Boolean = false, enabled: Boolean = true, destructive: Boolean = false, small: Boolean = false, onClick: () -> Unit) {
     val p = glassPaletteOf()
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
@@ -428,16 +441,17 @@ fun GlassButton(label: String, modifier: Modifier = Modifier, icon: ImageVector?
     )
     val ink by androidx.compose.animation.animateColorAsState(if (!enabled) p.secondary else if (prominent) p.accentText else if (destructive) MaterialTheme.colorScheme.error else p.label, GlassMotion.fade(), label = "buttonInk")
     Box(
-        modifier.graphicsLayer { scaleX = scale; scaleY = scale }.heightIn(min = GlassTokens.hit)
+        modifier.then(if (small) Modifier.minimumInteractiveComponentSize() else Modifier).graphicsLayer { scaleX = scale; scaleY = scale }
+            .heightIn(min = if (small) GlassTokens.smallButton else GlassTokens.hit)
             // Prominent: tinted glass (glassTint), not a solid orange capsule.
             .then(if (prominent) Modifier.glassTint(RoundedCornerShape(50), enabled, pressed) else Modifier).clip(RoundedCornerShape(50)).background(bg)
-            .combinedClickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = GlassTokens.margin),
+            .combinedClickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = if (small) GlassTokens.gap else GlassTokens.margin),
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.animation.Crossfade(label to icon, animationSpec = GlassMotion.fade(), label = "buttonLabel") { (text, mark) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                mark?.let { Icon(it, null, Modifier.size(20.dp), tint = ink); Spacer(Modifier.width(6.dp)) }
-                Text(glassTitle(text), style = GlassTokens.headline, color = ink, maxLines = 1)
+                mark?.let { Icon(it, null, Modifier.size(if (small) 16.dp else 20.dp), tint = ink); Spacer(Modifier.width(if (small) Space.xs else 6.dp)) }
+                Text(glassTitle(text), style = if (small) GlassTokens.footnote.copy(fontWeight = FontWeight.SemiBold) else GlassTokens.headline, color = ink, maxLines = 1)
             }
         }
     }
@@ -674,8 +688,8 @@ fun GlassInfoRow(
         error?.let { Text(it, Modifier.padding(start = inset, top = Space.xs), style = GlassTokens.footnote, color = red, maxLines = 4, overflow = TextOverflow.Ellipsis) }
         if (actions.isNotEmpty()) {
             // The buttons wrap to a second line: a sideways scroll hid the last one ("Rem" of Remove) with no sign that it scrolls.
-            androidx.compose.foundation.layout.FlowRow(Modifier.padding(start = inset, top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                actions.forEach { a -> GlassButton(a.label, icon = a.icon, destructive = a.destructive, enabled = a.enabled, onClick = a.onClick) }
+            androidx.compose.foundation.layout.FlowRow(Modifier.padding(start = inset, top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                actions.forEach { a -> GlassButton(a.label, icon = a.icon, destructive = a.destructive, enabled = a.enabled, small = true, onClick = a.onClick) }
             }
         }
     }

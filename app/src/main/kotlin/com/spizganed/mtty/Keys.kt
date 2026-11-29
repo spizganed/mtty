@@ -310,7 +310,7 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
             row { Box(Modifier.padding(GlassTokens.gap)) { OutlinedTextField(send, { send = it }, Modifier.fillMaxWidth(), placeholder = { Text("Text to send") }, singleLine = true) } }
             row { GlassActionRow("Add to the row", enabled = label.isNotBlank() && send.isNotEmpty() && room) { add(KeyDef(label.trim(), send)); label = ""; send = "" } }
         }
-        GlassGroup { row { GlassActionRow("Back to the default keys", icon = androidx.compose.material.icons.Icons.Rounded.RestartAlt, destructive = true, enabled = list != DEFAULT_KEYS) { prefs.reset() } } }
+        GlassGroup { row { GlassActionRow("Reset Keys", icon = androidx.compose.material.icons.Icons.Rounded.RestartAlt, destructive = true, enabled = list != DEFAULT_KEYS) { prefs.reset() } } }
     }
 }
 

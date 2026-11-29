@@ -209,9 +209,9 @@ internal fun folderInitials(name: String): String {
 }
 
 /**
- * The face of a bubble: the project, not the agent (the user could not tell the bubbles apart). A dark circle with a ring in the
- * colour of the folder, the initials of the folder in the middle and the mark of the agent small above them. Everything stays in
- * the inner part of an adaptive icon, which Android masks.
+ * The face of a bubble: a dark circle with a ring in the colour of the folder (the user tells the projects apart by it) and the
+ * mark of the agent in the middle. No text (the user asked). An agent with no mark shows the initials of the folder instead.
+ * Everything stays in the inner part of an adaptive icon, which Android masks.
  */
 fun projectBitmap(brand: String?, folder: String?, size: Int): android.graphics.Bitmap {
     if (folder.isNullOrBlank()) return brandBitmap(brand, size)
@@ -226,21 +226,22 @@ fun projectBitmap(brand: String?, folder: String?, size: Int): android.graphics.
     paint.strokeWidth = size * 0.035f
     canvas.drawCircle(c, c, size * 0.31f, paint)
     paint.style = android.graphics.Paint.Style.FILL
-    paint.color = 0xFFFFFFFF.toInt()
-    paint.textAlign = android.graphics.Paint.Align.CENTER
-    paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
-    paint.textSize = size * 0.2f
-    canvas.drawText(folderInitials(folder), c, c + size * 0.1f, paint)
     val path = BRAND_PATHS[brand]?.let { runCatching { PathParser().parsePathString(it).toPath().asAndroidPath() }.getOrNull() }
     if (path != null) {
         path.fillType = if (brand in EVEN_ODD) android.graphics.Path.FillType.EVEN_ODD else android.graphics.Path.FillType.WINDING
         paint.color = (BRAND_COLORS[brand] ?: 0xFFE8E8E8).toInt()
-        val mark = size * 0.11f
+        val mark = size * 0.28f
         canvas.save()
-        canvas.translate(c - mark / 2, c - size * 0.21f)
+        canvas.translate(c - mark / 2, c - mark / 2)
         canvas.scale(mark / 24f, mark / 24f)
         canvas.drawPath(path, paint)
         canvas.restore()
+    } else {
+        paint.color = 0xFFFFFFFF.toInt()
+        paint.textAlign = android.graphics.Paint.Align.CENTER
+        paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        paint.textSize = size * 0.2f
+        canvas.drawText(folderInitials(folder), c, c + size * 0.07f, paint)
     }
     return bmp
 }

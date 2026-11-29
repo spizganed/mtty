@@ -111,10 +111,10 @@ internal fun GlassSessionTop(
                     )
                 } else Modifier)
                 .sessionMenu(titleLabel, onTitle)
-                .padding(start = GlassTokens.margin, end = GlassTokens.gap, top = 6.dp, bottom = 6.dp),
+                .padding(horizontal = GlassTokens.margin, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // The words take the free width and end in "…" when long. The chevron keeps its place at the end of the pill.
+            // The words take the whole pill and end in "…" when long. No chevron (the user asked: more room for the title).
             Column(Modifier.weight(1f)) {
                 menu()
                 FadeText(title, "title", active, Modifier) { Text(it, style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -124,8 +124,6 @@ internal fun GlassSessionTop(
                     FadeText(sub, "sub", active, Modifier.weight(1f, fill = false)) { Text(it, style = GlassTokens.caption1, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
             }
-            // The chevron shows that the title opens the options.
-            Icon(Icons.Rounded.ExpandMore, null, Modifier.size(20.dp), tint = p.secondary)
         }
         actions()
     }
@@ -389,10 +387,10 @@ internal fun GlassTerminalBar(
         // A shell: the title is its folder already.
         else -> if (harness == null) "Shell"
         // The same words as the chat: a switch changes nothing in the bar. The agent's own screen shows its model.
-        else chatSubtitle(session?.title, waiting)
+        else chatSubtitle(folderName(session?.path), waiting)
     }
     GlassSessionTop(
-        title = (if (harness != null) folderName(session?.path) else null) ?: session?.title?.ifBlank { null } ?: session?.name ?: "mtty",
+        title = if (harness != null) chatTitle(session?.title) else session?.title?.ifBlank { null } ?: session?.name ?: "mtty",
         sub = sub, subColor = if (!connected) MaterialTheme.colorScheme.error else if (waiting) p.accent else p.secondary,
         brand = harness?.let(::brandOfHarness), titleLabel = "Chat options", onTitle = { menu = true },
         tabs = sessions, current = session?.name, onTab = onTab,
@@ -413,7 +411,7 @@ internal fun GlassTerminalBar(
         }
         else if (count > 1) GlassMoreButton { close, fromHere ->
             // A chat-only window has no terminal view of its own: this item starts the terminal in the same session.
-            if (terminal) GlassMenuItem("Open in the Terminal", Icons.Rounded.Terminal) { close(); onTerminal() }
+            if (terminal) GlassMenuItem("Terminal", Icons.Rounded.Terminal) { close(); onTerminal() }
             if (canChat) GlassMenuItem("Show Chat", Icons.AutoMirrored.Rounded.Chat) { close(); fromHere(); onView() }
             // No chat view (the default): this item resumes the conversation in chat only.
             if (chatOnly) GlassMenuItem("Continue in Chat", Icons.AutoMirrored.Rounded.Chat) { close(); fromHere(); onChatOnly!!() }

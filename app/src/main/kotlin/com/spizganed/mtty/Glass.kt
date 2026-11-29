@@ -121,6 +121,10 @@ object GlassTokens {
     /** Ours: the accent tint of a prominent glass button (New Chat, Start Chat, Create), and while it is disabled. */
     const val TINT = 0.16f
     const val TINT_OFF = 0.06f
+    /** Ours: the wash of the label colour over a row or a menu item while it is touched ([GlassPressIndication]). */
+    const val PRESS_ALPHA = 0.10f
+    /** Ours: the height of a small button under a row ([GlassButton] small): lower than [hit]; the touch area stays 48 dp. */
+    val smallButton: Dp = 32.dp
     /** Ours: the alpha of a popup menu and an alert: see-through, and the text still reads over a busy chat. */
     const val POPUP_ALPHA = 0.86f
     /** Apple, HIG Typography: iOS text styles at the default size, in points (size, leading). Weights are Apple's. */
@@ -290,11 +294,57 @@ fun GlassTheme(keepAccent: Boolean = false, content: @Composable () -> Unit) {
     )
     MaterialTheme(colorScheme = cs, typography = type, shapes = shapes) {
         // The cursor handles and the selected text are in the accent everywhere in Glass (Apple: the tint color).
+        // Every tappable row and menu item shows the same press highlight (the Material ripple came late in a scroll and was faint).
+        val press = remember(p) { GlassPressIndication(p.label.copy(alpha = GlassTokens.PRESS_ALPHA)) }
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.foundation.text.selection.LocalTextSelectionColors provides androidx.compose.foundation.text.selection.TextSelectionColors(p.accent, p.accent.copy(alpha = GlassTokens.SELECTION_ALPHA)),
+            androidx.compose.foundation.LocalIndication provides press,
             content = content,
         )
     }
+}
+
+/**
+ * The press highlight of Glass (role: press, for rows and menu items; buttons scale instead). It shows at once on a touch, stays
+ * at least [PRESS_HOLD_MS] so a quick tap is seen, then fades out in [Motion.SMALL]. [GlassTheme] makes it the [LocalIndication].
+ */
+internal class GlassPressIndication(private val color: Color) : androidx.compose.foundation.IndicationNodeFactory {
+    override fun create(interactionSource: androidx.compose.foundation.interaction.InteractionSource): androidx.compose.ui.node.DelegatableNode =
+        Node(interactionSource, color)
+    override fun equals(other: Any?) = other is GlassPressIndication && other.color == color
+    override fun hashCode() = color.hashCode()
+
+    private class Node(val source: androidx.compose.foundation.interaction.InteractionSource, val color: Color) :
+        Modifier.Node(), androidx.compose.ui.node.DrawModifierNode {
+        val shown = androidx.compose.animation.core.Animatable(0f)
+        override fun onAttach() {
+            coroutineScope.launch {
+                var pressedAt = 0L
+                var out: kotlinx.coroutines.Job? = null
+                source.interactions.collect { i ->
+                    when (i) {
+                        is androidx.compose.foundation.interaction.PressInteraction.Press -> {
+                            out?.cancel(); pressedAt = android.os.SystemClock.uptimeMillis()
+                            launch { shown.snapTo(1f) }
+                        }
+                        is androidx.compose.foundation.interaction.PressInteraction.Release, is androidx.compose.foundation.interaction.PressInteraction.Cancel -> {
+                            out = launch {
+                                kotlinx.coroutines.delay((PRESS_HOLD_MS - (android.os.SystemClock.uptimeMillis() - pressedAt)).coerceAtLeast(0))
+                                shown.animateTo(0f, androidx.compose.animation.core.tween(Motion.SMALL))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        override fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.draw() {
+            drawContent()
+            val a = shown.value
+            if (a > 0f) drawRect(color.copy(alpha = color.alpha * a))
+        }
+    }
+
+    private companion object { const val PRESS_HOLD_MS = 120L }
 }
 
 /** The blur source of the screen: a glass element blurs what the content layer draws behind it. Null: a flat translucent fill. */
@@ -321,6 +371,7 @@ internal fun glassPaletteOf(): GlassTokens.Palette {
  * Apple: glass is for the functional layer only (bars, controls, sheets), never for content. Use it on few elements.
  * [pressed] makes the fill a little stronger: the glass reacts to touch (Apple: interactive glass).
  */
+@OptIn(dev.chrisbanes.haze.ExperimentalHazeApi::class)
 @Composable
 fun Modifier.glass(shape: Shape, pressed: Boolean = false): Modifier {
     val p = glassPaletteOf()
@@ -333,6 +384,9 @@ fun Modifier.glass(shape: Shape, pressed: Boolean = false): Modifier {
         .clip(shape)
     return (if (haze != null) base.hazeEffect(haze) {
         blurRadius = 32.dp
+        // Blur a copy at a third of the size: the same look at this radius, about a ninth of the GPU work. At full size each glass
+        // element took a few ms of GPU time a frame, and the screen missed the 8 ms of a 120 Hz frame.
+        inputScale = dev.chrisbanes.haze.HazeInputScale.Auto
         backgroundColor = p.content
         tints = listOf(HazeTint(p.glass.copy(alpha = p.glass.alpha * 0.5f + 0.04f + press)))
         noiseFactor = 0.03f
@@ -830,7 +884,7 @@ fun GlassMenuButton(label: String = "More", icon: ImageVector = Icons.Rounded.Mo
 @Composable
 fun GlassDropdownMenu(
     expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = Modifier,
-    offset: androidx.compose.ui.unit.DpOffset = androidx.compose.ui.unit.DpOffset(0.dp, 0.dp),
+    offset: androidx.compose.ui.unit.DpOffset = androidx.compose.ui.unit.DpOffset(0.dp, Space.sm),
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     val p = glassPaletteOf()

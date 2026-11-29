@@ -175,7 +175,8 @@ private fun AgentToolRow(mttyd: Mttyd, a: Agent, info: ToolInfo?, onOpen: (() ->
         error = a.error,
         actions = if (working) emptyList() else listOfNotNull(
             onOpen?.let { RowAction("Open", Icons.Rounded.OpenInNew, onClick = it) },
-            RowAction("Update", Icons.Rounded.Refresh) { mttyd.agentSetup.install(a.id) },
+            // Update only when a newer version is out: on the newest version the button did nothing useful (the user asked to cut it).
+            if (info?.update == true) RowAction("Update", Icons.Rounded.Refresh) { mttyd.agentSetup.install(a.id) } else null,
             RowAction("Remove", Icons.Rounded.Delete, destructive = true, onClick = onRemove),
         ),
     )

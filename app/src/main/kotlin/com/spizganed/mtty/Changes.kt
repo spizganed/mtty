@@ -306,7 +306,7 @@ private fun DiffPage(mttyd: Mttyd, root: String, pick: Pick, error: GitError?, o
                                         DiffRow(lines[li], marks[hi][li], ext, colors, app, gutter, style, wrap, glassItem())
                                     }
                                     if (h.lines.size > shown) item(key = "m$hi") {
-                                        GlassButton("Show ${minOf(HUNK_LINES, h.lines.size - shown)} more of ${h.lines.size - shown} lines", glassItem().padding(horizontal = GlassTokens.margin)) { more[hi] = shown + HUNK_LINES }
+                                        GlassButton("Show ${minOf(HUNK_LINES, h.lines.size - shown)} More Lines", glassItem().padding(horizontal = GlassTokens.margin)) { more[hi] = shown + HUNK_LINES }
                                     }
                                 }
                             }

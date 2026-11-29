@@ -206,7 +206,7 @@ internal fun BackupSettings() {
     }
     // The result of the last job, under the card.
     if (!job.busy) job.text?.let { GlassNote(it, error = job.failed) }
-    if (job.restored) GlassButton("Start the App Again", Modifier.fillMaxWidth(), icon = Icons.Rounded.RestartAlt, prominent = true) { restartApp(context) }
+    if (job.restored) GlassButton("Restart App", Modifier.fillMaxWidth(), icon = Icons.Rounded.RestartAlt, prominent = true) { restartApp(context) }
 
     GlassGroup(header = "Options", footer = if (encrypt) "You type the passphrase when the backup starts. Keep it: nobody can recover it." else "Without encryption, anyone who gets the file can read your logins and keys.") {
         row { GlassRow("Folder", icon = Icons.Rounded.Folder, value = if (canWrite) folderName else "None yet", chevron = true, enabled = !job.busy) { pickFolder.launch(null) } }
@@ -227,7 +227,7 @@ internal fun BackupSettings() {
     }
 
     GlassGroup(header = "Restore", footer = "A full or a nightly backup. All sessions stop, files with the same name are replaced, and the app starts again.") {
-        row { GlassActionRow("Restore From a File", icon = Icons.Rounded.SettingsBackupRestore, enabled = !job.busy) { pickFile.launch(arrayOf("*/*")) } }
+        row { GlassActionRow("Restore From File", icon = Icons.Rounded.SettingsBackupRestore, enabled = !job.busy) { pickFile.launch(arrayOf("*/*")) } }
     }
 
     if (asking) PassphraseDialog(onCancel = { asking = false }) { secret -> asking = false; folder?.let { backUp(it, secret) } }

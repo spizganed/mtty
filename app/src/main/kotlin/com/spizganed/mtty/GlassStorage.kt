@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Description
@@ -46,8 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-/** The one segmented control of Storage: the files of the projects folder, the files of the whole system, the overview, the cleanup. */
-private val STORAGE_PARTS = listOf("Projects", "Linux", "Space", "Cleanup")
+/** The one segmented control of Storage: the files of the projects folder, the files of the whole Linux system, the space. */
+private val STORAGE_PARTS = listOf("Projects", "Files", "Space")
 
 /**
  * Storage in the Glass style: a large title, one segmented control ([STORAGE_PARTS]), and grouped lists. [onMenu] (the top page of the
@@ -95,7 +97,10 @@ internal fun GlassStorage(
         val folder = listing?.path?.trimEnd('/')?.substringAfterLast('/')?.ifEmpty { "/" }?.takeIf { it != "root" && it != PROJECTS_ROOT }
         GlassPage(
             if (tab == 0) folder ?: "Storage" else "Storage", copy = tab != 0 || folder == null, menu = onMenu,
-            actions = if (tab == 0 && listing != null) ({
+            // Each part scrolls on its own under the fixed part control (a scroll of the whole page could not scroll a part).
+            scroll = false, foot = 0.dp,
+            actions = if (tab == 1) ({ GlassIconButton(Icons.Rounded.Refresh, "Scan Again", { rescanSpace(mttyd) }) })
+            else if (tab == 0 && listing != null) ({
                 if (busy) GlassSpinner()
                 if (canEdit) GlassIconButton(Icons.Rounded.Add, "New file", onNewFile)
                 if (canEdit) GlassIconButton(Icons.Rounded.Download, "Import files", onImport)
@@ -111,7 +116,7 @@ internal fun GlassStorage(
                         GlassMenuItem("Show Hidden Files", Icons.Rounded.Visibility, trailing = if (hidden) check else null) {
                             menu = false; hidden = !hidden; prefs.edit().putBoolean("files_hidden", hidden).apply()
                         }
-                        GlassMenuItem("Search in These Files", Icons.Rounded.Search) { menu = false; onSearch(true) }
+                        GlassMenuItem("Search Files", Icons.Rounded.Search) { menu = false; onSearch(true) }
                         if (git?.repo == true && openChanges != null) GlassMenuItem("Changes", Icons.Rounded.Difference) { menu = false; openChanges(listing.path, null) }
                         // Apple: the actions of a row also live in the main interface. Edit shows them on every row.
                         if (canEdit) GlassMenuItem(if (editing) "Done Editing" else "Edit Rows", Icons.Rounded.Edit) { menu = false; editing = !editing }
@@ -119,32 +124,32 @@ internal fun GlassStorage(
                 }
             }) else null,
         ) {
-            val part = when (tab) { 0 -> if (system) "Linux" else "Projects"; 1 -> "Space"; else -> "Cleanup" }
+            val part = if (tab == 0) (if (system) "Files" else "Projects") else "Space"
             GlassSegmented(STORAGE_PARTS, part, copy = false) {
-                when (it) {
-                    "Projects", "Linux" -> { onTab(0); if ((it == "Linux") != system) onSystem(it == "Linux") }
-                    "Space" -> onTab(1)
-                    else -> onTab(2)
-                }
+                if (it == "Space") onTab(1) else { onTab(0); if ((it == "Files") != system) onSystem(it == "Files") }
             }
             Spacer(Modifier.height(GlassTokens.margin))
-            // A change of part cross-fades: the content does not snap (Projects and Linux share part 0 and change in place).
+            // A change of part cross-fades: the content does not snap (Projects and Files share part 0 and change in place).
             val inSpec = GlassMotion.fade<Float>(Motion.SCREEN)
             val outSpec = GlassMotion.fade<Float>()
             androidx.compose.animation.AnimatedContent(tab, Modifier.weight(1f), label = "storagePart", transitionSpec = {
                 androidx.compose.animation.fadeIn(inSpec) togetherWith androidx.compose.animation.fadeOut(outSpec)
             }) { tab ->
-            Column(Modifier.fillMaxSize()) {
-            when (tab) {
-                0 -> GlassFilesList(
-                    listing, system, onSystem, onOpen, message, busy, canEdit && editing, canEdit, onExport, onDelete,
-                    sort, hidden, filter, { filter = it }, git, recent, onOpenPath, onChanges = openChanges?.let { o -> { listing?.path?.let { o(it, null) } } },
-                    onUp = { mttyd.files.list(it) }, projects = projects, onNewChat = onNewChat, onProjectChanges = openChanges?.let { o -> { path: String -> o(path, null) } },
-                )
-                1 -> StorageOverview(mttyd)
-                else -> StorageCleanup(mttyd)
-            }
-            }
+            if (tab == 0) {
+                // A folder change is a push: deeper slides in from the end, up slides back. Each folder has its own scroll.
+                AnimatedContent(
+                    listing, Modifier.fillMaxSize(), label = "storageFolder", contentKey = { it?.path },
+                    transitionSpec = { GlassMotion.push(forward = (targetState?.path?.length ?: 0) > (initialState?.path?.length ?: 0), reduced) },
+                ) { l ->
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = GlassTokens.margin * 2)) {
+                        GlassFilesList(
+                            l, system, onSystem, onOpen, message, busy, canEdit && editing, canEdit, onExport, onDelete,
+                            sort, hidden, filter, { filter = it }, git, recent, onOpenPath, onChanges = openChanges?.let { o -> { l?.path?.let { o(it, null) } } },
+                            onUp = { mttyd.files.list(it) }, projects = projects, onNewChat = onNewChat, onProjectChanges = openChanges?.let { o -> { path: String -> o(path, null) } },
+                        )
+                    }
+                }
+            } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = GlassTokens.margin * 2)) { StorageSpace(mttyd) }
             }
         }
         }
@@ -190,7 +195,8 @@ private fun GlassFilesList(
 ) {
     val p = glassPaletteOf()
     // Breadcrumbs: a tap goes to that folder.
-    listing?.let { l ->
+    // One crumb only (the top folder) says nothing the title does not: no row.
+    listing?.takeIf { crumbs(it.path, system).size > 1 }?.let { l ->
         val list = crumbs(l.path, system)
         val scroll = rememberScrollState()
         LaunchedEffect(l.path) { scroll.animateScrollTo(scroll.maxValue) }

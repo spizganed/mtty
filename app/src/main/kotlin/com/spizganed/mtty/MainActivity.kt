@@ -710,7 +710,7 @@ internal fun Modifier.sessionMenu(label: String, onOpen: () -> Unit) = clickable
 internal fun SessionMenu(open: Boolean, onDismiss: () -> Unit, closeLabel: String, onClose: () -> Unit, onSearch: (() -> Unit)? = null, onChatOnly: (() -> Unit)? = null) {
     GlassDropdownMenu(open, onDismiss) {
         // Only while the terminal shows: the search finds text in its history.
-        if (onSearch != null) GlassMenuItem("Search the terminal", androidx.compose.material.icons.Icons.Rounded.Search) { onDismiss(); onSearch() }
+        if (onSearch != null) GlassMenuItem("Find", androidx.compose.material.icons.Icons.Rounded.Search) { onDismiss(); onSearch() }
         // The agent goes on with the same conversation in chat only (no terminal screen).
         if (onChatOnly != null) GlassMenuItem("Continue in chat only", androidx.compose.material.icons.Icons.Rounded.ChatBubbleOutline) { onDismiss(); onChatOnly() }
         GlassMenuItem(closeLabel, androidx.compose.material.icons.Icons.Rounded.Close, destructive = true) { onDismiss(); onClose() }
@@ -728,8 +728,11 @@ internal fun folderName(path: String?): String? = when {
  * The second line of the top bar of a chat: the chat title, after "Waiting for you" when the agent asks. A chat with no title yet
  * says "New chat": the session name is the folder name, which the first line shows already.
  */
-internal fun chatSubtitle(title: String?, waiting: Boolean): String =
-    listOfNotNull(if (waiting) "Waiting for you" else null, title?.ifBlank { null } ?: "New chat").joinToString(" · ")
+internal fun chatSubtitle(folder: String?, waiting: Boolean): String =
+    listOfNotNull(if (waiting) "Waiting for you" else null, folder).joinToString(" · ")
+
+/** The first line of the chat bar: the title of the chat (the user asked: the title on top, the project under it). */
+internal fun chatTitle(title: String?): String = title?.ifBlank { null } ?: "New chat"
 
 /** A path for the top bar: the home folder of the Linux system is "~". */
 internal fun shortPath(path: String?): String = when {
