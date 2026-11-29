@@ -54,6 +54,7 @@ import { open as openFile } from 'node:fs/promises';
 import { acpListedChats, claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, codexLastReply, agyFolders, agyTime } from './stores.js';
 import { claudeProcesses, externalChats, procStart } from './external.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
+import { agentInstalled } from './installed.js';
 import { createBusyHold, dialogGone, liveStep, hasDialogFoot, notifyStale, screenState as screenStateOf } from './livestate.js';
 import { lastContext, estimate as estimateTokens } from './chatsize.js';
 import { writeAtomic } from './atomic.js';
@@ -3551,7 +3552,7 @@ const OMP_INSTALL = fromUrl('https://omp.sh/install', 'omp', 'sh', '--binary');
 const AGENTS = {
   claude: {
     name: 'Claude Code', about: "Anthropic's coding agent. Needs a Claude plan or an API key.",
-    check: 'test -x "$HOME/.local/bin/claude" || command -v claude',
+    installed: { exe: [join(HOME, '.local', 'bin', 'claude')], cmd: 'claude' },
     install: fromUrl('https://claude.ai/install.sh', 'claude'),
     remove: 'rm -rf "$HOME/.local/bin/claude" "$HOME/.local/share/claude"',
   },
@@ -3561,25 +3562,25 @@ const AGENTS = {
   },
   pimono: {
     name: 'pi', about: 'The small agent of Mario Zechner that Oh My Pi forks. It shares its keys with Oh My Pi.',
-    check: 'test -x "$HOME/.local/bin/pi"',
+    installed: { exe: [join(HOME, '.local', 'bin', 'pi')] },
     install: `${NODE_SETUP}\nnpm install -g ${PI_PKG}`,
     remove: `${NPM} uninstall -g ${PI_PKG}`,
   },
   opencode: {
     name: 'OpenCode', about: 'An open source agent. Free models need no account.',
-    check: 'test -x "$HOME/.opencode/bin/opencode" || command -v opencode',
+    installed: { exe: [join(HOME, '.opencode', 'bin', 'opencode')], cmd: 'opencode' },
     install: `${OPENCODE_INSTALL} && mkdir -p "$HOME/.local/bin" && ln -sf "$HOME/.opencode/bin/opencode" "$HOME/.local/bin/opencode"`,
     remove: 'rm -rf "$HOME/.opencode" "$HOME/.local/bin/opencode"',
   },
   codex: {
     name: 'Codex', about: "OpenAI's coding agent. Needs a ChatGPT plan or an API key.",
-    check: `test -d "${NPM_ROOT}/@openai/codex"`,
+    installed: { dir: join(NPM_ROOT, '@openai', 'codex') },
     install: `${NODE_SETUP}\nnpm install -g @openai/codex`,
     remove: `${NPM} uninstall -g @openai/codex`,
   },
   hermes: {
     name: 'Hermes', about: 'The self-improving agent of Nous Research. Chat or terminal. Sign In sets its provider.',
-    check: 'test -x "$HOME/.local/bin/hermes" || command -v hermes',
+    installed: { exe: [join(HOME, '.local', 'bin', 'hermes')], cmd: 'hermes' },
     // A failed earlier install leaves a broken venv ("unable to read METADATA"), uv cache and pnpm store: drop them, so the install builds new ones.
     // No cua-driver: it is a desktop tool (Computer Use) and needs libX11.
     install: 'rm -rf "$HOME"/.hermes/installs/*/environments "$HOME"/.hermes/cache/pnpm/store "$HOME"/.hermes/cache/uv\n' +
@@ -3591,13 +3592,13 @@ const AGENTS = {
   },
   cursor: {
     name: 'Cursor', about: "Cursor's coding agent (cursor-agent). Chat or terminal. Needs a Cursor account: sign in on this page.",
-    check: 'test -x "$HOME/.local/bin/cursor-agent"',
+    installed: { exe: [join(HOME, '.local', 'bin', 'cursor-agent')] },
     install: fromUrl('https://cursor.com/install', 'cursor'),
     remove: 'rm -rf "$HOME/.local/share/cursor-agent" "$HOME/.local/bin/cursor-agent" "$HOME/.local/bin/agent"',
   },
   grok: {
     name: 'Grok', about: "xAI's coding agent (Grok Build). Chat or terminal. Sign in on this page, or put XAI_API_KEY in ~/.config/mtty/omp.env.",
-    check: 'test -x "$HOME/.local/bin/grok"',
+    installed: { exe: [join(HOME, '.local', 'bin', 'grok')] },
     // npm brings the arm64 binary of the platform as an optional dependency. Its postinstall puts the program in ~/.grok/bin, where
     // grok also updates itself, and npm made no link in ~/.local/bin here: the link goes to ~/.grok/bin/grok, so an update keeps it.
     install: `${NODE_SETUP}\nnpm install -g @xai-official/grok\nln -sf "$HOME/.grok/bin/grok" "$HOME/.local/bin/grok"\ntest -x "$HOME/.local/bin/grok"`,
@@ -3605,14 +3606,14 @@ const AGENTS = {
   },
   deepseek: {
     name: 'DeepSeek', about: 'DeepSeek Harness (dsh), the agent of DeepSeek. Chat only. Put a DeepSeek key in ~/.dsh/.env (DEEPSEEK_API_KEY), or another provider in ~/.dsh/cordis.patch.yml.',
-    check: `test -d "${NPM_ROOT}/@deepseek-ai/dsh"`,
+    installed: { dir: join(NPM_ROOT, '@deepseek-ai', 'dsh') },
     // Only pre-releases exist: a plain name finds no version in npm 10 ("@*" skips them). The latest tag works.
     install: `${NODE_SETUP}\nnpm install -g @deepseek-ai/dsh@latest`,
     remove: `${NPM} uninstall -g @deepseek-ai/dsh`,
   },
   antigravity: {
     name: 'Antigravity', about: "Google's terminal coding agent (agy). It replaced Gemini CLI. Chat or terminal. Sign in with a Google account in the terminal, or add a Google Gemini key in the Oh My Pi accounts.",
-    check: 'test -x "$HOME/.local/bin/agy" || command -v agy',
+    installed: { exe: [join(HOME, '.local', 'bin', 'agy')], cmd: 'agy' },
     install: fromUrl('https://antigravity.google/cli/install.sh', 'antigravity'),
     remove: 'rm -f "$HOME/.local/bin/agy"',
   },
@@ -3624,7 +3625,7 @@ const AGENT_LOG_LINES = 120;
 
 async function agentList() {
   return Promise.all(Object.entries(AGENTS).map(async ([id, a]) => {
-    const installed = id === 'pi' ? piInstalled() : (await capture('sh', ['-c', a.check])).code === 0;
+    const installed = id === 'pi' ? piInstalled() : agentInstalled(a.installed);
     const job = id === 'pi' && piInstall ? { what: 'install', line: piInstall.line } : agentJob[id];
     // OpenCode signs in on its accounts page, one service at a time: its agent page gets no Sign In group.
     return { id, name: a.name, about: a.about, caps: capsOf(id === 'pimono' ? 'pi' : id), login: !!AGENT_LOGIN[id] && id !== 'opencode', ...(AGENT_KEYS[id] && { key: AGENT_KEYS[id].name, hasKey: agentKeySet(id) }), installed, busy: job?.what || null, line: job?.line || '', error: agentError[id] || null, log: job || agentError[id] ? agentLog[id] || [] : [] };
