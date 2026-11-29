@@ -14,6 +14,10 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - The menu lists every open session first, the ones that wait for you on top, then your 5 newest earlier chats. Swipe right anywhere to open it.
 - Sessions in the menu, chats and background tasks are separate rounded cards. The menu rows are more compact. All corners are rounder.
 - Send, Stop, your messages, the first answer and desktop keys are see-through tints, not solid colour.
+- Buttons, pills and cards sink a little while you press them.
+- A tool call that reads a picture shows the picture when you open it (all agents; Codex view_image too).
+- "Switch to Terminal" and "Switch to Chat" move between a chat and its terminal. Terminal keys have a glass edge.
+- Chats search finds a chat with no title by the name its row shows.
 - The spinner is a smooth arc. Tool calls show an icon, a spinner, check or error mark, and boxes for their input and result.
 - Background tasks show how long they run, or the next run of a scheduled job.
 - Tools has a Processes page: every process with its RAM, CPU and disk writes. Tap one to stop it.
