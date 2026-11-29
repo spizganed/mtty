@@ -9,15 +9,20 @@ step() { echo "- $*"; }
 see() { pp wait "$1" "${2:-10}" >/dev/null 2>&1 || fail "\"$1\" did not show"; }
 # not_see "text": the text must not be on the screen now.
 not_see() { pp texts | grep -qxF "$1" && fail "\"$1\" is on the screen"; return 0; }
-# tap "label" [n]: tap, or fail.
-tap() { pp tap "$@" >/dev/null 2>&1 || fail "no \"$1\" to tap"; }
-# tab "Chats|Storage|Tools|Settings": go to a top page through the menu drawer ("Open menu" on a page, "Open sessions" in a chat).
-tab() {
-  if pp texts | grep -qxF "Open menu"; then tap "Open menu"; else tap "Open sessions"; fi
-  see "Close Sessions" 5; tap "$1"; sleep 1
+# tap "label" [n]: tap; while the label is not there yet, try again for about 5 s (one screen read for each try), then fail.
+tap() {
+  for _ in 1 2 3 4 5 6 7 8 9 10; do pp tap "$@" >/dev/null 2>&1 && return 0; sleep 0.3; done
+  fail "no \"$1\" to tap"
 }
-# top: scroll to the top of the list on screen.
-top() { for _ in 1 2 3 4 5 6; do pp scroll up >/dev/null 2>&1; done; }
+# tap_any "label" "label"...: tap the first label that shows, or fail after about 5 s.
+tap_any() {
+  for _ in 1 2 3 4 5 6 7 8 9 10; do for l in "$@"; do pp tap "$l" >/dev/null 2>&1 && return 0; done; sleep 0.3; done
+  fail "none of \"$*\" to tap"
+}
+# tab "Chats|Storage|Tools|Settings": go to a top page through the menu drawer ("Open menu" on a page, "Open sessions" in a chat).
+tab() { tap_any "Open menu" "Open sessions"; see "Close Sessions" 5; tap "$1"; }
+# top: go to the top of the list on screen (fast flings).
+top() { pp fling up 3 >/dev/null 2>&1; }
 # find_exact "label": scroll down until a node has exactly this text (pp find also matches a part: "pi" in "Oh My Pi").
 find_exact() { for _ in 1 2 3 4 5 6 7 8 9 10; do pp texts | grep -qxF "$1" && return 0; pp scroll down >/dev/null 2>&1; done; return 1; }
 # open_row "label" [n]: scroll to a row from the top and tap it (n: the n-th node with the label, for a header of the same name).
@@ -26,5 +31,5 @@ open_row() { top; find_exact "$1" || fail "no row \"$1\""; tap "$1" "${2:-1}"; }
 settings() { tab Settings; top; see "Look and Feel"; }
 # alive: the app must still be in front (a crash or an exit takes it away).
 alive() { pp front || fail "the app is not in front (crash or exit?)"; }
-# back: the Back key, only while the app is in front (Back can leave the app).
-back() { alive; pp key back >/dev/null; }
+# back: the Back key. pp key refuses to act when the app is not in front (Back can leave the app), so that is a failure.
+back() { pp key back >/dev/null 2>&1 || fail "the app is not in front (crash or exit?)"; }

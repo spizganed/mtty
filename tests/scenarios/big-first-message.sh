@@ -2,6 +2,7 @@
 # Bug of 2026-11-26: a first message with screenshots did not start the chat. mttyd stopped the write after 2 s,
 # before the agent read its input. The agent got a cut line and stopped.
 # run.sh fails on the "send failed" line in errors.log. Claude Code has the same check with a picture: agentADB tests/claude-canary.mjs.
+# covers: mttyd/(server|headless|fifo|harness|chatfeed)\.js
 S=big-first; D=/root/projects/sandbox
 trap 'pt kill $S >/dev/null 2>&1' EXIT
 step "chat-only OpenCode, a 70 KB first message at once"

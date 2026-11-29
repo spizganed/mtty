@@ -1,5 +1,6 @@
 # The menu drawer is the one navigation (2026-11-28: the home had a tab bar and the chat a drawer with the same pages).
 # It lists the four top pages; History is part of the Chats page, with its search field.
+# covers: app/src/main/kotlin/.*/(Screens|MainActivity|Glass|GlassKit|GlassHistory|GlassTools|GlassStorage|History|Unread)\.kt
 see Chats
 not_see History
 tap "Open menu"; see "Close Sessions" 5
