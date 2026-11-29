@@ -6,9 +6,13 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
-- The app starts faster after an update: the updater installs the compiled start-up code with it (a cold start's slowest frame was 650 to 1200 ms, now about 180 ms). Updates from the Download folder still compile later, while the phone is idle.
+## 1.0.12
+
+- Faster start after an update: from this version on, the in-app updater installs the compiled start-up code with the update (the slowest frame of a cold start was 650 to 1200 ms, now about 180 ms). An APK from the Download folder still compiles later, while the phone is idle.
+- A tool call that reads a picture opens by itself and shows it; closed, it keeps a thumbnail. A run of steps shows thumbnails of the pictures it read.
 - mttyd no longer starts a program for each agent to see which agents are installed: chats answer without the short stalls this caused.
 - Low memory no longer stops a build that is working; only a resting build daemon stops.
+- Fixed: a swipe just after a tap in the menu could open a chat: a menu or dialog that closes takes no more touches.
 
 ## 1.0.11
 
