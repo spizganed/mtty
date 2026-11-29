@@ -64,6 +64,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.NoteAdd
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
@@ -108,7 +117,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
@@ -471,7 +479,7 @@ fun GlassChat(
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     matching.forEach { c ->
                         Column(
-                            Modifier.clip(RoundedCornerShape(16.dp)).background(p.label.copy(alpha = 0.12f)).clickable { draft = "/${c.name} " }.padding(horizontal = GlassTokens.gap, vertical = 6.dp),
+                            Modifier.clip(Corners.pill).background(p.label.copy(alpha = 0.12f)).clickable { draft = "/${c.name} " }.padding(horizontal = GlassTokens.gap, vertical = 6.dp),
                         ) {
                             Text("/${c.name}", style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
                             if (c.description.isNotBlank()) Text(c.description, style = GlassTokens.caption1, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
@@ -490,7 +498,7 @@ fun GlassChat(
             // One pill: the field at the left, then the attach button and the send or stop button at the right. The field starts at the edge.
             val busy = working != null || session?.busy == true
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).glass(RoundedCornerShape(24.dp)).padding(4.dp),
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(4.dp),
                 verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Box(Modifier.weight(1f).heightIn(min = 40.dp).padding(start = GlassTokens.gap, top = 10.dp, bottom = 10.dp), contentAlignment = Alignment.CenterStart) {
@@ -530,8 +538,8 @@ fun GlassChat(
                     // While the agent works and the box is empty the button stops the turn (a square); with text it sends.
                     val stop = draft.isBlank() && attachments.isEmpty() && busy
                     Box(
-                        // Send is the accent (act now); Stop is red (it ends the turn).
-                        Modifier.padding(2.dp).size(36.dp).clip(CircleShape).background(if (stop) MaterialTheme.colorScheme.error else p.accent.copy(alpha = 0.9f))
+                        // Send is the accent (act now); Stop is red (it ends the turn). Both are a tint of their colour.
+                        Modifier.padding(2.dp).size(36.dp).clip(CircleShape).background((if (stop) MaterialTheme.colorScheme.error else p.accent).copy(alpha = GlassTokens.FILL))
                             .clickable(role = Role.Button) {
                                 if (stop) mttyd.send("stop") else {
                                     // A message for a working agent waits in the queue; otherwise the bubble shows at once, with its
@@ -543,7 +551,7 @@ fun GlassChat(
                                 }
                             }.semantics { contentDescription = if (stop) "Stop" else "Send" },
                         contentAlignment = Alignment.Center,
-                    ) { Icon(if (stop) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = if (stop) MaterialTheme.colorScheme.onError else Color.Black) }
+                    ) { Icon(if (stop) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = if (stop) MaterialTheme.colorScheme.error else p.accentText) }
                 }
             }
         }
@@ -769,16 +777,16 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
             // a message on its way or queued.
             val pics = images.ifEmpty { item.images }
             val text = remember(item.text) { cleanPaste(item.text) }
-            // On the accent bubble a selection is dark: the default wash would vanish.
-            androidx.compose.runtime.CompositionLocalProvider(LocalTextSelectionColors provides TextSelectionColors(Color.Black, Color.Black.copy(alpha = 0.3f))) {
+            // On the accent tint the default accent wash of a selection would vanish: a wash of the label colour shows.
+            androidx.compose.runtime.CompositionLocalProvider(LocalTextSelectionColors provides TextSelectionColors(p.label, p.label.copy(alpha = 0.3f))) {
                 // The reaction of the agent hangs from the lower edge of the bubble, near its right corner, as WhatsApp and Slack
                 // show it. It covers only the edge padding of the bubble, never the text, also on a bubble of one short word.
                 if (text.isNotBlank()) Box(Modifier.padding(bottom = if (reaction != null) REACTION_DROP else 0.dp)) {
-                    Box(Modifier.widthIn(max = 300.dp).popIn(popped).clip20().background(p.accent.copy(alpha = 0.92f)).animateContentSize(GlassMotion.settle())) {
+                    Box(Modifier.widthIn(max = 300.dp).popIn(popped).clip20().background(p.accent.copy(alpha = GlassTokens.FILL)).animateContentSize(GlassMotion.settle())) {
                         SelectionContainer {
                             Text(
                                 text, Modifier.padding(horizontal = GlassTokens.margin, vertical = 10.dp),
-                                style = GlassTokens.subhead, color = Color.Black, // the size of a reply
+                                style = GlassTokens.subhead, color = p.label, // the size of a reply
                             )
                         }
                     }
@@ -956,7 +964,7 @@ private fun Modifier.popIn(newest: Boolean): Modifier {
     return this.graphicsLayer { scaleX = scale.value; scaleY = scale.value; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f) }
 }
 
-private fun Modifier.clip20() = this.then(Modifier.clip(RoundedCornerShape(20.dp)))
+private fun Modifier.clip20() = this.then(Modifier.clip(RoundedCornerShape(GlassTokens.groupRadius)))
 
 /**
  * The agent asks for permission (Apple: an alert gives critical information needed now; at most 3 buttons; the first choice is the
@@ -1047,10 +1055,10 @@ private fun PermissionCard(prompt: Prompt, mttyd: Mttyd, onTerminal: () -> Unit)
         buttons.forEach { (i, label) ->
             Box(
                 Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50))
-                    .background(if (i == 0) p.accent.copy(alpha = 0.9f) else p.label.copy(alpha = 0.10f))
+                    .background(if (i == 0) p.accent.copy(alpha = GlassTokens.FILL) else p.label.copy(alpha = 0.10f))
                     .clickable(role = Role.Button) { pick(i, label) },
                 contentAlignment = Alignment.Center,
-            ) { Text(if (isTypedOption(label)) "Type Something" else label, style = GlassTokens.headline, color = if (i == 0) Color.Black else p.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = GlassTokens.margin)) }
+            ) { Text(if (isTypedOption(label)) "Type Something" else label, style = GlassTokens.headline, color = if (i == 0) p.accentText else p.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = GlassTokens.margin)) }
         }
         // The other choices ("always allow" rules, a long list read from the screen) as small rows in a list that scrolls.
         if (rest.isNotEmpty()) Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
@@ -1146,7 +1154,7 @@ private fun GlassAttachedImage(path: String, mttyd: Mttyd, onOpen: () -> Unit, o
     LaunchedEffect(path) { mttyd.image(path) }
     val pic = mttyd.images[path]
     Box(Modifier.padding(top = 6.dp, end = 6.dp)) {
-        Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(p.label.copy(alpha = 0.12f)).clickable(role = Role.Button, onClickLabel = "Open the image", onClick = onOpen)) {
+        Box(Modifier.size(56.dp).clip(Corners.medium).background(p.label.copy(alpha = 0.12f)).clickable(role = Role.Button, onClickLabel = "Open the image", onClick = onOpen)) {
             if (pic is Pic.Ready) androidx.compose.foundation.Image(pic.bitmap, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         }
         Box(
@@ -1172,16 +1180,16 @@ private fun GlassForm(prompt: Prompt, mttyd: Mttyd) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 q.options.forEach { o ->
                     val on = o.label in picks[q.question].orEmpty()
-                    val bg by androidx.compose.animation.animateColorAsState(if (on) p.accent.copy(alpha = 0.9f) else p.label.copy(alpha = 0.10f), GlassMotion.fade(), label = "formOption")
+                    val bg by androidx.compose.animation.animateColorAsState(if (on) p.accent.copy(alpha = GlassTokens.FILL) else p.label.copy(alpha = 0.10f), GlassMotion.fade(), label = "formOption")
                     Column(
-                        Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(16.dp)).background(bg)
+                        Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(Corners.medium).background(bg)
                             .clickable(role = Role.Checkbox) {
                                 val now = picks[q.question].orEmpty()
                                 picks = picks + (q.question to if (q.multi) (if (on) now - o.label else now + o.label) else setOf(o.label))
                             }.padding(horizontal = GlassTokens.margin, vertical = 10.dp),
                     ) {
-                        Text(o.label, style = GlassTokens.body, color = if (on) Color.Black else p.label)
-                        if (o.description.isNotBlank()) Text(o.description, style = GlassTokens.footnote, color = if (on) Color.Black.copy(alpha = 0.7f) else p.secondary)
+                        Text(o.label, style = GlassTokens.body, color = if (on) p.accentText else p.label)
+                        if (o.description.isNotBlank()) Text(o.description, style = GlassTokens.footnote, color = p.secondary)
                     }
                 }
             }
@@ -1365,8 +1373,9 @@ private fun GlassModels(
 }
 
 /**
- * A tool call: a capsule with its name and first argument. A tap opens it in place and shows every argument and the result.
- * A second tap closes it. The height change is animated.
+ * A tool call: a capsule with the icon of the tool, its name and first argument, and its state at the end (a spinner while it
+ * runs, a green check when done, a red mark on an error) with a chevron. A tap opens it in place and shows every argument and
+ * the result, each in an inset box. A second tap closes it. The height change is animated.
  */
 @Composable
 internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
@@ -1381,17 +1390,15 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
         verticalArrangement = Arrangement.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // The dot of a running call breathes; a call that ends stops it.
-            val running = toolRunning(item)
-            val breathe = breathing(running)
-            StatusDot(if (item.error) error else if (running) p.accent else p.green, breathe)
+            ToolBadge(toolIcon(item.name), p)
             Text(item.name, style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
-            if (!open) Text(summary(item, null), style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
+            if (!open) Text(summary(item, null), Modifier.weight(1f, fill = false), style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!open) editTexts(item)?.let { (a, b) ->
                 val d = remember(a, b) { DiffText.lineDiff(if (a.isEmpty()) emptyList() else DiffText.lines(a), DiffText.lines(b)) }
                 Text("+${d.count { it.k == '+' }}", style = GlassTokens.footnote, color = p.green)
                 Text("−${d.count { it.k == '-' }}", style = GlassTokens.footnote, color = error)
             }
+            ToolState(toolRunning(item), item.error, open, p)
         }
         if (open) {
             val mono = GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
@@ -1399,19 +1406,67 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
             val edit = editTexts(item)
             item.input.forEach { (k, v) ->
                 if (edit != null && k in EDIT_FIELDS) return@forEach
-                Text(k, Modifier.padding(top = 8.dp), style = GlassTokens.caption1, color = p.secondary)
-                Text(v.take(TOOL_TEXT_MAX), style = mono, color = p.label)
+                Text(k, Modifier.padding(top = 8.dp, bottom = 4.dp), style = GlassTokens.caption1, color = p.secondary)
+                ToolInset(v.take(TOOL_TEXT_MAX), mono, p.label, p)
             }
             if (edit != null) EditDiff(edit.first, edit.second, item.input["file_path"].orEmpty())
-            Text("Result", Modifier.padding(top = 8.dp), style = GlassTokens.caption1, color = p.secondary)
-            Text(
-                item.result?.take(TOOL_TEXT_MAX)?.ifBlank { "No output" } ?: "Running", Modifier.padding(bottom = 4.dp),
-                style = mono, color = if (item.error) error else p.label,
-            )
+            Text("Result", Modifier.padding(top = 8.dp, bottom = 4.dp), style = GlassTokens.caption1, color = p.secondary)
+            Box(Modifier.padding(bottom = 4.dp)) {
+                ToolInset(item.result?.take(TOOL_TEXT_MAX)?.ifBlank { "No output" } ?: "Running", mono, if (item.error) error else p.label, p)
+            }
             // A subagent has its own steps: they open as a chat of their own.
             if (item.subagent) GlassButton("Show Steps", Modifier.padding(top = 8.dp, bottom = 4.dp)) { steps = true }
         }
     }
+}
+
+/** The icon of a tool call in a round tint of the label colour (the tool kind, not its state). */
+@Composable
+private fun ToolBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, p: GlassTokens.Palette) {
+    Box(Modifier.size(GlassTokens.toolBadge).clip(CircleShape).background(p.label.copy(alpha = GlassTokens.TINT)), contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(GlassTokens.toolIcon), tint = p.label)
+    }
+}
+
+/**
+ * The state of a tool call or a run, at the end of its capsule: a spinner while it runs, a green check when done, a red mark on
+ * an error (the color rule), then a chevron that turns when it is [open]. The state changes cross-fade.
+ */
+@Composable
+private fun ToolState(running: Boolean, error: Boolean, open: Boolean, p: GlassTokens.Palette) {
+    val red = MaterialTheme.colorScheme.error
+    val spec = GlassMotion.fade<Float>()
+    androidx.compose.animation.Crossfade(when { error -> 2; running -> 0; else -> 1 }, animationSpec = spec, label = "toolState") { st ->
+        when (st) {
+            0 -> GlassSpinner(GlassTokens.toolIcon)
+            1 -> Icon(Icons.Rounded.Check, "Done", Modifier.size(GlassTokens.toolIcon), tint = p.green)
+            else -> Icon(Icons.Rounded.ErrorOutline, "Failed", Modifier.size(GlassTokens.toolIcon), tint = red)
+        }
+    }
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, GlassMotion.settle(), label = "toolChevron")
+    Icon(Icons.Rounded.ExpandMore, null, Modifier.size(GlassTokens.toolIcon).graphicsLayer { rotationZ = turn }, tint = p.secondary)
+}
+
+/** An argument or the result of an open tool call: monospace text in an inset box, darker than the capsule. */
+@Composable
+private fun ToolInset(text: String, style: androidx.compose.ui.text.TextStyle, color: Color, p: GlassTokens.Palette) {
+    Text(text, Modifier.fillMaxWidth().clip(Corners.medium).background(p.content.copy(alpha = GlassTokens.INSET)).padding(horizontal = 10.dp, vertical = 8.dp), style = style, color = color)
+}
+
+/** The icon of a tool by its name (tools.js maps every agent to the Claude Code names). */
+internal fun toolIcon(name: String) = when (name) {
+    "Bash", "BashOutput", "KillShell", "KillBash" -> Icons.Rounded.Terminal
+    "Read" -> Icons.Rounded.Description
+    "Edit", "MultiEdit", "NotebookEdit" -> Icons.Rounded.Edit
+    "Write" -> Icons.Rounded.NoteAdd
+    "Grep", "Glob", "ToolSearch" -> Icons.Rounded.Search
+    "WebFetch", "WebSearch" -> Icons.Rounded.Language
+    "Task", "Agent", "SendMessage" -> Icons.Rounded.SmartToy
+    "TodoWrite" -> Icons.Rounded.Checklist
+    "Monitor" -> Icons.Rounded.Visibility
+    "CronCreate", "CronDelete", "CronList", "ScheduleWakeup" -> Icons.Rounded.Schedule
+    "Skill" -> Icons.Rounded.AutoAwesome
+    else -> if (name.startsWith("mcp__")) Icons.Rounded.Extension else Icons.Rounded.Build
 }
 
 /** The input fields that the diff of an edit card replaces. */
@@ -1483,13 +1538,6 @@ private val UPLOAD_PREFIX = Regex("^[0-9a-f]{6}-")
 /** A file name that mttyd pastes as an image. */
 private val GLASS_IMAGE = Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNORE_CASE)
 
-/**
- * The status dot of a tool capsule: a drawn circle. When a run ended, alpha(1f) dropped
- * its layer, the clip of the reused node was lost, and the dot showed as a square.
- */
-@Composable
-private fun StatusDot(color: Color, alpha: Float) = Box(Modifier.size(10.dp).drawBehind { drawCircle(color, alpha = alpha) })
-
 /** A run of tool calls in Compact mode: one capsule with the count. A tap opens it and shows each call; each opens on its own. */
 @Composable
 internal fun GlassToolRun(run: List<ChatItem.Tool>, p: GlassTokens.Palette) {
@@ -1505,15 +1553,12 @@ internal fun GlassToolRun(run: List<ChatItem.Tool>, p: GlassTokens.Palette) {
                 .heightIn(min = 40.dp).padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val running = run.any(::toolRunning)
-            val breathe = if (running && !Motion.reduced()) androidx.compose.animation.core.rememberInfiniteTransition(label = "runDot").animateFloat(
-                1f, 0.35f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(Motion.PULSE / 2), androidx.compose.animation.core.RepeatMode.Reverse), label = "runDotAlpha",
-            ).value else 1f
-            StatusDot(if (run.any { it.error }) MaterialTheme.colorScheme.error else if (running) p.accent else p.green, breathe)
+            ToolBadge(Icons.Rounded.Layers, p)
             androidx.compose.animation.AnimatedContent(run.size, transitionSpec = { fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec) }, label = "runCount") { n ->
                 Text("$n steps", style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
             }
-            Text(names, style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
+            Text(names, Modifier.weight(1f, fill = false), style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            ToolState(run.any(::toolRunning), run.any { it.error }, open, p)
         }
         if (open) run.forEach { GlassToolCapsule(it, p) }
     }
@@ -1579,9 +1624,9 @@ private fun taskIcon(t: ChatItem.Tool) = when (t.name) {
 }
 
 /**
- * The background tasks, in a sheet. Each one: a breathing dot (it runs), its icon and name, what it is, its timer ([taskClock]),
- * and the command (a shell
- * without the leading `cd`, a monitor) or the prompt (a scheduled job) in a box. A tap opens the whole text and the facts.
+ * The background tasks, in a sheet, each on its own card. Each one: its icon badge, name, what it is, its timer ([taskClock]), a
+ * spinner and a chevron, and the command (a shell without the leading `cd`, a monitor) or the prompt (a scheduled job) in an
+ * inset box. A tap opens the whole text and the facts.
  * The note of Claude Code ("Command running in background with ID ...") does not show: the output file is the part of it that helps.
  */
 @Composable
@@ -1596,7 +1641,7 @@ private fun GlassShells(shells: List<ChatItem.Tool>) {
             Modifier.padding(top = Space.xxs, bottom = GlassTokens.gap), style = GlassTokens.footnote, color = p.secondary,
         )
         if (shells.isEmpty()) GlassNote("No task runs in the background.")
-        else GlassGroup {
+        else GlassGroup(separate = true) {
             shells.forEach { t ->
                 row {
                     var open by remember(t.id) { mutableStateOf(false) }
@@ -1614,20 +1659,25 @@ private fun GlassShells(shells: List<ChatItem.Tool>) {
                             .animateContentSize(GlassMotion.settle()).padding(GlassTokens.margin),
                         verticalArrangement = Arrangement.spacedBy(Space.sm),
                     ) {
+                        // The head keeps one shape open or closed: the badge, two lines of title, the kind, the timer and the state.
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                            StatusDot(p.accent, breathing(true))
-                            Icon(taskIcon(t), null, Modifier.size(18.dp), tint = p.secondary)
+                            ToolBadge(taskIcon(t), p)
                             Column(Modifier.weight(1f)) {
-                                Text(taskTitle(t), style = GlassTokens.body.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                                Text(taskTitle(t), style = GlassTokens.body.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(what, style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             // The timer: how long it runs, or the next run of a scheduled job. Tabular digits, so it does not jitter.
                             taskClock(t, now * 1000)?.let { Text(it, style = GlassTokens.footnote.copy(fontFeatureSettings = "tnum"), color = p.secondary, maxLines = 1) }
+                            ToolState(running = true, error = false, open = open, p = p)
                         }
-                        if (command.isNotBlank()) Text(
-                            command, Modifier.fillMaxWidth().clip(RoundedCornerShape(Space.sm)).background(p.label.copy(alpha = 0.06f)).padding(horizontal = Space.md, vertical = Space.sm),
-                            style = if (cron) GlassTokens.footnote else mono, color = p.label, maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
-                        )
+                        // Every text is in the same inset box; open, each one is selectable and wraps in its box.
+                        if (command.isNotBlank()) {
+                            if (open) ShellFact(if (cron) "Prompt" else "Command", command, if (cron) GlassTokens.footnote else mono, p)
+                            else Text(
+                                command, Modifier.fillMaxWidth().clip(Corners.medium).background(p.content.copy(alpha = GlassTokens.INSET)).padding(horizontal = 10.dp, vertical = 8.dp),
+                                style = if (cron) GlassTokens.footnote else mono, color = p.label, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         if (open) {
                             dir?.let { ShellFact("Folder", it, mono, p) }
                             file?.let { ShellFact("Output file", it, mono, p) }
@@ -1641,20 +1691,14 @@ private fun GlassShells(shells: List<ChatItem.Tool>) {
     }
 }
 
-/** A labeled fact of a background shell (folder, output file), selectable. */
+/** A labeled fact of a background task (command, folder, output file, output): selectable, in the inset box of a tool call. */
 @Composable
-private fun ShellFact(label: String, value: String, mono: androidx.compose.ui.text.TextStyle, p: GlassTokens.Palette) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+private fun ShellFact(label: String, value: String, style: androidx.compose.ui.text.TextStyle, p: GlassTokens.Palette) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         Text(label, style = GlassTokens.caption1, color = p.secondary)
-        SelectionContainer { Text(value, style = mono, color = p.label) }
+        SelectionContainer { ToolInset(value, style, p.label, p) }
     }
 }
-
-/** The alpha of a dot that breathes while a thing runs (1 when it does not run, or with reduced motion). */
-@Composable
-private fun breathing(on: Boolean): Float = if (on && !Motion.reduced()) androidx.compose.animation.core.rememberInfiniteTransition(label = "dot").animateFloat(
-    1f, 0.35f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(Motion.PULSE / 2), androidx.compose.animation.core.RepeatMode.Reverse), label = "dotAlpha",
-).value else 1f
 
 /** A tool call runs: it has no result yet, or its result is the live output of a command that runs now (not a subagent). */
 internal fun toolRunning(t: ChatItem.Tool) = t.result == null || (t.running && !t.subagent)

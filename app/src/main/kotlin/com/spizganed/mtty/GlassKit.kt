@@ -64,6 +64,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -214,14 +215,20 @@ class GlassGroupScope {
     fun row(content: @Composable () -> Unit) { rows += content }
 }
 
-/** A grouped list: an optional [header] (title-style capitals) over it, the rows on one rounded block, an optional [footer]. */
+/**
+ * A grouped list: an optional [header] (title-style capitals) over it, the rows on one rounded block, an optional [footer].
+ * [separate] gives each row its own rounded card, [GlassTokens.cardGap] apart, with no separators (lists of chats and sessions).
+ */
 @Composable
-fun GlassGroup(header: String? = null, footer: String? = null, rows: GlassGroupScope.() -> Unit) {
+fun GlassGroup(header: String? = null, footer: String? = null, separate: Boolean = false, rows: GlassGroupScope.() -> Unit) {
     val p = glassPaletteOf()
     val list = GlassGroupScope().apply(rows).rows
     header?.let { Text(glassTitle(it), Modifier.padding(start = GlassTokens.margin, top = GlassTokens.gap, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary) }
     // A row that grows, shrinks or comes and goes moves the block smoothly, not in one step.
-    if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group).animateContentSize(GlassMotion.settle())) {
+    if (list.isNotEmpty() && separate) Column(Modifier.fillMaxWidth().animateContentSize(GlassMotion.settle()), verticalArrangement = Arrangement.spacedBy(GlassTokens.cardGap)) {
+        list.forEach { r -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group)) { r() } }
+    }
+    else if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group).animateContentSize(GlassMotion.settle())) {
         list.forEachIndexed { i, r ->
             r()
             if (i != list.lastIndex) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
@@ -383,32 +390,34 @@ fun GlassSwitch(checked: Boolean, enabled: Boolean = true, interaction: MutableI
     }
 }
 
-/** The activity indicator of Apple: spokes around a center, the bright one going around. Reduce Motion: it holds still. */
+/**
+ * The activity indicator: an accent arc that fades to clear at its tail and turns at an even speed on a dim track.
+ * The angle is read in the draw phase, so each frame redraws and never recomposes. Reduce Motion: it holds still.
+ */
 @Composable
 fun GlassSpinner(size: Dp = 20.dp) {
     val p = glassPaletteOf()
-    val reduced = Motion.reduced()
-    val turn = if (reduced) 0f else rememberInfiniteTransition(label = "spinner").animateFloat(
-        0f, GLASS_SPOKES.toFloat(), infiniteRepeatable(tween(GLASS_SPIN_MS, easing = LinearEasing)), label = "spin",
-    ).value
+    val turn = if (Motion.reduced()) null else rememberInfiniteTransition(label = "spinner").animateFloat(
+        0f, 360f, infiniteRepeatable(tween(GLASS_SPIN_MS, easing = LinearEasing)), label = "spin",
+    )
+    val head = p.accent
+    val tail = remember(head) { Brush.sweepGradient(0f to head.copy(alpha = 0f), GLASS_ARC to head, 1f to head.copy(alpha = 0f)) }
     Canvas(Modifier.size(size).semantics { contentDescription = "Working" }) {
-        val r = this.size.minDimension / 2
-        val head = turn.toInt()
-        for (i in 0 until GLASS_SPOKES) {
-            val age = ((head - i + GLASS_SPOKES) % GLASS_SPOKES).toFloat() / GLASS_SPOKES
-            val a = Math.toRadians(i * 360.0 / GLASS_SPOKES - 90)
-            val dx = kotlin.math.cos(a).toFloat(); val dy = kotlin.math.sin(a).toFloat()
-            drawLine(
-                p.accent.copy(alpha = 1f - age * 0.8f), Offset(center.x + dx * r * 0.45f, center.y + dy * r * 0.45f), Offset(center.x + dx * r, center.y + dy * r),
-                strokeWidth = r * 0.18f, cap = StrokeCap.Round,
-            )
+        val w = this.size.minDimension * GLASS_STROKE
+        val box = androidx.compose.ui.geometry.Size(this.size.width - w, this.size.height - w)
+        val at = Offset(w / 2, w / 2)
+        drawArc(head.copy(alpha = GLASS_TRACK), 0f, 360f, false, at, box, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+        rotate(turn?.value ?: 0f) {
+            drawArc(tail, 0f, GLASS_ARC * 360f, false, at, box, style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = StrokeCap.Round))
         }
     }
 }
 
-/** Ours: the spokes of the activity indicator and one turn in ms. */
-private const val GLASS_SPOKES = 8
-private const val GLASS_SPIN_MS = 800
+/** Ours: one turn of the activity indicator in ms, its arc as a part of the circle, stroke as a part of its size, track alpha. */
+private const val GLASS_SPIN_MS = 900
+private const val GLASS_ARC = 0.75f
+private const val GLASS_STROKE = 0.14f
+private const val GLASS_TRACK = 0.16f
 
 /** A row that is one action, its label in the label color or red (Apple: a button in a list). */
 @Composable

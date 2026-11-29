@@ -78,7 +78,7 @@ fun GlassSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (ex
                     .padding(horizontal = 8.dp).navigationBarsPadding().padding(bottom = 8.dp)
                     // The sheet is as tall as its content, up to the detent: a short sheet leaves no empty glass (the user asked).
                     .fillMaxWidth().heightIn(max = height).animateContentSize(GlassMotion.settle())
-                    .glass(RoundedCornerShape(32.dp)).background(Color.Black.copy(alpha = opaque)),
+                    .glass(RoundedCornerShape(GlassTokens.sheetRadius)).background(Color.Black.copy(alpha = opaque)),
             ) {
                 // The grabber and its drag area.
                 var drag by remember { mutableStateOf(0f) }

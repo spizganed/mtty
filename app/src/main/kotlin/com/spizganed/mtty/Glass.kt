@@ -121,6 +121,16 @@ object GlassTokens {
     /** Ours: the accent tint of a prominent glass button (New Chat, Start Chat, Create), and while it is disabled. */
     const val TINT = 0.16f
     const val TINT_OFF = 0.06f
+    /**
+     * Ours: the see-through fill of a small coloured control and of your chat bubble (Send, Stop, a chosen option, a key held
+     * down): the colour as a tint, its icon or text in the colour. The user asked for no solid orange or red fills.
+     */
+    const val FILL = 0.26f
+    /** Ours: the content colour over a tool call capsule behind its arguments and result (an inset box). */
+    const val INSET = 0.45f
+    /** Ours: the round badge of a tool call and the icons in its capsule (tool, state, chevron). */
+    val toolBadge: Dp = 24.dp
+    val toolIcon: Dp = 16.dp
     /** Ours: the wash of the label colour over a row or a menu item while it is touched ([GlassPressIndication]). */
     const val PRESS_ALPHA = 0.10f
     /** Ours: the height of a small button under a row ([GlassButton] small): lower than [hit]; the touch area stays 48 dp. */
@@ -147,14 +157,18 @@ object GlassTokens {
     val margin: Dp = 16.dp
     val gap: Dp = 12.dp
     val rowHeight: Dp = 56.dp
-    val groupRadius: Dp = 20.dp
+    val groupRadius: Dp = 26.dp
+    /** The space between rows that stand apart as their own cards (chats, sessions). */
+    val cardGap: Dp = 6.dp
+    /** The top corners of a sheet: rounder than a group, as the sheets of iOS. */
+    val sheetRadius: Dp = 36.dp
     /** The dot of a session with a reply not seen yet (menu drawer). */
     val unreadDot: Dp = 10.dp
     /** The dim over the screen behind a sheet: the same in light and dark. */
     val scrim = Color.Black.copy(alpha = 0.45f)
     /** Text on [scrim] (the "+3" on the last picture of a row): the same in light and dark. */
     val onScrim = Color.White
-    val fieldRadius: Dp = 12.dp
+    val fieldRadius: Dp = 16.dp
 
     /** Ours, from the look of iOS (Apple gives no numbers): the switch, and the width of an alert. */
     val switchWidth: Dp = 51.dp
@@ -528,13 +542,6 @@ internal fun agentLabel(window: String) = when (brandOfHarness(window) ?: window
 internal fun glassTabIndex(id: String) = GLASS_TABS.indexOfFirst { it.id == id }.coerceAtLeast(0)
 
 /** The shape of row [i] of [n] in one grouped list: the first and the last row carry the round corners. */
-internal fun groupShape(i: Int, n: Int) = when {
-    n == 1 -> RoundedCornerShape(GlassTokens.groupRadius)
-    i == 0 -> RoundedCornerShape(topStart = GlassTokens.groupRadius, topEnd = GlassTokens.groupRadius)
-    i == n - 1 -> RoundedCornerShape(bottomStart = GlassTokens.groupRadius, bottomEnd = GlassTokens.groupRadius)
-    else -> RoundedCornerShape(0.dp)
-}
-
 /**
  * The Glass home. One top page shows at a time ([GLASS_TABS]); the menu drawer ([SessionsDrawer]) moves between them and opens the
  * sessions, the same drawer as in a chat. A page change cross-fades. A chat opens as a push over the page. The system Back closes
@@ -684,15 +691,18 @@ private const val NEW_CHAT = "\u0000new"
 /** The content key of every chat in the Glass shell: a switch between chats keeps one GlassChat. */
 private const val CHAT_PAGE = "\u0000chat"
 
-/** One row of a grouped list: the brand mark, a title, one detail line and a short note at the end. */
+/**
+ * One chat in a list of chats: its own rounded card (the user asked for separate rows; the list puts [GlassTokens.cardGap]
+ * between them), with the brand mark, a title, one detail line and a short note at the end.
+ */
 @Composable
 internal fun GlassGroupRow(
-    shape: Shape, last: Boolean, brand: String, title: String, detail: String, trailing: String, trailingColor: Color,
+    brand: String, title: String, detail: String, trailing: String, trailingColor: Color,
     onClick: () -> Unit, onLongClick: (() -> Unit)? = null, modifier: Modifier = Modifier, quote: String? = null, mark: Boolean = false,
     pinned: Boolean = false, busy: Boolean = false,
 ) {
     val p = glassPaletteOf()
-    Column(modifier.fillMaxWidth().clip(shape).background(p.group)) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
@@ -715,7 +725,6 @@ internal fun GlassGroupRow(
                 else if (mark) Box(Modifier.size(GlassTokens.unreadDot).clip(CircleShape).background(p.accent).semantics { contentDescription = "New reply" })
             }
         }
-        if (!last) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
     }
 }
 

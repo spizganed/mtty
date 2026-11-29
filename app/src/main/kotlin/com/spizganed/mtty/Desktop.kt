@@ -733,7 +733,7 @@ private fun PadButton(label: String, hold: (Boolean) -> Unit) {
     val p = glassPaletteOf()
     val view = androidx.compose.ui.platform.LocalView.current
     var down by remember { mutableStateOf(false) }
-    val fill by androidx.compose.animation.animateColorAsState(if (down) p.accent else Color.Transparent, GlassMotion.press(), label = "padFill")
+    val fill by androidx.compose.animation.animateColorAsState(if (down) p.accent.copy(alpha = GlassTokens.FILL) else Color.Transparent, GlassMotion.press(), label = "padFill")
     val scale by androidx.compose.animation.core.animateFloatAsState(if (down) 0.92f else 1f, GlassMotion.press(), label = "padPress")
     Box(
         Modifier.graphicsLayer { scaleX = scale; scaleY = scale }.size(56.dp).glass(androidx.compose.foundation.shape.CircleShape, down).background(fill)
@@ -747,7 +747,7 @@ private fun PadButton(label: String, hold: (Boolean) -> Unit) {
             }
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Text(label, style = GlassTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = if (down) p.onAccent else p.label, maxLines = 1) }
+    ) { Text(label, style = GlassTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = if (down) p.accentText else p.label, maxLines = 1) }
 }
 
 /** The width of the column of buttons at the right edge of the desktop. */
@@ -760,8 +760,8 @@ private fun SideButton(icon: androidx.compose.ui.graphics.vector.ImageVector, la
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.9f else 1f, GlassMotion.press(), label = "sidePress")
-    val fill by androidx.compose.animation.animateColorAsState(if (on) p.accent else Color.Transparent, GlassMotion.fade(), label = "sideFill")
-    val ink by androidx.compose.animation.animateColorAsState(if (on) p.onAccent else p.label, GlassMotion.fade(), label = "sideInk")
+    val fill by androidx.compose.animation.animateColorAsState(if (on) p.accent.copy(alpha = GlassTokens.FILL) else Color.Transparent, GlassMotion.fade(), label = "sideFill")
+    val ink by androidx.compose.animation.animateColorAsState(if (on) p.accentText else p.label, GlassMotion.fade(), label = "sideInk")
     Box(
         Modifier.graphicsLayer { scaleX = scale; scaleY = scale }.size(48.dp).glass(androidx.compose.foundation.shape.CircleShape, pressed).background(fill)
             .clickable(interaction, null, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),

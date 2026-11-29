@@ -24,9 +24,9 @@ Theme tokens and rules for UI code. Read the `ui-ux` skill too. Glass is the onl
 
 The Apple pages give no numbers for spacing, radius, size or animation. These are ours (`GlassTokens`, `GlassMotion`):
 
-- Spacing: margin 16 dp, gap 12 dp, row 56 dp or more, hit region 44 dp (Apple). Group radius 20 dp, field radius 12 dp.
+- Spacing: margin 16 dp, gap 12 dp, row 56 dp or more, hit region 44 dp (Apple). Group radius 26 dp, field radius 16 dp, sheet radius 36 dp. Chats and sessions are separate cards, 6 dp apart (`GlassGroupRow`, `GlassGroup(separate = true)`).
 - Bars: the bar is 52 dp, with the back arrow (or the menu button on a top page) at its start and the page buttons at its end. The title stays in the bar, centred on the screen, with the subtitle under it (`GlassFrame`). No large title. No tab bar: the menu drawer is the navigation.
-- Switch 51 x 31 dp, knob 4 dp smaller, 6 dp wider while touched. Alert width up to 300 dp. Activity indicator: 8 spokes, 800 ms a turn.
+- Switch 51 x 31 dp, knob 4 dp smaller, 6 dp wider while touched. Alert width up to 300 dp. Activity indicator: an accent arc (3/4 of the circle, fades to clear at its tail) on a dim track, 900 ms a turn, smooth at the frame rate.
 - Colors: OLED ground 000000, groups 131315; Dark ground 1C1C1E, groups 2C2C2E (iOS elevated dark); Light ground F2F2F7, groups FFFFFF.
   Labels and separators are the iOS label colors. Switch on: system green (30D158 dark, 34C759 light). Accent FF9F0A (dark), C77700 (light).
   Color rule (user, 2026-11-12): orange is "you" and "act now": your bubbles, Send, the main button of a page, "Waiting for you", the cursor and the selection, the selected tab and chip, the check of the choice in use, and what works now (spinner, running tool). Green is done and on: switches, a finished tool, a finished subagent. Red is stop, close and error: Stop, the hold-to-close X, a failed tool, Delete. The rest (agent marks, icons, menus) is white or grey. Text accent (inline code, file names, links in replies): the accent on dark, 9A5C00 on light (4.5:1).
@@ -34,6 +34,8 @@ The Apple pages give no numbers for spacing, radius, size or animation. These ar
   Reduce Motion (system animations off): a cross fade, no slide.
 - Glass edge: `glassEdgeBrush`, a gradient over the height (a bright top rim, a faint foot). `glass()` and `GlassDropdownMenu` use it.
 - Main buttons: tinted glass (`glassTint`: `glass()` with the accent at `GlassTokens.TINT`), the label in `accentText`. `GlassButton(prominent = true)`, Start Chat and the main button of a card use it. No solid orange capsule.
+- Small coloured controls and your chat bubble: a flat tint, no solid fill (`GlassTokens.FILL`). Send and the first answer of a question are the accent at `FILL` with the icon or text in `accentText`; Stop is red at `FILL` with a red icon; your bubble is the accent at `FILL` with label text; a held desktop key is the same. Reply and thinking bubbles are the label colour at 0.10.
+- Tool calls (`GlassToolCapsule`, `GlassToolRun`) and background tasks (`GlassShells`): a round badge with the tool icon (`toolIcon`, `GlassTokens.toolBadge`), the name and first argument, then the state (`ToolState`: spinner while it runs, green check when done, red mark on an error) and a chevron that turns. Open, every argument and the result sit in an inset box (`ToolInset`: the content colour at `GlassTokens.INSET`, `Corners.medium`). Each background task is its own card.
 - Press: a row or a menu item shows a wash of the label colour at once on a touch (`GlassPressIndication`, `GlassTokens.PRESS_ALPHA`), holds it at least 120 ms, and fades it out in `Motion.SMALL`. `GlassTheme` makes it the `LocalIndication`, so every `clickable` gets it. Buttons scale instead (`GlassMotion.press`).
 - Buttons under a row (`RowAction`, `GlassButton(small = true)`): 32 dp high (`GlassTokens.smallButton`), footnote semibold text, a 16 dp icon; the touch area stays 48 dp. Show only the actions that can do something now (no Update on the newest version).
 - Labels: short verbs and nouns ("Terminal", "Sign In", "Search Files"). No "the" in a button or menu item.

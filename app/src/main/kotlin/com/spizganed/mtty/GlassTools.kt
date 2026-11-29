@@ -167,7 +167,8 @@ private fun AgentToolRow(mttyd: Mttyd, a: Agent, info: ToolInfo?, onOpen: (() ->
         status = status, tone = tone,
         statusIcon = when { working -> null; info?.update == true -> Icons.Rounded.Download; signed == true -> Icons.Rounded.CheckCircle; else -> null },
         facts = if (info == null) emptyList() else listOfNotNull(
-            info.version?.let { "v$it" }, if (info.bytes > 0) bytesText(info.bytes) else null,
+            // With an update the detail line names both versions: the pill would say it twice.
+            info.version?.takeIf { !info.update }?.let { "v$it" }, if (info.bytes > 0) bytesText(info.bytes) else null,
             // The sign-in state shows as a pill of its own when the status pill says "Update available".
             if (info.update && signed != null) (if (signed) "Signed in" else "Not signed in") else null,
         ),

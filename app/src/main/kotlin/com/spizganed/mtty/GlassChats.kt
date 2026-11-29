@@ -102,6 +102,7 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
         LazyColumn(
             Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m },
             contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, bottom = glassFoot()),
+            verticalArrangement = Arrangement.spacedBy(GlassTokens.cardGap),
         ) {
             item(key = "search") { GlassSearchField(query, { query = it }, Modifier.padding(top = 8.dp, bottom = GlassTokens.margin), placeholder = "Search, or codex: text") }
             // First start (docs/PLAN.md): no agent yet. The two first steps show as rows, not a New chat with no agent in it.
@@ -115,22 +116,21 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
             // Pinned: the open chats and the earlier chats that the user pinned, on top.
             val pinCount = pinnedLive.size + pinnedEarlier.size
             if (pinCount > 0) item(key = "pinned") { SectionLabel("Pinned") }
-            itemsIndexed(pinnedLive, key = { _, s -> "pin-${s.name}" }) { i, s ->
-                SessionRow(mttyd, s, groupShape(i, pinCount), last = i == pinCount - 1, pinned = true, new = s.name in unread,
+            itemsIndexed(pinnedLive, key = { _, s -> "pin-${s.name}" }) { _, s ->
+                SessionRow(mttyd, s, pinned = true, new = s.name in unread,
                     menu = menuOf == s.name, onMenu = { menuOf = if (it) s.name else null }, onOpen = { onOpen(s.name) }, onPin = { app.pins.toggle(Pins.of(s)) },
                     onRead = { app.unread.read(s.name) }, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(s.path)) }, modifier = glassItem())
             }
-            itemsIndexed(pinnedEarlier, key = { _, e -> "pin-${e.harness}:${e.id}" }) { j, e ->
-                val i = pinnedLive.size + j
+            itemsIndexed(pinnedEarlier, key = { _, e -> "pin-${e.harness}:${e.id}" }) { _, e ->
                 GlassGroupRow(
-                    groupShape(i, pinCount), last = i == pinCount - 1, brand = e.harness, title = e.title.ifBlank { "Chat" },
+                    brand = e.harness, title = e.title.ifBlank { "Chat" },
                     detail = "${historyFolder(e.cwd)} · ${agentLabel(e.harness)}", trailing = historyTime(e.modified, System.currentTimeMillis()), trailingColor = p.secondary,
                     pinned = true, modifier = glassItem(), onClick = { onResume(e) }, onLongClick = { held = e },
                 )
             }
             if (shown.isNotEmpty()) item(key = "open") { SectionLabel("Active", top = pinCount > 0) }
-            itemsIndexed(shown, key = { _, s -> s.name }) { i, s ->
-                SessionRow(mttyd, s, groupShape(i, shown.size), last = i == shown.lastIndex, pinned = false, new = s.name in unread,
+            itemsIndexed(shown, key = { _, s -> s.name }) { _, s ->
+                SessionRow(mttyd, s, pinned = false, new = s.name in unread,
                     menu = menuOf == s.name, onMenu = { menuOf = if (it) s.name else null }, onOpen = { onOpen(s.name) }, onPin = { app.pins.toggle(Pins.of(s)) },
                     onRead = { app.unread.read(s.name) }, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(s.path)) }, modifier = glassItem())
             }
@@ -201,10 +201,11 @@ private fun SectionLabel(text: String, top: Boolean = false) {
  */
 @Composable
 private fun SessionRow(
-    mttyd: Mttyd, s: Session, shape: Shape, last: Boolean, pinned: Boolean, new: Boolean, menu: Boolean, onMenu: (Boolean) -> Unit,
+    mttyd: Mttyd, s: Session, pinned: Boolean, new: Boolean, menu: Boolean, onMenu: (Boolean) -> Unit,
     onOpen: () -> Unit, onPin: () -> Unit, onRead: () -> Unit, onCopy: () -> Unit, modifier: Modifier = Modifier,
 ) {
     val p = glassPaletteOf()
+    val shape = RoundedCornerShape(GlassTokens.groupRadius)
     val view = androidx.compose.ui.platform.LocalView.current
     val swipe = rememberSwipeToDismissBoxState(positionalThreshold = { it * 0.25f }, confirmValueChange = {
         if (it != SwipeToDismissBoxValue.Settled) Haptic.threshold(view)
@@ -248,7 +249,7 @@ private fun SessionRow(
             },
         ) {
             GlassGroupRow(
-                shape, last = last, brand = s.window, title = s.title.ifBlank { s.name },
+                brand = s.window, title = s.title.ifBlank { s.name },
                 detail = "${historyFolder(s.path)} · ${agentLabel(s.window)}", quote = s.reply?.takeIf { !waiting && !s.busy },
                 trailing = state, trailingColor = if (waiting) p.accent else p.secondary, mark = new, busy = s.busy && !waiting, pinned = pinned,
                 onClick = onOpen, onLongClick = { onMenu(true) },

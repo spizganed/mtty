@@ -125,10 +125,10 @@ internal fun LazyListScope.historyItems(
     val sections = shown.groupBy { if (it.external) "Running Elsewhere" else historySection(it.modified, now) }
     sections.forEach { (title, group) ->
         item(key = "s-$title") { HistoryHeader(p, title) }
-        itemsIndexed(group, key = { _, e -> "${e.harness}:${e.id}" }) { i, e ->
+        itemsIndexed(group, key = { _, e -> "${e.harness}:${e.id}" }) { _, e ->
             val where = if (folder == null) "${historyFolder(e.cwd)} · " else ""
             GlassGroupRow(
-                groupShape(i, group.size), last = i == group.lastIndex, brand = e.harness, title = e.title.ifBlank { "Chat" },
+                brand = e.harness, title = e.title.ifBlank { "Chat" },
                 detail = where + agentLabel(e.harness),
                 // A run that never ran a turn says so in red; a tap opens it read only (T-29).
                 trailing = when { e.failed != null -> "Failed"; e.external -> "Running"; else -> historyTime(e.modified, now) },
@@ -144,9 +144,9 @@ internal fun LazyListScope.historyItems(
     }
     // The chats whose messages hold the text: the quote of the first hit is the detail line.
     if (s.inText.isNotEmpty()) item(key = "in-text") { HistoryHeader(p, "In Messages") }
-    itemsIndexed(s.inText, key = { _, h -> "text:${h.entry.harness}:${h.entry.id}" }) { i, h ->
+    itemsIndexed(s.inText, key = { _, h -> "text:${h.entry.harness}:${h.entry.id}" }) { _, h ->
         GlassGroupRow(
-            groupShape(i, s.inText.size), last = i == s.inText.lastIndex, brand = h.entry.harness,
+            brand = h.entry.harness,
             title = h.entry.title.ifBlank { "Chat" }, detail = h.snippet.ifBlank { "${agentLabel(h.entry.harness)} · ${historyFolder(h.entry.cwd)}" },
             trailing = if (h.count > 1) "${h.count} hits" else historyTime(h.entry.modified, now), trailingColor = p.secondary, onClick = { onResume(h.entry) }, onLongClick = { onHold(h.entry) },
         )

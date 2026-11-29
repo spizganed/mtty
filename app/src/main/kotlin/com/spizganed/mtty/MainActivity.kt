@@ -770,7 +770,7 @@ internal fun KeysRow(term: Term, keys: List<KeyDef>) {
 @Composable
 internal fun KeysTray(keys: List<KeyDef>, latched: (KeyDef) -> Boolean = { false }, hold: (KeyDef) -> ((Boolean) -> Unit)? = { null }, onKey: (KeyDef) -> Unit) {
     // A glass panel with grey keys, as the other Glass controls.
-    val top = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    val top = RoundedCornerShape(topStart = GlassTokens.groupRadius, topEnd = GlassTokens.groupRadius)
     Column(
         Modifier.fillMaxWidth().glass(top)
             .padding(horizontal = 6.dp, vertical = Space.sm),

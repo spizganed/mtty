@@ -214,7 +214,7 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                         .animateContentSize(GlassMotion.settle()),
                 ) {
                     if (tabs.isEmpty()) GlassNote("No chat is open. Start one below.")
-                    else GlassGroup(header = "Active") {
+                    else GlassGroup(header = "Active", separate = true) {
                         activeOrder(tabs, unread).forEach { s ->
                             val harness = s.window.takeIf { it != "shell" }
                             val new = s.name in unread && s.name != current
@@ -226,6 +226,8 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                                     title, detail = if (harness == null) state else "${folderName(s.path) ?: "root"} · $state", copy = false, detailColor = if (waiting) p.accent else null,
                                     leading = { DrawerMark(harness, if (s.name == current) p.accent else p.label) },
                                     trailing = {
+                                      // The marks keep a gap: the spinner touched the unread dot and the close button.
+                                      Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
                                         if (s.busy && !waiting) GlassSpinner()
                                         if (s.name == current) Icon(Icons.Rounded.Check, "Shown now", Modifier.size(22.dp), tint = p.accent)
                                         // Apple Mail: an accent dot marks what is new. The detail says "New reply" too.
@@ -233,12 +235,13 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                                         if (nav != null) DrawerClose(title, armed == s.name) {
                                             if (armed == s.name) { armed = null; nav.close(s); if (s.name == current) close() } else armed = s.name
                                         }
+                                      }
                                     },
                                 ) { close(); if (s.name != current) onTab(s) }
                             }
                         }
                     }
-                    if (earlier.isNotEmpty()) GlassGroup(header = "Earlier") {
+                    if (earlier.isNotEmpty()) GlassGroup(header = "Earlier", separate = true) {
                         val now = System.currentTimeMillis()
                         earlier.forEach { e ->
                             row {
