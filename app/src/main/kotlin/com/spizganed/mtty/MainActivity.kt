@@ -527,6 +527,8 @@ private fun Main(
                 settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB
                 glassChat = null; glassNewChat.value = false; screen = Screen.Glass
             },
+            // Back from Servers shows the Glass shell again, with the chat that was open.
+            services = { screen = Screen.Services },
             close = { s -> mttyd.kill(s.name) },
             history = mttyd.history,
             // The Glass home resumes it: a big chat asks first, a failed run opens read only.

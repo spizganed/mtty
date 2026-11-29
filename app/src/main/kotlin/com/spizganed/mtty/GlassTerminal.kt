@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.Color
 
@@ -139,7 +140,8 @@ private const val DRAWER_SHARE = 0.85f
  * the id of a top page ([GLASS_TABS]).
  */
 internal class SessionNav(
-    val newChat: () -> Unit, val newShell: () -> Unit, val page: (String) -> Unit, val desktop: () -> Unit, val close: (Session) -> Unit,
+    val newChat: () -> Unit, val newShell: () -> Unit, val page: (String) -> Unit, val desktop: () -> Unit, val services: () -> Unit,
+    val close: (Session) -> Unit,
     val history: kotlinx.coroutines.flow.StateFlow<List<HistoryEntry>?>, val resume: (HistoryEntry) -> Unit,
 )
 
@@ -280,6 +282,8 @@ private fun DrawerFoot(page: String?, desktop: Boolean, nav: SessionNav, close: 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             GlassButton("New Chat", Modifier.weight(1f), icon = Icons.Rounded.Add, prominent = true) { close(); nav.newChat() }
             GlassIconButton(Icons.Rounded.Terminal, "New Shell", { close(); nav.newShell() })
+            // Servers, services and scripts: used often, so one tap from any screen (the user asked).
+            GlassIconButton(Icons.Rounded.Dns, "Servers", { close(); nav.services() })
             if (desktop) GlassIconButton(Icons.Rounded.DesktopWindows, "Desktop", { close(); nav.desktop() })
         }
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(p.group).padding(4.dp)) {
