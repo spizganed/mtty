@@ -33,9 +33,11 @@ sh setup/pack-mttyd.sh
 sh gradlew assembleRelease
 APK="app/build/outputs/apk/release/mtty-$V.apk"
 cp app/build/outputs/apk/release/mtty-release.apk "$APK"
+DMS=$(sh scripts/dex-metadata.sh "${APK%.apk}")
 
 printf '%s\n' "$NOTES" > app/build/release-notes.md
 # main is the stable branch: it moves to the released commit, only forward.
 if [ -z "$DRAFT" ]; then git push -q origin HEAD:refs/heads/main && git branch -f main HEAD; fi
-gh release create "$TAG" "$APK" --repo "$REPO" --title "mtty $V" --notes-file app/build/release-notes.md --target "$(git rev-parse HEAD)" $DRAFT
+# shellcheck disable=SC2086 # DMS holds one path a line, with no spaces
+gh release create "$TAG" "$APK" $DMS --repo "$REPO" --title "mtty $V" --notes-file app/build/release-notes.md --target "$(git rev-parse HEAD)" $DRAFT
 echo "Release $TAG made${DRAFT:+ as a draft}. Raise VERSION and add a CHANGELOG.md section for the next one."

@@ -61,6 +61,7 @@
         android:windowSoftInputMode="adjustResize"
         android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|smallestScreenSize|density|uiMode" />
     <receiver android:name=".NotifyReceiver" android:exported="false" />
+    <receiver android:name=".InstallResultReceiver" android:exported="false" />
     <receiver android:name=".ScheduleAlarmReceiver" android:exported="false" />
     <!-- mtty-api share: a file copied to cache/share goes to another app as a content link. -->
     <provider

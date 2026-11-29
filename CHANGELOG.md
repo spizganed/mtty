@@ -6,6 +6,8 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+- The app starts faster after an update: the updater installs the compiled start-up code with it (a cold start's slowest frame was 650 to 1200 ms, now about 180 ms). Updates from the Download folder still compile later, while the phone is idle.
+- mttyd no longer starts a program for each agent to see which agents are installed: chats answer without the short stalls this caused.
 - Low memory no longer stops a build that is working; only a resting build daemon stops.
 
 ## 1.0.11

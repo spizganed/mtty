@@ -70,4 +70,13 @@ class AppUpdateTest {
         assertTrue(line.contains("Android cannot go back"))
         assertNull(checkLine(stable, beta = false, installed = AppUpdate.versionCode("1.0.1")!!, version = "1.0.1"))
     }
+
+    @Test fun dexMetadataMatchesTheAndroidVersion() {
+        val urls = listOf("https://x/mtty-1.0.12.apk", "https://x/mtty-1.0.12.dm", "https://x/mtty-1.0.12-api28.dm")
+        assertEquals("https://x/mtty-1.0.12.dm", AppUpdate.dmFor(urls, 31))
+        assertEquals("https://x/mtty-1.0.12.dm", AppUpdate.dmFor(urls, 36))
+        assertEquals("https://x/mtty-1.0.12-api28.dm", AppUpdate.dmFor(urls, 30))
+        assertNull(AppUpdate.dmFor(urls.take(1), 36))
+        assertNull(AppUpdate.dmFor(urls.take(2), 28))
+    }
 }

@@ -70,6 +70,7 @@ GOT=$(jq -r '.elements[0].versionCode' app/build/outputs/apk/release/output-meta
 [ "$GOT" = "$EXPECT" ] || { echo "The build has version code $GOT, the tag needs $EXPECT" >&2; exit 1; }
 APK="app/build/outputs/apk/release/mtty-$NEXT-beta.$N.apk"
 cp app/build/outputs/apk/release/mtty-release.apk "$APK"
+DMS=$(sh scripts/dex-metadata.sh "${APK%.apk}")
 SUM=$(sha256sum "$APK" | cut -d' ' -f1)
 echo "$SUM  $(basename "$APK")" > "$APK.sha256"
 
@@ -90,7 +91,8 @@ if [ -n "$DRY" ]; then
   exit 0
 fi
 
-gh release create "$TAG" "$APK" "$APK.sha256" --repo "$REPO" --prerelease --title "mtty $NEXT beta $N" \
+# shellcheck disable=SC2086 # DMS holds one path a line, with no spaces
+gh release create "$TAG" "$APK" "$APK.sha256" $DMS --repo "$REPO" --prerelease --title "mtty $NEXT beta $N" \
   --notes-file app/build/beta-notes.md --target "$(git rev-parse HEAD)"
 git fetch -q origin --tags
 # Keep the newest $KEEP betas, this one included.

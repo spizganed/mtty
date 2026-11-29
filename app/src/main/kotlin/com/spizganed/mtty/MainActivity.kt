@@ -542,7 +542,13 @@ private fun Main(
             resume = { e -> glassChat = null; glassNewChat.value = false; glassResume.value = e; screen = Screen.Glass },
         )
     }
-    androidx.compose.runtime.CompositionLocalProvider(LocalSessionNav provides sessionNav) {
+    // The terminal screen joins the composition the first time it shows, and then stays (a switch back to it is instant). At the
+    // start Glass covers it, and its first composition made the first frames of the app slower.
+    var terminalEver by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (screen == Screen.Main || screens.targetState == Screen.Main) terminalEver = true
+    // Before that, only its snackbar host is here: the errors with no chat open show on it.
+    if (!terminalEver) Box(Modifier.fillMaxSize().sessionInsets(false)) { GlassTheme(keepAccent = true) { GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter)) } }
+    else androidx.compose.runtime.CompositionLocalProvider(LocalSessionNav provides sessionNav) {
     GlassTheme(keepAccent = true) {
     Column(Modifier.fillMaxSize().then(if (screen != Screen.Main) Modifier.clearAndSetSemantics { } else Modifier).background(MaterialTheme.colorScheme.background).sessionInsets(terminalOnScreen)) {
         SessionColumnContent(

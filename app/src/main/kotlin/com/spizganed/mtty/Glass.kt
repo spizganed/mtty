@@ -742,6 +742,7 @@ internal fun GlassGroupRow(
     onClick: () -> Unit, onLongClick: (() -> Unit)? = null, modifier: Modifier = Modifier, quote: String? = null, mark: Boolean = false,
     pinned: Boolean = false, busy: Boolean = false,
 ) {
+    traceBegin("Chats:groupRow")
     val p = glassPaletteOf()
     Column(modifier.pressScale(GlassMotion.PRESS_CARD).fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group)) {
         Row(
@@ -767,6 +768,7 @@ internal fun GlassGroupRow(
             }
         }
     }
+    traceEnd()
 }
 
 

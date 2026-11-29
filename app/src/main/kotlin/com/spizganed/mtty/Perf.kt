@@ -77,8 +77,8 @@ internal fun Modifier.markInFrame(key: String, what: String, shown: Boolean): Mo
 }
 
 /**
- * Debug build only: atrace sections around parts of a composition, so a trace shows what the first frame of a screen costs
+ * Dev builds only (also with -PmttyProfile): atrace sections around parts of a composition, so a trace shows what the first frame of a screen costs
  * (`atrace -a com.spizganed.mtty.dev view`). Call [traceBegin] and [traceEnd] in the same composable body.
  */
-internal fun traceBegin(name: String) { if (BuildConfig.DEBUG) android.os.Trace.beginSection(name) }
-internal fun traceEnd() { if (BuildConfig.DEBUG) android.os.Trace.endSection() }
+internal fun traceBegin(name: String) { if (BuildConfig.BUILD_TYPE == "debug") android.os.Trace.beginSection(name) }
+internal fun traceEnd() { if (BuildConfig.BUILD_TYPE == "debug") android.os.Trace.endSection() }

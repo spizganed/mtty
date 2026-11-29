@@ -33,6 +33,9 @@ import java.io.File
  * of both. "Newer" compares version codes ([versionCode]), as Android does: it refuses an older code. The download goes to
  * cache/share (the FileProvider path), and the Android installer installs it over this app (same key). The Dev build never
  * checks: it is not a release build.
+ * A release also has the dex metadata of the APK (`mtty-<v>.dm`, `mtty-<v>-api28.dm` for Android 9 to 11, from the build): the
+ * install session takes it next to the APK, so Android compiles the start-up code at the install. Without it the app ran
+ * interpreted until the phone compiled it while idle and charging, and its first frames took 2 to 4 times as long.
  */
 object AppUpdate {
     private const val RELEASES = "https://api.github.com/repos/spizganed/mtty/releases?per_page=40"
@@ -43,7 +46,7 @@ object AppUpdate {
     private const val INTERVAL_MS = 6 * 60 * 60 * 1000L
 
     /** [code]: the version code of the release ([versionCode]). [beta]: a pre-release of the Beta channel. */
-    data class Release(val tag: String, val apkUrl: String, val notes: String, val code: Long, val beta: Boolean) {
+    data class Release(val tag: String, val apkUrl: String, val notes: String, val code: Long, val beta: Boolean, val dmUrl: String? = null) {
         val version get() = tag.removePrefix("v")
     }
 
@@ -83,9 +86,15 @@ object AppUpdate {
         if (!(STABLE.matches(tag) && !json.optBoolean("prerelease")) && !(beta && json.optBoolean("prerelease"))) return null
         val code = versionCode(tag) ?: return null
         val assets = json.optJSONArray("assets") ?: return null
-        val apk = (0 until assets.length()).map { assets.getJSONObject(it).optString("browser_download_url") }
-            .firstOrNull { it.startsWith("https://") && it.endsWith(".apk", ignoreCase = true) } ?: return null
-        return Release(tag, apk, json.optString("body").takeIf { it != "null" }.orEmpty(), code, beta)
+        val urls = (0 until assets.length()).map { assets.getJSONObject(it).optString("browser_download_url") }.filter { it.startsWith("https://") }
+        val apk = urls.firstOrNull { it.endsWith(".apk", ignoreCase = true) } ?: return null
+        return Release(tag, apk, json.optString("body").takeIf { it != "null" }.orEmpty(), code, beta, dmFor(urls, android.os.Build.VERSION.SDK_INT))
+    }
+
+    /** The dex metadata of [urls] for Android [sdk]: `-api28.dm` for Android 9 to 11 (API 28 to 30), the plain `.dm` from 12 on. */
+    fun dmFor(urls: List<String>, sdk: Int): String? {
+        val dms = urls.filter { it.endsWith(".dm", ignoreCase = true) }
+        return if (sdk < 31) dms.firstOrNull { it.endsWith("-api28.dm", ignoreCase = true) } else dms.firstOrNull { !it.endsWith("-api28.dm", ignoreCase = true) }
     }
 
     /** The channel that the user picked in About (Stable by default). "nightly", the old pre-release channel, counts as Beta. */
@@ -127,11 +136,21 @@ object AppUpdate {
             ?.also { prefs.edit().putString(KEY_ANNOUNCED, it.tag).apply() }
     }
 
-    /** Downloads [release] into cache/share and reports 0 to 100 (-1: size unknown). Blocking. */
-    fun download(context: Context, release: Release, onProgress: (Int) -> Unit): File {
+    /** The APK of a release and its dex metadata (null: the release has none, or its download failed). */
+    class Download(val apk: File, val dm: File?)
+
+    /** Downloads [release] into cache/share and reports 0 to 100 (-1: size unknown). Blocking. The dex metadata is optional. */
+    fun download(context: Context, release: Release, onProgress: (Int) -> Unit): Download {
         val dir = File(context.cacheDir, "share").apply { mkdirs() }
-        val out = File(dir, "mtty-${release.version}.apk")
-        val conn = java.net.URL(release.apkUrl).openConnection() as java.net.HttpURLConnection
+        val apk = fetchFile(release.apkUrl, File(dir, "mtty-${release.version}.apk"), onProgress)
+        val dm = release.dmUrl?.let { url ->
+            runCatching { fetchFile(url, File(dir, "mtty-${release.version}.dm")) {} }.onFailure { Logs.w("AppUpdate", "no dex metadata: ${it.message}") }.getOrNull()
+        }
+        return Download(apk, dm)
+    }
+
+    private fun fetchFile(url: String, out: File, onProgress: (Int) -> Unit): File {
+        val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
         try {
             conn.instanceFollowRedirects = true
             conn.connectTimeout = 15_000
@@ -163,8 +182,36 @@ object AppUpdate {
         return out
     }
 
-    /** Opens the Android installer for [apk]. Android asks once for the right to install apps from mtty. */
-    fun install(context: Context, apk: File) {
+    /**
+     * Installs [d] over this app in an install session: the APK as base.apk and the dex metadata as base.dm. Android asks the user
+     * to confirm ([InstallResultReceiver]). If the session cannot start, the Android installer opens the APK alone. Android asks
+     * once for the right to install apps from mtty.
+     */
+    fun install(context: Context, d: Download) {
+        runCatching { installSession(context, d.apk, d.dm) }.onFailure {
+            Logs.w("AppUpdate", "install session failed: ${it.message}")
+            installView(context, d.apk)
+        }
+    }
+
+    internal fun installSession(context: Context, apk: File, dm: File?) {
+        val installer = context.packageManager.packageInstaller
+        val params = android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+            .apply { setAppPackageName(context.packageName) }
+        val id = installer.createSession(params)
+        installer.openSession(id).use { s ->
+            fun put(name: String, f: File) = s.openWrite(name, 0, f.length()).use { out -> f.inputStream().use { it.copyTo(out) }; s.fsync(out) }
+            put("base.apk", apk)
+            dm?.let { put("base.dm", it) }
+            val result = Intent(context, InstallResultReceiver::class.java).setPackage(context.packageName).putExtra(InstallResultReceiver.EXTRA_APK, apk.path)
+            // Mutable: the installer adds the status and the confirm intent to it.
+            val pending = android.app.PendingIntent.getBroadcast(context, id, result, android.app.PendingIntent.FLAG_MUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+            s.commit(pending.intentSender)
+        }
+    }
+
+    /** Opens the Android installer for [apk] alone. */
+    internal fun installView(context: Context, apk: File) {
         val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.share", apk)
         context.startActivity(
             Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
@@ -220,7 +267,8 @@ private fun UpdateDialog(ui: UpdateUi) {
                     val apk = withContext(Dispatchers.IO) {
                         runCatching { AppUpdate.download(context, release) { p -> scope.launch { ui.progress = p } } }
                     }
-                    apk.onSuccess { AppUpdate.install(context, it); close() }
+                    // The install session copies the files: off the main thread.
+                    apk.onSuccess { d -> withContext(Dispatchers.IO) { AppUpdate.install(context.applicationContext, d) }; close() }
                         .onFailure { ui.error = it.message ?: "no answer" }
                 }
             }
@@ -283,3 +331,28 @@ internal fun checkLine(rel: AppUpdate.Release?, beta: Boolean, installed: Long =
 }
 
 private const val CHECKING = "Checking GitHub."
+
+/**
+ * The answer of an install session ([AppUpdate.installSession]). Android first asks the user to confirm: this opens its screen.
+ * A failure opens the Android installer with the APK alone, so the update still goes on.
+ */
+class InstallResultReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val status = intent.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, android.content.pm.PackageInstaller.STATUS_FAILURE)
+        when (status) {
+            android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                @Suppress("DEPRECATION")
+                val confirm = (if (android.os.Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java) else intent.getParcelableExtra(Intent.EXTRA_INTENT)) ?: return
+                context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            // The user said no: nothing more.
+            android.content.pm.PackageInstaller.STATUS_SUCCESS, android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED -> {}
+            else -> {
+                Logs.w("AppUpdate", "install failed ($status): ${intent.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE)}")
+                intent.getStringExtra(EXTRA_APK)?.let { File(it) }?.takeIf { it.isFile }?.let { AppUpdate.installView(context, it) }
+            }
+        }
+    }
+
+    companion object { const val EXTRA_APK = "apk" }
+}

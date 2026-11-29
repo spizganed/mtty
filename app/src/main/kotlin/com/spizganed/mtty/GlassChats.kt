@@ -100,6 +100,7 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
     var limit by rememberSaveable(folder, q) { mutableStateOf(HISTORY_PAGE) }
     val folders = remember(history, folder) { historyFolders(history.orEmpty(), folder) }
     val installed = CONTINUE_AGENTS.filter { a -> agents.isEmpty() || agents.firstOrNull { it.id == a }?.installed == true }
+    traceBegin("Chats:page")
     GlassFrame("Chats", menu = onMenu) {
         LazyColumn(
             Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m },
@@ -164,6 +165,7 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
             historyItems(search, history, cq.text, folder.takeIf { q.isEmpty() }, limit, p, onMore = { limit += HISTORY_PAGE }, onResume = onResume, onHold = { held = it }, pinned = pins, openHits = live.isNotEmpty())
         }
     }
+    traceEnd()
     // The actions of an earlier chat (a hold on its row).
     held?.let { e ->
         GlassAlert(
@@ -206,6 +208,7 @@ private fun SessionRow(
     mttyd: Mttyd, s: Session, pinned: Boolean, new: Boolean, menu: Boolean, onMenu: (Boolean) -> Unit,
     onOpen: () -> Unit, onPin: () -> Unit, onRead: () -> Unit, onCopy: () -> Unit, modifier: Modifier = Modifier,
 ) {
+    traceBegin("Chats:sessionRow")
     val p = glassPaletteOf()
     val shape = RoundedCornerShape(GlassTokens.groupRadius)
     val view = androidx.compose.ui.platform.LocalView.current
@@ -265,6 +268,7 @@ private fun SessionRow(
             GlassMenuItem("Close Chat", Icons.Rounded.Close, destructive = true) { onMenu(false); mttyd.kill(s.name) }
         }
     }
+    traceEnd()
 }
 
 /**

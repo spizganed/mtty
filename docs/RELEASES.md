@@ -33,6 +33,8 @@ Examples: 1.0.10 = 100,109,999. 1.0.11-beta.1 = 100,110,001. 1.0.11 = 100,119,99
 ## The updater
 
 - About has "Update Channel: Stable / Beta". Stable is the default. A saved value "nightly" counts as Beta.
+- Each release has the APK and its dex metadata: `mtty-<v>.dm` (Android 12 and newer) and `mtty-<v>-api28.dm` (Android 9 to 11). `scripts/dex-metadata.sh` copies them from the build (`output-metadata.json`, `baselineProfiles`). The updater installs in an install session (`AppUpdate.installSession`): base.apk and the matching base.dm, so Android compiles the app with its baseline profile at the install. A sideloaded APK alone runs interpreted until the phone compiles it while idle and charging; its cold start frames were 2 to 4 times longer. With no `.dm`, or when the session fails, the updater installs the APK alone (the Android installer).
+- Test of the install session on the phone (Dev build): build with `-PmttyProfile` (a debuggable build is never compiled ahead of time and gets no `.dm`), push an APK and its `.dm` to `/sdcard/Android/data/com.spizganed.mtty.dev/files/`, then `adb shell am broadcast -n com.spizganed.mtty.dev/com.spizganed.mtty.DebugInstall --es apk <name> --es dm <name>`, confirm, and check `dumpsys package dexopt` for `status=speed-profile`.
 - Stable offers the newest stable release. Beta offers the newest of both channels, by version code: a new stable release wins over an older beta.
 - The updater compares version codes, not names. A phone on a beta that moves back to Stable gets no offer of an older stable release: Android refuses a downgrade. Check Now says so, and the next stable release comes as a normal update.
 - About shows "Beta build of commit <hash>" in a beta build (`BuildConfig.CHANNEL`).
