@@ -111,13 +111,15 @@ internal fun historyFolders(list: List<HistoryEntry>, picked: String?): List<Str
  * outside mtty first ("Running Elsewhere"), then a section for each day range ([historySection]), newest first. [folder] keeps
  * only the chats of one folder (the chips); then the detail line leaves the folder out. The list shows [limit] chats and a
  * "Show More" row. Then the chats whose messages hold the text. A tap resumes a chat (it opens when its session shows up).
+ * [openHits]: an open chat on the page matches the search, so "No chat matches" does not show.
  */
 internal fun LazyListScope.historyItems(
     s: HistorySearch, list: List<HistoryEntry>?, q: String, folder: String?, limit: Int, p: GlassTokens.Palette,
     onMore: () -> Unit, onResume: (HistoryEntry) -> Unit, onHold: (HistoryEntry) -> Unit, pinned: Set<String> = emptySet(),
+    openHits: Boolean = false,
 ) {
     if (list == null) item(key = "h-loading") { GlassNote("Loading") }
-    else if (s.matches.isEmpty() && s.inText.isEmpty() && q.isNotEmpty()) item(key = "h-none") { GlassNote(if (q.length >= 2) "No chat matches \"$q\"." else "No chat matches.") }
+    else if (s.matches.isEmpty() && s.inText.isEmpty() && q.isNotEmpty() && !openHits) item(key = "h-none") { GlassNote(if (q.length >= 2) "No chat matches \"$q\"." else "No chat matches.") }
     val now = System.currentTimeMillis()
     // A pinned chat shows in Pinned on top, not here.
     val rows = s.matches.filter { (folder == null || it.cwd == folder) && it.id !in pinned }.sortedWith(compareByDescending<HistoryEntry> { it.external }.thenByDescending { it.modified })

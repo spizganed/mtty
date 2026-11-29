@@ -6,7 +6,7 @@ export const TOOLS = {
   hermes: { terminal: 'Bash', read_file: 'Read', write_file: 'Write', patch: 'Edit', search_files: 'Grep', delegate_task: 'Task' },
   pi: { bash: 'Bash', read: 'Read', write: 'Write', edit: 'Edit', find: 'Glob', grep: 'Grep', ls: 'LS', task: 'Task' },
   // Codex: the function names of its rollout and of its app-server items.
-  codex: { exec_command: 'Bash', shell: 'Bash', local_shell: 'Bash', container_exec: 'Bash', shell_command: 'Bash', apply_patch: 'Edit', web_search: 'WebSearch', spawn_agent: 'Task' },
+  codex: { exec_command: 'Bash', shell: 'Bash', local_shell: 'Bash', container_exec: 'Bash', shell_command: 'Bash', view_image: 'Read', apply_patch: 'Edit', web_search: 'WebSearch', spawn_agent: 'Task' },
   // ACP: the tool kind of the protocol. DeepSeek Harness sends kind "other" and the tool name as the title: acpTitle.
   acp: { execute: 'Bash', edit: 'Edit', read: 'Read', search: 'Grep', fetch: 'WebFetch', delete: 'Bash', move: 'Bash' },
   // Antigravity: the tool names of its own transcript (brain/<id>/.system_generated/logs/transcript.jsonl).

@@ -8,7 +8,8 @@ trap 'pt kill $A >/dev/null 2>&1; pt kill $B >/dev/null 2>&1' EXIT
 step "two chat-only OpenCode chats, one message in the first"
 PT_HEADLESS=1 pt new $B $D opencode >/dev/null || fail "pt new $B"
 PT_HEADLESS=1 pt new $A $D opencode >/dev/null || fail "pt new $A"
-see "$A" 30; tap "$A"
+# Many open chats push the new row under the screen: the search finds it by its name.
+see "Search, or codex: text" 30; tap "Search, or codex: text"; pp type "$A" >/dev/null; see "sandbox · OpenCode" 30; tap "sandbox · OpenCode" # the row, not the text in the field
 pt send $A "$MSG" >/dev/null || fail "pt send"
 see "$MSG" 30
 title() { pt sessions | awk -F '\t' -v n="$1" '$1 == n { print $4 }' | cut -c1-24; }

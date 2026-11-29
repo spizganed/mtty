@@ -24,6 +24,7 @@ What each agent (harness) can do in mtty, and how to keep them level. The truth 
 | Image attach | yes | yes | yes | yes (terminal: an `@path` mention; chat: base64) | yes | yes | yes (chat) |
 | Stop | yes | yes | yes | yes | yes | yes | yes (chat) |
 | Background self-update off | yes (`DISABLE_AUTOUPDATER`; it downloads and writes a 370 MB file during a chat; Tools updates it) | not needed (a version check only; mtty reads its notice) | not needed (it only tells of an update by default) | not needed (a version check only) | not needed | not needed | not needed |
+| A Read of a picture shows the picture in the open tool call | yes | yes (view_image) | yes | yes | yes (read_file) | yes (read) | yes (ACP read) |
 | Background tasks chip and sheet (shells, monitors, scheduled jobs) | yes (the terminal: the footer count and the CronCreate results; chat only: `task_started` events and the CronCreate results of the run) | no (no background shell event) | no (no background shell) | no | no | no (ACP client terminals end with their tool call) | no |
 | Model and effort | yes | yes | yes | yes | model only | effort in chat only (Antigravity), model only (Cursor) | model only |
 | Permission modes (plan, accept edits, auto) | yes | yes (plan: chat only, `collaborationMode`) | plan (chat only: the plan agent) | no | if the agent names them | yes (Antigravity, chat only) | no |

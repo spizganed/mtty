@@ -1410,6 +1410,11 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
                 ToolInset(v.take(TOOL_TEXT_MAX), mono, p.label, p)
             }
             if (edit != null) EditDiff(edit.first, edit.second, item.input["file_path"].orEmpty())
+            // A Read of a picture shows the picture (tools.js gives every agent the Claude Code names), so a screenshot the
+            // agent looked at is in the chat, not only its path.
+            val pic = item.input["file_path"]?.takeIf { item.name == "Read" && GLASS_IMAGE.containsMatchIn(it) }
+            val mttyd = LocalMttyd.current
+            if (pic != null && mttyd != null) Box(Modifier.padding(top = 8.dp)) { GlassImageRow(listOf(pic), mttyd, start = true) }
             Text("Result", Modifier.padding(top = 8.dp, bottom = 4.dp), style = GlassTokens.caption1, color = p.secondary)
             Box(Modifier.padding(bottom = 4.dp)) {
                 ToolInset(item.result?.take(TOOL_TEXT_MAX)?.ifBlank { "No output" } ?: "Running", mono, if (item.error) error else p.label, p)

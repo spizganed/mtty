@@ -408,11 +408,12 @@ export function codexItems(line) {
     return [{ id: p.call_id || id, kind: 'tool', name: 'TodoWrite', input: { todos }, ts }];
   }
   if (p.type === 'function_call') {
-    // Any other tool (view_image, an MCP tool) keeps its name and its arguments.
+    // Any other tool keeps its arguments, in the field names of the app (view_image is Read with file_path). An MCP tool keeps its name.
     let args = p.arguments;
     if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = { arguments: args }; } }
-    const input = Object.fromEntries(Object.entries(args && typeof args === 'object' ? args : {}).map(([k, v]) => [k, typeof v === 'string' ? cut(v) : JSON.stringify(v)]));
-    return [{ id: p.call_id || id, kind: 'tool', name: toolName('codex', p.name || 'tool'), input, ts }];
+    const name = toolName('codex', p.name || 'tool');
+    const input = toolInput(name, Object.fromEntries(Object.entries(args && typeof args === 'object' ? args : {}).map(([k, v]) => [k, typeof v === 'string' ? cut(v) : JSON.stringify(v)])));
+    return [{ id: p.call_id || id, kind: 'tool', name, input, ts }];
   }
   if (p.type === 'custom_tool_call') {
     const input = String(p.input || '');

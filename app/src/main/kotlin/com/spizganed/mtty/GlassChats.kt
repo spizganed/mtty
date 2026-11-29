@@ -86,7 +86,9 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
     val cq = remember(query) { chatQuery(query) }
     val q = query.trim()
     val unread = unreadSessions()
-    fun hit(s: Session) = cq.agentOk(s.window) && (cq.text.isEmpty() || listOf(s.title, s.path, agentLabel(s.window)).any { it.contains(cq.text, ignoreCase = true) })
+    // The name too: a chat with no title shows its name in the row.
+    fun hit(s: Session) = cq.agentOk(s.window) && (cq.text.isEmpty() ||
+        listOf(s.title, s.name, s.path, agentLabel(s.window)).any { it.contains(cq.text, ignoreCase = true) })
     // The chats that need you come first, as in the menu drawer. A pinned one shows in Pinned.
     val live = remember(sessions, cq, unread) { activeOrder(sessions.filter(::hit), unread) }
     val pinnedLive = live.filter { Pins.of(it) in pins }
@@ -159,7 +161,7 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
                     items(folders, key = { it }) { f -> GlassChip(historyFolder(f), folder == f, null, null) { folder = if (folder == f) null else f } }
                 }
             }
-            historyItems(search, history, cq.text, folder.takeIf { q.isEmpty() }, limit, p, onMore = { limit += HISTORY_PAGE }, onResume = onResume, onHold = { held = it }, pinned = pins)
+            historyItems(search, history, cq.text, folder.takeIf { q.isEmpty() }, limit, p, onMore = { limit += HISTORY_PAGE }, onResume = onResume, onHold = { held = it }, pinned = pins, openHits = live.isNotEmpty())
         }
     }
     // The actions of an earlier chat (a hold on its row).
