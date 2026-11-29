@@ -332,11 +332,5 @@ internal fun SessionSheets(link: Mttyd, window: SessionWindow, name: String?) {
     if (window.usageOpen && name != null) UsageScreen(usage, current?.title?.ifBlank { null } ?: current?.name ?: name, link.localAi.stats.collectAsState().value) { window.usageOpen = false }
 }
 
-/** The intent extras of a bubble that asks the app to open a path in Files or a page of Settings. */
-internal const val EXTRA_OPEN_PATH = "openPath"
-internal const val EXTRA_OPEN_DIR = "openDir"
-internal const val EXTRA_OPEN_LINE = "openLine"
-/** A bubble asks the app to open the Changes screen on this folder, at the file of EXTRA_CHANGES_FILE (relative to the repo, or absolute). */
-internal const val EXTRA_CHANGES = "openChanges"
-internal const val EXTRA_CHANGES_FILE = "openChangesFile"
+/** The intent extra of a bubble that asks the app to open a page of Settings. */
 internal const val EXTRA_SETTINGS_PAGE = "settingsPage"

@@ -28,7 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -358,7 +357,7 @@ private fun SyncMenuRow(title: String, icon: androidx.compose.ui.graphics.vector
         GlassRow(title, icon = icon, detail = detail, copy = false, destructive = bad, trailing = {
             GlassIconButton(Icons.Rounded.MoreVert, "Actions for $title", { open = true })
         }) { open = true }
-        DropdownMenu(open, { open = false }) {
+        GlassDropdownMenu(open, { open = false }) {
             menu.forEach { (label, i, go) -> GlassMenuItem(label, i, destructive = label == "Remove") { open = false; go() } }
         }
     }

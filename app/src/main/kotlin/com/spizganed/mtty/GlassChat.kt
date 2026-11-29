@@ -147,6 +147,8 @@ fun GlassChat(
     val attached by mttyd.wanted.collectAsState()
     var kept by remember { mutableStateOf(live) }
     if (attached == name) SideEffect { kept = live }
+    // The chat in view is read; a chat that slides out is not in view.
+    SeenEffect(name.takeIf { attached == name })
     // A short reset with no rows (a new link, a status write) keeps the old rows (steadyItems).
     val items = steadyItems(if (attached == name) live else kept)
     val sessions by mttyd.sessions.collectAsState()
@@ -326,10 +328,7 @@ fun GlassChat(
                 ) {
                     Box {
                         GlassIconButton(Icons.Rounded.AccountTree, if (subagents.size == 1) "Subagent: 1" else "Subagents: ${subagents.size}", { subagentsOpen = true })
-                        if (subagents.size > 1) Text(
-                            if (subagents.size > 99) "99+" else "${subagents.size}", Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(50)).background(p.label).padding(horizontal = 5.dp),
-                            style = GlassTokens.caption1.copy(fontWeight = FontWeight.SemiBold), color = p.content,
-                        )
+                        if (subagents.size > 1) GlassCountBadge(subagents.size)
                     }
                 }
             }

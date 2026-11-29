@@ -22,7 +22,6 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -192,7 +191,7 @@ internal fun MttySyncSettings() {
                     GlassRow(c.path.substringAfterLast('/'), detail = "${c.path}  ·  kept: ${c.keptBy}, saved: ${c.savedBy}", icon = Icons.Rounded.Warning, copy = false, trailing = {
                         Box {
                             GlassButton("Resolve") { menu = true }
-                            DropdownMenu(menu, { menu = false }) {
+                            GlassDropdownMenu(menu, { menu = false }) {
                                 GlassMenuItem("Keep This", Icons.Rounded.Folder) { menu = false; act("resolve", "id" to c.id, "keep" to "kept") }
                                 GlassMenuItem("Use Saved", Icons.Rounded.Folder) { menu = false; act("resolve", "id" to c.id, "keep" to "saved") }
                                 GlassMenuItem("Keep Both", Icons.Rounded.Add) { menu = false; act("resolve", "id" to c.id, "keep" to "both") }

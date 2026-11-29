@@ -18,7 +18,6 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SmartToy
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -127,7 +126,7 @@ fun SchedulesSettings(mttyd: Mttyd) {
                             leading = brandOfHarness(s.harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 24.dp) } },
                             trailing = { GlassSwitch(s.on) { on -> mttyd.send("schedule-save", "schedule" to s.copy(on = on).json()) } },
                         ) { menu = s.id }
-                        DropdownMenu(menu == s.id, { menu = null }) {
+                        GlassDropdownMenu(menu == s.id, { menu = null }) {
                             GlassMenuItem("Run Now", Icons.Rounded.PlayArrow) { menu = null; mttyd.send("schedule-run", "id" to s.id) }
                             GlassMenuItem("Edit…", Icons.Rounded.Edit) { menu = null; editing = s }
                             GlassMenuItem("Remove", Icons.Rounded.Delete, destructive = true) { menu = null; mttyd.send("schedule-remove", "id" to s.id) }
@@ -164,7 +163,7 @@ private fun ScheduleEditor(start: Schedule, agents: List<Agent>, onSave: (Schedu
             Box {
                 var pick by remember { mutableStateOf(false) }
                 GlassRow("Agent", icon = Icons.Rounded.SmartToy, value = agents.firstOrNull { it.id == s.harness }?.name ?: agentLabel(s.harness), chevron = true) { pick = true }
-                DropdownMenu(pick, { pick = false }) {
+                GlassDropdownMenu(pick, { pick = false }) {
                     agents.forEach { a -> GlassMenuItem(a.name, Icons.Rounded.SmartToy, trailing = if (a.id == s.harness) ({ androidx.compose.material3.Icon(Icons.Rounded.Check, null) }) else null) { s = s.copy(harness = a.id); pick = false } }
                 }
             }

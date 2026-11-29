@@ -89,7 +89,6 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -287,8 +286,7 @@ class MainActivity : ComponentActivity() {
                             }
                             Main(
                                 mttyd, term, hidden, launch, app.mainWindow, wantServices = wantServices, servicesOpened = { wantServices = false },
-                                wantFiles = wantFiles, filesOpened = { wantFiles = null }, wantSettings = wantSettings, settingsOpened = { wantSettings = null },
-                                wantChanges = wantChanges, changesOpened = { wantChanges = null },
+                                wantSettings = wantSettings, settingsOpened = { wantSettings = null },
                             )
                         }
                         else -> SetupScreen(
@@ -324,21 +322,14 @@ class MainActivity : ComponentActivity() {
         // MainActivity is exported: any app can send these extras, so each one is checked.
         intent?.getStringExtra(Notify.EXTRA_SESSION)?.takeIf { SESSION_NAME.matches(it) }?.let { mttyd.attach(it) }
         if (intent?.getBooleanExtra(Notify.EXTRA_SERVICES, false) == true) wantServices = true
-        // A bubble asks the app to open a path in Files, or a page of Settings (BubbleHost).
-        intent?.getStringExtra(EXTRA_OPEN_PATH)?.takeIf { it.startsWith("/") && it.length <= 4096 && '\u0000' !in it }
-            ?.let { wantFiles = Event.Opened(it, intent.getBooleanExtra(EXTRA_OPEN_DIR, false), intent.getIntExtra(EXTRA_OPEN_LINE, 0).takeIf { n -> n > 0 }) }
+        // A bubble asks the app to open a page of Settings (BubbleHost).
         intent?.getStringExtra(EXTRA_SETTINGS_PAGE)?.takeIf { it.length <= 64 }?.let { wantSettings = it }
-        intent?.getStringExtra(EXTRA_CHANGES)?.takeIf { it.startsWith("/") && it.length <= 4096 && '\u0000' !in it }
-            ?.let { wantChanges = it to intent.getStringExtra(EXTRA_CHANGES_FILE)?.takeIf { f -> f.length <= 4096 && '\u0000' !in f } }
     }
 
     private companion object { val SESSION_NAME = Regex("[\\w.-]{1,64}") }
 
-    /** Set by a bubble: the next frame opens Files on this path, or Settings on this page. */
-    private var wantFiles by mutableStateOf<Event.Opened?>(null)
+    /** Set by a bubble: the next frame opens Settings on this page. */
     private var wantSettings by mutableStateOf<String?>(null)
-    /** Set by a bubble: the next frame opens the Changes screen on (folder, file). */
-    private var wantChanges by mutableStateOf<Pair<String, String?>?>(null)
 
     /** Set by the services notification: the next frame opens the Services screen. */
     private var wantServices by mutableStateOf(false)
@@ -391,9 +382,7 @@ internal fun LogoHead(height: Int, tint: Color = MaterialTheme.colorScheme.onSur
 private fun Main(
     mttyd: Mttyd, term: Term, hiddenModels: HiddenModels, launch: LaunchPrefs, window: SessionWindow,
     wantServices: Boolean = false, servicesOpened: () -> Unit = {},
-    wantFiles: Event.Opened? = null, filesOpened: () -> Unit = {},
     wantSettings: String? = null, settingsOpened: () -> Unit = {},
-    wantChanges: Pair<String, String?>? = null, changesOpened: () -> Unit = {},
 ) {
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val connected by mttyd.connected.collectAsState()
@@ -496,10 +485,8 @@ private fun Main(
     SessionEvents(mttyd, window, snackbar, host)
     // Requests on connect (slash hints, models, agents) and the attach of the terminal: the same effect as in a bubble.
     SessionLinkEffects(mttyd, term, wanted, follow = false, termView = true)
-    // A path from a bubble or another window: Files opens it. A Settings page from a bubble: Settings opens it.
-    LaunchedEffect(wantFiles) { wantFiles?.let { host.openPath(it); filesOpened() } }
+    // A Settings page from a bubble: Settings opens it.
     LaunchedEffect(wantSettings) { wantSettings?.let { host.openSettings(it); settingsOpened() } }
-    LaunchedEffect(wantChanges) { wantChanges?.let { host.openChanges(it.first, it.second); changesOpened() } }
     LaunchedEffect(sessions, connected) {
         if (connected && wanted == null && sessions.isNotEmpty()) mttyd.attach((sessions.firstOrNull { it.name == launch.lastSession } ?: sessions.first()).name)
     }
@@ -712,7 +699,7 @@ internal fun Modifier.sessionMenu(label: String, onOpen: () -> Unit) = clickable
  */
 @Composable
 internal fun SessionMenu(open: Boolean, onDismiss: () -> Unit, closeLabel: String, onClose: () -> Unit, onSearch: (() -> Unit)? = null, onChatOnly: (() -> Unit)? = null) {
-    DropdownMenu(open, onDismiss) {
+    GlassDropdownMenu(open, onDismiss) {
         // Only while the terminal shows: the search finds text in its history.
         if (onSearch != null) GlassMenuItem("Search the terminal", androidx.compose.material.icons.Icons.Rounded.Search) { onDismiss(); onSearch() }
         // The agent goes on with the same conversation in chat only (no terminal screen).

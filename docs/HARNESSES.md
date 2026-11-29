@@ -31,6 +31,7 @@ What each agent (harness) can do in mtty, and how to keep them level. The truth 
 | Live chat title | own (transcript; the terminal: window title) | made (Haiku, first message) | own (database) | made | own (database) | own when the agent sends `session_info_update`, else made (Cursor, Grok) | made |
 | Retry shown beside the working spinner | chat only | chat only | chat only | chat only | no | no | no |
 | Done alert with the reply | yes | yes (the terminal: `task_complete` of the rollout) | chat only | yes (the terminal: `agent_end` of the extension) | chat only | chat only | yes |
+| New reply mark (menu count, drawer dot; `Unread.kt`, from the done alert) | yes | yes (the terminal: `task_complete` of the rollout) | chat only | yes (the terminal: `agent_end` of the extension) | chat only | chat only | yes |
 | Show Steps (subagents) | yes | yes (`spawn_agent`, not run live) | yes | yes | yes | yes (Antigravity), no (Cursor) | no |
 | Task notifications as their own row | yes | no (no task event) | no | no | no | Antigravity (a subagent that ended) | no |
 | Resume from History | yes | yes | yes | yes | yes | both modes (Antigravity), chat only (Cursor) | chat only |

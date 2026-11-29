@@ -30,6 +30,8 @@ class App : Application() {
     val mttySync by lazy { MttySync(this) }
     val syncNetwork by lazy { SyncNetwork(this) }
     val services by lazy { Services(this, userland) }
+    /** The sessions with a reply not seen yet (the menu button and the menu drawer show them). */
+    val unread = Unread()
 
     /** A link of its own to mttyd. A bubble follows one session; the shared link follows the one in the app. */
     fun newLink() = Mttyd(MTTYD_URL)
@@ -145,6 +147,7 @@ class App : Application() {
         // An alert comes only while the app is out of focus: with the app in front the user sees the sessions.
         scope.launch {
             mttyd.events.collect { e ->
+                if (e is Event.Alert && e.kind == "done") unread.done(e.session)
                 if (e is Event.Alert && !foreground) {
                     val s = mttyd.sessions.value.firstOrNull { it.name == e.session }
                     Notify.alert(this@App, e, s?.window, s?.prompt, s?.path)

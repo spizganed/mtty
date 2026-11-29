@@ -46,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -160,7 +161,11 @@ fun GlassFrame(
             Modifier.fillMaxWidth().height(GlassBarHeight).padding(horizontal = GlassTokens.margin),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (menu != null) GlassIconButton(Icons.Rounded.Menu, "Open menu", menu)
+            if (menu != null) {
+                // A top page of the home: no session is in view, so every session with a new reply counts.
+                val sessions by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).mttyd.sessions.collectAsState()
+                GlassMenuIconButton("Open menu", unreadCount(sessions, null), menu)
+            }
             else {
                 val dispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
                 GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", { onBack?.invoke() ?: dispatcher?.onBackPressed() })

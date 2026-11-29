@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -93,7 +94,7 @@ internal fun GlassSessionTop(
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
     ) {
         val swipe = with(LocalDensity.current) { GlassTokens.hit.toPx() }
-        if (onTab != null && tabs.isNotEmpty()) GlassIconButton(Icons.Rounded.Menu, "Open sessions", { drawer = true })
+        if (onTab != null && tabs.isNotEmpty()) GlassMenuIconButton("Open sessions", unreadCount(tabs, current)) { drawer = true }
         leading()
         Row(
             Modifier.weight(1f).heightIn(min = GlassTokens.hit).glass(RoundedCornerShape(50))
@@ -183,6 +184,7 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
     val desktopRow = rememberPref(prefs, TABBAR_DESKTOP) { it.getBoolean(TABBAR_DESKTOP, false) }
     val history by (nav?.history ?: remember { kotlinx.coroutines.flow.MutableStateFlow<List<HistoryEntry>?>(null) }).collectAsState()
     val groups = remember(tabs, history, current) { drawerGroups(tabs, history.orEmpty(), current) }
+    val unread = unreadSessions()
     // The panel slides in from the start edge and slides back out on every close, as the fade of the dim part runs.
     val slide = remember { androidx.compose.animation.core.Animatable(-1f) }
     val leave = GlassMotion.collapse<Float>()
@@ -218,7 +220,8 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                         GlassGroup(header = folderName(g.path) ?: "Other") {
                             g.sessions.forEach { s ->
                                 val harness = s.window.takeIf { it != "shell" }
-                                val state = when { s.prompt != null -> "Waiting for you"; s.busy -> "Working"; harness == null -> "Shell"; else -> "Open" }
+                                val new = s.name in unread && s.name != current
+                                val state = when { s.prompt != null -> "Waiting for you"; s.busy -> "Working"; new -> "New reply"; harness == null -> "Shell"; else -> "Open" }
                                 val title = if (harness == null) s.title.ifBlank { s.name } else s.title.ifBlank { "New chat" }
                                 row {
                                     GlassRow(
@@ -226,6 +229,8 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                                         leading = { DrawerMark(harness, if (s.name == current) p.accent else p.label) },
                                         trailing = {
                                             if (s.name == current) Icon(Icons.Rounded.Check, "Shown now", Modifier.size(22.dp), tint = p.accent)
+                                            // Apple Mail: an accent dot marks what is new. The detail says "New reply" too.
+                                            if (new) Box(Modifier.size(GlassTokens.unreadDot).clip(CircleShape).background(p.accent))
                                             if (nav != null) DrawerClose(title, armed == s.name) {
                                                 if (armed == s.name) { armed = null; nav.close(s); if (s.name == current) close() } else armed = s.name
                                             }
@@ -331,7 +336,7 @@ internal fun GlassMoreButton(content: @Composable ColumnScope.(close: () -> Unit
     val memory = LocalSwitchMemory.current
     Box(Modifier.onGloballyPositioned { center = it.boundsInRoot().center }) {
         GlassIconButton(Icons.Rounded.MoreHoriz, "More", { open = true })
-        androidx.compose.material3.DropdownMenu(open, { open = false }) { content({ open = false }, { memory.tapped = center }) }
+        GlassDropdownMenu(open, { open = false }) { content({ open = false }, { memory.tapped = center }) }
     }
 }
 
@@ -370,6 +375,8 @@ internal fun GlassTerminalBar(
 ) {
     val p = glassPaletteOf()
     var menu by remember { mutableStateOf(false) }
+    // The terminal of a session shows its replies too: it is read.
+    SeenEffect(session?.name)
     val harness = session?.window?.takeIf { it != "shell" }
     val waiting = session?.prompt != null
     val sub = when {

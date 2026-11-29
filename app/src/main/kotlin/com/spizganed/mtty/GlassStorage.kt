@@ -35,8 +35,6 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -93,7 +91,7 @@ internal fun GlassStorage(
                 if (canEdit) GlassIconButton(Icons.Rounded.Download, "Import files", onImport)
                 Box {
                     GlassIconButton(Icons.Rounded.MoreVert, "More actions", { menu = true })
-                    DropdownMenu(menu, { menu = false }) {
+                    GlassDropdownMenu(menu, { menu = false }) {
                         val check: @Composable () -> Unit = { androidx.compose.material3.Icon(Icons.Rounded.Check, "On", tint = glassPaletteOf().accent) }
                         listOf("name" to "Sort by Name", "date" to "Sort by Date", "size" to "Sort by Size").forEach { (key, label) ->
                             GlassMenuItem(label, Icons.AutoMirrored.Rounded.Sort, trailing = if (sort == key) check else null) {
@@ -233,9 +231,9 @@ private fun GlassFilesList(
                         }) else kind?.let { k -> { KindBadge(k) } },
                         onClick = { onOpen(e) },
                     )
-                    DropdownMenu(menuFor == e.name, { menuFor = null }) {
-                        DropdownMenuItem({ Text(if (e.dir) "Export as .tar" else "Export") }, { menuFor = null; onExport(e) }, leadingIcon = { androidx.compose.material3.Icon(Icons.Rounded.Download, null) })
-                        DropdownMenuItem({ Text("Delete", color = MaterialTheme.colorScheme.error) }, { menuFor = null; onDelete(e) }, leadingIcon = { androidx.compose.material3.Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) })
+                    GlassDropdownMenu(menuFor == e.name, { menuFor = null }) {
+                        GlassMenuItem(if (e.dir) "Export as .tar" else "Export", Icons.Rounded.Download) { menuFor = null; onExport(e) }
+                        GlassMenuItem("Delete", Icons.Rounded.Delete, destructive = true) { menuFor = null; onDelete(e) }
                     }
                 }
             }

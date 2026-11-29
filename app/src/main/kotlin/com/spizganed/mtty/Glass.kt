@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.foundation.BorderStroke
@@ -132,6 +133,8 @@ object GlassTokens {
     val gap: Dp = 12.dp
     val rowHeight: Dp = 56.dp
     val groupRadius: Dp = 20.dp
+    /** The dot of a session with a reply not seen yet (menu drawer). */
+    val unreadDot: Dp = 10.dp
     /** The dim over the screen behind a sheet: the same in light and dark. */
     val scrim = Color.Black.copy(alpha = 0.45f)
     /** Text on [scrim] (the "+3" on the last picture of a row): the same in light and dark. */
@@ -671,7 +674,7 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
                 )
                 }
                 // Apple: a context menu holds the actions of one item. "Close" removes the chat from the list; its history stays.
-                androidx.compose.material3.DropdownMenu(menuOf == s.name, { menuOf = null }) {
+                GlassDropdownMenu(menuOf == s.name, { menuOf = null }) {
                     GlassMenuItem("Close Chat", androidx.compose.material.icons.Icons.Rounded.Close, destructive = true) { menuOf = null; mttyd.kill(s.name) }
                 }
                 }
@@ -859,7 +862,51 @@ fun GlassMenuButton(label: String = "More", icon: ImageVector = Icons.Rounded.Mo
     var open by remember { mutableStateOf(false) }
     Box {
         GlassIconButton(icon, label, { open = true })
-        androidx.compose.material3.DropdownMenu(open, { open = false }) { content { open = false } }
+        GlassDropdownMenu(open, { open = false }) { content { open = false } }
+    }
+}
+
+/**
+ * The popup menu of Glass: every popup menu of the app uses it (Apple: a menu is a glass panel). A popup is its own window, so
+ * the blur of [LocalGlassHaze] cannot reach it: the panel is the glass tint over the group fill, with the glass edge, the shadow
+ * and the group radius of [Modifier.glass]. Items are [GlassMenuItem].
+ */
+@Composable
+fun GlassDropdownMenu(
+    expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = Modifier,
+    offset: androidx.compose.ui.unit.DpOffset = androidx.compose.ui.unit.DpOffset(0.dp, 0.dp),
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val p = glassPaletteOf()
+    val fill = remember(p) { p.glass.compositeOver(p.group) }
+    androidx.compose.material3.DropdownMenu(
+        expanded, onDismissRequest, modifier, offset = offset,
+        shape = RoundedCornerShape(GlassTokens.groupRadius), containerColor = fill, tonalElevation = 0.dp, shadowElevation = 8.dp,
+        border = BorderStroke(1.dp, Brush.linearGradient(listOf(p.glassEdge, p.glassEdge.copy(alpha = 0.08f)))),
+        content = content,
+    )
+}
+
+/**
+ * A count on the top end of a round button ([GlassIconButton] in a Box): white for a plain count, the accent for something new
+ * that waits for you ([accent]). Over 99 it shows "99+".
+ */
+@Composable
+fun androidx.compose.foundation.layout.BoxScope.GlassCountBadge(n: Int, accent: Boolean = false) {
+    val p = glassPaletteOf()
+    Text(
+        if (n > 99) "99+" else "$n",
+        Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(50)).background(if (accent) p.accent else p.label).padding(horizontal = 5.dp),
+        style = GlassTokens.caption1.copy(fontWeight = FontWeight.SemiBold), color = if (accent) p.onAccent else p.content,
+    )
+}
+
+/** The menu button of a page bar or a session bar. [unread]: the sessions with a reply not seen yet, as an accent count. */
+@Composable
+fun GlassMenuIconButton(label: String, unread: Int, onClick: () -> Unit) {
+    Box {
+        GlassIconButton(Icons.Rounded.Menu, if (unread == 0) label else "$label, $unread new", onClick)
+        if (unread > 0) GlassCountBadge(unread, accent = true)
     }
 }
 
