@@ -6,6 +6,8 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 1.0.11
+
 - Chats: pin a chat to keep it on top. Swipe a chat to the right to pin it, to the left to close it. Open chats show the start of the last reply.
 - Earlier chats are one list by day, with folder chips. Hold one for Preview, Resume, Pin, Continue in Another Agent, Copy Path or Remove.
 - Search "codex: text" finds only the chats of one agent. New Chat has Quick Start chips for your 3 newest starts.
