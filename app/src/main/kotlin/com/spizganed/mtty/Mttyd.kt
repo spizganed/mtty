@@ -180,6 +180,12 @@ data class SubagentStats(
 /** [percent] is 0 to 100. [resetsAt] is in epoch seconds. */
 data class Limit(val percent: Float, val resetsAt: Long)
 
+/**
+ * The plan limits of one account on the Usage page of all agents: [harness] ("claude", "claude_<id>", "codex"), [agent], its
+ * [name], [signedIn], [stale] (the numbers are older than a live answer), [at] (ms of the numbers, 0: unknown) and the limits.
+ */
+data class AccountUsage(val harness: String, val agent: String, val name: String, val signedIn: Boolean, val stale: Boolean, val at: Long, val usage: Usage)
+
 /** A limit with its own window, such as the 30 days of the Codex free plan. */
 data class Window(val label: String, val limit: Limit)
 
@@ -410,6 +416,8 @@ class Mttyd(private val url: String) {
     /** The answer to chat-size: the tokens of a saved chat before a resume. */
     val chatSize = MutableStateFlow<ChatSize?>(null)
     val usageHistory = MutableStateFlow<UsageHistory?>(null)
+    /** The plan limits of each Claude Code account and of Codex, for the Usage page of all agents (usage-all). */
+    val usageAll = MutableStateFlow<List<AccountUsage>?>(null)
     /** Offline speech (mttyd/voice.js): the state of the install, and the listeners of a dictation and of Read Aloud. */
     val voiceStatus = MutableStateFlow<VoiceStatus?>(null)
     @Volatile var onVoiceText: ((String, Boolean) -> Unit)? = null
@@ -742,6 +750,18 @@ class Mttyd(private val url: String) {
             )
             "voice-text" -> if (m.has("error")) onVoiceError?.invoke(m.getString("error")) else onVoiceText?.invoke(m.optString("text"), m.optBoolean("final"))
             "voice-speech" -> onVoiceSpeech?.invoke(m)
+            "usage-all" -> {
+                val list = m.getJSONArray("list")
+                usageAll.value = (0 until list.length()).map { i ->
+                    val o = list.getJSONObject(i)
+                    val w = o.optJSONArray("windows")
+                    AccountUsage(
+                        o.getString("harness"), o.getString("agent"), o.getString("name"), o.optBoolean("signedIn"), o.optBoolean("stale"), o.optLong("at"),
+                        Usage(o.optJSONObject("fiveHour")?.let(::limit), o.optJSONObject("sevenDay")?.let(::limit), null, null, null, null,
+                            windows = (0 until (w?.length() ?: 0)).map { j -> w!!.getJSONObject(j).let { x -> Window(x.optString("label"), limit(x)) } }),
+                    )
+                }
+            }
             "usage-history" -> {
                 val list = m.getJSONArray("days")
                 fun totals(a: JSONObject?) = a?.keys()?.asSequence()?.associateWith { k ->

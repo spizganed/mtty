@@ -4750,6 +4750,34 @@ function pollPlanAll(force) {
 }
 setInterval(() => pollPlanAll(false), 5000).unref();
 
+// The Usage page of all agents (usage-all): the plan limits of each Claude Code account and of Codex, with no chat open.
+// Each signed-in Claude account is asked again now (at most USAGE_ALL_WAIT ms); an account with no answer shows its kept
+// limits (limits.json) with their time. Codex has no usage API: the limits of its newest chat (its rollout) show.
+const USAGE_ALL_WAIT = 8000;
+async function usageAll() {
+  const accounts = claudeAccountList();
+  await Promise.race([
+    Promise.all(accounts.filter(a => a.signedIn).map(a => pollPlanUsage(a.harness).catch(() => {}))),
+    new Promise(r => setTimeout(r, USAGE_ALL_WAIT)),
+  ]);
+  const kept = readJson(LIMITS_FILE);
+  const list = accounts.map(a => {
+    const poll = planPoll.get(a.harness);
+    const k = kept[a.harness];
+    const data = poll?.data || k;
+    return {
+      harness: a.harness, agent: 'claude', name: a.name, signedIn: a.signedIn, stale: !!poll?.stale || !poll?.data,
+      fiveHour: data?.fiveHour || null, sevenDay: data?.sevenDay || null, windows: poll?.data?.windows || [], at: poll?.at || k?.at || 0,
+    };
+  });
+  const codex = chatFiles().find(f => f.harness === 'codex');
+  const cu = codex && codexUsage(codex.file);
+  if (cu && (cu.fiveHour || cu.sevenDay || cu.windows.length)) {
+    list.push({ harness: 'codex', agent: 'codex', name: 'Codex', signedIn: true, stale: true, fiveHour: cu.fiveHour, sevenDay: cu.sevenDay, windows: cu.windows, at: codex.modified });
+  }
+  return list;
+}
+
 // Follows one window: its transcript (new lines only) and its status JSON. Calls send with app messages.
 function reader(out, images) {
   let key = '', statusMtime = 0, sentUsage;
@@ -6221,6 +6249,7 @@ function serve(key) {
       'storage-scan': m => { const id = ++storageRun.n; storageScan(m.path, r => reply({ t: 'storage', ...r }), () => storageRun.n === id, !!m.fresh); },
       'storage-caches': m => { const id = ++cacheRun.n; storageCaches(r => reply({ t: 'storage-caches', ...r }), () => cacheRun.n === id, !!m.fresh); },
       'storage-projects': m => { const id = ++projRun.n; storageProjects(r => reply({ t: 'storage-projects', ...r }), () => projRun.n === id, !!m.fresh); },
+      'usage-all': async () => reply({ t: 'usage-all', list: await usageAll() }),
       'tmp-clean-state': () => reply({ t: 'tmp-clean', ...tmpCleanState(), running: tmpCleaning }),
       'tmp-clean': m => {
         if (typeof m.off === 'boolean') tmpCleanSave({ off: m.off });

@@ -54,7 +54,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** Ours: a limit at or above this percent shows in the error color. Color is not the only signal: the slice is near full too. */
-private const val GLASS_USAGE_HIGH = 90f
+internal const val GLASS_USAGE_HIGH = 90f
 
 /**
  * The usage button of the Glass chat: a glass circle with a dot for the first limit.
@@ -119,6 +119,10 @@ fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> 
         "Usage", subtitle = listOfNotNull(chat, usage?.model).joinToString(" · "),
         onBack = onClose,
     ) {
+        // The usage of every account, with no chat (UsageAllPage): one tap from the usage of this chat.
+        var all by remember { androidx.compose.runtime.mutableStateOf(false) }
+        GlassGroup { row { GlassRow("All Agents and Accounts", icon = Icons.Rounded.DataUsage, chevron = true) { all = true } } }
+        if (all) UsageAllPage((context.applicationContext as App).mttyd) { all = false }
         if (bars.none { it.key != "memory" }) GlassNote("This agent reports no limits.")
         // Hold a limit and drag it: the first one shows on the usage button.
         val bounds = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
@@ -244,7 +248,7 @@ private val ChartHeight = 96.dp
  * and folder. A tap on a bar shows its numbers. One series in each chart, so one color and no legend; rows give the numbers.
  */
 @Composable
-private fun UsageStats(h: UsageHistory) {
+internal fun UsageStats(h: UsageHistory) {
     val p = glassPaletteOf()
     val days = h.days.takeLast(CHART_DAYS)
     if (h.days.none { d -> d.agents.values.any { it.fresh > 0 } }) return

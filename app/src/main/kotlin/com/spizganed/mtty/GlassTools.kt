@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Adb
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -50,6 +51,7 @@ fun GlassTools(mttyd: Mttyd, onMenu: () -> Unit, onAdb: () -> Unit, onOpenAgent:
     var line by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<Agent?>(null) }
+    var usageOpen by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(MODULES.filter { userland.moduleInstalled(it) }.map { it.id }.toSet()) }
     LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents() }
     // The first look uses what mttyd knows; after an install, an update or a remove ends, mttyd looks again.
@@ -66,11 +68,14 @@ fun GlassTools(mttyd: Mttyd, onMenu: () -> Unit, onAdb: () -> Unit, onOpenAgent:
         }
     }
     val installed = agents.filter { it.installed || it.busy != null }
+    if (usageOpen) UsageAllPage(mttyd) { usageOpen = false }
     GlassFrame("Tools", menu = onMenu) {
         Column(
             Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m }.verticalScroll(rememberScrollState())
                 .padding(start = GlassTokens.margin, end = GlassTokens.margin, bottom = glassFoot()),
         ) {
+            // The usage of every agent and account, with no chat open (UsageAllPage).
+            GlassGroup { row { GlassRow("Usage", icon = androidx.compose.material.icons.Icons.Rounded.DataUsage, detail = "The limits of every account, and the tokens of all chats", chevron = true) { usageOpen = true } } }
             if (agents.isNotEmpty()) GlassGroup(
                 header = "Agents",
                 footer = if (installed.isEmpty()) "No agent is installed. Install one in Settings, Agents." else "An update installs the newest version. Your chats and settings stay.",
