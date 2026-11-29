@@ -39,7 +39,7 @@ The debug build is the app `com.spizganed.mtty.dev` ("mtty dev"). It installs be
 ## Tests
 
 ```sh
-node --test mttyd/*.test.js               # mttyd: about 340 tests, under 1 minute
+node mttyd/run-tests.mjs                  # mttyd: about 350 tests, under 1 minute; its temp folders go at the end
 bash tools/libghostty/build.sh host       # once: the host library that the terminal tests load
 sh gradlew :app:testDebugUnitTest :term:testDebugUnitTest
 sh scripts/docs-lint.sh                   # each path in the docs exists

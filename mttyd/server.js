@@ -41,6 +41,8 @@ import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
 import { lineMessage, searchLines, snippet } from './search.js';
+import { Worker } from 'node:worker_threads';
+import { TMP_AGE_CLOSED, TMP_AGE_IDLE } from './tmpclean.js';
 import { TITLE_KINDS, needsTitle, parseTitle, titlePrompt } from './titles.js';
 import { addUsage, lastDays, mergeDays, sumFacets, usageReader, dayOf } from './usagehistory.js';
 import { cleanSchedule, isDue, nextRun } from './schedules.js';
@@ -1784,6 +1786,27 @@ function peekChat(harness, id) {
     try { if (file && file !== HERMES_DB && statSync(file).size <= PEEK_FILE_MAX) list = readFileSync(file, 'utf8').split('\n').map(lineMessage).filter(Boolean); } catch {}
   }
   return list.slice(-PEEK_MAX).map(cut);
+}
+
+// The /tmp clean (tmpclean.js): every hour, and when the last session closes. Settings: on unless tmp-clean.json says off.
+// It runs in a worker thread, one at a time; the last result stays in the file for Storage, Space.
+const TMP_CLEAN = join(CONF, 'tmp-clean.json');
+let tmpCleaning = false;
+const tmpCleanState = () => ({ off: false, last: null, ...readJson(TMP_CLEAN) });
+function tmpCleanSave(patch) {
+  mkdirSync(CONF, { recursive: true });
+  writeAtomic(TMP_CLEAN, JSON.stringify({ ...tmpCleanState(), ...patch }));
+}
+/** Cleans /tmp of entries untouched for [maxAge] ms ([why]: hourly, closed or manual). [done] gets the new state. */
+async function tmpClean(maxAge, why, done = () => {}) {
+  if (tmpCleaning || (why !== 'manual' && tmpCleanState().off)) return;
+  tmpCleaning = true;
+  // The folders of the open chats in /tmp/claude-0 have the session id of the chat as their name: they stay.
+  const names = (await sessions().catch(() => [])).map(x => x.chat).filter(Boolean);
+  const worker = new Worker(new URL('./tmpclean.js', import.meta.url), { workerData: { tmpClean: true, root: '/tmp', maxAge, names } });
+  const end = r => { tmpCleaning = false; if (r) tmpCleanSave({ last: { ...r, why } }); done(tmpCleanState()); };
+  worker.once('message', end);
+  worker.once('error', e => { logError('tmp clean', e); end(null); });
 }
 
 // History search: the chats whose messages hold [q] (any case), newest first, with a quote around the first hit.
@@ -5439,6 +5462,7 @@ function watchSessions() {
   const missing = missingPolls;
   const last = new Map(); // session name -> { events, prompt, busy }
   let shape = null;
+  let lastCount = 0; // the sessions of the last pass: a drop to 0 cleans /tmp
   // The first look runs at once: a session that starts before the first timer tick is a change too.
   sessions().then(all => { if (shape === null) shape = all.map(s => `${s.name}:${s.window}`).sort().join(','); }, () => {});
   // One look at a time: a poke during a look runs one more look after it.
@@ -5464,6 +5488,9 @@ function watchSessions() {
     if (shape !== null && now !== shape && clients.size) for (const reply of clients) reply({ t: 'sessions', list: all, harness: harnessList() });
     shape = now;
     // The app holds its wake lock only while an agent works (wake): an idle phone can sleep.
+    // The last session closed: /tmp is cleaned of what is an hour old (tmpclean.js).
+    if (lastCount > 0 && all.length === 0) tmpClean(TMP_AGE_CLOSED, 'closed');
+    lastCount = all.length;
     const busy = all.some(x => x.busy);
     // Sent again each minute: the app sets it to true by itself for a schedule alarm.
     if (busy !== wakeBusy || Date.now() - wakeSentAt > 60_000) { wakeBusy = busy; wakeSentAt = Date.now(); for (const reply of clients) reply({ t: 'wake', busy }); }
@@ -6194,6 +6221,12 @@ function serve(key) {
       'storage-scan': m => { const id = ++storageRun.n; storageScan(m.path, r => reply({ t: 'storage', ...r }), () => storageRun.n === id, !!m.fresh); },
       'storage-caches': m => { const id = ++cacheRun.n; storageCaches(r => reply({ t: 'storage-caches', ...r }), () => cacheRun.n === id, !!m.fresh); },
       'storage-projects': m => { const id = ++projRun.n; storageProjects(r => reply({ t: 'storage-projects', ...r }), () => projRun.n === id, !!m.fresh); },
+      'tmp-clean-state': () => reply({ t: 'tmp-clean', ...tmpCleanState(), running: tmpCleaning }),
+      'tmp-clean': m => {
+        if (typeof m.off === 'boolean') tmpCleanSave({ off: m.off });
+        if (m.now) tmpClean(TMP_AGE_CLOSED, 'manual', st => reply({ t: 'tmp-clean', ...st, running: false }));
+        reply({ t: 'tmp-clean', ...tmpCleanState(), running: tmpCleaning });
+      },
       'storage-safe': () => { const id = ++safeRun.n; storageSafe(r => reply({ t: 'storage-safe', ...r }), () => safeRun.n === id); },
       'storage-clean': async m => { const freed = await storageClean(String(m.id)); reply({ t: 'storage-cleaned', id: m.id, freed }); },
       'tools-info': async m => {
@@ -6468,6 +6501,9 @@ if (MAIN) {
   for (const f of safeList(CONF)) if (f.endsWith('.port') && f !== 'mttyd.port') rmSync(join(CONF, f), { force: true });
   watchProjects();
   watchSessions();
+  // /tmp: a minute after the start, then every hour (tmpclean.js).
+  setTimeout(() => tmpClean(TMP_AGE_IDLE, 'hourly'), 60_000).unref?.();
+  setInterval(() => tmpClean(TMP_AGE_IDLE, 'hourly'), 3600_000).unref?.();
   serve(token());
   restoreOpenSessions();
 }

@@ -4,7 +4,8 @@
   "type": "module",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node run-tests.mjs"
   },
   "dependencies": {
     "@xterm/addon-serialize": "^0.13.0",

@@ -26,6 +26,6 @@ jobs:
       - name: mttyd packages
         run: npm ci --prefix mttyd
       - name: mttyd tests
-        run: node --test mttyd/*.test.js
+        run: node mttyd/run-tests.mjs
       - name: docs lint
         run: DOCS_LINT_NO_PATHS=1 sh scripts/docs-lint.sh

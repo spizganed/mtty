@@ -10,7 +10,7 @@
 // MTTY_AGY_MODELS (a file: the bridge writes the model list there, for the model list of the app),
 // MTTY_AGY_MCP (an MCP config file: its servers go to each session).
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { basename, dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -361,6 +361,10 @@ function main() {
   // saves the link to a file, and the chat shows the link (signIn). The link can also come on stderr.
   const authDir = mkdtempSync(join(tmpdir(), 'mtty-acp-auth-'));
   const authUrlFile = join(authDir, 'url');
+  // The folder goes with the bridge: each chat made one, and /tmp kept them all.
+  process.on('exit', () => { try { rmSync(authDir, { recursive: true, force: true }); } catch {} });
+  // A signal ends the bridge as before, through exit, so the folder goes then too.
+  for (const sig of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.once(sig, () => process.exit(128 + ({ SIGHUP: 1, SIGINT: 2, SIGTERM: 15 })[sig]));
   writeFileSync(join(authDir, 'xdg-open'), `#!/bin/sh\nprintf '%s\\n' "$1" >> '${authUrlFile}'\n`, { mode: 0o755 });
   const agentEnv = { ...process.env, BROWSER: join(authDir, 'xdg-open'), PATH: `${authDir}:${process.env.PATH}` };
   const agy = cmd.endsWith('.mjs') ? spawn(process.execPath, [cmd, ...args], { cwd, env: agentEnv, stdio: ['pipe', 'pipe', 'pipe'] }) : spawn(cmd, args, { cwd, env: agentEnv, stdio: ['pipe', 'pipe', 'pipe'] });

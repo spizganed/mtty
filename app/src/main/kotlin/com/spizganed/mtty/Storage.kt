@@ -73,8 +73,10 @@ internal fun StorageOverview(mttyd: Mttyd) {
     val safe by mttyd.storage.safe.collectAsState()
     val cleaned by mttyd.storage.cleaned.collectAsState()
     var asking by remember { mutableStateOf<SafeClean?>(null) }
-    LaunchedEffect(Unit) { mttyd.storage.scanSafe() }
-    GlassOverview(scan, disk, safe, cleaned, onClean = { asking = it }, onPath = { mttyd.storage.overviewPath.value = it }, onScan = { mttyd.storage.scanFolder(path, fresh = true); mttyd.storage.scanSafe() })
+    LaunchedEffect(Unit) { mttyd.storage.scanSafe(); mttyd.storage.tmpCleanState() }
+    val tmp by mttyd.storage.tmpClean.collectAsState()
+    GlassOverview(scan, disk, safe, cleaned, onClean = { asking = it }, onPath = { mttyd.storage.overviewPath.value = it }, onScan = { mttyd.storage.scanFolder(path, fresh = true); mttyd.storage.scanSafe() },
+        tmp = tmp, onTmpOff = { mttyd.storage.tmpCleanOff(it) }, onTmpNow = { mttyd.storage.tmpCleanNow() })
     asking?.let { c ->
         AlertDialog(
             onDismissRequest = { asking = null }, title = { Text("Clean ${c.label} (${bytesText(c.bytes)})?") },
@@ -112,7 +114,7 @@ private fun DeleteAsk(question: String, onDelete: () -> Unit, onCancel: () -> Un
 @Composable
 private fun GlassOverview(
     scan: StorageDir?, disk: android.os.StatFs, safe: SafeCleans?, cleaned: Pair<String, Long>?, onClean: (SafeClean) -> Unit,
-    onPath: (String) -> Unit, onScan: () -> Unit,
+    onPath: (String) -> Unit, onScan: () -> Unit, tmp: TmpClean?, onTmpOff: (Boolean) -> Unit, onTmpNow: () -> Unit,
 ) {
     GlassGroup(header = "Phone") {
         row {
@@ -122,6 +124,14 @@ private fun GlassOverview(
                 GlassBar(1f - disk.availableBytes.toFloat() / disk.totalBytes)
             }
         }
+    }
+    // The auto clean of /tmp (mttyd tmpclean.js): this Linux system never empties /tmp by a boot, so mttyd does it.
+    GlassGroup(
+        header = "Temp Folder",
+        footer = "Every hour mtty removes what nothing used for 6 h in /tmp, and what is 1 h old when the last session closes. Open files and the folders of open chats stay.",
+    ) {
+        row { GlassToggleRow("Clean /tmp by Itself", detail = tmp?.last?.let { "Last: ${bytesText(it.bytes)}, ${it.count} ${if (it.count == 1) "item" else "items"}, ${ago(it.at)}" } ?: "Not run yet", checked = tmp?.off != true, busy = tmp == null) { onTmpOff(!it) } }
+        row { if (tmp?.running == true) GlassRow("Cleaning", trailing = { GlassSpinner() }) else GlassActionRow("Clean Now", icon = Icons.Rounded.Delete, onClick = onTmpNow) }
     }
     // Safe to clean: each row names what goes, its size and the Clean button.
     GlassGroup(

@@ -35,6 +35,8 @@ decoders in `Mttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `mttyd/pr
 | `storage-projects` | `fresh` | Lists the folders of `~/projects`: `storage-projects` at once with `loading` rows, then one message each time a project has its branch, changed files and size, until `done`. |
 | `storage-safe` | | Lists the safe cleans that have something to remove: `storage-safe`, growing until `done`. |
 | `storage-clean` | `id` (`pip`, `gradle-logs`, `claude-tmp`) | Removes what that safe clean names now (mttyd finds the paths itself) and answers `storage-cleaned`. |
+| `tmp-clean-state` | | Answers `tmp-clean`. |
+| `tmp-clean` | `off` (true: no auto clean), `now` (true: clean now) | Changes the auto clean of `/tmp` (`tmpclean.js`, `~/.config/mtty/tmp-clean.json`). The auto clean runs a minute after mttyd starts and then every hour (entries untouched for 6 h), and when the last session closes (1 h). It keeps what a process holds open, sockets, pipes, locks, the folders of tmux and X, `mtty-attach`, the bridge transcripts and the `claude-0` folders of the open chats. Answers `tmp-clean`, and again when a clean that `now` started ends. |
 | `tools-info` | `fresh` | Asks for the version, the newest version, the sign-in state and the size of each installed agent and module. mttyd sends one `tools-info` for each, as each is ready. It keeps an agent answer for 10 min; `fresh` asks again. |
 | `schedules` | | Answers `schedules`. |
 | `schedule-save` | `schedule`: `{ id, name, cwd, harness, model, prompt, repeat (once, daily, weekdays, hours), at (HH:MM; once: YYYY-MM-DDTHH:MM), every (hours), on }` | Adds or replaces a scheduled chat (`schedules.js`, `~/.config/mtty/schedules.json`). A schedule that cannot run gives an error. Every client gets `schedules`. |
@@ -64,6 +66,7 @@ decoders in `Mttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `mttyd/pr
 | `storage-cleaned` | `id`, `freed` (bytes) |
 | `tools-info` | `kind` (`agent`, `module`), `id`, `version` (null: unknown), `latest` (the newest npm version, null: unknown), `update` (`latest` is higher), `signedIn` (true, false, or null when mttyd cannot tell: it only checks that a login file or key is there), `bytes` (size of the program on disk) |
 | `storage-deleted` | `path`, `freed` (bytes) |
+| `tmp-clean` | `off`, `running`, `last`: `{ count, bytes, at, why }` (`why`: `hourly`, `closed`, `manual`), or null before the first clean |
 | `schedules` | `list`: the schedules of `schedule-save`, each with `last` (ms of the last run, 0: none) and `next` (ms of the next run, null: none) |
 
 ## Other

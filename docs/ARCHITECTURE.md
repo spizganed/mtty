@@ -244,3 +244,8 @@ Every agent signs in through one sheet (`SignInSheet.kt`), the same for every ag
 - A window whose name starts with `_` is never a session (`sessionsNow`), and a new session name has no leading `_`.
 
 Why: the user stays in the app, with no terminal. The CLIs differ, so mttyd reads only what they print or pass to a browser, and drives their own screens instead of a copy of each login.
+
+## The /tmp clean
+
+The Linux system of mtty has no boot and no systemd, so nothing empties `/tmp`. mttyd does what systemd-tmpfiles does (`tmpclean.js`, in a worker thread): a minute after it starts and then every hour it removes the entries of `/tmp` that nothing changed for 6 h, and when the last session closes the ones that are 1 h old. The age of a folder is the newest change of anything in it. It keeps what a process holds (the working folder and the open files in `/proc/<pid>`), sockets, pipes, locks, the folders of tmux and X, `mtty-attach` (the pictures of chats), the bridge transcripts, and the `claude-0` folder of each open chat (by its session id). `/tmp/claude-0` is cleaned one session folder at a time. Storage, Space shows the last run and a switch (`tmp-clean`, `~/.config/mtty/tmp-clean.json`). The mttyd tests run through `run-tests.mjs`, which gives them their own `TMPDIR` and removes it at the end.
+

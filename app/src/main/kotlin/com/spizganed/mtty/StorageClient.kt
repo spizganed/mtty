@@ -19,6 +19,10 @@ data class ProjectList(val items: List<ProjectInfo>, val done: Boolean)
 /** A clean that is safe: [id] goes to mttyd, which finds the paths itself. */
 data class SafeClean(val id: String, val label: String, val detail: String, val count: Int, val bytes: Long)
 data class SafeCleans(val items: List<SafeClean>, val done: Boolean)
+/** One run of the auto clean of /tmp: what it removed, when (ms) and why (hourly, closed, manual). */
+data class TmpCleanRun(val count: Int, val bytes: Long, val at: Long, val why: String)
+/** The auto clean of /tmp (mttyd tmpclean.js): [off] stops it, [running] while a clean runs, [last] its last run. */
+data class TmpClean(val off: Boolean, val running: Boolean, val last: TmpCleanRun?)
 
 /**
  * The storage screen: the scanned folder, the build caches and the deletes. The screen calls these functions; it does not send
@@ -61,6 +65,11 @@ class StorageClient(private val mttyd: Mttyd) {
 
     /** Lists the safe cleans: it asks each time, because what is old changes. */
     fun scanSafe() { mttyd.send("storage-safe") }
+    /** The auto clean of /tmp: ask its state, turn it on or off, or clean now. */
+    val tmpClean = MutableStateFlow<TmpClean?>(null)
+    fun tmpCleanState() { mttyd.send("tmp-clean-state") }
+    fun tmpCleanOff(off: Boolean) { mttyd.send("tmp-clean", "off" to off) }
+    fun tmpCleanNow() { mttyd.send("tmp-clean", "now" to true) }
 
     fun clean(id: String) { cleaned.value = null; mttyd.send("storage-clean", "id" to id) }
 
@@ -112,6 +121,10 @@ class StorageClient(private val mttyd: Mttyd) {
                     m.optBoolean("done"),
                 )
             }
+            "tmp-clean" -> tmpClean.value = TmpClean(
+                m.optBoolean("off"), m.optBoolean("running"),
+                m.optJSONObject("last")?.let { TmpCleanRun(it.optInt("count"), it.optLong("bytes"), it.optLong("at"), it.optString("why")) },
+            )
             "storage-cleaned" -> {
                 val id = m.getString("id")
                 cleaned.value = id to m.optLong("freed")
