@@ -3,10 +3,10 @@
 # (aapt would unpack a .gz name anyway).
 # Source: the public release of github.com/spizganed/mtty-sync (a plain download, no account), or a local build with
 # MTTY_SYNC_BIN=/path/to/mtty-sync. Run it before a build, and after a new mtty sync release.
-# The release has no SHA256SUMS: SUM is the sha256 of the .gz of TAG. Change both together.
+# SUM is the sha256 of the .gz of TAG (the SHA256SUMS file of the release has it). Change both together.
 set -eu
-TAG=v0.2.0
-SUM=25cf439b76c1acc00819d2d43107a2f655efb91f166c0fd50104fba3f769a6ea
+TAG=v0.3.2
+SUM=3abcf32f367b4e861556d6c684e4265371ecedf08027292a25a97d8177de734b
 OUT=$(cd "$(dirname "$0")/.." && pwd)/app/src/main/assets/mtty-sync
 if [ -n "${MTTY_SYNC_BIN:-}" ]; then
   cp "$MTTY_SYNC_BIN" "$OUT"
