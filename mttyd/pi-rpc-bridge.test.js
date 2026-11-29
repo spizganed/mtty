@@ -128,7 +128,8 @@ test('the pi bridge: a dialog of an extension, a stop, a steer and a failed turn
 });
 
 test('the pi bridge: a pi that hangs at the start ends with its error text', async () => {
-  const b = bridge({ FAKE_PI_HANG: '1', MTTY_PI_START_MS: '600' });
+  // The start window must hold a node start of the fake pi under a full parallel test run on a phone (over 600 ms seen), and stay under the 5 s of waitFor.
+  const b = bridge({ FAKE_PI_HANG: '1', MTTY_PI_START_MS: '2500' });
   const r = await b.waitFor(m => m.type === 'result');
   assert.equal(r.is_error, true);
   assert.match(r.result, /^pi did not start: [\s\S]*not found[\s\S]*zen\/y/);

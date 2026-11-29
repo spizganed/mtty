@@ -1,5 +1,9 @@
 package com.spizganed.mtty
 
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.composed
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.SmartToy
@@ -214,6 +218,11 @@ object GlassTokens {
 
 /** Glass motion. Springs for touch, tweens for fades. With the system animations off (Reduce Motion) nothing moves: every spec snaps. */
 object GlassMotion {
+    /** Ours: the size a part sinks to while it is pressed ([pressScale]): a small button, a pill, a wide card. */
+    const val PRESS_BUTTON = 0.9f
+    const val PRESS_PILL = 0.96f
+    const val PRESS_CARD = 0.98f
+
     @Composable
     fun <T> press(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
         if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 700f)
@@ -440,14 +449,35 @@ fun Modifier.glassTint(shape: Shape, enabled: Boolean = true, pressed: Boolean =
     return glass(shape, pressed).background(tint, shape)
 }
 
+/**
+ * The press of a button, pill or card (role: press): the part sinks to [amount] of its size while a finger is down and springs back
+ * on release. Put it first in the chain, before the clip and the ground, so the whole part sinks. It watches the touch and takes
+ * nothing, so the clickable after it works as before; a scroll that takes the drag lets the part rise again. Reduce Motion: no sink.
+ */
+internal fun Modifier.pressScale(amount: Float = GlassMotion.PRESS_BUTTON): Modifier = composed {
+    var down by remember { mutableStateOf(false) }
+    val still = Motion.reduced()
+    val s by androidx.compose.animation.core.animateFloatAsState(if (down && !still) amount else 1f, GlassMotion.press(), label = "pressScale")
+    graphicsLayer { scaleX = s; scaleY = s }.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            down = true
+            while (true) {
+                val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+                if (e.changes.none { it.pressed } || e.changes.any { it.isConsumed && it.positionChanged() }) break
+            }
+            down = false
+        }
+    }
+}
+
 /** A round glass button with an icon. 44 dp: the smallest hit region of Apple. [label] is the accessibility label. */
 @Composable
 fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
-    val scale by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.9f else 1f, GlassMotion.press(), label = "press")
     Box(
-        modifier.graphicsLayer { scaleX = scale; scaleY = scale }.size(GlassTokens.hit).glass(CircleShape, pressed)
+        modifier.pressScale().size(GlassTokens.hit).glass(CircleShape, pressed)
             .clickable(src, null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { Icon(icon, null, Modifier.size(22.dp), tint = glassPaletteOf().label) }
@@ -711,7 +741,7 @@ internal fun GlassGroupRow(
     pinned: Boolean = false, busy: Boolean = false,
 ) {
     val p = glassPaletteOf()
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group)) {
+    Column(modifier.pressScale(GlassMotion.PRESS_CARD).fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
@@ -832,7 +862,7 @@ internal fun GlassChip(label: String, selected: Boolean, brand: String?, icon: I
     val ink by androidx.compose.animation.animateColorAsState(if (selected) p.accentText else p.label, GlassMotion.fade(), label = "glassChipInk")
     Row(
         // [fill] false: the caller draws the ground (the session tabs slide one pill under them).
-        modifier.heightIn(min = GlassTokens.chip).clip(RoundedCornerShape(50)).then(if (fill) Modifier.background(bg) else Modifier)
+        modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.chip).clip(RoundedCornerShape(50)).then(if (fill) Modifier.background(bg) else Modifier)
             .selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = GlassTokens.margin),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

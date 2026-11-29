@@ -100,7 +100,7 @@ internal fun GlassSessionTop(
         if (onTab != null && tabs.isNotEmpty()) GlassMenuIconButton("Open sessions", unreadCount(tabs, current)) { drawer = true }
         leading()
         Row(
-            Modifier.weight(1f).heightIn(min = GlassTokens.hit).glass(RoundedCornerShape(50))
+            Modifier.weight(1f).pressScale(GlassMotion.PRESS_CARD).heightIn(min = GlassTokens.hit).glass(RoundedCornerShape(50))
                 .then(if (switches) Modifier.pointerInput(here, tabs.size) {
                     var dx = 0f
                     detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = { if (kotlin.math.abs(dx) > swipe) by(if (dx < 0) 1 else -1) }) { c, d -> c.consume(); dx += d }
@@ -294,7 +294,7 @@ private fun DrawerFoot(page: String?, desktop: Boolean, nav: SessionNav, close: 
                 val ink by androidx.compose.animation.animateColorAsState(if (on) p.accent else p.label, GlassMotion.fade(), label = "pageInk")
                 val fill by androidx.compose.animation.animateColorAsState(if (on) p.label.copy(alpha = 0.12f) else Color.Transparent, GlassMotion.fade(), label = "pageFill")
                 Column(
-                    Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(50)).background(fill)
+                    Modifier.weight(1f).pressScale(GlassMotion.PRESS_PILL).heightIn(min = 56.dp).clip(RoundedCornerShape(50)).background(fill)
                         .selectable(on, role = Role.Tab) { close(); if (!on) nav.page(t.id) },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
@@ -315,7 +315,7 @@ private fun DrawerClose(title: String, armed: Boolean, onClick: () -> Unit) {
     val p = glassPaletteOf()
     val ink by androidx.compose.animation.animateColorAsState(if (armed) MaterialTheme.colorScheme.error else p.secondary, GlassMotion.fade(), label = "closeInk")
     Box(
-        Modifier.heightIn(min = GlassTokens.hit).widthIn(min = GlassTokens.hit).clip(RoundedCornerShape(50))
+        Modifier.pressScale().heightIn(min = GlassTokens.hit).widthIn(min = GlassTokens.hit).clip(RoundedCornerShape(50))
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = if (armed) "Tap again to close $title" else "Close $title" },
         contentAlignment = Alignment.Center,

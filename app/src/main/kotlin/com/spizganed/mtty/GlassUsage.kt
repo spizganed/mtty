@@ -76,7 +76,7 @@ fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
     val color = if (percent >= GLASS_USAGE_HIGH) MaterialTheme.colorScheme.error else p.label
     val fill by androidx.compose.animation.core.animateFloatAsState((percent / 100f).coerceIn(0f, 1f), GlassMotion.settle(), label = "usageFill")
     Box(
-        Modifier.size(GlassTokens.hit).glass(CircleShape).clickable(role = Role.Button, onClick = onClick)
+        Modifier.pressScale().size(GlassTokens.hit).glass(CircleShape).clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = first?.let { "Usage: ${it.label} ${percent.toInt()} %" } ?: "Usage" },
         contentAlignment = Alignment.Center,
     ) {

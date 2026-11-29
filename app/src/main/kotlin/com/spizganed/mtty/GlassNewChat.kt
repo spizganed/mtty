@@ -275,7 +275,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
         }
         val ready = cwd != null && harness in chips
         Box(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap).heightIn(min = 52.dp)
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap).pressScale(GlassMotion.PRESS_PILL).heightIn(min = 52.dp)
                 .glassTint(RoundedCornerShape(50), ready)
                 .clickable(enabled = ready, role = Role.Button) {
                     val pick = branchPick
@@ -425,7 +425,7 @@ private fun FolderRow(
 private fun FolderPill(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, label: String, onClick: () -> Unit) {
     val p = glassPaletteOf()
     Box(
-        Modifier.heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+        Modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {

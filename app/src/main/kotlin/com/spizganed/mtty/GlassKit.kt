@@ -226,7 +226,7 @@ fun GlassGroup(header: String? = null, footer: String? = null, separate: Boolean
     header?.let { Text(glassTitle(it), Modifier.padding(start = GlassTokens.margin, top = GlassTokens.gap, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary) }
     // A row that grows, shrinks or comes and goes moves the block smoothly, not in one step.
     if (list.isNotEmpty() && separate) Column(Modifier.fillMaxWidth().animateContentSize(GlassMotion.settle()), verticalArrangement = Arrangement.spacedBy(GlassTokens.cardGap)) {
-        list.forEach { r -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group)) { r() } }
+        list.forEach { r -> Box(Modifier.pressScale(GlassMotion.PRESS_CARD).fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group)) { r() } }
     }
     else if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group).animateContentSize(GlassMotion.settle())) {
         list.forEachIndexed { i, r ->
@@ -443,7 +443,6 @@ fun GlassButton(label: String, modifier: Modifier = Modifier, icon: ImageVector?
     val p = glassPaletteOf()
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, GlassMotion.press(), label = "button")
     // A change of state (Start to Stop, enabled to disabled) fades: the colors move, the label and icon cross fade.
     val bg by androidx.compose.animation.animateColorAsState(
         when { prominent -> Color.Transparent; destructive && enabled -> MaterialTheme.colorScheme.error.copy(alpha = 0.16f); else -> p.label.copy(alpha = if (enabled) 0.12f else 0.06f) },
@@ -451,7 +450,7 @@ fun GlassButton(label: String, modifier: Modifier = Modifier, icon: ImageVector?
     )
     val ink by androidx.compose.animation.animateColorAsState(if (!enabled) p.secondary else if (prominent) p.accentText else if (destructive) MaterialTheme.colorScheme.error else p.label, GlassMotion.fade(), label = "buttonInk")
     Box(
-        modifier.then(if (small) Modifier.minimumInteractiveComponentSize() else Modifier).graphicsLayer { scaleX = scale; scaleY = scale }
+        modifier.then(if (small) Modifier.minimumInteractiveComponentSize() else Modifier).pressScale(GlassMotion.PRESS_PILL)
             .heightIn(min = if (small) GlassTokens.smallButton else GlassTokens.hit)
             // Prominent: tinted glass (glassTint), not a solid orange capsule.
             .then(if (prominent) Modifier.glassTint(RoundedCornerShape(50), enabled, pressed) else Modifier).clip(RoundedCornerShape(50)).background(bg)
@@ -536,7 +535,7 @@ fun GlassAlert(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (@
 fun GlassClear(onClear: () -> Unit) {
     val p = glassPaletteOf()
     Box(
-        Modifier.size(GlassTokens.hit).clip(CircleShape).combinedClickable(role = Role.Button, onClick = onClear).semantics { contentDescription = "Clear" },
+        Modifier.pressScale().size(GlassTokens.hit).clip(CircleShape).combinedClickable(role = Role.Button, onClick = onClear).semantics { contentDescription = "Clear" },
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(18.dp).clip(CircleShape).background(p.secondary), contentAlignment = Alignment.Center) {

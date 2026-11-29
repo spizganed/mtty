@@ -204,7 +204,7 @@ private fun GlassFilesList(
             list.forEachIndexed { i, (name, path) ->
                 val last = i == list.lastIndex
                 Box(
-                    Modifier.heightIn(min = GlassTokens.hit).clip(Corners.pill).clickable(enabled = !last, role = androidx.compose.ui.semantics.Role.Button) { onUp(path) }.padding(horizontal = GlassTokens.gap),
+                    Modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.hit).clip(Corners.pill).clickable(enabled = !last, role = androidx.compose.ui.semantics.Role.Button) { onUp(path) }.padding(horizontal = GlassTokens.gap),
                     contentAlignment = androidx.compose.ui.Alignment.Center,
                 ) {
                     Text(if (name == "root" && path == "/root") "~" else name, style = GlassTokens.subhead, color = if (last) p.label else p.accentText, maxLines = 1)

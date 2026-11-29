@@ -387,12 +387,12 @@ fun GlassChat(
                 )
                 if (!updating) Row(horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
                     Box(
-                        Modifier.weight(1f).heightIn(min = GlassTokens.hit).glassTint(RoundedCornerShape(50))
+                        Modifier.pressScale(GlassMotion.PRESS_PILL).weight(1f).heightIn(min = GlassTokens.hit).glassTint(RoundedCornerShape(50))
                             .clickable(role = Role.Button) { mttyd.agentSetup.install(update.agent) },
                         contentAlignment = Alignment.Center,
                     ) { Text("Update", style = GlassTokens.headline, color = p.accentText) }
                     Box(
-                        Modifier.weight(1f).heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button) { updateHidden = true },
+                        Modifier.pressScale(GlassMotion.PRESS_PILL).weight(1f).heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button) { updateHidden = true },
                         contentAlignment = Alignment.Center,
                     ) { Text("Not Now", style = GlassTokens.headline, color = p.label) }
                 }
@@ -403,12 +403,12 @@ fun GlassChat(
                     Text("This Needs the Terminal", style = GlassTokens.headline, color = p.label)
                     Text(session?.waiting?.message.orEmpty(), style = GlassTokens.footnote, color = p.secondary, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     Box(
-                        Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).glassTint(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onTerminal),
+                        Modifier.pressScale(GlassMotion.PRESS_PILL).fillMaxWidth().heightIn(min = GlassTokens.hit).glassTint(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onTerminal),
                         contentAlignment = Alignment.Center,
                     ) { Text("Switch to Terminal", style = GlassTokens.headline, color = p.accentText) }
                     // A report of the screen for a bug: mttyd saves the pane and the state.
                     Box(
-                        Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button) { mttyd.send("report", "session" to name) },
+                        Modifier.pressScale(GlassMotion.PRESS_PILL).fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button) { mttyd.send("report", "session" to name) },
                         contentAlignment = Alignment.Center,
                     ) { Text("Save Report", style = GlassTokens.headline, color = p.label) }
                 }
@@ -430,7 +430,7 @@ fun GlassChat(
             val modelLabel = session?.window?.takeIf { it != "shell" }?.let { w -> listOfNotNull(usage?.model ?: agentName(w), effortLabel).joinToString(" · ") }
             // The model line is a glass pill, so it reads over any bubble (the user asked). The shells pill sits on its right in the
             // same glass.
-            val pill = Modifier.heightIn(min = GlassTokens.chip).glass(RoundedCornerShape(50)).clip(RoundedCornerShape(50))
+            val pill = Modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.chip).glass(RoundedCornerShape(50)).clip(RoundedCornerShape(50))
             GlassReveal(modelLabel != null || shells.isNotEmpty()) {
                 Row(Modifier.animateContentSize(GlassMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     modelLabel?.let {
@@ -464,7 +464,7 @@ fun GlassChat(
                 attachments.toList().forEach { path ->
                     if (GLASS_IMAGE.containsMatchIn(path)) { GlassAttachedImage(path, mttyd, { viewing = path }) { attachments.remove(path) }; return@forEach }
                     Row(
-                        Modifier.clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.12f)).clickable { attachments.remove(path) }.padding(horizontal = GlassTokens.gap, vertical = 6.dp),
+                        Modifier.pressScale(GlassMotion.PRESS_PILL).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.12f)).clickable { attachments.remove(path) }.padding(horizontal = GlassTokens.gap, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         // mttyd adds 6 hex digits before the name so uploads do not collide. The user sees the name only.
@@ -479,7 +479,7 @@ fun GlassChat(
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     matching.forEach { c ->
                         Column(
-                            Modifier.clip(Corners.pill).background(p.label.copy(alpha = 0.12f)).clickable { draft = "/${c.name} " }.padding(horizontal = GlassTokens.gap, vertical = 6.dp),
+                            Modifier.pressScale(GlassMotion.PRESS_PILL).clip(Corners.pill).background(p.label.copy(alpha = 0.12f)).clickable { draft = "/${c.name} " }.padding(horizontal = GlassTokens.gap, vertical = 6.dp),
                         ) {
                             Text("/${c.name}", style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
                             if (c.description.isNotBlank()) Text(c.description, style = GlassTokens.caption1, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
@@ -510,7 +510,7 @@ fun GlassChat(
                     )
                 }
                 if (voiceOn) Box(
-                    Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, enabled = session?.ready == true) {
+                    Modifier.pressScale().size(40.dp).clip(CircleShape).clickable(role = Role.Button, enabled = session?.ready == true) {
                         when {
                             listening -> dictation.stop()
                             !dictation.available -> android.widget.Toast.makeText(context, "No speech service on this phone", android.widget.Toast.LENGTH_SHORT).show()
@@ -526,7 +526,7 @@ fun GlassChat(
                     Icon(Icons.Rounded.Mic, null, Modifier.size(22.dp), tint = if (listening) p.accent else p.secondary)
                 }
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button) { pick.launch(arrayOf("*/*")) }.semantics { contentDescription = "Attach a file" },
+                    Modifier.pressScale().size(40.dp).clip(CircleShape).clickable(role = Role.Button) { pick.launch(arrayOf("*/*")) }.semantics { contentDescription = "Attach a file" },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.AttachFile, null, Modifier.size(22.dp), tint = p.secondary) }
                 AnimatedVisibility(
@@ -539,7 +539,7 @@ fun GlassChat(
                     val stop = draft.isBlank() && attachments.isEmpty() && busy
                     Box(
                         // Send is the accent (act now); Stop is red (it ends the turn). Both are a tint of their colour.
-                        Modifier.padding(2.dp).size(36.dp).clip(CircleShape).background((if (stop) MaterialTheme.colorScheme.error else p.accent).copy(alpha = GlassTokens.FILL))
+                        Modifier.padding(2.dp).pressScale().size(36.dp).clip(CircleShape).background((if (stop) MaterialTheme.colorScheme.error else p.accent).copy(alpha = GlassTokens.FILL))
                             .clickable(role = Role.Button) {
                                 if (stop) mttyd.send("stop") else {
                                     // A message for a working agent waits in the queue; otherwise the bubble shows at once, with its
@@ -741,7 +741,7 @@ private fun GlassChatRows(
 @Composable
 internal fun GlassOpenAppButton(onOpenApp: () -> Unit) {
     Box(
-        Modifier.size(GlassTokens.hit).glass(CircleShape).clickable(role = Role.Button, onClickLabel = "Open mtty", onClick = onOpenApp)
+        Modifier.pressScale().size(GlassTokens.hit).glass(CircleShape).clickable(role = Role.Button, onClickLabel = "Open mtty", onClick = onOpenApp)
             .semantics { contentDescription = "Open mtty" },
         contentAlignment = Alignment.Center,
     ) { LogoHead(20, glassPalette().label) }
@@ -931,7 +931,7 @@ private fun GlassReadAloud(key: String, text: String, p: GlassTokens.Palette) {
     val playing = speaker.speaking.collectAsState().value == key
     val label = if (playing) "Stop reading" else "Read aloud"
     Box(
-        Modifier.size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label) {
+        Modifier.pressScale().size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label) {
             if (playing) speaker.stop() else speaker.say(key, text, dir, prefs.getFloat(VoicePrefs.TTS_SPEED, 1f))
         }.semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
@@ -947,7 +947,7 @@ private fun GlassReadAloud(key: String, text: String, p: GlassTokens.Palette) {
 private fun GlassCopy(text: String, p: GlassTokens.Palette) {
     val view = androidx.compose.ui.platform.LocalView.current
     Box(
-        Modifier.size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Copy the reply") {
+        Modifier.pressScale().size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Copy the reply") {
             view.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Reply", text))
             view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
         }.semantics { contentDescription = "Copy the reply" },
@@ -1034,7 +1034,7 @@ private fun LimitCard(limit: UsageLimit, session: Session, mttyd: Mttyd, onHide:
             }
         }
         Box(
-            Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onHide),
+            Modifier.pressScale(GlassMotion.PRESS_PILL).fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onHide),
             contentAlignment = Alignment.Center,
         ) { Text("Hide", style = GlassTokens.headline, color = p.label) }
     }
@@ -1078,7 +1078,7 @@ private fun PermissionCard(prompt: Prompt, mttyd: Mttyd, onTerminal: () -> Unit)
         }
         // A choice read from the screen can be a picker the app does not know: the terminal shows it whole.
         if (prompt.kind != "permission") Box(
-            Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onTerminal),
+            Modifier.pressScale(GlassMotion.PRESS_PILL).fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onTerminal),
             contentAlignment = Alignment.Center,
         ) { Text("Switch to Terminal", style = GlassTokens.subhead, color = p.secondary) }
     }
@@ -1202,7 +1202,7 @@ private fun GlassForm(prompt: Prompt, mttyd: Mttyd) {
             contentAlignment = Alignment.Center,
         ) { Text("Skip", style = GlassTokens.headline, color = p.label) }
         Box(
-            Modifier.weight(1f).heightIn(min = GlassTokens.hit).glassTint(RoundedCornerShape(50), ready)
+            Modifier.pressScale(GlassMotion.PRESS_PILL).weight(1f).heightIn(min = GlassTokens.hit).glassTint(RoundedCornerShape(50), ready)
                 .clickable(enabled = ready, role = Role.Button) {
                     mttyd.send("answer", "index" to -1, "answers" to org.json.JSONObject(picks.mapValues { it.value.joinToString(", ") }))
                 },
@@ -1384,7 +1384,7 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
     if (steps) SubagentScreen(item) { steps = false }
     val error = MaterialTheme.colorScheme.error
     Column(
-        Modifier.animateContentSize(if (open) GlassMotion.settle() else GlassMotion.collapse()).clip(RoundedCornerShape(if (open) GlassTokens.groupRadius else 50.dp)).background(p.label.copy(alpha = 0.08f))
+        Modifier.pressScale(if (open) GlassMotion.PRESS_CARD else GlassMotion.PRESS_PILL).animateContentSize(if (open) GlassMotion.settle() else GlassMotion.collapse()).clip(RoundedCornerShape(if (open) GlassTokens.groupRadius else 50.dp)).background(p.label.copy(alpha = 0.08f))
             .clickable(role = Role.Button, onClickLabel = if (open) "Close the tool call" else "Open the tool call") { open = !open }
             .heightIn(min = 40.dp).padding(horizontal = GlassTokens.margin, vertical = 8.dp),
         verticalArrangement = Arrangement.Center,
@@ -1548,7 +1548,7 @@ internal fun GlassToolRun(run: List<ChatItem.Tool>, p: GlassTokens.Palette) {
     Column(Modifier.animateContentSize(if (open) GlassMotion.settle() else GlassMotion.collapse()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // The pill grows and shrinks with its text (a new step, a new name); the count cross-fades.
         Row(
-            Modifier.animateContentSize(GlassMotion.settle()).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.08f))
+            Modifier.pressScale(GlassMotion.PRESS_PILL).animateContentSize(GlassMotion.settle()).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.08f))
                 .clickable(role = Role.Button, onClickLabel = if (open) "Close the tool calls" else "Open the tool calls") { open = !open }
                 .heightIn(min = 40.dp).padding(horizontal = GlassTokens.margin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),

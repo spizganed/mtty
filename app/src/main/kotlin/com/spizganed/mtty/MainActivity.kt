@@ -724,12 +724,9 @@ internal fun folderName(path: String?): String? = when {
     else -> path.trimEnd('/').substringAfterLast('/').ifEmpty { "/" }
 }
 
-/**
- * The second line of the top bar of a chat: the chat title, after "Waiting for you" when the agent asks. A chat with no title yet
- * says "New chat": the session name is the folder name, which the first line shows already.
- */
+/** The second line of the top bar of a chat: the folder, after "Waiting for you" when the agent asks. The title is on top ([chatTitle]). */
 internal fun chatSubtitle(folder: String?, waiting: Boolean): String =
-    listOfNotNull(if (waiting) "Waiting for you" else null, folder).joinToString(" · ")
+    listOfNotNull(if (waiting) "Waiting for you" else null, folder?.ifBlank { null }).joinToString(" · ")
 
 /** The first line of the chat bar: the title of the chat (the user asked: the title on top, the project under it). */
 internal fun chatTitle(title: String?): String = title?.ifBlank { null } ?: "New chat"
