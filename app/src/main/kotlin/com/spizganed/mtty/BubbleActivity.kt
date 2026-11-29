@@ -49,11 +49,17 @@ class BubbleActivity : ComponentActivity() {
     private var session: String? = null
     private var term: Term? = null
 
+    override fun onResume() {
+        super.onResume()
+        AppMetrics.screen = "bubble"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The app draws under the keyboard and moves the composer with it, frame by frame (as MainActivity does).
         // The window keeps its size.
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        AppMetrics.attach(this)
         val app = application as App
         val session = intent.getStringExtra(Notify.EXTRA_SESSION) ?: run { finish(); return }
         this.session = session

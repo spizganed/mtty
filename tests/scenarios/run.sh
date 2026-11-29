@@ -47,9 +47,9 @@ restart() {
 }
 home() {
   pp front >/dev/null 2>&1 || return 1
-  pp wait "Search chats and messages" 1 >/dev/null 2>&1 && return 0
+  pp wait "Search, or codex: text" 1 >/dev/null 2>&1 && return 0
   { pp tap "Open menu" >/dev/null 2>&1 || pp tap "Open sessions" >/dev/null 2>&1; } || return 1
-  pp wait "Close Sessions" 5 >/dev/null 2>&1 && pp tap Chats >/dev/null 2>&1 && pp wait "Search chats and messages" 5 >/dev/null 2>&1
+  pp wait "Close Sessions" 5 >/dev/null 2>&1 && pp settle Chats 5 >/dev/null 2>&1 && pp tap Chats >/dev/null 2>&1 && pp wait "Search, or codex: text" 5 >/dev/null 2>&1
 }
 restart
 pass=0; failed=""; fresh=1

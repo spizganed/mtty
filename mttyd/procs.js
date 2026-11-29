@@ -28,6 +28,8 @@ export function parseStat(text) {
 export function classify(p) {
   const a = p.args || '';
   if (/GradleDaemon|KotlinCompileDaemon|org\.jetbrains\.kotlin\.daemon|kotlin-daemon/.test(a)) return 'build';
+  // The Android process of the app itself (its threads draw the screen): /proc shows it next to the Linux system.
+  if (/^com\.spizganed\.mtty/.test(p.comm) || /^com\.spizganed\.mtty/.test(a)) return 'app';
   if (p.env.MTTY_SVC) return 'service';
   if (p.env.MTTY_SESSION) return 'chat';
   if (p.comm === 'mtty-sync' || p.comm === 'mtty-ptyhost' || /mttyd\/server\.js|^node server\.js/.test(a) || /^tmux/.test(p.comm)) return 'mtty';

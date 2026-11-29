@@ -260,6 +260,16 @@ A normal Linux has a PID 1 that knows each process, cgroups that limit a backgro
 
 Android does not let an app read `/proc/uptime`, `/proc/loadavg` and `/proc/stat`. The app binds fake files there (`fakeProc` in `Userland.kt`) and writes them once at its start. mttyd keeps them live every 10 s (`createFakeProc`, `fakeProcLive`): the uptime goes on by the wall clock, the load is the average count of running processes (as the kernel counts it), and the CPU time is the time of the processes of the system. So `top`, `uptime` and `os.loadavg()` show real values.
 
+## Metrics
+
+mtty measures what it costs the phone all the time, on the phone only (`metrics.js`, `AppMetrics.kt`). Nothing leaves the phone.
+
+- Each process sample of the process manager (every 10 s) adds the CPU ticks and the bytes written since the last one to the open minute, by group and by process (`accumulate`). So a process that lives 10 s counts too.
+- Each minute mttyd closes the minute into one sample (`metricTick`, `sampleOf`): CPU and writes by group, the top 6 processes by CPU and by writes, RAM and swap, load, free flash, its links and messages, its RSS, and the event loop delay (`monitorEventLoopDelay`: p50, p99, max).
+- The app sends `metrics-app` each minute: the frame times of each window (FrameMetrics: total, input, layout, draw, sync, GPU, and a janky frame that missed its deadline), by screen (`AppMetrics.screen`; a dialog page is its own window, `FadeDialog` follows it), app memory and GC count, battery current, level and temperature, the thermal state, and the network bytes of the app.
+- Each sample is one line appended to `~/.local/share/mtty/metrics/metrics-YYYY-MM-DD.jsonl` at once (Android ends the app with SIGKILL, so a buffer would lose minutes; about 6 MB of writes a day). Files older than 7 days go.
+- The Metrics page (`MetricsPage.kt`, Tools) asks `metrics` for 1 h, 24 h or 7 days: the means in steps, and the summary. `mtty-metrics` prints the same summary for agents. "What grew" lists a number whose newer half is more than twice the older half.
+
 ## systemctl with no systemd
 
 A package brings a unit file and tells the user to run `systemctl enable --now <unit>`. The real systemctl refuses: PID 1 is no systemd. mttyd installs `mtty-systemctl.mjs` as `/usr/local/bin/systemctl` and `/usr/local/bin/journalctl`, before the real ones in PATH. `start` reads the unit (`parseUnit`, `entryOf`) and adds an entry to `services.toml`, so the app runs it as a service. The command loads `EnvironmentFile` and `Environment`, runs `ExecStartPre`, and runs `ExecStart` in the front. A forking unit with a `PIDFile` waits while that process runs. `User=` runs it with `su`. `enable` sets autostart, `status` and `is-active` ask `mtty-svc`, and `journalctl -u` shows the service log. Package scripts check `/run/systemd/system` and do not call it.

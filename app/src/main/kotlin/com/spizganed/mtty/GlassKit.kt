@@ -559,6 +559,12 @@ internal fun FadeDialog(
     }
     val close = { closing = true }
     Dialog(close, properties) {
+        // A dialog is its own window: its frames go to the metrics too (AppMetrics).
+        val view = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.DisposableEffect(view) {
+            val stop = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { AppMetrics.attach(it) }
+            onDispose { stop?.invoke() }
+        }
         Box(Modifier.graphicsLayer { alpha = fade.value }) { content(close) }
     }
 }
@@ -667,7 +673,8 @@ fun GlassInfoRow(
         }
         error?.let { Text(it, Modifier.padding(start = inset, top = Space.xs), style = GlassTokens.footnote, color = red, maxLines = 4, overflow = TextOverflow.Ellipsis) }
         if (actions.isNotEmpty()) {
-            Row(Modifier.padding(start = inset, top = Space.sm).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            // The buttons wrap to a second line: a sideways scroll hid the last one ("Rem" of Remove) with no sign that it scrolls.
+            androidx.compose.foundation.layout.FlowRow(Modifier.padding(start = inset, top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 actions.forEach { a -> GlassButton(a.label, icon = a.icon, destructive = a.destructive, enabled = a.enabled, onClick = a.onClick) }
             }
         }

@@ -315,7 +315,7 @@ internal fun UsageStats(h: UsageHistory) {
  * has the full label color, the others are lighter. [labels] name the bars for TalkBack and the axis ends.
  */
 @Composable
-private fun BarChart(values: List<Long>, labels: List<String>, pickFirst: Int = values.lastIndex, info: (Int) -> Pair<String, String>) {
+internal fun BarChart(values: List<Long>, labels: List<String>, pickFirst: Int = values.lastIndex, info: (Int) -> Pair<String, String>) {
     val p = glassPaletteOf()
     val top = values.maxOrNull()?.takeIf { it > 0 } ?: 1L
     var picked by remember(values) { androidx.compose.runtime.mutableIntStateOf(pickFirst) }

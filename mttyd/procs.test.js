@@ -20,6 +20,7 @@ test('classify and nameOf: builds, services, chats, mtty, the rest', () => {
   assert.equal(classify(p('node', 'node server.js')), 'mtty');
   assert.equal(classify(p('mtty-sync', '/usr/local/bin/mtty-sync run')), 'mtty');
   assert.equal(classify(p('ssh', 'ssh -fN host')), 'other');
+  assert.equal(classify(p('com.spizganed.mtty.dev', '')), 'app');
   assert.equal(nameOf({ comm: 'python', args: '/venv/bin/python /x/compare/server.py 48790' }), 'python server.py');
   assert.equal(nameOf({ comm: 'java', args: 'java GradleDaemon' }), 'Gradle daemon');
   assert.equal(nameOf({ comm: 'sh', args: '/bin/sh -c { tail -c 1 x; }' }), 'sh');

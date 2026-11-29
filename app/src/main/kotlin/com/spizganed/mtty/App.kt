@@ -146,6 +146,7 @@ class App : Application() {
         }
         // The home screen widget follows the list and the states.
         scope.launch { kotlinx.coroutines.flow.combine(services.list, services.states) { l, st -> l to st }.collect { ServicesWidget.update(this@App) } }
+        AppMetrics.start(this, scope)
         // An alert comes only while the app is out of focus: with the app in front the user sees the sessions.
         scope.launch {
             mttyd.events.collect { e ->

@@ -20,7 +20,7 @@ tap_any() {
   fail "none of \"$*\" to tap"
 }
 # tab "Chats|Storage|Tools|Settings": go to a top page through the menu drawer ("Open menu" on a page, "Open sessions" in a chat).
-tab() { tap_any "Open menu" "Open sessions"; see "Close Sessions" 5; tap "$1"; }
+tab() { tap_any "Open menu" "Open sessions"; see "Close Sessions" 5; pp settle "$1" 5 >/dev/null 2>&1; tap "$1"; }
 # top: go to the top of the list on screen (fast flings).
 top() { pp fling up 3 >/dev/null 2>&1; }
 # find_exact "label": scroll down until a node has exactly this text (pp find also matches a part: "pi" in "Oh My Pi").

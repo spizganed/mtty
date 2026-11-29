@@ -250,6 +250,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         fastestDisplayMode()
+        AppMetrics.attach(this)
         val prefs = getSharedPreferences("mtty", MODE_PRIVATE)
         val term = Term(this, mttyd)
         val hidden = HiddenModels(prefs)
@@ -337,6 +338,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         app.foreground = true
+        AppMetrics.screen = AppMetrics.mainScreen
         Notify.clearAlerts(this)
         Notify.hideBackgroundBubbles(this)
         // Android stopped mttyd while the child process limit is on: show the fix once for each kill.
@@ -405,6 +407,11 @@ private fun Main(
     var glassChat by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     // The first screen is the home: after the first install its empty state shows the first steps (choose agents, accounts).
     var screen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(home) }
+    // The name of the screen on view, for the frame numbers of the metrics (AppMetrics).
+    androidx.compose.runtime.SideEffect {
+        AppMetrics.mainScreen = if (screen == Screen.Glass) (if (glassChat != null) "chat" else GLASS_TABS.getOrNull(glassTab)?.id ?: "home") else screen.name.lowercase()
+        AppMetrics.screen = AppMetrics.mainScreen
+    }
     // The new chat page of Glass, and the sessions before a start (the new one opens when it shows up).
     val glassNewChat = remember { mutableStateOf(false) }
     val glassOpening = remember { mutableStateOf<Set<String>?>(null) }

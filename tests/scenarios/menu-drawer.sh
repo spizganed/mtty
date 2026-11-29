@@ -8,13 +8,13 @@ for t in Chats Storage Tools Settings; do pp texts | grep -qxF "$t" || fail "no 
 not_see History
 back
 step "Chats has the History search"
-see "Search chats and messages"
+see "Search, or codex: text"
 step "each page opens from the menu"
-tab Tools; see "Modules"
+tab Tools; see "Processes"
 tab Settings; see "Look and Feel"
 tab Storage; see "Space"
 step "Back goes to Chats"
-back; see "Search chats and messages"
+back; see "Search, or codex: text"
 step "the drawer actions sit at its foot; the earlier chats are in it, by project (2026-11-28)"
 tap "Open menu"; see "Close Sessions" 5
 see "New Chat"; see "New Shell"

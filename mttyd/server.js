@@ -2,7 +2,7 @@
 // Text frames are JSON messages. Binary frames are terminal bytes in both directions.
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { appendFileSync, chmodSync, closeSync, copyFileSync, cpSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, writeSync, ftruncateSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, closeSync, copyFileSync, cpSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statfsSync, writeSync, ftruncateSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
 import { handle as phoneMcpHandle } from './mcp-phone.mjs';
@@ -43,6 +43,8 @@ import { subagentStats } from './subagent-stats.js';
 import { lineMessage, searchLines, snippet } from './search.js';
 import { Worker } from 'node:worker_threads';
 import { TMP_AGE_CLOSED, TMP_AGE_IDLE } from './tmpclean.js';
+import { accumulate, createRecorder, newMinute, sampleOf, series as metricSeries, summary as metricSummary } from './metrics.js';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { createFakeProc, createTable, lower, memInfo, plan as procPlan, smallCores, stop as stopProc } from './procs.js';
 import { TITLE_KINDS, needsTitle, parseTitle, titlePrompt } from './titles.js';
 import { addUsage, lastDays, mergeDays, sumFacets, usageReader, dayOf } from './usagehistory.js';
@@ -1810,6 +1812,7 @@ let procList = [], procAt = 0;
 function procSample() {
   procList = procTable();
   procAt = Date.now();
+  accumulate(metricMinute, procList);
   for (const pid of procDone) if (!procList.some(p => p.pid === pid)) procDone.delete(pid);
   return procList;
 }
@@ -1857,6 +1860,44 @@ function procsMessage() {
   const list = procList.map(({ pid, ppid, name, args, kind, owner, orphan, cpu, rss, writes, writeRate, idleMs, age, nice, state, start, self }) =>
     ({ pid, ppid, name, args: args.slice(0, 300), kind, owner, orphan, cpu, rss, writes, writeRate, idleMs, age, nice, state, start, self }));
   return { t: 'procs', list, mem: memInfo(), load, cores: littleCores, actions: procActions };
+}
+
+// The metrics (metrics.js): one sample a minute, written to its file at once.
+const metrics = createRecorder(join(HOME, '.local', 'share', 'mtty', 'metrics'));
+let metricMinute = newMinute(), metricAt = Date.now(), metricMsgs = 0, metricApp = null;
+// The histogram counts the timer step too: an idle loop reads LOOP_STEP ms. The step is taken off, so 0 is no delay.
+const LOOP_STEP = 10;
+const loopDelay = monitorEventLoopDelay({ resolution: LOOP_STEP });
+loopDelay.enable();
+function metricTick() {
+  const now = Date.now(), secs = (now - metricAt) / 1000;
+  let load = '', disk = null;
+  try { load = readFileSync('/proc/loadavg', 'utf8'); } catch {}
+  try { const f = statfsSync(HOME); disk = f.bavail * f.bsize; } catch {}
+  const ms = v => +Math.max(0, v / 1e6 - LOOP_STEP).toFixed(1);
+  metrics.add(sampleOf(metricMinute, secs, {
+    mem: memInfo(), load: +load.split(' ')[0] || 0, disk, links: clients.size, msgs: metricMsgs, rss: process.memoryUsage().rss,
+    loop: { p50: ms(loopDelay.percentile(50)), p99: ms(loopDelay.percentile(99)), max: ms(loopDelay.max) },
+    ...(metricApp ? { app: metricApp } : {}),
+  }, now));
+  metricMinute = newMinute(metricMinute.last); metricAt = now; metricMsgs = 0; metricApp = null;
+  loopDelay.reset();
+  // Each sample goes to the file at once: Android ends the app with SIGKILL, so a buffer would lose minutes (about 6 MB a day).
+  metrics.flush(now);
+}
+const METRIC_RANGES = { '1h': [3600_000, 60], '24h': [86400_000, 96], '7d': [7 * 86400_000, 84] };
+function metricsMessage(range) {
+  const [span, buckets] = METRIC_RANGES[range] || METRIC_RANGES['24h'];
+  const until = Date.now(), since = until - span, samples = metrics.read(since);
+  const s = f => metricSeries(samples, since, until, buckets, f);
+  return {
+    t: 'metrics', range, since, until,
+    cpu: s(x => x.cpu), writes: s(x => x.writes),
+    mem: s(x => x.mem && { available: x.mem.available, swapUsed: x.mem.swapTotal - x.mem.swapFree }),
+    loop: s(x => x.loop), frames: s(x => x.app?.frames && { p50: x.app.frames.p50, p95: x.app.frames.p95, p99: x.app.frames.p99, janky: 100 * x.app.frames.janky / Math.max(1, x.app.frames.n) }),
+    battery: s(x => x.app && { currentMa: x.app.currentMa, tempC: x.app.tempC }),
+    summary: metricSummary(samples),
+  };
 }
 
 const DAY = 24 * 3600 * 1000;
@@ -5856,7 +5897,7 @@ esac
 }
 
 function installSvcCli() {
-  for (const name of ['mtty-svc', 'mtty-screen', 'mtty-run', 'mtty-api', 'mtty-browser', 'mtty-help']) {
+  for (const name of ['mtty-svc', 'mtty-screen', 'mtty-run', 'mtty-api', 'mtty-browser', 'mtty-help', 'mtty-metrics']) {
     try {
       const script = join(dirname(fileURLToPath(import.meta.url)), `${name}.mjs`);
       if (existsSync(script)) writeFileSync(`/usr/local/bin/${name}`, `#!/bin/sh\nexec node ${script} "$@"\n`, { mode: 0o755 });
@@ -6340,6 +6381,9 @@ function serve(key) {
         reply({ t: 'branch-ready', path, branch: m.branch });
       },
       procs: () => reply(procsMessage()),
+      metrics: m => reply(metricsMessage(String(m.range || '24h'))),
+      // The app's numbers of the last minute (frames, memory, battery, network): the next sample takes them.
+      'metrics-app': m => { if (m.data && typeof m.data === 'object' && JSON.stringify(m.data).length < 8000) metricApp = m.data; },
       'proc-stop': m => {
         const p = procList.find(x => x.pid === m.pid && x.start === m.start);
         if (!p || p.self) return reply({ t: 'error', error: 'That process ended already.' });
@@ -6539,6 +6583,7 @@ function serve(key) {
     };
 
     ws.on('message', async (raw, isBinary) => {
+      metricMsgs++;
       if (isBinary) { watchActive(); return term?.write(raw.toString('utf8')); } // keys from the terminal view
       let m;
       try { m = JSON.parse(raw); } catch { return reply({ t: 'error', error: 'bad json' }); }
@@ -6637,6 +6682,9 @@ if (MAIN) {
   setTimeout(() => tmpClean(TMP_AGE_IDLE, 'hourly'), 60_000).unref?.();
   setInterval(() => tmpClean(TMP_AGE_IDLE, 'hourly'), 3600_000).unref?.();
   fakeProcLive();
+  setInterval(metricTick, 60_000).unref?.();
+  process.on('exit', () => metrics.flush());
+  process.once('SIGTERM', () => process.exit(0)); // the exit handlers run (by default SIGTERM ends node with none)
   setTimeout(procRules, 5000).unref?.();
   setInterval(procRules, 30_000).unref?.();
   serve(token());

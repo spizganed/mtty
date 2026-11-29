@@ -67,6 +67,7 @@ private enum class ProcGroup(val title: String, val icon: ImageVector, val foote
     Services("Servers", Icons.Rounded.Dns, null),
     Builds("Build Daemons", Icons.Rounded.Build, "mtty stops a build daemon after 15 minutes with no work, and at once when memory is low. The next build starts it again."),
     Mtty("mtty", Icons.Rounded.Sync, "Sync runs on the small cores at a low priority."),
+    App("App", Icons.Rounded.Memory, "The Android process of mtty: it draws the screen."),
     Orphans("No Owner", Icons.AutoMirrored.Rounded.HelpOutline, "Their shell or chat is gone. Stop the ones you do not use."),
     Other("Other", Icons.Rounded.Terminal, null),
 }
@@ -76,6 +77,7 @@ private fun groupOf(p: Proc) = when {
     p.kind == "service" -> ProcGroup.Services
     p.kind == "chat" -> ProcGroup.Chats
     p.kind == "mtty" -> ProcGroup.Mtty
+    p.kind == "app" -> ProcGroup.App
     p.orphan -> ProcGroup.Orphans
     else -> ProcGroup.Other
 }
@@ -161,6 +163,6 @@ private fun ProcRow(pr: Proc, icon: ImageVector, onStop: () -> Unit) {
         status = when { cpu >= 5 -> "Busy"; pr.idleMs >= 60_000 -> "Idle ${durationText(pr.idleMs)}"; else -> null },
         tone = if (cpu >= 5) PillTone.Act else PillTone.Neutral,
         facts = facts,
-        onClick = if (pr.self || pr.kind == "mtty") null else onStop,
+        onClick = if (pr.self || pr.kind == "mtty" || pr.kind == "app") null else onStop,
     )
 }
