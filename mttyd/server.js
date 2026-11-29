@@ -1783,7 +1783,7 @@ function peekChat(harness, id) {
       .map(r => { try { return { ...JSON.parse(r.data), id: r.id, type: r.type }; } catch { return null; } }).filter(Boolean)),
       m => { const t = text(m).trim(); return t ? { role: m.type, text: t } : null; });
   } else if (harness === 'hermes') {
-    list = sql(() => new DatabaseSync(HERMES_DB, { readOnly: true }), db => db.prepare("SELECT role, content FROM messages WHERE session_id = ? AND active = 1 AND role IN ('user', 'assistant') ORDER BY id").all(id),
+    list = sql(() => sharedDb(HERMES_DB), db => db.prepare("SELECT role, content FROM messages WHERE session_id = ? AND active = 1 AND role IN ('user', 'assistant') ORDER BY id").all(id),
       r => (String(r.content || '').trim() ? { role: r.role, text: String(r.content).trim() } : null));
   } else {
     const h = chatFiles().find(f => f.id === id && (f.harness === harness || (isClaude(f.harness) && isClaude(harness))));
@@ -1969,7 +1969,7 @@ function searchChats(q) {
   const like = `%${q.replace(/[\\%_]/g, c => `\\${c}`)}%`;
   // [query] gets the open database (the OpenCode table name depends on its version).
   const sql = (open, query, map) => { let db; try { db = open(); return db.prepare(query(db)).all(like).map(map); } catch { return []; } finally { try { db?.close(); } catch {} } };
-  hits.push(...sql(() => new DatabaseSync(HERMES_DB, { readOnly: true }),
+  hits.push(...sql(() => sharedDb(HERMES_DB),
     () => "SELECT s.id, s.cwd, s.title, COALESCE(s.last_activity_at, s.started_at) AS at, m.content FROM messages m JOIN sessions s ON s.id = m.session_id WHERE s.created_source IN ('cli', 'acp') AND m.role IN ('user', 'assistant') AND m.content LIKE ? ESCAPE '\\' GROUP BY s.id ORDER BY at DESC LIMIT 20",
     r => ({ id: r.id, harness: 'hermes', cwd: r.cwd || '', title: titleOf('hermes', r.id)?.title || String(r.title || 'Chat'), modified: r.at * 1000, snippet: snippet(String(r.content), q) || '', count: 1 })));
   // OpenCode 2: the messages of session_message (a user row has text; a reply has content parts of type text), then the titles.
@@ -2044,7 +2044,7 @@ function agyConversationFolders() {
   const out = new Map();
   let db;
   try {
-    db = new DatabaseSync(AGY_INDEX, { readOnly: true });
+    db = sharedDb(AGY_INDEX);
     for (const r of db.prepare('SELECT conversation_id AS id, workspace_uris AS w FROM conversation_summaries').all()) {
       const dir = agyFolders(r.w)[0];
       if (dir) out.set(r.id, dir);
@@ -2211,7 +2211,7 @@ function liveTitle(name, window, path, chat) {
       try { title = db.prepare(`SELECT title FROM ${ocSessionTable(db)} WHERE id = ?`).get(chat)?.title || null; } finally { db.close(); }
       if (title && /^New session\b/i.test(title)) title = null; // the placeholder until OpenCode names the chat
     } else if (window === 'hermes') {
-      const db = new DatabaseSync(HERMES_DB, { readOnly: true });
+      const db = sharedDb(HERMES_DB);
       try { title = db.prepare('SELECT title FROM sessions WHERE id = ?').get(chat)?.title || null; } finally { db.close(); }
     }
     if (!title && ACP_CHAT[window]) title = claudeTitle(join(ACP_CHAT[window].dir, `${chat}.jsonl`));
@@ -2222,7 +2222,22 @@ function liveTitle(name, window, path, chat) {
 }
 
 // The database of OpenCode. 2.x renamed the table of chats from `session` to `session_v2`.
-const ocDb = () => new DatabaseSync(join(HOME, '.local', 'share', 'opencode', 'opencode.db'), { readOnly: true });
+// One read-only connection for each database of an agent, kept open. Each open of a WAL database writes its -shm file, and
+// the chats of OpenCode and Hermes are read several times a second: an open and a close for each read wrote about 500 KB a
+// minute. A new file (the agent made the database again) opens a new connection. close() of the handle does nothing, so
+// the callers keep their try/finally.
+const sharedDbs = new Map(); // path -> { db, ino, handle }
+function sharedDb(path) {
+  const ino = statSync(path).ino; // a missing database throws, as the open did
+  const old = sharedDbs.get(path);
+  if (old && old.ino === ino) return old.handle;
+  try { old?.db.close(); } catch {}
+  const db = new DatabaseSync(path, { readOnly: true });
+  const handle = new Proxy(db, { get: (t, k) => (k === 'close' ? () => {} : typeof t[k] === 'function' ? t[k].bind(t) : t[k]) });
+  sharedDbs.set(path, { db, ino, handle });
+  return handle;
+}
+const ocDb = () => sharedDb(join(HOME, '.local', 'share', 'opencode', 'opencode.db'));
 const ocSessionTable = db => (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_v2'").get() ? 'session_v2' : 'session');
 
 // OpenCode keeps its chats in its own database. Read it directly: `opencode session list` starts a server and takes about 20 s
@@ -2321,7 +2336,7 @@ function conversationExists(kind, win, cwd, id, sf) {
   if (kind === 'opencode') return !!ocDbChat(id)?.id;
   if (kind === 'hermes') {
     let db;
-    try { db = new DatabaseSync(HERMES_DB, { readOnly: true }); return !!db.prepare('SELECT 1 FROM messages WHERE session_id = ? LIMIT 1').get(id); }
+    try { db = sharedDb(HERMES_DB); return !!db.prepare('SELECT 1 FROM messages WHERE session_id = ? LIMIT 1').get(id); }
     catch { return false; } finally { try { db?.close(); } catch {} }
   }
   if (kind === 'antigravity') return agyRows('conversation_id = ? AND step_count > 0', id).length > 0;
@@ -3065,7 +3080,7 @@ function hermesItems(db, sessionId, after = 0) {
 function hermesChats() {
   let db;
   try {
-    db = new DatabaseSync(HERMES_DB, { readOnly: true });
+    db = sharedDb(HERMES_DB);
     return db.prepare(`SELECT s.id, s.cwd, s.title, COALESCE(s.last_activity_at, s.started_at) AS at,
         (SELECT content FROM messages m WHERE m.session_id = s.id AND m.role = 'user' AND m.content <> '' ORDER BY m.id LIMIT 1) AS first
       FROM sessions s WHERE s.created_source IN ('cli', 'acp') AND s.cwd IS NOT NULL AND s.message_count > 0`).all()
@@ -3082,7 +3097,7 @@ function hermesSubagent(sessionId, tool) {
   if (!sessionId) return NO_STEPS;
   let db;
   try {
-    db = new DatabaseSync(HERMES_DB, { readOnly: true });
+    db = sharedDb(HERMES_DB);
     const row = db.prepare('SELECT timestamp, tool_calls FROM messages WHERE session_id = ? AND tool_calls LIKE ? ORDER BY id DESC LIMIT 1').get(sessionId, `%${tool}%`);
     const call = row && JSON.parse(row.tool_calls || '[]').find(c => c.id === tool || c.call_id === tool);
     if (!call) return NO_STEPS;
@@ -3856,7 +3871,7 @@ function hermesTerminalCommand(model, resume) {
 function hermesTerminalSession(createdSec, cwd, db, taken = new Set()) {
   const own = !db;
   try {
-    db ??= new DatabaseSync(HERMES_DB, { readOnly: true });
+    db ??= sharedDb(HERMES_DB);
     return db.prepare("SELECT id FROM sessions WHERE created_source = 'cli' AND cwd = ? AND started_at >= ? ORDER BY started_at").all(cwd, createdSec - 5)
       .find(r => !taken.has(r.id))?.id || null;
   } catch { return null; } finally { if (own) { try { db?.close(); } catch {} } }
@@ -3868,7 +3883,7 @@ const AGY_BRAIN = join(HOME, '.gemini', 'antigravity-cli', 'brain');
 function agyRows(where, ...args) {
   let db;
   try {
-    db = new DatabaseSync(AGY_INDEX, { readOnly: true });
+    db = sharedDb(AGY_INDEX);
     return db.prepare(`SELECT conversation_id AS id, workspace_uris AS uris, last_user_input_time AS input, step_count AS steps FROM conversation_summaries WHERE nesting_depth = 0 AND ${where} ORDER BY last_modified_time DESC LIMIT 50`).all(...args);
   } catch { return []; } finally { try { db?.close(); } catch {} }
 }
@@ -3877,7 +3892,7 @@ function agyRows(where, ...args) {
 function agyChats() {
   let db;
   try {
-    db = new DatabaseSync(AGY_INDEX, { readOnly: true });
+    db = sharedDb(AGY_INDEX);
     return db.prepare("SELECT conversation_id AS id, title, preview, workspace_uris AS uris, last_modified_time AS at FROM conversation_summaries WHERE nesting_depth = 0 AND step_count > 0 ORDER BY last_modified_time DESC LIMIT 200").all()
       .filter(r => /^[\w-]{1,80}$/.test(r.id) && !existsSync(join(AGY_CHAT, `${r.id}.jsonl`)) && (r.title || r.preview) && agyFolders(r.uris).length)
       .map(r => ({ file: AGY_INDEX, harness: 'antigravity', id: r.id, modified: agyTime(r.at), entry: { cwd: agyFolders(r.uris)[0], title: String(r.title || r.preview).trim().replace(/\s+/g, ' ').slice(0, 120) } }));
@@ -5093,7 +5108,7 @@ function reader(out, images) {
     hmStamp = stamp;
     let db;
     try {
-      db = new DatabaseSync(HERMES_DB, { readOnly: true });
+      db = sharedDb(HERMES_DB);
       if (!id) {
         id = chatIds.get(session) || hermesTerminalSession(startOf(session) / 1000 + 5, cwd, db, otherChats(session));
         if (id) id = hermesFollow(db, id, cwd, otherChats(session));
