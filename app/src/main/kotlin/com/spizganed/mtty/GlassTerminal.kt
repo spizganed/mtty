@@ -147,16 +147,24 @@ internal class SessionNav(
 
 internal val LocalSessionNav = androidx.compose.runtime.staticCompositionLocalOf<SessionNav?> { null }
 
-/** One project of the drawer: its folder, the sessions open in it, and its earlier chats that no session shows. */
-internal data class DrawerGroup(val path: String, val sessions: List<Session>, val recent: List<HistoryEntry>)
+/** The earlier chats of one project in the drawer: its folder and its newest chats that no session shows. */
+internal data class DrawerGroup(val path: String, val recent: List<HistoryEntry>)
 
 /** Ours: the earlier chats in the drawer, at most, and at most for one project. All of them are on the Chats page. */
 internal const val DRAWER_RECENT = 12
 internal const val DRAWER_RECENT_EACH = 3
 
 /**
- * The drawer list, by project. The project of [current] comes first, then the projects with open sessions, then the projects of
- * the newest earlier chats. An earlier chat that a session shows, a failed run and a chat that runs outside mtty are not in it.
+ * The open sessions in the order of the drawer and the Chats page: the ones that wait for you, then the working ones, then the
+ * ones with a reply not seen yet ([unread]), then the rest. Inside a rank the order of mttyd stays (the order they opened).
+ */
+internal fun activeOrder(sessions: List<Session>, unread: Set<String>): List<Session> = sessions.sortedBy { s ->
+    when { s.prompt != null || s.waiting != null -> 0; s.busy -> 1; s.name in unread -> 2; else -> 3 }
+}
+
+/**
+ * The earlier chats of the drawer, by project: the project of [current] first, then the projects of the newest chats. A chat that
+ * a session shows, a failed run and a chat that runs outside mtty are not in it.
  */
 internal fun drawerGroups(sessions: List<Session>, history: List<HistoryEntry>, current: String?): List<DrawerGroup> {
     val open = sessions.mapNotNullTo(HashSet()) { it.chat }
@@ -165,17 +173,17 @@ internal fun drawerGroups(sessions: List<Session>, history: List<HistoryEntry>, 
     var left = DRAWER_RECENT
     val kept = recent.entries.sortedByDescending { g -> g.value.first().modified }.associate { g ->
         g.key to g.value.take(left.coerceAtLeast(0)).also { left -= it.size }
-    }
-    val live = sessions.groupBy { it.path }
-    val here = sessions.firstOrNull { it.name == current }?.path
-    val paths = (listOfNotNull(here) + live.keys + kept.filterValues { it.isNotEmpty() }.keys).distinct()
-    return paths.map { DrawerGroup(it, live[it].orEmpty(), kept[it].orEmpty()) }
+    }.filterValues { it.isNotEmpty() }
+    val here = sessions.firstOrNull { it.name == current }?.path?.takeIf { it in kept }
+    return (listOfNotNull(here) + kept.keys).distinct().map { DrawerGroup(it, kept.getValue(it)) }
 }
 
 /**
  * The menu drawer: the one navigation of the app, from a chat, a terminal and every top page of the home. A glass panel slides in
- * from the start edge over a dim screen; a tap on the dim part or Back closes it. The list holds the projects: the open sessions
- * of each (a tap shows one; the close button closes it on the second tap) and its recent earlier chats (a tap resumes one).
+ * from the start edge over a dim screen; a tap on the dim part or Back closes it. On top, every open session in one flat group,
+ * the ones that need you first ([activeOrder]; a tap shows one, the close button closes it on the second tap): no project to
+ * open first (the user asked). Under them the recent earlier chats by project, each project closed until a tap (a tap on a chat
+ * resumes it).
  * The actions sit at the foot, in reach of the thumb: New Chat, New Shell, the Desktop (Settings, Appearance) and the top pages
  * of the home ([SessionNav]); [page] is the top page on screen (it is in the accent), null over a session.
  */
@@ -217,12 +225,36 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                     Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = GlassTokens.gap)
                         .animateContentSize(GlassMotion.settle()),
                 ) {
-                    if (groups.isEmpty()) GlassNote("No chat is open. Start one below.")
+                    if (tabs.isEmpty()) GlassNote("No chat is open. Start one below.")
+                    else GlassGroup(header = "Active") {
+                        activeOrder(tabs, unread).forEach { s ->
+                            val harness = s.window.takeIf { it != "shell" }
+                            val new = s.name in unread && s.name != current
+                            val waiting = s.prompt != null || s.waiting != null
+                            val state = when { waiting -> "Waiting for you"; s.busy -> "Working"; new -> "New reply"; harness == null -> "Shell"; else -> "Ready" }
+                            val title = if (harness == null) s.title.ifBlank { s.name } else s.title.ifBlank { "New chat" }
+                            row {
+                                GlassRow(
+                                    title, detail = if (harness == null) state else "${folderName(s.path) ?: "root"} · $state", copy = false, detailColor = if (waiting) p.accent else null,
+                                    leading = { DrawerMark(harness, if (s.name == current) p.accent else p.label) },
+                                    trailing = {
+                                        if (s.busy && !waiting) GlassSpinner()
+                                        if (s.name == current) Icon(Icons.Rounded.Check, "Shown now", Modifier.size(22.dp), tint = p.accent)
+                                        // Apple Mail: an accent dot marks what is new. The detail says "New reply" too.
+                                        if (new) Box(Modifier.size(GlassTokens.unreadDot).clip(CircleShape).background(p.accent))
+                                        if (nav != null) DrawerClose(title, armed == s.name) {
+                                            if (armed == s.name) { armed = null; nav.close(s); if (s.name == current) close() } else armed = s.name
+                                        }
+                                    },
+                                ) { close(); if (s.name != current) onTab(s) }
+                            }
+                        }
+                    }
+                    if (groups.isNotEmpty()) Text("Earlier", Modifier.padding(start = GlassTokens.margin, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary)
                     groups.forEach { g ->
-                        // Each project starts closed (OpenGroups); its header counts the open chats and marks a new reply.
+                        // Each project starts closed (OpenGroups).
                         val open = g.path in OpenGroups.paths
-                        val detail = listOfNotNull(g.sessions.size.takeIf { it > 0 }?.let { "$it open" }, g.recent.size.takeIf { it > 0 }?.let { "$it earlier" }).joinToString(" · ")
-                        GlassGroupHeader(folderName(g.path) ?: "Other", detail.ifEmpty { null }, open, mark = g.sessions.any { it.name in unread && it.name != current }) {
+                        GlassGroupHeader(folderName(g.path) ?: "Other", "${g.recent.size}", open) {
                             if (open) OpenGroups.paths -= g.path else OpenGroups.paths += g.path
                         }
                         androidx.compose.animation.AnimatedVisibility(
@@ -231,26 +263,6 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                             exit = androidx.compose.animation.shrinkVertically(GlassMotion.collapse()) + androidx.compose.animation.fadeOut(GlassMotion.fade()),
                         ) { Column {
                         GlassGroup {
-                            g.sessions.forEach { s ->
-                                val harness = s.window.takeIf { it != "shell" }
-                                val new = s.name in unread && s.name != current
-                                val state = when { s.prompt != null -> "Waiting for you"; s.busy -> "Working"; new -> "New reply"; harness == null -> "Shell"; else -> "Open" }
-                                val title = if (harness == null) s.title.ifBlank { s.name } else s.title.ifBlank { "New chat" }
-                                row {
-                                    GlassRow(
-                                        title, detail = state, copy = false,
-                                        leading = { DrawerMark(harness, if (s.name == current) p.accent else p.label) },
-                                        trailing = {
-                                            if (s.name == current) Icon(Icons.Rounded.Check, "Shown now", Modifier.size(22.dp), tint = p.accent)
-                                            // Apple Mail: an accent dot marks what is new. The detail says "New reply" too.
-                                            if (new) Box(Modifier.size(GlassTokens.unreadDot).clip(CircleShape).background(p.accent))
-                                            if (nav != null) DrawerClose(title, armed == s.name) {
-                                                if (armed == s.name) { armed = null; nav.close(s); if (s.name == current) close() } else armed = s.name
-                                            }
-                                        },
-                                    ) { close(); if (s.name != current) onTab(s) }
-                                }
-                            }
                             g.recent.forEach { e ->
                                 row {
                                     GlassRow(
@@ -288,7 +300,7 @@ private fun DrawerMark(harness: String?, tint: Color) {
 private fun DrawerFoot(page: String?, desktop: Boolean, nav: SessionNav, close: () -> Unit) {
     val p = glassPaletteOf()
     Column(
-        Modifier.fillMaxWidth().background(p.label.copy(alpha = 0.04f)).padding(horizontal = 8.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -298,7 +310,7 @@ private fun DrawerFoot(page: String?, desktop: Boolean, nav: SessionNav, close: 
             GlassIconButton(Icons.Rounded.Dns, "Servers", { close(); nav.services() })
             if (desktop) GlassIconButton(Icons.Rounded.DesktopWindows, "Desktop", { close(); nav.desktop() })
         }
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(p.group).padding(4.dp)) {
+        Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(50)).padding(4.dp)) {
             GLASS_TABS.forEach { t ->
                 val on = t.id == page
                 val ink by androidx.compose.animation.animateColorAsState(if (on) p.accent else p.label, GlassMotion.fade(), label = "pageInk")

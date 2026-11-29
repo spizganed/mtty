@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -112,6 +114,12 @@ import dev.chrisbanes.haze.hazeSource
 object GlassTokens {
     /** Ours: the alpha of the accent behind selected text. Light enough that the text stays legible. */
     const val SELECTION_ALPHA = 0.35f
+    /** Ours: the alpha of the glass edge below its bright top, and at its foot ([glassEdgeBrush]). */
+    const val EDGE_LOW = 0.06f
+    const val EDGE_FOOT = 0.18f
+    /** Ours: the accent tint of a prominent glass button (New Chat, Start Chat, Create), and while it is disabled. */
+    const val TINT = 0.16f
+    const val TINT_OFF = 0.06f
     /** Apple, HIG Typography: iOS text styles at the default size, in points (size, leading). Weights are Apple's. */
     val largeTitle = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold)
     val title2 = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
@@ -326,7 +334,30 @@ fun Modifier.glass(shape: Shape, pressed: Boolean = false): Modifier {
         tints = listOf(HazeTint(p.glass.copy(alpha = p.glass.alpha * 0.5f + 0.04f + press)))
         noiseFactor = 0.03f
     } else base.background(fill))
-        .border(BorderStroke(1.dp, Brush.linearGradient(listOf(p.glassEdge, p.glassEdge.copy(alpha = 0.08f)))), shape)
+        .border(BorderStroke(1.dp, glassEdgeBrush(p)), shape)
+}
+
+/**
+ * The edge of a glass shape: light from above (Apple, Liquid Glass: a bright rim on the top, a faint one on the bottom). The
+ * gradient runs over the height only, so a wide pill (the message box, a chip) has the same rim as a round button: a gradient
+ * across the width made the long edges one flat grey ring.
+ */
+internal fun glassEdgeBrush(p: GlassTokens.Palette): Brush = Brush.verticalGradient(
+    0f to p.glassEdge, 0.45f to p.glassEdge.copy(alpha = GlassTokens.EDGE_LOW), 1f to p.glassEdge.copy(alpha = GlassTokens.EDGE_FOOT),
+)
+
+/**
+ * A prominent glass button ground (Apple, Liquid Glass: a tinted glass button for the main action): [glass] with an accent tint
+ * over it. The label is [GlassTokens.Palette.accentText]. One look for New Chat, Start Chat and the main button of a card; a solid
+ * orange slab did not fit the glass (the user asked).
+ */
+@Composable
+fun Modifier.glassTint(shape: Shape, enabled: Boolean = true, pressed: Boolean = false): Modifier {
+    val p = glassPaletteOf()
+    val tint by androidx.compose.animation.animateColorAsState(
+        p.accent.copy(alpha = if (enabled) GlassTokens.TINT else GlassTokens.TINT_OFF), GlassMotion.fade(), label = "glassTint",
+    )
+    return glass(shape, pressed).background(tint, shape)
 }
 
 /** A round glass button with an icon. 44 dp: the smallest hit region of Apple. [label] is the accessibility label. */
@@ -612,11 +643,14 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
     var query by remember { mutableStateOf("") }
     val q = query.trim()
     fun hit(vararg fields: String) = q.isEmpty() || fields.any { it.contains(q, ignoreCase = true) }
-    val shown = remember(sessions, q) {
-        sessions.filter { hit(it.title, it.path, agentLabel(it.window)) }
-            .sortedBy { if (it.prompt != null || it.waiting != null) 0 else 1 } // the chats that wait for you come first
-    }
+    val unread = unreadSessions()
+    // The chats that need you come first, as in the menu drawer.
+    val shown = remember(sessions, q, unread) { activeOrder(sessions.filter { hit(it.title, it.path, agentLabel(it.window)) }, unread) }
     val search = rememberHistorySearch(mttyd, history, q, open = sessions.mapNotNull { it.chat }.toSet())
+    // The folder chip that narrows the earlier chats (null: all), and how many earlier chats show before "Show More".
+    var folder by rememberSaveable { mutableStateOf<String?>(null) }
+    var limit by rememberSaveable(folder, q) { mutableStateOf(HISTORY_PAGE) }
+    val folders = remember(history, folder) { historyFolders(history.orEmpty(), folder) }
     GlassFrame(
         "Chats", menu = onMenu,
     ) {
@@ -637,7 +671,7 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
                 Text("No chat is open. Start one with New Chat in the menu.", style = GlassTokens.body, color = p.secondary, modifier = Modifier.padding(start = GlassTokens.margin, bottom = GlassTokens.gap))
             }
             if (shown.isNotEmpty()) item(key = "open") {
-                Text("Open", Modifier.padding(start = GlassTokens.margin, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary)
+                Text("Active", Modifier.padding(start = GlassTokens.margin, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary)
             }
             itemsIndexed(shown, key = { _, s -> s.name }) { i, s ->
                 Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) {
@@ -666,10 +700,11 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
                         }
                     },
                 ) {
+                val state = if (statusOf(s) == "Ready" && s.name in unread) "New reply" else statusOf(s)
                 GlassGroupRow(
                     groupShape(i, shown.size), last = i == shown.lastIndex, brand = s.window,
-                    title = s.title.ifBlank { s.name }, detail = "${agentLabel(s.window)} · ${s.path.substringAfterLast('/').ifEmpty { "root" }}",
-                    trailing = statusOf(s), trailingColor = if (statusOf(s) == "Waiting for you") p.accent else p.secondary,
+                    title = s.title.ifBlank { s.name }, detail = "${historyFolder(s.path)} · ${agentLabel(s.window)}",
+                    trailing = state, trailingColor = if (state == "Waiting for you" || state == "New reply") p.accent else p.secondary,
                     onClick = { onOpen(s.name) }, onLongClick = { menuOf = s.name },
                 )
                 }
@@ -679,7 +714,17 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
                 }
                 }
             }
-            historyItems(search, history, q, p, onResume)
+            // The folder chips: one tap narrows the earlier chats to one project, a second tap shows all again.
+            if (folders.size > 1 && q.isEmpty()) item(key = "folders") {
+                androidx.compose.foundation.lazy.LazyRow(
+                    Modifier.fillMaxWidth().padding(top = GlassTokens.margin),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item(key = "all") { GlassChip("All", folder == null, null, null) { folder = null } }
+                    items(folders, key = { it }) { f -> GlassChip(historyFolder(f), folder == f, null, null) { folder = if (folder == f) null else f } }
+                }
+            }
+            historyItems(search, history, q, folder.takeIf { q.isEmpty() }, limit, p, onMore = { limit += HISTORY_PAGE }, onResume = onResume)
         }
     }
 }
@@ -688,10 +733,10 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
 @Composable
 internal fun GlassGroupRow(
     shape: Shape, last: Boolean, brand: String, title: String, detail: String, trailing: String, trailingColor: Color,
-    onClick: () -> Unit, onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit, onLongClick: (() -> Unit)? = null, modifier: Modifier = Modifier,
 ) {
     val p = glassPaletteOf()
-    Column(Modifier.fillMaxWidth().clip(shape).background(p.group)) {
+    Column(modifier.fillMaxWidth().clip(shape).background(p.group)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
@@ -882,7 +927,7 @@ fun GlassDropdownMenu(
     androidx.compose.material3.DropdownMenu(
         expanded, onDismissRequest, modifier, offset = offset,
         shape = RoundedCornerShape(GlassTokens.groupRadius), containerColor = fill, tonalElevation = 0.dp, shadowElevation = 8.dp,
-        border = BorderStroke(1.dp, Brush.linearGradient(listOf(p.glassEdge, p.glassEdge.copy(alpha = 0.08f)))),
+        border = BorderStroke(1.dp, glassEdgeBrush(p)),
         content = content,
     )
 }

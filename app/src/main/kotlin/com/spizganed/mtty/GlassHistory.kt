@@ -1,6 +1,7 @@
 package com.spizganed.mtty
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,9 +27,6 @@ import androidx.compose.ui.unit.dp
 /** The earlier chats that the Chats page shows for one search: [matches] by title, folder and agent, [inText] by message text. */
 internal class HistorySearch(val matches: List<HistoryEntry>, val inText: List<SearchHit>, val more: Boolean)
 
-// The key of the group of active chats: no folder path has this name.
-private const val ACTIVE = "\u0000active"
-
 /**
  * The search of the earlier chats for [q]. A chat in [open] (the ids of the open sessions) stays out: it shows in the open chats.
  * 2 or more letters also ask mttyd for chats whose messages hold the text.
@@ -46,39 +44,81 @@ internal fun rememberHistorySearch(mttyd: Mttyd, list: List<HistoryEntry>?, q: S
     return HistorySearch(matches, inText, search?.more == true)
 }
 
+/** Ours: the earlier chats the Chats page shows before "Show More", and how many more each tap adds. */
+internal const val HISTORY_PAGE = 40
+/** Ours: the folder chips over the earlier chats, at most. */
+internal const val HISTORY_FOLDERS = 12
+
+/** The folder of an earlier chat as a chip and a detail line show it: the last part of its path. */
+internal fun historyFolder(cwd: String) = cwd.substringAfterLast('/').ifEmpty { "root" }
+
 /**
- * The earlier chats in the Chats list: one group for each folder, the folder with the newest chat first, the chats of a folder newest
- * first. A chat that runs outside mtty is active, not history: the group "Active" comes first. Then the chats whose messages hold
- * the text. A tap resumes a chat (it opens when its session shows up).
+ * The section of an earlier chat by the day it ran, as chat apps group them: Today, Yesterday, Previous 7 Days, Previous 30 Days,
+ * then one section for each month ("October 2026").
  */
-internal fun LazyListScope.historyItems(s: HistorySearch, list: List<HistoryEntry>?, q: String, p: GlassTokens.Palette, onResume: (HistoryEntry) -> Unit) {
+internal fun historySection(at: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+    val day = java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val days = java.time.temporal.ChronoUnit.DAYS.between(day, today)
+    return when {
+        days <= 0 -> "Today"
+        days == 1L -> "Yesterday"
+        days < 7 -> "Previous 7 Days"
+        days < 30 -> "Previous 30 Days"
+        else -> day.format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy", java.util.Locale.ENGLISH))
+    }
+}
+
+/** The time at the end of an earlier chat row: the hour today and yesterday (the section names the day), the weekday in the last week, else the date. */
+internal fun historyTime(at: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+    val t = java.time.Instant.ofEpochMilli(at).atZone(zone)
+    val days = java.time.temporal.ChronoUnit.DAYS.between(t.toLocalDate(), java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate())
+    val pattern = when { days <= 1 -> "HH:mm"; days < 7 -> "EEE"; t.year == java.time.Instant.ofEpochMilli(now).atZone(zone).year -> "d MMM"; else -> "d MMM yyyy" }
+    return t.format(java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.ENGLISH))
+}
+
+/**
+ * The folders of the earlier chats for the chips: the folder with the newest chat first, at most [HISTORY_FOLDERS]. A picked
+ * folder that falls out of that list stays as the last chip.
+ */
+internal fun historyFolders(list: List<HistoryEntry>, picked: String?): List<String> {
+    val top = list.filter { !it.external }.groupBy { it.cwd }.entries.sortedByDescending { g -> g.value.maxOf { it.modified } }.map { it.key }.take(HISTORY_FOLDERS)
+    return if (picked != null && picked !in top) top + picked else top
+}
+
+/**
+ * The earlier chats in the Chats list, as one list by time (the user finds an old chat by when it ran): the chats that run
+ * outside mtty first ("Running Elsewhere"), then a section for each day range ([historySection]), newest first. [folder] keeps
+ * only the chats of one folder (the chips); then the detail line leaves the folder out. The list shows [limit] chats and a
+ * "Show More" row. Then the chats whose messages hold the text. A tap resumes a chat (it opens when its session shows up).
+ */
+internal fun LazyListScope.historyItems(
+    s: HistorySearch, list: List<HistoryEntry>?, q: String, folder: String?, limit: Int, p: GlassTokens.Palette,
+    onMore: () -> Unit, onResume: (HistoryEntry) -> Unit,
+) {
     if (list == null) item(key = "h-loading") { GlassNote("Loading") }
     else if (s.matches.isEmpty() && s.inText.isEmpty() && q.isNotEmpty()) item(key = "h-none") { GlassNote(if (q.length >= 2) "No chat matches \"$q\"." else "No chat matches.") }
-    val active = s.matches.filter { it.external }.sortedByDescending { it.modified }
-    val groups = (if (active.isEmpty()) emptyList() else listOf(ACTIVE to active)) + s.matches.filter { !it.external }.groupBy { it.cwd }.entries
-        .sortedByDescending { g -> g.value.maxOf { it.modified } }
-        .map { g -> g.key to g.value.sortedByDescending { it.modified } }
-    groups.forEach { (cwd, rows) ->
-        // Each project starts closed (OpenGroups); a search shows every match, so it opens all groups.
-        val open = q.isNotEmpty() || cwd in OpenGroups.paths
-        item(key = "g-$cwd") {
-            Box(glassItem().padding(top = GlassTokens.gap)) {
-                GlassGroupHeader(if (cwd == ACTIVE) "Active" else cwd.substringAfterLast('/').ifEmpty { "root" }, if (rows.size == 1) "1 chat" else "${rows.size} chats", open) {
-                    if (cwd in OpenGroups.paths) OpenGroups.paths -= cwd else OpenGroups.paths += cwd
-                }
-            }
+    val now = System.currentTimeMillis()
+    val rows = s.matches.filter { folder == null || it.cwd == folder }.sortedWith(compareByDescending<HistoryEntry> { it.external }.thenByDescending { it.modified })
+    val shown = rows.take(limit)
+    val sections = shown.groupBy { if (it.external) "Running Elsewhere" else historySection(it.modified, now) }
+    sections.forEach { (title, group) ->
+        item(key = "s-$title") { HistoryHeader(p, title) }
+        itemsIndexed(group, key = { _, e -> "${e.harness}:${e.id}" }) { i, e ->
+            val where = if (folder == null) "${historyFolder(e.cwd)} · " else ""
+            GlassGroupRow(
+                groupShape(i, group.size), last = i == group.lastIndex, brand = e.harness, title = e.title.ifBlank { "Chat" },
+                detail = where + agentLabel(e.harness),
+                // A run that never ran a turn says so in red; a tap opens it read only (T-29).
+                trailing = when { e.failed != null -> "Failed"; e.external -> "Running"; else -> historyTime(e.modified, now) },
+                trailingColor = if (e.failed != null) MaterialTheme.colorScheme.error else p.secondary,
+                modifier = glassItem(), onClick = { onResume(e) },
+            )
         }
-        if (open) itemsIndexed(rows, key = { _, e -> "${e.harness}:${e.id}" }) { i, e ->
-            Column(glassItem().fillMaxWidth().clip(groupShape(i, rows.size)).background(p.group)) {
-                GlassRow(
-                    e.title.ifBlank { "Chat" }, copy = false,
-                    detail = "${agentLabel(e.harness)} · ${if (e.failed != null) ago(e.modified) else e.whenText()}",
-                    leading = brandOfHarness(e.harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 24.dp) } },
-                    // A run that never ran a turn says so in red; a tap opens it read only (T-29).
-                    trailing = if (e.failed != null) ({ Text("Failed", style = GlassTokens.body, color = MaterialTheme.colorScheme.error) }) else null,
-                ) { onResume(e) }
-                if (i != rows.lastIndex) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
-            }
+    }
+    if (rows.size > shown.size) item(key = "h-more") {
+        Box(glassItem().padding(top = GlassTokens.gap)) {
+            GlassGroup { row { GlassActionRow("Show ${minOf(HISTORY_PAGE, rows.size - shown.size)} More", icon = androidx.compose.material.icons.Icons.Rounded.ExpandMore) { onMore() } } }
         }
     }
     // The chats whose messages hold the text: the quote of the first hit is the detail line.
@@ -86,8 +126,8 @@ internal fun LazyListScope.historyItems(s: HistorySearch, list: List<HistoryEntr
     itemsIndexed(s.inText, key = { _, h -> "text:${h.entry.harness}:${h.entry.id}" }) { i, h ->
         GlassGroupRow(
             groupShape(i, s.inText.size), last = i == s.inText.lastIndex, brand = h.entry.harness,
-            title = h.entry.title.ifBlank { "Chat" }, detail = h.snippet.ifBlank { "${agentLabel(h.entry.harness)} · ${h.entry.cwd.substringAfterLast('/').ifEmpty { "root" }}" },
-            trailing = if (h.count > 1) "${h.count} hits" else h.entry.whenText(), trailingColor = p.secondary, onClick = { onResume(h.entry) },
+            title = h.entry.title.ifBlank { "Chat" }, detail = h.snippet.ifBlank { "${agentLabel(h.entry.harness)} · ${historyFolder(h.entry.cwd)}" },
+            trailing = if (h.count > 1) "${h.count} hits" else historyTime(h.entry.modified, now), trailingColor = p.secondary, onClick = { onResume(h.entry) },
         )
     }
     if (s.more && s.inText.isNotEmpty()) item(key = "in-text-more") {

@@ -30,6 +30,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.AccountTree
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -121,6 +127,9 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
     val branches = branchInfo?.takeIf { it.path == project && !other }
 
     var held by remember { mutableStateOf<Project?>(null) }
+    // The group whose repos the repo picker shows, and whether the folder list shows all projects.
+    var reposOf by remember { mutableStateOf<Project?>(null) }
+    var allFolders by remember { mutableStateOf(false) }
     var cloning by remember { mutableStateOf(false) }
     // A new empty project in ~/projects (mttyd project-new).
     var creating by remember { mutableStateOf(false) }
@@ -157,6 +166,61 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
     // The back arrow of the bar cancels.
     GlassFrame("New Chat", onBack = onCancel) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
+            // Folder first: where the chat works is the pick that changes most. One row for each project: the branch and the
+            // other repos of a group are pills in the row, not rows of their own (the user asked). The newest projects show;
+            // the rest are one tap away.
+            val shortList = !allFolders && projects.size > FOLDERS_SHORT + 1
+            val pickedProject = projects.firstOrNull { pr -> !other && (pr.path == project || pr.repos.any { it.path == project }) }
+            val listed = if (shortList) (projects.take(FOLDERS_SHORT) + listOfNotNull(pickedProject)).distinct() else projects
+            GlassGroup(header = "Folder", footer = "Hold a folder to move it to the trash, or to take a saved folder off the list.") {
+                listed.forEach { pr ->
+                    row {
+                        val repo = pr.repos.firstOrNull { !other && it.path == project }
+                        val shown = repo ?: pr
+                        val on = pr == pickedProject
+                        // The branch pill: only on the picked row, where mttyd has sent the branches.
+                        val branchPill = (branchPick ?: branches?.current).takeIf { on && branches != null && branches.list.size > 1 }
+                        val detail = listOfNotNull(
+                            repo?.let { "in ${pr.name}" },
+                            if (branchPill != null) null else shown.branch ?: "folder, no git",
+                            shown.changed.takeIf { it > 0 }?.let { "$it changed" },
+                        ).joinToString(" · ")
+                        FolderRow(
+                            shown.name, detail, on, branchPill, pr.repos.size,
+                            onBranch = { branchOpen = true },
+                            onRepos = if (pr.repos.isEmpty()) null else ({ reposOf = pr }),
+                            onLongClick = { Haptic.confirm(view); held = pr },
+                        ) { if (!on) { project = pr.path; other = false } }
+                    }
+                }
+                if (projects.size > FOLDERS_SHORT + 1) row {
+                    GlassActionRow(if (allFolders) "Show Fewer" else "Show All ${projects.size} Folders", icon = if (allFolders) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore) { allFolders = !allFolders }
+                }
+                row { PickRow("Linux System", "The whole system, from /", !other && project == "/", null) { project = "/"; other = false } }
+                row { PickRow("Other Folder", "Any folder of the Linux system", other, null) { other = true } }
+            }
+            AnimatedVisibility(other, enter = fadeIn(GlassMotion.fade()) + expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + shrinkVertically(GlassMotion.settle())) {
+                Column(Modifier.padding(bottom = GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(otherPath, { otherPath = it }, Modifier.fillMaxWidth(), placeholder = { Text("Folder path") }, singleLine = true, isError = cwd == null)
+                    GlassButton("Save as Workspace", enabled = cwd != null) { mttyd.send("workspace-add", "path" to cwd); mttyd.send("projects") }
+                }
+            }
+            // The ways to get a new folder: one line of buttons, not three rows in the list.
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.fillMaxWidth().padding(bottom = GlassTokens.margin),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GlassButton("New Project", icon = Icons.Rounded.CreateNewFolder) { creating = !creating }
+                GlassButton("Clone", icon = androidx.compose.material.icons.Icons.Rounded.CloudDownload) { cloning = true }
+                GlassButton("Find Repos", icon = androidx.compose.material.icons.Icons.Rounded.Search) { finding = true; mttyd.foundRepos.value = null; mttyd.send("workspace-find") }
+            }
+            AnimatedVisibility(creating, enter = fadeIn(GlassMotion.fade()) + expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + shrinkVertically(GlassMotion.settle())) {
+                Row(Modifier.padding(bottom = GlassTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(newName, { newName = it.trim() }, Modifier.weight(1f), placeholder = { Text("New project name") }, singleLine = true)
+                    GlassButton("Create", prominent = true, enabled = newName.isNotEmpty()) { mttyd.send("project-new", "name" to newName); newName = ""; creating = false }
+                }
+            }
             // Apple: one pick from a list is a grouped list with a checkmark. The accent stays for the Start button.
             GlassGroup(header = "Agent", footer = if (noAgent) "No agent is installed yet. Install one in Settings, Agents. New Shell in the menu needs no agent." else harnessHint(harness)) {
                 chips.forEach { c -> row { PickRow(harnessLabel(c), null, c == harness, c) { choice.pickAgent(c) } } }
@@ -166,51 +230,6 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                     claudeAccounts.forEach { a ->
                         row { PickRow(a.name, if (a.signedIn) null else "Signs in at the first chat", a.harness == choice.account, null) { choice.account = a.harness } }
                     }
-                }
-            }
-            GlassGroup(header = "Folder", footer = "Hold a folder to move it to the trash, or to take a saved folder off the list.") {
-                projects.forEach { pr ->
-                    row {
-                        PickRow(pr.name, pr.branch ?: "folder, no git", !other && pr.path == project, null, onLongClick = { Haptic.confirm(view); held = pr }) {
-                            project = pr.path; other = false
-                        }
-                    }
-                    // A group of repos: its main repo is the row above. The other repos are closed under it; the row starts
-                    // open when one of them is picked.
-                    if (pr.repos.isNotEmpty()) row {
-                        val picked = !other && pr.repos.any { it.path == project }
-                        var open by remember(pr.dir) { mutableStateOf(picked) }
-                        GlassExpandRow(
-                            "More in ${pr.name}", if (pr.repos.size == 1) "1 repo" else "${pr.repos.size} repos", open, { open = !open },
-                            icon = Icons.Rounded.FolderOpen,
-                        ) {
-                            pr.repos.forEach { r ->
-                                PickRow(r.name, r.branch ?: "folder, no git", !other && r.path == project, null) { project = r.path; other = false }
-                            }
-                        }
-                    }
-                }
-                row { PickRow("Linux System", "The whole system, from /", !other && project == "/", null) { project = "/"; other = false } }
-                row { PickRow("Other Folder", "Any folder of the Linux system", other, null) { other = true } }
-                row { GlassActionRow("New Project", icon = androidx.compose.material.icons.Icons.Rounded.CreateNewFolder) { creating = !creating } }
-                row { GlassActionRow("Clone from GitHub", icon = androidx.compose.material.icons.Icons.Rounded.CloudDownload) { cloning = true } }
-                row { GlassActionRow("Find Repos", icon = androidx.compose.material.icons.Icons.Rounded.Search) { finding = true; mttyd.foundRepos.value = null; mttyd.send("workspace-find") } }
-            }
-            AnimatedVisibility(creating, enter = fadeIn(GlassMotion.fade()) + expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + shrinkVertically(GlassMotion.settle())) {
-                Row(Modifier.padding(bottom = GlassTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(newName, { newName = it.trim() }, Modifier.weight(1f), placeholder = { Text("New project name") }, singleLine = true)
-                    GlassButton("Create", prominent = true, enabled = newName.isNotEmpty()) { mttyd.send("project-new", "name" to newName); newName = ""; creating = false }
-                }
-            }
-            AnimatedVisibility(other, enter = fadeIn(GlassMotion.fade()) + expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + shrinkVertically(GlassMotion.settle())) {
-                Column(Modifier.padding(bottom = GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(otherPath, { otherPath = it }, Modifier.fillMaxWidth(), placeholder = { Text("Folder path") }, singleLine = true, isError = cwd == null)
-                    GlassButton("Save as Workspace", enabled = cwd != null) { mttyd.send("workspace-add", "path" to cwd); mttyd.send("projects") }
-                }
-            }
-            if (branches != null && branches.list.size > 1) {
-                GlassGroup(footer = "A branch other than the current one changes the folder when the chat starts.") {
-                    row { GlassRow("Branch", value = branchPick ?: branches.current, copy = false, chevron = true) { branchOpen = true } }
                 }
             }
             ModelSection(choice, harness, models, hidden, launch)
@@ -223,10 +242,9 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
             }
         }
         val ready = cwd != null && harness in chips
-        val startAlpha by animateFloatAsState(if (ready) 1f else 0.4f, GlassMotion.fade(), label = "start")
         Box(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap).heightIn(min = 52.dp)
-                .clip(RoundedCornerShape(50)).background(p.accent.copy(alpha = 0.9f * startAlpha))
+                .glassTint(RoundedCornerShape(50), ready)
                 .clickable(enabled = ready, role = Role.Button) {
                     val pick = branchPick
                     when {
@@ -240,7 +258,8 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
         ) {
             // The button names the folder: the picked row can be far up the list.
             val where = folderName(cwd)?.let { if (it == "/") " in the Linux System" else " in $it" }.orEmpty()
-            Text("Start Chat" + where, Modifier.padding(horizontal = GlassTokens.margin), style = GlassTokens.headline, color = Color.Black.copy(alpha = startAlpha), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            val on = branchPick?.takeIf { branches != null && it != branches.current }?.let { " on $it" }.orEmpty()
+            Text("Start Chat" + where + on, Modifier.padding(horizontal = GlassTokens.margin), style = GlassTokens.headline, color = if (ready) p.accentText else p.secondary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
 
@@ -257,6 +276,21 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                 }
             },
             confirm = { GlassAlertButton("Cancel") { branchOpen = false } }, dismiss = null,
+        )
+    }
+    reposOf?.let { pr ->
+        GlassAlert(
+            onDismiss = { reposOf = null }, title = { Text("Repos in ${pr.name}") },
+            text = {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    (listOf(pr) + pr.repos).forEach { r ->
+                        GlassRow(r.name, r.branch ?: "folder, no git", copy = false, trailing = { if (!other && r.path == project) Icon(Icons.Rounded.Check, "Picked", Modifier.size(22.dp), tint = p.label) }) {
+                            project = r.path; other = false; reposOf = null
+                        }
+                    }
+                }
+            },
+            confirm = { GlassAlertButton("Cancel") { reposOf = null } }, dismiss = null,
         )
     }
     if (askDirty) {
@@ -320,6 +354,49 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
             goKeyFor = null
             onStart()
         }, onDismiss = { goKeyFor = null })
+    }
+}
+
+/** Ours: the projects the Folder group lists before "Show All". */
+private const val FOLDERS_SHORT = 5
+
+/**
+ * One project in the Folder group: its name and a detail line (the branch, the changed files), and at the end the pills: the other
+ * repos of a group ([repos], a tap opens their list) and the branch of the picked row ([branch], a tap opens the branches).
+ */
+@Composable
+private fun FolderRow(
+    title: String, detail: String, on: Boolean, branch: String?, repos: Int,
+    onBranch: () -> Unit, onRepos: (() -> Unit)?, onLongClick: () -> Unit, onClick: () -> Unit,
+) {
+    val p = glassPaletteOf()
+    GlassRow(
+        title, detail, copy = false, onLongClick = onLongClick, onClick = onClick,
+        trailing = {
+            if (onRepos != null) FolderPill(Icons.Rounded.FolderOpen, "$repos", "Other repos in $title", onRepos)
+            if (branch != null) FolderPill(Icons.Rounded.AccountTree, branch, "Branch $branch", onBranch)
+            androidx.compose.animation.AnimatedVisibility(on, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) { Icon(Icons.Rounded.Check, "Picked", Modifier.size(22.dp), tint = p.label) }
+        },
+    )
+}
+
+/** A small grey capsule in a row (an icon and a short text) that opens a choice. The tap target is the full row height. */
+@Composable
+private fun FolderPill(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, label: String, onClick: () -> Unit) {
+    val p = glassPaletteOf()
+    Box(
+        Modifier.heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(icon, null, Modifier.size(16.dp), tint = p.secondary)
+            Text(text, Modifier.widthIn(max = 120.dp), style = GlassTokens.footnote, color = p.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Icon(Icons.Rounded.ExpandMore, null, Modifier.size(16.dp), tint = p.secondary)
+        }
     }
 }
 

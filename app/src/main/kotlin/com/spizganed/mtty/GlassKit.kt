@@ -249,12 +249,14 @@ fun GlassGroup(header: String? = null, footer: String? = null, rows: GlassGroupS
  * One row: an optional [icon] or [leading] mark, a title, an optional detail line, an optional value at the end, and a chevron when
  * it opens a page. [copy] false keeps the title as it is (a file, a model, a name); true gives it title-style capitals.
  * [destructive] makes the title red (Apple: a destructive action). [trailing] replaces the value (a button, a spinner, a switch).
+ * [detailColor] colours the detail line (the accent for "Waiting for you").
  */
 @Composable
 fun GlassRow(
     title: String, detail: String? = null, icon: ImageVector? = null, value: String? = null, chevron: Boolean = false,
     destructive: Boolean = false, enabled: Boolean = true, copy: Boolean = true, onLongClick: (() -> Unit)? = null,
-    leading: (@Composable () -> Unit)? = null, trailing: (@Composable RowScope.() -> Unit)? = null, onClick: (() -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = null, trailing: (@Composable RowScope.() -> Unit)? = null, detailColor: Color? = null,
+    onClick: (() -> Unit)? = null,
 ) {
     val p = glassPaletteOf()
     val ink = when { !enabled -> p.secondary; destructive -> MaterialTheme.colorScheme.error; else -> p.label }
@@ -268,7 +270,7 @@ fun GlassRow(
         icon?.let { Icon(it, null, Modifier.size(24.dp), tint = if (destructive) ink else p.secondary); Spacer(Modifier.width(GlassTokens.gap)) }
         Column(Modifier.weight(1f)) {
             Text(if (copy) glassTitle(title) else title, style = GlassTokens.body, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = GlassTokens.footnote, color = p.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+            detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = GlassTokens.footnote, color = detailColor ?: p.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis) }
         }
         value?.let { Spacer(Modifier.width(8.dp)); Text(it, Modifier.widthIn(max = 180.dp), style = GlassTokens.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         trailing?.let { Spacer(Modifier.width(8.dp)); it() }
@@ -467,12 +469,14 @@ fun GlassButton(label: String, modifier: Modifier = Modifier, icon: ImageVector?
     val scale by animateFloatAsState(if (pressed) 0.96f else 1f, GlassMotion.press(), label = "button")
     // A change of state (Start to Stop, enabled to disabled) fades: the colors move, the label and icon cross fade.
     val bg by androidx.compose.animation.animateColorAsState(
-        when { prominent && enabled -> p.accent; prominent -> p.accent.copy(alpha = 0.4f); destructive && enabled -> MaterialTheme.colorScheme.error.copy(alpha = 0.16f); else -> p.label.copy(alpha = if (enabled) 0.12f else 0.06f) },
+        when { prominent -> Color.Transparent; destructive && enabled -> MaterialTheme.colorScheme.error.copy(alpha = 0.16f); else -> p.label.copy(alpha = if (enabled) 0.12f else 0.06f) },
         GlassMotion.fade(), label = "buttonBg",
     )
-    val ink by androidx.compose.animation.animateColorAsState(if (prominent) p.onAccent else if (!enabled) p.secondary else if (destructive) MaterialTheme.colorScheme.error else p.label, GlassMotion.fade(), label = "buttonInk")
+    val ink by androidx.compose.animation.animateColorAsState(if (!enabled) p.secondary else if (prominent) p.accentText else if (destructive) MaterialTheme.colorScheme.error else p.label, GlassMotion.fade(), label = "buttonInk")
     Box(
-        modifier.graphicsLayer { scaleX = scale; scaleY = scale }.heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(bg)
+        modifier.graphicsLayer { scaleX = scale; scaleY = scale }.heightIn(min = GlassTokens.hit)
+            // Prominent: tinted glass (glassTint), not a solid orange capsule.
+            .then(if (prominent) Modifier.glassTint(RoundedCornerShape(50), enabled, pressed) else Modifier).clip(RoundedCornerShape(50)).background(bg)
             .combinedClickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = GlassTokens.margin),
         contentAlignment = Alignment.Center,
     ) {

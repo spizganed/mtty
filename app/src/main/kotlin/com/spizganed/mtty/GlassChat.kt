@@ -374,10 +374,10 @@ fun GlassChat(
                 )
                 if (!updating) Row(horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
                     Box(
-                        Modifier.weight(1f).heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(p.accent.copy(alpha = 0.9f))
+                        Modifier.weight(1f).heightIn(min = GlassTokens.hit).glassTint(RoundedCornerShape(50))
                             .clickable(role = Role.Button) { mttyd.agentSetup.install(update.agent) },
                         contentAlignment = Alignment.Center,
-                    ) { Text("Update", style = GlassTokens.headline, color = p.onAccent) }
+                    ) { Text("Update", style = GlassTokens.headline, color = p.accentText) }
                     Box(
                         Modifier.weight(1f).heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button) { updateHidden = true },
                         contentAlignment = Alignment.Center,
@@ -390,9 +390,9 @@ fun GlassChat(
                     Text("This Needs the Terminal", style = GlassTokens.headline, color = p.label)
                     Text(session?.waiting?.message.orEmpty(), style = GlassTokens.footnote, color = p.secondary, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     Box(
-                        Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(p.accent.copy(alpha = 0.9f)).clickable(role = Role.Button, onClick = onTerminal),
+                        Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).glassTint(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onTerminal),
                         contentAlignment = Alignment.Center,
-                    ) { Text("Open the Terminal", style = GlassTokens.headline, color = Color.Black) }
+                    ) { Text("Open the Terminal", style = GlassTokens.headline, color = p.accentText) }
                     // A report of the screen for a bug: mttyd saves the pane and the state.
                     Box(
                         Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button) { mttyd.send("report", "session" to name) },
@@ -994,14 +994,13 @@ private fun LimitCard(limit: UsageLimit, session: Session, mttyd: Mttyd, onHide:
                 else -> "${a.used} % used"
             }
             Column(
-                Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(GlassTokens.groupRadius))
-                    .background(if (blocked) p.label.copy(alpha = 0.08f) else p.accent.copy(alpha = 0.9f))
+                Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).glassTint(RoundedCornerShape(GlassTokens.groupRadius), !blocked)
                     .then(if (blocked) Modifier else Modifier.clickable(role = Role.Button) { mttyd.send("account", "session" to session.name, "to" to a.harness, "retry" to true) })
                     .padding(horizontal = GlassTokens.margin, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
             ) {
-                Text("Continue on ${a.name}", style = GlassTokens.headline, color = if (blocked) p.secondary else p.onAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(note, style = GlassTokens.footnote, color = if (blocked) p.secondary else p.onAccent.copy(alpha = 0.8f), maxLines = 1)
+                Text("Continue on ${a.name}", style = GlassTokens.headline, color = if (blocked) p.secondary else p.accentText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(note, style = GlassTokens.footnote, color = p.secondary, maxLines = 1)
             }
         }
         if (limit.wait) {
@@ -1184,12 +1183,12 @@ private fun GlassForm(prompt: Prompt, mttyd: Mttyd) {
             contentAlignment = Alignment.Center,
         ) { Text("Skip", style = GlassTokens.headline, color = p.label) }
         Box(
-            Modifier.weight(1f).heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(p.accent.copy(alpha = if (ready) 0.9f else 0.35f))
+            Modifier.weight(1f).heightIn(min = GlassTokens.hit).glassTint(RoundedCornerShape(50), ready)
                 .clickable(enabled = ready, role = Role.Button) {
                     mttyd.send("answer", "index" to -1, "answers" to org.json.JSONObject(picks.mapValues { it.value.joinToString(", ") }))
                 },
             contentAlignment = Alignment.Center,
-        ) { Text("Send", style = GlassTokens.headline, color = Color.Black) }
+        ) { Text("Send", style = GlassTokens.headline, color = if (ready) p.accentText else p.secondary) }
     }
 }
 

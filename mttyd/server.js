@@ -247,7 +247,9 @@ function writeAgentNotes() {
 }
 /** One line in ~/.config/mtty/errors.log (Settings shows the count of the last day). */
 function logError(what, e) {
-  const text = `${what}: ${String(e?.message || e).split('\n')[0].slice(0, 300)}`;
+  // The first frame outside node: names the caller of an fs call that failed.
+  const at = String(e?.stack || '').split('\n').find(l => /^\s+at /.test(l) && !l.includes('node:'))?.trim();
+  const text = `${what}: ${String(e?.message || e).split('\n')[0].slice(0, 300)}${at ? ` (${at.slice(0, 200)})` : ''}`;
   console.error(text);
   try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} ${text}\n`); } catch {}
 }
@@ -5550,12 +5552,14 @@ async function projects() {
   const dirs = readdirSync(PROJECTS, { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('.'));
   const paths = dirs.map(d => join(PROJECTS, d.name));
   const saved = loadWorkspaces(WORKSPACES).filter(p => !paths.includes(p));
-  const list = await Promise.all([...paths.map(p => [p, false]), ...saved.map(p => [p, true])].map(async ([dir, own]) => {
+  // A folder can go between the read of the list and its stat (moved, or a saved workspace deleted): it is not in the list.
+  const modified = dir => { try { return statSync(dir).mtimeMs; } catch { return null; } };
+  const list = await Promise.all([...paths.map(p => [p, false]), ...saved.map(p => [p, true])].filter(([dir]) => modified(dir) != null).map(async ([dir, own]) => {
     const group = own ? null : repoGroup(dir);
     // A group of repos is one project: a new chat opens in its main repo, the other repos are a choice under it.
     const path = group?.main || dir;
     const repos = group ? await Promise.all(group.repos.filter(r => r !== path).map(async r => ({ name: basename(r), path: r, git: await gitState(r) }))) : undefined;
-    return { name: basename(dir), path, git: await gitState(path), modified: statSync(dir).mtimeMs, saved: own, ...(group ? { dir, repos } : {}) };
+    return { name: basename(dir), path, git: await gitState(path), modified: modified(dir) ?? 0, saved: own, ...(group ? { dir, repos } : {}) };
   }));
   return list.sort((a, b) => b.modified - a.modified);
 }
