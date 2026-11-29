@@ -137,6 +137,8 @@ object GlassTokens {
     /** Ours: the round badge of a tool call and the icons in its capsule (tool, state, chevron). */
     val toolBadge: Dp = 24.dp
     val toolIcon: Dp = 16.dp
+    /** A picture that a tool call read, in its closed capsule. */
+    val toolThumb: Dp = 28.dp
     /** Ours: the wash of the label colour over a row or a menu item while it is touched ([GlassPressIndication]). */
     const val PRESS_ALPHA = 0.10f
     /** Ours: the height of a small button under a row ([GlassButton] small): lower than [hit]; the touch area stays 48 dp. */

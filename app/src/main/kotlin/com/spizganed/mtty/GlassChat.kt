@@ -1379,7 +1379,9 @@ private fun GlassModels(
  */
 @Composable
 internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
-    var open by remember(item.id) { mutableStateOf(false) }
+    val pic = pictureOf(item)
+    // A Read of a picture starts open, so the picture shows at once (the user asked); closed, a thumbnail stays.
+    var open by remember(item.id) { mutableStateOf(pic != null) }
     var steps by remember(item.id) { mutableStateOf(false) }
     if (steps) SubagentScreen(item) { steps = false }
     val error = MaterialTheme.colorScheme.error
@@ -1393,6 +1395,7 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
             ToolBadge(toolIcon(item.name), p)
             Text(item.name, style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
             if (!open) Text(summary(item, null), Modifier.weight(1f, fill = false), style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!open && pic != null) ToolThumb(pic, p)
             if (!open) editTexts(item)?.let { (a, b) ->
                 val d = remember(a, b) { DiffText.lineDiff(if (a.isEmpty()) emptyList() else DiffText.lines(a), DiffText.lines(b)) }
                 Text("+${d.count { it.k == '+' }}", style = GlassTokens.footnote, color = p.green)
@@ -1412,7 +1415,6 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
             if (edit != null) EditDiff(edit.first, edit.second, item.input["file_path"].orEmpty())
             // A Read of a picture shows the picture (tools.js gives every agent the Claude Code names), so a screenshot the
             // agent looked at is in the chat, not only its path.
-            val pic = item.input["file_path"]?.takeIf { item.name == "Read" && GLASS_IMAGE.containsMatchIn(it) }
             val mttyd = LocalMttyd.current
             if (pic != null && mttyd != null) Box(Modifier.padding(top = 8.dp)) { GlassImageRow(listOf(pic), mttyd, start = true) }
             Text("Result", Modifier.padding(top = 8.dp, bottom = 4.dp), style = GlassTokens.caption1, color = p.secondary)
@@ -1456,6 +1458,30 @@ private fun ToolState(running: Boolean, error: Boolean, open: Boolean, p: GlassT
 @Composable
 private fun ToolInset(text: String, style: androidx.compose.ui.text.TextStyle, color: Color, p: GlassTokens.Palette) {
     Text(text, Modifier.fillMaxWidth().clip(Corners.medium).background(p.content.copy(alpha = GlassTokens.INSET)).padding(horizontal = 10.dp, vertical = 8.dp), style = style, color = color)
+}
+
+/** The picture that a tool call reads, or null: a Read of an image file (tools.js gives every agent the Read name and file_path). */
+internal fun pictureOf(t: ChatItem.Tool): String? = t.input["file_path"]?.takeIf { t.name == "Read" && GLASS_IMAGE.containsMatchIn(it) }
+
+/** Ours: the most thumbnails in the pill of a run of steps. */
+private const val RUN_THUMBS = 3
+
+/** A small picture in a tool capsule: a tap opens it in the image viewer. Grey while it loads; nothing when it cannot load. */
+@Composable
+private fun ToolThumb(src: String, p: GlassTokens.Palette) {
+    val mttyd = LocalMttyd.current ?: return
+    val open = LocalOpenImage.current
+    LaunchedEffect(src) { mttyd.image(src) }
+    val shape = Corners.small
+    when (val pic = mttyd.images[src] ?: Pic.Loading) {
+        Pic.Loading -> Box(Modifier.size(GlassTokens.toolThumb).clip(shape).background(p.label.copy(alpha = GlassTokens.TINT)))
+        is Pic.Failed -> {}
+        is Pic.Ready -> androidx.compose.foundation.Image(
+            pic.bitmap, "Picture the agent read",
+            Modifier.pressScale().size(GlassTokens.toolThumb).clip(shape).clickable(role = Role.Button, onClickLabel = "Open the image") { open(src) },
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        )
+    }
 }
 
 /** The icon of a tool by its name (tools.js maps every agent to the Claude Code names). */
@@ -1563,6 +1589,8 @@ internal fun GlassToolRun(run: List<ChatItem.Tool>, p: GlassTokens.Palette) {
                 Text("$n steps", style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
             }
             Text(names, Modifier.weight(1f, fill = false), style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // The pictures that the steps read, as thumbnails: they show without a tap.
+            if (!open) run.mapNotNull(::pictureOf).take(RUN_THUMBS).forEach { ToolThumb(it, p) }
             ToolState(run.any(::toolRunning), run.any { it.error }, open, p)
         }
         if (open) run.forEach { GlassToolCapsule(it, p) }
