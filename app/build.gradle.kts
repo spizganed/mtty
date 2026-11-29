@@ -134,10 +134,6 @@ androidComponents {
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.material3:material3")
-    // Dev builds only: Perfetto traces name each composable (docs/BUILD.md, "Trace a frame").
-    debugImplementation("androidx.compose.runtime:runtime-tracing:1.12.1")
-    debugImplementation("androidx.tracing:tracing-perfetto:1.0.1")
-    debugImplementation("androidx.tracing:tracing-perfetto-binary:1.0.1")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("dev.chrisbanes.haze:haze:1.7.1") // backdrop blur for the Glass style

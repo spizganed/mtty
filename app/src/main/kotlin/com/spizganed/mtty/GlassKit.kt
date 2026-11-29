@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -588,8 +589,15 @@ internal fun FadeDialog(
             val stop = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { AppMetrics.attach(it) }
             onDispose { stop?.invoke() }
         }
-        Box(Modifier.graphicsLayer { alpha = fade.value }) { content(close) }
+        // A dialog that closes takes no more touches: a swipe that came in while its panel slid out tapped a row under the finger
+        // (a fast swipe after a tap on a page of the menu drawer opened a chat).
+        Box(Modifier.graphicsLayer { alpha = fade.value }.then(if (closing) Modifier.pointerInput(Unit) { swallowTouches() } else Modifier)) { content(close) }
     }
+}
+
+/** Takes every touch before the children see it (the Initial pass), so no child reacts. */
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.swallowTouches() = awaitPointerEventScope {
+    while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() }
 }
 
 /**
