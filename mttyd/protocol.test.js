@@ -23,7 +23,7 @@ const inRepo = Object.values(files).every(existsSync);
 const appFiles = () => [files.app, ...readdirSync(appDir).filter(f => /Client\.kt$/.test(f)).map(f => join(appDir, f))];
 
 // Messages that mttyd sends to its command line tools, not to the app.
-const FOR_TOOLS = ['api', 'api-res', 'capture', 'detached', 'run', 'run-res', 'screen', 'shell-commands', 'svc', 'svc-res'];
+const FOR_TOOLS = ['api', 'api-res', 'capture', 'cpu-profile', 'detached', 'run', 'run-res', 'screen', 'shell-commands', 'svc', 'svc-res'];
 // Gaps in docs/PROTOCOL.md today. Close one by documenting it and removing it here.
 const UNDOCUMENTED_HANDLERS = [];
 const UNDOCUMENTED_SENT = [];

@@ -6397,6 +6397,23 @@ function serve(key) {
       },
       procs: () => reply(procsMessage()),
       metrics: m => reply(metricsMessage(String(m.range || '24h'))),
+      // A CPU profile of mttyd itself for [secs] (1 to 120) with the built-in inspector: the file opens in Chrome DevTools,
+      // and `node mttyd/profile-top.mjs <file>` lists the functions by own time. For a measured fix, not a guess.
+      'cpu-profile': async m => {
+        const secs = Math.min(120, Math.max(1, Number(m.secs) || 20));
+        const { Session } = await import('node:inspector/promises');
+        const s = new Session();
+        s.connect();
+        try {
+          await s.post('Profiler.enable');
+          await s.post('Profiler.start');
+          await new Promise(r => setTimeout(r, secs * 1000));
+          const { profile } = await s.post('Profiler.stop');
+          const file = join(HOME, '.cache', 'mtty', `mttyd-${Date.now()}.cpuprofile`);
+          writeFileSync(file, JSON.stringify(profile));
+          reply({ t: 'cpu-profile', file });
+        } catch (e) { reply({ t: 'error', error: `Profile failed: ${e.message}` }); } finally { s.disconnect(); }
+      },
       // The app's numbers of the last minute (frames, memory, battery, network): the next sample takes them.
       'metrics-app': m => { if (m.data && typeof m.data === 'object' && JSON.stringify(m.data).length < 8000) metricApp = m.data; },
       'proc-stop': m => {

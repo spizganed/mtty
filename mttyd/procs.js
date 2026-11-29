@@ -78,24 +78,38 @@ export function memInfo(text = read('/proc/meminfo') || '') {
 export const lowMemory = m => m.total > 0 && m.available / m.total < LOW_MEM && (!m.swapTotal || m.swapFree / m.swapTotal < LOW_SWAP);
 
 /** Every process of the system that mttyd may see. Each: { pid, ppid, comm, args, env (MTTY tags only), ticks, start, rss, writes, nice, state }. */
+// The command line and the tags of a program never change: they are read once for each pid, start time and name (an exec
+// keeps the pid and the start time, and changes the name).
+const fixed = new Map();
 export function readProcs(proc = '/proc') {
   const page = 4096;
   const out = [];
   let pids = [];
   try { pids = readdirSync(proc).filter(x => /^\d+$/.test(x)); } catch { return out; }
+  const live = new Set();
   for (const pid of pids) {
     const stat = read(join(proc, pid, 'stat'));
     if (!stat) continue;
     const s = parseStat(stat);
-    const args = (read(join(proc, pid, 'cmdline')) || '').split('\0').filter(Boolean).join(' ');
-    const env = {};
-    for (const kv of (read(join(proc, pid, 'environ')) || '').split('\0')) {
-      const m = kv.match(/^(MTTY_SESSION|MTTY_SVC)=(.*)$/);
-      if (m) env[m[1]] = m[2];
+    const key = `${proc}:${pid}:${s.start}:${s.comm}`;
+    live.add(key);
+    let f = fixed.get(key);
+    if (!f) {
+      const args = (read(join(proc, pid, 'cmdline')) || '').split('\0').filter(Boolean).join(' ');
+      const env = {};
+      for (const kv of (read(join(proc, pid, 'environ')) || '').split('\0')) {
+        const m = kv.match(/^(MTTY_SESSION|MTTY_SVC)=(.*)$/);
+        if (m) env[m[1]] = m[2];
+      }
+      // A kernel thread or a process that is ending has no command line: it is read again next time.
+      f = { args, env };
+      if (args) fixed.set(key, f);
     }
+    const { args, env } = f;
     const writes = +((read(join(proc, pid, 'io')) || '').match(/^write_bytes:\s+(\d+)/m)?.[1] || 0);
     out.push({ pid: +pid, ppid: s.ppid, comm: s.comm, args, env, ticks: s.ticks, start: s.start, rss: s.rssPages * page, writes, nice: s.nice, state: s.state });
   }
+  for (const k of fixed.keys()) if (k.startsWith(`${proc}:`) && !live.has(k)) fixed.delete(k);
   return out;
 }
 
