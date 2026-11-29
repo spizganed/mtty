@@ -94,7 +94,8 @@ private fun ByGroupChart(title: String, a: JSONArray?, times: List<String>, scal
     val steps = List(a.length()) { a.getJSONObject(it).numbers() }
     GlassGroup(header = title, footer = footer) {
         row {
-            BarChart(steps.map { (it.values.sum() * scale).toLong() }, times) { i ->
+            // The headline starts on the newest step with numbers (the newest minute may have none yet).
+            BarChart(steps.map { (it.values.sum() * scale).toLong() }, times, pickFirst = steps.indexOfLast { it.isNotEmpty() }.coerceAtLeast(0)) { i ->
                 val s = steps[i]
                 val parts = s.entries.filter { it.value > 0 }.sortedByDescending { it.value }.joinToString(", ") { "${GROUP_NAMES[it.key] ?: it.key} ${text(it.value)}" }
                 "${text(s.values.sum())} at ${times[i]}" to parts.ifEmpty { "No samples in this step" }
@@ -111,7 +112,7 @@ private fun OneChart(title: String, a: JSONArray?, times: List<String>, key: Str
     if (steps.none { it.has(key) }) return
     GlassGroup(header = title, footer = footer) {
         row {
-            BarChart(steps.map { (it.optDouble(key, 0.0) * scale).toLong() }, times) { i ->
+            BarChart(steps.map { (it.optDouble(key, 0.0) * scale).toLong() }, times, pickFirst = steps.indexOfLast { it.has(key) }.coerceAtLeast(0)) { i ->
                 val s = steps[i]
                 if (!s.has(key)) "No samples at ${times[i]}" to "" else "${text(s.optDouble(key))} at ${times[i]}" to detail(s)
             }
