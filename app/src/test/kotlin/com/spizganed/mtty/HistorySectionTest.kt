@@ -34,3 +34,30 @@ class HistorySectionTest {
         assertEquals(HISTORY_FOLDERS + 1, chips.size)
     }
 }
+
+class ChatsQoLTest {
+    @Test fun agentQuery() {
+        org.junit.Assert.assertEquals(ChatQuery("codex", "login bug"), chatQuery("codex: login bug"))
+        org.junit.Assert.assertEquals(ChatQuery("Claude", ""), chatQuery("Claude:"))
+        org.junit.Assert.assertEquals(ChatQuery(null, "todo: fix"), chatQuery("todo: fix"))
+        org.junit.Assert.assertTrue(chatQuery("claude: x").agentOk("claude_b"))
+        org.junit.Assert.assertFalse(chatQuery("codex: x").agentOk("opencode"))
+    }
+
+    @Test fun projectsByLastChat() {
+        val a = Project("a", "/p/a", null, 0)
+        val g = Project("g", "/p/g/g", null, 0, dir = "/p/g", repos = listOf(Project("s", "/p/g/s", null, 0)))
+        val c = Project("c", "/p/c", null, 0)
+        val sorted = sortByLastChat(listOf(a, g, c), mapOf("/p/c" to 5L, "/p/g/s" to 9L))
+        org.junit.Assert.assertEquals(listOf("g", "c", "a"), sorted.map { it.name })
+    }
+
+    @Test fun presetsKeepNewestThree() {
+        val p1 = Preset("claude", "/a", null, null, null)
+        val p2 = Preset("codex", "/a", null, null, null)
+        var list = emptyList<Preset>()
+        listOf(p1, p2, Preset("pi", "/b", null, null, null), Preset("pi", "/c", null, null, null), p1).forEach { list = pushPreset(list, it) }
+        org.junit.Assert.assertEquals(3, list.size)
+        org.junit.Assert.assertEquals(p1, list.first())
+    }
+}

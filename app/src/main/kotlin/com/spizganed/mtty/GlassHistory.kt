@@ -27,19 +27,39 @@ import androidx.compose.ui.unit.dp
 /** The earlier chats that the Chats page shows for one search: [matches] by title, folder and agent, [inText] by message text. */
 internal class HistorySearch(val matches: List<HistoryEntry>, val inText: List<SearchHit>, val more: Boolean)
 
+/** The agents that a search can name ([chatQuery]). */
+private val QUERY_AGENTS = listOf("claude", "opencode", "pi", "pimono", "codex", "hermes", "antigravity", "cursor", "grok", "deepseek", "local", "shell")
+
+/** A search of the Chats page: [agent] is the start of an agent name ("codex: login" gives "codex"), [text] the rest. */
+internal data class ChatQuery(val agent: String?, val text: String) {
+    /** True when [harness] is the agent of the search, or the search names none. */
+    fun agentOk(harness: String) = agent == null || agentLabel(harness).startsWith(agent, ignoreCase = true) || harness.startsWith(agent, ignoreCase = true)
+}
+
+/** Reads "agent: text" when the part before the colon starts an agent name; else the whole search is text. */
+internal fun chatQuery(q: String): ChatQuery {
+    val t = q.trim()
+    val m = Regex("^([A-Za-z][A-Za-z ]{0,20}):\\s*(.*)$").find(t) ?: return ChatQuery(null, t)
+    val name = m.groupValues[1].trim()
+    val known = QUERY_AGENTS.any { agentLabel(it).startsWith(name, ignoreCase = true) || it.startsWith(name, ignoreCase = true) }
+    return if (known) ChatQuery(name, m.groupValues[2].trim()) else ChatQuery(null, t)
+}
+
 /**
- * The search of the earlier chats for [q]. A chat in [open] (the ids of the open sessions) stays out: it shows in the open chats.
- * 2 or more letters also ask mttyd for chats whose messages hold the text.
+ * The search of the earlier chats for [query]. A chat in [open] (the ids of the open sessions) stays out: it shows in the open
+ * chats. 2 or more letters of text also ask mttyd for chats whose messages hold the text. A named agent keeps only its chats.
  */
 @Composable
-internal fun rememberHistorySearch(mttyd: Mttyd, list: List<HistoryEntry>?, q: String, open: Set<String>): HistorySearch {
+internal fun rememberHistorySearch(mttyd: Mttyd, list: List<HistoryEntry>?, query: ChatQuery, open: Set<String>): HistorySearch {
     val search by mttyd.search.collectAsState()
+    val q = query.text
     LaunchedEffect(q) { if (q.length >= 2) { kotlinx.coroutines.delay(Motion.SEARCH_DEBOUNCE_MS); mttyd.send("history-search", "q" to q) } }
-    val matches = remember(list, q, open) {
-        list.orEmpty().filter { it.id !in open && (q.isEmpty() || listOf(it.title, it.cwd, it.harness, agentLabel(it.harness)).any { f -> f.contains(q, ignoreCase = true) }) }
+    val matches = remember(list, query, open) {
+        list.orEmpty().filter { it.id !in open && query.agentOk(it.harness) && (q.isEmpty() || listOf(it.title, it.cwd, it.harness, agentLabel(it.harness)).any { f -> f.contains(q, ignoreCase = true) }) }
     }
-    val inText = remember(search, q, matches, open) {
-        search?.takeIf { it.q == q && q.length >= 2 }?.hits.orEmpty().filter { h -> h.entry.id !in open && matches.none { it.id == h.entry.id && it.harness == h.entry.harness } }
+    val inText = remember(search, query, matches, open) {
+        search?.takeIf { it.q == q && q.length >= 2 }?.hits.orEmpty()
+            .filter { h -> h.entry.id !in open && query.agentOk(h.entry.harness) && matches.none { it.id == h.entry.id && it.harness == h.entry.harness } }
     }
     return HistorySearch(matches, inText, search?.more == true)
 }
@@ -94,12 +114,13 @@ internal fun historyFolders(list: List<HistoryEntry>, picked: String?): List<Str
  */
 internal fun LazyListScope.historyItems(
     s: HistorySearch, list: List<HistoryEntry>?, q: String, folder: String?, limit: Int, p: GlassTokens.Palette,
-    onMore: () -> Unit, onResume: (HistoryEntry) -> Unit,
+    onMore: () -> Unit, onResume: (HistoryEntry) -> Unit, onHold: (HistoryEntry) -> Unit, pinned: Set<String> = emptySet(),
 ) {
     if (list == null) item(key = "h-loading") { GlassNote("Loading") }
     else if (s.matches.isEmpty() && s.inText.isEmpty() && q.isNotEmpty()) item(key = "h-none") { GlassNote(if (q.length >= 2) "No chat matches \"$q\"." else "No chat matches.") }
     val now = System.currentTimeMillis()
-    val rows = s.matches.filter { folder == null || it.cwd == folder }.sortedWith(compareByDescending<HistoryEntry> { it.external }.thenByDescending { it.modified })
+    // A pinned chat shows in Pinned on top, not here.
+    val rows = s.matches.filter { (folder == null || it.cwd == folder) && it.id !in pinned }.sortedWith(compareByDescending<HistoryEntry> { it.external }.thenByDescending { it.modified })
     val shown = rows.take(limit)
     val sections = shown.groupBy { if (it.external) "Running Elsewhere" else historySection(it.modified, now) }
     sections.forEach { (title, group) ->
@@ -112,7 +133,7 @@ internal fun LazyListScope.historyItems(
                 // A run that never ran a turn says so in red; a tap opens it read only (T-29).
                 trailing = when { e.failed != null -> "Failed"; e.external -> "Running"; else -> historyTime(e.modified, now) },
                 trailingColor = if (e.failed != null) MaterialTheme.colorScheme.error else p.secondary,
-                modifier = glassItem(), onClick = { onResume(e) },
+                modifier = glassItem(), onClick = { onResume(e) }, onLongClick = { onHold(e) },
             )
         }
     }
@@ -127,7 +148,7 @@ internal fun LazyListScope.historyItems(
         GlassGroupRow(
             groupShape(i, s.inText.size), last = i == s.inText.lastIndex, brand = h.entry.harness,
             title = h.entry.title.ifBlank { "Chat" }, detail = h.snippet.ifBlank { "${agentLabel(h.entry.harness)} · ${historyFolder(h.entry.cwd)}" },
-            trailing = if (h.count > 1) "${h.count} hits" else historyTime(h.entry.modified, now), trailingColor = p.secondary, onClick = { onResume(h.entry) },
+            trailing = if (h.count > 1) "${h.count} hits" else historyTime(h.entry.modified, now), trailingColor = p.secondary, onClick = { onResume(h.entry) }, onLongClick = { onHold(h.entry) },
         )
     }
     if (s.more && s.inText.isNotEmpty()) item(key = "in-text-more") {

@@ -67,12 +67,17 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
     val hidden by remember { HiddenModels(context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)) }.map.collectAsState()
     val agents by mttyd.agentSetup.agents.collectAsState()
     val harnesses by mttyd.harness.collectAsState()
-    val projects by mttyd.projects.collectAsState()
+    val history by mttyd.history.collectAsState()
+    val presets by launch.presets.collectAsState()
+    val folders by mttyd.projects.collectAsState()
+    // The last chat in each folder: the projects you worked in last come first, and each row says when (the user asked).
+    val lastChat = remember(history) { history.orEmpty().groupBy { it.cwd }.mapValues { g -> g.value.maxOf { it.modified } } }
+    val projects = remember(folders, lastChat) { sortByLastChat(folders, lastChat) }
     val models by mttyd.models.collectAsState()
     val claudeAccounts by mttyd.accountSetup.claudeAccounts.collectAsState()
     val branchInfo by mttyd.branchInfo.collectAsState()
     val mode by launch.mode.collectAsState()
-    LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents(); mttyd.accountSetup.refreshClaude(); mttyd.send("projects") }
+    LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents(); mttyd.accountSetup.refreshClaude(); mttyd.send("projects"); if (mttyd.history.value == null) mttyd.send("history") }
     LaunchedEffect(harnesses) { harnesses.forEach { mttyd.send("models", "harness" to it) } }
 
     // Agent: only installed agents show. Before mttyd answers, all show. The shell is no agent, but it starts here too.
@@ -146,12 +151,26 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
         val source = choice.modelSource ?: realHarness(harness, choice.model, models)
         val real = if (source == "claude") choice.account else source
         val level = choice.effort?.takeIf { it in effortsFor(real, choice.model, models) }
+        // The folder of the pick, not a worktree that a branch made: the preset starts in the project.
+        cwd?.let { launch.savePreset(Preset(real, it, choice.model, source, level)) }
         val fields = arrayOf<Pair<String, Any?>>(
             "cwd" to at, "harness" to real, "model" to choice.model, "effort" to level, *launch.fields(),
             *(if (launch.headlessFor(real)) arrayOf("headless" to true) else emptyArray()),
         )
         // A Go plan model of OpenCode needs the Go key before the first chat: ask for it, then start.
         if (needsGoKey(real, choice.model, models)) { goKeyFor = fields; return }
+        mttyd.send("new", *fields)
+        onStart()
+    }
+    // A preset chip: the chat starts at once with its agent, folder, model and effort.
+    fun startPreset(pr: Preset) {
+        Haptic.confirm(view)
+        launch.saveLast(pr.cwd, if (pr.harness.startsWith("claude")) "claude" else pr.harness, pr.model, pr.effort, pr.source)
+        val fields = arrayOf<Pair<String, Any?>>(
+            "cwd" to pr.cwd, "harness" to pr.harness, "model" to pr.model, "effort" to pr.effort, *launch.fields(),
+            *(if (launch.headlessFor(pr.harness)) arrayOf("headless" to true) else emptyArray()),
+        )
+        if (needsGoKey(pr.harness, pr.model, models)) { goKeyFor = fields; return }
         mttyd.send("new", *fields)
         onStart()
     }
@@ -166,6 +185,18 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
     // The back arrow of the bar cancels.
     GlassFrame("New Chat", onBack = onCancel) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
+            // Quick Start: the newest starts of this screen, one tap each. Only the ones whose folder still exists.
+            val quick = presets.filter { pr -> projects.isEmpty() || pr.cwd == "/" || choices.any { it.path == pr.cwd } }
+            if (quick.isNotEmpty()) {
+                Text("Quick Start", Modifier.padding(start = GlassTokens.margin, top = GlassTokens.gap, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary)
+                androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().padding(bottom = GlassTokens.margin), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(quick.size) { i ->
+                        val pr = quick[i]
+                        val model = pr.model?.substringAfterLast('/')?.let { " · $it" }.orEmpty()
+                        GlassChip("${folderName(pr.cwd) ?: "/"}$model", false, brandOfHarness(pr.harness), null) { startPreset(pr) }
+                    }
+                }
+            }
             // Folder first: where the chat works is the pick that changes most. One row for each project: the branch and the
             // other repos of a group are pills in the row, not rows of their own (the user asked). The newest projects show;
             // the rest are one tap away.
@@ -184,6 +215,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                             repo?.let { "in ${pr.name}" },
                             if (branchPill != null) null else shown.branch ?: "folder, no git",
                             shown.changed.takeIf { it > 0 }?.let { "$it changed" },
+                            lastChatOf(pr, lastChat)?.let { ago(it) },
                         ).joinToString(" · ")
                         FolderRow(
                             shown.name, detail, on, branchPill, pr.repos.size,
@@ -356,6 +388,14 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
         }, onDismiss = { goKeyFor = null })
     }
 }
+
+/** The last chat in [pr]: in its folder, its group folder or one of its repos. Null: no chat there yet. */
+internal fun lastChatOf(pr: Project, lastChat: Map<String, Long>): Long? =
+    (listOfNotNull(pr.path, pr.dir) + pr.repos.map { it.path }).mapNotNull { lastChat[it] }.maxOrNull()
+
+/** [projects] with the ones of the newest chat first; projects with no chat keep the order of mttyd (newest folder) after them. */
+internal fun sortByLastChat(projects: List<Project>, lastChat: Map<String, Long>): List<Project> =
+    projects.withIndex().sortedWith(compareByDescending<IndexedValue<Project>> { lastChatOf(it.value, lastChat) ?: Long.MIN_VALUE }.thenBy { it.index }).map { it.value }
 
 /** Ours: the projects the Folder group lists before "Show All". */
 private const val FOLDERS_SHORT = 5

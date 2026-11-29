@@ -147,12 +147,8 @@ internal class SessionNav(
 
 internal val LocalSessionNav = androidx.compose.runtime.staticCompositionLocalOf<SessionNav?> { null }
 
-/** The earlier chats of one project in the drawer: its folder and its newest chats that no session shows. */
-internal data class DrawerGroup(val path: String, val recent: List<HistoryEntry>)
-
-/** Ours: the earlier chats in the drawer, at most, and at most for one project. All of them are on the Chats page. */
-internal const val DRAWER_RECENT = 12
-internal const val DRAWER_RECENT_EACH = 3
+/** Ours: the earlier chats in the drawer. All of them are on the Chats page. */
+internal const val DRAWER_RECENT = 5
 
 /**
  * The open sessions in the order of the drawer and the Chats page: the ones that wait for you, then the working ones, then the
@@ -163,27 +159,19 @@ internal fun activeOrder(sessions: List<Session>, unread: Set<String>): List<Ses
 }
 
 /**
- * The earlier chats of the drawer, by project: the project of [current] first, then the projects of the newest chats. A chat that
- * a session shows, a failed run and a chat that runs outside mtty are not in it.
+ * The earlier chats of the drawer: the newest [DRAWER_RECENT], in one flat list (the user asked: no project to open first). A chat
+ * that a session shows, a failed run and a chat that runs outside mtty are not in it.
  */
-internal fun drawerGroups(sessions: List<Session>, history: List<HistoryEntry>, current: String?): List<DrawerGroup> {
+internal fun drawerRecent(sessions: List<Session>, history: List<HistoryEntry>): List<HistoryEntry> {
     val open = sessions.mapNotNullTo(HashSet()) { it.chat }
-    val recent = history.asSequence().filter { it.id !in open && it.failed == null && !it.external }.sortedByDescending { it.modified }
-        .groupBy { it.cwd }.mapValues { it.value.take(DRAWER_RECENT_EACH) }
-    var left = DRAWER_RECENT
-    val kept = recent.entries.sortedByDescending { g -> g.value.first().modified }.associate { g ->
-        g.key to g.value.take(left.coerceAtLeast(0)).also { left -= it.size }
-    }.filterValues { it.isNotEmpty() }
-    val here = sessions.firstOrNull { it.name == current }?.path?.takeIf { it in kept }
-    return (listOfNotNull(here) + kept.keys).distinct().map { DrawerGroup(it, kept.getValue(it)) }
+    return history.asSequence().filter { it.id !in open && it.failed == null && !it.external }.sortedByDescending { it.modified }.take(DRAWER_RECENT).toList()
 }
 
 /**
  * The menu drawer: the one navigation of the app, from a chat, a terminal and every top page of the home. A glass panel slides in
  * from the start edge over a dim screen; a tap on the dim part or Back closes it. On top, every open session in one flat group,
  * the ones that need you first ([activeOrder]; a tap shows one, the close button closes it on the second tap): no project to
- * open first (the user asked). Under them the recent earlier chats by project, each project closed until a tap (a tap on a chat
- * resumes it).
+ * open first (the user asked). Under them the newest earlier chats ([drawerRecent]; a tap resumes one).
  * The actions sit at the foot, in reach of the thumb: New Chat, New Shell, the Desktop (Settings, Appearance) and the top pages
  * of the home ([SessionNav]); [page] is the top page on screen (it is in the accent), null over a session.
  */
@@ -193,7 +181,7 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
     val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
     val desktopRow = rememberPref(prefs, TABBAR_DESKTOP) { it.getBoolean(TABBAR_DESKTOP, false) }
     val history by (nav?.history ?: remember { kotlinx.coroutines.flow.MutableStateFlow<List<HistoryEntry>?>(null) }).collectAsState()
-    val groups = remember(tabs, history, current) { drawerGroups(tabs, history.orEmpty(), current) }
+    val earlier = remember(tabs, history) { drawerRecent(tabs, history.orEmpty()) }
     val unread = unreadSessions()
     // The panel slides in from the start edge and slides back out on every close, as the fade of the dim part runs.
     val slide = remember { androidx.compose.animation.core.Animatable(-1f) }
@@ -250,31 +238,18 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                             }
                         }
                     }
-                    if (groups.isNotEmpty()) Text("Earlier", Modifier.padding(start = GlassTokens.margin, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary)
-                    groups.forEach { g ->
-                        // Each project starts closed (OpenGroups).
-                        val open = g.path in OpenGroups.paths
-                        GlassGroupHeader(folderName(g.path) ?: "Other", "${g.recent.size}", open) {
-                            if (open) OpenGroups.paths -= g.path else OpenGroups.paths += g.path
-                        }
-                        androidx.compose.animation.AnimatedVisibility(
-                            open,
-                            enter = androidx.compose.animation.expandVertically(GlassMotion.settle()) + androidx.compose.animation.fadeIn(GlassMotion.fade()),
-                            exit = androidx.compose.animation.shrinkVertically(GlassMotion.collapse()) + androidx.compose.animation.fadeOut(GlassMotion.fade()),
-                        ) { Column {
-                        GlassGroup {
-                            g.recent.forEach { e ->
-                                row {
-                                    GlassRow(
-                                        e.title.ifBlank { "Chat" }, detail = "${agentLabel(e.harness)} · ${e.whenText()}", copy = false,
-                                        leading = { DrawerMark(e.harness, p.secondary) },
-                                    ) { close(); nav?.resume?.invoke(e) }
-                                }
+                    if (earlier.isNotEmpty()) GlassGroup(header = "Earlier") {
+                        val now = System.currentTimeMillis()
+                        earlier.forEach { e ->
+                            row {
+                                GlassRow(
+                                    e.title.ifBlank { "Chat" }, detail = "${folderName(e.cwd) ?: "root"} · ${historyTime(e.modified, now)}", copy = false,
+                                    leading = { DrawerMark(e.harness, p.secondary) },
+                                ) { close(); nav?.resume?.invoke(e) }
                             }
                         }
-                        } }
                     }
-                    if (nav != null && history.orEmpty().isNotEmpty()) Box(Modifier.padding(top = GlassTokens.gap)) {
+                    if (nav != null && history.orEmpty().isNotEmpty()) Box {
                         GlassGroup { row { GlassRow("All Chats and Search", icon = Icons.Rounded.History, chevron = true, copy = false) { close(); nav.page("chats") } } }
                     }
                 }

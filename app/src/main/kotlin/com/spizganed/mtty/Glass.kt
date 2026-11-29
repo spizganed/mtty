@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -595,7 +596,7 @@ fun GlassShell(
                     transitionSpec = { androidx.compose.animation.fadeIn(pageIn) togetherWith androidx.compose.animation.fadeOut(pageOut) },
                 ) { i ->
                     when (GLASS_TABS[i].id) {
-                        "chats" -> GlassChatList(mttyd, onMenu = openMenu, onSettings = onSettings, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume)
+                        "chats" -> GlassChatList(mttyd, onMenu = openMenu, onSettings = onSettings, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onStarted = { before = sessions.map { it.name }.toSet() })
                         "storage" -> storage(tab == i, { onTab(0) }, openMenu)
                         "tools" -> GlassTools(mttyd, onMenu = openMenu, onAdb = { onSettings("Adb") })
                         else -> settings(openMenu)
@@ -626,114 +627,12 @@ private const val NEW_CHAT = "\u0000new"
 /** The content key of every chat in the Glass shell: a switch between chats keeps one GlassChat. */
 private const val CHAT_PAGE = "\u0000chat"
 
-/**
- * The Chats page: the search, the open chats, then all earlier chats (History), one group for each folder. A chat that is open
- * shows only once, in the open chats. The search filters both by title, folder and agent; 2 or more letters also ask mttyd for
- * chats whose messages hold the text.
- */
-@Composable
-fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit, onOpen: (String) -> Unit, onResume: (HistoryEntry) -> Unit) {
-    val p = glassPaletteOf()
-    val sessions by mttyd.sessions.collectAsState()
-    val history by mttyd.history.collectAsState()
-    val agents by mttyd.agentSetup.agents.collectAsState()
-    LaunchedEffect(Unit) { if (mttyd.history.value == null) mttyd.send("history") }
-    val haze = LocalGlassHaze.current
-    var menuOf by remember { mutableStateOf<String?>(null) }
-    var query by remember { mutableStateOf("") }
-    val q = query.trim()
-    fun hit(vararg fields: String) = q.isEmpty() || fields.any { it.contains(q, ignoreCase = true) }
-    val unread = unreadSessions()
-    // The chats that need you come first, as in the menu drawer.
-    val shown = remember(sessions, q, unread) { activeOrder(sessions.filter { hit(it.title, it.path, agentLabel(it.window)) }, unread) }
-    val search = rememberHistorySearch(mttyd, history, q, open = sessions.mapNotNull { it.chat }.toSet())
-    // The folder chip that narrows the earlier chats (null: all), and how many earlier chats show before "Show More".
-    var folder by rememberSaveable { mutableStateOf<String?>(null) }
-    var limit by rememberSaveable(folder, q) { mutableStateOf(HISTORY_PAGE) }
-    val folders = remember(history, folder) { historyFolders(history.orEmpty(), folder) }
-    GlassFrame(
-        "Chats", menu = onMenu,
-    ) {
-        LazyColumn(
-            Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m },
-            contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, bottom = glassFoot()),
-        ) {
-            item(key = "search") { GlassSearchField(query, { query = it }, Modifier.padding(top = 8.dp, bottom = GlassTokens.margin), placeholder = "Search chats and messages") }
-            // First start (docs/PLAN.md): no agent yet. The two first steps show as rows, not a New chat with no agent in it.
-            val noAgent = agents.isNotEmpty() && agents.none { it.installed }
-            if (sessions.isEmpty() && noAgent) item(key = "first-start") {
-                GlassGroup(header = "Get started", footer = "Install an agent first. Then tap + to start a chat.") {
-                    row { GlassRow("Choose Your Agents", icon = androidx.compose.material.icons.Icons.Rounded.SmartToy, detail = "Claude Code, Codex, OpenCode and more", chevron = true) { onSettings("agents") } }
-                    row { GlassRow("Connect GitHub and GitLab", icon = androidx.compose.material.icons.Icons.Rounded.Link, detail = "For git push and pull requests", chevron = true) { onSettings("accounts") } }
-                }
-            }
-            else if (sessions.isEmpty() && q.isEmpty()) item(key = "none-open") {
-                Text("No chat is open. Start one with New Chat in the menu.", style = GlassTokens.body, color = p.secondary, modifier = Modifier.padding(start = GlassTokens.margin, bottom = GlassTokens.gap))
-            }
-            if (shown.isNotEmpty()) item(key = "open") {
-                Text("Active", Modifier.padding(start = GlassTokens.margin, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary)
-            }
-            itemsIndexed(shown, key = { _, s -> s.name }) { i, s ->
-                Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())) {
-                // A swipe to the left closes the chat (Apple: a swipe action of a list row). The row slides away
-                // over a red "Close". A chat that is still here after 2 s did not close: the row springs back.
-                val rowView = androidx.compose.ui.platform.LocalView.current
-                val swipe = androidx.compose.material3.rememberSwipeToDismissBoxState(positionalThreshold = { it * 0.25f }, confirmValueChange = {
-                    if (it == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) { Haptic.threshold(rowView); true } else false
-                })
-                LaunchedEffect(swipe.currentValue) {
-                    if (swipe.currentValue == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) mttyd.kill(s.name)
-                    if (swipe.currentValue != androidx.compose.material3.SwipeToDismissBoxValue.Settled) { kotlinx.coroutines.delay(2000); swipe.reset() }
-                }
-                androidx.compose.material3.SwipeToDismissBox(
-                    swipe, enableDismissFromStartToEnd = false,
-                    backgroundContent = {
-                        // Only while the row moves: at rest no red shows at the rounded corners.
-                        if (swipe.dismissDirection != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
-                            Box(Modifier.fillMaxSize().clip(groupShape(i, shown.size)).background(MaterialTheme.colorScheme.error), contentAlignment = Alignment.CenterEnd) {
-                                Row(Modifier.padding(end = GlassTokens.margin), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(androidx.compose.material.icons.Icons.Rounded.Close, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onError)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Close", style = GlassTokens.headline, color = MaterialTheme.colorScheme.onError)
-                                }
-                            }
-                        }
-                    },
-                ) {
-                val state = if (statusOf(s) == "Ready" && s.name in unread) "New reply" else statusOf(s)
-                GlassGroupRow(
-                    groupShape(i, shown.size), last = i == shown.lastIndex, brand = s.window,
-                    title = s.title.ifBlank { s.name }, detail = "${historyFolder(s.path)} · ${agentLabel(s.window)}",
-                    trailing = state, trailingColor = if (state == "Waiting for you" || state == "New reply") p.accent else p.secondary,
-                    onClick = { onOpen(s.name) }, onLongClick = { menuOf = s.name },
-                )
-                }
-                // Apple: a context menu holds the actions of one item. "Close" removes the chat from the list; its history stays.
-                GlassDropdownMenu(menuOf == s.name, { menuOf = null }) {
-                    GlassMenuItem("Close Chat", androidx.compose.material.icons.Icons.Rounded.Close, destructive = true) { menuOf = null; mttyd.kill(s.name) }
-                }
-                }
-            }
-            // The folder chips: one tap narrows the earlier chats to one project, a second tap shows all again.
-            if (folders.size > 1 && q.isEmpty()) item(key = "folders") {
-                androidx.compose.foundation.lazy.LazyRow(
-                    Modifier.fillMaxWidth().padding(top = GlassTokens.margin),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    item(key = "all") { GlassChip("All", folder == null, null, null) { folder = null } }
-                    items(folders, key = { it }) { f -> GlassChip(historyFolder(f), folder == f, null, null) { folder = if (folder == f) null else f } }
-                }
-            }
-            historyItems(search, history, q, folder.takeIf { q.isEmpty() }, limit, p, onMore = { limit += HISTORY_PAGE }, onResume = onResume)
-        }
-    }
-}
-
 /** One row of a grouped list: the brand mark, a title, one detail line and a short note at the end. */
 @Composable
 internal fun GlassGroupRow(
     shape: Shape, last: Boolean, brand: String, title: String, detail: String, trailing: String, trailingColor: Color,
-    onClick: () -> Unit, onLongClick: (() -> Unit)? = null, modifier: Modifier = Modifier,
+    onClick: () -> Unit, onLongClick: (() -> Unit)? = null, modifier: Modifier = Modifier, quote: String? = null, mark: Boolean = false,
+    pinned: Boolean = false, busy: Boolean = false,
 ) {
     val p = glassPaletteOf()
     Column(modifier.fillMaxWidth().clip(shape).background(p.group)) {
@@ -744,11 +643,20 @@ internal fun GlassGroupRow(
         ) {
             brandOfHarness(brand)?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.label, 24.dp); Spacer(Modifier.width(GlassTokens.gap)) }
             Column(Modifier.weight(1f)) {
-                Text(title, style = GlassTokens.body, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (pinned) Icon(androidx.compose.material.icons.Icons.Rounded.PushPin, "Pinned", Modifier.size(14.dp), tint = p.secondary)
+                    Text(title, Modifier.weight(1f, fill = false), style = GlassTokens.body, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 Text(detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // The first part of the last reply: what the chat said, without opening it.
+                quote?.takeIf { it.isNotBlank() }?.let { Text(it.replace(Regex("\\s+"), " "), style = GlassTokens.footnote, color = p.label.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
             Spacer(Modifier.width(8.dp))
-            Text(trailing, style = GlassTokens.footnote, color = trailingColor)
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(trailing, style = GlassTokens.footnote, color = trailingColor)
+                if (busy) GlassSpinner(16.dp)
+                else if (mark) Box(Modifier.size(GlassTokens.unreadDot).clip(CircleShape).background(p.accent).semantics { contentDescription = "New reply" })
+            }
         }
         if (!last) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
     }

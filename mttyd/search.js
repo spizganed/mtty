@@ -2,23 +2,32 @@
 
 /** The message text of one transcript line of any file store (Claude Code, Codex, pi, the bridges), or null. */
 export function lineText(line) {
+  return lineMessage(line)?.text ?? null;
+}
+
+/**
+ * The message of one transcript line of any file store: { role: 'user' | 'assistant', text }, or null for a tool line, a side
+ * chain, a meta line or a line with no text.
+ */
+export function lineMessage(line) {
   let e;
   try { e = JSON.parse(line); } catch { return null; }
   if (!e || typeof e !== 'object') return null;
   const parts = c => (typeof c === 'string' ? c : Array.isArray(c) ? c.filter(x => x && (x.type === 'text' || x.type === 'input_text' || x.type === 'output_text')).map(x => x.text || '').join('\n') : '');
+  const of = (role, text) => { const t = clean(text); return t ? { role: role === 'user' ? 'user' : 'assistant', text: t } : null; };
   // Claude Code and the bridges: { type: user|assistant, message: { content } }. Skip the side chains and the meta lines.
-  if ((e.type === 'user' || e.type === 'assistant') && e.message && !e.isSidechain && !e.isMeta) return clean(parts(e.message.content));
-  // Codex: { type: response_item, payload: { type: message, content } }.
-  if (e.type === 'response_item' && e.payload?.type === 'message') return clean(parts(e.payload.content));
+  if ((e.type === 'user' || e.type === 'assistant') && e.message && !e.isSidechain && !e.isMeta) return of(e.type, parts(e.message.content));
+  // Codex: { type: response_item, payload: { type: message, role, content } }. Its developer lines are not the chat.
+  if (e.type === 'response_item' && e.payload?.type === 'message') return e.payload.role === 'developer' ? null : of(e.payload.role, parts(e.payload.content));
   // pi and Oh My Pi: { type: message, message: { role, content } }.
-  if (e.type === 'message' && (e.message?.role === 'user' || e.message?.role === 'assistant')) return clean(parts(e.message.content));
+  if (e.type === 'message' && (e.message?.role === 'user' || e.message?.role === 'assistant')) return of(e.message.role, parts(e.message.content));
   // An Antigravity transcript: USER_INPUT and PLANNER_RESPONSE steps.
-  if (e.type === 'USER_INPUT' || e.type === 'PLANNER_RESPONSE') return clean(String(e.content || ''));
+  if (e.type === 'USER_INPUT' || e.type === 'PLANNER_RESPONSE') return of(e.type === 'USER_INPUT' ? 'user' : 'assistant', String(e.content || ''));
   return null;
 }
 
 // The system reminders and the image tags are not what the user or the agent wrote.
-const clean = t => t.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').replace(/<\/?(?:USER_REQUEST|image)[^>]*>/g, '').trim() || null;
+const clean = t => String(t || '').replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').replace(/<\/?(?:USER_REQUEST|image)[^>]*>/g, '').trim() || null;
 
 /** About [width] characters of [text] around the first hit of [q] (any case), on one line. Null when [text] has no hit. */
 export function snippet(text, q, width = 90) {

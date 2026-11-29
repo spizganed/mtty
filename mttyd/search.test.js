@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lineText, searchLines, snippet } from './search.js';
+import { lineMessage, lineText, searchLines, snippet } from './search.js';
 
 test('lineText: the message text of each store, with no reminders, side chains or tool lines', () => {
   assert.equal(lineText(JSON.stringify({ type: 'user', message: { content: 'fix the <system-reminder>x</system-reminder>build' } })), 'fix the build');
@@ -29,4 +29,13 @@ test('searchLines: the first hit and the count; a hit only in a tool line does n
   ];
   assert.deepEqual(searchLines(lines, 'FastRoot'), { snippet: 'please fix fastroot', count: 2 });
   assert.equal(searchLines(lines, 'missing'), null);
+});
+
+test('lineMessage: the role and text of each store; tool and developer lines are null', () => {
+  assert.deepEqual(lineMessage(JSON.stringify({ type: 'user', message: { content: 'hi' } })), { role: 'user', text: 'hi' });
+  assert.deepEqual(lineMessage(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'ok' }, { type: 'tool_use' }] } })), { role: 'assistant', text: 'ok' });
+  assert.deepEqual(lineMessage(JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'done' }] } })), { role: 'assistant', text: 'done' });
+  assert.equal(lineMessage(JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'developer', content: 'rules' } })), null);
+  assert.equal(lineMessage(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use' }] } })), null);
+  assert.deepEqual(lineMessage(JSON.stringify({ type: 'USER_INPUT', content: '<USER_REQUEST>go</USER_REQUEST>' })), { role: 'user', text: 'go' });
 });

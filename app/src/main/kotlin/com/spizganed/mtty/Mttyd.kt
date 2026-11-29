@@ -50,6 +50,9 @@ data class Session(
     val caps: Caps? = null,
     /** The chat runs in a process outside mtty: the window follows it read only (mttyd refuses a send while it runs). */
     val external: Boolean = false,
+    /** The first part of the last reply (mttyd keeps it from the end of each turn), and when that turn ended (ms). */
+    val reply: String? = null,
+    val replyAt: Long = 0,
 )
 
 /** The capability booleans of a session or an agent. A key that mttyd leaves out is false. */
@@ -231,6 +234,11 @@ data class UsageHistory(val days: List<UsageDay>, val models: Map<String, UsageT
 /** A hit of the History search: a chat whose messages hold the query, with a quote around the first hit. */
 data class SearchHit(val entry: HistoryEntry, val snippet: String, val count: Int)
 
+/** One message of an earlier chat in its preview: from the user ([user]) or a reply of the agent. */
+data class PeekMessage(val user: Boolean, val text: String)
+/** The messages of the earlier chat [id] of [harness], for the read-only preview (history-peek). */
+data class ChatPeek(val harness: String, val id: String, val messages: List<PeekMessage>)
+
 /** The answer to a History search for [q]. [more]: mttyd stopped early (time or count). */
 data class ChatSearch(val q: String, val hits: List<SearchHit>, val more: Boolean)
 
@@ -397,6 +405,8 @@ class Mttyd(private val url: String) {
     val repos = MutableStateFlow<List<Repo>?>(null)
     val history = MutableStateFlow<List<HistoryEntry>?>(null)
     val search = MutableStateFlow<ChatSearch?>(null)
+    /** The messages of the earlier chat that the preview shows (history-peek). Null until mttyd answers. */
+    val peek = MutableStateFlow<ChatPeek?>(null)
     /** The answer to chat-size: the tokens of a saved chat before a resume. */
     val chatSize = MutableStateFlow<ChatSize?>(null)
     val usageHistory = MutableStateFlow<UsageHistory?>(null)
@@ -744,6 +754,10 @@ class Mttyd(private val url: String) {
                 )
             }
             "chat-size" -> chatSize.value = ChatSize(m.optString("id"), m.optString("harness"), if (m.isNull("tokens") || !m.has("tokens")) null else m.getLong("tokens"), m.optBoolean("exact"), m.optLong("window").takeIf { it > 0 })
+            "history-peek" -> {
+                val list = m.getJSONArray("messages")
+                peek.value = ChatPeek(m.getString("harness"), m.getString("id"), (0 until list.length()).map { list.getJSONObject(it).let { o -> PeekMessage(o.getString("role") == "user", o.getString("text")) } })
+            }
             "history-search" -> {
                 val list = m.getJSONArray("list")
                 search.value = ChatSearch(m.getString("q"), (0 until list.length()).map {
@@ -830,7 +844,12 @@ class Mttyd(private val url: String) {
             "branch-ready" -> branchReady.tryEmit(m.getString("path"))
             "workspace-found" -> foundRepos.value = m.getJSONArray("list").let { a -> List(a.length()) { a.getString(it) } }
             "cloned" -> events.tryEmit(Event.Cloned(m.getString("name")))
-            "alert" -> events.tryEmit(Event.Alert(m.getString("session"), m.getString("kind"), m.optString("title"), m.optString("text"), m.optString("reply").ifBlank { null }))
+            "alert" -> {
+                val a = Event.Alert(m.getString("session"), m.getString("kind"), m.optString("title"), m.optString("text"), m.optString("reply").ifBlank { null })
+                // The end of a turn: the session rows show the new reply now, not at the next session list.
+                if (a.kind == "done") sessions.value = sessions.value.map { if (it.name == a.session) it.copy(reply = a.reply, replyAt = System.currentTimeMillis()) else it }
+                events.tryEmit(a)
+            }
             "trashed" -> events.tryEmit(Event.Trashed(m.getString("name"), m.getString("to")))
             "uploaded" -> events.tryEmit(Event.Uploaded(m.getString("path")))
             "error" -> events.tryEmit(Event.Failed(m.getString("error")))
@@ -983,6 +1002,8 @@ class Mttyd(private val url: String) {
         o.optJSONObject("update")?.let { u -> AgentUpdate(u.getString("agent"), u.getString("name"), u.getString("version"), u.optString("have")) },
         Caps.from(o.optJSONObject("caps")).also { if (it != null) marksSubagents = true },
         o.optJSONObject("external") != null,
+        o.text("reply"),
+        o.optLong("replyAt"),
     )
 
     /** mttyd marks the subagent calls and results itself: it sends `caps`, which came in the same version. */

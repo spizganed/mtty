@@ -285,3 +285,11 @@ test('headless: the answer to a model change sets the model, also when mttyd rea
   p.feed(line({ type: 'control_response', response: { subtype: 'error', request_id: 'model-2', error: 'no' } }));
   assert.equal(p.state.model, 'claude-opus-5-5');
 });
+
+test('headless: a bridge that only streams its text still gives the last reply', () => {
+  const p = streamParser(items);
+  p.feed(line({ type: 'stream_event', event: { type: 'message_start' } }));
+  p.feed(line({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'pear' } } }));
+  p.feed(line({ type: 'result', result: '' }));
+  assert.equal(p.state.reply, 'pear');
+});

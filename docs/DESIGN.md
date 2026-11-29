@@ -25,7 +25,7 @@ Theme tokens and rules for UI code. Read the `ui-ux` skill too. Glass is the onl
 The Apple pages give no numbers for spacing, radius, size or animation. These are ours (`GlassTokens`, `GlassMotion`):
 
 - Spacing: margin 16 dp, gap 12 dp, row 56 dp or more, hit region 44 dp (Apple). Group radius 20 dp, field radius 12 dp.
-- Bars: the small-title bar 52 dp, with the back arrow (or the menu button on a top page) at its start. The large title (34 sp, Apple) scrolls under the bar. No tab bar: the menu drawer is the navigation.
+- Bars: the bar is 52 dp, with the back arrow (or the menu button on a top page) at its start and the page buttons at its end. The title stays in the bar, centred on the screen, with the subtitle under it (`GlassFrame`). No large title. No tab bar: the menu drawer is the navigation.
 - Switch 51 x 31 dp, knob 4 dp smaller, 6 dp wider while touched. Alert width up to 300 dp. Activity indicator: 8 spokes, 800 ms a turn.
 - Colors: OLED ground 000000, groups 131315; Dark ground 1C1C1E, groups 2C2C2E (iOS elevated dark); Light ground F2F2F7, groups FFFFFF.
   Labels and separators are the iOS label colors. Switch on: system green (30D158 dark, 34C759 light). Accent FF9F0A (dark), C77700 (light).

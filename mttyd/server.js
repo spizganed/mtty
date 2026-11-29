@@ -39,7 +39,7 @@ import { searchFiles } from './grepfiles.js';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
-import { searchLines, snippet } from './search.js';
+import { lineMessage, searchLines, snippet } from './search.js';
 import { TITLE_KINDS, needsTitle, parseTitle, titlePrompt } from './titles.js';
 import { addUsage, lastDays, mergeDays, sumFacets, usageReader, dayOf } from './usagehistory.js';
 import { cleanSchedule, isDue, nextRun } from './schedules.js';
@@ -864,6 +864,8 @@ const screenState = (text, window) => screenStateOf(text, window, isClaude(windo
 const FMT = '#{session_name}\t#{session_path}\t#{window_name}\t#{pane_title}\t#{session_attached}\t#{session_created}';
 // When each window began, in ms: the Codex reader skips the rollouts of earlier windows.
 const createdAt = sessionStores.store();
+// session -> { text, at }: the first part of the last reply and when the turn ended (the done alert). The session list sends it.
+const lastReplies = sessionStores.store();
 // The spawn count of each session name: a new session and a kill add 1. It is part of the window key of the chat reader, so a
 // new session never shares the key of a closed one with the same name. The start time alone (whole seconds) can be equal.
 const spawns = new Map();
@@ -1286,7 +1288,7 @@ async function sessionsNow() {
     // message (the takeover) only after that process ended.
     const ext = externalOf(name, window);
     if (ext) ready = !ext.alive;
-    return { name, path, window, caps: capsOf(kindOf(window), modeOf(hl)), chat, limit: limit && { ...limit, wait: limitWaits.has(name), at: limitWaits.get(name) || limit.resetsAt || null }, external: ext?.alive ? { pid: ext.pid, since: ext.since } : null, update, title: titleShown(plain, chat) || liveTitle(name, window, path, chat), ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(isHosted(name) ? { hosted: true } : {}) };
+    return { name, path, window, caps: capsOf(kindOf(window), modeOf(hl)), chat, limit: limit && { ...limit, wait: limitWaits.has(name), at: limitWaits.get(name) || limit.resetsAt || null }, external: ext?.alive ? { pid: ext.pid, since: ext.since } : null, update, title: titleShown(plain, chat) || liveTitle(name, window, path, chat), ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(lastReplies.has(name) ? { reply: lastReplies.get(name).text, replyAt: lastReplies.get(name).at } : {}), ...(isHosted(name) ? { hosted: true } : {}) };
   }));
 }
 
@@ -1681,6 +1683,8 @@ function chatFiles() {
 }
 
 // The chats of this machine for History, newest first.
+// The earlier chats that History lists, at most. The index keeps each read, so only new chats cost a read.
+const HISTORY_MAX = 200;
 function chatHistory(limit = 60) {
   refreshAcpLists(); // in the background: the next History has the new lists
   const unique = chatFiles();
@@ -1743,6 +1747,44 @@ function queueTitles(list) {
   };
   next();
 }
+// The chats that the user removed from History (the long-press menu of an earlier chat), by chat id. The file of the agent
+// stays: only the list of mtty leaves the chat out, so a remove is never a loss.
+const HIDDEN_CHATS = join(CONF, 'hidden-chats.json');
+const hiddenChats = () => new Set(readJson(HIDDEN_CHATS).ids || []);
+function hideChat(id) {
+  const ids = hiddenChats();
+  ids.add(String(id));
+  mkdirSync(dirname(HIDDEN_CHATS), { recursive: true });
+  writeAtomic(HIDDEN_CHATS, JSON.stringify({ ids: [...ids] }));
+}
+const visibleChats = list => { const hidden = hiddenChats(); return list.filter(h => !hidden.has(h.id)); };
+
+// The messages of an earlier chat for its read-only preview: { role, text } each, the newest PEEK_MAX, each cut to PEEK_TEXT
+// characters. Tools and thinking stay out. A file store is read line by line (search.js lineMessage); OpenCode and Hermes are
+// read from their databases.
+const PEEK_MAX = 300, PEEK_TEXT = 6000, PEEK_FILE_MAX = 32 * 1024 * 1024;
+function peekChat(harness, id) {
+  const cut = m => ({ role: m.role, text: m.text.length > PEEK_TEXT ? `${m.text.slice(0, PEEK_TEXT)} […]` : m.text });
+  const sql = (open, query, map) => { let db; try { db = open(); return query(db).map(map).filter(Boolean); } catch { return []; } finally { try { db?.close(); } catch {} } };
+  let list = [];
+  if (harness === 'opencode') {
+    const text = d => d.text || (d.content || []).filter(c => c?.type === 'text').map(c => c.text || '').join('\n');
+    // The text of a reply sits in session_part (withParts puts it back into content).
+    list = sql(() => ocDb(), db => withParts(db, id, db.prepare("SELECT id, type, data FROM session_message WHERE session_id = ? AND type IN ('user', 'assistant') ORDER BY seq").all(id)
+      .map(r => { try { return { ...JSON.parse(r.data), id: r.id, type: r.type }; } catch { return null; } }).filter(Boolean)),
+      m => { const t = text(m).trim(); return t ? { role: m.type, text: t } : null; });
+  } else if (harness === 'hermes') {
+    list = sql(() => new DatabaseSync(HERMES_DB, { readOnly: true }), db => db.prepare("SELECT role, content FROM messages WHERE session_id = ? AND active = 1 AND role IN ('user', 'assistant') ORDER BY id").all(id),
+      r => (String(r.content || '').trim() ? { role: r.role, text: String(r.content).trim() } : null));
+  } else {
+    const h = chatFiles().find(f => f.id === id && (f.harness === harness || (isClaude(f.harness) && isClaude(harness))));
+    let file = h?.file;
+    if (h?.harness === 'antigravity' && file === AGY_INDEX) file = join(AGY_BRAIN, h.id, '.system_generated', 'logs', 'transcript.jsonl');
+    try { if (file && file !== HERMES_DB && statSync(file).size <= PEEK_FILE_MAX) list = readFileSync(file, 'utf8').split('\n').map(lineMessage).filter(Boolean); } catch {}
+  }
+  return list.slice(-PEEK_MAX).map(cut);
+}
+
 // History search: the chats whose messages hold [q] (any case), newest first, with a quote around the first hit.
 // A file store is read line by line (search.js); Hermes and OpenCode are searched in their databases. It stops after
 // SEARCH_MAX hits or SEARCH_BUDGET ms, so a phone with many chats still answers fast; [more] says it stopped early.
@@ -5456,6 +5498,7 @@ function watchSessions() {
         const transcript = isClaude(s.window) ? readJson(statusFile(s.name, s.window)).transcript_path || (s.chat && bridgeTranscript(s.window, s.path, s.chat)) : null;
         const text = parsed ? parsed.reply : piTurn ? piTurn.reply : transcript ? claudeLastReply(transcript) : codexTurnEnd && s.chat ? codexLastReply(codexResumeFile(s.chat)) : null;
         const reply = text && text.length > 300 ? `${text.slice(0, 297)}...` : text;
+        lastReplies.set(s.name, { text: reply || '', at: Date.now() });
         alert({ session: s.name, kind: 'done', title: s.title.replace(/^[^\p{L}\p{N}]+\s*/u, ''), text: `${s.window} finished in ${basename(s.path)}`, ...(reply ? { reply } : {}) });
       }
       if (prompt && prompt !== was.prompt) {
@@ -6039,7 +6082,9 @@ function serve(key) {
       },
       upload: async m => reply({ t: 'uploaded', path: await upload(m.session || session, m.name, m.data) }),
       projects: async () => reply({ t: 'projects', list: await projects() }),
-      history: async () => reply({ t: 'history', list: await withExternal(withOpenCodeChats(chatHistory())) }),
+      history: async () => reply({ t: 'history', list: visibleChats(await withExternal(withOpenCodeChats(chatHistory(HISTORY_MAX)))) }),
+      'history-peek': m => reply({ t: 'history-peek', harness: String(m.harness || ''), id: String(m.id || ''), messages: peekChat(String(m.harness || ''), String(m.id || '')) }),
+      'history-hide': async m => { if (m.id) hideChat(m.id); reply({ t: 'history', list: visibleChats(await withExternal(withOpenCodeChats(chatHistory(HISTORY_MAX)))) }); },
       schedules: () => reply({ t: 'schedules', list: scheduleView() }),
       'schedule-save': m => {
         const s = cleanSchedule(m.schedule);
@@ -6065,7 +6110,7 @@ function serve(key) {
       },
       // The size of a saved chat before a resume: the app warns about a big one.
       'chat-size': m => reply({ t: 'chat-size', id: m.id, harness: m.harness, ...chatSize(String(m.harness || ''), String(m.id || '')) }),
-      'history-search': m => { const q = String(m.q || '').trim(); if (q.length >= 2 && q.length <= 200) reply({ t: 'history-search', ...searchChats(q) }); },
+      'history-search': m => { const q = String(m.q || '').trim(); if (q.length >= 2 && q.length <= 200) { const r = searchChats(q); reply({ t: 'history-search', ...r, list: visibleChats(r.list) }); } },
       subagent: async m => {
         const s = (await sessions()).find(x => x.name === (m.session || session));
         reply({ t: 'subagent', tool: m.tool, ...(s ? subagentsOf(s, m.tool, images()) : NO_STEPS) });

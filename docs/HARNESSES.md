@@ -32,6 +32,8 @@ What each agent (harness) can do in mtty, and how to keep them level. The truth 
 | Retry shown beside the working spinner | chat only | chat only | chat only | chat only | no | no | no |
 | Done alert with the reply | yes | yes (the terminal: `task_complete` of the rollout) | chat only | yes (the terminal: `agent_end` of the extension) | chat only | chat only | yes |
 | New reply mark (menu count, drawer dot; `Unread.kt`, from the done alert) | yes | yes (the terminal: `task_complete` of the rollout) | chat only | yes (the terminal: `agent_end` of the extension) | chat only | chat only | yes |
+| Last reply under the chat row (Chats page, from the done alert; `Session.reply`) | yes | yes (the terminal: `task_complete` of the rollout) | chat only (the streamed text) | yes (the terminal: `agent_end` of the extension) | chat only | chat only | yes |
+| Preview of an earlier chat (`history-peek`) and Continue In another agent | yes | yes | yes (its database) | yes | yes (its database) | yes (Antigravity transcript, bridge transcripts) | yes (bridge transcript) |
 | Show Steps (subagents) | yes | yes (`spawn_agent`, not run live) | yes | yes | yes | yes (Antigravity), no (Cursor) | no |
 | Task notifications as their own row | yes | no (no task event) | no | no | no | Antigravity (a subagent that ended) | no |
 | Resume from History | yes | yes | yes | yes | yes | both modes (Antigravity), chat only (Cursor) | chat only |

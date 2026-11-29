@@ -66,6 +66,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -116,9 +118,9 @@ fun glassTitle(text: String): String {
 private val GlassBarHeight: Dp = 52.dp
 
 /**
- * A Glass page frame: a bar with the small title and the page [actions], then the large title, then [content]. The large title
- * scrolls away under the bar as the content scrolls up (any vertical scroll in [content] drives it), and the small title fades in.
- * Content scrolls under the bar with a fade (the scroll edge effect).
+ * A Glass page frame: a bar with the button at its start, the title in the middle and the page [actions] at its end, then
+ * [content]. The title stays in the bar and is centred on the screen (the user asked: no large title that scrolls away), with
+ * the [subtitle] under it. Content scrolls under the bar with a fade (the scroll edge effect).
  * The bar starts with one button: [menu] given (a top page of the home) opens the menu drawer; else a back arrow runs [onBack],
  * or the system Back when [onBack] is null. The system Back gesture goes back too.
  * [copy] false keeps the title as it is (a file or folder name); true gives it title-style capitals.
@@ -131,69 +133,49 @@ fun GlassFrame(
 ) {
     val p = glassPaletteOf()
     val shown = if (copy) glassTitle(title) else title
-    var titleHeight by remember { mutableFloatStateOf(0f) }
-    var offset by remember { mutableFloatStateOf(0f) } // 0 (large title in full) to -titleHeight (title gone)
     var scrolled by remember { mutableFloatStateOf(0f) } // how far the content scrolled, for the edge fade
     val connection = remember {
         object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                // Up: the large title goes first, then the content scrolls.
-                if (available.y >= 0f) return Offset.Zero
-                val next = (offset + available.y).coerceAtLeast(-titleHeight)
-                val used = next - offset
-                offset = next
-                return Offset(0f, used)
-            }
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 scrolled = (scrolled - consumed.y).coerceAtLeast(0f)
-                // Down: the content scrolls first; at its top the large title comes back.
-                if (available.y <= 0f) return Offset.Zero
-                val next = (offset + available.y).coerceAtMost(0f)
-                val used = next - offset
-                offset = next
-                return Offset(0f, used)
+                return Offset.Zero
             }
         }
     }
-    val collapsed = if (titleHeight > 0f) (-offset / titleHeight).coerceIn(0f, 1f) else 0f
-    val edge by animateFloatAsState(if (scrolled > 1f || collapsed > 0.98f) 1f else 0f, GlassMotion.fade(), label = "edge")
+    val edge by animateFloatAsState(if (scrolled > 1f) 1f else 0f, GlassMotion.fade(), label = "edge")
+    // The widths of the two ends of the bar: the title keeps the same room on both sides, so it stays centred on the screen.
+    var start by remember { mutableFloatStateOf(0f) }
+    var end by remember { mutableFloatStateOf(0f) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
     Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding()) {
-        Row(
-            Modifier.fillMaxWidth().height(GlassBarHeight).padding(horizontal = GlassTokens.margin),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (menu != null) {
-                // A top page of the home: no session is in view, so every session with a new reply counts.
-                val sessions by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).mttyd.sessions.collectAsState()
-                GlassMenuIconButton("Open menu", unreadCount(sessions, null), menu)
+        Box(Modifier.fillMaxWidth().heightIn(min = GlassBarHeight).padding(horizontal = GlassTokens.margin), contentAlignment = Alignment.Center) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.onSizeChanged { start = it.width.toFloat() }) {
+                    if (menu != null) {
+                        // A top page of the home: no session is in view, so every session with a new reply counts.
+                        val sessions by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).mttyd.sessions.collectAsState()
+                        GlassMenuIconButton("Open menu", unreadCount(sessions, null), menu)
+                    }
+                    else {
+                        val dispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+                        GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", { onBack?.invoke() ?: dispatcher?.onBackPressed() })
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                // Buttons that come and go with the content (a Storage part) fade, and keep their last look while they leave.
+                var lastActions by remember { androidx.compose.runtime.mutableStateOf(actions) }
+                if (actions != null) lastActions = actions
+                androidx.compose.animation.AnimatedVisibility(
+                    actions != null, Modifier.onSizeChanged { end = it.width.toFloat() },
+                    enter = androidx.compose.animation.fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandHorizontally(GlassMotion.settle()),
+                    exit = androidx.compose.animation.fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkHorizontally(GlassMotion.collapse()),
+                ) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { lastActions?.invoke(this) } }
             }
-            else {
-                val dispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-                GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", { onBack?.invoke() ?: dispatcher?.onBackPressed() })
+            val side = with(density) { maxOf(start, if (actions != null) end else 0f).toDp() } + 8.dp
+            Column(Modifier.padding(horizontal = side).semantics(mergeDescendants = true) { heading() }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(shown, style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                subtitle?.let { Text(it, style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
             }
-            Text(
-                shown, Modifier.weight(1f).alpha(collapsed), style = GlassTokens.headline, color = p.label, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-            )
-            // Buttons that come and go with the content (a Storage part) fade, and keep their last look while they leave.
-            var lastActions by remember { androidx.compose.runtime.mutableStateOf(actions) }
-            if (actions != null) lastActions = actions
-            androidx.compose.animation.AnimatedVisibility(
-                actions != null,
-                enter = androidx.compose.animation.fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandHorizontally(GlassMotion.settle()),
-                exit = androidx.compose.animation.fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkHorizontally(GlassMotion.collapse()),
-            ) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { lastActions?.invoke(this) } }
-        }
-        Column(
-            Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
-                val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity))
-                titleHeight = placeable.height.toFloat()
-                val h = (placeable.height + offset.roundToInt()).coerceAtLeast(0)
-                layout(placeable.width, h) { placeable.place(0, offset.roundToInt()) }
-            }.padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.gap),
-        ) {
-            Text(shown, style = GlassTokens.largeTitle, color = p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            subtitle?.let { Text(it, style = GlassTokens.subhead, color = p.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
         Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(connection)) {
             Column(Modifier.fillMaxSize(), content = content)
@@ -293,37 +275,6 @@ fun GlassMenuItem(
         leadingIcon = { Icon(icon, null, tint = tint) },
         trailingIcon = trailing,
     )
-}
-
-/**
- * The project groups that are open in the menu drawer and on the Chats page, by folder path. Every group starts closed (the user
- * asked); the app keeps the open ones until it stops. The drawer and the Chats page share it.
- */
-internal object OpenGroups { val paths = androidx.compose.runtime.mutableStateSetOf<String>() }
-
-/**
- * The header of a project group that opens and closes: the folder [title], a short [detail] (counts), an accent dot when [mark]
- * (a reply not seen yet), and a chevron that turns down when [open]. The whole row is the tap target.
- */
-@Composable
-fun GlassGroupHeader(title: String, detail: String?, open: Boolean, mark: Boolean = false, onToggle: () -> Unit) {
-    val p = glassPaletteOf()
-    val turn by animateFloatAsState(if (open) 90f else 0f, GlassMotion.settle(), label = "chevron")
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(GlassTokens.fieldRadius))
-            .clickable(role = Role.Button, onClick = onToggle)
-            .semantics(mergeDescendants = true) { stateDescription = if (open) "Open" else "Closed" }
-            .padding(horizontal = GlassTokens.margin),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        // The title and the dot take the free width; the counts and the chevron keep their place at the end.
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(glassTitle(title), Modifier.weight(1f, fill = false), style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (mark) Box(Modifier.size(GlassTokens.unreadDot).clip(CircleShape).background(p.accent).semantics { contentDescription = "New reply" })
-        }
-        detail?.let { Text(it, style = GlassTokens.footnote, color = p.secondary) }
-        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(20.dp).graphicsLayer { rotationZ = turn }, tint = p.secondary)
-    }
 }
 
 /**

@@ -180,7 +180,9 @@ export function streamParser(chatItems) {
         if (e.type === 'assistant' && !e.parent_tool_use_id) {
           const c = e.message?.content;
           const t = (typeof c === 'string' ? c : (Array.isArray(c) ? c : []).filter(b => b?.type === 'text').map(b => b.text).join('\n')).trim();
+          // A bridge that streams its text (OpenCode) sends an assistant line with no text: the streamed text is the reply.
           if (t) state.reply = t;
+          else if (state.live.trim()) state.reply = state.live.trim();
         }
         // A subagent reply (parent_tool_use_id) has its own model, context and cache (Sonnet: 5 min): only main replies set the usage.
         if (e.type === 'assistant' && e.message?.usage && !e.parent_tool_use_id) {
@@ -194,6 +196,9 @@ export function streamParser(chatItems) {
       case 'result':
         // A local command (a bridge slash command) ends with a result too, but no turn ran: busy is false then.
         if (state.busy && e.stop_reason !== 'cancelled') state.turns++;
+        // The text of the result is the last reply too, when no assistant line carried it (a bridge that only streams).
+        if (!state.reply && !e.is_error && typeof e.result === 'string' && e.result.trim()) state.reply = e.result.trim();
+        else if (!state.reply && state.live.trim()) state.reply = state.live.trim();
         state.busy = false; state.since = 0; state.tokens = 0; state.live = ''; state.think = ''; state.retry = null; state.toolLive = null;
         // A turn that ended asks nothing more. The answers go to the input pipe, not to the stream: a mttyd restart reads the
         // stream from the start and must not show the answered questions again.

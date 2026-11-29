@@ -20,6 +20,9 @@ class Unread {
 
     fun done(session: String) { if ((shown[session] ?: 0) == 0) sessions.value += session }
 
+    /** Mark as Read (the menu of an open chat): the mark goes, the next reply marks it again. */
+    fun read(session: String) { sessions.value -= session }
+
     fun show(session: String) { shown[session] = (shown[session] ?: 0) + 1; sessions.value -= session }
 
     fun hide(session: String) {

@@ -32,6 +32,8 @@ class App : Application() {
     val services by lazy { Services(this, userland) }
     /** The sessions with a reply not seen yet (the menu button and the menu drawer show them). */
     val unread = Unread()
+    /** The pinned chats of the Chats page. */
+    val pins by lazy { Pins(getSharedPreferences("mtty", MODE_PRIVATE)) }
 
     /** A link of its own to mttyd. A bubble follows one session; the shared link follows the one in the app. */
     fun newLink() = Mttyd(MTTYD_URL)

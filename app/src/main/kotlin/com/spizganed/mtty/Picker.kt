@@ -194,6 +194,19 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
             .putString(LAST_EFFORT, effort).putString(LAST_SOURCE, source).apply()
     }
 
+    /** The newest starts of New Chat, newest first ([Preset], at most [PRESETS_MAX]). */
+    val presets = MutableStateFlow(readPresets())
+
+    private fun readPresets(): List<Preset> = runCatching {
+        val a = org.json.JSONArray(prefs.getString(PRESETS, "[]"))
+        (0 until a.length()).map { Preset.from(a.getJSONObject(it)) }
+    }.getOrDefault(emptyList())
+
+    fun savePreset(p: Preset) {
+        presets.value = pushPreset(presets.value, p)
+        prefs.edit().putString(PRESETS, org.json.JSONArray(presets.value.map { it.json() }).toString()).apply()
+    }
+
     /** The default model of an agent: a new session of it starts with it. Null: no default, the agent picks. */
     fun agentDefault(harness: String): AgentDefault? =
         prefs.getString("default.$harness.model", null)?.let { AgentDefault(it, prefs.getString("default.$harness.source", null), prefs.getString("default.$harness.effort", null)) }
@@ -241,6 +254,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         private const val LAST_ACCOUNT = "last.account"
         private const val LAST_EFFORT = "last.effort"
         private const val LAST_SESSION = "last.session"
+        private const val PRESETS = "launch.presets"
     }
 }
 
