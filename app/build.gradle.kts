@@ -75,7 +75,7 @@ android {
             applicationIdSuffix = ".dev"
             // -PmttyProfile: a Dev build that is not debuggable, so ART runs it at about release speed. For frame and start-up
             // measurements (docs/BUILD.md). pt needs a debuggable build: install a normal debug build after the measurement.
-            isDebuggable = !project.hasProperty("mttyProfile")
+            isDebuggable = !providers.gradleProperty("mttyProfile").isPresent
             resValue("string", "app_name", "mtty dev")
             buildConfigField("int", "MTTYD_PORT", "18767")
             buildConfigField("int", "SYNC_PORT", "28384")
