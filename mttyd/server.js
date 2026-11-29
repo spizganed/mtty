@@ -5825,7 +5825,7 @@ setInterval(() => reapAll(), 15_000).unref();
 async function gitState(path) {
   if (!existsSync(join(path, '.git'))) return null;
   try {
-    const lines = (await run(...fast('git', ['-C', path, 'status', '--porcelain=v1', '-b']))).split('\n').filter(Boolean);
+    const lines = (await run(...fast('git', ['-C', path, '--no-optional-locks', 'status', '--porcelain=v1', '-b']))).split('\n').filter(Boolean);
     const branch = lines[0].replace(/^## /, '').split('...')[0].replace(/^No commits yet on /, '');
     return { branch, changed: lines.length - 1 };
   } catch { return null; }

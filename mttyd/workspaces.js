@@ -54,7 +54,7 @@ export async function branchInfo(path) {
   // symbolic-ref also works in a repo with no commit yet (rev-parse HEAD fails there).
   const current = await git(path, 'symbolic-ref', '--short', 'HEAD').catch(() => git(path, 'rev-parse', '--abbrev-ref', 'HEAD'));
   const list = (await git(path, 'for-each-ref', '--format=%(refname:short)', '--sort=-committerdate', 'refs/heads')).split('\n').filter(Boolean);
-  const dirty = (await git(path, 'status', '--porcelain')) !== '';
+  const dirty = (await git(path, '--no-optional-locks', 'status', '--porcelain')) !== ''; // no .git/index.lock while the user commits
   return { current, list, dirty };
 }
 

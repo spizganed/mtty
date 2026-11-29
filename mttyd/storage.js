@@ -140,7 +140,7 @@ export function createStorage({ home: HOME, conf: CONF, fast, run, tmp: TMP = '/
   // each project fills in when its git and du answer. A folder with no repo of its own (a group of repos) sums its repos one level down.
   async function repoSummary(dir) {
     try {
-      const [st, log] = await Promise.all([run('git', ['-C', dir, 'status', '--porcelain', '-b']), run('git', ['-C', dir, 'log', '-1', '--format=%ct']).catch(() => '')]);
+      const [st, log] = await Promise.all([run('git', ['-C', dir, '--no-optional-locks', 'status', '--porcelain', '-b']), run('git', ['-C', dir, 'log', '-1', '--format=%ct']).catch(() => '')]);
       const s = gitSummary(st, log);
       let touched = 0;
       try { touched = statSync(join(dir, '.git', 'index')).mtimeMs; } catch {}

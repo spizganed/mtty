@@ -116,7 +116,8 @@ export function inRepo(root, file) {
 export async function status(path) {
   const root = await repoRoot(path);
   if (!root) return { path, repo: false };
-  const out = await git(root, ['status', '--porcelain=v1', '-z', '--branch', '--untracked-files=all']);
+  // --no-optional-locks: a status that mttyd runs on its own never takes .git/index.lock, so a git commit of the user does not fail on it.
+  const out = await git(root, ['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--branch', '--untracked-files=all']);
   return { path, root, repo: true, ...parseStatus(out) };
 }
 

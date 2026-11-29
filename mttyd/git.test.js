@@ -129,3 +129,15 @@ test('outside a repo', async () => {
   assert.deepEqual(await status(d), { path: d, repo: false });
   await assert.rejects(diff(d, 'x'), /not in a git repo/);
 });
+
+test('status does not write the index (no .git/index.lock while the user commits)', async () => {
+  const { d, g } = repo();
+  writeFileSync(join(d, 'a.txt'), 'a\n');
+  g('add', 'a.txt');
+  g('commit', '-q', '-m', 'one');
+  // A new mtime with the same content: a plain git status refreshes the index and rewrites it.
+  execFileSync('touch', ['-d', '2021-01-01', join(d, 'a.txt')]);
+  const before = readFileSync(join(d, '.git', 'index'));
+  await status(d);
+  assert.deepEqual(readFileSync(join(d, '.git', 'index')), before);
+});
