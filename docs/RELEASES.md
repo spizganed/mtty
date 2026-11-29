@@ -29,11 +29,10 @@ Examples: 1.0.10 = 100,109,999. 1.0.11-beta.1 = 100,110,001. 1.0.11 = 100,119,99
 
 - The highest code that Android takes is 2,100,000,000: versions up to 20.99.99 fit, with y and z under 100.
 - `app/build.gradle.kts` computes the code of the build (`-PmttyBeta=N`). `AppUpdate.versionCode` computes the same number from a tag. `AppUpdateTest` checks the order.
-- The old nightly tags (`v<x.y.z>-nightly.<YYYYMMDD>`) used n = the days since 2026-01-01. The updater ignores them now. Their codes are under the stable release of their version, so a phone on a nightly updates to the next stable or beta release.
 
 ## The updater
 
-- About has "Update Channel: Stable / Beta". Stable is the default. The old saved value "nightly" counts as Beta.
+- About has "Update Channel: Stable / Beta". Stable is the default. A saved value "nightly" counts as Beta.
 - Stable offers the newest stable release. Beta offers the newest of both channels, by version code: a new stable release wins over an older beta.
 - The updater compares version codes, not names. A phone on a beta that moves back to Stable gets no offer of an older stable release: Android refuses a downgrade. Check Now says so, and the next stable release comes as a normal update.
 - About shows "Beta build of commit <hash>" in a beta build (`BuildConfig.CHANNEL`).
