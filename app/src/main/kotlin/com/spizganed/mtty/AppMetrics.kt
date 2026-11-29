@@ -35,7 +35,10 @@ object AppMetrics {
     /** The screen of the main activity: it is on view again when that activity resumes (after a bubble). */
     @Volatile var mainScreen: String = "start"
 
-    private class Frame(val screen: String, val total: Float, val input: Float, val layout: Float, val draw: Float, val sync: Float, val gpu: Float, val janky: Boolean)
+    private class Frame(
+        val screen: String, val total: Float, val delay: Float, val input: Float, val anim: Float, val layout: Float, val draw: Float,
+        val sync: Float, val issue: Float, val swap: Float, val gpu: Float, val janky: Boolean,
+    )
     private val frames = ArrayList<Frame>()
     private val thread by lazy { HandlerThread("mtty-frames").apply { start() } }
     private val listener = Window.OnFrameMetricsAvailableListener { _, m, _ ->
@@ -43,9 +46,12 @@ object AppMetrics {
         val total = ms(FrameMetrics.TOTAL_DURATION)
         // A frame is janky when it missed its deadline (Android 12+), else when it took longer than one 60 Hz frame.
         val deadline = if (Build.VERSION.SDK_INT >= 31) ms(FrameMetrics.DEADLINE) else 16.7f
+        // delay: the main thread was busy before the frame began. anim: Compose recomposes in the animation stage.
         val f = Frame(
-            screen, total, ms(FrameMetrics.INPUT_HANDLING_DURATION), ms(FrameMetrics.LAYOUT_MEASURE_DURATION), ms(FrameMetrics.DRAW_DURATION),
-            ms(FrameMetrics.SYNC_DURATION), if (Build.VERSION.SDK_INT >= 31) ms(FrameMetrics.GPU_DURATION) else 0f, total > deadline,
+            screen, total, ms(FrameMetrics.UNKNOWN_DELAY_DURATION), ms(FrameMetrics.INPUT_HANDLING_DURATION), ms(FrameMetrics.ANIMATION_DURATION),
+            ms(FrameMetrics.LAYOUT_MEASURE_DURATION), ms(FrameMetrics.DRAW_DURATION), ms(FrameMetrics.SYNC_DURATION),
+            ms(FrameMetrics.COMMAND_ISSUE_DURATION), ms(FrameMetrics.SWAP_BUFFERS_DURATION),
+            if (Build.VERSION.SDK_INT >= 31) ms(FrameMetrics.GPU_DURATION) else 0f, total > deadline,
         )
         synchronized(frames) { if (frames.size < MAX_FRAMES) frames.add(f) }
     }
@@ -90,8 +96,9 @@ object AppMetrics {
             }
             o.put("frames", JSONObject().put("n", list.size).put("janky", list.count { it.janky })
                 .put("p50", r1(pct(totals, 0.5))).put("p95", r1(pct(totals, 0.95))).put("p99", r1(pct(totals, 0.99))).put("max", r1(totals.last()))
-                .put("inputP95", p95 { it.input }).put("layoutP95", p95 { it.layout }).put("drawP95", p95 { it.draw })
-                .put("syncP95", p95 { it.sync }).put("gpuP95", p95 { it.gpu }).put("screens", byScreen))
+                .put("delayP95", p95 { it.delay }).put("inputP95", p95 { it.input }).put("animP95", p95 { it.anim }).put("layoutP95", p95 { it.layout })
+                .put("drawP95", p95 { it.draw }).put("syncP95", p95 { it.sync }).put("issueP95", p95 { it.issue }).put("swapP95", p95 { it.swap })
+                .put("gpuP95", p95 { it.gpu }).put("screens", byScreen))
         }
         val mem = Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }
         o.put("pssKb", mem.totalPss).put("javaHeapKb", (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / 1024)
