@@ -2,12 +2,19 @@
 
 Each release has one section, newest first. `scripts/release.sh` takes the section of the version in `VERSION` as the
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
-Nightly builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
+Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
 ## Next
 
 ## 1.0.10
 
+- Update channels are Stable and Beta. Beta gets builds of the newest work, made by hand; the nightly builds are gone. A phone on Nightly moves to Beta.
+- Project groups on the Chats page and in the menu start closed. The header shows the counts and a dot for a new reply.
+- A folder in ~/projects that holds git repos is one project. New Chat opens its main repo; "More in <folder>" holds the others.
+- The menu has a Servers button at the bottom.
+- The menu button shows how many chats have a new reply; their rows say "New reply".
+- A bubble opens Changes and Files over its chat, not in the app.
+- All popup menus use the glass style.
 - The chat shows what runs in the background: shells, monitors and scheduled jobs, in one button over the message box. A tap lists them.
 - A background task that ends or a monitor event is its own row, with an icon for done, failed, stopped or event, and the event text.
 - Fixed: a copy of a reply stayed faded over the chat after you opened it again or switched chats.

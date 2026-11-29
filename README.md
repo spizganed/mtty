@@ -23,7 +23,7 @@ No PC, no root and no unlocked phone are needed.
 
 You need an arm64 Android phone with Android 9 or newer, free space for the Linux system and a network. mtty updates itself: it asks GitHub for a new release (Settings, About mtty, Check Now; turn off Check for Updates on Start to stop it).
 
-Two channels: **Stable** (the default) gets tested releases. **Nightly** gets a build of each night with new work, and can break. Pick one in Settings, About mtty, Update Channel. Nightly builds show on the [releases page](https://github.com/spizganed/mtty/releases) as pre-releases. Details: [docs/RELEASES.md](docs/RELEASES.md).
+Two channels: **Stable** (the default) gets tested releases from the `main` branch. **Beta** gets builds of the newest work from the `beta` branch, and can break. Pick one in Settings, About mtty, Update Channel. Beta builds show on the [releases page](https://github.com/spizganed/mtty/releases) as pre-releases. Details: [docs/RELEASES.md](docs/RELEASES.md).
 
 ## Is it private?
 

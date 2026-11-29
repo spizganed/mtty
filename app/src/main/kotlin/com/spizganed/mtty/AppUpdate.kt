@@ -29,7 +29,7 @@ import java.io.File
 
 /**
  * The in-app updater: it reads the GitHub Releases of mtty, and offers a newer release once. Two channels (docs/RELEASES.md):
- * Stable reads the releases `v<x.y.z>`; Nightly also reads the pre-releases `v<x.y.z>-nightly.<YYYYMMDD>` and takes the newest
+ * Stable reads the releases `v<x.y.z>`; Beta also reads the pre-releases `v<x.y.z>-beta.<N>` and takes the newest
  * of both. "Newer" compares version codes ([versionCode]), as Android does: it refuses an older code. The download goes to
  * cache/share (the FileProvider path), and the Android installer installs it over this app (same key). The Dev build never
  * checks: it is not a release build.
@@ -42,30 +42,28 @@ object AppUpdate {
     private const val KEY_ANNOUNCED = "updateAnnounced"
     private const val INTERVAL_MS = 6 * 60 * 60 * 1000L
 
-    /** [code]: the version code of the release ([versionCode]). [nightly]: a pre-release of the Nightly channel. */
-    data class Release(val tag: String, val apkUrl: String, val notes: String, val code: Long, val nightly: Boolean) {
+    /** [code]: the version code of the release ([versionCode]). [beta]: a pre-release of the Beta channel. */
+    data class Release(val tag: String, val apkUrl: String, val notes: String, val code: Long, val beta: Boolean) {
         val version get() = tag.removePrefix("v")
     }
 
     private val STABLE = Regex("""^v?(\d+)\.(\d+)\.(\d+)$""")
-    private val NIGHTLY = Regex("""^v?(\d+)\.(\d+)\.(\d+)-nightly\.(\d{8})$""")
-    private val DAY_ZERO: java.time.LocalDate = java.time.LocalDate.of(2026, 1, 1)
+    private val BETA = Regex("""^v?(\d+)\.(\d+)\.(\d+)-beta\.(\d{1,4})$""")
 
     /**
      * The version code of a version name or tag, the same number as app/build.gradle.kts gives the build:
-     * (x * 10000 + y * 100 + z) * 10000 + n. n is 9999 for a stable "x.y.z" and the days from 2026-01-01 for "x.y.z-nightly.YYYYMMDD".
-     * So a nightly is above the stable before it and under the stable of its own version. Null: not a version of mtty.
+     * (x * 10000 + y * 100 + z) * 10000 + n. n is 9999 for a stable "x.y.z" and N (1 to 9998) for "x.y.z-beta.N".
+     * So a beta is above the stable before it and under the stable of its own version. Null: not a version of mtty.
      */
     fun versionCode(name: String): Long? {
         STABLE.matchEntire(name.trim())?.let { m ->
             val (x, y, z) = m.destructured
             return base(x.toLong(), y.toLong(), z.toLong()) + 9999
         }
-        NIGHTLY.matchEntire(name.trim())?.let { m ->
-            val (x, y, z, d) = m.destructured
-            val day = runCatching { java.time.LocalDate.parse(d, java.time.format.DateTimeFormatter.BASIC_ISO_DATE) }.getOrNull() ?: return null
-            val n = java.time.temporal.ChronoUnit.DAYS.between(DAY_ZERO, day)
-            if (n !in 0..9998) return null
+        BETA.matchEntire(name.trim())?.let { m ->
+            val (x, y, z, b) = m.destructured
+            val n = b.toLong()
+            if (n !in 1..9998) return null
             return base(x.toLong(), y.toLong(), z.toLong()) + n
         }
         return null
@@ -73,31 +71,31 @@ object AppUpdate {
 
     private fun base(x: Long, y: Long, z: Long) = (x * 10000 + y * 100 + z) * 10000
 
-    /** The newest release of the channel in a GitHub release list: Stable reads only stable releases; Nightly reads both. */
-    fun newest(list: JSONArray, nightly: Boolean = false): Release? =
-        (0 until list.length()).mapNotNull { list.optJSONObject(it)?.let(::release) }.filter { nightly || !it.nightly }.maxByOrNull { it.code }
+    /** The newest release of the channel in a GitHub release list: Stable reads only stable releases; Beta reads both. */
+    fun newest(list: JSONArray, beta: Boolean = false): Release? =
+        (0 until list.length()).mapNotNull { list.optJSONObject(it)?.let(::release) }.filter { beta || !it.beta }.maxByOrNull { it.code }
 
     private fun release(json: JSONObject): Release? {
         val tag = json.optString("tag_name")
         if (json.optBoolean("draft")) return null
-        val nightly = NIGHTLY.matches(tag)
-        // A stable release is never a pre-release; a nightly always is.
-        if (!(STABLE.matches(tag) && !json.optBoolean("prerelease")) && !(nightly && json.optBoolean("prerelease"))) return null
+        val beta = BETA.matches(tag)
+        // A stable release is never a pre-release; a beta always is.
+        if (!(STABLE.matches(tag) && !json.optBoolean("prerelease")) && !(beta && json.optBoolean("prerelease"))) return null
         val code = versionCode(tag) ?: return null
         val assets = json.optJSONArray("assets") ?: return null
         val apk = (0 until assets.length()).map { assets.getJSONObject(it).optString("browser_download_url") }
             .firstOrNull { it.startsWith("https://") && it.endsWith(".apk", ignoreCase = true) } ?: return null
-        return Release(tag, apk, json.optString("body").takeIf { it != "null" }.orEmpty(), code, nightly)
+        return Release(tag, apk, json.optString("body").takeIf { it != "null" }.orEmpty(), code, beta)
     }
 
-    /** The channel that the user picked in About (Stable by default). */
-    fun nightlyChannel(context: Context) = context.getSharedPreferences("mtty", Context.MODE_PRIVATE).getString(KEY_CHANNEL, "stable") == "nightly"
+    /** The channel that the user picked in About (Stable by default). "nightly", the old pre-release channel, counts as Beta. */
+    fun betaChannel(context: Context) = context.getSharedPreferences("mtty", Context.MODE_PRIVATE).getString(KEY_CHANNEL, "stable") != "stable"
 
     /** The code of this build. */
     val installedCode: Long get() = BuildConfig.VERSION_CODE.toLong()
 
     /** The newest release of the channel on GitHub. Blocking: it throws on a network failure. */
-    fun fetch(nightly: Boolean): Release? {
+    fun fetch(beta: Boolean): Release? {
         val conn = java.net.URL(RELEASES).openConnection() as java.net.HttpURLConnection
         try {
             conn.setRequestProperty("Accept", "application/vnd.github+json")
@@ -106,7 +104,7 @@ object AppUpdate {
             // 404: the repo has no public releases (it is private or not made yet). That is no release, not a failure.
             if (conn.responseCode == 404) return null
             if (conn.responseCode !in 200..299) throw IllegalStateException("GitHub answered ${conn.responseCode}")
-            return newest(JSONArray(conn.inputStream.bufferedReader().use { it.readText() }), nightly)
+            return newest(JSONArray(conn.inputStream.bufferedReader().use { it.readText() }), beta)
         } finally {
             conn.disconnect()
         }
@@ -122,7 +120,7 @@ object AppUpdate {
     /** The check of the app start: a newer release that was not offered before, or null. It never throws. */
     suspend fun startCheck(context: Context): Release? = withContext(Dispatchers.IO) {
         if (!due(context)) return@withContext null
-        val r = runCatching { fetch(nightlyChannel(context)) }.getOrElse { Logs.w("AppUpdate", "check failed: ${it.message}"); return@withContext null }
+        val r = runCatching { fetch(betaChannel(context)) }.getOrElse { Logs.w("AppUpdate", "check failed: ${it.message}"); return@withContext null }
         val prefs = context.getSharedPreferences("mtty", Context.MODE_PRIVATE)
         prefs.edit().putLong(KEY_LAST, System.currentTimeMillis()).apply()
         r?.takeIf { it.code > installedCode && prefs.getString(KEY_ANNOUNCED, null) != it.tag }
@@ -201,7 +199,7 @@ private fun UpdateDialog(ui: UpdateUi) {
     val downloading = ui.progress != null && ui.error == null
     AlertDialog(
         onDismissRequest = { if (!downloading) close() },
-        title = { Text(if (release.nightly) "Nightly ${release.version} Is Ready" else "mtty ${release.version} Is Ready") },
+        title = { Text(if (release.beta) "Beta ${release.version} Is Ready" else "mtty ${release.version} Is Ready") },
         text = {
             Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
                 val line = when {
@@ -236,14 +234,14 @@ fun GlassGroupScope.appUpdateRows() {
     row {
         val context = LocalContext.current
         val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
-        var channel by remember { mutableStateOf(prefs.getString(AppUpdate.KEY_CHANNEL, "stable") ?: "stable") }
+        var beta by remember { mutableStateOf(AppUpdate.betaChannel(context)) }
         GlassChoiceRow(
-            "Update Channel", Icons.Rounded.Update, listOf("Stable", "Nightly"), if (channel == "nightly") "Nightly" else "Stable",
-            detail = if (channel == "nightly") "A build of each night with new work. It can break. It offers a stable release when that is newer."
+            "Update Channel", Icons.Rounded.Update, listOf("Stable", "Beta"), if (beta) "Beta" else "Stable",
+            detail = if (beta) "The newest work, before it is tested. It can break. It offers a stable release when that is newer."
             else "Tested releases only.",
         ) {
-            channel = it.lowercase()
-            prefs.edit().putString(AppUpdate.KEY_CHANNEL, channel).apply()
+            beta = it == "Beta"
+            prefs.edit().putString(AppUpdate.KEY_CHANNEL, if (beta) "beta" else "stable").apply()
         }
     }
     row {
@@ -264,10 +262,10 @@ fun GlassGroupScope.appUpdateRows() {
             if (state == CHECKING) return@GlassRow
             state = CHECKING
             co.launch {
-                val nightly = AppUpdate.nightlyChannel(context)
-                val r = withContext(Dispatchers.IO) { runCatching { AppUpdate.fetch(nightly) } }
+                val beta = AppUpdate.betaChannel(context)
+                val r = withContext(Dispatchers.IO) { runCatching { AppUpdate.fetch(beta) } }
                 state = r.fold(
-                    { rel -> checkLine(rel, nightly) ?: run { ui.release = rel; null } },
+                    { rel -> checkLine(rel, beta) ?: run { ui.release = rel; null } },
                     { "The check failed: ${it.message ?: "no answer"}. Check the network." },
                 )
             }
@@ -277,11 +275,11 @@ fun GlassGroupScope.appUpdateRows() {
 }
 
 /** The line after Check Now, or null when [rel] is an update to offer. */
-internal fun checkLine(rel: AppUpdate.Release?, nightly: Boolean, installed: Long = AppUpdate.installedCode, version: String = BuildConfig.VERSION_NAME): String? = when {
+internal fun checkLine(rel: AppUpdate.Release?, beta: Boolean, installed: Long = AppUpdate.installedCode, version: String = BuildConfig.VERSION_NAME): String? = when {
     rel != null && rel.code > installed -> null
-    // A nightly build on the Stable channel: Android refuses an older version, so the next stable release comes as the update.
-    rel != null && !nightly && version.contains("-nightly.") -> "This phone runs the nightly $version. Stable ${rel.version} is older, and Android cannot go back. The next stable release comes as an update."
-    else -> "mtty $version is the newest version${if (nightly) " on the Nightly channel" else ""}."
+    // A beta build on the Stable channel: Android refuses an older version, so the next stable release comes as the update.
+    rel != null && !beta && version.contains("-beta.") -> "This phone runs the beta $version. Stable ${rel.version} is older, and Android cannot go back. The next stable release comes as an update."
+    else -> "mtty $version is the newest version${if (beta) " on the Beta channel" else ""}."
 }
 
 private const val CHECKING = "Checking GitHub."

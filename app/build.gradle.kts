@@ -1,6 +1,3 @@
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -16,20 +13,17 @@ val buildDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 val buildCommit = providers.exec { commandLine("git", "rev-parse", "--short", "HEAD") }
     .standardOutput.asText.get().trim().ifEmpty { "unknown" }
 
-// The version: the file VERSION at the root (x.y.z), and the channel (docs/RELEASES.md). A stable build is "x.y.z"; a nightly
-// build (-PmttyNightly=YYYYMMDD, scripts/nightly.sh) is "x.y.z-nightly.YYYYMMDD". The code always rises:
-// (x * 10000 + y * 100 + z) * 10000 + n, with n = 9999 for stable and n = the days from 2026-01-01 to the nightly date.
+// The version: the file VERSION at the root (x.y.z), and the channel (docs/RELEASES.md). A stable build is "x.y.z"; a beta
+// build (-PmttyBeta=N, scripts/beta.sh) is "x.y.z-beta.N". The code always rises:
+// (x * 10000 + y * 100 + z) * 10000 + n, with n = 9999 for stable and n = N (1 to 9998) for a beta.
 // AppUpdate.versionCode computes the same number from a release tag.
-// -PmttyVersion=x.y.z (scripts/nightly.sh): the next version, when VERSION names a release that exists already.
+// -PmttyVersion=x.y.z (scripts/beta.sh): the next version, when VERSION names a release that exists already.
 val baseVersion = ((findProperty("mttyVersion") as String?)?.trim()?.takeIf { it.isNotEmpty() } ?: rootProject.file("VERSION").readText().trim())
     .also { require(Regex("""\d+\.\d+\.\d+""").matches(it)) { "The version is not x.y.z: $it" } }
-val nightlyDate = (findProperty("mttyNightly") as String?)?.trim()?.takeIf { it.isNotEmpty() }
-    ?.also { require(Regex("""\d{8}""").matches(it)) { "mttyNightly is YYYYMMDD: $it" } }
-val appVersion = if (nightlyDate != null) "$baseVersion-nightly.$nightlyDate" else baseVersion
-val appVersionCode = baseVersion.split('.').map { it.toInt() }.let { (x, y, z) -> (x * 10000 + y * 100 + z) * 10000 } + (nightlyDate?.let {
-    ChronoUnit.DAYS.between(LocalDate.of(2026, 1, 1), LocalDate.parse(it, DateTimeFormatter.BASIC_ISO_DATE)).toInt()
-        .also { d -> require(d in 0..9998) { "mttyNightly is out of range: $nightlyDate" } }
-} ?: 9999)
+val betaNumber = (findProperty("mttyBeta") as String?)?.trim()?.takeIf { it.isNotEmpty() }
+    ?.let { it.toIntOrNull()?.takeIf { n -> n in 1..9998 } ?: error("mttyBeta is a number from 1 to 9998: $it") }
+val appVersion = if (betaNumber != null) "$baseVersion-beta.$betaNumber" else baseVersion
+val appVersionCode = baseVersion.split('.').map { it.toInt() }.let { (x, y, z) -> (x * 10000 + y * 100 + z) * 10000 } + (betaNumber ?: 9999)
 
 // The release signing key: see signingConfigs below.
 val releaseProps = Properties().apply {
@@ -53,7 +47,7 @@ android {
         versionName = appVersion
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
         buildConfigField("String", "COMMIT", "\"$buildCommit\"")
-        buildConfigField("String", "CHANNEL", if (nightlyDate != null) "\"nightly\"" else "\"stable\"")
+        buildConfigField("String", "CHANNEL", if (betaNumber != null) "\"beta\"" else "\"stable\"")
     }
 
     // One debug key in the repo, so every build installs over the last.
