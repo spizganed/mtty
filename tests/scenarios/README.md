@@ -8,10 +8,12 @@ sh tests/scenarios/run.sh                    # all scenarios
 sh tests/scenarios/run.sh menu-drawer        # only the named ones
 sh tests/scenarios/run.sh --since v1.0.10    # only the scenarios that cover a file changed since that ref
 sh tests/scenarios/run.sh --list --since v1.0.10   # print that choice, run nothing
+sh tests/scenarios/run.sh --failed           # only the scenarios that failed in the last run
 ```
 
 ## Rules
 
+- After a fix, run only the failed scenario (`--failed` or its name). Run the full set once, at the end.
 - Run all of them before each stable release, and `--since <last release>` before a beta. A red scenario stops the release.
 - A new scenario starts with a comment: what it checks, and the date and bug that made it. Then a line `# covers: <regex>`: the repo paths (grep -E) whose change makes `--since` pick it.
 - `lib.sh` has the helpers: `see`, `not_see`, `tap`, `tap_any`, `tab`, `top`, `settings`, `open_row`, `find_exact`, `back`, `alive`, `fail`. `tap` tries again for about 5 s, so it needs no `see` or `sleep` before it.

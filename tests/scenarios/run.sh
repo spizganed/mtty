@@ -5,6 +5,7 @@
 #   sh tests/scenarios/run.sh --list ...      print the scenarios that the other arguments pick, and run none
 #   sh tests/scenarios/run.sh --since <ref>   only the scenarios whose "# covers:" pattern matches a file changed since <ref>
 #                                             (all when a shared file changed: lib.sh, run.sh, a Gradle file, the manifest)
+#   sh tests/scenarios/run.sh --failed        only the scenarios that failed in the last run
 # Needs: the Dev app installed (sh gradlew assembleDebug, adb install -r), pp and pt (agentADB).
 cd "$(dirname "$0")" || exit 2
 REPO=$(cd ../.. && pwd)
@@ -31,6 +32,9 @@ if [ "${1:-}" = --since ]; then
   fi
   [ -n "$names" ] || { echo "no scenario covers the changes since $2"; exit 0; }
   echo "scenarios for the changes since $2:$names"
+elif [ "${1:-}" = --failed ]; then
+  names=$(cat "$PP_OUT/failed" 2>/dev/null)
+  [ -n "$names" ] || { echo "no failed scenario in the last run"; exit 0; }
 else
   names="$*"
   [ -n "$names" ] || names=$all
@@ -66,4 +70,6 @@ errors=$(sh "$REPO/scripts/app-errors.sh")
 pp display off >/dev/null 2>&1
 [ -n "$errors" ] && { echo "$errors"; failed="$failed (new-errors)"; }
 echo "passed: $pass${failed:+, failed:$failed}"
+# --failed runs these again. A scenario that passes now leaves the list.
+echo "$failed" | sed 's/ (new-errors)//' > "$PP_OUT/failed"
 [ -z "$failed" ]
