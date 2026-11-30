@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
@@ -89,16 +90,18 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
     // The name too: a chat with no title shows its name in the row.
     fun hit(s: Session) = cq.agentOk(s.window) && (cq.text.isEmpty() ||
         listOf(s.title, s.name, s.path, agentLabel(s.window)).any { it.contains(cq.text, ignoreCase = true) })
+    // The project tab (null: All) keeps the open and the earlier chats of one project; a search looks in all of them.
+    // How many earlier chats show before "Show More".
+    var groupPick by rememberSaveable { mutableStateOf<String?>(null) }
+    val groups = remember(history, sessions) { chatGroups(history.orEmpty(), sessions.filter { it.window != "shell" }.map { it.project }) }
+    val group = groupPick?.takeIf { it in groups && q.isEmpty() }
+    var limit by rememberSaveable(group, q) { mutableStateOf(HISTORY_PAGE) }
     // The chats that need you come first, as in the menu drawer. A pinned one shows in Pinned.
     val live = remember(sessions, cq, unread) { activeOrder(sessions.filter(::hit), unread) }
     val pinnedLive = live.filter { Pins.of(it) in pins }
-    val shown = live.filter { Pins.of(it) !in pins }
+    val shown = live.filter { Pins.of(it) !in pins && (group == null || chatGroup(it.project) == group) }
     val search = rememberHistorySearch(mttyd, history, cq, open = sessions.mapNotNull { it.chat }.toSet())
     val pinnedEarlier = search.matches.filter { it.id in pins }
-    // The folder chip that narrows the earlier chats (null: all), and how many earlier chats show before "Show More".
-    var folder by rememberSaveable { mutableStateOf<String?>(null) }
-    var limit by rememberSaveable(folder, q) { mutableStateOf(HISTORY_PAGE) }
-    val folders = remember(history, folder) { historyFolders(history.orEmpty(), folder) }
     val installed = CONTINUE_AGENTS.filter { a -> agents.isEmpty() || agents.firstOrNull { it.id == a }?.installed == true }
     traceBegin("Chats:page")
     GlassFrame("Chats", menu = onMenu) {
@@ -108,6 +111,15 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
             verticalArrangement = Arrangement.spacedBy(GlassTokens.cardGap),
         ) {
             item(key = "search") { GlassSearchField(query, { query = it }, Modifier.padding(top = 8.dp, bottom = GlassTokens.margin), placeholder = "Search, or codex: text") }
+            // The project tabs: All, each project (newest first), This Phone. A search looks in all projects, so they hide then.
+            if (groups.size > 1 && q.isEmpty()) item(key = "groups") {
+                androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().padding(bottom = GlassTokens.gap), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item(key = "all") { GlassChip("All", group == null, null, null) { groupPick = null } }
+                    items(groups, key = { "g-$it" }) { g ->
+                        GlassChip(groupLabel(g), group == g, null, if (g == PHONE_GROUP) Icons.Rounded.PhoneAndroid else null) { groupPick = g }
+                    }
+                }
+            }
             // First start (docs/PLAN.md): no agent yet. The two first steps show as rows, not a New chat with no agent in it.
             val noAgent = agents.isNotEmpty() && agents.none { it.installed }
             if (sessions.isEmpty() && noAgent) item(key = "first-start") {
@@ -135,7 +147,7 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
             itemsIndexed(shown, key = { _, s -> s.name }) { _, s ->
                 SessionRow(mttyd, s, pinned = false, new = s.name in unread,
                     menu = menuOf == s.name, onMenu = { menuOf = if (it) s.name else null }, onOpen = { onOpen(s.name) }, onPin = { app.pins.toggle(Pins.of(s)) },
-                    onRead = { app.unread.read(s.name) }, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(s.path)) }, modifier = glassItem())
+                    onRead = { app.unread.read(s.name) }, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(s.path)) }, modifier = glassItem(), group = group)
             }
             // No chat is open: the next step is one tap (the newest Quick Start of New Chat, the newest earlier chat, a shell).
             if (sessions.isEmpty() && q.isEmpty() && !noAgent) item(key = "none-open") {
@@ -155,14 +167,7 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
                     if (nav != null) row { GlassRow("New Shell", icon = Icons.Rounded.Terminal, copy = false) { nav.newShell() } }
                 }
             }
-            // The folder chips: one tap narrows the earlier chats to one project, a second tap shows all again.
-            if (folders.size > 1 && q.isEmpty()) item(key = "folders") {
-                androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().padding(top = GlassTokens.margin), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item(key = "all") { GlassChip("All", folder == null, null, null) { folder = null } }
-                    items(folders, key = { it }) { f -> GlassChip(historyFolder(f), folder == f, null, null) { folder = if (folder == f) null else f } }
-                }
-            }
-            historyItems(search, history, cq.text, folder.takeIf { q.isEmpty() }, limit, p, onMore = { limit += HISTORY_PAGE }, onResume = onResume, onHold = { held = it }, pinned = pins, openHits = live.isNotEmpty())
+            historyItems(search, history, cq.text, group, limit, p, onMore = { limit += HISTORY_PAGE }, onResume = onResume, onHold = { held = it }, pinned = pins, openHits = live.isNotEmpty())
         }
     }
     traceEnd()
@@ -206,7 +211,7 @@ private fun SectionLabel(text: String, top: Boolean = false) {
 @Composable
 private fun SessionRow(
     mttyd: Mttyd, s: Session, pinned: Boolean, new: Boolean, menu: Boolean, onMenu: (Boolean) -> Unit,
-    onOpen: () -> Unit, onPin: () -> Unit, onRead: () -> Unit, onCopy: () -> Unit, modifier: Modifier = Modifier,
+    onOpen: () -> Unit, onPin: () -> Unit, onRead: () -> Unit, onCopy: () -> Unit, modifier: Modifier = Modifier, group: String? = null,
 ) {
     traceBegin("Chats:sessionRow")
     val p = glassPaletteOf()
@@ -255,7 +260,7 @@ private fun SessionRow(
         ) {
             GlassGroupRow(
                 brand = s.window, title = s.title.ifBlank { s.name },
-                detail = "${historyFolder(s.path)} · ${agentLabel(s.window)}", quote = s.reply?.takeIf { !waiting && !s.busy },
+                detail = listOfNotNull(folderDetail(s.path, s.project, group), agentLabel(s.window)).joinToString(" · "), quote = s.reply?.takeIf { !waiting && !s.busy },
                 trailing = state, trailingColor = if (waiting) p.accent else p.secondary, mark = new, busy = s.busy && !waiting, pinned = pinned,
                 onClick = onOpen, onLongClick = { onMenu(true) },
             )

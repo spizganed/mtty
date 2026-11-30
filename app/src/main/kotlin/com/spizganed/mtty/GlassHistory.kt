@@ -66,8 +66,8 @@ internal fun rememberHistorySearch(mttyd: Mttyd, list: List<HistoryEntry>?, quer
 
 /** Ours: the earlier chats the Chats page shows before "Show More", and how many more each tap adds. */
 internal const val HISTORY_PAGE = 40
-/** Ours: the folder chips over the earlier chats, at most. */
-internal const val HISTORY_FOLDERS = 12
+/** The group of the chats whose folder is no project (home, /tmp, a folder that is gone): "This Phone". */
+internal const val PHONE_GROUP = ""
 
 /** The folder of an earlier chat as a chip and a detail line show it: the last part of its path. */
 internal fun historyFolder(cwd: String) = cwd.substringAfterLast('/').ifEmpty { "root" }
@@ -97,24 +97,42 @@ internal fun historyTime(at: Long, now: Long, zone: java.time.ZoneId = java.time
     return t.format(java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.ENGLISH))
 }
 
+/** The group of a chat for the project tabs of the Chats page: its project, or [PHONE_GROUP]. */
+internal fun chatGroup(project: String?) = project ?: PHONE_GROUP
+
+/** The label of a project tab. */
+internal fun groupLabel(group: String) = if (group == PHONE_GROUP) "This Phone" else group
+
 /**
- * The folders of the earlier chats for the chips: the folder with the newest chat first, at most [HISTORY_FOLDERS]. A picked
- * folder that falls out of that list stays as the last chip.
+ * The project tabs of the Chats page: the project with the newest chat first (an open chat counts as now), "This Phone" last.
+ * [open]: the projects of the open chats.
  */
-internal fun historyFolders(list: List<HistoryEntry>, picked: String?): List<String> {
-    val top = list.filter { !it.external }.groupBy { it.cwd }.entries.sortedByDescending { g -> g.value.maxOf { it.modified } }.map { it.key }.take(HISTORY_FOLDERS)
-    return if (picked != null && picked !in top) top + picked else top
+internal fun chatGroups(list: List<HistoryEntry>, open: List<String?>): List<String> {
+    val newest = HashMap<String, Long>()
+    list.filter { !it.external }.forEach { e -> val g = chatGroup(e.project); newest[g] = maxOf(newest[g] ?: 0L, e.modified) }
+    open.forEach { newest[chatGroup(it)] = Long.MAX_VALUE }
+    val projects = newest.keys.filter { it != PHONE_GROUP }.sortedByDescending { newest[it] }
+    return if (PHONE_GROUP in newest) projects + PHONE_GROUP else projects
+}
+
+/**
+ * The folder part of a row detail: the last part of [cwd]. In the tab of its own project ([group]) a chat in the project
+ * folder itself leaves it out; a chat in a folder under the project shows that folder.
+ */
+internal fun folderDetail(cwd: String, project: String?, group: String?): String? {
+    val f = historyFolder(cwd)
+    return if (group != null && group != PHONE_GROUP && f == project) null else f
 }
 
 /**
  * The earlier chats in the Chats list, as one list by time (the user finds an old chat by when it ran): the chats that run
- * outside mtty first ("Running Elsewhere"), then a section for each day range ([historySection]), newest first. [folder] keeps
- * only the chats of one folder (the chips); then the detail line leaves the folder out. The list shows [limit] chats and a
+ * outside mtty first ("Running Elsewhere"), then a section for each day range ([historySection]), newest first. [group] keeps
+ * only the chats of one project tab ([chatGroup]). The list shows [limit] chats and a
  * "Show More" row. Then the chats whose messages hold the text. A tap resumes a chat (it opens when its session shows up).
  * [openHits]: an open chat on the page matches the search, so "No chat matches" does not show.
  */
 internal fun LazyListScope.historyItems(
-    s: HistorySearch, list: List<HistoryEntry>?, q: String, folder: String?, limit: Int, p: GlassTokens.Palette,
+    s: HistorySearch, list: List<HistoryEntry>?, q: String, group: String?, limit: Int, p: GlassTokens.Palette,
     onMore: () -> Unit, onResume: (HistoryEntry) -> Unit, onHold: (HistoryEntry) -> Unit, pinned: Set<String> = emptySet(),
     openHits: Boolean = false,
 ) {
@@ -122,13 +140,13 @@ internal fun LazyListScope.historyItems(
     else if (s.matches.isEmpty() && s.inText.isEmpty() && q.isNotEmpty() && !openHits) item(key = "h-none") { GlassNote(if (q.length >= 2) "No chat matches \"$q\"." else "No chat matches.") }
     val now = System.currentTimeMillis()
     // A pinned chat shows in Pinned on top, not here.
-    val rows = s.matches.filter { (folder == null || it.cwd == folder) && it.id !in pinned }.sortedWith(compareByDescending<HistoryEntry> { it.external }.thenByDescending { it.modified })
+    val rows = s.matches.filter { (group == null || chatGroup(it.project) == group) && it.id !in pinned }.sortedWith(compareByDescending<HistoryEntry> { it.external }.thenByDescending { it.modified })
     val shown = rows.take(limit)
     val sections = shown.groupBy { if (it.external) "Running Elsewhere" else historySection(it.modified, now) }
-    sections.forEach { (title, group) ->
+    sections.forEach { (title, rowsOf) ->
         item(key = "s-$title") { HistoryHeader(p, title) }
-        itemsIndexed(group, key = { _, e -> "${e.harness}:${e.id}" }) { _, e ->
-            val where = if (folder == null) "${historyFolder(e.cwd)} · " else ""
+        itemsIndexed(rowsOf, key = { _, e -> "${e.harness}:${e.id}" }) { _, e ->
+            val where = folderDetail(e.cwd, e.project, group)?.let { "$it · " }.orEmpty()
             GlassGroupRow(
                 brand = e.harness, title = e.title.ifBlank { "Chat" },
                 detail = where + agentLabel(e.harness),

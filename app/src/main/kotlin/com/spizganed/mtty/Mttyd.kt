@@ -53,6 +53,8 @@ data class Session(
     /** The first part of the last reply (mttyd keeps it from the end of each turn), and when that turn ended (ms). */
     val reply: String? = null,
     val replyAt: Long = 0,
+    /** The project of [path] (the first folder under ~/projects); null: a folder of the phone. */
+    val project: String? = null,
 )
 
 /** The capability booleans of a session or an agent. A key that mttyd leaves out is false. */
@@ -251,7 +253,7 @@ data class ChatSearch(val q: String, val hits: List<SearchHit>, val more: Boolea
 /** The size of a saved chat: [tokens] null when mttyd cannot tell. [exact]: the agent wrote it; else an estimate from the file. */
 data class ChatSize(val id: String, val harness: String, val tokens: Long?, val exact: Boolean, val window: Long?)
 
-data class HistoryEntry(val id: String, val harness: String, val cwd: String, val title: String, val modified: Long, val external: Boolean = false, val failed: String? = null)
+data class HistoryEntry(val id: String, val harness: String, val cwd: String, val title: String, val modified: Long, val external: Boolean = false, val failed: String? = null, val project: String? = null)
 
 /** The label of a chat that another process runs (a `claude -p` job, an agent in another terminal). */
 const val OUTSIDE_LABEL = "Running outside mtty"
@@ -743,7 +745,7 @@ class Mttyd(private val url: String) {
                 history.value = (0 until list.length()).map {
                     val o = list.getJSONObject(it)
                     HistoryEntry(o.getString("id"), o.getString("harness"), o.getString("cwd"), o.getString("title"), o.getLong("modified"), o.optJSONObject("external") != null,
-                        o.optString("failed").takeIf { !o.isNull("failed") && it.isNotEmpty() })
+                        o.optString("failed").takeIf { !o.isNull("failed") && it.isNotEmpty() }, o.text("project"))
                 }.distinctBy { it.harness to it.id } // the lists key rows by harness and id: a double key crashes Compose
             }
             "schedules" -> Schedules.list.value = Schedule.list(m.getJSONArray("list"))
@@ -1030,6 +1032,7 @@ class Mttyd(private val url: String) {
         o.optJSONObject("external") != null,
         o.text("reply"),
         o.optLong("replyAt"),
+        o.text("project"),
     )
 
     /** mttyd marks the subagent calls and results itself: it sends `caps`, which came in the same version. */

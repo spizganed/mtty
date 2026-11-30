@@ -26,12 +26,20 @@ class HistorySectionTest {
         assertEquals("3 Dec 2025", historyTime(at(2025, 12, 3), now, zone))
     }
 
-    @Test fun pickedFolderStaysAsChip() {
-        val list = (1..14).map { HistoryEntry("$it", "claude", "/p/$it", "t", it.toLong()) }
-        val chips = historyFolders(list, "/p/1")
-        assertEquals("/p/14", chips.first())
-        assertEquals("/p/1", chips.last())
-        assertEquals(HISTORY_FOLDERS + 1, chips.size)
+    @Test fun projectTabs() {
+        val list = listOf(
+            HistoryEntry("1", "claude", "/r/projects/a", "t", 10, project = "a"),
+            HistoryEntry("2", "claude", "/tmp", "t", 30),
+            HistoryEntry("3", "claude", "/r/projects/b/x", "t", 20, project = "b"),
+        )
+        // Newest project first, an open chat counts as now, This Phone last.
+        assertEquals(listOf("b", "a", PHONE_GROUP), chatGroups(list, emptyList()))
+        assertEquals(listOf("a", "b", PHONE_GROUP), chatGroups(list, listOf("a")))
+        // The project folder itself shows no folder in its own tab; a folder under it does.
+        assertEquals(null, folderDetail("/r/projects/a", "a", "a"))
+        assertEquals("x", folderDetail("/r/projects/b/x", "b", "b"))
+        assertEquals("a", folderDetail("/r/projects/a", "a", null))
+        assertEquals("tmp", folderDetail("/tmp", null, PHONE_GROUP))
     }
 }
 

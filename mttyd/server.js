@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
 import { handle as phoneMcpHandle } from './mcp-phone.mjs';
 import { cpus, homedir, hostname, tmpdir, totalmem } from 'node:os';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
@@ -1298,7 +1298,7 @@ async function sessionsNow() {
     // message (the takeover) only after that process ended.
     const ext = externalOf(name, window);
     if (ext) ready = !ext.alive;
-    return { name, path, window, caps: capsOf(kindOf(window), modeOf(hl)), chat, limit: limit && { ...limit, wait: limitWaits.has(name), at: limitWaits.get(name) || limit.resetsAt || null }, external: ext?.alive ? { pid: ext.pid, since: ext.since } : null, update, title: titleShown(plain, chat) || liveTitle(name, window, path, chat), ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(lastReplies.has(name) ? { reply: lastReplies.get(name).text, replyAt: lastReplies.get(name).at } : {}), ...(isHosted(name) ? { hosted: true } : {}) };
+    return { name, path, project: projectOf(path), window, caps: capsOf(kindOf(window), modeOf(hl)), chat, limit: limit && { ...limit, wait: limitWaits.has(name), at: limitWaits.get(name) || limit.resetsAt || null }, external: ext?.alive ? { pid: ext.pid, since: ext.since } : null, update, title: titleShown(plain, chat) || liveTitle(name, window, path, chat), ...state, suggestion: hl ? null : await suggestionOf(name, window, state, text), ready, login, waiting, headless: !!hl, attached: attached !== '0', ...(lastReplies.has(name) ? { reply: lastReplies.get(name).text, replyAt: lastReplies.get(name).at } : {}), ...(isHosted(name) ? { hosted: true } : {}) };
   }));
 }
 
@@ -1545,7 +1545,7 @@ function fresh(session, harness, restore, sessionId, mode, model, effort) {
 
 // The first lines of a chat file hold its folder and its first message. Returns null when it has neither.
 function chatHead(file, firstText) {
-  let cwd = null, title = null, local = false;
+  let cwd = null, title = null, local = false, script = false;
   let fd;
   try {
     fd = openSync(file, 'r');
@@ -1564,6 +1564,8 @@ function chatHead(file, firstText) {
         if (!e || typeof e !== 'object') continue;
         if (!cwd && (e.cwd || e.payload?.cwd)) cwd = e.cwd || e.payload.cwd;
         if (e.type === 'model_change' && /^local/.test(e.provider || '')) local = true;
+        // A `claude -p` of a script or another agent (entrypoint sdk-cli): not a chat of the user. mtty's own runs say `mtty`.
+        if (e.entrypoint === 'sdk-cli') script = true;
         if (!title) {
           const text = firstText(e);
           if (text?.trim()) title = text.trim().replace(/\s+/g, ' ').slice(0, 120);
@@ -1580,7 +1582,7 @@ function chatHead(file, firstText) {
       } catch {}
     }
   } catch {} finally { try { if (fd !== undefined) closeSync(fd); } catch {} }
-  return title && cwd && !local ? { cwd, title } : null;
+  return title && cwd && !local && !script ? { cwd, title } : null;
 }
 const CHUNK = 256 * 1024, HEAD_MAX = 4 * 1024 * 1024; // the head of a chat file: read up to 4 MB to find the folder and the first message
 // A run that failed before its first turn (T-29) has a small file; a chat that ran has a real reply near its start.
@@ -1695,6 +1697,7 @@ function chatFiles() {
 // The chats of this machine for History, newest first.
 // The earlier chats that History lists, at most. The index keeps each read, so only new chats cost a read.
 const HISTORY_MAX = 200;
+const HEAD_VERSION = 2;
 function chatHistory(limit = 60) {
   refreshAcpLists(); // in the background: the next History has the new lists
   const unique = chatFiles();
@@ -1707,10 +1710,11 @@ function chatHistory(limit = 60) {
     const key = `${h.harness}:${h.file}`;
     const claude = h.text === claudeText;
     // An entry of the index from before the `failed` field is read again (Claude Code chats only).
-    let entry = h.entry ? { m: h.modified, e: h.entry } : old[key]?.m === h.modified && (!claude || !old[key].e || 'failed' in old[key].e) ? old[key] : null;
+    // v: the version of the head rules (2: a script run is no chat). An entry of an older version is read again.
+    let entry = h.entry ? { m: h.modified, e: h.entry } : old[key]?.m === h.modified && old[key].v === HEAD_VERSION ? old[key] : null;
     if (!entry) {
       const head = chatHead(h.file, h.text);
-      entry = { m: h.modified, e: head && { ...head, title: (claude && claudeTitle(h.file)) || head.title, ...(claude && { failed: runFailure(readHead(h.file, FAIL_HEAD)) }) } };
+      entry = { m: h.modified, v: HEAD_VERSION, e: head && { ...head, title: (claude && claudeTitle(h.file)) || head.title, ...(claude && { failed: runFailure(readHead(h.file, FAIL_HEAD)) }) } };
     }
     if (!h.entry) index[key] = entry;
     if (entry.e) list.push({ id: h.id, harness: (h.text === claudeText && owners.get(h.id)) || h.harness, ...entry.e, ...(savedTitles()[h.id] ? { title: savedTitles()[h.id] } : {}), modified: h.modified });
@@ -1767,7 +1771,16 @@ function hideChat(id) {
   mkdirSync(dirname(HIDDEN_CHATS), { recursive: true });
   writeAtomic(HIDDEN_CHATS, JSON.stringify({ ids: [...ids] }));
 }
-const visibleChats = list => { const hidden = hiddenChats(); return list.filter(h => !hidden.has(h.id)); };
+// Each chat gets its project (projectOf): the Chats page groups by it.
+const visibleChats = list => { const hidden = hiddenChats(); return list.filter(h => !hidden.has(h.id)).map(h => ({ ...h, project: projectOf(h.cwd) })); };
+// The project of a folder: the first folder under ~/projects, when it still exists. Null: a folder of the phone (home, /tmp,
+// a folder that is gone). The Chats page shows those under "This Phone".
+function projectOf(dir) {
+  const rel = dir ? relative(PROJECTS, dir) : '';
+  if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null;
+  const name = rel.split(sep)[0];
+  return statSync(join(PROJECTS, name), { throwIfNoEntry: false })?.isDirectory() ? name : null;
+}
 
 // The messages of an earlier chat for its read-only preview: { role, text } each, the newest PEEK_MAX, each cut to PEEK_TEXT
 // characters. Tools and thinking stay out. A file store is read line by line (search.js lineMessage); OpenCode and Hermes are
