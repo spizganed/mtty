@@ -495,6 +495,22 @@ private const val SEARCH_PAUSE_MS = 400L
 @Composable
 internal fun MarkdownDocument(text: String) {
     val p = glassPaletteOf()
+    // YAML front matter (a SKILL.md, a blog post): one grey line for each field, not one run-on paragraph.
+    val head = FRONT_MATTER.find(text)
+    if (head != null) {
+        Column(Modifier.padding(bottom = GlassTokens.gap)) {
+            head.groupValues[1].lines().filter { it.isNotBlank() }.forEach { Text(it, style = GlassTokens.footnote, color = p.secondary) }
+        }
+    }
+    MarkdownBody(if (head != null) text.substring(head.range.last + 1) else text)
+}
+
+/** The YAML front matter at the start of a Markdown file. */
+private val FRONT_MATTER = Regex("^---\\n([\\s\\S]*?)\\n---\\n?")
+
+@Composable
+private fun MarkdownBody(text: String) {
+    val p = glassPaletteOf()
     val code: @Composable (String, String?, androidx.compose.ui.text.TextStyle) -> Unit = { c, lang, _ -> CodeBlock(c.trimEnd('\n'), lang.orEmpty()) }
     val body = GlassTokens.subhead.copy(color = p.label)
     val strong = body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)

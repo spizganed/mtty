@@ -4,7 +4,7 @@
 # covers: app/src/main/kotlin/.*/(GlassNav|Glass|MainActivity|Files|Screens)\.kt
 step "Back from a top page goes to Chats"
 tab Tools; see "Processes"
-tab Settings; see "Look and Feel"
+settings # the list keeps its scroll from an earlier visit: settings goes to its top
 back; see "Search, or codex: text"
 step "one Back on Chats keeps the app"
 back; sleep 1; alive; see "Search, or codex: text"
