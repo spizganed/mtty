@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -82,7 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /** The file names that the viewer shows as a picture (mttyd `image`, attachments.js IMAGE_MIME). */
-private val IMAGE_EXT = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
+internal val IMAGE_EXT = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
 
 /** Ours: the largest file that the editor opens. A bigger one stays read only: one text field with more text is slow. */
 private const val EDIT_MAX = 256 * 1024
@@ -142,7 +143,7 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: (
 
     GlassFrame(
         f.path.substringAfterLast('/'), copy = false,
-        subtitle = if (f.binary && !image) sizeText(f.size) else "${lineCount(f)} · ${sizeText(f.size)}",
+        subtitle = if (f.binary || image) sizeText(f.size) else "${lineCount(f)} · ${sizeText(f.size)}", // an image has no lines
         actions = {
             if (!f.binary) GlassIconButton(Icons.Rounded.Search, if (finding) "Close find" else "Find in the file", { finding = !finding; if (!finding) query = "" })
             Box {
@@ -303,7 +304,7 @@ private fun CodeLines(
 
 /** An image file: fit to the width. A tap opens the full screen viewer (zoom, save). */
 @Composable
-private fun ImagePreview(mttyd: Mttyd, path: String) {
+internal fun ImagePreview(mttyd: Mttyd, path: String) {
     var open by remember { mutableStateOf(false) }
     LaunchedEffect(path) { mttyd.image(path) }
     val pic = mttyd.images[path] ?: Pic.Loading
@@ -313,7 +314,9 @@ private fun ImagePreview(mttyd: Mttyd, path: String) {
             is Pic.Failed -> GlassNote("Cannot show the image: ${state.error}", error = true)
             is Pic.Ready -> androidx.compose.foundation.Image(
                 state.bitmap, "The image ${path.substringAfterLast('/')}",
-                Modifier.fillMaxWidth().padding(GlassTokens.margin).clip(RoundedCornerShape(GlassTokens.groupRadius))
+                // The aspect ratio makes a small picture grow to the width too, not only shrink a big one.
+                Modifier.fillMaxWidth().padding(GlassTokens.margin).aspectRatio(state.bitmap.width.toFloat() / state.bitmap.height.coerceAtLeast(1))
+                    .clip(RoundedCornerShape(GlassTokens.groupRadius))
                     .clickable(role = Role.Button, onClickLabel = "Open the image") { open = true },
                 contentScale = ContentScale.Fit,
             )

@@ -245,17 +245,21 @@ private fun DiffPage(mttyd: Mttyd, root: String, pick: Pick, error: GitError?, o
         name, copy = false,
         subtitle = listOfNotNull(
             if (pick.staged) "Staged" else "Not staged",
-            diff?.let { "+${it.added} −${it.removed}" },
+            diff?.takeIf { !it.binary }?.let { "+${it.added} −${it.removed}" }, // a binary file has no lines
             f.path.substringBeforeLast('/', "").ifEmpty { null },
         ).joinToString(" · "),
+        // Wrap and the whole file act on lines: a binary file has none.
         actions = {
-            GlassIconButton(Icons.AutoMirrored.Rounded.WrapText, if (wrap) "Turn off line wrap" else "Wrap long lines", { wrap = !wrap })
-            GlassIconButton(if (full) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore, if (full) "Show the changes only" else "Show the whole file", { full = !full })
+            if (diff?.binary != true) {
+                GlassIconButton(Icons.AutoMirrored.Rounded.WrapText, if (wrap) "Turn off line wrap" else "Wrap long lines", { wrap = !wrap })
+                GlassIconButton(if (full) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore, if (full) "Show the changes only" else "Show the whole file", { full = !full })
+            }
         },
     ) {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // The buttons wrap to a second line: a sideways scroll cut the last one at the edge with no sign that it scrolls.
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (pick.staged) GlassButton("Unstage File", icon = Icons.Rounded.Remove) { pending = Pending(f.path, "unstage", null, null, false) }
             else GlassButton("Stage File", icon = Icons.Rounded.Add) { pending = Pending(f.path, "stage", null, null, untracked) }
@@ -266,6 +270,11 @@ private fun DiffPage(mttyd: Mttyd, root: String, pick: Pick, error: GitError?, o
         error?.takeIf { it.file == f.path }?.let { GlassNote(it.error, error = true) }
         when {
             diff == null -> GlassNote("Loading")
+            // A picture shows its new version; other binary files have no lines to show.
+            diff.binary && f.kind != "deleted" && f.path.substringAfterLast('.').lowercase() in IMAGE_EXT -> Column {
+                GlassNote(if (f.kind == "added" || untracked) "A new picture." else "The new version of the picture.")
+                ImagePreview(mttyd, "$root/${f.path}")
+            }
             diff.binary -> GlassNote("This file is not text. Git shows no lines for it.")
             diff.hunks.isEmpty() -> GlassNote(if (pick.staged) "No staged changes in this file." else "No changes that are not staged in this file.")
             else -> {
