@@ -1,6 +1,11 @@
 package com.spizganed.mtty
 
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.ui.layout.onSizeChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -130,9 +135,6 @@ internal fun GlassSessionTop(
     if (drawer && onTab != null) SessionsDrawer(tabs, current, onTab) { drawer = false }
 }
 
-/** Ours: the width of the sessions drawer, and its share of the screen width at most. */
-private val DRAWER_WIDTH = 320.dp
-private const val DRAWER_SHARE = 0.85f
 
 /**
  * What the sessions drawer offers besides the sessions: a new chat or shell, the pages of the home, the desktop, a close for each
@@ -167,6 +169,9 @@ internal fun drawerRecent(sessions: List<Session>, history: List<HistoryEntry>):
     return history.asSequence().filter { it.id !in open && it.failed == null && !it.external }.sortedByDescending { it.modified }.take(DRAWER_RECENT).toList()
 }
 
+/** Ours: a drag that moves the open drawer this share of its width to the start closes it on release. */
+private const val DRAWER_CLOSE_SHARE = 0.33f
+
 /**
  * The menu drawer: the one navigation of the app, from a chat, a terminal and every top page of the home. A glass panel slides in
  * from the start edge over a dim screen; a tap on the dim part or Back closes it. On top, every open session in one flat group,
@@ -186,10 +191,26 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
     // The panel slides in from the start edge and slides back out on every close, as the fade of the dim part runs.
     val slide = remember { androidx.compose.animation.core.Animatable(-1f) }
     val leave = GlassMotion.collapse<Float>()
-    FadeDialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), exit = { slide.animateTo(-1f, leave) }) { close ->
+    FadeDialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), exit = { slide.animateTo(-1f, leave) }, inWindow = true) { close ->
         val p = glassPaletteOf()
         val enter = GlassMotion.settle<Float>()
-        androidx.compose.runtime.LaunchedEffect(Unit) { slide.animateTo(0f, enter) }
+        // The drawer takes the focus away from a field, so the keyboard closes.
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        androidx.compose.runtime.LaunchedEffect(Unit) { focus.clearFocus() }
+        // Opened by a swipe: the panel follows the finger until the release opens or closes it. Else it slides in.
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            if (DrawerDrag.active) {
+                val open = androidx.compose.runtime.snapshotFlow { DrawerDrag.fraction to DrawerDrag.result }
+                    .onEach { (f, _) -> slide.snapTo(f - 1f) }.first { it.second != null }.second
+                DrawerDrag.clear()
+                if (open == true) slide.animateTo(0f, enter) else close()
+            } else slide.animateTo(0f, enter)
+        }
+        // A drag to the start on the panel moves it with the finger; a release past a third of its width, or a fling, closes it.
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        var panelPx by remember { mutableStateOf(1f) }
+        val drag = androidx.compose.foundation.gestures.rememberDraggableState { d -> scope.launch { slide.snapTo((slide.value + d / panelPx).coerceIn(-1f, 0f)) } }
+        val flingPx = with(androidx.compose.ui.platform.LocalDensity.current) { DRAWER_FLING_DP.dp.toPx() }
         // The session whose close button waits for the second tap.
         var armed by remember { mutableStateOf<String?>(null) }
         // A floating panel, inset from the edges as the sidebar of iPadOS. Large glass (a sidebar) is more opaque (docs/LIQUID-GLASS.md).
@@ -197,12 +218,16 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
         Box(Modifier.fillMaxSize()) {
             // The dim part: a tap closes the drawer.
             Box(
-                Modifier.fillMaxSize().background(GlassTokens.scrim)
+                Modifier.fillMaxSize().graphicsLayer { alpha = 1f + slide.value }.background(GlassTokens.scrim)
                     .clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = close)
                     .semantics { contentDescription = "Close Sessions" },
             )
             Column(
                 Modifier.fillMaxHeight().fillMaxWidth(DRAWER_SHARE).widthIn(max = DRAWER_WIDTH)
+                    .onSizeChanged { panelPx = it.width.toFloat().coerceAtLeast(1f) }
+                    .draggable(drag, androidx.compose.foundation.gestures.Orientation.Horizontal, onDragStopped = { v ->
+                        if (slide.value < -DRAWER_CLOSE_SHARE || v < -flingPx) close() else slide.animateTo(0f, enter)
+                    })
                     .graphicsLayer { translationX = slide.value * (size.width + GlassTokens.gap.toPx()) }
                     .statusBarsPadding().navigationBarsPadding().padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
                     // A dialog window has no blur source: the ground of the app under a glass tint and edge.

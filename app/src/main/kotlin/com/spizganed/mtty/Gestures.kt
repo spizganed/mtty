@@ -4,11 +4,14 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -26,6 +29,26 @@ internal const val DRAWER_SLANT = 2.5f
  */
 internal val LocalDrawerOpen = staticCompositionLocalOf<MutableState<Boolean>?> { null }
 
+/** Ours: the width of the sessions drawer, and its share of the screen width at most. */
+internal val DRAWER_WIDTH = 320.dp
+internal const val DRAWER_SHARE = 0.85f
+
+/**
+ * The swipe that opens the drawer, while the finger is down: the drawer follows it ([fraction] 0 to 1 of the panel width), as
+ * a Material drawer does. [result]: null while the finger is down, then true (open) or false (cancel). One touch at a time
+ * in the app, so one object serves every screen.
+ */
+internal object DrawerDrag {
+    var active by mutableStateOf(false)
+        private set
+    var fraction by mutableFloatStateOf(0f)
+    var result by mutableStateOf<Boolean?>(null)
+        private set
+    fun begin() { fraction = 0f; result = null; active = true }
+    fun end(open: Boolean) { if (active) result = open }
+    fun clear() { active = false; result = null; fraction = 0f }
+}
+
 /**
  * A swipe to the right on the screen opens the menu drawer (the user asked). It is tuned not to fire by accident:
  * - it reads the events after the children (the Main pass), so a row swipe (pin, close), a code block that scrolls across,
@@ -33,6 +56,7 @@ internal val LocalDrawerOpen = staticCompositionLocalOf<MutableState<Boolean>?> 
  * - the drag must go right, at least [DRAWER_SLANT] times more across than down, and [DRAWER_SWIPE] far (or half of it with a
  *   fling of [DRAWER_FLING_DP]);
  * - two fingers cancel it.
+ * The drawer shows when the swipe is decided and follows the finger ([DrawerDrag]); a release short of the point closes it again.
  * A haptic tick marks the point where a release opens the drawer.
  */
 @androidx.compose.runtime.Composable
@@ -43,6 +67,7 @@ internal fun Modifier.drawerSwipe(enabled: Boolean = true, onOpen: () -> Unit): 
     val open by androidx.compose.runtime.rememberUpdatedState(onOpen)
     return pointerInput(Unit) {
     val far = DRAWER_SWIPE.toPx()
+    val panel = minOf(size.width * DRAWER_SHARE, DRAWER_WIDTH.toPx())
     val fling = DRAWER_FLING_DP * density
     val slop = viewConfiguration.touchSlop
     awaitEachGesture {
@@ -56,21 +81,27 @@ internal fun Modifier.drawerSwipe(enabled: Boolean = true, onOpen: () -> Unit): 
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Main)
             val c = event.changes.firstOrNull { it.id == down.id } ?: break
-            if (!c.pressed) break
-            if (event.changes.count { it.pressed } > 1 || (mine != true && c.isConsumed)) { mine = false; break }
-            val d = c.positionChange()
+            if (event.changes.count { it.pressed } > 1 || (mine != true && c.isConsumed)) { if (mine == true) DrawerDrag.end(false); mine = false; break }
+            // The lift can carry the last move (a fast swipe): count it before the loop ends.
+            val d = c.positionChangeIgnoreConsumed()
             dx += d.x; dy += d.y
+            if (!c.pressed) break
             velocity.addPosition(c.uptimeMillis, c.position)
-            if (mine == null && (abs(dx) > slop || abs(dy) > slop)) mine = dx > 0 && abs(dx) > abs(dy) * DRAWER_SLANT
+            if (mine == null && (abs(dx) > slop || abs(dy) > slop)) {
+                mine = dx > 0 && abs(dx) > abs(dy) * DRAWER_SLANT
+                // The drawer shows at once and follows the finger.
+                if (mine == true) { DrawerDrag.begin(); open() }
+            }
             if (mine == false) break
             if (mine == true) {
                 c.consume()
+                DrawerDrag.fraction = (dx / panel).coerceIn(0f, 1f)
                 if (!ticked && dx >= far) { ticked = true; Haptic.threshold(view) }
             }
         }
-        if (mine == true && abs(dx) > abs(dy) * DRAWER_SLANT) {
+        if (mine == true) {
             val v = velocity.calculateVelocity().x
-            if (dx >= far || (dx >= far / 2 && v >= fling)) open()
+            DrawerDrag.end(dx >= far || (dx >= far / 2 && v >= fling))
         }
     }
     }

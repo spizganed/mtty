@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.draw.drawBehind
 import android.content.Context
 import android.content.SharedPreferences
@@ -284,7 +285,15 @@ fun MeowTheme(content: @Composable () -> Unit) {
             // Every link of a screen (LocalUriHandler.openUri) opens through openLink: no app for it shows a message, not a crash.
             val links = remember(context) { object : androidx.compose.ui.platform.UriHandler { override fun openUri(uri: String) { openLink(context, uri) } } }
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links) {
-                MaterialTheme(colorScheme = scheme) { GlassTheme(content = content) }
+                // The window layer (WindowOverlay) draws over every screen of the activity.
+                val overlay = remember { OverlayHost() }
+                MaterialTheme(colorScheme = scheme) {
+                    GlassTheme {
+                        CompositionLocalProvider(LocalOverlay provides overlay) {
+                            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) { content(); overlay.content?.invoke() }
+                        }
+                    }
+                }
             }
         }
     }

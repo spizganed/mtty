@@ -570,6 +570,8 @@ internal fun FadeDialog(
     properties: androidx.compose.ui.window.DialogProperties = androidx.compose.ui.window.DialogProperties(),
     // The exit motion of the content (a panel that slides out), at the same time as the fade. Every close runs it: a tap, Back.
     exit: (suspend () -> Unit)? = null,
+    // In the window of the activity ([WindowOverlay]), not a dialog window: a window that opens during a swipe ends the swipe.
+    inWindow: Boolean = false,
     content: @Composable (close: () -> Unit) -> Unit,
 ) {
     val fade = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -582,6 +584,13 @@ internal fun FadeDialog(
         if (closing) onDismiss()
     }
     val close = { closing = true }
+    if (inWindow) {
+        WindowOverlay {
+            androidx.activity.compose.BackHandler(!closing) { close() }
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }.then(if (closing) Modifier.pointerInput(Unit) { swallowTouches() } else Modifier)) { content(close) }
+        }
+        return
+    }
     Dialog(close, properties) {
         // A dialog is its own window: its frames go to the metrics too (AppMetrics).
         val view = androidx.compose.ui.platform.LocalView.current
@@ -728,5 +737,27 @@ fun GlassSkeletonRows(count: Int = 4, header: String? = null) {
                 }
             }
         }
+    }
+}
+
+/** The layer over the whole window of an activity: [MeowTheme] draws [content] last, over every screen. */
+internal class OverlayHost {
+    var content by androidx.compose.runtime.mutableStateOf<(@Composable () -> Unit)?>(null)
+}
+internal val LocalOverlay = androidx.compose.runtime.staticCompositionLocalOf<OverlayHost?> { null }
+
+/**
+ * Shows [content] over the whole window while this composable is in the composition, in the same window (no dialog window).
+ * [content] keeps the composition locals of the caller.
+ */
+@Composable
+internal fun WindowOverlay(content: @Composable () -> Unit) {
+    val host = LocalOverlay.current ?: error("WindowOverlay needs MeowTheme")
+    val locals = androidx.compose.runtime.currentCompositionLocalContext
+    val latest by androidx.compose.runtime.rememberUpdatedState(content)
+    androidx.compose.runtime.DisposableEffect(host) {
+        val shown: @Composable () -> Unit = { androidx.compose.runtime.CompositionLocalProvider(locals) { latest() } }
+        host.content = shown
+        onDispose { if (host.content === shown) host.content = null }
     }
 }
