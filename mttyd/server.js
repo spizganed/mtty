@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
 import { handle as phoneMcpHandle } from './mcp-phone.mjs';
 import { cpus, homedir, hostname, tmpdir, totalmem } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
@@ -1773,13 +1773,28 @@ function hideChat(id) {
 }
 // Each chat gets its project (projectOf): the Chats page groups by it.
 const visibleChats = list => { const hidden = hiddenChats(); return list.filter(h => !hidden.has(h.id)).map(h => ({ ...h, project: projectOf(h.cwd) })); };
-// The project of a folder: the first folder under ~/projects, when it still exists. Null: a folder of the phone (home, /tmp,
-// a folder that is gone). The Chats page shows those under "This Phone".
+// The project of a folder: the folder after a "projects" folder (any case, any machine: a chat synced from a PC counts), when
+// ~/projects has a folder of that name. A renamed project keeps its chats through project-aliases.json in CONF
+// ({ "old name": "new name" }). Null: a folder of the phone (home, /tmp, a folder that is gone). The Chats page shows those
+// under "This Phone".
+const PROJECT_ALIASES = join(CONF, 'project-aliases.json');
 function projectOf(dir) {
-  const rel = dir ? relative(PROJECTS, dir) : '';
-  if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null;
-  const name = rel.split(sep)[0];
-  return statSync(join(PROJECTS, name), { throwIfNoEntry: false })?.isDirectory() ? name : null;
+  const parts = String(dir || '').split('/');
+  const at = parts.findIndex(x => x.toLowerCase() === 'projects');
+  if (at < 0 || !parts[at + 1]) return null;
+  const aliases = readJson(PROJECT_ALIASES);
+  const name = aliases[parts[at + 1]] || parts[at + 1];
+  const have = projectNames().find(x => x.toLowerCase() === name.toLowerCase());
+  return have || null;
+}
+// The folders in ~/projects, read again at most every 10 s.
+let projectList = { at: 0, names: [] };
+function projectNames() {
+  if (Date.now() - projectList.at > 10_000) {
+    try { projectList = { at: Date.now(), names: readdirSync(PROJECTS, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name) }; }
+    catch { projectList = { at: Date.now(), names: [] }; }
+  }
+  return projectList.names;
 }
 
 // The messages of an earlier chat for its read-only preview: { role, text } each, the newest PEEK_MAX, each cut to PEEK_TEXT

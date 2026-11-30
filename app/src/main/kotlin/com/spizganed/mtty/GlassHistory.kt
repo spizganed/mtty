@@ -1,6 +1,7 @@
 package com.spizganed.mtty
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -125,36 +126,30 @@ internal fun folderDetail(cwd: String, project: String?, group: String?): String
 }
 
 /**
- * The earlier chats in the Chats list, as one list by time (the user finds an old chat by when it ran): the chats that run
- * outside mtty first ("Running Elsewhere"), then a section for each day range ([historySection]), newest first. [group] keeps
- * only the chats of one project tab ([chatGroup]). The list shows [limit] chats and a
+ * The earlier chats in the Chats list. The chats that run outside mtty come first ("Running Elsewhere").
+ * With no search: one section for each project ([chatGroups]: newest first, "This Phone" last), with its [GROUP_PREVIEW] newest
+ * chats and a row that shows all of them in place ([expanded], [onExpand]).
+ * With a search: one list by time, in a section for each day range ([historySection]); it shows [limit] chats and a
  * "Show More" row. Then the chats whose messages hold the text. A tap resumes a chat (it opens when its session shows up).
  * [openHits]: an open chat on the page matches the search, so "No chat matches" does not show.
  */
 internal fun LazyListScope.historyItems(
-    s: HistorySearch, list: List<HistoryEntry>?, q: String, group: String?, limit: Int, p: GlassTokens.Palette,
+    s: HistorySearch, list: List<HistoryEntry>?, q: String, limit: Int, p: GlassTokens.Palette,
     onMore: () -> Unit, onResume: (HistoryEntry) -> Unit, onHold: (HistoryEntry) -> Unit, pinned: Set<String> = emptySet(),
-    openHits: Boolean = false,
+    openHits: Boolean = false, expanded: Set<String> = emptySet(), onExpand: (String) -> Unit = {},
 ) {
     if (list == null) item(key = "h-loading") { GlassNote("Loading") }
     else if (s.matches.isEmpty() && s.inText.isEmpty() && q.isNotEmpty() && !openHits) item(key = "h-none") { GlassNote(if (q.length >= 2) "No chat matches \"$q\"." else "No chat matches.") }
     val now = System.currentTimeMillis()
+    if (q.isEmpty()) { groupedHistory(s.matches.filter { it.id !in pinned }, p, now, expanded, onExpand, onResume, onHold); return }
     // A pinned chat shows in Pinned on top, not here.
-    val rows = s.matches.filter { (group == null || chatGroup(it.project) == group) && it.id !in pinned }.sortedWith(compareByDescending<HistoryEntry> { it.external }.thenByDescending { it.modified })
+    val rows = s.matches.filter { it.id !in pinned }.sortedWith(compareByDescending<HistoryEntry> { it.external }.thenByDescending { it.modified })
     val shown = rows.take(limit)
     val sections = shown.groupBy { if (it.external) "Running Elsewhere" else historySection(it.modified, now) }
     sections.forEach { (title, rowsOf) ->
         item(key = "s-$title") { HistoryHeader(p, title) }
         itemsIndexed(rowsOf, key = { _, e -> "${e.harness}:${e.id}" }) { _, e ->
-            val where = folderDetail(e.cwd, e.project, group)?.let { "$it · " }.orEmpty()
-            GlassGroupRow(
-                brand = e.harness, title = e.title.ifBlank { "Chat" },
-                detail = where + agentLabel(e.harness),
-                // A run that never ran a turn says so in red; a tap opens it read only (T-29).
-                trailing = when { e.failed != null -> "Failed"; e.external -> "Running"; else -> historyTime(e.modified, now) },
-                trailingColor = if (e.failed != null) MaterialTheme.colorScheme.error else p.secondary,
-                modifier = glassItem(), onClick = { onResume(e) }, onLongClick = { onHold(e) },
-            )
+            HistoryRow(e, null, historyTime(e.modified, now), p, onResume, onHold)
         }
     }
     if (rows.size > shown.size) item(key = "h-more") {
@@ -174,6 +169,64 @@ internal fun LazyListScope.historyItems(
     if (s.more && s.inText.isNotEmpty()) item(key = "in-text-more") {
         Text("Only the newest chats were searched. Type more to narrow it.", Modifier.padding(start = GlassTokens.margin, top = 8.dp), style = GlassTokens.footnote, color = p.secondary)
     }
+}
+
+/** Ours: the chats that a project section shows before its "Show All" row. */
+internal const val GROUP_PREVIEW = 3
+
+/** The earlier chats by project: a header, the [GROUP_PREVIEW] newest chats, and a row that shows or hides the rest. */
+private fun LazyListScope.groupedHistory(
+    all: List<HistoryEntry>, p: GlassTokens.Palette, now: Long, expanded: Set<String>, onExpand: (String) -> Unit,
+    onResume: (HistoryEntry) -> Unit, onHold: (HistoryEntry) -> Unit,
+) {
+    val running = all.filter { it.external }
+    if (running.isNotEmpty()) {
+        item(key = "s-running") { HistoryHeader(p, "Running Elsewhere") }
+        itemsIndexed(running, key = { _, e -> "${e.harness}:${e.id}" }) { _, e -> HistoryRow(e, null, "Running", p, onResume, onHold) }
+    }
+    val earlier = all.filter { !it.external }
+    val byGroup = earlier.groupBy { chatGroup(it.project) }
+    chatGroups(earlier, emptyList()).forEach { g ->
+        val chats = byGroup[g].orEmpty().sortedByDescending { it.modified }
+        val open = g in expanded
+        item(key = "g-$g") { HistoryHeader(p, groupLabel(g)) }
+        itemsIndexed(if (open) chats else chats.take(GROUP_PREVIEW), key = { _, e -> "${e.harness}:${e.id}" }) { _, e ->
+            HistoryRow(e, g, groupTime(e.modified, now), p, onResume, onHold)
+        }
+        if (chats.size > GROUP_PREVIEW) item(key = "g-more-$g") {
+            Box(glassItem()) {
+                GlassGroup {
+                    row {
+                        GlassActionRow(
+                            if (open) "Show Less" else "Show All ${chats.size}",
+                            icon = if (open) androidx.compose.material.icons.Icons.Rounded.ExpandLess else androidx.compose.material.icons.Icons.Rounded.ExpandMore,
+                        ) { onExpand(g) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The time of a row in a project section, which has no day headers: the hour today, "Yesterday", then as [historyTime]. */
+internal fun groupTime(at: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+    val days = java.time.temporal.ChronoUnit.DAYS.between(java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate(), java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate())
+    return if (days == 1L) "Yesterday" else historyTime(at, now, zone)
+}
+
+/** One earlier chat. [group]: the project section it shows in (its folder shows only when it adds something), null in a search. */
+@Composable
+private fun androidx.compose.foundation.lazy.LazyItemScope.HistoryRow(
+    e: HistoryEntry, group: String?, time: String, p: GlassTokens.Palette, onResume: (HistoryEntry) -> Unit, onHold: (HistoryEntry) -> Unit,
+) {
+    GlassGroupRow(
+        brand = e.harness, title = e.title.ifBlank { "Chat" },
+        detail = listOfNotNull(folderDetail(e.cwd, e.project, group), agentLabel(e.harness)).joinToString(" · "),
+        // A run that never ran a turn says so in red; a tap opens it read only (T-29).
+        trailing = if (e.failed != null) "Failed" else time,
+        trailingColor = if (e.failed != null) MaterialTheme.colorScheme.error else p.secondary,
+        modifier = glassItem(), onClick = { onResume(e) }, onLongClick = { onHold(e) },
+    )
 }
 
 /** The header of one group of earlier chats. */

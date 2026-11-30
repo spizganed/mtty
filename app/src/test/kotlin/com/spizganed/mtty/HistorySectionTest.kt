@@ -40,6 +40,9 @@ class HistorySectionTest {
         assertEquals("x", folderDetail("/r/projects/b/x", "b", "b"))
         assertEquals("a", folderDetail("/r/projects/a", "a", null))
         assertEquals("tmp", folderDetail("/tmp", null, PHONE_GROUP))
+        // A project section has no day headers: yesterday says so.
+        assertEquals("Yesterday", groupTime(at(2026, 11, 28, 21, 10), now, zone))
+        assertEquals("08:30", groupTime(at(2026, 11, 29, 8, 30), now, zone))
     }
 }
 
