@@ -710,13 +710,15 @@ internal fun GlassShell(
                     transitionSpec = { androidx.compose.animation.fadeIn(pageIn) togetherWith androidx.compose.animation.fadeOut(pageOut) },
                 ) { i ->
                     when (GLASS_TABS[i].id) {
-                        "chats" -> GlassChatList(mttyd, onMenu = openMenu, onSettings = onSettings, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onStarted = { before = sessions.map { it.name }.toSet() })
+                        "chats" -> GlassChatList(mttyd, onMenu = openMenu, onSettings = onSettings, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onStarted = { before = sessions.map { it.name }.toSet() }, snackbar = snackbar)
                         "storage" -> storage(tab == i, { nav.back(sessions.map { it.name }.toSet()) }, openMenu)
                         "tools" -> GlassTools(mttyd, onMenu = openMenu, onAdb = { onSettings("Adb") }, onOpenAgent = { onSettings("agents") }, onSchedules = { onSettings("Schedules") })
                         else -> settings(openMenu)
                     }
                 }
             }
+            // The messages of the home pages (Undo of a close, a trash, a clone). A chat shows them in its own host, over its composer.
+            if (shown == null) GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = GlassTokens.margin))
             if (drawer) SessionsDrawer(sessions, null, ::open, page = GLASS_TABS[tab].id) { drawer = false }
             GlassSheet(failedRun != null, onDismiss = { failedRun = null }) { _ -> failedRun?.let { GlassFailedRun(it) } }
         }

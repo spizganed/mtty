@@ -26,7 +26,8 @@ top() { pp fling up 3 >/dev/null 2>&1; }
 # find_exact "label": scroll down until a node has exactly this text (pp find also matches a part: "pi" in "Oh My Pi").
 find_exact() { for _ in 1 2 3 4 5 6 7 8 9 10; do pp texts | grep -qxF "$1" && return 0; pp scroll down >/dev/null 2>&1; done; return 1; }
 # open_row "label" [n]: scroll to a row from the top and tap it (n: the n-th node with the label, for a header of the same name).
-open_row() { top; find_exact "$1" || fail "no row \"$1\""; tap "$1" "${2:-1}"; }
+# The list can still move after the scroll: settle first, or the tap lands on the row that was there (a flaky settings-walk).
+open_row() { top; find_exact "$1" || fail "no row \"$1\""; pp settle "$1" 3 >/dev/null 2>&1; tap "$1" "${2:-1}"; }
 # settings: the Settings tab at the top of its list.
 settings() { tab Settings; top; see "Look and Feel"; }
 # alive: the app must still be in front (a crash or an exit takes it away).

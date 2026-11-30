@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,8 +66,22 @@ private val CONTINUE_AGENTS = listOf("claude", "opencode", "pi", "pimono", "code
  * [onStarted] runs when this page starts a new chat ("Continue In"): the home opens it when it shows up.
  */
 @Composable
-fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit, onOpen: (String) -> Unit, onResume: (HistoryEntry) -> Unit, onStarted: () -> Unit) {
+fun GlassChatList(
+    mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit, onOpen: (String) -> Unit, onResume: (HistoryEntry) -> Unit, onStarted: () -> Unit,
+    snackbar: androidx.compose.material3.SnackbarHostState? = null,
+) {
     val p = glassPaletteOf()
+    // A close from this page (a swipe, the menu) says so with Undo: Undo resumes the saved chat. A shell has no chat to resume.
+    val undoScope = androidx.compose.runtime.rememberCoroutineScope()
+    val close: (Session) -> Unit = { s ->
+        mttyd.kill(s.name)
+        val chat = s.chat
+        if (snackbar != null) undoScope.launch {
+            val r = snackbar.showSnackbar(if (chat != null) "Chat closed" else "Shell closed", actionLabel = if (chat != null) "Undo" else null, withDismissAction = chat == null)
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed && chat != null)
+                onResume(HistoryEntry(chat, s.window, s.path, s.title, System.currentTimeMillis(), project = s.project))
+        }
+    }
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as App
     val sessions by mttyd.sessions.collectAsState()
     val history by mttyd.history.collectAsState()
@@ -121,7 +136,7 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
             itemsIndexed(pinnedLive, key = { _, s -> "pin-${s.name}" }) { _, s ->
                 SessionRow(mttyd, s, pinned = true, new = s.name in unread,
                     menu = menuOf == s.name, onMenu = { menuOf = if (it) s.name else null }, onOpen = { onOpen(s.name) }, onPin = { app.pins.toggle(Pins.of(s)) },
-                    onRead = { app.unread.read(s.name) }, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(s.path)) }, modifier = glassItem())
+                    onRead = { app.unread.read(s.name) }, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(s.path)) }, onClose = { close(s) }, modifier = glassItem())
             }
             itemsIndexed(pinnedEarlier, key = { _, e -> "pin-${e.harness}:${e.id}" }) { _, e ->
                 GlassGroupRow(
@@ -134,7 +149,7 @@ fun GlassChatList(mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit
             itemsIndexed(shown, key = { _, s -> s.name }) { _, s ->
                 SessionRow(mttyd, s, pinned = false, new = s.name in unread,
                     menu = menuOf == s.name, onMenu = { menuOf = if (it) s.name else null }, onOpen = { onOpen(s.name) }, onPin = { app.pins.toggle(Pins.of(s)) },
-                    onRead = { app.unread.read(s.name) }, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(s.path)) }, modifier = glassItem())
+                    onRead = { app.unread.read(s.name) }, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(s.path)) }, onClose = { close(s) }, modifier = glassItem())
             }
             // No chat is open: the next step is one tap (the newest Quick Start of New Chat, the newest earlier chat, a shell).
             if (sessions.isEmpty() && q.isEmpty() && !noAgent) item(key = "none-open") {
@@ -199,7 +214,7 @@ private fun SectionLabel(text: String, top: Boolean = false) {
 @Composable
 private fun SessionRow(
     mttyd: Mttyd, s: Session, pinned: Boolean, new: Boolean, menu: Boolean, onMenu: (Boolean) -> Unit,
-    onOpen: () -> Unit, onPin: () -> Unit, onRead: () -> Unit, onCopy: () -> Unit, modifier: Modifier = Modifier,
+    onOpen: () -> Unit, onPin: () -> Unit, onRead: () -> Unit, onCopy: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier,
 ) {
     traceBegin("Chats:sessionRow")
     val p = glassPaletteOf()
@@ -211,7 +226,7 @@ private fun SessionRow(
     })
     LaunchedEffect(swipe.currentValue) {
         when (swipe.currentValue) {
-            SwipeToDismissBoxValue.EndToStart -> { mttyd.kill(s.name); kotlinx.coroutines.delay(2000); swipe.reset() }
+            SwipeToDismissBoxValue.EndToStart -> { onClose(); kotlinx.coroutines.delay(2000); swipe.reset() }
             SwipeToDismissBoxValue.StartToEnd -> { onPin(); swipe.reset() }
             else -> {}
         }
@@ -258,7 +273,7 @@ private fun SessionRow(
             GlassMenuItem(if (pinned) "Unpin" else "Pin", Icons.Rounded.PushPin) { onMenu(false); onPin() }
             if (new) GlassMenuItem("Mark as Read", Icons.Rounded.DoneAll) { onMenu(false); onRead() }
             GlassMenuItem("Copy Path", Icons.Rounded.ContentCopy) { onMenu(false); onCopy() }
-            GlassMenuItem("Close Chat", Icons.Rounded.Close, destructive = true) { onMenu(false); mttyd.kill(s.name) }
+            GlassMenuItem("Close Chat", Icons.Rounded.Close, destructive = true) { onMenu(false); onClose() }
         }
     }
     traceEnd()

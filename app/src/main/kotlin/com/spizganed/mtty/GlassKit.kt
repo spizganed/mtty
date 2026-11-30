@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -624,7 +625,7 @@ fun GlassReveal(visible: Boolean, modifier: Modifier = Modifier, content: @Compo
 
 /**
  * The messages of a screen (a file that is missing, an error of the agent): a glass capsule over the content, not the
- * default Material bar. The text wraps. Role: toast. The host fades it in and out.
+ * default Material bar. The text wraps. Role: toast. The host fades it in and out. An action label (Undo) shows as a button.
  */
 @Composable
 fun GlassSnackbarHost(state: androidx.compose.material3.SnackbarHostState, modifier: Modifier = Modifier) {
@@ -635,7 +636,19 @@ fun GlassSnackbarHost(state: androidx.compose.material3.SnackbarHostState, modif
                 .glass(RoundedCornerShape(GlassTokens.groupRadius))
                 .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
         ) {
-            Text(data.visuals.message, style = GlassTokens.subhead, color = p.label)
+            // An action (Undo) is a text button in the accent at the end; a message with a dismiss action gets a close button.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(data.visuals.message, Modifier.weight(1f, fill = false), style = GlassTokens.subhead, color = p.label)
+                data.visuals.actionLabel?.let { label ->
+                    Spacer(Modifier.width(GlassTokens.gap))
+                    Text(label, Modifier.clip(RoundedCornerShape(GlassTokens.groupRadius)).clickable(role = Role.Button) { data.performAction() }
+                        .heightIn(min = GlassTokens.rowHeight).padding(horizontal = Space.sm).wrapContentHeight(), style = GlassTokens.headline, color = p.accentText)
+                }
+                if (data.visuals.withDismissAction) {
+                    Spacer(Modifier.width(Space.xs))
+                    GlassIconButton(Icons.Rounded.Close, "Close", { data.dismiss() })
+                }
+            }
         }
     }
 }
