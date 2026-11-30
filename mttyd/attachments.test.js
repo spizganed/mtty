@@ -39,10 +39,19 @@ test('a record matches once for each stream, only in its folder and in its time'
   assert.equal(withSentImages([{ ...u, ts: 10 }], [rec()], '/p', st()).length, 1, 'an older message with the same words');
 });
 
-test('an image with no words goes before the first item after it was sent', () => {
-  const items = [{ id: 'old', kind: 'text', text: 'before', ts: 50000 }, { id: 't', kind: 'text', text: 'I see a cat', ts: 100500 }];
+test('an image with no words goes before the first user item after it was sent', () => {
+  const items = [{ id: 'old', kind: 'text', text: 'before', ts: 50000 }, { id: 'u', kind: 'user', text: '@/k/a.png', ts: 100500 }, { id: 't', kind: 'text', text: 'I see a cat', ts: 101000 }];
   const out = withSentImages(items, [rec({ text: '' })], '/p', st());
-  assert.deepEqual(out.map(x => x.id), ['old', 't.sent0', 't']);
+  assert.deepEqual(out.map(x => x.id), ['old', 'u.sent0', 'u', 't']);
+});
+
+test('an image with no words sent during a turn: the reply of that turn gets no copy, the stored picture shows once', () => {
+  // Claude Code queues the message: the reply of the running turn comes after the send, then the image item.
+  const items = [{ id: 'r', kind: 'text', text: 'The run is alive', ts: 103000 }, { id: 'i', kind: 'image', src: 'tx:1', ts: 103100 }, { id: 't', kind: 'text', text: 'I see', ts: 110000 }];
+  const s = st();
+  const out = withSentImages(items, [rec({ text: '' })], '/p', s);
+  assert.deepEqual(out.map(x => x.id), ['r', 'i', 't']);
+  assert.equal(withSentImages([{ id: 'u2', kind: 'user', text: 'next', ts: 120000 }], [rec({ text: '' })], '/p', s).length, 1, 'the record is used');
 });
 
 test('the store keeps one copy for the same bytes and names it in the record', () => {

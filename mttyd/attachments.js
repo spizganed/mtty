@@ -20,17 +20,24 @@ export function plainText(text) {
  * Pure: the chat items with the sent images added. [records] are { id, cwd, text, images: [path], at }; [st] holds the state of
  * one chat stream between calls: { used: Set of record ids, prevImage: the last item was an image }. Give a new [st] on a reset.
  * A record with text matches the first user item with the same words. A record with no text (an image with no words) matches the
- * first item after its time. An item that has image items right before it already (the agent stored the picture) gets none.
+ * first user item or image item after its time. An item that has image items right before it already (the agent stored the
+ * picture) gets none.
  */
 export function withSentImages(items, records, cwd, st) {
   const open = records.filter(r => r.cwd === cwd && !st.used.has(r.id));
   if (!open.length) { if (items.length) st.prevImage = items[items.length - 1].kind === 'image'; return items; }
   const out = [];
   items.forEach((it, n) => {
-    if (it.kind === 'image') { out.push(it); st.prevImage = true; return; }
     const inTime = r => it.ts == null || (it.ts >= r.at - 5000 && it.ts <= r.at + MATCH_MS);
+    if (it.kind === 'image') {
+      // The agent stored the picture of a message with no words: that record is done.
+      const own = open.find(r => !st.used.has(r.id) && !r.text && it.ts != null && inTime(r));
+      if (own) st.used.add(own.id);
+      out.push(it); st.prevImage = true; return;
+    }
     const words = it.kind === 'user' ? plainText(it.text) : null;
-    const rec = open.find(r => !st.used.has(r.id) && inTime(r) && (r.text ? words != null && words && (words === r.text || words.endsWith(r.text)) : it.ts != null));
+    // Only a user item matches: a reply of the turn that ran when the message was sent is not its place.
+    const rec = words == null ? null : open.find(r => !st.used.has(r.id) && inTime(r) && (r.text ? words && (words === r.text || words.endsWith(r.text)) : it.ts != null));
     if (rec) {
       st.used.add(rec.id);
       if (!st.prevImage && items[n + 1]?.kind !== 'image') rec.images.forEach((src, i) => out.push({ id: `${it.id}.sent${i}`, kind: 'image', src, ...(it.ts != null ? { ts: it.ts } : {}) }));
