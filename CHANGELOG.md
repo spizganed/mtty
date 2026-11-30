@@ -6,6 +6,11 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 1.0.13
+
+- Glass blur is smooth again: no square blocks or grain in the bars, the menu and the sheets.
+- A chat shows one spinner. A running tool call has its own spinner; otherwise the chat shows "Thinking" below the last row.
+
 ## 1.0.12
 
 - Faster start after an update: from this version on, the in-app updater installs the compiled start-up code with the update (the slowest frame of a cold start was 650 to 1200 ms, now about 180 ms). An APK from the Download folder still compiles later, while the phone is idle.
