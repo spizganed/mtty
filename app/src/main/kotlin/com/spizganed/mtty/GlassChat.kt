@@ -711,11 +711,14 @@ private fun GlassChatRows(
                 traceEnd()
             }
         }
-        // The agent works: a spinner below the last row, with the reason when the agent waits. No word, time or tokens: the tool
-        // calls breathe while they run (the user asked).
+        // The agent works and no tool call of this turn spins: "Thinking" with a spinner below the last row, or the reason when the
+        // agent waits. A running tool call shows its own spinner, so the chat never shows two (the user asked). A queued message
+        // (a pending User row) does not start a turn.
+        val toolSpins = items.asReversed().takeWhile { it !is ChatItem.User || it.id.startsWith(PENDING) }
+            .any { it is ChatItem.Tool && it.result == null }
         item(key = "working") {
             androidx.compose.animation.AnimatedVisibility(
-                working != null || busy,
+                (working != null || busy) && (!toolSpins || working?.detail != null),
                 enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
                 exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.settle()),
             ) {
@@ -725,10 +728,9 @@ private fun GlassChatRows(
                     // that reports no retries (Antigravity, Cursor, Hermes, DeepSeek) still gets a cause while the phone is offline.
                     val online by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).syncNetwork.online.collectAsState()
                     val why = working?.detail ?: if (!online) "No internet. The agent waits for the network." else null
-                    var detail by remember { mutableStateOf<String?>(null) }
-                    why?.let { detail = it }
-                    GlassReveal(why != null, Modifier.weight(1f)) {
-                        Text(detail.orEmpty(), style = GlassTokens.footnote, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    androidx.compose.animation.Crossfade(why, Modifier.weight(1f), animationSpec = GlassMotion.fade(), label = "workingWhy") { w ->
+                        if (w != null) Text(w, style = GlassTokens.footnote, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        else Text("Thinking", style = GlassTokens.subhead, color = p.secondary, maxLines = 1)
                     }
                 }
             }

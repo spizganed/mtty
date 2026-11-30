@@ -131,7 +131,7 @@ object GlassTokens {
      */
     const val FILL = 0.26f
     /** Ours: the size of the copy that the glass blur works on, as a part of the screen size. */
-    const val BLUR_SCALE = 1f / 3f
+    const val BLUR_SCALE = 0.5f
     /** Ours: the content colour over a tool call capsule behind its arguments and result (an inset box). */
     const val INSET = 0.45f
     /** Ours: the round badge of a tool call and the icons in its capsule (tool, state, chevron). */
@@ -417,13 +417,11 @@ fun Modifier.glass(shape: Shape, pressed: Boolean = false): Modifier {
         .clip(shape)
     return (if (haze != null) base.hazeEffect(haze) {
         blurRadius = 32.dp
-        // Blur a copy at a third of the size: the same look at this radius, about a ninth of the GPU work. At full size each glass
-        // element took a few ms of GPU time a frame, and the screen missed the 8 ms of a 120 Hz frame. Half the size took a GPU
-        // p50 of 14 ms a frame on the Chats page, a third 5.4 ms (Dev app, 2026-11-29).
+        // A copy at half size, no noise. Noise on a smaller copy turns into square blocks when the GPU scales it up.
         inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(GlassTokens.BLUR_SCALE)
         backgroundColor = p.content
         tints = listOf(HazeTint(p.glass.copy(alpha = p.glass.alpha * 0.5f + 0.04f + press)))
-        noiseFactor = 0.03f
+        noiseFactor = 0f
     } else base.background(fill))
         .border(BorderStroke(1.dp, glassEdgeBrush(p)), shape)
 }
