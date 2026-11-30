@@ -580,17 +580,20 @@ internal fun agentLabel(window: String) = when (brandOfHarness(window) ?: window
 /** The top page of the home with the id [id] ("chats", "storage", "tools", "settings"). */
 internal fun glassTabIndex(id: String) = GLASS_TABS.indexOfFirst { it.id == id }.coerceAtLeast(0)
 
-/** The shape of row [i] of [n] in one grouped list: the first and the last row carry the round corners. */
+/** Ours: a second Back on Chats within this time closes the app. */
+private const val EXIT_WINDOW_MS = 2000L
+
 /**
  * The Glass home. One top page shows at a time ([GLASS_TABS]); the menu drawer ([SessionsDrawer]) moves between them and opens the
- * sessions, the same drawer as in a chat. A page change cross-fades. A chat opens as a push over the page. The system Back closes
- * the chat, then goes to the Chats page, then leaves the app.
+ * sessions, the same drawer as in a chat. A page change cross-fades. A chat opens as a push over the page. The system Back goes
+ * to the place before ([GlassNav]); on Chats, a second Back closes the app.
  * [tab] and [chat] live in the caller, so the page stays when a shared screen (About, Servers) covers Glass. [storage] and [settings]
  * draw their pages; each gets the action that opens the menu drawer.
  */
 @Composable
-fun GlassShell(
-    mttyd: Mttyd, launch: LaunchPrefs, tab: Int, onTab: (Int) -> Unit, chat: String?, onChat: (String?) -> Unit, onTerminal: (String) -> Unit, onDesktop: () -> Unit,
+internal fun GlassShell(
+    mttyd: Mttyd, launch: LaunchPrefs, tab: Int, onTab: (Int) -> Unit, chat: String?, onChat: (String?) -> Unit, nav: GlassNav,
+    onTerminal: (String) -> Unit, onDesktop: () -> Unit,
     onSettings: (String) -> Unit,
     window: SessionWindow, snackbar: androidx.compose.material3.SnackbarHostState,
     newChatState: androidx.compose.runtime.MutableState<Boolean>, opening: androidx.compose.runtime.MutableState<Set<String>?>,
@@ -615,12 +618,19 @@ fun GlassShell(
     val pageIn = GlassMotion.fade<Float>()
     val pageOut = GlassMotion.fade<Float>()
     LaunchedEffect(tab) { if (GLASS_TABS[tab].id == "chats") mttyd.send("history") }
-    androidx.activity.compose.BackHandler(enabled = chat != null || newChat || tab != 0) {
-        if (newChat) newChat = false else if (chat != null) onChat(null) else onTab(0)
+    // Back goes to the place before (GlassNav). On Chats, the root, the first Back says so and a second one closes the app.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = androidx.activity.compose.LocalActivity.current
+    var exitArmed by remember { mutableStateOf(0L) }
+    androidx.activity.compose.BackHandler {
+        if (nav.back(sessions.map { it.name }.toSet())) return@BackHandler
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - exitArmed < EXIT_WINDOW_MS) activity?.moveTaskToBack(true)
+        else { exitArmed = now; android.widget.Toast.makeText(context, "Press Back again to close mtty", android.widget.Toast.LENGTH_SHORT).show() }
     }
     // A chat that closed (Close Chat, or the agent exited) leaves the screen.
     val known by mttyd.sessionsKnown.collectAsState()
-    SessionGoneEffect(mttyd, chat) { onChat(null) }
+    SessionGoneEffect(mttyd, chat) { chat?.let(nav::closed) }
     // After "Start" or a resume the new session shows up in the list: open its chat as soon as it does.
     var before by opening
     // A shell has no chat: it opens in the terminal (the terminal screen). With no chat view of terminals (the default), an
@@ -685,7 +695,8 @@ fun GlassShell(
             val shown = if (newChat && chat == null) NEW_CHAT else chat
             androidx.compose.animation.AnimatedContent(
                 shown, Modifier.fillMaxSize(),
-                transitionSpec = { GlassMotion.push(forward = targetState != null, reduced) }, label = "glassPush",
+                // A step back slides back, every other change slides forward (Tools from a chat is a step forward).
+                transitionSpec = { GlassMotion.push(forward = !nav.lastBack, reduced) }, label = "glassPush",
                 contentKey = { if (isChat(it)) CHAT_PAGE else it },
             ) { name ->
                 if (name == NEW_CHAT) GlassNewChat(mttyd, launch, sessions.map { it.path }.toSet(), onCancel = { newChat = false }) { before = sessions.map { it.name }.toSet(); newChat = false }
@@ -700,7 +711,7 @@ fun GlassShell(
                 ) { i ->
                     when (GLASS_TABS[i].id) {
                         "chats" -> GlassChatList(mttyd, onMenu = openMenu, onSettings = onSettings, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onStarted = { before = sessions.map { it.name }.toSet() })
-                        "storage" -> storage(tab == i, { onTab(0) }, openMenu)
+                        "storage" -> storage(tab == i, { nav.back(sessions.map { it.name }.toSet()) }, openMenu)
                         "tools" -> GlassTools(mttyd, onMenu = openMenu, onAdb = { onSettings("Adb") }, onOpenAgent = { onSettings("agents") }, onSchedules = { onSettings("Schedules") })
                         else -> settings(openMenu)
                     }

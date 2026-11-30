@@ -403,8 +403,10 @@ private fun Main(
     val home = Screen.Glass
     // Glass: the page of the tab bar. It lives here, so it stays while a shared screen (About, Servers) covers Glass.
     // Saved state: a new activity (a font size or dark mode change) keeps the page and the open chat.
-    var glassTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
-    var glassChat by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    // GlassNav keeps the back stack of these places: Back goes where the user came from.
+    val nav = androidx.compose.runtime.saveable.rememberSaveable(saver = GlassNav.Saver) { GlassNav(0, null) }
+    var glassTab by nav::tab
+    var glassChat by nav::chat
     // The first screen is the home: after the first install its empty state shows the first steps (choose agents, accounts).
     var screen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(home) }
     // The name of the screen on view, for the frame numbers of the metrics (AppMetrics).
@@ -413,7 +415,7 @@ private fun Main(
         AppMetrics.screen = AppMetrics.mainScreen
     }
     // The new chat page of Glass, and the sessions before a start (the new one opens when it shows up).
-    val glassNewChat = remember { mutableStateOf(false) }
+    val glassNewChat = nav.newChatState
     val glassOpening = remember { mutableStateOf<Set<String>?>(null) }
     val glassResume = remember { mutableStateOf<HistoryEntry?>(null) }
     // Android ended the app for memory: say so once. The agents' chats are saved; the user starts them again.
@@ -443,8 +445,6 @@ private fun Main(
     // The Changes screen: the folder, the file to open first, and the screen that Back returns to.
     var changesTarget by remember { mutableStateOf<Pair<String, String?>?>(null) }
     var changesReturn by remember { mutableStateOf(Screen.Glass) }
-    // The tab that opened a Settings page: Back from that page goes there.
-    var settingsReturn by remember { mutableStateOf<Int?>(null) }
     var settingsStart by remember { mutableStateOf<String?>(null) } // The Settings page to open first: "accounts", "agents" or none
     val agentList by mttyd.agentSetup.agents.collectAsState()
     launch.agentCaps = { id -> agentList.firstOrNull { it.id == id }?.caps }
@@ -485,7 +485,7 @@ private fun Main(
                 if (screen != Screen.Changes) changesReturn = screen
                 changesTarget = path to file; screen = Screen.Changes
             }
-            override fun openSettings(page: String) { settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = page; glassTab = GLASS_SETTINGS_TAB; screen = Screen.Glass }
+            override fun openSettings(page: String) { settingsStart = page; glassTab = GLASS_SETTINGS_TAB; screen = Screen.Glass }
         }
     }
     SessionGoneEffect(mttyd, wanted, host::onGone)
@@ -531,7 +531,7 @@ private fun Main(
             // The Desktop row (Settings, Appearance): Settings, Desktop starts it.
             desktop = {
                 DesktopLaunch.request.value = true
-                settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB
+                settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB
                 glassChat = null; glassNewChat.value = false; screen = Screen.Glass
             },
             // Back from Servers shows the Glass shell again, with the chat that was open.
@@ -572,8 +572,8 @@ private fun Main(
 
     val screenBack = rememberBackPreview(screen != home, screen) { screen = home }
     // The terminal screen (opened from a Glass chat or a shell row) goes back to Glass.
-    // With no chat view of terminals (the default), Back goes to the Chats list.
-    androidx.activity.compose.BackHandler(enabled = screen == Screen.Main) { if (!terminalView) glassChat = null; screen = Screen.Glass }
+    // With no chat view of terminals (the default), Back leaves the chat too: a terminal agent has no Glass chat.
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.Main) { if (!terminalView) nav.leaveChat(); screen = Screen.Glass }
     // The terminal screen shows a terminal only. With no session, or when the user goes back to the chat (Continue in chat only,
     // Show chat), Glass shows again.
     // Both rules read the session list: "status" (current) comes in its own message, and a late one undid the switch.
@@ -622,7 +622,7 @@ private fun Main(
             listScroll = settingsScroll,
             onMenu = menu,
             onStartUsed = { settingsStart = null },
-            onExternalBack = { settingsReturn?.let { glassTab = it }; settingsReturn = null },
+            onExternalBack = { nav.back(sessions.map { it.name }.toSet()) },
         )
     }
     val reducedMotion = Motion.reduced()
@@ -657,7 +657,7 @@ private fun Main(
         when (s) {
             Screen.Main -> Box(Modifier.fillMaxSize())
             Screen.Glass -> GlassShell(
-                mttyd, launch, glassTab, onTab = { glassTab = it }, chat = glassChat, onChat = { glassChat = it },
+                mttyd, launch, glassTab, onTab = { glassTab = it }, chat = glassChat, onChat = { glassChat = it }, nav = nav,
                 onTerminal = { name ->
                     // A chat-only window has no terminal: it switches to one. During a turn mttyd refuses the switch and says
                     // why: the Glass chat stays. The terminal screen opens when the session is a terminal window (terminalFor).
@@ -666,8 +666,8 @@ private fun Main(
                     mttyd.attach(name); terminalWanted = true
                     if (s?.headless == true) terminalFor = name else screen = Screen.Main
                 },
-                onDesktop = { settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB },
-                onSettings = { settingsReturn = glassTab.takeIf { it != GLASS_SETTINGS_TAB }; settingsStart = it; glassTab = GLASS_SETTINGS_TAB },
+                onDesktop = { settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB },
+                onSettings = { settingsStart = it; glassTab = GLASS_SETTINGS_TAB },
                 window = window, snackbar = snackbar, newChatState = glassNewChat, opening = glassOpening, resuming = glassResume,
                 storage = { active, back, menu -> FilesScreen(mttyd, start = null, active = active, menu = menu, onBack = back) },
             ) { menu -> settingsScreen(menu) }
