@@ -673,9 +673,9 @@ fun GlassSkeleton(modifier: Modifier = Modifier) {
 class RowAction(val label: String, val icon: ImageVector? = null, val destructive: Boolean = false, val enabled: Boolean = true, val onClick: () -> Unit)
 
 /**
- * The shared row of Tools, Storage and Servers: a [title], a [detail] line, a status pill at the end ([status] with its [tone]), small grey
- * fact pills under the text ([facts]), a red [error] line, and a line of small buttons ([actions]). [loading] shows grey bars and a spinner
- * where the facts will come, so the row fills in. An [error] turns the title and the icon red (the row of a crash). [copy] true gives the
+ * The shared row of Tools, Storage and Servers: a [title], a [detail] line, a status pill at the end ([status] with its [tone]), the
+ * [facts] as one line of grey text ("v2.1 · 783 MB": a list people scan has compact rows), a red [error] line, and a line of small
+ * buttons ([actions]). [loading] shows a grey bar and a spinner where the facts will come, so the row fills in. An [error] turns the title and the icon red (the row of a crash). [copy] true gives the
  * title title-style capitals; false keeps a name as it is.
  */
 @Composable
@@ -699,17 +699,12 @@ fun GlassInfoRow(
             Column(Modifier.weight(1f)) {
                 Text(if (copy) glassTitle(title) else title, style = GlassTokens.body, color = if (error != null) red else p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (detail != null) Text(detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 else if (loading) GlassSkeleton(Modifier.padding(top = Space.xs).fillMaxWidth(0.5f))
             }
             status?.let { Spacer(Modifier.width(Space.sm)); GlassPill(it, tone, statusIcon) }
             if (loading) { Spacer(Modifier.width(Space.sm)); GlassSpinner() }
             if (chevron) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(22.dp), tint = p.secondary)
-        }
-        if (facts.isNotEmpty() || loading) {
-            Row(Modifier.padding(start = inset, top = Space.sm).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
-                if (facts.isEmpty()) { GlassSkeleton(Modifier.width(56.dp)); GlassSkeleton(Modifier.width(72.dp)) }
-                else facts.forEach { GlassPill(it) }
-            }
         }
         error?.let { Text(it, Modifier.padding(start = inset, top = Space.xs), style = GlassTokens.footnote, color = red, maxLines = 4, overflow = TextOverflow.Ellipsis) }
         if (actions.isNotEmpty()) {

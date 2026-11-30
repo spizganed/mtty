@@ -192,8 +192,9 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                 androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().padding(bottom = GlassTokens.margin), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(quick.size) { i ->
                         val pr = quick[i]
-                        val model = pr.model?.substringAfterLast('/')?.let { " · $it" }.orEmpty()
-                        GlassChip("${folderName(pr.cwd) ?: "/"}$model", false, brandOfHarness(pr.harness), null) { startPreset(pr) }
+                        // The label names the agent or the model: two starts in one folder must not read the same (the icon alone is not enough).
+                        val what = pr.model?.substringAfterLast('/') ?: harnessLabel(pr.harness)
+                        GlassChip("${folderName(pr.cwd) ?: "/"} · $what", false, brandOfHarness(pr.harness), null) { startPreset(pr) }
                     }
                 }
             }

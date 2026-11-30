@@ -177,18 +177,6 @@ internal object Motion {
     /** A new bubble: a spring with a small overshoot. */
     fun <T> pop() = spring<T>(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow)
     fun <T> settle() = spring<T>(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)
-
-    /**
-     * A screen in or out: a push. [forward]: the new screen slides in from the right edge, opaque, over the old one,
-     * which moves a quarter to the left and dims. Back does the reverse. One smooth curve for both, so nothing jumps.
-     */
-    fun page(forward: Boolean): androidx.compose.animation.ContentTransform {
-        val ease = androidx.compose.animation.core.FastOutSlowInEasing
-        val enter = slideInHorizontally(tween(PAGE, easing = ease)) { w -> if (forward) w else -w / 4 }
-        val exit = slideOutHorizontally(tween(PAGE, easing = ease)) { w -> if (forward) -w / 4 else w } +
-            fadeOut(tween(PAGE, easing = ease), targetAlpha = if (forward) 0.4f else 1f)
-        return (enter togetherWith exit).apply { targetContentZIndex = if (forward) 1f else -1f }
-    }
 }
 
 

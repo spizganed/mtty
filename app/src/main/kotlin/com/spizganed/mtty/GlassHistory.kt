@@ -197,7 +197,7 @@ private fun LazyListScope.groupedHistory(
     (if (allGroups) groups else first).forEach { g ->
         val chats = byGroup[g].orEmpty().sortedByDescending { it.modified }
         val open = g in expanded
-        item(key = "g-$g") { HistoryHeader(p, groupLabel(g)) }
+        item(key = "g-$g") { Box(glassItem()) { HistoryHeader(p, groupLabel(g)) } }
         itemsIndexed(if (open) chats else chats.take(GROUP_PREVIEW), key = { _, e -> "${e.harness}:${e.id}" }) { _, e ->
             HistoryRow(e, g, groupTime(e.modified, now), p, onResume, onHold)
         }
