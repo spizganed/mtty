@@ -27,7 +27,8 @@ for i in 1 2 3; do
   pick "$(title $A | grep . || echo "New chat")"; sleep 3
   n=$(pp texts | grep -cxF "$MSG")
   [ "$n" -le 1 ] || fail "the message shows $n times after switch $i"
-  r=$(pp texts | grep -cixF "pear")
+  # The chat title can be "Pear" too: do not count it.
+  r=$(pp texts | grep -cixF "pear"); title $A | grep -qixF "pear" && r=$((r - 1))
   [ "$r" -le 1 ] || fail "the reply shows $r times after switch $i"
 done
 alive
