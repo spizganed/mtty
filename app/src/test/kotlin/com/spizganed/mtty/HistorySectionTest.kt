@@ -35,6 +35,7 @@ class HistorySectionTest {
         // Newest project first, an open chat counts as now, This Phone last.
         assertEquals(listOf("b", "a", PHONE_GROUP), chatGroups(list, emptyList()))
         assertEquals(listOf("a", "b", PHONE_GROUP), chatGroups(list, listOf("a")))
+        assertEquals(listOf(PHONE_GROUP, "b", "a"), chatGroups(list, emptyList(), phoneLast = false))
         // The project folder itself shows no folder in its own tab; a folder under it does.
         assertEquals(null, folderDetail("/r/projects/a", "a", "a"))
         assertEquals("x", folderDetail("/r/projects/b/x", "b", "b"))

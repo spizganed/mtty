@@ -105,13 +105,15 @@ internal fun chatGroup(project: String?) = project ?: PHONE_GROUP
 internal fun groupLabel(group: String) = if (group == PHONE_GROUP) "This Phone" else group
 
 /**
- * The project tabs of the Chats page: the project with the newest chat first (an open chat counts as now), "This Phone" last.
+ * The project sections of the Chats page: the project with the newest chat first (an open chat counts as now), "This Phone"
+ * last ([phoneLast]) or in its place by its newest chat.
  * [open]: the projects of the open chats.
  */
-internal fun chatGroups(list: List<HistoryEntry>, open: List<String?>): List<String> {
+internal fun chatGroups(list: List<HistoryEntry>, open: List<String?>, phoneLast: Boolean = true): List<String> {
     val newest = HashMap<String, Long>()
     list.filter { !it.external }.forEach { e -> val g = chatGroup(e.project); newest[g] = maxOf(newest[g] ?: 0L, e.modified) }
     open.forEach { newest[chatGroup(it)] = Long.MAX_VALUE }
+    if (!phoneLast) return newest.keys.sortedByDescending { newest[it] }
     val projects = newest.keys.filter { it != PHONE_GROUP }.sortedByDescending { newest[it] }
     return if (PHONE_GROUP in newest) projects + PHONE_GROUP else projects
 }
@@ -128,7 +130,8 @@ internal fun folderDetail(cwd: String, project: String?, group: String?): String
 /**
  * The earlier chats in the Chats list. The chats that run outside mtty come first ("Running Elsewhere").
  * With no search: one section for each project ([chatGroups]: newest first, "This Phone" last), with its [GROUP_PREVIEW] newest
- * chats and a row that shows all of them in place ([expanded], [onExpand]).
+ * chats and a row that shows all of them in place ([expanded], [onExpand]). Only the [GROUP_PREVIEW] newest projects show;
+ * a last row shows the others.
  * With a search: one list by time, in a section for each day range ([historySection]); it shows [limit] chats and a
  * "Show More" row. Then the chats whose messages hold the text. A tap resumes a chat (it opens when its session shows up).
  * [openHits]: an open chat on the page matches the search, so "No chat matches" does not show.
@@ -171,7 +174,7 @@ internal fun LazyListScope.historyItems(
     }
 }
 
-/** Ours: the chats that a project section shows before its "Show All" row. */
+/** Ours: the chats that a project section shows before its "Show All" row, and the project sections before "More Projects". */
 internal const val GROUP_PREVIEW = 3
 
 /** The earlier chats by project: a header, the [GROUP_PREVIEW] newest chats, and a row that shows or hides the rest. */
@@ -186,7 +189,12 @@ private fun LazyListScope.groupedHistory(
     }
     val earlier = all.filter { !it.external }
     val byGroup = earlier.groupBy { chatGroup(it.project) }
-    chatGroups(earlier, emptyList()).forEach { g ->
+    // The 3 projects with the newest chats show; a row under them shows the others ([MORE_GROUPS] in [expanded]).
+    // "This Phone" takes one of the 3 places only by its newest chat; among the others it is last.
+    val first = chatGroups(earlier, emptyList(), phoneLast = false).take(GROUP_PREVIEW)
+    val groups = first + chatGroups(earlier, emptyList()).filter { it !in first }
+    val allGroups = MORE_GROUPS in expanded
+    (if (allGroups) groups else first).forEach { g ->
         val chats = byGroup[g].orEmpty().sortedByDescending { it.modified }
         val open = g in expanded
         item(key = "g-$g") { HistoryHeader(p, groupLabel(g)) }
@@ -206,7 +214,22 @@ private fun LazyListScope.groupedHistory(
             }
         }
     }
+    if (groups.size > GROUP_PREVIEW) item(key = "g-more-groups") {
+        Box(glassItem().padding(top = GlassTokens.gap)) {
+            GlassGroup {
+                row {
+                    GlassActionRow(
+                        if (allGroups) "Show Fewer Projects" else "Show ${groups.size - GROUP_PREVIEW} More Projects",
+                        icon = if (allGroups) androidx.compose.material.icons.Icons.Rounded.ExpandLess else androidx.compose.material.icons.Icons.Rounded.ExpandMore,
+                    ) { onExpand(MORE_GROUPS) }
+                }
+            }
+        }
+    }
 }
+
+/** The key in the expanded set of the Chats page for "show every project section". */
+internal const val MORE_GROUPS = "\u0000more"
 
 /** The time of a row in a project section, which has no day headers: the hour today, "Yesterday", then as [historyTime]. */
 internal fun groupTime(at: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
