@@ -235,14 +235,18 @@ private fun GlassFilesList(
     var menuFor by remember { mutableStateOf<String?>(null) }
     // The top folder of the projects: a folder row shows what mttyd knows about the project.
     val projectsTop = !system && listing.path.trimEnd('/').endsWith("/$PROJECTS_ROOT")
-    GlassGroup(footer = "Hold a row for its actions.") {
+    GlassGroup {
         rows.forEach { e ->
             row {
                 Box {
                     val kind = gitKind(git, listing.path, e)
                     if (projectsTop && e.dir && !editing) {
                         val full = listing.path.trimEnd('/') + "/" + e.name
-                        ProjectRow(e.name, full, projects?.items?.firstOrNull { it.path == full }, onNewChat, onProjectChanges, onClick = { onOpen(e) }, onLongClick = if (canEdit) ({ menuFor = e.name }) else null)
+                        ProjectRow(e.name, full, projects?.items?.firstOrNull { it.path == full }, onNewChat, onProjectChanges, onClick = { onOpen(e) },
+                            menu = if (!canEdit) emptyList() else listOf(
+                                RowAction("Export as .tar", Icons.Rounded.Download) { onExport(e) },
+                                RowAction("Delete", Icons.Rounded.Delete, destructive = true) { onDelete(e) },
+                            ))
                     } else GlassRow(
                         e.name, copy = false, icon = if (e.dir) Icons.Rounded.Folder else Icons.Rounded.Description, value = if (e.dir || editing) null else sizeText(e.size),
                         chevron = e.dir && !editing, onLongClick = if (canEdit) ({ menuFor = e.name }) else null,
@@ -250,6 +254,9 @@ private fun GlassFilesList(
                             GlassIconButton(Icons.Rounded.Download, if (e.dir) "Export ${e.name} as .tar" else "Export ${e.name}", { onExport(e) })
                             Spacer(Modifier.width(Space.sm))
                             GlassIconButton(Icons.Rounded.Delete, "Delete ${e.name}", { onDelete(e) })
+                        }) else if (canEdit) ({
+                            kind?.let { KindBadge(it); Spacer(Modifier.width(Space.sm)) }
+                            RowMoreButton("More for ${e.name}") { menuFor = e.name }
                         }) else kind?.let { k -> { KindBadge(k) } },
                         onClick = { onOpen(e) },
                     )
@@ -270,13 +277,13 @@ private fun GlassFilesList(
 @Composable
 private fun ProjectRow(
     name: String, path: String, info: ProjectInfo?, onNewChat: ((String) -> Unit)?, onChanges: ((String) -> Unit)?,
-    onClick: () -> Unit, onLongClick: (() -> Unit)?,
+    onClick: () -> Unit, menu: List<RowAction>,
 ) {
     val loading = info == null || info.loading
     val changed = info?.changed
     val repo = info?.branch != null
     GlassInfoRow(
-        name, icon = Icons.Rounded.Folder, chevron = true, onClick = onClick, onLongClick = onLongClick,
+        name, icon = Icons.Rounded.Folder, chevron = true, onClick = onClick, menu = menu,
         detail = if (info == null) null else if (info.last > 0) "Last activity ${ago(info.last)}" else "No activity yet",
         status = when { loading || changed == null -> null; changed > 0 -> "$changed changed"; else -> "Clean" },
         tone = if ((changed ?: 0) > 0) PillTone.Act else PillTone.Good,

@@ -46,6 +46,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
@@ -688,7 +689,7 @@ class RowAction(val label: String, val icon: ImageVector? = null, val destructiv
 /**
  * The shared row of Tools, Storage and Servers: a [title], a [detail] line, a status pill at the end ([status] with its [tone]), the
  * [facts] as one line of grey text ("v2.1 · 783 MB": a list people scan has compact rows), a red [error] line, and a line of small
- * buttons ([actions]). [loading] shows a grey bar and a spinner where the facts will come, so the row fills in. An [error] turns the title and the icon red (the row of a crash). [copy] true gives the
+ * buttons ([actions]). [menu] holds the rare actions behind a More button at the end (also on a hold of the row). [loading] shows a grey bar and a spinner where the facts will come, so the row fills in. An [error] turns the title and the icon red (the row of a crash). [copy] true gives the
  * title title-style capitals; false keeps a name as it is.
  */
 @Composable
@@ -697,13 +698,17 @@ fun GlassInfoRow(
     status: String? = null, tone: PillTone = PillTone.Neutral, statusIcon: ImageVector? = null,
     facts: List<String> = emptyList(), loading: Boolean = false, error: String? = null, actions: List<RowAction> = emptyList(),
     copy: Boolean = false, chevron: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: (() -> Unit)? = null,
+    menu: List<RowAction> = emptyList(),
 ) {
     val p = glassPaletteOf()
     val red = MaterialTheme.colorScheme.error
+    // [menu]: the rare actions (Remove, Delete) in a menu behind a More button at the end; a hold on the row opens it too.
+    var menuOpen by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val hold = onLongClick ?: if (menu.isNotEmpty()) ({ menuOpen = true }) else null
     val inset = if (leading != null || icon != null) 24.dp + GlassTokens.gap else 0.dp
     Column(
         Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight)
-            .let { if (onClick != null || onLongClick != null) it.combinedClickable(role = Role.Button, onLongClick = onLongClick, onClick = onClick ?: {}) else it }
+            .let { if (onClick != null || hold != null) it.combinedClickable(role = Role.Button, onLongClick = hold, onClick = onClick ?: {}) else it }
             .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -717,7 +722,12 @@ fun GlassInfoRow(
             }
             status?.let { Spacer(Modifier.width(Space.sm)); GlassPill(it, tone, statusIcon) }
             if (loading) { Spacer(Modifier.width(Space.sm)); GlassSpinner() }
-            if (chevron) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(22.dp), tint = p.secondary)
+            if (menu.isNotEmpty()) Box {
+                RowMoreButton("More for $title") { menuOpen = true }
+                GlassDropdownMenu(menuOpen, { menuOpen = false }) {
+                    menu.forEach { a -> GlassMenuItem(a.label, a.icon ?: Icons.Rounded.MoreHoriz, destructive = a.destructive) { menuOpen = false; a.onClick() } }
+                }
+            } else if (chevron) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(22.dp), tint = p.secondary)
         }
         error?.let { Text(it, Modifier.padding(start = inset, top = Space.xs), style = GlassTokens.footnote, color = red, maxLines = 4, overflow = TextOverflow.Ellipsis) }
         if (actions.isNotEmpty()) {
@@ -768,4 +778,10 @@ internal fun WindowOverlay(content: @Composable () -> Unit) {
         host.content = shown
         onDispose { if (host.content === shown) host.content = null }
     }
+}
+
+/** The More button at the end of a list row: a plain icon in the secondary colour (a glass circle on every row is too heavy), 48 dp to touch. */
+@Composable
+fun RowMoreButton(label: String, onClick: () -> Unit) {
+    androidx.compose.material3.IconButton(onClick) { Icon(Icons.Rounded.MoreHoriz, label, tint = glassPaletteOf().secondary) }
 }

@@ -178,8 +178,9 @@ private fun AgentToolRow(mttyd: Mttyd, a: Agent, info: ToolInfo?, onOpen: (() ->
             onOpen?.let { RowAction("Open", Icons.Rounded.OpenInNew, onClick = it) },
             // Update only when a newer version is out: on the newest version the button did nothing useful (the user asked to cut it).
             if (info?.update == true) RowAction("Update", Icons.Rounded.Refresh) { mttyd.agentSetup.install(a.id) } else null,
-            RowAction("Remove", Icons.Rounded.Delete, destructive = true, onClick = onRemove),
         ),
+        // Remove is rare: in the More menu, not a red button on every agent.
+        menu = if (working) emptyList() else listOf(RowAction("Remove", Icons.Rounded.Delete, destructive = true, onClick = onRemove)),
     )
 }
 
