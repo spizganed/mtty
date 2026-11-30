@@ -255,6 +255,12 @@ data class ChatSize(val id: String, val harness: String, val tokens: Long?, val 
 
 data class HistoryEntry(val id: String, val harness: String, val cwd: String, val title: String, val modified: Long, val external: Boolean = false, val failed: String? = null, val project: String? = null)
 
+/** One skill of an agent ([SkillsPage]): its SKILL.md [path]; [commandOnly]: only the user's /name starts it. */
+data class SkillInfo(val name: String, val description: String, val path: String, val group: String?, val commandOnly: Boolean, val modified: Long)
+
+/** The skills page of [harness]: [canCommandOnly] the agent reads the switch; [shared] the Claude Code skills work here by /name too. */
+data class AgentSkills(val harness: String, val list: List<SkillInfo>, val canCommandOnly: Boolean, val shared: Boolean, val error: String? = null)
+
 /** The label of a chat that another process runs (a `claude -p` job, an agent in another terminal). */
 const val OUTSIDE_LABEL = "Running outside mtty"
 
@@ -415,6 +421,9 @@ class Mttyd(private val url: String) {
     val search = MutableStateFlow<ChatSearch?>(null)
     /** The messages of the earlier chat that the preview shows (history-peek). Null until mttyd answers. */
     val peek = MutableStateFlow<ChatPeek?>(null)
+    /** The skills of one agent (Settings, an agent, Skills), and the text of one SKILL.md (path to text; null text: not readable). */
+    val skills = MutableStateFlow<AgentSkills?>(null)
+    val skillText = MutableStateFlow<Pair<String, String?>?>(null)
     /** The answer to chat-size: the tokens of a saved chat before a resume. */
     val chatSize = MutableStateFlow<ChatSize?>(null)
     val usageHistory = MutableStateFlow<UsageHistory?>(null)
@@ -782,6 +791,13 @@ class Mttyd(private val url: String) {
                 )
             }
             "chat-size" -> chatSize.value = ChatSize(m.optString("id"), m.optString("harness"), if (m.isNull("tokens") || !m.has("tokens")) null else m.getLong("tokens"), m.optBoolean("exact"), m.optLong("window").takeIf { it > 0 })
+            "skills" -> {
+                val list = m.optJSONArray("list")
+                skills.value = AgentSkills(m.getString("harness"), (0 until (list?.length() ?: 0)).map { i ->
+                    list!!.getJSONObject(i).let { o -> SkillInfo(o.getString("name"), o.optString("description"), o.getString("path"), o.text("group"), o.optBoolean("commandOnly"), o.optLong("modified")) }
+                }, m.optBoolean("commandOnly"), m.optBoolean("shared"), m.text("error"))
+            }
+            "skill-text" -> skillText.value = m.getString("path") to m.text("text")
             "history-peek" -> {
                 val list = m.getJSONArray("messages")
                 peek.value = ChatPeek(m.getString("harness"), m.getString("id"), (0 until list.length()).map { list.getJSONObject(it).let { o -> PeekMessage(o.getString("role") == "user", o.getString("text")) } })

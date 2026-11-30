@@ -621,6 +621,9 @@ private fun Main(
     val askAgent: ((String) -> Unit)? = wanted?.takeIf { w -> sessions.any { it.name == w && it.window != "shell" } }?.let { w ->
         { text: String -> window.of(w).draft = joinDraft(window.of(w).draft, text); glassChat = w; filesTarget = null; screen = Screen.Glass }
     }
+    // The saved state of the Glass screen (the open Settings page, its scroll) stays while Files, Changes or Servers covers
+    // it: Back from a file that a Settings page opened returns to that page.
+    val glassState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     androidx.compose.runtime.CompositionLocalProvider(LocalOpenChanges provides host::openChanges, LocalAskAgent provides askAgent, LocalSessionNav provides sessionNav) {
     screens.AnimatedContent(
         // Between two screens the ground is opaque: the push fades the old screen, and the session must not show through.
@@ -644,7 +647,7 @@ private fun Main(
         Box(if (s == Screen.Main) Modifier else Modifier.fillMaxSize().then(reveal).backPreview(screenBack, s).blockTouches()) {
         when (s) {
             Screen.Main -> Box(Modifier.fillMaxSize())
-            Screen.Glass -> GlassShell(
+            Screen.Glass -> glassState.SaveableStateProvider("glass") { GlassShell(
                 mttyd, launch, glassTab, onTab = { glassTab = it }, chat = glassChat, onChat = { glassChat = it }, nav = nav,
                 onTerminal = { name ->
                     // A chat-only window has no terminal: it switches to one. During a turn mttyd refuses the switch and says
@@ -658,7 +661,7 @@ private fun Main(
                 onSettings = { settingsStart = it; glassTab = GLASS_SETTINGS_TAB },
                 window = window, snackbar = snackbar, newChatState = glassNewChat, opening = glassOpening, resuming = glassResume,
                 storage = { active, back, menu -> FilesScreen(mttyd, start = null, active = active, menu = menu, onBack = back) },
-            ) { menu -> settingsScreen(menu) }
+            ) { menu -> settingsScreen(menu) } }
             Screen.Services -> ServicesScreen(appContext.let { (it as App).services }, onBack = { screen = home })
             Screen.About -> AboutScreen(onBack = { screen = home })
             Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = home })

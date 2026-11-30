@@ -493,7 +493,7 @@ private const val SEARCH_PAUSE_MS = 400L
  * renderer of Chat.kt: it makes file names tappable and fades in a live reply.
  */
 @Composable
-private fun MarkdownDocument(text: String) {
+internal fun MarkdownDocument(text: String) {
     val p = glassPaletteOf()
     val code: @Composable (String, String?, androidx.compose.ui.text.TextStyle) -> Unit = { c, lang, _ -> CodeBlock(c.trimEnd('\n'), lang.orEmpty()) }
     val body = GlassTokens.subhead.copy(color = p.label)

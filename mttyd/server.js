@@ -37,6 +37,7 @@ import { resolveNamed } from './openpath.js';
 import { closePipe, pipeReady, writePipe } from './fifo.js';
 import * as gitWork from './git.js';
 import { searchFiles } from './grepfiles.js';
+import { COMMAND_ONLY_AGENTS, isSkillFile, listSkills, setCommandOnly } from './skills.mjs';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolInput, toolName, withSubagentMarks } from './tools.js';
 import { subagentStats } from './subagent-stats.js';
@@ -1770,6 +1771,12 @@ function hideChat(id) {
   ids.add(String(id));
   mkdirSync(dirname(HIDDEN_CHATS), { recursive: true });
   writeAtomic(HIDDEN_CHATS, JSON.stringify({ ids: [...ids] }));
+}
+// The skills page of an agent: { harness, list, commandOnly (the switch works), shared (mtty's codex and opencode bridges take the
+// Claude Code skills by /name too) }.
+function skillsReply(harness) {
+  const base = harness.startsWith('claude') ? 'claude' : harness;
+  return { t: 'skills', harness, list: listSkills(HOME, harness), commandOnly: COMMAND_ONLY_AGENTS.has(base), shared: base === 'codex' || base === 'opencode' };
 }
 // Each chat gets its project (projectOf): the Chats page groups by it.
 const visibleChats = list => { const hidden = hiddenChats(); return list.filter(h => !hidden.has(h.id)).map(h => ({ ...h, project: projectOf(h.cwd) })); };
@@ -6362,6 +6369,20 @@ function serve(key) {
       upload: async m => reply({ t: 'uploaded', path: await upload(m.session || session, m.name, m.data) }),
       projects: async () => reply({ t: 'projects', list: await projects() }),
       history: async () => reply({ t: 'history', list: visibleChats(await withExternal(withOpenCodeChats(chatHistory(HISTORY_MAX)))) }),
+      // The skills page of an agent: its skill files, and the switch "only by /name" where the agent reads it.
+      skills: m => reply(skillsReply(String(m.harness || ''))),
+      'skill-text': m => {
+        const file = String(m.path || '');
+        let text = null;
+        if (isSkillFile(HOME, file)) try { text = readFileSync(file, 'utf8').slice(0, 256 * 1024); } catch {}
+        reply({ t: 'skill-text', path: file, text });
+      },
+      'skill-command-only': m => {
+        const file = String(m.path || '');
+        if (!isSkillFile(HOME, file)) return reply({ t: 'skills', harness: String(m.harness || ''), error: 'Not a skill file.' });
+        try { setCommandOnly(file, !!m.on); reply(skillsReply(String(m.harness || ''))); }
+        catch (e) { reply({ ...skillsReply(String(m.harness || '')), error: e.message }); }
+      },
       'history-peek': m => reply({ t: 'history-peek', harness: String(m.harness || ''), id: String(m.id || ''), messages: peekChat(String(m.harness || ''), String(m.id || '')) }),
       'history-hide': async m => { if (m.id) hideChat(m.id); reply({ t: 'history', list: visibleChats(await withExternal(withOpenCodeChats(chatHistory(HISTORY_MAX)))) }); },
       schedules: () => reply({ t: 'schedules', list: scheduleView() }),

@@ -141,9 +141,9 @@ enum class Screen(val depth: Int) { Glass(1), Main(2), Files(3), Changes(4), Abo
 
 /** A screen: black, inside the safe area, with the bar on top and the content below. */
 @Composable
-internal fun ScreenFrame(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null, icon: ImageVector? = null, menu: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun ScreenFrame(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null, icon: ImageVector? = null, menu: (() -> Unit)? = null, copy: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     // Glass: a large title under a bar with a back arrow ([onBack]), or the menu button on a top page of the home.
-    GlassFrame(title, actions = action?.let { a -> { a() } }, menu = menu, onBack = onBack) { content() }
+    GlassFrame(title, copy = copy, actions = action?.let { a -> { a() } }, menu = menu, onBack = onBack) { content() }
 }
 
 @Composable
@@ -220,6 +220,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Linux("Linux systems", Icons.Rounded.Layers), Permissions("Permissions", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
     ChildLimit("Child process limit", Icons.Rounded.AccountTree), Schedules("Scheduled chats", Icons.Rounded.Schedule),
     MttySync("mtty sync", Icons.Rounded.Sync), Adb("Always-on ADB", Icons.Rounded.Adb), Pi("Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy), Voice("Voice", Icons.Rounded.RecordVoiceOver),
+    Skills("Skills", Icons.Rounded.AutoAwesome), Skill("Skill", Icons.Rounded.AutoAwesome),
 }
 
 /** Starts a hung mttyd again. The sessions stay: they live in tmux and the PTY host, not in mttyd. */
@@ -305,6 +306,7 @@ fun SettingsScreen(
     var forward by remember { mutableStateOf(true) }
     // The agent whose page shows (SettingsPage.Agent).
     var agentId by rememberSaveable { mutableStateOf<String?>(null) }
+    var skillPath by rememberSaveable { mutableStateOf<String?>(null) } // the SKILL.md of the Skill page
     // The Models page from an agent page shows only the models of that agent. From Settings it shows all agents.
     var modelsOf by rememberSaveable { mutableStateOf<String?>(null) }
     fun back() {
@@ -331,7 +333,14 @@ fun SettingsScreen(
         label = "settings-page",
     ) { shown ->
     Box(Modifier.backPreview(pageBack, shown)) {
-    ScreenFrame(if (shown == SettingsPage.Agent) agents.firstOrNull { it.id == agentId }?.name ?: "Agent" else shown?.title ?: "Settings", { if (shown != null) back() else onBack() }, icon = shown?.icon ?: Icons.Rounded.Settings, menu = onMenu.takeIf { shown == null }) {
+    val skillName = mttyd.skills.collectAsState().value?.list?.firstOrNull { it.path == skillPath }?.name
+    ScreenFrame(when (shown) {
+        SettingsPage.Agent -> agents.firstOrNull { it.id == agentId }?.name ?: "Agent"
+        SettingsPage.Skills -> "${agents.firstOrNull { it.id == agentId }?.name ?: "Agent"} Skills"
+        SettingsPage.Skill -> skillName ?: "Skill"
+        else -> shown?.title ?: "Settings"
+    }, { if (shown != null) back() else onBack() }, icon = shown?.icon ?: Icons.Rounded.Settings, menu = onMenu.takeIf { shown == null },
+        copy = shown != SettingsPage.Skill) { // a skill name stays as it is written (/name)
         Column(Modifier.padding(horizontal = Space.lg).scrollFaded(if (shown == null) listScroll else pageScrolls.getOrPut(shown) { androidx.compose.foundation.ScrollState(0) }).padding(bottom = Space.xxl)) {
             when (shown) {
                 null -> {
@@ -419,9 +428,12 @@ fun SettingsScreen(
                             else -> null
                         },
                         onModels = { modelsOf = a.id; openFrom(SettingsPage.Agent, SettingsPage.Models) },
+                        onSkills = { openFrom(SettingsPage.Agent, SettingsPage.Skills) },
                         onRemoved = { back() },
                     )
                 }
+                SettingsPage.Skills -> agentId?.let { id -> SkillsPage(mttyd, id) { k -> skillPath = k.path; openFrom(SettingsPage.Skills, SettingsPage.Skill) } }
+                SettingsPage.Skill -> { val id = agentId; val path = skillPath; if (id != null && path != null) SkillPage(mttyd, id, path) }
                 SettingsPage.Pi -> PiProvidersSettings(pi, onPiInstall, onPiKey)
                 SettingsPage.Accounts -> AccountsPanel(mttyd, accounts)
                 SettingsPage.Claude -> ClaudeAccountsPanel(mttyd, claudeAccounts)
