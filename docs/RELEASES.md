@@ -5,7 +5,7 @@ mtty has two release channels in one app (package `com.spizganed.mtty`). The in-
 - **Stable**: tested releases. Tag `v<x.y.z>`, a normal GitHub release, on `main`. `scripts/release.sh` makes it.
 - **Beta**: the newest work, built by hand. Tag `v<x.y.z>-beta.<N>`, a GitHub pre-release, on `beta`. `scripts/beta.sh` makes it. x.y.z is the next stable version: `VERSION` when it has no release yet, else `VERSION` with z + 1. N counts up from 1 for each version.
 
-No build runs on a schedule. Each release, stable or beta, starts by hand.
+No build runs on a schedule. Each release, stable or beta, starts by hand. While the app has almost no users, each batch ships as a stable release and no beta is made.
 
 The version is `major.minor.patch`. Patch (the last number): small changes and bug fixes. Minor (the middle number): an iteration, a batch of features. Major (the first number): a major redesign or rework, a very large set of changes.
 

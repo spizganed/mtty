@@ -6,6 +6,20 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 1.3.0
+
+- One look everywhere: every screen uses the same rows, pills and buttons, and every change of state moves. Lists of files, changes and processes have flat rows, as Chats.
+- New Chat turns into your chat in place, and your first message shows at once.
+- Earlier chats are under History, 2 for each project.
+- The model pill says "Sonnet 5.5", not the model id. Its sheet holds the model, the effort and the permission mode; the title sheet holds the chat itself.
+- The menu button moves with each bar.
+- Settings, Voice is on the Settings home: voice mode first, the voice buttons are on, and a Doosha voice in the Linux system shows as a choice.
+- The system Files app shows the Linux system, its home folder and the app logs.
+- Less battery: 120 Hz only while you touch the screen, a performance hint for smooth frames, chat pictures leave memory in the background, no checks each second on settings pages.
+- Faster commands: mtty puts the official Node in the Linux system, which starts about 3 times faster.
+- Allow in Permissions opens the settings page when Android shows no question.
+- A long think of Claude Code no longer says "No answer from the service".
+
 ## 1.2.0
 
 - Voice mode listens all the time: download "Voice mode" in Settings, Voice (120 MB, on the phone). It hears when you finish (a pause, or the end of a sentence), and you can talk over the reply to stop it. The phone's echo canceller keeps the reply out of the microphone.
