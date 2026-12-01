@@ -28,6 +28,7 @@ import { firstVersion, isNewer } from './storageinfo.js';
 import { createTail, mergeByTime, runFailure } from './transcript.js';
 import { connect as hostConnect, ensureHost, keyBytes } from './ptyhost-client.mjs';
 import { envNotes, REACT_NOTES, TOOLS as NOTE_TOOLS, withBlock } from './notes.js';
+import { projectIcon } from './projecticon.js';
 import { claudeSeedUsage, claudeStatusUsage, codexShownUsage, headlessUsage, headlessWorking, piShownUsage, scopedWindows, seedLimits } from './usage.js';
 import { fetchPlanUsage, overlayUsage, pickLimits, pollStep, statusSampleAt } from './planusage.js';
 import { labelsIn, stepCount, updateScript } from './system-update.js';
@@ -229,7 +230,8 @@ function noteFacts() {
   const dirs = [join(HOME, '.local', 'bin'), ...(process.env.PATH || '').split(':').filter(Boolean)];
   const tools = new Set(NOTE_TOOLS.filter(t => dirs.some(d => existsSync(join(d, t)))));
   const sdk = process.env.ANDROID_HOME || join(HOME, 'android-sdk');
-  return { distro, tools, androidBuilds: existsSync(join(sdk, 'cmdline-tools', 'latest', 'bin', 'sdkmanager')) };
+  // Settings, Appearance: agents may offer to make an icon for a project that has none (off by default).
+  return { distro, tools, androidBuilds: existsSync(join(sdk, 'cmdline-tools', 'latest', 'bin', 'sdkmanager')), iconOffer: existsSync(join(CONF, 'project-icons')) };
 }
 const reactionsOn = () => existsSync(join(CONF, 'reactions'));
 /** The notes of the agents that read one file for all sessions. Claude Code gets its own file for each start (claudeHarnessCommand). */
@@ -5885,7 +5887,8 @@ async function projects() {
     // A group of repos is one project: a new chat opens in its main repo, the other repos are a choice under it.
     const path = group?.main || dir;
     const repos = group ? await Promise.all(group.repos.filter(r => r !== path).map(async r => ({ name: basename(r), path: r, git: await gitState(r) }))) : undefined;
-    return { name: basename(dir), path, git: await gitState(path), modified: modified(dir) ?? 0, saved: own, ...(group ? { dir, repos } : {}) };
+    const icon = projectIcon(path) || (group ? projectIcon(dir) : null);
+    return { name: basename(dir), path, git: await gitState(path), modified: modified(dir) ?? 0, saved: own, ...(icon ? { icon } : {}), ...(group ? { dir, repos } : {}) };
   }));
   return list.sort((a, b) => b.modified - a.modified);
 }

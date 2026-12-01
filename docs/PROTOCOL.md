@@ -51,7 +51,7 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `claude-account-remove` | `id` | Deletes the account and its folder (login and chats). Refused while a session of it runs |
 | `agent-key` | `id`, `key` | Saves the API key of an agent with no sign-in (`AGENT_KEYS`: DeepSeek Harness, `DEEPSEEK_API_KEY` in `~/.dsh/.env`, mode 600). Replies `agent-key` (`ok`, `error`), then `agents` |
 | `go-key` | `key` | Saves the OpenCode Go key in `~/.config/mtty/opencode.env`. Replies `models` for `opencode` |
-| `projects` | | Replies `projects`: the folders in `~/projects`, newest first, each `{ name, path, git, modified, saved }`. A folder with no git of its own that holds git repos is a group: `path` is its main repo (the repo with the name of the folder, else the folder), `dir` is the folder, `repos` lists the other repos `{ name, path, git }` |
+| `projects` | | Replies `projects`: the folders in `~/projects`, newest first, each `{ name, path, git, modified, saved, icon? }` (`icon`: the picture file of the project, `projecticon.js`). A folder with no git of its own that holds git repos is a group: `path` is its main repo (the repo with the name of the folder, else the folder), `dir` is the folder, `repos` lists the other repos `{ name, path, git }` |
 | `project-new` | `name` | Makes `~/projects/<name>`. Replies `projects` |
 | `repos` | | Replies `repos`: the user's GitHub repos (`gh repo list`) |
 | `project-clone` | `repo` (`owner/name`) | Clones it into `~/projects/<name>` with `gh repo clone`. Replies `cloned` |
@@ -109,7 +109,7 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `uploaded` | `path`, relative to the session folder |
 | `detached` | `session` (its terminal ended) |
 | `killed` | `session` (the app hides the row at `kill`; a row still listed after 5 s comes back with an error) |
-| `projects` | `list`: `{ name, path, git, modified }` |
+| `projects` | `list`: `{ name, path, git, modified, icon? }` |
 | `dir` | `path` (absolute), `parent` (null at `/`), `entries`: `{ name, dir, size, mtime }` (`mtime`: epoch ms), folders first |
 | `file` | `path`, `size`, `mtime`, `binary`; `truncated`, `utf8` (false: the bytes are not valid UTF-8; the editor stays read only) and `text` (empty for a binary file) |
 | `file-search` | `path` (resolved), `q`, `case`, `hits`: `{ file (relative to path), line, text (300 characters at most) }`, `more` (true: cut at 300 hits or by the time limit), `error` (a bad query) |

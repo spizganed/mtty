@@ -78,7 +78,8 @@ fun WorkingMark(size: Dp, modifier: Modifier = Modifier) {
                 val from = Offset(center.x + a[i * 3] * radius * ka, center.y + a[i * 3 + 1] * radius * ka)
                 val to = Offset(center.x + b[i * 3] * radius * k, center.y + b[i * 3 + 1] * radius * k)
                 val ink = lerp(base, rim, near * near).copy(alpha = (MARK_BACK + (1f - MARK_BACK) * near) * fresh)
-                drawLine(ink, from, to, strokeWidth = stroke * k * (MARK_TAIL + (1f - MARK_TAIL) * fresh), cap = StrokeCap.Round)
+                // Round ends only at the head and the tail: round joins in the middle stacked their alpha into beads.
+                drawLine(ink, from, to, strokeWidth = stroke * k * (MARK_TAIL + (1f - MARK_TAIL) * fresh), cap = if (s == 1 || s == segments) StrokeCap.Round else StrokeCap.Butt)
             }
         }
     }

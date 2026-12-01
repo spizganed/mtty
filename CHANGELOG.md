@@ -6,6 +6,20 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 1.1.0
+
+- A new look after the Claude app, in Glass and orange. Replies sit on the page with no bubble; chat lists and the menu use flat rows.
+- A new working mark: orange embers that tumble in 3D with light trails, everywhere the app waits. "Thinking" has a moving shine.
+- The menu: Active, Recents and More, with Settings and New Chat at the bottom. It closes with a full slide, at the speed of your swipe. The menu button stays in place when you change screens.
+- The message box is one line until you tap it; then it shows the model, effort and permission mode (Bypass in red).
+- New Chat starts on a home screen: a greeting, Quick Start, and a message box with your folder, agent and model. Type a first message, or start empty. All Options has the full form.
+- Voice mode: the wave button of an empty message box. Talk, the message goes to the agent, the reply is read aloud, then it listens again. Works with every agent.
+- Read Aloud can use a Doosha voice (the Doosha runtime folder), with no Python.
+- Projects show their own icon (an app icon, a logo or a favicon they have). Settings, Appearance: agents can offer to make one for a project that has none.
+- A new app icon: the cat head as a terminal window.
+- Less memory for agent chats: the browser tools run in one process, not two (47 MB less each). Claude Code chats send no telemetry.
+- The glass blur turns off while the phone is hot.
+
 ## 1.0.13
 
 - Glass blur is smooth again: no square blocks or grain in the bars, the menu and the sheets.

@@ -7,6 +7,8 @@ mtty has two release channels in one app (package `com.spizganed.mtty`). The in-
 
 No build runs on a schedule. Each release, stable or beta, starts by hand.
 
+The version is `major.minor.patch`. Patch (the last number): small changes and bug fixes. Minor (the middle number): an iteration, a batch of features. Major (the first number): a major redesign or rework, a very large set of changes.
+
 ## Branches
 
 The repo has two branches, never more:

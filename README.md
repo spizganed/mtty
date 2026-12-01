@@ -11,8 +11,8 @@ No PC, no root and no unlocked phone are needed.
 <p align="center">
   <img src="docs/img/chats.png" width="24%" alt="The chat list with agents of several makers">
   <img src="docs/img/chat.png" width="24%" alt="A chat with an agent">
-  <img src="docs/img/subagent.png" width="24%" alt="The steps of a subagent, in a chat of its own">
-  <img src="docs/img/agents.png" width="24%" alt="The agents that mtty installs with one tap">
+  <img src="docs/img/newchat.png" width="24%" alt="New Chat: a greeting, Quick Start, and a message box with the folder, the agent and the model">
+  <img src="docs/img/tools.png" width="24%" alt="Tools: usage, processes, metrics and the agents that mtty installs with one tap">
 </p>
 
 ## Install

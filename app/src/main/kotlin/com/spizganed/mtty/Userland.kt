@@ -602,6 +602,14 @@ class Userland(private val context: Context) {
             if (v) { f.parentFile?.mkdirs(); f.createNewFile() } else f.delete()
         }
 
+    /** Settings, Appearance: agents may offer to make an icon for a project with none (the flag file that mttyd reads). */
+    var projectIconOffer: Boolean
+        get() = installed.value?.let { File(root(it), "root/.config/mtty/project-icons").exists() } ?: false
+        set(v) {
+            val f = File(root(installed.value ?: return), "root/.config/mtty/project-icons")
+            if (v) { f.parentFile?.mkdirs(); f.createNewFile() } else f.delete()
+        }
+
     /** The lines of `errors.log` of mttyd (a line starts with an ISO time), newest last. */
     fun errorLines(): List<String> = installed.value?.let { File(root(it), "root/.config/mtty/errors.log") }
         ?.takeIf { it.exists() }?.readLines()?.filter { it.length > 24 && it[4] == '-' }.orEmpty()

@@ -1,5 +1,13 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Search
@@ -143,6 +151,11 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
     val foundRepos by mttyd.foundRepos.collectAsState()
     var goKeyFor by remember { mutableStateOf<Array<Pair<String, Any?>>?>(null) }
 
+    // The home screen (after the Claude app): a greeting, Quick Start, and a message box with pills for the folder, the agent
+    // and the model. "All Options" opens the full form below. [sheet]: the short picker that is open.
+    var details by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf<String?>(null) }
+    var firstText by remember { mutableStateOf("") }
     fun startChat(at: String?) {
         Haptic.confirm(view)
         launch.saveLast(project, harness, choice.model, choice.effort, choice.modelSource)
@@ -156,6 +169,8 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
         val fields = arrayOf<Pair<String, Any?>>(
             "cwd" to at, "harness" to real, "model" to choice.model, "effort" to level, *launch.fields(),
             *(if (launch.headlessFor(real)) arrayOf("headless" to true) else emptyArray()),
+            // The first message of the home screen goes in with the start (the same field as Continue With Another Agent).
+            *(firstText.trim().takeIf { it.isNotEmpty() }?.let { arrayOf("text" to it) } ?: emptyArray()),
         )
         // A Go plan model of OpenCode needs the Go key before the first chat: ask for it, then start.
         if (needsGoKey(real, choice.model, models)) { goKeyFor = fields; return }
@@ -182,8 +197,85 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
     val start by androidx.compose.runtime.rememberUpdatedState({ at: String? -> startChat(at) })
     LaunchedEffect(Unit) { mttyd.branchReady.collect { path -> if (waitBranch) { waitBranch = false; start(path) } } }
 
-    // The back arrow of the bar cancels.
-    GlassFrame("New Chat", onBack = onCancel) {
+    androidx.activity.compose.BackHandler(details) { details = false }
+    if (!details) {
+        val quick = presets.filter { pr -> projects.isEmpty() || pr.cwd == "/" || choices.any { it.path == pr.cwd } }.take(HOME_QUICK)
+        val ready = cwd != null && harness in chips
+        Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding().imePadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onCancel)
+                Spacer(Modifier.weight(1f))
+                GlassButton("All Options", icon = Icons.Rounded.Tune, small = true) { details = true }
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = GlassTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                val brand = brandOfHarness(harness)
+                if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, p.accent, HOME_MARK) else LogoHead(HOME_MARK.value.toInt(), p.accent)
+                Spacer(Modifier.height(Space.md))
+                Text(homeGreeting(java.time.LocalTime.now().hour), style = GlassTokens.title2, color = p.label)
+                if (quick.isNotEmpty()) {
+                    Spacer(Modifier.height(Space.xl))
+                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        quick.forEach { pr ->
+                            val what = pr.model?.substringAfterLast('/') ?: harnessLabel(pr.harness)
+                            GlassChip("${folderName(pr.cwd) ?: "/"} · $what", false, brandOfHarness(pr.harness), null) { startPreset(pr) }
+                        }
+                    }
+                }
+            }
+            // The message box: the first message (it may stay empty), then the pills and Start.
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp).glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(4.dp)) {
+                Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = GlassTokens.gap, vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
+                    if (firstText.isEmpty()) Text(if (harness in chips) "Message ${harnessLabel(harness)}" else "Message", style = GlassTokens.body, color = p.secondary, maxLines = 1)
+                    androidx.compose.foundation.text.BasicTextField(
+                        firstText, { firstText = it }, Modifier.fillMaxWidth().semantics { contentDescription = "First message" },
+                        textStyle = GlassTokens.body.copy(color = p.label), cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent), maxLines = 6,
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val pickedIcon = projects.firstOrNull { pr -> !other && (pr.path == project || pr.repos.any { it.path == project }) }?.icon
+                        HomePill(Icons.Rounded.Folder, null, folderName(cwd)?.let { if (it == "/") "Linux System" else it } ?: "Folder", pickedIcon) { sheet = "folder" }
+                        HomePill(null, brandOfHarness(harness), if (harness in chips) harnessLabel(harness) else "Agent") { sheet = "agent" }
+                        val level = choice.effort?.let { " · $it" }.orEmpty()
+                        HomePill(null, null, (choice.model?.substringAfterLast('/') ?: "Default model") + level) { sheet = "model" }
+                    }
+                    Box(
+                        Modifier.padding(2.dp).pressScale().size(40.dp).clip(CircleShape).background(if (ready) p.accent.copy(alpha = GlassTokens.FILL) else p.label.copy(alpha = 0.06f))
+                            .clickable(enabled = ready, role = Role.Button) { startChat(cwd) }.semantics { contentDescription = "Start Chat" },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = if (ready) p.accentText else p.secondary) }
+                }
+            }
+        }
+        // The short pickers. A long list or the rest of the options is on the full form.
+        GlassSheet(sheet == "folder", onDismiss = { sheet = null }) { _ ->
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = GlassTokens.margin)) {
+                GlassGroup(header = "Folder") {
+                    projects.take(HOME_FOLDERS).forEach { pr -> row { PickRow(pr.name, lastChatOf(pr, lastChat)?.let { ago(it) } ?: pr.branch, !other && (pr.path == project || pr.repos.any { it.path == project }), null) { project = pr.path; other = false; sheet = null } } }
+                    row { PickRow("Linux System", "The whole system, from /", !other && project == "/", null) { project = "/"; other = false; sheet = null } }
+                    row { GlassRow("All Folders and New Project", icon = Icons.Rounded.Tune, chevron = true) { sheet = null; details = true } }
+                }
+            }
+        }
+        GlassSheet(sheet == "agent", onDismiss = { sheet = null }) { _ ->
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = GlassTokens.margin)) {
+                GlassGroup(header = "Agent", footer = if (noAgent) "No agent is installed yet. Install one in Settings, Agents." else null) {
+                    chips.forEach { c -> row { PickRow(harnessLabel(c), null, c == harness, c) { choice.pickAgent(c); sheet = null } } }
+                }
+            }
+        }
+        GlassSheet(sheet == "model", onDismiss = { sheet = null }) { _ ->
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = GlassTokens.margin)) {
+                ModelSection(choice, harness, models, hidden, launch)
+                if (harness == "claude") GlassGroup(header = "Permission mode", footer = PERMISSION_HELP[mode]) {
+                    PERMISSION_MODES.forEach { (id, label) -> row { PickRow(label, null, mode == id, null) { launch.setMode(id); if (id == "bypassPermissions") launch.setBypass(true) } } }
+                }
+            }
+        }
+    } else
+    // The full form: every option. The back arrow goes back to the home screen.
+    GlassFrame("All Options", onBack = { details = false }) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
             // Quick Start: the newest starts of this screen, one tap each. Only the ones whose folder still exists.
             val quick = presets.filter { pr -> projects.isEmpty() || pr.cwd == "/" || choices.any { it.path == pr.cwd } }
@@ -222,7 +314,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                             shown.name, detail, on, branchPill, pr.repos.size,
                             onBranch = { branchOpen = true },
                             onRepos = if (pr.repos.isEmpty()) null else ({ reposOf = pr }),
-                            onLongClick = { Haptic.confirm(view); held = pr },
+                            onLongClick = { Haptic.confirm(view); held = pr }, icon = pr.icon,
                         ) { if (!on) { project = pr.path; other = false } }
                     }
                 }
@@ -398,6 +490,36 @@ internal fun lastChatOf(pr: Project, lastChat: Map<String, Long>): Long? =
 internal fun sortByLastChat(projects: List<Project>, lastChat: Map<String, Long>): List<Project> =
     projects.withIndex().sortedWith(compareByDescending<IndexedValue<Project>> { lastChatOf(it.value, lastChat) ?: Long.MIN_VALUE }.thenBy { it.index }).map { it.value }
 
+/** A greeting for the hour of the day, on the home screen of New Chat. */
+internal fun homeGreeting(hour: Int): String = when (hour) {
+    in 5..11 -> "Good morning"
+    in 12..17 -> "Good afternoon"
+    in 18..22 -> "Good evening"
+    else -> "Hello, night owl"
+}
+
+/** A pill in the message box of the New Chat home: an icon or a brand mark, and the pick. A tap opens its short picker. */
+@Composable
+private fun HomePill(icon: androidx.compose.ui.graphics.vector.ImageVector?, brand: String?, text: String, picture: String? = null, onClick: () -> Unit) {
+    val p = glassPaletteOf()
+    Row(
+        Modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.chip).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = GlassTokens.SELECTED))
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = Space.md),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, p.label, 16.dp)
+        else ProjectIcon(picture, 16.dp) { icon?.let { Icon(it, null, Modifier.size(16.dp), tint = p.secondary) } }
+        Text(text, style = GlassTokens.footnote, color = p.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
+    }
+}
+
+/** Ours: the Quick Start chips and the folders of the home screen, and the size of its mark. */
+private const val HOME_QUICK = 4
+private const val HOME_FOLDERS = 8
+private val HOME_MARK = 44.dp
+/** Ours: the project icon at the start of a folder row. */
+private val FOLDER_ICON = 28.dp
+
 /** Ours: the projects the Folder group lists before "Show All". */
 private const val FOLDERS_SHORT = 5
 
@@ -408,11 +530,12 @@ private const val FOLDERS_SHORT = 5
 @Composable
 private fun FolderRow(
     title: String, detail: String, on: Boolean, branch: String?, repos: Int,
-    onBranch: () -> Unit, onRepos: (() -> Unit)?, onLongClick: () -> Unit, onClick: () -> Unit,
+    onBranch: () -> Unit, onRepos: (() -> Unit)?, onLongClick: () -> Unit, icon: String? = null, onClick: () -> Unit,
 ) {
     val p = glassPaletteOf()
     GlassRow(
         title, detail, copy = false, onLongClick = onLongClick, onClick = onClick,
+        leading = icon?.let { { ProjectIcon(it, FOLDER_ICON) } },
         trailing = {
             if (onRepos != null) FolderPill(Icons.Rounded.FolderOpen, "$repos", "Other repos in $title", onRepos)
             if (branch != null) FolderPill(Icons.Rounded.AccountTree, branch, "Branch $branch", onBranch)

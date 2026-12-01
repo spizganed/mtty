@@ -13,7 +13,7 @@ const WEB = {
 export const TOOLS = ['git', 'gh', 'curl', 'node', 'npm', 'tmux', 'python3', 'rg', 'jq', 'adb', 'gcc', 'make', 'java', 'tailscale', 'pp'];
 
 /**
- * facts: { distro: "Ubuntu 26.04 LTS", tools: Set of names from TOOLS, androidBuilds: boolean }.
+ * facts: { distro: "Ubuntu 26.04 LTS", tools: Set of names from TOOLS, androidBuilds: boolean, iconOffer: boolean }.
  * kind: "claude", "pi", "codex", "opencode", "hermes", "antigravity". headless: the session has a chat view and no terminal (Claude
  * Code only: its notes are written for each session; the other agents read one file for all sessions).
  */
@@ -64,6 +64,12 @@ export function envNotes(facts, kind, headless = null) {
     ? '- Android builds are set up (JDK 21, the SDK in ~/android-sdk). No Gradle is installed: use the gradlew of the project.'
     : `- Large optional installs are modules: "mtty-module list". "mtty-module install android-builds" sets up Android app builds (several minutes)${has('pp') ? '' : '; "mtty-module install agentadb" gives pp, to drive Android apps'}.`);
   lines.push('- For a Minecraft server use Paper, and ask the user to accept the Minecraft EULA before you write eula=true.');
+  lines.push(
+    '',
+    'Project icons',
+    '- mtty shows an icon next to each project: the first of .mtty/icon.png, .idea/icon.png, icon.png, logo.png, assets/icon.png, public/favicon.png and the launcher icon of an Android app (PNG, JPEG or WebP).',
+  );
+  if (facts.iconOffer) lines.push('- When the project folder has no icon, offer once to make one, at a natural pause, never in the middle of a task. Ask two or three quick questions (colours, style, what it shows) or ask for the user\'s own idea. Save a square 256 px PNG as .mtty/icon.png. If the user says no, do not ask again in this chat.');
   lines.push(
     '',
     'Other agents',

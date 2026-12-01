@@ -102,6 +102,8 @@ data class FormQuestion(val question: String, val header: String, val multi: Boo
 data class Project(
     val name: String, val path: String, val branch: String?, val changed: Int, val saved: Boolean = false,
     val dir: String? = null, val repos: List<Project> = emptyList(),
+    /** The icon file of the project (mttyd/projecticon.js), or null. */
+    val icon: String? = null,
 )
 
 /** The branches of the workspace at [path]: [current] is checked out, [dirty] means uncommitted changes. */
@@ -740,7 +742,7 @@ class Mttyd(private val url: String) {
                             Project(r.getString("name"), r.getString("path"), rg?.getString("branch"), rg?.getInt("changed") ?: 0)
                         }
                     }.orEmpty()
-                    Project(o.getString("name"), o.getString("path"), git?.getString("branch"), git?.getInt("changed") ?: 0, o.optBoolean("saved"), o.optString("dir").ifEmpty { null }, repos)
+                    Project(o.getString("name"), o.getString("path"), git?.getString("branch"), git?.getInt("changed") ?: 0, o.optBoolean("saved"), o.optString("dir").ifEmpty { null }, repos, o.optString("icon").ifEmpty { null })
                 }
             }
             "subagent" -> {

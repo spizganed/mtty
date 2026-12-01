@@ -1,5 +1,8 @@
 package com.spizganed.mtty
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -197,7 +200,10 @@ private fun LazyListScope.groupedHistory(
     (if (allGroups) groups else first).forEach { g ->
         val chats = byGroup[g].orEmpty().sortedByDescending { it.modified }
         val open = g in expanded
-        item(key = "g-$g") { Box(glassItem()) { HistoryHeader(p, groupLabel(g)) } }
+        item(key = "g-$g") {
+            val projects by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).mttyd.projects.collectAsState()
+            Box(glassItem()) { HistoryHeader(p, groupLabel(g), projectIconOf(projects, g.takeIf { it != PHONE_GROUP })) }
+        }
         itemsIndexed(if (open) chats else chats.take(GROUP_PREVIEW), key = { _, e -> "${e.harness}:${e.id}" }) { _, e ->
             HistoryRow(e, g, groupTime(e.modified, now), p, onResume, onHold)
         }
@@ -254,6 +260,12 @@ private fun androidx.compose.foundation.lazy.LazyItemScope.HistoryRow(
 
 /** The header of one group of earlier chats. */
 @Composable
-private fun HistoryHeader(p: GlassTokens.Palette, text: String) {
-    Text(text, Modifier.padding(start = GlassTokens.margin, top = GlassTokens.margin + GlassTokens.gap, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary)
+private fun HistoryHeader(p: GlassTokens.Palette, text: String, icon: String? = null) {
+    Row(Modifier.padding(start = GlassTokens.margin, top = GlassTokens.margin + GlassTokens.gap, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        ProjectIcon(icon, HEADER_ICON)
+        Text(text, style = GlassTokens.footnote, color = p.secondary)
+    }
 }
+
+/** Ours: the project icon in a section header of the Chats page. */
+private val HEADER_ICON = 18.dp

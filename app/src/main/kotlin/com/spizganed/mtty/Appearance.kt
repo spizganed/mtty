@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.DesktopWindows
 
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -155,6 +156,11 @@ fun AppearancePanel(chatRows: GlassGroupScope.() -> Unit = {}) {
             val userland = (context.applicationContext as App).userland
             var react by remember { mutableStateOf(userland.quickReactions) }
             GlassToggleRow("Quick reactions", "A message that needs no full answer gets an emoji or one short line. About 80 tokens more for each new Claude Code chat.", react, icon = Icons.Rounded.EmojiEmotions) { react = it; userland.quickReactions = it }
+        }
+        row {
+            val userland = (context.applicationContext as App).userland
+            var offer by remember { mutableStateOf(userland.projectIconOffer) }
+            GlassToggleRow("Agents offer project icons", "A project with no icon: the agent offers once to make one, with a few questions or your own idea. New chats.", offer, icon = Icons.Rounded.Image) { offer = it; userland.projectIconOffer = it }
         }
         chatRows()
     }

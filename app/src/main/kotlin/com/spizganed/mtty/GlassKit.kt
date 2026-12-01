@@ -763,3 +763,28 @@ internal fun WindowOverlay(content: @Composable () -> Unit) {
 fun RowMoreButton(label: String, onClick: () -> Unit) {
     androidx.compose.material3.IconButton(onClick) { Icon(Icons.Rounded.MoreHoriz, label, tint = glassPaletteOf().secondary) }
 }
+
+/**
+ * The icon of a project (`Project.icon`, found by mttyd/projecticon.js): the picture, cropped to a rounded square. With no
+ * icon, or while it loads, [fallback] shows (nothing by default), so a row keeps its look.
+ */
+@Composable
+fun ProjectIcon(path: String?, size: Dp, fallback: (@Composable () -> Unit)? = null) {
+    val mttyd = (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).mttyd
+    if (path == null) { fallback?.invoke(); return }
+    androidx.compose.runtime.LaunchedEffect(path) { mttyd.image(path) }
+    when (val pic = mttyd.images[path]) {
+        is Pic.Ready -> androidx.compose.foundation.Image(
+            pic.bitmap, null, Modifier.size(size).clip(RoundedCornerShape(size * PROJECT_ICON_ROUND)),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        )
+        else -> fallback?.invoke()
+    }
+}
+
+/** The icon of the project with the name [name] (a project or one repo of a group), or null. */
+internal fun projectIconOf(projects: List<Project>, name: String?): String? =
+    name?.let { n -> projects.firstOrNull { it.name == n }?.icon ?: projects.firstOrNull { p -> p.repos.any { it.name == n } }?.icon }
+
+/** Ours: the corner of a project icon, as a part of its size. */
+private const val PROJECT_ICON_ROUND = 0.25f
