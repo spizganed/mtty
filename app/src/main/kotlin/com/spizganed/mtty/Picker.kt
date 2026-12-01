@@ -139,7 +139,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     val shell = MutableStateFlow(prefs.getString(SHELL, null))
 
     /** A microphone button in the message box: the speech comes back as text. Off by default. */
-    val voice = MutableStateFlow(prefs.getBoolean(VOICE, false))
+    val voice = MutableStateFlow(prefs.getBoolean(VOICE, true))
 
     fun setVoice(on: Boolean) {
         voice.value = on
@@ -244,7 +244,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         private const val MODE = "launch.mode"
         private const val BYPASS = "launch.bypass"
         private const val SHELL = "launch.shell"
-        /** The voice input switch (Settings, Appearance). The Glass chat reads it from the prefs. */
+        /** The voice buttons switch (Settings, Voice; on by default). The Glass chat reads it from the prefs. */
         const val VOICE = "voice"
         private const val TERMINAL_VIEW = "launch.terminalView"
         private const val LAST_PROJECT = "last.project"

@@ -766,6 +766,7 @@ class Mttyd(private val url: String) {
                 m.optBoolean("ready"), m.optString("installing").takeIf { !m.isNull("installing") && it.isNotEmpty() }, m.optLong("bytes"),
                 m.optString("error").ifEmpty { null },
                 m.optJSONArray("models")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).let { o -> VoiceModel(o.getString("id"), o.optString("label"), o.optString("size"), o.optBoolean("installed")) } } } ?: emptyList(),
+                m.optJSONArray("voices")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).let { o -> FoundVoice(o.optString("name"), o.getString("dir")) } } } ?: emptyList(),
             )
             "voice-text" -> if (m.has("error")) onVoiceError?.invoke(m.getString("error")) else onVoiceText?.invoke(m.optString("text"), m.optBoolean("final"))
             "voice-speech" -> onVoiceSpeech?.invoke(m)

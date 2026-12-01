@@ -67,7 +67,6 @@ fun GlassSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (ex
     val opaque by animateFloatAsState(if (expanded) 0.82f else 0.30f, GlassMotion.fade(Motion.SCREEN), label = "opaque")
     AnimatedVisibility(visible, enter = fadeIn(GlassMotion.fade(Motion.SCREEN)), exit = fadeOut(GlassMotion.fade(Motion.SCREEN))) {
         // The dim part covers the bars: the shared menu button hides under it.
-        MenuCover()
         Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))

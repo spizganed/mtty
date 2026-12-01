@@ -224,7 +224,7 @@ fun GlassChat(
     }
     // Voice input (Settings, Appearance): a microphone button in the box. Dictation with no dialog: the words go into the box while
     // the user speaks, after the text already there.
-    val voiceOn = rememberPref(remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, LaunchPrefs.VOICE) { it.getBoolean(LaunchPrefs.VOICE, false) }
+    val voiceOn = rememberPref(remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, LaunchPrefs.VOICE) { it.getBoolean(LaunchPrefs.VOICE, true) }
     // Settings, Voice: offline dictation with sherpa-onnx in the Linux system, else the speech service of the phone.
     val offlineVoice = rememberPref(remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, VoicePrefs.OFFLINE) { it.getBoolean(VoicePrefs.OFFLINE, false) }
     val dictation: SpeechInput = remember(offlineVoice) { if (offlineVoice) OfflineDictation(mttyd) else Dictation(context) }
@@ -239,9 +239,10 @@ fun GlassChat(
     }
     // Voice mode (VoiceMode.kt): the wave button of the empty box opens it.
     var voiceMode by remember { mutableStateOf(false) }
-    LaunchedEffect(voiceMode) { if (voiceMode) mttyd.send("voice-status") }
+    // The status names the voices for Read Aloud and voice mode (a Doosha voice found in the Linux system).
+    LaunchedEffect(voiceMode) { if (voiceMode || mttyd.voiceStatus.value == null) mttyd.send("voice-status") }
     var micFor by remember { mutableStateOf("dictation") }
-    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+    val askMic = rememberPermissionAsk(android.Manifest.permission.RECORD_AUDIO) { ok ->
         if (ok) { if (micFor == "voice") voiceMode = true else listen() } else android.widget.Toast.makeText(context, "Voice input needs the microphone permission.", android.widget.Toast.LENGTH_SHORT).show()
     }
     // The shells that Claude Code left in the background (the footer count; chat only names them by call id).
@@ -546,7 +547,7 @@ fun GlassChat(
                             listening -> dictation.stop()
                             !dictation.available -> android.widget.Toast.makeText(context, "No speech service on this phone", android.widget.Toast.LENGTH_SHORT).show()
                             androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED -> listen()
-                            else -> { micFor = "dictation"; askMic.launch(android.Manifest.permission.RECORD_AUDIO) }
+                            else -> { micFor = "dictation"; askMic() }
                         }
                     }.semantics { contentDescription = if (listening) "Stop listening" else "Speak a message" },
                     contentAlignment = Alignment.Center,
@@ -568,7 +569,7 @@ fun GlassChat(
                                 when {
                                     !dictation.available -> android.widget.Toast.makeText(context, "No speech service on this phone", android.widget.Toast.LENGTH_SHORT).show()
                                     androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED -> voiceMode = true
-                                    else -> { micFor = "voice"; askMic.launch(android.Manifest.permission.RECORD_AUDIO) }
+                                    else -> { micFor = "voice"; askMic() }
                                 }
                             }.semantics { contentDescription = "Voice mode" },
                         contentAlignment = Alignment.Center,
@@ -612,7 +613,7 @@ fun GlassChat(
             // The status can come after the screen opens: a new answer starts the screen again with the live microphone.
             androidx.compose.runtime.key(liveReady) { VoiceMode(
                 dictation, live, busy = working != null || session?.busy == true, reply = newest?.let { it.key to it.text },
-                voiceDir = prefs.getString(VoicePrefs.TTS_DIR, "").orEmpty(), speed = prefs.getFloat(VoicePrefs.TTS_SPEED, 1f),
+                voiceDir = readAloudDir(prefs, mttyd.voiceStatus.value), speed = prefs.getFloat(VoicePrefs.TTS_SPEED, 1f),
                 onSend = { text -> pinned = true; mttyd.sendMessage(text, emptyList(), text) },
             ) { voiceMode = false } }
         }
@@ -622,7 +623,7 @@ fun GlassChat(
                 mttyd, session?.window.orEmpty(), usage, modelsFor(models, session?.window), sessionEfforts(session?.window, session?.caps, usage?.modelId, models), session?.mode,
                 onClose = { modelOpen = false; mttyd.kill(name); onClosed() },
                 onAccounts = onAccounts?.let { go -> { modelOpen = false; go() } },
-                session = session, onUsage = { modelOpen = false; usageOpen = true },
+                session = session,
                 agents = mttyd.agentSetup.agents.collectAsState().value, onMove = { h -> modelOpen = false; moveTo(h, items) },
                 focus = modelFocus,
             ) { modelOpen = false }
@@ -980,12 +981,14 @@ private fun androidx.compose.foundation.layout.BoxScope.ReactionMark(reaction: S
     )
 }
 
-/** Read Aloud under a reply, when Settings, Voice has a voice folder: mttyd speaks it offline; a second tap stops it. */
+/** Read Aloud under a reply, when a voice is set or found (Settings, Voice): mttyd speaks it offline; a second tap stops it. */
 @Composable
 private fun GlassReadAloud(key: String, text: String, p: GlassTokens.Palette) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
-    val dir = rememberPref(prefs, VoicePrefs.TTS_DIR) { it.getString(VoicePrefs.TTS_DIR, "").orEmpty() }
+    val status by (context.applicationContext as App).mttyd.voiceStatus.collectAsState()
+    val set = rememberPref(prefs, VoicePrefs.TTS_DIR) { it.getString(VoicePrefs.TTS_DIR, "").orEmpty() }
+    val dir = set.ifEmpty { status?.voices?.firstOrNull()?.dir.orEmpty() }
     if (!dir.startsWith("/")) return
     val speaker = (context.applicationContext as App).speaker
     val playing = speaker.speaking.collectAsState().value == key
@@ -1272,50 +1275,22 @@ private fun GlassForm(prompt: Prompt, mttyd: Mttyd) {
 }
 
 /**
- * The head of the chat sheet: the agent mark, the full title and the folder; up to 3 usage tiles in the order of the Usage page
- * (a tap opens it). The tiles show the limits while the user picks a model or an account below. The sheet has no Usage or
- * Terminal button: the bar over the chat has both (the usage ring, the terminal button), and the sheet only changes the chat.
+ * The head of the chat sheet: the agent mark, the full title and the folder. No usage here: the usage ring in the bar opens
+ * the Usage page (the user asked: the tiles only repeated it).
  */
 @Composable
-private fun ChatSheetHead(s: Session, usage: Usage?, onUsage: (() -> Unit)?) {
+private fun ChatSheetHead(s: Session) {
     val p = glassPalette()
-    val now by rememberNow(usage?.cache != null)
-    val tiles = usage?.let { u -> UsageOrder.sort(usageBars(u, now).filter { it.key != "memory" && (it.key != "context" || u.context != null) }, rememberUsageOrder()).take(3) }.orEmpty()
     GlassGroup {
         row {
-            Column(Modifier.padding(GlassTokens.margin)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    brandOfHarness(s.window)?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.label, 36.dp); Spacer(Modifier.width(GlassTokens.gap)) }
-                    Column(Modifier.weight(1f)) {
-                        Text(s.title.ifBlank { s.name }, style = GlassTokens.headline, color = p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            listOfNotNull(agentLabel(s.window), s.path.substringAfterLast('/').ifEmpty { "root" }, if (s.headless) "Chat only" else null).joinToString(" · "),
-                            style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (tiles.isNotEmpty()) {
-                    Spacer(Modifier.height(GlassTokens.margin))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        tiles.forEach { b ->
-                            val high = b.warm == null && b.percent >= 90f
-                            val ink = if (high) MaterialTheme.colorScheme.error else p.label
-                            Column(
-                                Modifier.weight(1f).clip(RoundedCornerShape(GlassTokens.gap)).background(p.separator)
-                                    .let { m -> if (onUsage != null) m.clickable(role = Role.Button, onClickLabel = "Open usage", onClick = onUsage) else m }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(usageIcon(b.key), null, Modifier.size(14.dp), tint = p.secondary)
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(glassTitle(b.label), style = GlassTokens.caption1, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                Text(b.value ?: "${b.percent.toInt()} %", style = GlassTokens.headline, color = ink, maxLines = 1)
-                                Spacer(Modifier.height(4.dp))
-                                GlassBar(b.percent / 100f, color = ink)
-                            }
-                        }
-                    }
+            Row(Modifier.padding(GlassTokens.margin), verticalAlignment = Alignment.CenterVertically) {
+                brandOfHarness(s.window)?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.label, 36.dp); Spacer(Modifier.width(GlassTokens.gap)) }
+                Column(Modifier.weight(1f)) {
+                    Text(s.title.ifBlank { s.name }, style = GlassTokens.headline, color = p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        listOfNotNull(agentLabel(s.window), s.path.substringAfterLast('/').ifEmpty { "root" }, if (s.headless) "Chat only" else null).joinToString(" · "),
+                        style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -1323,15 +1298,15 @@ private fun ChatSheetHead(s: Session, usage: Usage?, onUsage: (() -> Unit)?) {
 }
 
 /**
- * Two sheets of the chat. [focus] "model" (the model text over the message box): the model and the effort only. Hidden models stay
- * out, a long list gets a search field, effort shows only where the harness has it. Else the chat options: the head, the account,
- * the permission mode and the chat actions (the open chats are in the menu drawer); the model and the effort stay in their own sheet (the user asked).
+ * Two sheets of the chat. [focus] "model" (the model pill over the message box): the model, the effort and the permission mode,
+ * the three parts the pill shows. Hidden models stay out, a long list gets a search field, effort shows only where the harness
+ * has it. Else the chat options (the title in the bar): the head, the account and the chat actions.
  */
 @Composable
 private fun GlassModels(
     mttyd: Mttyd, window: String, usage: Usage?, models: Models?, levels: List<String>, mode: String?,
     onClose: () -> Unit, onAccounts: (() -> Unit)? = null,
-    session: Session? = null, onUsage: (() -> Unit)? = null,
+    session: Session? = null,
     agents: List<Agent> = emptyList(), onMove: ((String) -> Unit)? = null, focus: String? = null, onDone: () -> Unit,
 ) {
     val p = glassPalette()
@@ -1340,10 +1315,10 @@ private fun GlassModels(
     val hidden by remember { HiddenModels(prefs) }.map.collectAsState()
     val bypassAllowed by remember { LaunchPrefs(prefs) }.bypass.collectAsState()
     var query by remember { mutableStateOf("") }
-    // The model text over the message box opens a short sheet: only the model and the effort (the user asked).
+    // The model pill over the message box opens a short sheet: the model, the effort and the permission mode (the user asked).
     val quick = focus == "model"
     Column(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
-        if (!quick) session?.let { ChatSheetHead(it, usage, onUsage) }
+        if (!quick) session?.let { ChatSheetHead(it) }
         if (quick && models == null) { GlassNote("Loading"); return@Column }
         val choices = models?.list.orEmpty().filter { it.usable && (it.id !in hidden[window].orEmpty() || selected(it, usage?.modelId)) }
         val shown = choices.filter { query.isBlank() || selected(it, usage?.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }
@@ -1364,7 +1339,7 @@ private fun GlassModels(
         val claude = window == "claude" || window.startsWith("claude_")
         if (claude) LaunchedEffect(Unit) { mttyd.accountSetup.refreshClaude() }
         val showAccount = claude && accounts.size > 1 && !quick
-        val showMode = mode != null && !quick
+        val showMode = mode != null && quick
         if (quick || showAccount || showMode) GlassGroup(header = if (quick) null else "This chat", footer = footer) {
             if (quick) row {
                 GlassExpandRow("Model", choices.firstOrNull { selected(it, usage?.modelId) }?.name ?: usage?.model, part == "model", { toggle("model") }, Icons.Rounded.Psychology) {

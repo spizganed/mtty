@@ -14,6 +14,8 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
@@ -156,6 +158,9 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
     var details by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<String?>(null) }
     var firstText by remember { mutableStateOf("") }
+    // After Start the home screen turns into the chat: the first message moves up as a bubble and the working mark shows, until
+    // the session opens with a cross fade into the chat in the same place (the user asked: no jump to another screen).
+    var starting by remember { mutableStateOf<String?>(null) }
     fun startChat(at: String?) {
         Haptic.confirm(view)
         launch.saveLast(project, harness, choice.model, choice.effort, choice.modelSource)
@@ -175,6 +180,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
         // A Go plan model of OpenCode needs the Go key before the first chat: ask for it, then start.
         if (needsGoKey(real, choice.model, models)) { goKeyFor = fields; return }
         mttyd.send("new", *fields)
+        starting = firstText.trim(); firstText = ""; details = false
         onStart()
     }
     // A preset chip: the chat starts at once with its agent, folder, model and effort.
@@ -187,6 +193,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
         )
         if (needsGoKey(pr.harness, pr.model, models)) { goKeyFor = fields; return }
         mttyd.send("new", *fields)
+        starting = ""; details = false
         onStart()
     }
     fun useBranch(how: String) {
@@ -200,14 +207,21 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
     androidx.activity.compose.BackHandler(details) { details = false }
     if (!details) {
         val quick = presets.filter { pr -> projects.isEmpty() || pr.cwd == "/" || choices.any { it.path == pr.cwd } }.take(HOME_QUICK)
-        val ready = cwd != null && harness in chips
+        val ready = cwd != null && harness in chips && starting == null
         Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onCancel)
                 Spacer(Modifier.weight(1f))
                 GlassButton("All Options", icon = Icons.Rounded.Tune, small = true) { details = true }
             }
-            Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = GlassTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            val fade = GlassMotion.fade<Float>()
+            val rise = GlassMotion.settle<androidx.compose.ui.unit.IntOffset>()
+            androidx.compose.animation.AnimatedContent(
+                starting, Modifier.weight(1f).fillMaxWidth(), label = "homeStart",
+                transitionSpec = { (fadeIn(fade) + androidx.compose.animation.slideInVertically(rise) { it / 8 }) togetherWith fadeOut(fade) },
+            ) { sent ->
+            if (sent != null) StartingChat(sent, harness, p)
+            else Column(Modifier.fillMaxSize().padding(horizontal = GlassTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 val brand = brandOfHarness(harness)
                 if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, p.accent, HOME_MARK) else LogoHead(HOME_MARK.value.toInt(), p.accent)
                 Spacer(Modifier.height(Space.md))
@@ -217,11 +231,12 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         quick.forEach { pr ->
-                            val what = pr.model?.substringAfterLast('/') ?: harnessLabel(pr.harness)
+                            val what = pr.model?.let(::modelName) ?: harnessLabel(pr.harness)
                             GlassChip("${folderName(pr.cwd) ?: "/"} · $what", false, brandOfHarness(pr.harness), null) { startPreset(pr) }
                         }
                     }
                 }
+            }
             }
             // The message box: the first message (it may stay empty), then the pills and Start.
             Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp).glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(4.dp)) {
@@ -238,7 +253,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                         HomePill(Icons.Rounded.Folder, null, folderName(cwd)?.let { if (it == "/") "Linux System" else it } ?: "Folder", pickedIcon) { sheet = "folder" }
                         HomePill(null, brandOfHarness(harness), if (harness in chips) harnessLabel(harness) else "Agent") { sheet = "agent" }
                         val level = choice.effort?.let { " · $it" }.orEmpty()
-                        HomePill(null, null, (choice.model?.substringAfterLast('/') ?: "Default model") + level) { sheet = "model" }
+                        HomePill(null, null, (choice.model?.let(::modelName) ?: "Default model") + level) { sheet = "model" }
                     }
                     Box(
                         Modifier.padding(2.dp).pressScale().size(40.dp).clip(CircleShape).background(if (ready) p.accent.copy(alpha = GlassTokens.FILL) else p.label.copy(alpha = 0.06f))
@@ -285,7 +300,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                     items(quick.size) { i ->
                         val pr = quick[i]
                         // The label names the agent or the model: two starts in one folder must not read the same (the icon alone is not enough).
-                        val what = pr.model?.substringAfterLast('/') ?: harnessLabel(pr.harness)
+                        val what = pr.model?.let(::modelName) ?: harnessLabel(pr.harness)
                         GlassChip("${folderName(pr.cwd) ?: "/"} · $what", false, brandOfHarness(pr.harness), null) { startPreset(pr) }
                     }
                 }
@@ -665,5 +680,26 @@ internal class AgentChoice(harness: String, account: String, model: String?, mod
     fun pickModel(id: String?, source: String?) {
         model = id
         modelSource = source
+    }
+}
+
+/**
+ * The home screen after Start, while the agent starts: the first message as the chat shows it (a bubble at the end side) and
+ * the working mark with "Starting", at the bottom over the message box. The chat then fades in with the same rows in place.
+ */
+@Composable
+private fun StartingChat(text: String, harness: String, p: GlassTokens.Palette) {
+    Column(Modifier.fillMaxSize().padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap), verticalArrangement = Arrangement.spacedBy(Space.md, Alignment.Bottom)) {
+        if (text.isNotEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            Text(
+                text, Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.accent.copy(alpha = GlassTokens.FILL))
+                    .padding(horizontal = GlassTokens.margin, vertical = 10.dp),
+                style = GlassTokens.subhead, color = p.label, maxLines = 8, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "Starting ${harnessLabel(harness)}" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WorkingSpinner(22)
+            ShimmerText("Starting ${harnessLabel(harness)}", style = GlassTokens.subhead, color = p.secondary)
+        }
     }
 }

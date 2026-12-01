@@ -60,7 +60,6 @@ fun VoiceMode(
     dictation: SpeechInput, live: LiveVoice?, busy: Boolean, reply: Pair<String, String>?, voiceDir: String, speed: Float,
     onSend: (String) -> Unit, onClose: () -> Unit,
 ) {
-    MenuCover()
     val p = glassPaletteOf()
     val context = androidx.compose.ui.platform.LocalContext.current
     val speaker = (context.applicationContext as App).speaker

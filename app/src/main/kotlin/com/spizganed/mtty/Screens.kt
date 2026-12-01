@@ -201,13 +201,9 @@ private fun InterfaceSettings(launch: LaunchPrefs) {
     ) { launch.setTerminalView(it) }
 }
 
-/** The voice options: a microphone button in the message box (in the app and in the bubble), and the Voice page. */
+/** The way to the Voice page: voice mode, dictation and the voice that reads aloud. */
 private fun GlassGroupScope.voiceRows(launch: LaunchPrefs, onOpen: () -> Unit) {
-    row {
-        val on by launch.voice.collectAsState()
-        GlassToggleRow("Voice input", "A microphone button in the message box.", on, icon = androidx.compose.material.icons.Icons.Rounded.Mic) { launch.setVoice(it) }
-    }
-    row { GlassRow("Offline Speech and Read Aloud", icon = Icons.Rounded.RecordVoiceOver, chevron = true, onClick = onOpen) }
+    row { GlassRow("Voice", detail = "Voice mode, dictation and the Doosha voice.", icon = Icons.Rounded.RecordVoiceOver, chevron = true, onClick = onOpen) }
 }
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
@@ -355,6 +351,7 @@ fun SettingsScreen(
                         row { GlassRow("Accounts", icon = Icons.Rounded.Key, chevron = true) { page = SettingsPage.AllAccounts } }
                         row { GlassRow("Models", icon = Icons.Rounded.AutoAwesome, chevron = true) { modelsOf = null; page = SettingsPage.Models } }
                         row { GlassRow("Scheduled chats", icon = Icons.Rounded.Schedule, chevron = true) { page = SettingsPage.Schedules } }
+                        row { GlassRow("Voice", detail = "Voice mode, dictation and the Doosha voice.", icon = Icons.Rounded.RecordVoiceOver, chevron = true) { page = SettingsPage.Voice } }
                     }
                     // Each row shows the state in use, as the Usage page: the theme, the system, the last backup.
                     val ctx = LocalContext.current
@@ -384,7 +381,7 @@ fun SettingsScreen(
                     }
                 }
                 SettingsPage.Appearance -> {
-                    AppearancePanel { row { InterfaceSettings(launch) }; voiceRows(launch) { page = SettingsPage.Voice } }
+                    AppearancePanel { row { InterfaceSettings(launch) } }
                 }
                 SettingsPage.AllAccounts -> {
                     // Every login in one place. A section shows only when its tool is installed.

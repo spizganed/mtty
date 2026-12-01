@@ -158,7 +158,7 @@ fun GlassFrame(
     var end by remember { mutableFloatStateOf(0f) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding()) {
-        // The menu button sits [MENU_TOP] under the status bar, where the shared button of the home draws it ([MenuHost]).
+        // The menu button sits [MENU_TOP] under the status bar, at the same height in every bar.
         Box(Modifier.fillMaxWidth().heightIn(min = GlassBarHeight).padding(start = GlassTokens.margin, end = GlassTokens.margin, top = MENU_TOP - (GlassBarHeight - GlassTokens.hit) / 2), contentAlignment = Alignment.Center) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.onSizeChanged { start = it.width.toFloat() }) {

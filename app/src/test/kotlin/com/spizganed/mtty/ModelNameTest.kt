@@ -1,0 +1,17 @@
+package com.spizganed.mtty
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ModelNameTest {
+    @Test fun claudeIds() {
+        assertEquals("Sonnet 5.5", modelName("claude-sonnet-5-5"))
+        assertEquals("Sonnet 5.5", modelName("anthropic/claude-sonnet-5-5"))
+        assertEquals("Opus 4.1", modelName("claude-opus-4-1-20250805"))
+        assertEquals("Sonnet 5.5", modelName("claude-sonnet-5-5[1m]"))
+    }
+    @Test fun otherIds() {
+        assertEquals("gpt-5", modelName("openai/gpt-5"))
+        assertEquals("qwen3:8b", modelName("qwen3:8b"))
+    }
+}

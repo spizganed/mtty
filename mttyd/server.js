@@ -29,7 +29,7 @@ import { createTail, mergeByTime, runFailure } from './transcript.js';
 import { connect as hostConnect, ensureHost, keyBytes } from './ptyhost-client.mjs';
 import { envNotes, REACT_NOTES, TOOLS as NOTE_TOOLS, withBlock } from './notes.js';
 import { projectIcon } from './projecticon.js';
-import { claudeSeedUsage, claudeStatusUsage, codexShownUsage, headlessUsage, headlessWorking, piShownUsage, scopedWindows, seedLimits } from './usage.js';
+import { claudeSeedUsage, claudeStatusUsage, codexShownUsage, headlessUsage, headlessWorking, piShownUsage, prettyModel, scopedWindows, seedLimits } from './usage.js';
 import { fetchPlanUsage, overlayUsage, pickLimits, pollStep, statusSampleAt } from './planusage.js';
 import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
@@ -295,7 +295,7 @@ function ocUsage(send, st, session, mdl, foot, info) {
   }
   const own = ocChosen.get(session);
   const id = own?.modelId || (mdl?.id ? `${mdl.providerID}/${mdl.id}` : foot?.modelId || null);
-  const name = own?.model || (id && ocModelNames.get(id)) || (id && id.split('/').slice(1).join('/')) || foot?.model;
+  const name = own?.model || (id && ocModelNames.get(id)) || (id && prettyModel(id)) || foot?.model;
   if (!name) return;
   const t = info?.tokens;
   const usage = {
@@ -1494,7 +1494,7 @@ function markExternal(session, harness, cwd, id, outside, wanted) {
   const sf = statusFile(session, harness);
   writeAtomic(`${sf}.external`, JSON.stringify({ ...outside, procStart: outside.pid ? procStart(outside.pid) : null, id, harness, cwd, wanted }));
   if (isClaude(harness)) {
-    const name = claudeModels(harness).find(m => m.id === wanted.model)?.name || wanted.model || null;
+    const name = claudeModels(harness).find(m => m.id === wanted.model)?.name || (wanted.model && prettyModel(wanted.model)) || null;
     const transcript = join(CONFIG_DIR(harness), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
     writeAtomic(sf, JSON.stringify({ session_id: id, transcript_path: transcript, ...(wanted.model ? { model: { id: wanted.model, display_name: name } } : {}), ...(wanted.effort ? { effort: { level: wanted.effort } } : {}) }));
   }

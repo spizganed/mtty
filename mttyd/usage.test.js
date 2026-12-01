@@ -9,6 +9,8 @@ test('prettyModel', () => {
   assert.equal(prettyModel('qwen3:8b'), 'qwen3:8b');
   assert.equal(prettyModel('claude-haiku-5-5'), 'Haiku 5.5');
   assert.equal(prettyModel('gpt-5'), 'gpt-5');
+  assert.equal(prettyModel('claude-sonnet-5-5[1m]'), 'Sonnet 5.5');
+  assert.equal(prettyModel('anthropic/claude-sonnet-5-5'), 'Sonnet 5.5');
   assert.equal(prettyModel('custom:DeepSeek-V4.1-Flash'), 'custom:DeepSeek-V4.1-Flash');
   assert.equal(prettyModel('opus'), 'Opus');
   assert.equal(prettyModel('amd-tokenlab/DeepSeek-V4.1-Flash'), 'DeepSeek-V4.1-Flash');

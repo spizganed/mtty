@@ -5,7 +5,7 @@
 // A "provider/model" id of an ACP agent (DeepSeek Harness) shows the model only.
 // Only a Claude id gets a made name ("Haiku 5.5"). Another id keeps its spelling: the app shows the name of its model list.
 export const prettyModel = id => {
-  const bare = id.replace(/^claude-subscription[\w-]*:/, 'claude-').replace(/^[\w.-]+\//, '');
+  const bare = id.replace(/^claude-subscription[\w-]*:/, 'claude-').replace(/^[\w.-]+\//, '').replace(/\[.*\]$/, '');
   if (!/^claude-|^(opus|sonnet|haiku|fable)\b/.test(bare)) return bare;
   return bare.replace(/^claude-/, '').replace(/-(\d+)-(\d+)(?:-\d+)?$/, ' $1.$2').replace(/^./, c => c.toUpperCase());
 };
@@ -73,7 +73,8 @@ export const claudeStatusUsage = status => ({
   fiveHour: status.rate_limits?.five_hour || null,
   sevenDay: status.rate_limits?.seven_day || null,
   context: status.context_window || null,
-  model: status.model?.display_name || null,
+  // A Claude id gets the short name ("Sonnet 5.5"): Claude Code shows a new id as it is ("Claude-sonnet-5-5").
+  model: (/^claude-/.test(status.model?.id || '') ? prettyModel(status.model.id) : status.model?.display_name) || null,
   modelId: status.model?.id || null,
   effort: status.model?.id?.startsWith('claude-') ? status.effort?.level || null : null, // other models ignore it
   // The warm cache of Claude Code: it holds the context cheap until expires_at (s since 1970). The usage sheet shows the clock.

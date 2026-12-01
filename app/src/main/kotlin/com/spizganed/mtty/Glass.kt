@@ -276,6 +276,12 @@ object GlassMotion {
         return (enter togetherWith exit).apply { targetContentZIndex = 1f }
     }
 
+    /** One screen that turns into the next in place (New Chat into its chat): a cross fade on the push spring. Role: morph. */
+    fun morph(): androidx.compose.animation.ContentTransform {
+        val fade = androidx.compose.animation.core.spring<Float>(dampingRatio = 1f, stiffness = PUSH_STIFFNESS)
+        return androidx.compose.animation.fadeIn(fade) togetherWith androidx.compose.animation.fadeOut(fade)
+    }
+
     /**
      * A push (a chat, a Settings page): the new screen slides in over the old one, which moves 30 % to the side and dims a little.
      * A spring, not a fixed curve, so the motion stays smooth when it is cut short. [reduced]: a cross fade instead of a slide.
@@ -651,7 +657,8 @@ internal fun GlassShell(
     // agent in a terminal window does too. A chat-only agent opens its chat.
     val terminalView by launch.terminalView.collectAsState()
     val noChat = { s: Session? -> s != null && (s.window == "shell" || !terminalView && !s.headless) }
-    fun open(s: Session) { if (noChat(s)) onTerminal(s.name) else { mttyd.attach(s.name); onChat(s.name) } }
+    // New Chat stays on screen until its session opens: then it turns into the chat ([GlassNewChat], StartingChat).
+    fun open(s: Session) { if (noChat(s)) onTerminal(s.name) else { mttyd.attach(s.name); onChat(s.name) }; newChat = false }
     LaunchedEffect(sessions, before) {
         val old = before ?: return@LaunchedEffect
         sessions.firstOrNull { it.name !in old }?.let { before = null; open(it) }
@@ -700,9 +707,8 @@ internal fun GlassShell(
     // Settings, Appearance: "Glass blur" off gives the flat translucent fill (also the answer for a slow phone).
     val blurContext = androidx.compose.ui.platform.LocalContext.current
     val blurOn = rememberPref(remember { blurContext.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, "glass_blur") { it.getBoolean("glass_blur", true) }
-    val menuHost = remember { MenuHost() }
     val hot = rememberPhoneHot()
-    androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blurOn && !hot) hazeState else null), LocalMenuHost provides menuHost) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blurOn && !hot) hazeState else null)) {
         // A swipe to the right on a top page opens the menu drawer, as on a chat (drawerSwipe). A chat has its own.
         Box(Modifier.fillMaxSize().background(p.content).drawerSwipe(enabled = chat == null && !newChat) { drawer = true }) {
             // A switch between two open chats keeps the same GlassChat (one content key for every chat): only its list slides,
@@ -712,10 +718,13 @@ internal fun GlassShell(
             androidx.compose.animation.AnimatedContent(
                 shown, Modifier.fillMaxSize(),
                 // A step back slides back, every other change slides forward (Tools from a chat is a step forward).
-                transitionSpec = { GlassMotion.push(forward = !nav.lastBack, reduced) }, label = "glassPush",
+                // New Chat turns into its chat in place: a cross fade, no slide (the message box stays where it is).
+                transitionSpec = {
+                    if (initialState == NEW_CHAT && isChat(targetState)) GlassMotion.morph() else GlassMotion.push(forward = !nav.lastBack, reduced)
+                }, label = "glassPush",
                 contentKey = { if (isChat(it)) CHAT_PAGE else it },
             ) { name ->
-                if (name == NEW_CHAT) GlassNewChat(mttyd, launch, sessions.map { it.path }.toSet(), onCancel = { newChat = false }) { before = sessions.map { it.name }.toSet(); newChat = false }
+                if (name == NEW_CHAT) GlassNewChat(mttyd, launch, sessions.map { it.path }.toSet(), onCancel = { newChat = false }) { before = sessions.map { it.name }.toSet() }
                 else if (name != null) GlassChat(mttyd, window.of(name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, onSwitch = { other, _ ->
                     // A shell has no chat: its tab opens its terminal.
                     if (noChat(sessions.firstOrNull { it.name == other })) onTerminal(other)
@@ -731,16 +740,6 @@ internal fun GlassShell(
                         "tools" -> GlassTools(mttyd, onMenu = openMenu, onAdb = { onSettings("Adb") }, onOpenAgent = { onSettings("agents") }, onSchedules = { onSettings("Schedules") })
                         else -> settings(openMenu)
                     }
-                }
-            }
-            // The one menu button, above the screens: it stays in place and keeps its look while they change ([MenuHost]).
-            androidx.compose.animation.AnimatedVisibility(
-                menuHost.slots > 0 && menuHost.covers == 0, Modifier.statusBarsPadding().padding(start = GlassTokens.margin, top = MENU_TOP),
-                enter = androidx.compose.animation.fadeIn(GlassMotion.fade()), exit = androidx.compose.animation.fadeOut(GlassMotion.fade()),
-            ) {
-                Box {
-                    GlassIconButton(Icons.Rounded.Menu, unreadCount(sessions, chat).let { if (it == 0) "Open menu" else "Open menu, $it new" }, openMenu)
-                    unreadCount(sessions, chat).takeIf { it > 0 }?.let { GlassCountBadge(it, accent = true) }
                 }
             }
             // The messages of the home pages (Undo of a close, a trash, a clone). A chat shows them in its own host, over its composer.
@@ -1002,41 +1001,15 @@ fun androidx.compose.foundation.layout.BoxScope.GlassCountBadge(n: Int, accent: 
     )
 }
 
-/**
- * The one menu button of the Glass home ([GlassShell] draws it above the screen switcher), so a change of screen never draws
- * it again: a button inside each screen flashed white while its new blur source was still empty (the user). The bars keep a
- * slot of its size ([GlassMenuIconButton]); while a slot is on screen and nothing covers the bars ([MenuCover]), the button shows.
- */
-@androidx.compose.runtime.Stable
-class MenuHost {
-    var slots by androidx.compose.runtime.mutableIntStateOf(0)
-    var covers by androidx.compose.runtime.mutableIntStateOf(0)
-}
-
-internal val LocalMenuHost = androidx.compose.runtime.staticCompositionLocalOf<MenuHost?> { null }
-
-/** Hides the shared menu button while this is composed: a screen or sheet over the bars of the home (a subagent, a sheet). */
-@Composable
-fun MenuCover() {
-    val host = LocalMenuHost.current ?: return
-    androidx.compose.runtime.DisposableEffect(host) { host.covers++; onDispose { host.covers-- } }
-}
-
-/** The top of the shared menu button under the status bar: the bars place their slot at the same height. */
+/** The top of the menu button under the status bar: every bar places it at the same height, so it does not jump between screens. */
 internal val MENU_TOP = 8.dp
 
 /**
- * The menu button of a page bar or a session bar. [unread]: the sessions with a reply not seen yet, as an accent count.
- * Inside the Glass home it is only a slot: the home draws the one shared button there ([MenuHost]).
+ * The menu button of a page bar or a session bar: part of the bar, so it moves with it (the user asked). [unread]: the
+ * sessions with a reply not seen yet, as an accent count.
  */
 @Composable
 fun GlassMenuIconButton(label: String, unread: Int, onClick: () -> Unit) {
-    val host = LocalMenuHost.current
-    if (host != null) {
-        androidx.compose.runtime.DisposableEffect(host) { host.slots++; onDispose { host.slots-- } }
-        Spacer(Modifier.size(GlassTokens.hit))
-        return
-    }
     Box {
         GlassIconButton(Icons.Rounded.Menu, if (unread == 0) label else "$label, $unread new", onClick)
         if (unread > 0) GlassCountBadge(unread, accent = true)

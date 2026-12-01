@@ -120,8 +120,7 @@ internal fun GlassSessionTop(
                     )
                 } else Modifier)
                 .sessionMenu(titleLabel, onTitle)
-                // A title and a detail line fill the hit height exactly, so the bar is as high as the menu button and the
-                // shared button of the home lines up with it ([MenuHost]).
+                // A title and a detail line fill the hit height exactly, so the bar is as high as the menu button.
                 .padding(horizontal = GlassTokens.margin, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -282,12 +281,12 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                             }
                         }
                     }
-                    if (earlier.isNotEmpty()) DrawerSection("Recents") {
+                    if (earlier.isNotEmpty()) DrawerSection("History") {
                         val now = System.currentTimeMillis()
                         earlier.forEach { e ->
                             DrawerRow(false) {
                                 GlassRow(
-                                    e.title.ifBlank { "Chat" }, detail = "${folderName(e.cwd) ?: "root"} · ${historyTime(e.modified, now)}", copy = false, compact = true,
+                                    e.title.ifBlank { "Chat" }, detail = "${folderName(e.cwd) ?: "root"} · ${groupTime(e.modified, now)}", copy = false, compact = true,
                                     leading = { DrawerMark(e.harness, p.secondary) },
                                 ) { close(); nav?.resume?.invoke(e) }
                             }

@@ -158,7 +158,7 @@ fun GlassChatList(
                 val last = history.orEmpty().firstOrNull { it.failed == null && !it.external }
                 GlassGroup(header = "Nothing Open", footer = "Swipe right anywhere to open the menu.") {
                     if (preset != null) row {
-                        GlassRow("New Chat in ${folderName(preset.cwd) ?: "/"}", icon = Icons.Rounded.Add, detail = listOfNotNull(harnessLabel(preset.harness), preset.model?.substringAfterLast('/')).joinToString(" · "), copy = false) {
+                        GlassRow("New Chat in ${folderName(preset.cwd) ?: "/"}", icon = Icons.Rounded.Add, detail = listOfNotNull(harnessLabel(preset.harness), preset.model?.let(::modelName)).joinToString(" · "), copy = false) {
                             mttyd.send("new", "cwd" to preset.cwd, "harness" to preset.harness, "model" to preset.model, "effort" to preset.effort, *launch.fields(),
                                 *(if (launch.headlessFor(preset.harness)) arrayOf("headless" to true) else emptyArray()))
                             onStarted()
@@ -202,7 +202,7 @@ fun GlassChatList(
 
 /** The small grey label over a group of the Chats page. */
 @Composable
-private fun SectionLabel(text: String, top: Boolean = false) {
+internal fun SectionLabel(text: String, top: Boolean = false) {
     Text(text, Modifier.padding(start = GlassTokens.margin, top = if (top) GlassTokens.margin else 0.dp, bottom = 8.dp), style = GlassTokens.footnote, color = glassPaletteOf().secondary)
 }
 

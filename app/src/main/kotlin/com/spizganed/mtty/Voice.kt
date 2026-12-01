@@ -18,6 +18,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.PlayArrow
 
 /**
  * Dictation for the message box, with no system dialog: the speech service of the phone listens in the background,
@@ -112,8 +117,14 @@ object VoicePrefs {
 }
 
 /** The state of offline speech in mttyd (`voice-status`). */
-data class VoiceStatus(val ready: Boolean, val installing: String?, val bytes: Long, val error: String?, val models: List<VoiceModel>)
+data class VoiceStatus(val ready: Boolean, val installing: String?, val bytes: Long, val error: String?, val models: List<VoiceModel>, val voices: List<FoundVoice> = emptyList())
 data class VoiceModel(val id: String, val label: String, val size: String, val installed: Boolean)
+/** A voice that mttyd found in the Linux system (a Doosha runtime folder). */
+data class FoundVoice(val name: String, val dir: String)
+
+/** The Read Aloud voice: the folder the user set, else the first voice that mttyd found. Empty: no voice. */
+internal fun readAloudDir(prefs: android.content.SharedPreferences, status: VoiceStatus?): String =
+    prefs.getString(VoicePrefs.TTS_DIR, "").orEmpty().ifEmpty { status?.voices?.firstOrNull()?.dir.orEmpty() }
 
 /**
  * Offline dictation: the app records 16 kHz mono audio and sends it to mttyd every 100 ms; sherpa-onnx in the Linux system
@@ -314,6 +325,12 @@ fun VoiceSettingsPage(mttyd: Mttyd) {
     androidx.compose.runtime.LaunchedEffect(Unit) { mttyd.send("voice-status") }
     val offline = rememberPref(prefs, VoicePrefs.OFFLINE) { it.getBoolean(VoicePrefs.OFFLINE, false) }
     val s = status
+    // Voice mode first: the user did not find how to start it.
+    val launch = remember { LaunchPrefs(prefs) }
+    val voiceOn by launch.voice.collectAsState()
+    GlassGroup(header = "Voice mode", footer = "In a chat, tap the wave button at the end of the empty message box: you talk, the agent answers aloud, and it listens again. The microphone button next to it types what you say.") {
+        row { GlassToggleRow("Voice buttons", "The microphone and the wave button in the message box.", voiceOn, icon = androidx.compose.material.icons.Icons.Rounded.GraphicEq) { launch.setVoice(it) } }
+    }
     GlassGroup(header = "Speech to text", footer = "Offline dictation runs in the Linux system with sherpa-onnx (Apache-2.0): no internet, nothing leaves the phone. The model knows English. Without it, the speech service of the phone listens.") {
         s?.models?.forEach { m ->
             row {
@@ -343,19 +360,30 @@ fun VoiceSettingsPage(mttyd: Mttyd) {
     val speaker = (context.applicationContext as App).speaker
     val playing by speaker.speaking.collectAsState()
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { speaker.stop() } }
-    GlassGroup(header = "Read aloud", footer = "A voice is a folder in the Linux system: a Piper or VITS voice (one .onnx file, tokens.txt and espeak-ng-data; sherpa-onnx has ready voices: github.com/k2-fsa/sherpa-onnx, releases, tts-models), or the runtime folder of a Doosha voice (github.com/spizganed/doosha, runtime). In a chat, the speaker button under a reply reads it aloud.") {
+    val found = s?.voices.orEmpty()
+    val inUse = dir.ifEmpty { found.firstOrNull()?.dir.orEmpty() }
+    GlassGroup(header = "Voice", footer = "The voice of voice mode and of the speaker button under a reply. Doosha runs offline in the Linux system (github.com/spizganed/doosha). Another voice is a folder: a Piper or VITS voice (one .onnx file, tokens.txt and espeak-ng-data) or a Doosha runtime folder.") {
+        found.forEach { v ->
+            row {
+                GlassRow(v.name, detail = v.dir, copy = false, icon = androidx.compose.material.icons.Icons.Rounded.RecordVoiceOver,
+                    trailing = { if (inUse == v.dir) androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Check, "In use", androidx.compose.ui.Modifier.size(22.dp), tint = glassPaletteOf().accent) }) {
+                    dir = v.dir; prefs.edit().putString(VoicePrefs.TTS_DIR, v.dir).apply()
+                }
+            }
+        }
+        if (found.isEmpty()) row { GlassRow("No Doosha voice found", detail = "Put the Doosha runtime in ~/projects/doosha/runtime, or type a voice folder below.", copy = false, enabled = false) }
         row {
             androidx.compose.material3.OutlinedTextField(
                 dir, { dir = it.trim(); prefs.edit().putString(VoicePrefs.TTS_DIR, dir).apply() },
                 androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = GlassTokens.gap, vertical = Space.sm),
-                placeholder = { androidx.compose.material3.Text("Voice folder, for example /root/voices/my-voice") }, singleLine = true,
+                placeholder = { androidx.compose.material3.Text("Other voice folder, for example /root/voices/my-voice") }, singleLine = true,
                 isError = dir.isNotEmpty() && !dir.startsWith("/"),
             )
         }
         row {
             if (playing == "test") GlassActionRow("Stop", icon = androidx.compose.material.icons.Icons.Rounded.Stop) { speaker.stop() }
-            else GlassActionRow("Test the Voice", icon = androidx.compose.material.icons.Icons.Rounded.RecordVoiceOver, enabled = dir.startsWith("/")) {
-                speaker.say("test", "This is the voice that reads replies aloud in mtty.", dir, prefs.getFloat(VoicePrefs.TTS_SPEED, 1f))
+            else GlassActionRow("Test the Voice", icon = androidx.compose.material.icons.Icons.Rounded.PlayArrow, enabled = inUse.startsWith("/")) {
+                speaker.say("test", "This is the voice that reads replies aloud in mtty.", inUse, prefs.getFloat(VoicePrefs.TTS_SPEED, 1f))
             }
         }
     }

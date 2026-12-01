@@ -132,7 +132,7 @@ internal fun folderDetail(cwd: String, project: String?, group: String?): String
 
 /**
  * The earlier chats in the Chats list. The chats that run outside mtty come first ("Running Elsewhere").
- * With no search: one section for each project ([chatGroups]: newest first, "This Phone" last), with its [GROUP_PREVIEW] newest
+ * With no search: one section for each project ([chatGroups]: newest first, "This Phone" last), with its [GROUP_CHATS] newest
  * chats and a row that shows all of them in place ([expanded], [onExpand]). Only the [GROUP_PREVIEW] newest projects show;
  * a last row shows the others.
  * With a search: one list by time, in a section for each day range ([historySection]); it shows [limit] chats and a
@@ -177,10 +177,12 @@ internal fun LazyListScope.historyItems(
     }
 }
 
-/** Ours: the chats that a project section shows before its "Show All" row, and the project sections before "More Projects". */
+/** Ours: the project sections before "More Projects". */
 internal const val GROUP_PREVIEW = 3
+/** The chats that a project section shows before its "Show All" row (the user: 2 are enough). */
+internal const val GROUP_CHATS = 2
 
-/** The earlier chats by project: a header, the [GROUP_PREVIEW] newest chats, and a row that shows or hides the rest. */
+/** The earlier chats under "History", by project: a header, the [GROUP_CHATS] newest chats, and a row that shows or hides the rest. */
 private fun LazyListScope.groupedHistory(
     all: List<HistoryEntry>, p: GlassTokens.Palette, now: Long, expanded: Set<String>, onExpand: (String) -> Unit,
     onResume: (HistoryEntry) -> Unit, onHold: (HistoryEntry) -> Unit,
@@ -197,6 +199,7 @@ private fun LazyListScope.groupedHistory(
     val first = chatGroups(earlier, emptyList(), phoneLast = false).take(GROUP_PREVIEW)
     val groups = first + chatGroups(earlier, emptyList()).filter { it !in first }
     val allGroups = MORE_GROUPS in expanded
+    if (earlier.isNotEmpty()) item(key = "s-history") { Box(glassItem()) { SectionLabel("History", top = true) } }
     (if (allGroups) groups else first).forEach { g ->
         val chats = byGroup[g].orEmpty().sortedByDescending { it.modified }
         val open = g in expanded
@@ -204,10 +207,10 @@ private fun LazyListScope.groupedHistory(
             val projects by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).mttyd.projects.collectAsState()
             Box(glassItem()) { HistoryHeader(p, groupLabel(g), projectIconOf(projects, g.takeIf { it != PHONE_GROUP })) }
         }
-        itemsIndexed(if (open) chats else chats.take(GROUP_PREVIEW), key = { _, e -> "${e.harness}:${e.id}" }) { _, e ->
+        itemsIndexed(if (open) chats else chats.take(GROUP_CHATS), key = { _, e -> "${e.harness}:${e.id}" }) { _, e ->
             HistoryRow(e, g, groupTime(e.modified, now), p, onResume, onHold)
         }
-        if (chats.size > GROUP_PREVIEW) item(key = "g-more-$g") {
+        if (chats.size > GROUP_CHATS) item(key = "g-more-$g") {
             Box(glassItem()) {
                 GlassGroup {
                     row {

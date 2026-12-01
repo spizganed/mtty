@@ -196,7 +196,7 @@ internal fun ColumnScope.KeepAliveItems(childRow: Boolean = true) {
             delay(1000)
         }
     }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notify = it }
+    val ask = rememberPermissionAsk(Manifest.permission.POST_NOTIFICATIONS) { notify = it }
     var local by remember { mutableStateOf(localNetworkAllowed(context)) }
     var installs by remember { mutableStateOf(context.packageManager.canRequestPackageInstalls()) }
     var noLimit by remember { mutableStateOf(childLimitOff(context)) }
@@ -206,12 +206,12 @@ internal fun ColumnScope.KeepAliveItems(childRow: Boolean = true) {
             delay(1000)
         }
     }
-    val askLocal = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { local = it }
+    val askLocal = rememberPermissionAsk(LOCAL_NETWORK) { local = it }
     val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
     var bubbles by remember { mutableStateOf(prefs.getBoolean(Notify.BUBBLES, Notify.BUBBLES_DEFAULT)) }
     fun state(on: Boolean, open: () -> Unit): @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = { if (on) Text("Allowed", style = GlassTokens.body, color = glassPaletteOf().secondary) else GlassButton("Allow", onClick = open) }
     GlassGroup(header = "Keep agents running", footer = "Allow these so an agent runs on with the screen off.") {
-        if (Build.VERSION.SDK_INT >= 33) row { GlassRow("Notifications", icon = androidx.compose.material.icons.Icons.Rounded.Notifications, detail = "Alerts when an agent ends or waits.", trailing = state(notify) { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }) }
+        if (Build.VERSION.SDK_INT >= 33) row { GlassRow("Notifications", icon = androidx.compose.material.icons.Icons.Rounded.Notifications, detail = "Alerts when an agent ends or waits.", trailing = state(notify) { ask() }) }
         row { GlassToggleRow("Chat bubbles", "Answer an agent from any app.", bubbles, icon = androidx.compose.material.icons.Icons.Rounded.ChatBubble) { bubbles = it; prefs.edit().putBoolean(Notify.BUBBLES, it).apply() } }
         row {
             GlassRow("No battery limit", icon = androidx.compose.material.icons.Icons.Rounded.BatteryFull, detail = "Android does not stop mtty.", trailing = state(battery) {
@@ -220,7 +220,7 @@ internal fun ColumnScope.KeepAliveItems(childRow: Boolean = true) {
         }
     }
     GlassGroup(header = "Access for the Linux system and the agents", footer = if (Build.VERSION.SDK_INT in 31..33 && !noLimit) "Android stops the processes of an app above a limit. From a PC: " + ChildLimit.commands.joinToString(", then ") else null) {
-        if (Build.VERSION.SDK_INT >= 37) row { GlassRow("Local network", icon = androidx.compose.material.icons.Icons.Rounded.Router, detail = "Reach your router, PCs and NAS.", trailing = state(local) { askLocal.launch(LOCAL_NETWORK) }) }
+        if (Build.VERSION.SDK_INT >= 37) row { GlassRow("Local network", icon = androidx.compose.material.icons.Icons.Rounded.Router, detail = "Reach your router, PCs and NAS.", trailing = state(local) { askLocal() }) }
         row { PhoneStorageToggle() }
         row { GlassRow("Install apps", icon = androidx.compose.material.icons.Icons.Rounded.InstallMobile, detail = "Agents install the apps they build.", trailing = state(installs) { openSystemPage(context, Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))) }) }
         // Settings, Permissions links to its own child limit page instead.

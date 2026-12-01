@@ -7,6 +7,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, rmSync, renameSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 // 1.13: the last line with the espeak-ng frontend that Piper voices need (2.x wants an outside phonemizer).
@@ -100,6 +101,7 @@ export function createVoice(dir, say) {
   const status = () => ({
     t: 'voice-status', ready: packageReady() && modelReady('en-20M'), installing, bytes: size(),
     models: Object.entries(STT_MODELS).map(([id, m]) => ({ id, label: m.label, size: m.size, installed: modelReady(id) })),
+    voices: dooshaVoices(),
   });
 
   const run = (cmd, args) => new Promise((resolve, reject) => {
@@ -270,6 +272,10 @@ export function createVoice(dir, say) {
 }
 
 /** A Doosha voice folder: the runtime folder of the Doosha repo, with its Node runner. */
+/** The Doosha voices on this system: the runtime folders in the usual places. The app lists them in Settings, Voice. */
+export const DOOSHA_PLACES = () => [join(homedir(), 'projects', 'doosha', 'runtime'), join(homedir(), 'doosha', 'runtime'), join(homedir(), '.local', 'share', 'mtty', 'doosha')];
+export const dooshaVoices = (places = DOOSHA_PLACES()) => places.filter(isDooshaDir).map(dir => ({ name: 'Doosha', dir }));
+
 export const isDooshaDir = d => !!d && existsSync(join(d, 'node', 'doosha-tts.mjs'));
 
 /**
