@@ -113,7 +113,7 @@ class BubbleActivity : ComponentActivity() {
                         when (shown) {
                             null -> {
                                 val haze = remember { dev.chrisbanes.haze.HazeState() }
-                                androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blur) haze else null), LocalOpenChanges provides host::openChanges) {
+                                androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blur && !rememberPhoneHot()) haze else null), LocalOpenChanges provides host::openChanges) {
                                     GlassChat(mttyd, sessionWindow.of(session), snackbar, onClosed = host::onClosed, onTerminal = {
                                         if (openTerminal(mttyd, session, current)) sessionWindow.terminalWanted = true
                                     }, onOpenApp = host.onOpenApp, onAccounts = { host.openSettings("opencode") })

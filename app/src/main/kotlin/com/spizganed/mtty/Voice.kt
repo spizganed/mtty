@@ -269,7 +269,7 @@ fun VoiceSettingsPage(mttyd: Mttyd) {
     val speaker = (context.applicationContext as App).speaker
     val playing by speaker.speaking.collectAsState()
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { speaker.stop() } }
-    GlassGroup(header = "Read aloud", footer = "A voice is a folder in the Linux system with one .onnx file, tokens.txt and espeak-ng-data: a Piper or VITS voice, also one you trained. sherpa-onnx has ready voices (github.com/k2-fsa/sherpa-onnx, releases, tts-models). In a chat, the speaker button under a reply reads it aloud.") {
+    GlassGroup(header = "Read aloud", footer = "A voice is a folder in the Linux system: a Piper or VITS voice (one .onnx file, tokens.txt and espeak-ng-data; sherpa-onnx has ready voices: github.com/k2-fsa/sherpa-onnx, releases, tts-models), or the runtime folder of a Doosha voice (github.com/spizganed/doosha, runtime). In a chat, the speaker button under a reply reads it aloud.") {
         row {
             androidx.compose.material3.OutlinedTextField(
                 dir, { dir = it.trim(); prefs.edit().putString(VoicePrefs.TTS_DIR, dir).apply() },
@@ -280,7 +280,7 @@ fun VoiceSettingsPage(mttyd: Mttyd) {
         }
         row {
             if (playing == "test") GlassActionRow("Stop", icon = androidx.compose.material.icons.Icons.Rounded.Stop) { speaker.stop() }
-            else GlassActionRow("Test the Voice", icon = androidx.compose.material.icons.Icons.Rounded.RecordVoiceOver, enabled = s?.models?.any { it.installed } == true && dir.startsWith("/")) {
+            else GlassActionRow("Test the Voice", icon = androidx.compose.material.icons.Icons.Rounded.RecordVoiceOver, enabled = dir.startsWith("/")) {
                 speaker.say("test", "This is the voice that reads replies aloud in mtty.", dir, prefs.getFloat(VoicePrefs.TTS_SPEED, 1f))
             }
         }

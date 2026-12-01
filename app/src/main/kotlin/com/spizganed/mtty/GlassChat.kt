@@ -1,5 +1,7 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CloudOff
@@ -431,16 +433,8 @@ fun GlassChat(
             // The model line is a glass pill, so it reads over any bubble (the user asked). The shells pill sits on its right in the
             // same glass.
             val pill = Modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.chip).glass(RoundedCornerShape(50)).clip(RoundedCornerShape(50))
-            GlassReveal(modelLabel != null || shells.isNotEmpty()) {
+            GlassReveal(shells.isNotEmpty()) {
                 Row(Modifier.animateContentSize(GlassMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    modelLabel?.let {
-                        Box(
-                            pill.weight(1f, fill = false)
-                                .clickable(role = Role.Button, onClickLabel = "Change the model") { modelFocus = "model"; modelOpen = true }
-                                .padding(horizontal = Space.md),
-                            contentAlignment = Alignment.CenterStart,
-                        ) { Text(it, style = GlassTokens.footnote, color = p.accentText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    }
                     GlassReveal(shells.isNotEmpty()) {
                         Row(
                             pill.clickable(role = Role.Button, onClickLabel = "Show the background tasks") { shellsOpen = true }.padding(horizontal = Space.md),
@@ -495,22 +489,53 @@ fun GlassChat(
                     style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            // One pill: the field at the left, then the attach button and the send or stop button at the right. The field starts at the edge.
+            // The message box, after the Claude app: one glass card. At rest it is one line: + at the start, the field, the mic and
+            // the send button at the end. A focus or a draft grows it: the field takes the top, and a row under it holds +, the
+            // model pill (model, effort, permission mode) and the buttons. The field never moves in the composition (only its
+            // insets change), so it keeps the focus and the keyboard while the card grows.
             val busy = working != null || session?.busy == true
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(4.dp),
-                verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Box(Modifier.weight(1f).heightIn(min = 40.dp).padding(start = GlassTokens.gap, top = 10.dp, bottom = 10.dp), contentAlignment = Alignment.CenterStart) {
-                    if (draft.isEmpty()) Text(if (session?.external == true) OUTSIDE_LABEL else "Message", style = GlassTokens.body, color = p.secondary)
+            var boxFocus by remember { mutableStateOf(false) }
+            val grown = boxFocus || draft.isNotEmpty() || attachments.isNotEmpty()
+            val sendShown = draft.isNotBlank() || attachments.isNotEmpty() || busy
+            val ends = (if (voiceOn) 1 else 0) + (if (sendShown) 1 else 0)
+            val insetStart by androidx.compose.animation.core.animateDpAsState(if (grown) GlassTokens.gap else BOX_BUTTON + Space.xs, GlassMotion.settle(), label = "boxStart")
+            val insetEnd by androidx.compose.animation.core.animateDpAsState(if (grown) GlassTokens.gap else (BOX_BUTTON + 2.dp) * ends + Space.xs, GlassMotion.settle(), label = "boxEnd")
+            val insetBottom by androidx.compose.animation.core.animateDpAsState(if (grown) BOX_BUTTON + Space.xs else 10.dp, GlassMotion.settle(), label = "boxBottom")
+            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(4.dp)) {
+                Box(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = insetStart, end = insetEnd, top = 10.dp, bottom = insetBottom), contentAlignment = Alignment.CenterStart) {
+                    if (draft.isEmpty()) Text(if (session?.external == true) OUTSIDE_LABEL else "Message", style = GlassTokens.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     BasicTextField(
-                        draft, { draft = it }, Modifier.fillMaxWidth().semantics { contentDescription = "Message" },
+                        draft, { draft = it }, Modifier.fillMaxWidth().onFocusChanged { boxFocus = it.isFocused }.semantics { contentDescription = "Message" },
                         textStyle = GlassTokens.body.copy(color = p.label), cursorBrush = SolidColor(p.accent), maxLines = 6,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                     )
                 }
+                Row(Modifier.align(Alignment.BottomStart).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Box(
+                    Modifier.pressScale().size(BOX_BUTTON).clip(CircleShape).clickable(role = Role.Button) { pick.launch(arrayOf("*/*")) }.semantics { contentDescription = "Attach a file" },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.Add, null, Modifier.size(24.dp), tint = p.secondary) }
+                // The model pill shows in the grown box: the model, the effort, then the permission mode in a colour (bypass red).
+                // The rest of the row: the pill sits at its start, so a long model name ends in "…" only when the row is full.
+                Box(Modifier.weight(1f)) { androidx.compose.animation.AnimatedVisibility(
+                    grown && modelLabel != null,
+                    enter = fadeIn(GlassMotion.fade()) + scaleIn(GlassMotion.settle(), initialScale = 0.9f), exit = fadeOut(GlassMotion.fade()),
+                ) {
+                    val modeName = session?.mode?.let { m -> PERMISSION_MODES.firstOrNull { it.first == m }?.second }
+                    val modeInk = if (session?.mode == "bypassPermissions") MaterialTheme.colorScheme.error else p.accentText
+                    Text(
+                        androidx.compose.ui.text.buildAnnotatedString {
+                            append(modelLabel.orEmpty())
+                            if (modeName != null) { append(" · "); pushStyle(androidx.compose.ui.text.SpanStyle(color = modeInk)); append(modeName); pop() }
+                        },
+                        Modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.chip).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = GlassTokens.SELECTED))
+                            .clickable(role = Role.Button, onClickLabel = "Change the model") { modelFocus = "model"; modelOpen = true }
+                            .padding(horizontal = Space.md, vertical = 8.dp),
+                        style = GlassTokens.footnote, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                } }
                 if (voiceOn) Box(
-                    Modifier.pressScale().size(40.dp).clip(CircleShape).clickable(role = Role.Button, enabled = session?.ready == true) {
+                    Modifier.pressScale().size(BOX_BUTTON).clip(CircleShape).clickable(role = Role.Button, enabled = session?.ready == true) {
                         when {
                             listening -> dictation.stop()
                             !dictation.available -> android.widget.Toast.makeText(context, "No speech service on this phone", android.widget.Toast.LENGTH_SHORT).show()
@@ -522,16 +547,11 @@ fun GlassChat(
                 ) {
                     // While it listens: an accent disc behind the mic that grows with the voice.
                     val pulse by androidx.compose.animation.core.animateFloatAsState(if (listening) 0.7f + 0.5f * voiceLevel else 0f, GlassMotion.fade(), label = "voice")
-                    if (pulse > 0f) Box(Modifier.size(40.dp).graphicsLayer { scaleX = pulse; scaleY = pulse }.clip(CircleShape).background(p.accent.copy(alpha = 0.25f)))
+                    if (pulse > 0f) Box(Modifier.size(BOX_BUTTON).graphicsLayer { scaleX = pulse; scaleY = pulse }.clip(CircleShape).background(p.accent.copy(alpha = 0.25f)))
                     Icon(Icons.Rounded.Mic, null, Modifier.size(22.dp), tint = if (listening) p.accent else p.secondary)
                 }
-                Box(
-                    Modifier.pressScale().size(40.dp).clip(CircleShape).clickable(role = Role.Button) { pick.launch(arrayOf("*/*")) }.semantics { contentDescription = "Attach a file" },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.AttachFile, null, Modifier.size(22.dp), tint = p.secondary) }
                 AnimatedVisibility(
-                    draft.isNotBlank() || attachments.isNotEmpty() || busy,
-                    Modifier.align(Alignment.Bottom),
+                    sendShown,
                     enter = scaleIn(GlassMotion.settle(), initialScale = 0.6f) + fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandHorizontally(GlassMotion.settle()),
                     exit = scaleOut(GlassMotion.fade(), targetScale = 0.6f) + fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkHorizontally(GlassMotion.settle()),
                 ) {
@@ -552,6 +572,7 @@ fun GlassChat(
                             }.semantics { contentDescription = if (stop) "Stop" else "Send" },
                         contentAlignment = Alignment.Center,
                     ) { Icon(if (stop) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = if (stop) MaterialTheme.colorScheme.error else p.accentText) }
+                }
                 }
             }
         }
@@ -723,14 +744,14 @@ private fun GlassChatRows(
                 exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.settle()),
             ) {
                 Row(Modifier.padding(vertical = 4.dp).semantics(mergeDescendants = true) { contentDescription = "Working" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WorkingSpinner(18)
+                    WorkingSpinner(22)
                     // Why the agent waits: a failed request that goes again, with its cause and the time to the next try. An agent
                     // that reports no retries (Antigravity, Cursor, Hermes, DeepSeek) still gets a cause while the phone is offline.
                     val online by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).syncNetwork.online.collectAsState()
                     val why = working?.detail ?: if (!online) "No internet. The agent waits for the network." else null
                     androidx.compose.animation.Crossfade(why, Modifier.weight(1f), animationSpec = GlassMotion.fade(), label = "workingWhy") { w ->
                         if (w != null) Text(w, style = GlassTokens.footnote, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        else Text("Thinking", style = GlassTokens.subhead, color = p.secondary, maxLines = 1)
+                        else ShimmerText("Thinking", style = GlassTokens.subhead, color = p.secondary)
                     }
                 }
             }
@@ -824,18 +845,18 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                 Text(r!!, Modifier.popIn(popped).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.gap, vertical = 4.dp), style = GlassTokens.body)
             }
-        } ?: Column(Modifier.fillMaxWidth(0.94f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        } ?: Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // A quick reaction before the text sits on your message, not in this bubble.
             val body = splitReaction(item.text).second
             // A streaming reply shows at a steady pace (smoothReveal), for every agent; the final reply finishes it.
             val shown = smoothReveal(item.key, body, item.id == "live")
             val live = item.id == "live" || shown.length < body.length
-            // Text goes in bubbles. Images go in their own row between them, with no bubble around them.
+            // The text of a reply sits on the ground with no bubble (the user asked, after the Claude app): only your messages and
+            // the thinking text have bubbles. Images go in their own row between the text parts.
             val parts = remember(shown) { replyParts(shown) }
             parts.forEachIndexed { i, part -> when (part) {
                 is ReplyPart.Pictures -> Box(Modifier.popIn(popped)) { GlassImageRow(part.srcs, mttyd, start = true) }
-                // The bubble is as wide as its text, up to the column (a code block or a table fills it).
-                is ReplyPart.Text -> Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
+                is ReplyPart.Text -> Box(Modifier.fillMaxWidth().popIn(popped).padding(horizontal = REPLY_INSET)) {
                     // Inline code, file names and links take the accent,. The Glass theme keeps `primary` neutral for controls.
                     // Remember the scheme: a new one on each recomposition rebuilt every reply on each key, keyboard frame and tool call.
                     // One scheme while the theme and accent stay.
@@ -851,7 +872,7 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
                 }
             } }
             // The copy button and the time, under a finished reply.
-            if (item.id != "live") Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (item.id != "live") Row(Modifier.offset(x = REPLY_INSET - REPLY_ACTION_PAD), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 GlassCopy(body, p)
                 GlassReadAloud(item.key, body, p)
                 item.ts?.let { Text(formatTime(it), style = GlassTokens.caption1, color = p.secondary) }
@@ -1464,6 +1485,14 @@ private fun ToolInset(text: String, style: androidx.compose.ui.text.TextStyle, c
 
 /** The picture that a tool call reads, or null: a Read of an image file (tools.js gives every agent the Read name and file_path). */
 internal fun pictureOf(t: ChatItem.Tool): String? = t.input["file_path"]?.takeIf { t.name == "Read" && GLASS_IMAGE.containsMatchIn(it) }
+
+/** Ours: a round button in the message box. */
+private val BOX_BUTTON = 40.dp
+
+/** Ours: the side inset of reply text, which has no bubble. */
+private val REPLY_INSET = 4.dp
+/** Ours: the space from the edge of a 32 dp action button to its icon, so the first action under a reply lines up with the text. */
+private val REPLY_ACTION_PAD = 8.dp
 
 /** Ours: the most thumbnails in the pill of a run of steps. */
 private const val RUN_THUMBS = 3

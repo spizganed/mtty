@@ -90,6 +90,8 @@ fun SubagentsDialog(subagents: List<ChatItem.Tool>, onPick: (ChatItem.Tool) -> U
  */
 @Composable
 fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
+    // A screen over the chat: the shared menu button of the home hides while it shows.
+    MenuCover()
     val mttyd = LocalMttyd.current ?: return
     val answer by mttyd.subagent.collectAsState()
     val steps = answer?.takeIf { it.tool == tool.id }

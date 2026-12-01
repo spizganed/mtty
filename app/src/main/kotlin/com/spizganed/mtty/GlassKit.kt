@@ -156,7 +156,8 @@ fun GlassFrame(
     var end by remember { mutableFloatStateOf(0f) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding()) {
-        Box(Modifier.fillMaxWidth().heightIn(min = GlassBarHeight).padding(horizontal = GlassTokens.margin), contentAlignment = Alignment.Center) {
+        // The menu button sits [MENU_TOP] under the status bar, where the shared button of the home draws it ([MenuHost]).
+        Box(Modifier.fillMaxWidth().heightIn(min = GlassBarHeight).padding(start = GlassTokens.margin, end = GlassTokens.margin, top = MENU_TOP - (GlassBarHeight - GlassTokens.hit) / 2), contentAlignment = Alignment.Center) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.onSizeChanged { start = it.width.toFloat() }) {
                     if (menu != null) {
@@ -394,34 +395,9 @@ fun GlassSwitch(checked: Boolean, enabled: Boolean = true, interaction: MutableI
     }
 }
 
-/**
- * The activity indicator: an accent arc that fades to clear at its tail and turns at an even speed on a dim track.
- * The angle is read in the draw phase, so each frame redraws and never recomposes. Reduce Motion: it holds still.
- */
+/** The activity indicator: the working mark ([WorkingMark]), one style for every busy place. */
 @Composable
-fun GlassSpinner(size: Dp = 20.dp) {
-    val p = glassPaletteOf()
-    val turn = if (Motion.reduced()) null else rememberInfiniteTransition(label = "spinner").animateFloat(
-        0f, 360f, infiniteRepeatable(tween(GLASS_SPIN_MS, easing = LinearEasing)), label = "spin",
-    )
-    val head = p.accent
-    val tail = remember(head) { Brush.sweepGradient(0f to head.copy(alpha = 0f), GLASS_ARC to head, 1f to head.copy(alpha = 0f)) }
-    Canvas(Modifier.size(size).semantics { contentDescription = "Working" }) {
-        val w = this.size.minDimension * GLASS_STROKE
-        val box = androidx.compose.ui.geometry.Size(this.size.width - w, this.size.height - w)
-        val at = Offset(w / 2, w / 2)
-        drawArc(head.copy(alpha = GLASS_TRACK), 0f, 360f, false, at, box, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
-        rotate(turn?.value ?: 0f) {
-            drawArc(tail, 0f, GLASS_ARC * 360f, false, at, box, style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = StrokeCap.Round))
-        }
-    }
-}
-
-/** Ours: one turn of the activity indicator in ms, its arc as a part of the circle, stroke as a part of its size, track alpha. */
-private const val GLASS_SPIN_MS = 900
-private const val GLASS_ARC = 0.75f
-private const val GLASS_STROKE = 0.14f
-private const val GLASS_TRACK = 0.16f
+fun GlassSpinner(size: Dp = 20.dp) = WorkingMark(size)
 
 /** A row that is one action, its label in the label color or red (Apple: a button in a list). */
 @Composable
@@ -589,7 +565,9 @@ internal fun FadeDialog(
     if (inWindow) {
         WindowOverlay {
             androidx.activity.compose.BackHandler(!closing) { close() }
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }.then(if (closing) Modifier.pointerInput(Unit) { swallowTouches() } else Modifier)) { content(close) }
+            // Content with its own exit motion (the drawer panel slides, its dim part follows the slide) does not fade as a whole:
+            // a fade of the panel hid its slide, and the close looked like a quick disappearance.
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (exit != null) 1f else fade.value }.then(if (closing) Modifier.pointerInput(Unit) { swallowTouches() } else Modifier)) { content(close) }
         }
         return
     }

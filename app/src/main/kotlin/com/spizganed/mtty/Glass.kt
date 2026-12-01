@@ -145,6 +145,10 @@ object GlassTokens {
     val smallButton: Dp = 32.dp
     /** Ours: the alpha of a popup menu and an alert: see-through, and the text still reads over a busy chat. */
     const val POPUP_ALPHA = 0.86f
+    /** Ours: the alpha of the dark fill of the menu drawer: the screen shows through only faintly: at 0.84 the text behind fought the rows (no blur source in the overlay). */
+    const val DRAWER_FILL = 0.94f
+    /** Ours: the wash of the label colour under a selected flat row (the session on screen in the drawer). */
+    const val SELECTED = 0.12f
     /** Apple, HIG Typography: iOS text styles at the default size, in points (size, leading). Weights are Apple's. */
     val largeTitle = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold)
     val title2 = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
@@ -238,6 +242,15 @@ object GlassMotion {
     @Composable
     fun <T> collapse(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
         if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(Motion.SMALL, easing = androidx.compose.animation.core.FastOutLinearInEasing)
+
+    /**
+     * The close of the menu drawer: the push spring with no overshoot. It takes the speed of a fling as its start speed, so the
+     * panel leaves at the speed of the finger; from rest it slides the whole way in about 300 ms.
+     */
+    @Composable
+    fun <T> drawerClose(): androidx.compose.animation.core.AnimationSpec<T> =
+        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = DRAWER_STIFFNESS)
+    private const val DRAWER_STIFFNESS = 500f
 
     /** Ours: the spring of a push and of a tab change. No overshoot, so a screen stops at its edge; it keeps the speed of the finger. */
     private const val PUSH_STIFFNESS = 300f
@@ -473,14 +486,14 @@ internal fun Modifier.pressScale(amount: Float = GlassMotion.PRESS_BUTTON): Modi
 
 /** A round glass button with an icon. 44 dp: the smallest hit region of Apple. [label] is the accessibility label. */
 @Composable
-fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color? = null) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     Box(
         modifier.pressScale().size(GlassTokens.hit).glass(CircleShape, pressed)
             .clickable(src, null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, null, Modifier.size(22.dp), tint = glassPaletteOf().label) }
+    ) { Icon(icon, null, Modifier.size(22.dp), tint = tint ?: glassPaletteOf().label) }
 }
 
 /** A [GlassIconButton] that switches between a chat and its terminal: a tap records its center in the [SwitchMemory] of the window. */
@@ -686,7 +699,9 @@ internal fun GlassShell(
     // Settings, Appearance: "Glass blur" off gives the flat translucent fill (also the answer for a slow phone).
     val blurContext = androidx.compose.ui.platform.LocalContext.current
     val blurOn = rememberPref(remember { blurContext.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, "glass_blur") { it.getBoolean("glass_blur", true) }
-    androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blurOn) hazeState else null)) {
+    val menuHost = remember { MenuHost() }
+    val hot = rememberPhoneHot()
+    androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blurOn && !hot) hazeState else null), LocalMenuHost provides menuHost) {
         // A swipe to the right on a top page opens the menu drawer, as on a chat (drawerSwipe). A chat has its own.
         Box(Modifier.fillMaxSize().background(p.content).drawerSwipe(enabled = chat == null && !newChat) { drawer = true }) {
             // A switch between two open chats keeps the same GlassChat (one content key for every chat): only its list slides,
@@ -717,9 +732,19 @@ internal fun GlassShell(
                     }
                 }
             }
+            // The one menu button, above the screens: it stays in place and keeps its look while they change ([MenuHost]).
+            androidx.compose.animation.AnimatedVisibility(
+                menuHost.slots > 0 && menuHost.covers == 0, Modifier.statusBarsPadding().padding(start = GlassTokens.margin, top = MENU_TOP),
+                enter = androidx.compose.animation.fadeIn(GlassMotion.fade()), exit = androidx.compose.animation.fadeOut(GlassMotion.fade()),
+            ) {
+                Box {
+                    GlassIconButton(Icons.Rounded.Menu, unreadCount(sessions, chat).let { if (it == 0) "Open menu" else "Open menu, $it new" }, openMenu)
+                    unreadCount(sessions, chat).takeIf { it > 0 }?.let { GlassCountBadge(it, accent = true) }
+                }
+            }
             // The messages of the home pages (Undo of a close, a trash, a clone). A chat shows them in its own host, over its composer.
             if (shown == null) GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = GlassTokens.margin))
-            if (drawer) SessionsDrawer(sessions, null, ::open, page = GLASS_TABS[tab].id) { drawer = false }
+            if (drawer) SessionsDrawer(sessions, chat, { s -> if (s.name != chat) open(s) }, page = if (shown == null) GLASS_TABS[tab].id else null) { drawer = false }
             GlassSheet(failedRun != null, onDismiss = { failedRun = null }) { _ -> failedRun?.let { GlassFailedRun(it) } }
         }
     }
@@ -744,8 +769,9 @@ private const val NEW_CHAT = "\u0000new"
 private const val CHAT_PAGE = "\u0000chat"
 
 /**
- * One chat in a list of chats: its own rounded card (the user asked for separate rows; the list puts [GlassTokens.cardGap]
- * between them), with the brand mark, a title, one detail line and a short note at the end.
+ * One chat in a list of chats: a flat row on the ground, as the Claude app lists its chats (the user asked: glass only on the
+ * floating parts, flat rows), with the brand mark, a title, one detail line and a short note at the end. A touch shows a
+ * rounded wash.
  */
 @Composable
 internal fun GlassGroupRow(
@@ -755,7 +781,7 @@ internal fun GlassGroupRow(
 ) {
     traceBegin("Chats:groupRow")
     val p = glassPaletteOf()
-    Column(modifier.pressScale(GlassMotion.PRESS_CARD).fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group)) {
+    Column(modifier.pressScale(GlassMotion.PRESS_CARD).fillMaxWidth().clip(RoundedCornerShape(GlassTokens.fieldRadius))) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
@@ -975,9 +1001,41 @@ fun androidx.compose.foundation.layout.BoxScope.GlassCountBadge(n: Int, accent: 
     )
 }
 
-/** The menu button of a page bar or a session bar. [unread]: the sessions with a reply not seen yet, as an accent count. */
+/**
+ * The one menu button of the Glass home ([GlassShell] draws it above the screen switcher), so a change of screen never draws
+ * it again: a button inside each screen flashed white while its new blur source was still empty (the user). The bars keep a
+ * slot of its size ([GlassMenuIconButton]); while a slot is on screen and nothing covers the bars ([MenuCover]), the button shows.
+ */
+@androidx.compose.runtime.Stable
+class MenuHost {
+    var slots by androidx.compose.runtime.mutableIntStateOf(0)
+    var covers by androidx.compose.runtime.mutableIntStateOf(0)
+}
+
+internal val LocalMenuHost = androidx.compose.runtime.staticCompositionLocalOf<MenuHost?> { null }
+
+/** Hides the shared menu button while this is composed: a screen or sheet over the bars of the home (a subagent, a sheet). */
+@Composable
+fun MenuCover() {
+    val host = LocalMenuHost.current ?: return
+    androidx.compose.runtime.DisposableEffect(host) { host.covers++; onDispose { host.covers-- } }
+}
+
+/** The top of the shared menu button under the status bar: the bars place their slot at the same height. */
+internal val MENU_TOP = 8.dp
+
+/**
+ * The menu button of a page bar or a session bar. [unread]: the sessions with a reply not seen yet, as an accent count.
+ * Inside the Glass home it is only a slot: the home draws the one shared button there ([MenuHost]).
+ */
 @Composable
 fun GlassMenuIconButton(label: String, unread: Int, onClick: () -> Unit) {
+    val host = LocalMenuHost.current
+    if (host != null) {
+        androidx.compose.runtime.DisposableEffect(host) { host.slots++; onDispose { host.slots-- } }
+        Spacer(Modifier.size(GlassTokens.hit))
+        return
+    }
     Box {
         GlassIconButton(Icons.Rounded.Menu, if (unread == 0) label else "$label, $unread new", onClick)
         if (unread > 0) GlassCountBadge(unread, accent = true)
@@ -988,3 +1046,22 @@ fun GlassMenuIconButton(label: String, unread: Int, onClick: () -> Unit) {
 @Composable
 fun androidx.compose.foundation.lazy.LazyItemScope.glassItem(): Modifier =
     Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())
+
+/**
+ * True while the phone is hot (thermal status MODERATE or worse): the blur of the glass turns off and the flat translucent fill
+ * shows, so the GPU does less while the phone cools. Android throttles the CPU at these levels; the blur was the largest GPU
+ * cost of a frame (local/OPTIMIZATION-REPORT.md). It comes back when the status drops.
+ */
+@Composable
+internal fun rememberPhoneHot(): Boolean {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val power = remember { context.getSystemService(android.os.PowerManager::class.java) }
+    if (android.os.Build.VERSION.SDK_INT < 29) return false // the thermal status came in Android 10
+    var hot by remember { mutableStateOf((power?.currentThermalStatus ?: 0) >= android.os.PowerManager.THERMAL_STATUS_MODERATE) }
+    androidx.compose.runtime.DisposableEffect(power) {
+        val listener = android.os.PowerManager.OnThermalStatusChangedListener { hot = it >= android.os.PowerManager.THERMAL_STATUS_MODERATE }
+        power?.addThermalStatusListener(context.mainExecutor, listener)
+        onDispose { power?.removeThermalStatusListener(listener) }
+    }
+    return hot
+}

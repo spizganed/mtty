@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- The orange of the app icon (art/icon.py): the accent of the Glass palette, FF9F0A. -->
+  <color name="icon_orange">#FF9F0A</color>
+</resources>
