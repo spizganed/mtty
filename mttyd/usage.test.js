@@ -134,3 +134,9 @@ test('headlessWorking: a retry shows its count', async () => {
   assert.equal(headlessWorking({ busy: true, since: 0, retry: null }, 5000).working.detail, null);
   assert.equal(headlessWorking({ busy: false, retry: { attempt: 1 } }, 5000).working, null);
 });
+
+test('headlessWorking: a silent agent that reports its own retries gets no "No answer" line (a long think)', () => {
+  const st = { busy: true, lastAt: 1000, sentAt: 500, pending: new Map(), running: new Set() };
+  assert.match(headlessWorking(st, 40_000).working.detail, /No answer from the service/);
+  assert.equal(headlessWorking(st, 40_000, { retries: true }).working.detail, null);
+});

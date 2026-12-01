@@ -53,12 +53,12 @@ fun AccountsPanel(mttyd: Mttyd, accounts: List<Account>) {
             title = { Text("${a.name} token") },
             text = {
                 Column {
-                    Text("Make a token with the button below. Then paste it here. It stays in this Linux system.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small)
+                    Text("Make a token with the button below. Then paste it here. It stays in this Linux system.", style = GlassTokens.footnote, color = glassPaletteOf().secondary)
                     Spacer(Modifier.height(Space.sm))
                     if (a.id == "gitlab") {
                         Text(
                             "GitLab sets the token to expire in 30 days. Pick a later date in the form, or the sign-in stops working then.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
+                            style = GlassTokens.footnote, color = glassPaletteOf().secondary,
                         )
                         Spacer(Modifier.height(Space.sm))
                     }
@@ -85,7 +85,7 @@ private fun GlassGitAccounts(mttyd: Mttyd, accounts: List<Account>, onToken: (Ac
     val uri = LocalUriHandler.current
     if (accounts.any { !it.installed }) GlassGroup(footer = "Agents can then clone, push and open pull requests.") {
         row {
-            if (accounts.any { it.state == "installing" }) GlassRow("Installing gh and glab", trailing = { WorkingSpinner() })
+            if (accounts.any { it.state == "installing" }) GlassEnter { GlassRow("Installing gh and glab", trailing = { WorkingSpinner() }) }
             else GlassRow("gh and glab are not installed", trailing = { GlassButton("Install") { mttyd.accountSetup.installGit() } })
         }
     }
@@ -98,7 +98,7 @@ private fun GlassGitAccounts(mttyd: Mttyd, accounts: List<Account>, onToken: (Ac
                     row { GlassActionRow("Sign out", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Logout, destructive = true) { mttyd.accountSetup.logout(a.id) } }
                 }
                 a.state == "waiting" -> {
-                    if (a.code == null) row { GlassRow("Asking ${a.name} for a code", trailing = { WorkingSpinner() }) }
+                    if (a.code == null) row { GlassEnter { GlassRow("Asking ${a.name} for a code", trailing = { WorkingSpinner() }) } }
                     else {
                         row {
                             Column(Modifier.padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -110,11 +110,11 @@ private fun GlassGitAccounts(mttyd: Mttyd, accounts: List<Account>, onToken: (Ac
                                 }
                             }
                         }
-                        row { GlassRow("Waiting for you", trailing = { WorkingSpinner() }) }
+                        row { GlassEnter { GlassRow("Waiting for you", trailing = { WorkingSpinner() }) } }
                     }
                     row { GlassActionRow("Cancel", icon = androidx.compose.material.icons.Icons.Rounded.Close) { mttyd.accountSetup.cancel(a.id) } }
                 }
-                a.state == "working" -> row { GlassRow("Signing in", trailing = { WorkingSpinner() }) }
+                a.state == "working" -> row { GlassEnter { GlassRow("Signing in", trailing = { WorkingSpinner() }) } }
                 else -> {
                     if (a.id == "github") row { GlassActionRow("Connect with a code") { mttyd.accountSetup.login(a.id) } }
                     row { GlassActionRow(if (a.id == "github") "Use a token" else "Connect with a token") { onToken(a) } }
@@ -122,4 +122,17 @@ private fun GlassGitAccounts(mttyd: Mttyd, accounts: List<Account>, onToken: (Ac
             }
         }
     }
+}
+
+/**
+ * A part that fades and grows in when it first shows (a row with a spinner while a sign-in or an install runs). The caller
+ * decides when it shows; it leaves with its group, which animates its size.
+ */
+@Composable
+internal fun GlassEnter(content: @Composable () -> Unit) {
+    val shown = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
+    androidx.compose.animation.AnimatedVisibility(
+        shown,
+        enter = androidx.compose.animation.fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
+    ) { content() }
 }

@@ -124,8 +124,12 @@ internal fun StorageSpace(mttyd: Mttyd) {
                 })
             }
         }
-        if (looking) row { GlassRow("Looking for more", trailing = { GlassSpinner() }) }
-        else if (items.isEmpty()) row { GlassRow("Nothing to clean", icon = Icons.Rounded.Check) }
+        // The two states share one row and cross-fade; the group animates its size when rows leave.
+        if (looking || items.isEmpty()) row {
+            androidx.compose.animation.Crossfade(looking, animationSpec = GlassMotion.fade(), label = "cleanState") { l ->
+                if (l) GlassRow("Looking for more", trailing = { GlassSpinner() }) else GlassRow("Nothing to clean", icon = Icons.Rounded.Check)
+            }
+        }
     }
 
     // The auto clean of /tmp (mttyd tmpclean.js): this Linux system never empties /tmp by a boot, so mttyd does it.

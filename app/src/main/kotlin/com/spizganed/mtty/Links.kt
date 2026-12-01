@@ -52,3 +52,12 @@ internal fun rememberPermissionAsk(permission: String, onResult: (Boolean) -> Un
 
 /** Ours: an answer faster than this came with no dialog (no person taps that fast). */
 private const val NO_DIALOG_MS = 400L
+
+/**
+ * Runs [check] when the screen shows and each time the app comes back to the front. For a state that only a system screen
+ * changes (a permission, a setting): a 1 s poll kept the CPU awake while the page was open.
+ */
+@androidx.compose.runtime.Composable
+internal fun ResumeCheck(check: () -> Unit) {
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { check(); onPauseOrDispose { } }
+}

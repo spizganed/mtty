@@ -46,6 +46,11 @@ import androidx.compose.ui.unit.dp
  * the message box with files and the microphone, other sessions, and a new session.
  */
 class BubbleActivity : ComponentActivity() {
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        FrameRatePolicy.onTouch(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
     private var session: String? = null
     private var term: Term? = null
 
@@ -137,7 +142,7 @@ class BubbleActivity : ComponentActivity() {
                         }
                     }
                 } else GlassTheme(keepAccent = true) {
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    Box(Modifier.fillMaxSize().fastVote().background(MaterialTheme.colorScheme.background)) {
                         Column(Modifier.fillMaxSize().sessionInsets(terminal)) {
                             SessionColumnContent(
                                 mttyd, term, launch, sessionWindow, session, terminal, snackbar, host,

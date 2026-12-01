@@ -1066,10 +1066,16 @@ class Mttyd(private val url: String) {
     /** The last chat of each session, so a switch shows it at once. mttyd then sends a reset that replaces it. */
     private val chatCache = HashMap<String, List<ChatItem>>()
 
+    /** The first message of New Chat: it went with the start (`new` with "text"). The next chat that opens shows it at once. */
+    @Volatile var firstMessage: String? = null
+
     fun attach(name: String) {
         // The chat and the usage on screen belong to the session before: drop them, so they do not show under the new one.
         if (wanted.value != name) {
             chat.value = chatCache[name].orEmpty(); usage.value = null; working.value = null
+            // A chat that New Chat started: its first message shows as a bubble on its way until the transcript line replaces it
+            // (merge matches it by its words).
+            firstMessage?.let { t -> firstMessage = null; chat.value = chat.value + ChatItem.User("${PENDING}first", t, System.currentTimeMillis(), send = Send.Sending) }
             settling = name; settleUntil = System.currentTimeMillis() + SETTLE_MS
             // The chat of the new session is asked for at once. The terminal view attaches later, after the frame that shows the
             // new screen, and its attach follows the same session again.
@@ -1236,6 +1242,9 @@ class Mttyd(private val url: String) {
         events.tryEmit(Event.Failed("No link to the Linux system. It starts again: try once more in a moment."))
     }
 
+    /** Drops the decoded images (each up to 2048 px, about 16 MB). A screen that shows one asks again ([rememberPic]). */
+    fun dropImages() = images.clear()
+
     /** Asks mttyd for an image once. The result lands in [images]. */
     fun image(src: String) {
         if (src in images) return
@@ -1299,4 +1308,12 @@ internal class ClosedSessions {
     fun listed(listed: Collection<String>) { names.removeAll(listed.toSet()) }
 
     operator fun contains(session: String) = session in names
+}
+
+/** The image [src] from mttyd: asks for it when it is not in memory (the first time, and again after [Mttyd.dropImages]). */
+@androidx.compose.runtime.Composable
+internal fun rememberPic(mttyd: Mttyd, src: String): Pic {
+    val pic = mttyd.images[src]
+    androidx.compose.runtime.LaunchedEffect(src, pic == null) { if (pic == null) mttyd.image(src) }
+    return pic ?: Pic.Loading
 }

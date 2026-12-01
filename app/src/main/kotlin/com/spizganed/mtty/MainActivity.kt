@@ -7,7 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.view.View
+import android.view.MotionEvent
 import android.provider.OpenableColumns
 import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
@@ -176,7 +176,6 @@ internal object Motion {
     }
     /** A new bubble: a spring with a small overshoot. */
     fun <T> pop() = spring<T>(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow)
-    fun <T> settle() = spring<T>(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)
 }
 
 
@@ -197,6 +196,8 @@ internal fun rememberBackPreview(enabled: Boolean, current: Any?, onBack: () -> 
     val b = remember { BackPreview() }
     val scope = rememberCoroutineScope()
     val back by androidx.compose.runtime.rememberUpdatedState(onBack)
+    val closeSpec = GlassMotion.collapse<Float>()
+    val cancelSpec = GlassMotion.fade<Float>()
     val now by androidx.compose.runtime.rememberUpdatedState(current)
     androidx.activity.compose.PredictiveBackHandler(enabled) { events ->
         try {
@@ -206,9 +207,9 @@ internal fun rememberBackPreview(enabled: Boolean, current: Any?, onBack: () -> 
                 b.progress.snapTo(e.progress)
             }
             back()
-            scope.launch { b.progress.animateTo(0f, tween(Motion.PAGE)) }
+            scope.launch { b.progress.animateTo(0f, closeSpec) }
         } catch (c: kotlinx.coroutines.CancellationException) {
-            scope.launch { b.progress.animateTo(0f, tween(Motion.SMALL)) }
+            scope.launch { b.progress.animateTo(0f, cancelSpec) }
             throw c
         }
     }
@@ -247,7 +248,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MeowTheme { NoTestKeyboard { androidx.compose.runtime.CompositionLocalProvider(LocalSwitchMemory provides app.mainWindow.switch) {
                 val installed by app.userland.installed.collectAsState()
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                Box(Modifier.fillMaxSize().fastVote().background(MaterialTheme.colorScheme.background)) {
                     CrashDialog()
                     when {
                         installed != null -> {
@@ -288,17 +289,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        FrameRatePolicy.onTouch(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
     /**
-     * Asks for the fastest refresh rate of the screen, at the same resolution. On Android 15 and later the
-     * views also vote a frame rate category, and "normal" means 60 Hz on some phones, so ask for "high".
+     * Before Android 15: asks for the fastest refresh rate of the screen, at the same resolution, for every frame. On Android 15
+     * and later the screens vote a rate only while the user touches them ([FrameRatePolicy]).
      */
     private fun fastestDisplayMode() {
+        if (Build.VERSION.SDK_INT >= 35) return
         val now = display.mode
         val best = display.supportedModes
             .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
             .maxByOrNull { it.refreshRate } ?: return
         window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
-        if (Build.VERSION.SDK_INT >= 35) window.decorView.requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -412,7 +418,7 @@ private fun Main(
         onDismissRequest = { killedNotice = false },
         title = { Text("Android stopped mtty") },
         text = { Text("The phone ran low on memory and ended the app. Your open chats start again on their saved conversations. Close other apps to avoid this.") },
-        confirmButton = { androidx.compose.material3.TextButton({ killedNotice = false }) { Text("OK") } },
+        confirmButton = { GlassAlertButton("OK", main = true) { killedNotice = false } },
     )
     // Linux does not start on this phone (the fastroot self test, Userland.selfTest): say why, and how to get the logs.
     val userland = (appContext as App).userland
@@ -422,7 +428,7 @@ private fun Main(
             onDismissRequest = { userland.startProblem.value = null },
             title = { Text("Linux did not start") },
             text = { Text("$problem\n\nAn Android update can cause this. Send the logs from Settings, Errors and logs, so it can be fixed.") },
-            confirmButton = { androidx.compose.material3.TextButton({ userland.startProblem.value = null }) { Text("Close") } },
+            confirmButton = { GlassAlertButton("Close", main = true) { userland.startProblem.value = null } },
         )
     }
     // A newer release on GitHub: offered once, at most every 6 hours (AppUpdate). The Dev build does not check.
@@ -709,7 +715,7 @@ internal fun SessionMenu(open: Boolean, onDismiss: () -> Unit, closeLabel: Strin
         // Only while the terminal shows: the search finds text in its history.
         if (onSearch != null) GlassMenuItem("Find", androidx.compose.material.icons.Icons.Rounded.Search) { onDismiss(); onSearch() }
         // The agent goes on with the same conversation in chat only (no terminal screen).
-        if (onChatOnly != null) GlassMenuItem("Continue in chat only", androidx.compose.material.icons.Icons.Rounded.ChatBubbleOutline) { onDismiss(); onChatOnly() }
+        if (onChatOnly != null) GlassMenuItem("Continue in Chat Only", androidx.compose.material.icons.Icons.Rounded.ChatBubbleOutline) { onDismiss(); onChatOnly() }
         GlassMenuItem(closeLabel, androidx.compose.material.icons.Icons.Rounded.Close, destructive = true) { onDismiss(); onClose() }
     }
 }
@@ -796,7 +802,6 @@ private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolea
     val cs = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val s by animateFloatAsState(if (pressed) 0.9f else 1f, if (pressed) tween(Motion.PRESS) else Motion.pop(), label = "press")
     val cap = capColor()
     // Glass: grey keys with a glass edge; a latched key (Ctrl, Alt, Shift on) is an accent tint with accent text, and a press
     // flashes grey.
@@ -808,7 +813,7 @@ private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolea
     )
     val ink = if (latched) p.accentText else cs.onSurface
     Box(
-        Modifier.weight(1f).height(KeysLayout.height.dp).scale(s).clip(Corners.medium).background(fill)
+        Modifier.weight(1f).height(KeysLayout.height.dp).pressScale(GlassMotion.PRESS_BUTTON).clip(Corners.medium).background(fill)
             .border(androidx.compose.foundation.BorderStroke(GlassTokens.hairline, glassEdgeBrush(p)), Corners.medium)
             .then(
                 // A hold key (the desktop): the key goes down with the finger and up with it, so a game sees a held key.
@@ -854,43 +859,42 @@ private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolea
 }
 
 /** The user's GitHub repos from `gh repo list`. A tap clones the repo into ~/projects. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RepoSheet(mttyd: Mttyd, have: Set<String>, onDismiss: () -> Unit) {
     val repos by mttyd.repos.collectAsState()
     var filter by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { mttyd.send("repos") }
-    ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.padding(horizontal = Space.lg).padding(bottom = Space.xl)) {
-            Text("Clone from GitHub", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(Space.sm))
+    // The sheet slides in once it is composed, and slides out before it leaves the composition (as GoKeySheet).
+    var shown by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
+    val reduced = Motion.reduced()
+    LaunchedEffect(Unit) { shown = true }
+    LaunchedEffect(closing) {
+        if (!closing) return@LaunchedEffect
+        shown = false
+        kotlinx.coroutines.delay(if (reduced) 0L else Motion.SCREEN.toLong())
+        onDismiss()
+    }
+    GlassSheet(shown, onDismiss = { closing = true }) { _ ->
+        Column(Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.margin).verticalScroll(rememberScrollState())) {
+            Text("Clone from GitHub", Modifier.padding(bottom = GlassTokens.gap), style = GlassTokens.headline, color = glassPaletteOf().label)
             OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth(), label = { Text("Filter") }, singleLine = true)
-            val list = repos
-            if (list == null) {
-                Text("Loading repos…", Modifier.padding(vertical = Space.xl), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                LazyColumn(Modifier.heightIn(max = 420.dp).padding(top = Space.sm)) {
-                    items(list.filter { it.name.contains(filter, ignoreCase = true) }, key = { it.name }) { r ->
-                        val short = r.name.substringAfter('/')
-                        val cloned = short in have
-                        Column(
-                            Modifier.fillMaxWidth().padding(vertical = Space.xs).clip(Corners.large)
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable(enabled = !cloned) {
-                                    mttyd.send("project-clone", "repo" to r.name)
-                                    onDismiss()
-                                }.padding(horizontal = Space.lg, vertical = Space.md),
-                        ) {
-                            Text(r.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                listOfNotNull(
+            Spacer(Modifier.height(GlassTokens.gap))
+            androidx.compose.animation.Crossfade(repos, animationSpec = GlassMotion.fade(), label = "repos") { list ->
+                if (list == null) GlassSkeletonRows()
+                else GlassGroup {
+                    list.filter { it.name.contains(filter, ignoreCase = true) }.forEach { r ->
+                        row {
+                            val cloned = r.name.substringAfter('/') in have
+                            GlassRow(
+                                r.name,
+                                detail = listOfNotNull(
                                     if (r.private) "private" else "public",
                                     if (cloned) "in ~/projects already" else null,
                                     r.description.ifBlank { null },
                                 ).joinToString(" · "),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = TextSize.caption,
-                                maxLines = 2,
+                                enabled = !cloned, copy = false,
+                                onClick = { mttyd.send("project-clone", "repo" to r.name); onDismiss() },
                             )
                         }
                     }

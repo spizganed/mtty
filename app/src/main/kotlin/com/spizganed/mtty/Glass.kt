@@ -169,6 +169,12 @@ object GlassTokens {
     val margin: Dp = 16.dp
     val gap: Dp = 12.dp
     val rowHeight: Dp = 56.dp
+    /** The vertical padding of a row, and the mark sizes of a row: every row of the app uses them. */
+    val rowPad: Dp = 10.dp
+    val rowIcon: Dp = 24.dp
+    val rowChevron: Dp = 22.dp
+    /** The icon in a pill ([GlassPill], [GlassPickPill]) and in a small button. */
+    val pillIcon: Dp = 16.dp
     /** A compact row ([GlassRow] compact): the sessions of the menu drawer. Still above the 44 dp hit region. */
     val compactRow: Dp = 48.dp
     /** The mark at the start of a compact row. */
@@ -700,8 +706,8 @@ internal fun GlassShell(
                         ". Your next message sends all of them again: on a plan it uses a large part of your limit, on an API key it costs more. A new chat is cheaper.",
                 )
             },
-            confirmButton = { androidx.compose.material3.TextButton({ bigChat = null; resumeNow(e) }) { Text("Resume Anyway") } },
-            dismissButton = { androidx.compose.material3.TextButton({ bigChat = null }) { Text("Cancel") } },
+            confirmButton = { GlassAlertButton("Resume Anyway", main = true) { bigChat = null; resumeNow(e) } },
+            dismissButton = { GlassAlertButton("Cancel") { bigChat = null } },
         )
     }
     // Settings, Appearance: "Glass blur" off gives the flat translucent fill (also the answer for a slow phone).
@@ -718,9 +724,11 @@ internal fun GlassShell(
             androidx.compose.animation.AnimatedContent(
                 shown, Modifier.fillMaxSize(),
                 // A step back slides back, every other change slides forward (Tools from a chat is a step forward).
-                // New Chat turns into its chat in place: a cross fade, no slide (the message box stays where it is).
+                // New Chat is one place with the home pages and with its chat: it turns into them in place, with no slide (the user
+                // asked: one adaptable screen, not a jump to another screen).
                 transitionSpec = {
-                    if (initialState == NEW_CHAT && isChat(targetState)) GlassMotion.morph() else GlassMotion.push(forward = !nav.lastBack, reduced)
+                    val morph = (initialState == NEW_CHAT && (targetState == null || isChat(targetState))) || (initialState == null && targetState == NEW_CHAT)
+                    if (morph) GlassMotion.morph() else GlassMotion.push(forward = !nav.lastBack, reduced)
                 }, label = "glassPush",
                 contentKey = { if (isChat(it)) CHAT_PAGE else it },
             ) { name ->
@@ -784,10 +792,10 @@ internal fun GlassGroupRow(
     Column(modifier.pressScale(GlassMotion.PRESS_CARD).fillMaxWidth().clip(RoundedCornerShape(GlassTokens.fieldRadius))) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).combinedClickable(onClick = onClick, onLongClick = onLongClick)
-                .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
+                .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.rowPad),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            brandOfHarness(brand)?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.label, 24.dp); Spacer(Modifier.width(GlassTokens.gap)) }
+            brandOfHarness(brand)?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.label, GlassTokens.rowIcon); Spacer(Modifier.width(GlassTokens.gap)) }
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (pinned) Icon(androidx.compose.material.icons.Icons.Rounded.PushPin, "Pinned", Modifier.size(14.dp), tint = p.secondary)
@@ -891,7 +899,10 @@ internal fun OutlinedTextField(
     )
 }
 
-/** A choice chip in the Glass style: a grey capsule; the picked one is lighter and bold. No accent, no outline (Apple). */
+/**
+ * A choice chip in the Glass style: a grey capsule; the picked one is an accent wash. A chip names a thing (a chat tab, a folder and
+ * its agent), so [label] keeps its spelling and goes through no title-style capitals. A pill that acts or opens a choice is a [GlassPickPill].
+ */
 @Composable
 internal fun GlassChip(label: String, selected: Boolean, brand: String?, icon: ImageVector?, fill: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val p = glassPaletteOf()

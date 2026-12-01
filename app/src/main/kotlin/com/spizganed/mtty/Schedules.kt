@@ -99,8 +99,18 @@ fun SchedulesSettings(mttyd: Mttyd) {
         }
     }
     val installed = agents.filter { it.installed }
-    editing?.let { e -> Column { ScheduleEditor(e, installed, onSave = { mttyd.send("schedule-save", "schedule" to it.json()); editing = null }) { editing = null } }; return }
-    Column {
+    // The editor is a sub-page: it slides in over the list, and the list slides back when it closes.
+    val edit = editing
+    var lastEdit by remember { mutableStateOf(edit) }
+    if (edit != null) lastEdit = edit
+    val reduced = Motion.reduced()
+    androidx.compose.animation.AnimatedContent(
+        edit != null,
+        transitionSpec = { GlassMotion.push(targetState, reduced) },
+        label = "schedule-page",
+    ) { editorShown ->
+    if (editorShown) lastEdit?.let { e -> Column { ScheduleEditor(e, installed, onSave = { mttyd.send("schedule-save", "schedule" to it.json()); editing = null }) { editing = null } } }
+    else Column {
         GlassGroup(footer = if (exact) "A scheduled chat runs on time also when mtty is closed. After a restart of the phone, open mtty once. A run that was missed runs once when the app is back."
             else "Without exact alarms Android can start a scheduled chat some minutes late when mtty is closed. After a restart of the phone, open mtty once.") {
             row {
@@ -114,9 +124,10 @@ fun SchedulesSettings(mttyd: Mttyd) {
                 }
             }
         }
-        if (installed.isEmpty()) GlassNote("Install an agent first (Settings, Agents).")
-        else if (list?.isEmpty() == true) GlassNote("No scheduled chats yet. A scheduled chat sends a prompt to an agent at the time you pick: for example a check of your repos each morning, or a summary every 3 hours.")
-        if (!list.isNullOrEmpty()) GlassGroup(header = "Scheduled") {
+        androidx.compose.animation.Crossfade(if (installed.isEmpty()) 0 else if (list?.isEmpty() == true) 1 else 2, animationSpec = GlassMotion.fade(), label = "schedule-empty") { state ->
+        if (state == 0) GlassNote("Install an agent first (Settings, Agents).")
+        else if (state == 1) GlassNote("No scheduled chats yet. A scheduled chat sends a prompt to an agent at the time you pick: for example a check of your repos each morning, or a summary every 3 hours.")
+        else if (!list.isNullOrEmpty()) GlassGroup(header = "Scheduled") {
             list!!.forEach { s ->
                 row {
                     Box {
@@ -135,6 +146,8 @@ fun SchedulesSettings(mttyd: Mttyd) {
                 }
             }
         }
+        }
+    }
     }
 }
 
@@ -164,7 +177,7 @@ private fun ScheduleEditor(start: Schedule, agents: List<Agent>, onSave: (Schedu
                 var pick by remember { mutableStateOf(false) }
                 GlassRow("Agent", icon = Icons.Rounded.SmartToy, value = agents.firstOrNull { it.id == s.harness }?.name ?: agentLabel(s.harness), chevron = true) { pick = true }
                 GlassDropdownMenu(pick, { pick = false }) {
-                    agents.forEach { a -> GlassMenuItem(a.name, Icons.Rounded.SmartToy, trailing = if (a.id == s.harness) ({ androidx.compose.material3.Icon(Icons.Rounded.Check, null) }) else null) { s = s.copy(harness = a.id); pick = false } }
+                    agents.forEach { a -> GlassMenuItem(a.name, Icons.Rounded.SmartToy, trailing = if (a.id == s.harness) ({ androidx.compose.material3.Icon(Icons.Rounded.Check, null, tint = glassPaletteOf().accent) }) else null) { s = s.copy(harness = a.id); pick = false } }
                 }
             }
         }

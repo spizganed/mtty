@@ -54,10 +54,52 @@ object AppMetrics {
             if (Build.VERSION.SDK_INT >= 31) ms(FrameMetrics.GPU_DURATION) else 0f, total > deadline,
         )
         synchronized(frames) { if (frames.size < MAX_FRAMES) frames.add(f) }
+        if (Build.VERSION.SDK_INT >= 31) Hint.frame(m.getMetric(FrameMetrics.DEADLINE), cpuNanos(m))
+    }
+
+    /** The CPU work of a frame on the UI thread and the RenderThread: every stage except the waits and the GPU. */
+    private fun cpuNanos(m: FrameMetrics) = m.getMetric(FrameMetrics.INPUT_HANDLING_DURATION) + m.getMetric(FrameMetrics.ANIMATION_DURATION) +
+        m.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION) + m.getMetric(FrameMetrics.DRAW_DURATION) + m.getMetric(FrameMetrics.SYNC_DURATION) +
+        m.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION) + m.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION)
+
+    /**
+     * An ADPF session (PerformanceHintManager) for the UI thread and the RenderThread: each frame reports its CPU work against
+     * its deadline, so the CPU governor raises the clock before a frame is late and lowers it when the app is idle. HWUI makes
+     * no session for mtty on this phone (`dumpsys performance_hint` lists none while it draws).
+     */
+    @androidx.annotation.RequiresApi(31)
+    private object Hint {
+        @Volatile var uiTid = 0
+        @Volatile var power: android.os.PerformanceHintManager? = null
+        private var session: android.os.PerformanceHintManager.Session? = null
+        private var target = 0L
+        private var failed = false
+
+        fun frame(deadline: Long, work: Long) {
+            if (failed || deadline <= 0 || work <= 0) return
+            val s = session ?: open(deadline) ?: return
+            if (deadline != target) { target = deadline; runCatching { s.updateTargetWorkDuration(deadline) } }
+            runCatching { s.reportActualWorkDuration(work) }
+        }
+
+        private fun open(deadline: Long): android.os.PerformanceHintManager.Session? {
+            val render = renderThreadTid()
+            val tids = listOf(uiTid, render).filter { it > 0 }.toIntArray()
+            val s = if (tids.isEmpty()) null else runCatching { power?.createHintSession(tids, deadline) }.getOrNull()
+            if (s == null) { failed = true; return null }
+            session = s; target = deadline
+            return s
+        }
+
+        /** The thread id of HWUI's RenderThread, from /proc/self/task/<tid>/comm. */
+        private fun renderThreadTid(): Int = java.io.File("/proc/self/task").listFiles()?.firstOrNull { t ->
+            runCatching { java.io.File(t, "comm").readText().trim() == "RenderThread" }.getOrDefault(false)
+        }?.name?.toIntOrNull() ?: 0
     }
 
     /** Follows the frames of [activity] (each activity calls it in onCreate). */
     fun attach(activity: Activity) {
+        if (Build.VERSION.SDK_INT >= 31 && Hint.uiTid == 0) { Hint.uiTid = android.os.Process.myTid(); Hint.power = activity.getSystemService(android.os.PerformanceHintManager::class.java) }
         runCatching { activity.window.addOnFrameMetricsAvailableListener(listener, Handler(thread.looper)) }
     }
 

@@ -37,7 +37,6 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -90,7 +89,7 @@ internal fun signInStepOf(login: AgentLogin?, signingOut: Boolean): SignInStep? 
 }
 
 /**
- * The sign-in sheet: as tall as its content (at most 85 % of the screen, then it scrolls), over a dimmed screen. The agent mark
+ * The sign-in sheet: a [GlassSheet] (grabber, two detents, swipe down to close) in a window of its own; its content scrolls. The agent mark
  * and the title stay at the top; only the step card changes, with a cross fade. The keyboard pushes the sheet up.
  */
 @Composable
@@ -100,51 +99,40 @@ internal fun SignInSheet(
     onBack: (() -> Unit)? = null, extra: (@Composable () -> Unit)? = null,
 ) {
     val p = glassPaletteOf()
-    val maxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.85f
     // Its own window: the sheet shows over any screen, also from inside a scrolling page. The window stays until the exit
-    // animation has run.
-    val shown = remember { androidx.compose.animation.core.MutableTransitionState(false) }
-    shown.targetState = visible
-    if (!shown.currentState && !shown.targetState) return
+    // animation of the sheet has run.
+    var open by remember { mutableStateOf(false) }
+    var keep by remember { mutableStateOf(false) }
+    val reduced = Motion.reduced()
+    LaunchedEffect(visible) {
+        if (visible) { keep = true; open = true }
+        else { open = false; delay(if (reduced) 0L else Motion.SCREEN.toLong()); keep = false }
+    }
+    if (!visible && !keep) return
     androidx.compose.ui.window.Dialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
     (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f)
-    AnimatedVisibility(shown, enter = fadeIn(GlassMotion.fade(Motion.SCREEN)), exit = fadeOut(GlassMotion.fade(Motion.SCREEN))) {
-        Box(Modifier.fillMaxSize()) {
-            Box(
-                Modifier.fillMaxSize().background(GlassTokens.scrim)
-                    .clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close the sign-in", onClick = onDismiss)
-                    .semantics { contentDescription = "Close the sign-in" },
-            )
-            Column(
-                Modifier.align(Alignment.BottomCenter)
-                    .animateEnterExit(enter = slideInVertically(GlassMotion.settle()) { it }, exit = slideOutVertically(GlassMotion.fade(Motion.SCREEN)) { it })
-                    .padding(horizontal = Space.sm).navigationBarsPadding().imePadding().padding(bottom = Space.sm)
-                    .fillMaxWidth().heightIn(max = maxHeight)
-                    .clip(RoundedCornerShape(GlassTokens.groupRadius + 8.dp)).background(p.group)
-                    .clickable(remember { MutableInteractionSource() }, null) {} // a tap on the sheet does not close it
-                    .animateContentSize(GlassMotion.settle())
-                    .verticalScroll(rememberScrollState())
-                    .padding(GlassTokens.margin),
-                verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
-            ) {
-                // The header: the mark of the agent, the title, and one line that says what happens now.
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
-                    val brand = brandOfHarness(agent)
-                    if (hasBrandIcon(brand)) BrandIcon(brand!!, p.label, 36.dp) else Icon(Icons.AutoMirrored.Rounded.Login, null, Modifier.size(36.dp), tint = p.label)
-                    Column(Modifier.weight(1f)) {
-                        Text(title, style = GlassTokens.headline, color = p.label)
-                        Text(statusLine(step), style = GlassTokens.footnote, color = p.secondary)
-                    }
+    GlassSheet(open, onDismiss = onDismiss) { _ ->
+        Column(
+            Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.margin),
+            verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
+        ) {
+            // The header: the mark of the agent, the title, and one line that says what happens now.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
+                val brand = brandOfHarness(agent)
+                if (hasBrandIcon(brand)) BrandIcon(brand!!, p.label, 36.dp) else Icon(Icons.AutoMirrored.Rounded.Login, null, Modifier.size(36.dp), tint = p.label)
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = GlassTokens.headline, color = p.label)
+                    Text(statusLine(step), style = GlassTokens.footnote, color = p.secondary)
                 }
-                val fadeSpec = GlassMotion.fade<Float>(Motion.SCREEN)
-                AnimatedContent(step, transitionSpec = { fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec) }, contentKey = { it::class }, label = "signInStep") { s ->
-                    Column(verticalArrangement = Arrangement.spacedBy(GlassTokens.gap)) { StepBody(s, p, onOpen, onChoose, onSend, onRetry) }
-                }
-                extra?.invoke()
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap, androidx.compose.ui.Alignment.End)) {
-                    if (onBack != null) GlassButton("Back", icon = Icons.AutoMirrored.Rounded.ArrowBack, onClick = onBack)
-                    GlassButton(if (step is SignInStep.Done) "Close" else "Cancel", onClick = onDismiss)
-                }
+            }
+            val fadeSpec = GlassMotion.fade<Float>(Motion.SCREEN)
+            AnimatedContent(step, transitionSpec = { fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec) }, contentKey = { it::class }, label = "signInStep") { s ->
+                Column(verticalArrangement = Arrangement.spacedBy(GlassTokens.gap)) { StepBody(s, p, onOpen, onChoose, onSend, onRetry) }
+            }
+            extra?.invoke()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap, androidx.compose.ui.Alignment.End)) {
+                if (onBack != null) GlassButton("Back", icon = Icons.AutoMirrored.Rounded.ArrowBack, onClick = onBack)
+                GlassButton(if (step is SignInStep.Done) "Close" else "Cancel", onClick = onDismiss)
             }
         }
     }
@@ -171,7 +159,7 @@ private fun StepBody(s: SignInStep, p: GlassTokens.Palette, onOpen: (SignInStep.
             // The device code, large, so the user can read it on the page. A tap copies it; Open copies it too.
             s.code?.let { code ->
                 Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(GlassTokens.fieldRadius)).background(p.label.copy(alpha = 0.06f))
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(GlassTokens.fieldRadius)).background(trayColor())
                         .clickable(onClickLabel = "Copy the code") { copyText(context, code) }.padding(vertical = Space.md),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -188,9 +176,9 @@ private fun StepBody(s: SignInStep, p: GlassTokens.Palette, onOpen: (SignInStep.
         }
         is SignInStep.Choice -> {
             s.title?.let { Text(it, style = GlassTokens.subhead, color = p.label) }
-            Column(Modifier.clip(RoundedCornerShape(GlassTokens.fieldRadius)).background(p.label.copy(alpha = 0.06f))) {
+            Column(Modifier.clip(RoundedCornerShape(GlassTokens.fieldRadius)).background(trayColor())) {
                 s.options.forEachIndexed { i, o ->
-                    Text(o, Modifier.fillMaxWidth().clickable(onClickLabel = "Pick $o") { onChoose(i) }.heightIn(min = 48.dp).padding(horizontal = GlassTokens.margin, vertical = Space.md), style = GlassTokens.body, color = p.label)
+                    GlassRow(o, copy = false) { onChoose(i) }
                 }
             }
         }

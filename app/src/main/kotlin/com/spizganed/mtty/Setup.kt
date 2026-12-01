@@ -166,8 +166,8 @@ private fun DistroRow(d: Distro, on: Boolean, onPick: () -> Unit) {
     val check by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, GlassMotion.settle(), label = "pick")
     GlassRow(
         d.label + if (d == Distro.RECOMMENDED) " (recommended)" else "", detail = "${d.line} ${d.size} MB download.", copy = false,
-        leading = { BrandIcon(d.brand, p.label, 24.dp) },
-        trailing = { Icon(Icons.Rounded.Check, "Picked", Modifier.alpha(check), tint = p.accent) },
+        leading = { BrandIcon(d.brand, p.label, GlassTokens.rowIcon) },
+        trailing = { Icon(Icons.Rounded.Check, "Picked", Modifier.size(GlassTokens.rowChevron).alpha(check), tint = p.label) },
         onClick = onPick,
     )
 }
@@ -188,24 +188,13 @@ internal fun ColumnScope.KeepAliveItems(childRow: Boolean = true) {
     val power = context.getSystemService(PowerManager::class.java)
     var notify by remember { mutableStateOf(notifyAllowed(context)) }
     var battery by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(context.packageName)) }
-    // The answers come from system screens: read them again while this page shows.
-    LaunchedEffect(Unit) {
-        while (true) {
-            notify = notifyAllowed(context)
-            battery = power.isIgnoringBatteryOptimizations(context.packageName)
-            delay(1000)
-        }
-    }
+    // The answers come from system screens: read them again when the app comes back.
+    ResumeCheck { notify = notifyAllowed(context); battery = power.isIgnoringBatteryOptimizations(context.packageName) }
     val ask = rememberPermissionAsk(Manifest.permission.POST_NOTIFICATIONS) { notify = it }
     var local by remember { mutableStateOf(localNetworkAllowed(context)) }
     var installs by remember { mutableStateOf(context.packageManager.canRequestPackageInstalls()) }
     var noLimit by remember { mutableStateOf(childLimitOff(context)) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            local = localNetworkAllowed(context); installs = context.packageManager.canRequestPackageInstalls(); noLimit = childLimitOff(context)
-            delay(1000)
-        }
-    }
+    ResumeCheck { local = localNetworkAllowed(context); installs = context.packageManager.canRequestPackageInstalls(); noLimit = childLimitOff(context) }
     val askLocal = rememberPermissionAsk(LOCAL_NETWORK) { local = it }
     val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
     var bubbles by remember { mutableStateOf(prefs.getBoolean(Notify.BUBBLES, Notify.BUBBLES_DEFAULT)) }

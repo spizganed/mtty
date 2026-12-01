@@ -100,6 +100,15 @@ class App : Application() {
     @Volatile
     var foreground = false
 
+    /**
+     * The app went to the background (or Android needs memory): the decoded chat images go first, so Android keeps the process
+     * and its sessions longer (LowMemory.kt). A screen that shows an image asks for it again.
+     */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) android.os.Handler(mainLooper).post { mttyd.dropImages() }
+    }
+
     override fun onCreate() {
         super.onCreate()
         // First: a crash from here on leaves a report (Crashes).

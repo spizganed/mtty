@@ -103,7 +103,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
             if (now != null && now.tool == tool.id && now.done) break
         }
     }
-    FadeDialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { close ->
+    FadeDialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), page = true) { close ->
         val p = glassPaletteOf()
         val count = steps?.items?.count { it is ChatItem.Tool } ?: 0
         val words = if (count == 1) "1 step" else "$count steps"

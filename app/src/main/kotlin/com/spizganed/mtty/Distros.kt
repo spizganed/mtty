@@ -83,7 +83,6 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     LaunchedEffect(copyBusy) { while (copyBusy) { copyNow = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
     // A remove or an install changes the state on disk: count to read it again.
     var changes by remember { mutableIntStateOf(0) }
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val installedSet = remember(changes, running) { Distro.entries.filter { userland.isInstalled(it) }.toSet() }
 
     GlassGroup(header = "Systems") {
@@ -97,15 +96,19 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                         detail = when { now -> "In use"; installing == d && running -> "Installing"; installed -> d.line; else -> "${d.size} MB" },
                         onLongClick = if (installed && !now && !running && !copyBusy) ({ ask = DistroAsk.Remove(d) }) else null,
                         trailing = {
-                            when {
-                                now -> Icon(Icons.Rounded.CheckCircle, "In use", tint = glassPaletteOf().label)
-                                installing == d && running -> WorkingSpinner()
-                                installed -> GlassButton("Use", enabled = !running && !copyBusy) { ask = DistroAsk.Use(d) }
-                                else -> GlassButton("Install", icon = androidx.compose.material.icons.Icons.Rounded.Download, enabled = !running) { ask = DistroAsk.Install(d) }
+                            val kind = when { now -> 0; installing == d && running -> 1; installed -> 2; else -> 3 }
+                            androidx.compose.animation.Crossfade(kind, animationSpec = GlassMotion.fade(), label = "distroState") { k ->
+                                when (k) {
+                                    0 -> Icon(Icons.Rounded.CheckCircle, "In use", tint = glassPaletteOf().label)
+                                    1 -> WorkingSpinner()
+                                    2 -> GlassButton("Use", enabled = !running && !copyBusy) { ask = DistroAsk.Use(d) }
+                                    else -> GlassButton("Install", icon = androidx.compose.material.icons.Icons.Rounded.Download, enabled = !running) { ask = DistroAsk.Install(d) }
+                                }
                             }
                         },
                     )
-                    if (installed && !(fixing == d && running) && remember(changes, running) { userland.needsModeFix(d) }) {
+                    val needsFix = installed && !(fixing == d && running) && remember(changes, running) { userland.needsModeFix(d) }
+                    GlassReveal(needsFix) { Column {
                         GlassNote("An older version installed this system with wrong file modes. Fix them so that other users in it get the access of Linux. Downloads ${d.size} MB.")
                         Box(Modifier.padding(start = GlassTokens.margin, bottom = GlassTokens.gap)) {
                             GlassButton("Fix file modes", enabled = !running && !copyBusy) {
@@ -113,11 +116,12 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                                 scope.launch { val n = userland.fixModes(d); if (n != null) { fixDone = d to "Fixed $n files. New sessions use the new modes."; fixing = null }; changes++ }
                             }
                         }
-                    }
-                    if ((fixing == d || installing == d) && steps.isNotEmpty() && (running || steps.any { it.state == Step.State.Failed })) {
+                    } }
+                    GlassReveal((fixing == d || installing == d) && steps.isNotEmpty() && (running || steps.any { it.state == Step.State.Failed })) {
                         Column(Modifier.padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it, detail = log.isEmpty()) }; if (log.isNotEmpty()) LogBox(log) }
                     }
-                    fixDone?.takeIf { it.first == d }?.let { (_, msg) -> GlassNote(msg) }
+                    val doneText = rememberKept(fixDone?.takeIf { it.first == d }?.second)
+                    GlassReveal(fixDone?.first == d) { GlassNote(doneText) }
                 }
             }
             // Apple: a hidden action (the hold) also lives in the main interface.
@@ -134,14 +138,15 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                 }
             }
         }
-        if (copyBusy) {
+        GlassReveal(copyBusy) {
             val sec = ((copyNow - copyStarted) / 1000).coerceAtLeast(0)
             GlassGroup {
                 row { GlassRow("Copying", detail = "%d:%02d, %d files".format(sec / 60, sec % 60, copyFiles), trailing = { WorkingSpinner() }) }
                 row { GlassActionRow("Cancel", icon = androidx.compose.material.icons.Icons.Rounded.Close) { userland.cancelCopy() } }
             }
         }
-        copyLine?.let { GlassNote(it) }
+        val copyText = rememberKept(copyLine)
+        GlassReveal(copyLine != null) { GlassNote(copyText) }
     }
     ask?.let { a ->
         val (title, text, ok) = when (a) {

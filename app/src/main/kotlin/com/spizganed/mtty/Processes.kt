@@ -1,5 +1,7 @@
 package com.spizganed.mtty
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -97,11 +99,13 @@ fun ProcessesPage(mttyd: Mttyd, onClose: () -> Unit) {
     val procs by mttyd.procs.collectAsState()
     var stopping by remember { mutableStateOf<Proc?>(null) }
     LaunchedEffect(Unit) { while (true) { mttyd.send("procs"); kotlinx.coroutines.delay(PROCS_POLL_MS) } }
-    FadeDialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { close ->
+    FadeDialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), page = true) { close ->
         val p = glassPaletteOf()
         val red = MaterialTheme.colorScheme.error
+        // The skeleton shows while it loads; the content fades in.
+        val shown by androidx.compose.animation.core.animateFloatAsState(if (procs != null) 1f else 0f, GlassMotion.fade(), label = "procsIn")
         GlassFrame("Processes", subtitle = "The programs of the Linux system", onBack = close) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin).padding(bottom = glassFoot())) {
+            Column(Modifier.fillMaxSize().graphicsLayer { alpha = if (procs == null) 1f else shown }.verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin).padding(bottom = glassFoot())) {
                 val s = procs
                 if (s == null) { GlassSkeletonRows(4, "Reading the processes"); return@Column }
                 val used = (s.memTotal - s.memAvailable).coerceAtLeast(0)
@@ -118,15 +122,18 @@ fun ProcessesPage(mttyd: Mttyd, onClose: () -> Unit) {
                         }
                     }
                 }
-                val groups = s.list.groupBy(::groupOf)
-                ProcGroup.entries.forEach { g ->
-                    val rows = groups[g]?.sortedByDescending { it.rss } ?: return@forEach
-                    GlassGroup(header = "${g.title} · ${bytesText(rows.sumOf { it.rss })}", footer = g.footer) {
-                        rows.forEach { pr -> row { ProcRow(pr, g.icon) { stopping = pr } } }
+                // A group that appears or goes grows or shrinks the list, not a jump.
+                Column(Modifier.animateContentSize(GlassMotion.settle())) {
+                    val groups = s.list.groupBy(::groupOf)
+                    ProcGroup.entries.forEach { g ->
+                        val rows = groups[g]?.sortedByDescending { it.rss } ?: return@forEach
+                        GlassGroup(header = "${g.title} · ${bytesText(rows.sumOf { it.rss })}", footer = g.footer, flat = true) {
+                            rows.forEach { pr -> row { ProcRow(pr, g.icon) { stopping = pr } } }
+                        }
                     }
-                }
-                if (s.actions.isNotEmpty()) GlassGroup(header = "Done by mtty") {
-                    s.actions.forEach { a -> row { GlassInfoRow(a.name, detail = "${a.why} · ${ago(a.at)}", icon = Icons.Rounded.Memory) } }
+                    if (s.actions.isNotEmpty()) GlassGroup(header = "Done by mtty") {
+                        s.actions.forEach { a -> row { GlassInfoRow(a.name, detail = "${a.why} · ${ago(a.at)}", icon = Icons.Rounded.Memory) } }
+                    }
                 }
             }
         }

@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,11 +39,13 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
         mttyd.send("usage-history", "days" to USAGE_HISTORY_DAYS)
         while (true) { mttyd.send("usage-all"); kotlinx.coroutines.delay(USAGE_ALL_POLL_MS) }
     }
-    FadeDialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { close ->
+    FadeDialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), page = true) { close ->
         val p = glassPaletteOf()
         val now by rememberNow(true)
+        // The skeleton shows while it loads; the content fades in.
+        val shown by androidx.compose.animation.core.animateFloatAsState(if (list != null) 1f else 0f, GlassMotion.fade(), label = "usageIn")
         GlassFrame("All Usage", subtitle = "Every account, no chat needed", onBack = close) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin).padding(bottom = glassFoot())) {
+            Column(Modifier.fillMaxSize().graphicsLayer { alpha = if (list == null) 1f else shown }.verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin).padding(bottom = glassFoot())) {
                 when {
                     list == null -> GlassSkeletonRows(3, "Asking each account")
                     list!!.isEmpty() -> GlassNote("No account reports limits. Claude Code and Codex do, after you sign in.")
@@ -80,17 +83,12 @@ private fun LimitRow(b: UsageBar, now: Long) {
     val p = glassPaletteOf()
     val high = b.percent >= GLASS_USAGE_HIGH
     val fill = if (high) MaterialTheme.colorScheme.error else p.label
-    Column(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(usageIcon(b.key), null, Modifier.size(24.dp), tint = if (high) fill else p.secondary)
-            Spacer(Modifier.width(GlassTokens.gap))
-            Column(Modifier.weight(1f)) {
-                Text(glassTitle(b.label), style = GlassTokens.body, color = p.label)
-                Text(b.detail + (b.runsOut?.let { " · runs out ${forecastClock(it, now)}" } ?: ""), style = GlassTokens.footnote, color = p.secondary, maxLines = 2)
-            }
-            Text("${b.percent.toInt()} %", style = GlassTokens.title2, color = fill)
-        }
-        Spacer(Modifier.height(8.dp))
-        GlassBar(b.percent / 100f, color = fill, mark = b.pace?.let { it / 100f })
+    Column {
+        GlassRow(
+            b.label, detail = b.detail + (b.runsOut?.let { " · runs out ${forecastClock(it, now)}" } ?: ""),
+            leading = { Icon(usageIcon(b.key), null, Modifier.size(GlassTokens.rowIcon), tint = if (high) fill else p.secondary) },
+            trailing = { Text("${b.percent.toInt()} %", style = GlassTokens.title2, color = fill) },
+        )
+        GlassBar(b.percent / 100f, Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.rowPad), color = fill, mark = b.pace?.let { it / 100f })
     }
 }

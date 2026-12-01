@@ -422,21 +422,27 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
         val k = kind
         if (k != null && installed) start(k)
     }
+    var lastBusy by remember { mutableStateOf("") }
+    if (busy.isNotEmpty()) lastBusy = busy
     Column {
+        androidx.compose.animation.Crossfade(loaded, animationSpec = GlassMotion.fade(), label = "desktopLoaded") { ready ->
         val k = kind
-        if (!loaded) Unit
+        if (!ready) GlassSkeletonRows(2)
         else if (k == null) GlassNote("No desktop fits this Linux system. Add a folder in ~/.config/mtty/desktops (see README.txt there).")
-        else {
+        else Column {
             if (defs.size > 1) GlassGroup(header = "Desktop", footer = k.line) {
                 defs.forEach { def -> row { GlassRow(def.label, leading = brandMark(def.id), value = if (userland.desktopInstalled(def)) "Installed" else null, trailing = { if (def.id == k.id) Icon(Icons.Rounded.Check, "Picked", tint = glassPaletteOf().label) }) { pick(def) } } }
             }
-            if (installed) GlassButton("Open Desktop", Modifier.fillMaxWidth(), icon = androidx.compose.material.icons.Icons.Rounded.DesktopWindows, prominent = true, enabled = busy.isEmpty()) { start(k) }
-            else GlassButton("Install ${k.label}", Modifier.fillMaxWidth(), icon = androidx.compose.material.icons.Icons.Rounded.Download, prominent = true, enabled = busy.isEmpty()) { install(k) }
+            androidx.compose.animation.Crossfade(installed, animationSpec = GlassMotion.fade(), label = "desktopInstall") { have ->
+                if (have) GlassButton("Open Desktop", Modifier.fillMaxWidth(), icon = androidx.compose.material.icons.Icons.Rounded.DesktopWindows, prominent = true, enabled = busy.isEmpty()) { start(k) }
+                else GlassButton("Install ${k.label}", Modifier.fillMaxWidth(), icon = androidx.compose.material.icons.Icons.Rounded.Download, prominent = true, enabled = busy.isEmpty()) { install(k) }
+            }
             Spacer(Modifier.height(GlassTokens.margin))
-            if (running) GlassGroup { row { GlassActionRow("Stop Desktop", icon = androidx.compose.material.icons.Icons.Rounded.Stop, destructive = true) { running = false; scope.launch { userland.stopDesktop() } } } }
-            if (busy.isNotEmpty() && lines.isEmpty()) GlassNote(busy)
+            GlassReveal(running) { GlassGroup { row { GlassActionRow("Stop Desktop", icon = androidx.compose.material.icons.Icons.Rounded.Stop, destructive = true) { running = false; scope.launch { userland.stopDesktop() } } } } }
+            GlassReveal(busy.isNotEmpty() && lines.isEmpty()) { GlassNote(lastBusy) }
             error?.let { GlassNote(it, error = true) }
             GlassReveal(lines.isNotEmpty()) { LogBox(lines, Modifier.padding(bottom = GlassTokens.margin)) }
+        }
         }
         GlassNote("A Linux desktop on this phone. It opens in landscape. More desktops: ~/.config/mtty/desktops (see README.txt).")
     }
@@ -514,7 +520,7 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
     val focus = remember { FocusRequester() }
     val ime = LocalSoftwareKeyboardController.current
     LaunchedEffect(keyboard, showKeyboard) { if (keyboard) { focus.requestFocus(); ime?.show() } else ime?.hide() }
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+    FadeDialog(onClose, DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) { close ->
         // Full screen: hide the status bar and the navigation bar. A swipe from the edge shows them for a moment.
         val dialogView = androidx.compose.ui.platform.LocalView.current
         SideEffect {
@@ -684,7 +690,7 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
                     Modifier.align(Alignment.CenterEnd).padding(Space.xs),
                     verticalArrangement = Arrangement.spacedBy(Space.sm),
                 ) {
-                    SideButton(Icons.Rounded.Close, "Close the desktop", false, onClose)
+                    SideButton(Icons.Rounded.Close, "Close the desktop", false, close)
                     SideButton(Icons.Rounded.Keyboard, "Android keyboard", keyboard) { keyboard = !keyboard; if (keyboard) showKeyboard++ }
                     SideButton(Icons.Rounded.Dialpad, if (keysShown) "Hide the keys row" else "Show the keys row", keysShown) { keysShown = !keysShown }
                     SideButton(Icons.Rounded.SportsEsports, if (padShown) "Hide the gamepad" else "Show the gamepad", padShown) { padShown = !padShown }
@@ -734,9 +740,8 @@ private fun PadButton(label: String, hold: (Boolean) -> Unit) {
     val view = androidx.compose.ui.platform.LocalView.current
     var down by remember { mutableStateOf(false) }
     val fill by androidx.compose.animation.animateColorAsState(if (down) p.accent.copy(alpha = GlassTokens.FILL) else Color.Transparent, GlassMotion.press(), label = "padFill")
-    val scale by androidx.compose.animation.core.animateFloatAsState(if (down) 0.92f else 1f, GlassMotion.press(), label = "padPress")
     Box(
-        Modifier.graphicsLayer { scaleX = scale; scaleY = scale }.size(56.dp).glass(androidx.compose.foundation.shape.CircleShape, down).background(fill)
+        Modifier.pressScale(GlassMotion.PRESS_BUTTON).size(56.dp).glass(androidx.compose.foundation.shape.CircleShape, down).background(fill)
             .pointerInput(hold) {
                 detectTapGestures(onPress = {
                     down = true
@@ -759,11 +764,10 @@ private fun SideButton(icon: androidx.compose.ui.graphics.vector.ImageVector, la
     val p = glassPaletteOf()
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.9f else 1f, GlassMotion.press(), label = "sidePress")
     val fill by androidx.compose.animation.animateColorAsState(if (on) p.accent.copy(alpha = GlassTokens.FILL) else Color.Transparent, GlassMotion.fade(), label = "sideFill")
     val ink by androidx.compose.animation.animateColorAsState(if (on) p.accentText else p.label, GlassMotion.fade(), label = "sideInk")
     Box(
-        Modifier.graphicsLayer { scaleX = scale; scaleY = scale }.size(48.dp).glass(androidx.compose.foundation.shape.CircleShape, pressed).background(fill)
+        Modifier.pressScale(GlassMotion.PRESS_BUTTON).size(48.dp).glass(androidx.compose.foundation.shape.CircleShape, pressed).background(fill)
             .clickable(interaction, null, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, label, tint = ink) }
@@ -876,7 +880,7 @@ fun ToolsSettings() {
         AlertDialog(
             onDismissRequest = { log = null },
             title = { Text("Install log") },
-            text = { Text(text, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = TextSize.small, textAlign = androidx.compose.ui.text.style.TextAlign.Start) },
+            text = { Text(text, style = GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, textAlign = androidx.compose.ui.text.style.TextAlign.Start)) },
             confirmButton = { GlassAlertButton("Close", main = true) { log = null } },
         )
     }

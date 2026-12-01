@@ -110,7 +110,7 @@ internal fun MttySyncSettings() {
         GlassNote("On the PC: download mtty sync from github.com/spizganed/mtty-sync (Releases), start it, then pair it here.")
         return
     }
-    if (s == null) { if (error == null) GlassNote("Starting…"); return }
+    if (s == null) { if (error == null) GlassSkeletonRows(); return }
 
     // What waits for an answer comes first: it is the one job of this page until it is empty.
     if (s.asks.isNotEmpty() || s.asked.isNotEmpty() || s.offers.isNotEmpty() || s.agentsNew.isNotEmpty()) {
@@ -119,8 +119,8 @@ internal fun MttySyncSettings() {
             s.asks.forEach { a ->
                 row {
                     WaitRow(a.name, if (a.code.isNotEmpty()) "Asks to pair  ·  code ${a.code}. Pair only when the other device shows the same code." else "Asks to pair  ·  ${a.addr}") {
-                        GlassButton("Reject") { act("pair-answer", "id" to a.id, "ok" to false) }
-                        GlassButton("Pair", prominent = true) { act("pair-answer", "id" to a.id, "ok" to true) }
+                        GlassButton("Reject", small = true) { act("pair-answer", "id" to a.id, "ok" to false) }
+                        GlassButton("Pair", prominent = true, small = true) { act("pair-answer", "id" to a.id, "ok" to true) }
                     }
                 }
             }
@@ -130,8 +130,8 @@ internal fun MttySyncSettings() {
             s.offers.forEach { o ->
                 row {
                     WaitRow(o.label, "${o.peerName} shares ${if (o.agent != null) "this agent's data" else "this folder"}. It goes to ${o.suggested}") {
-                        GlassButton("Not Now") { act("folder-accept", "peer" to o.peer, "id" to o.id, "path" to "") }
-                        GlassButton("Accept", prominent = true) { act("folder-accept", "peer" to o.peer, "id" to o.id, "path" to o.suggested) }
+                        GlassButton("Not Now", small = true) { act("folder-accept", "peer" to o.peer, "id" to o.id, "path" to "") }
+                        GlassButton("Accept", prominent = true, small = true) { act("folder-accept", "peer" to o.peer, "id" to o.id, "path" to o.suggested) }
                     }
                 }
             }
@@ -139,8 +139,8 @@ internal fun MttySyncSettings() {
             (s.agentsNew + s.agentsOff).forEach { a ->
                 row {
                     WaitRow(a.name, "Found at ${a.path}. Its memories, chats and skills can sync; its logins stay here.") {
-                        GlassButton("Skip") { act("agent", "profile" to a.profile, "on" to false) }
-                        GlassButton("Sync", prominent = true) { act("agent", "profile" to a.profile, "on" to true) }
+                        GlassButton("Skip", small = true) { act("agent", "profile" to a.profile, "on" to false) }
+                        GlassButton("Sync", prominent = true, small = true) { act("agent", "profile" to a.profile, "on" to true) }
                     }
                 }
             }
@@ -151,12 +151,11 @@ internal fun MttySyncSettings() {
         row { GlassRow(s.name, detail = "This phone  ·  ${s.id.take(13)}", icon = Icons.Rounded.PhoneAndroid, copy = false) }
         s.peers.forEach { d ->
             row {
-                GlassRow(d.name, detail = if (d.online) "Online  ·  ${d.addr}" else "Offline", icon = Icons.Rounded.Computer, copy = false, trailing = {
-                    StateDot(if (d.online) p.green else p.secondary)
-                    GlassMenuButton("More for ${d.name}") { close ->
-                        GlassMenuItem("Remove", Icons.Rounded.Delete, destructive = true) { close(); act("peer-remove", "id" to d.id) }
-                    }
-                })
+                GlassInfoRow(
+                    d.name, detail = if (d.online) d.addr else null, icon = Icons.Rounded.Computer,
+                    status = if (d.online) "Online" else "Offline", tone = if (d.online) PillTone.Good else PillTone.Neutral,
+                    menu = listOf(RowAction("Remove", Icons.Rounded.Delete, destructive = true) { act("peer-remove", "id" to d.id) }),
+                )
             }
         }
         s.nearby.forEach { n ->
@@ -253,13 +252,15 @@ private fun WaitRow(title: String, detail: String, buttons: @Composable androidx
 private fun FolderRow(f: SyncFolderState, s: SyncStatus, done: Float?, act: (String, Array<out Pair<String, Any>>) -> Unit) {
     val p = glassPaletteOf()
     Column {
-        GlassRow(f.label, detail = "${stateText(f, done)}  ·  ${plural(f.files, "file")}, ${sizeText(f.bytes)}\n${f.path}", icon = Icons.Rounded.Folder, copy = false, trailing = {
-            StateDot(stateColor(f))
-            GlassMenuButton("More for ${f.label}") { close ->
-                GlassMenuItem(if (f.paused) "Resume" else "Pause", if (f.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause) { close(); act("folder-pause", arrayOf("id" to f.id, "paused" to !f.paused)) }
-                GlassMenuItem("Remove", Icons.Rounded.Delete, destructive = true) { close(); act("folder-remove", arrayOf("id" to f.id)) }
-            }
-        })
+        GlassInfoRow(
+            f.label, icon = Icons.Rounded.Folder, detail = "${plural(f.files, "file")}, ${sizeText(f.bytes)}\n${f.path}",
+            status = statePill(f, done), tone = stateTone(f), facts = listOfNotNull(stateText(f, done).takeIf { f.state == "syncing" }),
+            error = f.error.takeIf { f.state == "error" && it.isNotBlank() },
+            menu = listOf(
+                RowAction(if (f.paused) "Resume" else "Pause", if (f.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause) { act("folder-pause", arrayOf("id" to f.id, "paused" to !f.paused)) },
+                RowAction("Remove", Icons.Rounded.Delete, destructive = true) { act("folder-remove", arrayOf("id" to f.id)) },
+            ),
+        )
         // While the folder syncs: a bar of the share that came (the same number as the text).
         GlassReveal(done != null) {
             val shown by androidx.compose.animation.core.animateFloatAsState(done ?: 0f, GlassMotion.settle(), label = "syncBar")
@@ -269,16 +270,26 @@ private fun FolderRow(f: SyncFolderState, s: SyncStatus, done: Float?, act: (Str
             val mine = r.holder == s.id
             val who = when { r.holder.isEmpty() -> "nobody writes now"; mine -> "this phone writes here"; else -> "${r.holderName} writes here" }
             val wait = if (r.waiting > 0) "  ·  ${r.waiting} changes wait" else ""
-            Row(Modifier.fillMaxWidth().padding(start = GlassTokens.margin + 36.dp, end = GlassTokens.margin, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(r.path.ifEmpty { "(the folder)" }, style = GlassTokens.body, color = p.label)
-                    Text("${r.branch.ifEmpty { "no commit" }}  ·  $who$wait", style = GlassTokens.footnote, color = p.secondary)
-                }
-                if (!mine) GlassButton("Take Over") { act("lease-take", arrayOf("folder" to f.id, "repo" to r.path)) }
-            }
+            // The repo rows sit in line with the text of the folder row.
+            GlassRow(
+                r.path.ifEmpty { "(the folder)" }, detail = "${r.branch.ifEmpty { "no commit" }}  ·  $who$wait", copy = false,
+                leading = { Spacer(Modifier.size(GlassTokens.rowIcon)) },
+                trailing = if (mine) null else ({ GlassButton("Take Over", small = true) { act("lease-take", arrayOf("folder" to f.id, "repo" to r.path)) } }),
+            )
         }
     }
 }
+
+/** The short state of a folder for its pill. */
+private fun statePill(f: SyncFolderState, done: Float?) = when (f.state) {
+    "idle" -> "Up to date"
+    "syncing" -> if (done != null) "Syncing ${(done * 100).toInt()} %" else "Syncing"
+    "paused" -> "Paused"
+    "error" -> "Error"
+    else -> "Scanning"
+}
+
+private fun stateTone(f: SyncFolderState) = when (f.state) { "idle" -> PillTone.Good; "syncing" -> PillTone.Act; "error" -> PillTone.Bad; else -> PillTone.Neutral }
 
 /** The state of a folder; a sync names its share done ([done]) and what is left. */
 private fun stateText(f: SyncFolderState, done: Float?) = when (f.state) {
@@ -287,12 +298,6 @@ private fun stateText(f: SyncFolderState, done: Float?) = when (f.state) {
     "paused" -> "Paused"
     "error" -> "Error: ${f.error}"
     else -> "Scanning"
-}
-
-@Composable
-private fun stateColor(f: SyncFolderState): Color {
-    val p = glassPaletteOf()
-    return when (f.state) { "idle" -> p.green; "syncing" -> p.accent; "error" -> MaterialTheme.colorScheme.error; else -> p.secondary }
 }
 
 /** A state dot. The text next to it says the same, so color is never the only signal. */

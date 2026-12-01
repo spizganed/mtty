@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -54,7 +55,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -139,9 +139,10 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: (
     // Not UTF-8: a save would write a replacement mark for each bad byte. Such a file stays read only.
     val canEditThis = canEdit && !f.binary && !f.truncated && f.utf8 && f.size <= EDIT_MAX && mode == ViewMode.Code
 
-    if (editing) { FileEditor(mttyd, f, onDone = { editing = false }); return }
-
-    GlassFrame(
+    // The editor is one level deeper than the viewer: a push.
+    val reduced = Motion.reduced()
+    AnimatedContent(editing, transitionSpec = { GlassMotion.push(forward = targetState, reduced) }, label = "fileEdit") { isEditing ->
+    if (isEditing) FileEditor(mttyd, f, onDone = { editing = false }) else GlassFrame(
         f.path.substringAfterLast('/'), copy = false,
         subtitle = if (f.binary || image) sizeText(f.size) else "${lineCount(f)} · ${sizeText(f.size)}", // an image has no lines
         actions = {
@@ -166,14 +167,14 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: (
         // The path bar stays at the top while the lines scroll. A tap copies the path.
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Copy the path") { copy("Path", f.path) }
-                .padding(horizontal = GlassTokens.margin, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = GlassTokens.margin, vertical = Space.xs),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             Text(shortPath(f.path), Modifier.weight(1f), style = GlassTokens.caption1.copy(fontFamily = CodeStyle.fontFamily), color = p.secondary, maxLines = 1, overflow = TextOverflow.StartEllipsis)
             Icon(Icons.Rounded.ContentCopy, null, Modifier.size(16.dp), tint = p.secondary)
         }
         if ((markdown || pretty != null) && !f.binary) {
-            Box(Modifier.padding(horizontal = GlassTokens.margin, vertical = 4.dp)) {
+            Box(Modifier.padding(horizontal = GlassTokens.margin, vertical = Space.xs)) {
                 val other = if (markdown) "Rendered" else "Pretty"
                 GlassSegmented(listOf(other, "Source"), if (mode == ViewMode.Code) "Source" else other) {
                     mode = if (it == "Source") ViewMode.Code else if (markdown) ViewMode.Rendered else ViewMode.Pretty
@@ -185,13 +186,17 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: (
         GlassReveal(finding) {
             FindBar(query, { query = it; hit = 0 }, hits.size, hit, caseSensitive, { caseSensitive = it; hit = 0 }, onMove = { d -> if (hits.isNotEmpty()) hit = (hit + d + hits.size) % hits.size })
         }
-        when {
-            image -> ImagePreview(mttyd, f.path)
-            f.binary -> GlassNote("This file is not text: ${sizeText(f.size)}. Export it to open it in another app.")
-            mode == ViewMode.Rendered -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
+        // The body changes with the mode (source, rendered, pretty): a cross fade, not a snap.
+        val bodyKind = when { image -> 0; f.binary -> 1; mode == ViewMode.Rendered -> 2; else -> 3 }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        androidx.compose.animation.Crossfade(bodyKind, animationSpec = GlassMotion.fade(), label = "fileBody") { kind ->
+        when (kind) {
+            0 -> ImagePreview(mttyd, f.path)
+            1 -> GlassNote("This file is not text: ${sizeText(f.size)}. Export it to open it in another app.")
+            2 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
                 MarkdownDocument(f.text); Spacer(Modifier.height(ListFoot))
             }
-            else -> {
+            else -> Column(Modifier.fillMaxSize()) {
                 val ext2 = if (mode == ViewMode.Pretty) "json" else ext
                 CodeLines(
                     lines, ext2, wrap, list, hits, hit, query.length,
@@ -223,6 +228,9 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: (
                 }
             }
         }
+        }
+        }
+    }
     }
     if (goTo) GoToLine(lines.size, onDismiss = { goTo = false }) { n -> goTo = false; rangeStart = n - 1; rangeEnd = null }
     LaunchedEffect(rangeStart) { rangeStart?.takeIf { rangeEnd == null }?.let { s -> if (list.layoutInfo.visibleItemsInfo.none { it.index == s }) list.animateScrollToItem((s - 3).coerceIn(0, (lines.size - 1).coerceAtLeast(0))) } }
@@ -232,7 +240,7 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: (
 @Composable
 private fun FindBar(query: String, onQuery: (String) -> Unit, count: Int, at: Int, caseSensitive: Boolean, onCase: (Boolean) -> Unit, onMove: (Int) -> Unit) {
     val p = glassPaletteOf()
-    Row(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = Space.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
         GlassSearchField(query, onQuery, Modifier.weight(1f), placeholder = "Find in the file")
         Text(
             when { query.isEmpty() -> ""; count == 0 -> "None"; else -> "${at + 1} of ${if (count >= DiffText.FIND_MAX) "${DiffText.FIND_MAX}+" else count}" },
@@ -306,8 +314,7 @@ private fun CodeLines(
 @Composable
 internal fun ImagePreview(mttyd: Mttyd, path: String) {
     var open by remember { mutableStateOf(false) }
-    LaunchedEffect(path) { mttyd.image(path) }
-    val pic = mttyd.images[path] ?: Pic.Loading
+    val pic = rememberPic(mttyd, path)
     androidx.compose.animation.Crossfade(pic, animationSpec = GlassMotion.fade(), label = "imagePreview") { state ->
         when (state) {
             Pic.Loading -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { GlassSpinner() }
@@ -379,11 +386,12 @@ private fun FileEditor(mttyd: Mttyd, f: FileView, onDone: () -> Unit) {
             GlassIconButton(Icons.AutoMirrored.Rounded.Redo, "Redo", {
                 redo.removeLastOrNull()?.let { undo += value; value = it }
             })
-            if (saving) GlassSpinner()
+            GlassReveal(saving) { GlassSpinner() }
             GlassButton("Save", prominent = true, enabled = changed && !saving) { saving = true; mttyd.files.saveError.value = null; mttyd.send("save", "path" to f.path, "text" to value.text, "mtime" to f.mtime) }
         },
     ) {
-        saveError?.let { GlassNote(it, error = true) }
+        val errorText = rememberKept(saveError)
+        GlassReveal(saveError != null) { GlassNote(errorText, error = true) }
         BasicTextField(
             value,
             { next ->
@@ -469,8 +477,8 @@ internal fun FileSearchPage(
                             }
                             Row(
                                 glassItem().fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open $file at line ${h.line}") { onOpen(folder.trimEnd('/') + "/" + file, h.line) }
-                                    .heightIn(min = 48.dp).padding(horizontal = GlassTokens.margin, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    .heightIn(min = GlassTokens.compactRow).padding(horizontal = GlassTokens.margin, vertical = Space.xs),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
                             ) {
                                 Text("${h.line}", Modifier.width(40.dp), style = CodeStyle, color = p.secondary, textAlign = TextAlign.End)
                                 Text(text, Modifier.weight(1f), style = CodeStyle, color = p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)

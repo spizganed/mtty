@@ -167,7 +167,7 @@ fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> 
                             Column(Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(glassTitle(b.label), style = GlassTokens.body, color = p.label)
-                                    if (i == 0) { Spacer(Modifier.width(8.dp)); OnButtonPill() }
+                                    if (i == 0) { Spacer(Modifier.width(8.dp)); GlassPill("On the button", icon = Icons.Rounded.PushPin) }
                                 }
                                 Text(b.detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 2)
                             }
@@ -221,20 +221,6 @@ internal fun usageIcon(key: String): ImageVector = when {
     else -> Icons.Rounded.Memory
 }
 
-/** A small capsule: this bar shows on the usage button of the chat. */
-@Composable
-private fun OnButtonPill() {
-    val p = glassPaletteOf()
-    Row(
-        Modifier.clip(RoundedCornerShape(50)).background(p.separator).padding(horizontal = 8.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Rounded.PushPin, null, Modifier.size(12.dp), tint = p.secondary)
-        Spacer(Modifier.width(4.dp))
-        Text("On the button", style = GlassTokens.caption1, color = p.secondary)
-    }
-}
-
 /** The days of usage history that the Usage page asks for: 8 weeks, for the week chart. The day chart shows the last 14. */
 const val USAGE_HISTORY_DAYS = 56
 private const val CHART_DAYS = 14
@@ -277,7 +263,7 @@ internal fun UsageStats(h: UsageHistory) {
         val all = sum(h.days.flatMap { it.agents.values })
         val read = all.input + all.cacheRead + all.cacheWrite
         if (read > 0) row {
-            GlassRow("Cache share", icon = Icons.Rounded.Bolt, copy = false, detail = "${tokens(all.cacheRead)} of ${tokens(read)} input tokens came from the cache", value = "${(100 * all.cacheRead / read)} %")
+            GlassRow("Cache share", icon = Icons.Rounded.Bolt, detail = "${tokens(all.cacheRead)} of ${tokens(read)} input tokens came from the cache", value = "${(100 * all.cacheRead / read)} %")
         }
     }
     if (h.hours.isNotEmpty()) GlassGroup(header = "Busiest Hours", footer = "Replies in each hour of the day, local time.") {

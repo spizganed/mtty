@@ -187,16 +187,23 @@ fun SyncPanel(api: SyncApi) {
     val names = v.devices.associate { it.id to it.name }
 
     // Offers first: they wait for the user.
-    v.pendingDevices.forEach { p ->
-        OfferCard("${p.name} wants to connect", p.id) {
-            GlassButton("Ignore") { act { api.call("DELETE", "cluster/pending/devices?device=${enc(p.id)}") } }
-            GlassButton("Add", prominent = true) { adding = p }
+    // An offer fades in, and the block moves smoothly when one comes or goes.
+    Column(Modifier.fillMaxWidth().animateContentSize(GlassMotion.settle())) {
+        v.pendingDevices.forEach { p ->
+            GlassEnter {
+                OfferCard("${p.name} wants to connect", p.id) {
+                    GlassButton("Ignore") { act { api.call("DELETE", "cluster/pending/devices?device=${enc(p.id)}") } }
+                    GlassButton("Add", prominent = true) { adding = p }
+                }
+            }
         }
-    }
-    v.pendingFolders.forEach { p ->
-        OfferCard("${p.fromName} shares \"${p.label}\"", "Folder ID: ${p.id}") {
-            GlassButton("Ignore") { act { api.call("DELETE", "cluster/pending/folders?folder=${enc(p.id)}&device=${enc(p.from)}") } }
-            GlassButton("Accept", prominent = true) { accepting = p }
+        v.pendingFolders.forEach { p ->
+            GlassEnter {
+                OfferCard("${p.fromName} shares \"${p.label}\"", "Folder ID: ${p.id}") {
+                    GlassButton("Ignore") { act { api.call("DELETE", "cluster/pending/folders?folder=${enc(p.id)}&device=${enc(p.from)}") } }
+                    GlassButton("Accept", prominent = true) { accepting = p }
+                }
+            }
         }
     }
 
@@ -277,7 +284,7 @@ fun SyncPanel(api: SyncApi) {
             title = { Text("Accept \"${p.label}\"") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    Text("The folder syncs with ${p.fromName}. Pick where it lives in the Linux system.", fontSize = TextSize.small)
+                    Text("The folder syncs with ${p.fromName}. Pick where it lives in the Linux system.", style = GlassTokens.footnote)
                     OutlinedTextField(path, { path = it }, label = { Text("Folder") }, singleLine = true)
                 }
             },
@@ -355,7 +362,7 @@ private fun SyncMenuRow(title: String, icon: androidx.compose.ui.graphics.vector
     var open by remember { mutableStateOf(false) }
     Box {
         GlassRow(title, icon = icon, detail = detail, copy = false, destructive = bad, trailing = {
-            GlassIconButton(Icons.Rounded.MoreVert, "Actions for $title", { open = true })
+            RowMoreButton("Actions for $title") { open = true }
         }) { open = true }
         GlassDropdownMenu(open, { open = false }) {
             menu.forEach { (label, i, go) -> GlassMenuItem(label, i, destructive = label == "Remove") { open = false; go() } }

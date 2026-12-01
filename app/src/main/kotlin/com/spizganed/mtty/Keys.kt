@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.animation.animateContentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -279,13 +280,13 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
         val rest = (DEFAULT_KEYS + EXTRA_KEYS).filter { it !in list }
         GlassGroup(header = "Add", footer = if (rest.isEmpty()) "Every key is in the row." else "Tap a key to add it.") {
             if (rest.isNotEmpty()) row {
-                androidx.compose.foundation.layout.FlowRow(Modifier.padding(GlassTokens.gap), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                androidx.compose.foundation.layout.FlowRow(Modifier.animateContentSize(GlassMotion.settle()).padding(GlassTokens.gap), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     rest.forEach { k ->
                         Box(
                             Modifier.heightIn(min = GlassTokens.hit).widthIn(min = GlassTokens.hit).clip(androidx.compose.foundation.shape.RoundedCornerShape(GlassTokens.fieldRadius)).background(glassPaletteOf().label.copy(alpha = 0.10f))
                                 .clickable(enabled = room) { add(k) }.padding(horizontal = Space.md).semantics { contentDescription = "Add ${k.label}" },
                             contentAlignment = Alignment.Center,
-                        ) { KeyFace(k.label, if (room) cs.onSurface else muted) }
+                        ) { KeyFace(k.label, glassPaletteOf().let { if (room) it.label else it.secondary }) }
                     }
                 }
             }
@@ -314,6 +315,9 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
     }
 }
 
+/** The shape of a tray inside a group: concentric with the group edge. */
+private val TrayShape = androidx.compose.foundation.shape.RoundedCornerShape(GlassTokens.groupRadius - GlassTokens.gap)
+
 /** The face of a key: an icon for the arrows and Enter, else its label. */
 @Composable
 private fun KeyFace(label: String, ink: androidx.compose.ui.graphics.Color) {
@@ -329,6 +333,7 @@ private fun KeyFace(label: String, ink: androidx.compose.ui.graphics.Color) {
 @Composable
 private fun KeyGrid(prefs: KeysPrefs) {
     val cs = MaterialTheme.colorScheme
+    val p = glassPaletteOf()
     val view = androidx.compose.ui.platform.LocalView.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     val list by prefs.keys.collectAsState()
@@ -343,7 +348,7 @@ private fun KeyGrid(prefs: KeysPrefs) {
     val rows = ((list.size + cols - 1) / cols).coerceAtLeast(1)
     val gap = Space.xs
     val tileH = KeysLayout.height.dp
-    Box(Modifier.fillMaxWidth().clip(Corners.large).background(trayColor()).padding(Space.sm)) {
+    Box(Modifier.fillMaxWidth().animateContentSize(GlassMotion.settle()).clip(TrayShape).background(trayColor()).padding(Space.sm)) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(tileH * rows + gap * (rows - 1))) {
             val tileW = (maxWidth - gap * (cols - 1)) / cols
             val stepX = with(density) { (tileW + gap).toPx() }
@@ -352,7 +357,7 @@ private fun KeyGrid(prefs: KeysPrefs) {
             list.forEachIndexed { i, k ->
                 androidx.compose.runtime.key(k) {
                     val moving = dragging == k
-                    val home by androidx.compose.animation.core.animateIntOffsetAsState(place(i), Motion.settle(), label = "key")
+                    val home by androidx.compose.animation.core.animateIntOffsetAsState(place(i), GlassMotion.settle(), label = "key")
                     Box(
                         Modifier
                             .zIndex(if (moving) 1f else 0f)
@@ -396,12 +401,12 @@ private fun KeyGrid(prefs: KeysPrefs) {
                                 }
                                 .semantics { contentDescription = "Remove ${k.label}" },
                             contentAlignment = Alignment.Center,
-                        ) { KeyFace(k.label, cs.onSurface) }
+                        ) { KeyFace(k.label, p.label) }
                         // The badge of the edit mode: minus removes the key.
                         Box(
-                            Modifier.align(Alignment.TopEnd).offset(Space.xs, -Space.xs).size(16.dp).clip(androidx.compose.foundation.shape.CircleShape).background(cs.primary),
+                            Modifier.align(Alignment.TopEnd).offset(Space.xs, -Space.xs).size(16.dp).clip(androidx.compose.foundation.shape.CircleShape).background(cs.error.copy(alpha = GlassTokens.FILL)),
                             contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Rounded.Remove, null, Modifier.size(12.dp), tint = cs.onPrimary) }
+                        ) { Icon(Icons.Rounded.Remove, null, Modifier.size(12.dp), tint = cs.error) }
                     }
                 }
             }
@@ -414,7 +419,7 @@ private fun KeyGrid(prefs: KeysPrefs) {
 private fun ComboKeyboard(mods: Set<String>, base: String?, onKey: (String) -> Unit) {
     val cs = MaterialTheme.colorScheme
     Column(
-        Modifier.fillMaxWidth().clip(Corners.large).background(trayColor()).padding(Space.xs),
+        Modifier.fillMaxWidth().clip(TrayShape).background(trayColor()).padding(Space.xs),
         verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         Combo.LAYOUT.forEach { row ->
@@ -425,11 +430,11 @@ private fun ComboKeyboard(mods: Set<String>, base: String?, onKey: (String) -> U
                     // Wide keys (Space, Shift and the like) take more room, as on a real keyboard.
                     val wide = if (name == "space") 3f else if (name.length > 1 && !name.startsWith("f")) 1.5f else 1f
                     Box(
-                        Modifier.weight(wide).height(40.dp).clip(Corners.small).background(fill).clickable { onKey(name) }
+                        Modifier.weight(wide).height(GlassTokens.hit).clip(Corners.small).background(fill).clickable { onKey(name) }
                             .semantics { contentDescription = Combo.cap(name) + if (on) ", picked" else "" },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(Combo.cap(name), style = GlassTokens.caption1, color = if (on) glassPaletteOf().accentText else cs.onSurface, maxLines = 1)
+                        Text(Combo.cap(name), style = GlassTokens.caption1, color = if (on) glassPaletteOf().accentText else glassPaletteOf().label, maxLines = 1)
                     }
                 }
             }

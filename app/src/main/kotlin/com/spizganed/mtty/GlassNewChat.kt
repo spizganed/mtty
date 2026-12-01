@@ -181,6 +181,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
         if (needsGoKey(real, choice.model, models)) { goKeyFor = fields; return }
         mttyd.send("new", *fields)
         starting = firstText.trim(); firstText = ""; details = false
+        mttyd.firstMessage = starting?.takeIf { it.isNotEmpty() }
         onStart()
     }
     // A preset chip: the chat starts at once with its agent, folder, model and effort.
@@ -382,24 +383,20 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
             }
         }
         val ready = cwd != null && harness in chips
-        Box(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap).pressScale(GlassMotion.PRESS_PILL).heightIn(min = 52.dp)
-                .glassTint(RoundedCornerShape(50), ready)
-                .clickable(enabled = ready, role = Role.Button) {
-                    val pick = branchPick
-                    when {
-                        pick == null || branches == null || pick == branches.current -> startChat(cwd)
-                        project in busyPaths -> useBranch("worktree")
-                        branches.dirty -> askDirty = true
-                        else -> useBranch("checkout")
-                    }
-                },
-            contentAlignment = Alignment.Center,
+        // The button names the folder: the picked row can be far up the list.
+        val where = folderName(cwd)?.let { if (it == "/") " in the Linux System" else " in $it" }.orEmpty()
+        val on = branchPick?.takeIf { branches != null && it != branches.current }?.let { " on $it" }.orEmpty()
+        GlassButton(
+            "Start Chat" + where + on, Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
+            prominent = true, enabled = ready, copy = false,
         ) {
-            // The button names the folder: the picked row can be far up the list.
-            val where = folderName(cwd)?.let { if (it == "/") " in the Linux System" else " in $it" }.orEmpty()
-            val on = branchPick?.takeIf { branches != null && it != branches.current }?.let { " on $it" }.orEmpty()
-            Text("Start Chat" + where + on, Modifier.padding(horizontal = GlassTokens.margin), style = GlassTokens.headline, color = if (ready) p.accentText else p.secondary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            val pick = branchPick
+            when {
+                pick == null || branches == null || pick == branches.current -> startChat(cwd)
+                project in busyPaths -> useBranch("worktree")
+                branches.dirty -> askDirty = true
+                else -> useBranch("checkout")
+            }
         }
     }
 
@@ -409,7 +406,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
             text = {
                 Column {
                     branches.list.forEach { b ->
-                        GlassRow(b + if (b == branches.current) " (now)" else "", copy = false, trailing = { if (b == (branchPick ?: branches.current)) Icon(Icons.Rounded.Check, "Picked", Modifier.size(22.dp), tint = p.label) }) {
+                        GlassRow(b + if (b == branches.current) " (now)" else "", copy = false, trailing = { if (b == (branchPick ?: branches.current)) Icon(Icons.Rounded.Check, "Picked", Modifier.size(GlassTokens.rowChevron), tint = p.label) }) {
                             branchPick = b; branchOpen = false
                         }
                     }
@@ -424,7 +421,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
             text = {
                 Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                     (listOf(pr) + pr.repos).forEach { r ->
-                        GlassRow(r.name, r.branch ?: "folder, no git", copy = false, trailing = { if (!other && r.path == project) Icon(Icons.Rounded.Check, "Picked", Modifier.size(22.dp), tint = p.label) }) {
+                        GlassRow(r.name, r.branch ?: "folder, no git", copy = false, trailing = { if (!other && r.path == project) Icon(Icons.Rounded.Check, "Picked", Modifier.size(GlassTokens.rowChevron), tint = p.label) }) {
                             project = r.path; other = false; reposOf = null
                         }
                     }
@@ -517,15 +514,10 @@ internal fun homeGreeting(hour: Int): String = when (hour) {
 @Composable
 private fun HomePill(icon: androidx.compose.ui.graphics.vector.ImageVector?, brand: String?, text: String, picture: String? = null, onClick: () -> Unit) {
     val p = glassPaletteOf()
-    Row(
-        Modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.chip).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = GlassTokens.SELECTED))
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = Space.md),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, p.label, 16.dp)
-        else ProjectIcon(picture, 16.dp) { icon?.let { Icon(it, null, Modifier.size(16.dp), tint = p.secondary) } }
-        Text(text, style = GlassTokens.footnote, color = p.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
-    }
+    GlassPickPill(text, trailing = null, leading = {
+        if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, p.label, GlassTokens.pillIcon)
+        else ProjectIcon(picture, GlassTokens.pillIcon) { icon?.let { Icon(it, null, Modifier.size(GlassTokens.pillIcon), tint = p.secondary) } }
+    }, onClick = onClick)
 }
 
 /** Ours: the Quick Start chips and the folders of the home screen, and the size of its mark. */
@@ -554,29 +546,16 @@ private fun FolderRow(
         trailing = {
             if (onRepos != null) FolderPill(Icons.Rounded.FolderOpen, "$repos", "Other repos in $title", onRepos)
             if (branch != null) FolderPill(Icons.Rounded.AccountTree, branch, "Branch $branch", onBranch)
-            androidx.compose.animation.AnimatedVisibility(on, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) { Icon(Icons.Rounded.Check, "Picked", Modifier.size(22.dp), tint = p.label) }
+            androidx.compose.animation.AnimatedVisibility(on, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) { Icon(Icons.Rounded.Check, "Picked", Modifier.size(GlassTokens.rowChevron), tint = p.label) }
         },
     )
 }
 
-/** A small grey capsule in a row (an icon and a short text) that opens a choice. The tap target is the full row height. */
+/** A pick pill in a row (an icon and a short text) that opens a choice. */
 @Composable
 private fun FolderPill(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, label: String, onClick: () -> Unit) {
     val p = glassPaletteOf()
-    Box(
-        Modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            Modifier.clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(icon, null, Modifier.size(16.dp), tint = p.secondary)
-            Text(text, Modifier.widthIn(max = 120.dp), style = GlassTokens.footnote, color = p.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            Icon(Icons.Rounded.ExpandMore, null, Modifier.size(16.dp), tint = p.secondary)
-        }
-    }
+    GlassPickPill(text, label, leading = { Icon(icon, null, Modifier.size(GlassTokens.pillIcon), tint = p.secondary) }, onClick = onClick)
 }
 
 /** One pick row in a group: it adds the row padding, so the group draws only the separators. */
@@ -586,7 +565,7 @@ private fun PickRow(title: String, detail: String?, on: Boolean, brand: String?,
     GlassRow(
         title, detail, copy = false, onLongClick = onLongClick,
         leading = brand?.let { brandOfHarness(it) }?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 22.dp) } },
-        trailing = { androidx.compose.animation.AnimatedVisibility(on, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) { Icon(Icons.Rounded.Check, "Picked", Modifier.size(22.dp), tint = p.label) } },
+        trailing = { androidx.compose.animation.AnimatedVisibility(on, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) { Icon(Icons.Rounded.Check, "Picked", Modifier.size(GlassTokens.rowChevron), tint = p.label) } },
         onClick = onClick,
     )
 }

@@ -44,5 +44,8 @@ for h in local/HANDOFF.md docs/HANDOFF.md; do
   fi
 done
 
+# The Glass UI parts: see scripts/ui-lint.sh.
+sh "$repo/scripts/ui-lint.sh" || problems=$((problems + 1))
+
 if [ "$problems" -gt 0 ]; then echo "docs-lint: $problems problem(s)"; exit 1; fi
 echo "docs-lint: ok"

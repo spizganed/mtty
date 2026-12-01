@@ -52,6 +52,7 @@ import { TITLE_KINDS, needsTitle, parseTitle, titlePrompt } from './titles.js';
 import { addUsage, lastDays, mergeDays, sumFacets, usageReader, dayOf } from './usagehistory.js';
 import { cleanSchedule, isDue, nextRun } from './schedules.js';
 import { createVoice } from './voice.js';
+import { ensureFastNode } from './fastnode.js';
 import { open as openFile } from 'node:fs/promises';
 import { acpListedChats, claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, codexLastReply, agyFolders, agyTime } from './stores.js';
 import { claudeProcesses, externalChats, procStart } from './external.js';
@@ -4324,21 +4325,34 @@ function capture(cmd, args, { input, env } = {}) {
   });
 }
 
-async function accountList() {
+// The login of each git host, for ACCOUNT_TTL: each `accounts` request ran `command -v` and `gh auth status` (about 1 s of
+// spawns a minute in a profile). A change of a sign-in ([tellAccounts]) reads them again.
+const accountLogins = new Map();
+const ACCOUNT_TTL = 60_000;
+async function accountLogin(id, h, fresh) {
+  const hit = accountLogins.get(id);
+  if (!fresh && hit && Date.now() - hit.at < ACCOUNT_TTL) return hit;
+  const installed = (await capture('sh', ['-c', `command -v ${h.cli}`])).code === 0;
+  let user = null;
+  if (installed) {
+    const r = await capture(h.cli, ['auth', 'status', '--hostname', h.host]);
+    if (r.code === 0) user = r.text.match(/Logged in to \S+ (?:account|as) (\S+)/)?.[1] || 'connected';
+    if (id === 'gitlab' && user) await gitlabHttps();
+  }
+  const got = { at: Date.now(), installed, user };
+  accountLogins.set(id, got);
+  return got;
+}
+
+async function accountList(fresh = false) {
   return Promise.all(Object.entries(GIT_HOSTS).map(async ([id, h]) => {
-    const installed = (await capture('sh', ['-c', `command -v ${h.cli}`])).code === 0;
-    let user = null;
-    if (installed) {
-      const r = await capture(h.cli, ['auth', 'status', '--hostname', h.host]);
-      if (r.code === 0) user = r.text.match(/Logged in to \S+ (?:account|as) (\S+)/)?.[1] || 'connected';
-      if (id === 'gitlab' && user) await gitlabHttps();
-    }
+    const { installed, user } = await accountLogin(id, h, fresh);
     const { state, code, url, error } = acct[id];
     return { id, name: h.name, host: h.host, installed, user, state: installed ? state : state === 'installing' ? state : 'idle', code: code || null, url: url || null, error: error || null };
   }));
 }
 
-const tellAccounts = async () => { const list = await accountList(); for (const c of clients) c({ t: 'accounts', list }); };
+const tellAccounts = async () => { const list = await accountList(true); for (const c of clients) c({ t: 'accounts', list }); };
 
 // Agents with no sign-in of their own: the API key goes into the env file that the agent reads.
 const AGENT_KEYS = { deepseek: { name: 'DEEPSEEK_API_KEY', file: join(HOME, '.dsh', '.env') } };
@@ -5066,7 +5080,7 @@ function reader(out, images) {
     const now = Date.now() / 1000;
     sendUsage(withModelWindows(harness, !isClaude(harness) || (hu?.fiveHour && hu?.sevenDay) ? hu
       : hu ? seedLimits(hu, accountLimits(harness), now) : claudeSeedUsage(readJson(join(CONFIG_DIR(harness), 'settings.json')).model, accountLimits(harness), now)));
-    const { working: w, sig: wsig } = headlessWorking(st, Date.now());
+    const { working: w, sig: wsig } = headlessWorking(st, Date.now(), { retries: ['claude', 'codex', 'pi'].includes(kindOf(harness)) });
     if (wsig !== hlWorking) { hlWorking = wsig; send({ t: 'working', working: w }); }
     // A failed turn. Claude Code and Codex write their errors into their store ([storeErrors]), so the chat has them once it
     // has begun. The other agents keep no record of a failed turn: the error of the stream is the only answer the user gets.
@@ -6772,6 +6786,9 @@ if (MAIN) {
   setTimeout(() => tmpClean(TMP_AGE_IDLE, 'hourly'), 60_000).unref?.();
   setInterval(() => tmpClean(TMP_AGE_IDLE, 'hourly'), 3600_000).unref?.();
   fakeProcLive();
+  // The official node build starts 3-4 times faster than the distribution's (fastnode.js). Two minutes after the start, so
+  // the download does not slow the first screens; once, then only after a failure.
+  setTimeout(() => ensureFastNode({ mark: join(CONF, 'fastnode'), log: m => console.log(m) }).catch(e => console.log(`fastnode: ${e.message}`)), 120_000).unref?.();
   setInterval(metricTick, 60_000).unref?.();
   process.on('exit', () => metrics.flush());
   process.once('SIGTERM', () => process.exit(0)); // the exit handlers run (by default SIGTERM ends node with none)

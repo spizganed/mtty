@@ -163,10 +163,9 @@ internal fun AdbSettings() {
     val step by adb.step.collectAsState()
     val connected by adb.connected.collectAsState()
     var devOn by remember { mutableStateOf(adb.developerOptions()) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        adb.check()
-        while (true) { devOn = adb.developerOptions(); kotlinx.coroutines.delay(2000) }
-    }
+    androidx.compose.runtime.LaunchedEffect(Unit) { adb.check() }
+    // Developer options change in a system screen: read them again when the app comes back.
+    ResumeCheck { devOn = adb.developerOptions() }
     fun open(action: String) = Logs.tryLog("adb", "open $action") { context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     val working = step == AdbSetup.Step.Waiting || step == AdbSetup.Step.Code || step == AdbSetup.Step.Pairing || step == AdbSetup.Step.Connecting
     GlassGroup(footer = "ADB lets agents install, test and read logs of Android apps on this phone, with no PC and no cable (pp of agentADB). " +

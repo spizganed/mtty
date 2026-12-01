@@ -197,16 +197,19 @@ internal fun BackupSettings() {
                     style = GlassTokens.footnote, color = p.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
                 Spacer(Modifier.height(Space.sm))
-                if (job.busy) {
-                    GlassSpinner()
-                    if (job.canCancel) GlassButton("Cancel", Modifier.fillMaxWidth(), icon = Icons.Rounded.Close) { BackupJob.cancel() }
-                } else GlassButton("Back Up Now", Modifier.fillMaxWidth(), icon = Icons.Rounded.Save, prominent = true, enabled = distro != null) { start() }
+                androidx.compose.animation.Crossfade(job.busy, animationSpec = GlassMotion.fade(), label = "backupBusy") { busy ->
+                    if (busy) Column(Modifier.fillMaxWidth(), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        GlassSpinner()
+                        if (job.canCancel) GlassButton("Cancel", Modifier.fillMaxWidth(), icon = Icons.Rounded.Close) { BackupJob.cancel() }
+                    } else GlassButton("Back Up Now", Modifier.fillMaxWidth(), icon = Icons.Rounded.Save, prominent = true, enabled = distro != null) { start() }
+                }
             }
         }
     }
     // The result of the last job, under the card.
-    if (!job.busy) job.text?.let { GlassNote(it, error = job.failed) }
-    if (job.restored) GlassButton("Restart App", Modifier.fillMaxWidth(), icon = Icons.Rounded.RestartAlt, prominent = true) { restartApp(context) }
+    val resultText = rememberKept(job.text)
+    GlassReveal(!job.busy && job.text != null) { GlassNote(resultText, error = job.failed) }
+    GlassReveal(job.restored) { GlassButton("Restart App", Modifier.fillMaxWidth(), icon = Icons.Rounded.RestartAlt, prominent = true) { restartApp(context) } }
 
     GlassGroup(header = "Options", footer = if (encrypt) "You type the passphrase when the backup starts. Keep it: nobody can recover it." else "Without encryption, anyone who gets the file can read your logins and keys.") {
         row { GlassRow("Folder", icon = Icons.Rounded.Folder, value = if (canWrite) folderName else "None yet", chevron = true, enabled = !job.busy) { pickFolder.launch(null) } }

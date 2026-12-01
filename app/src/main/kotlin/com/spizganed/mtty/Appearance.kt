@@ -34,13 +34,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,9 +74,11 @@ internal fun TermFontList() {
     var failed by remember { mutableStateOf<String?>(null) }
     var version by remember { mutableStateOf(0) } // changes after a download, so the rows read the files again
     var all by remember { mutableStateOf(false) } // the list shows the font in use; a button shows the others
-    Column {
+    val p = glassPaletteOf()
+    Column(Modifier.animateContentSize(GlassMotion.settle())) {
         TermFont.entries.forEach { f ->
-            if (!all && Fonts.picked != f) return@forEach
+          // A font that is not in use comes and goes with the button below.
+          GlassReveal(all || Fonts.picked == f) {
             val here = remember(f, version) { Fonts.has(context, f) }
             val busy = Fonts.loading[f] == true
             val family = remember(f, here) {
@@ -85,7 +86,7 @@ internal fun TermFontList() {
             }
             val picked = Fonts.picked == f
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corners.medium).clickable(enabled = !busy) {
+                Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).clip(Corners.medium).clickable(enabled = !busy) {
                     if (here) { Fonts.pick(context, f); return@clickable }
                     failed = null
                     Fonts.loading[f] = true
@@ -101,10 +102,10 @@ internal fun TermFontList() {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(choiceLabel(f.label, f == Defaults.termFont), color = MaterialTheme.colorScheme.onSurface, fontSize = TextSize.body)
+                    Text(choiceLabel(f.label, f == Defaults.termFont), style = GlassTokens.body, color = p.label)
                     Text(
                         if (family != null) FONT_SAMPLE else "Tap to download",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
+                        style = GlassTokens.footnote, color = p.secondary,
                         fontFamily = family ?: androidx.compose.ui.text.font.FontFamily.Monospace, maxLines = 1,
                     )
                 }
@@ -116,13 +117,17 @@ internal fun TermFontList() {
                     }
                 }
             }
+          }
         }
-        failed?.let { Text(it, Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.error, fontSize = TextSize.small) }
+        val failedText = rememberKept(failed)
+        GlassReveal(failed != null) { GlassNote(failedText, error = true) }
         GlassButton(if (all) "Show Fewer" else "Change Font", Modifier.padding(top = Space.sm), icon = if (all) Icons.Rounded.ExpandLess else Icons.Rounded.FontDownload) { all = !all }
-        if (all) Text(
-            "Free fonts (SIL Open Font License, Ubuntu Font Licence) from the Google Fonts repository. Each download is 70 to 700 KB.",
-            Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.small,
-        )
+        GlassReveal(all) {
+            Text(
+                "Free fonts (SIL Open Font License, Ubuntu Font Licence) from the Google Fonts repository. Each download is 70 to 700 KB.",
+                Modifier.padding(top = Space.sm), style = GlassTokens.footnote, color = p.secondary,
+            )
+        }
     }
 }
 

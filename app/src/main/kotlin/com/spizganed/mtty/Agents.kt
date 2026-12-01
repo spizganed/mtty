@@ -48,7 +48,6 @@ import androidx.compose.ui.text.font.FontFamily
 /** The agents page of Settings: each agent is installed or removed here. A new app has none installed. */
 @Composable
 fun AgentsPanel(mttyd: Mttyd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val system by mttyd.agentSetup.system.collectAsState()
     LaunchedEffect(Unit) { mttyd.agentSetup.refreshSystem() }
     var removing by remember { mutableStateOf<Agent?>(null) }
@@ -72,9 +71,10 @@ internal fun LogBox(lines: List<String>, modifier: Modifier = Modifier) {
     androidx.compose.runtime.DisposableEffect(term) { onDispose { term.close() } }
     androidx.compose.runtime.LaunchedEffect(lines) { term.show(lines) }
     // The padding keeps the first and last column away from the rounded corners; the ground is the terminal ground.
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(GlassTokens.groupRadius)
     androidx.compose.foundation.layout.Box(
-        modifier.fillMaxWidth().height(180.dp).clip(Corners.large).background(LocalAppColors.current.terminal)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, Corners.large).padding(Space.sm),
+        modifier.fillMaxWidth().height(180.dp).clip(shape).background(LocalAppColors.current.terminal)
+            .border(GlassTokens.hairline, glassEdgeBrush(glassPaletteOf()), shape).padding(Space.sm),
     ) {
         androidx.compose.ui.viewinterop.AndroidView({ term.view }, Modifier.fillMaxWidth().height(180.dp - Space.lg))
     }

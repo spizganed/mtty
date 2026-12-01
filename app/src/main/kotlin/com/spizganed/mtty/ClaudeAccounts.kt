@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var name by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf<ClaudeAccount?>(null) }
     var signing by remember { mutableStateOf<ClaudeAccount?>(null) }

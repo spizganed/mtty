@@ -157,19 +157,20 @@ private fun ChangesList(status: GitStatus?, error: GitError?, onPick: (Pick) -> 
     ) {
         error?.takeIf { it.op == "status" || it.file == null }?.let { GlassNote(it.error, error = true) }
         when {
-            status == null -> GlassNote("Loading")
+            status == null -> GlassSkeletonRows()
             !status.repo -> GlassNote("This folder is not in a git repo. Changes shows the work of a git repo: run git init in the folder, or open a chat in a repo.")
             status.files.isEmpty() -> GlassNote("No changes. The files match the last commit.")
             else -> {
                 error?.takeIf { it.file != null }?.let { GlassNote(it.error, error = true) }
                 val staged = status.files.filter { it.staged }
                 val unstaged = status.files.filter { it.unstaged }
-                if (staged.isNotEmpty()) GlassGroup("Staged", footer = "These changes go into the next commit.") {
+                // A file moves between the groups: each group grows, shrinks, or fades when it has no row.
+                GlassReveal(staged.isNotEmpty()) { GlassGroup("Staged", flat = true, footer = "These changes go into the next commit.") {
                     staged.forEach { f -> row { FileRow(f, true, onPick) { pending = Pending(f.path, "unstage", null, null, false) } } }
-                }
-                if (unstaged.isNotEmpty()) GlassGroup("Not Staged", footer = "Tap a file for its diff. + stages it.") {
+                } }
+                GlassReveal(unstaged.isNotEmpty()) { GlassGroup("Not Staged", flat = true, footer = "Tap a file for its diff. + stages it.") {
                     unstaged.forEach { f -> row { FileRow(f, false, onPick) { pending = Pending(f.path, "stage", null, null, f.kind == "untracked") } } }
-                }
+                } }
             }
         }
     }
@@ -268,8 +269,11 @@ private fun DiffPage(mttyd: Mttyd, root: String, pick: Pick, error: GitError?, o
         }
         Spacer(Modifier.height(GlassTokens.gap))
         error?.takeIf { it.file == f.path }?.let { GlassNote(it.error, error = true) }
+        // A change of the diff (the whole file, another file, a stage) cross-fades: no snap from the old lines to the new.
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        androidx.compose.animation.Crossfade(diff, animationSpec = GlassMotion.fade(), label = "diffBody") { diff ->
         when {
-            diff == null -> GlassNote("Loading")
+            diff == null -> GlassSkeletonRows()
             // A picture shows its new version; other binary files have no lines to show.
             diff.binary && f.kind != "deleted" && f.path.substringAfterLast('.').lowercase() in IMAGE_EXT -> Column {
                 GlassNote(if (f.kind == "added" || untracked) "A new picture." else "The new version of the picture.")
@@ -290,7 +294,7 @@ private fun DiffPage(mttyd: Mttyd, root: String, pick: Pick, error: GitError?, o
                 // The word marks of every hunk, once for each diff (not at each redraw). A huge diff stops after 300 ms: the rest
                 // keeps whole-line colours.
                 val marks = remember(diff) { val end = System.currentTimeMillis() + 300; diff.hunks.map { DiffText.hunkMarks(it.lines, end) } }
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
                     val rowWidth = if (wrap) maxWidth else maxOf(maxWidth, gutter * 2 + textWidth + GlassTokens.margin * 2)
                     SelectionContainer {
                         LazyColumn(
@@ -325,6 +329,8 @@ private fun DiffPage(mttyd: Mttyd, root: String, pick: Pick, error: GitError?, o
                     }
                 }
             }
+        }
+        }
         }
     }
     pending?.let { pd -> ConfirmAction(pd, onDismiss = { pending = null }) { mttyd.git.apply(root, pd.file, pd.action, pd.hunk, pd.header); pending = null } }

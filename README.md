@@ -64,6 +64,7 @@ A phone is a small ARM computer, and Android runs on the Linux kernel. Only the 
 - Let the agent build an Android app and test it on this phone by tapping ([agentADB](https://github.com/spizganed/agentADB)).
 - Run servers and scripts in the background, with home screen widgets.
 - Install a Linux desktop with one tap (KDE Plasma on Debian and Ubuntu, XFCE on all systems) ([docs/DESKTOP.md](docs/DESKTOP.md)).
+- Browse, copy and edit the files of the Linux system and the logs in the system Files app of the phone.
 - Connect GitHub and GitLab, so agents can clone, push and open pull requests.
 - See what the agent changed: the Changes screen shows a diff of each file, and you can stage or revert a file or one change. The file viewer finds text, shows images and edits small files.
 

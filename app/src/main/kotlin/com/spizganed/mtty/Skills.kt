@@ -37,9 +37,11 @@ internal fun SkillsPage(mttyd: Mttyd, harness: String, onSkill: (SkillInfo) -> U
     LaunchedEffect(harness) { mttyd.send("skills", "harness" to harness) }
     val all by mttyd.skills.collectAsState()
     val s = all?.takeIf { it.harness == harness }
-    if (s == null) { GlassSkeletonRows(); return }
-    if (s.list.isEmpty()) { GlassNote("No skills. A skill is a folder with a SKILL.md file in the skill folder of the agent."); return }
-    s.list.groupBy { it.group }.forEach { (group, list) ->
+    // Loading, empty and the list cross-fade.
+    androidx.compose.animation.Crossfade(if (s == null) 0 else if (s.list.isEmpty()) 1 else 2, animationSpec = GlassMotion.fade(), label = "skillsState") { _ ->
+    if (s == null) GlassSkeletonRows()
+    else if (s.list.isEmpty()) GlassNote("No skills. A skill is a folder with a SKILL.md file in the skill folder of the agent.")
+    else Column { s.list.groupBy { it.group }.forEach { (group, list) ->
         GlassGroup(
             header = group ?: "Skills",
             footer = if (group == s.list.last().group) listOfNotNull(
@@ -56,6 +58,7 @@ internal fun SkillsPage(mttyd: Mttyd, harness: String, onSkill: (SkillInfo) -> U
                 }
             }
         }
+    } }
     }
 }
 
@@ -82,10 +85,12 @@ internal fun SkillPage(mttyd: Mttyd, harness: String, path: String) {
         row { GlassActionRow("Edit in Files", icon = Icons.Rounded.Edit) { mttyd.events.tryEmit(Event.Opened(path, false)) } }
     }
     val body = text?.takeIf { it.first == path }
-    when {
-        body == null -> GlassSkeletonRows(2)
-        body.second == null -> GlassNote("Cannot read ${path.substringAfterLast("/skills/")}.", error = true)
-        else -> Column(Modifier.padding(top = GlassTokens.margin)) { MarkdownDocument(body.second!!.replace(Regex("^---\\n[\\s\\S]*?\\n---\\n?"), "")) }
+    androidx.compose.animation.Crossfade(body, animationSpec = GlassMotion.fade(), label = "skillBody") { b ->
+        when {
+            b == null -> GlassSkeletonRows(2)
+            b.second == null -> GlassNote("Cannot read ${path.substringAfterLast("/skills/")}.", error = true)
+            else -> Column(Modifier.padding(top = GlassTokens.margin)) { MarkdownDocument(b.second!!.replace(Regex("^---\\n[\\s\\S]*?\\n---\\n?"), "")) }
+        }
     }
 }
 

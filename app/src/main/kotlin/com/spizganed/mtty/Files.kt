@@ -7,7 +7,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
@@ -215,7 +214,7 @@ private fun FileDialogs(
                     )
                     OutlinedTextField(
                         text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 280.dp).padding(top = Space.sm),
-                        label = { Text("Text") }, textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = TextSize.small),
+                        label = { Text("Text") }, textStyle = GlassTokens.footnote.copy(fontFamily = FontFamily.Monospace),
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                     )
                 }

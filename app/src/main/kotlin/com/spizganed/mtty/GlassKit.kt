@@ -48,6 +48,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -226,12 +227,20 @@ class GlassGroupScope {
  * [separate] gives each row its own rounded card, [GlassTokens.cardGap] apart, with no separators (lists of chats and sessions).
  */
 @Composable
-fun GlassGroup(header: String? = null, footer: String? = null, separate: Boolean = false, rows: GlassGroupScope.() -> Unit) {
+fun GlassGroup(header: String? = null, footer: String? = null, separate: Boolean = false, flat: Boolean = false, rows: GlassGroupScope.() -> Unit) {
     val p = glassPaletteOf()
     val list = GlassGroupScope().apply(rows).rows
+    // One Column: a group inside a Crossfade, a GlassReveal or a Box (they stack their children) keeps its header, rows and
+    // footer in order. Without it the footer drew over the first row.
+    Column(Modifier.fillMaxWidth()) {
     header?.let { Text(glassTitle(it), Modifier.padding(start = GlassTokens.margin, top = GlassTokens.gap, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary) }
     // A row that grows, shrinks or comes and goes moves the block smoothly, not in one step.
-    if (list.isNotEmpty() && separate) Column(Modifier.fillMaxWidth().animateContentSize(GlassMotion.settle()), verticalArrangement = Arrangement.spacedBy(GlassTokens.cardGap)) {
+    // [flat]: a list that people scan (files, changes, processes) has flat rows on the ground, as Chats and History. Settings
+    // and forms keep the filled group. A touch shows a rounded wash.
+    if (list.isNotEmpty() && flat) Column(Modifier.fillMaxWidth().animateContentSize(GlassMotion.settle())) {
+        list.forEach { r -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(GlassTokens.fieldRadius))) { r() } }
+    }
+    else if (list.isNotEmpty() && separate) Column(Modifier.fillMaxWidth().animateContentSize(GlassMotion.settle()), verticalArrangement = Arrangement.spacedBy(GlassTokens.cardGap)) {
         list.forEach { r -> Box(Modifier.pressScale(GlassMotion.PRESS_CARD).fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group)) { r() } }
     }
     else if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group).animateContentSize(GlassMotion.settle())) {
@@ -242,6 +251,7 @@ fun GlassGroup(header: String? = null, footer: String? = null, separate: Boolean
     }
     footer?.let { Text(it, Modifier.padding(start = GlassTokens.margin, end = GlassTokens.margin, top = 8.dp), style = GlassTokens.footnote, color = p.secondary) }
     Spacer(Modifier.height(GlassTokens.margin + GlassTokens.gap))
+    }
 }
 
 /**
@@ -249,32 +259,32 @@ fun GlassGroup(header: String? = null, footer: String? = null, separate: Boolean
  * it opens a page. [copy] false keeps the title as it is (a file, a model, a name); true gives it title-style capitals.
  * [destructive] makes the title red (Apple: a destructive action). [trailing] replaces the value (a button, a spinner, a switch).
  * [detailColor] colours the detail line (the accent for "Waiting for you"). [compact]: a lower row with one line of title and
- * one of detail, for long lists that are scanned (the sessions of the menu drawer).
+ * one of detail, for long lists that are scanned (the sessions of the menu drawer). [mono]: the title in monospace (a command).
  */
 @Composable
 fun GlassRow(
     title: String, detail: String? = null, icon: ImageVector? = null, value: String? = null, chevron: Boolean = false,
     destructive: Boolean = false, enabled: Boolean = true, copy: Boolean = true, onLongClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null, trailing: (@Composable RowScope.() -> Unit)? = null, detailColor: Color? = null,
-    compact: Boolean = false, onClick: (() -> Unit)? = null,
+    compact: Boolean = false, mono: Boolean = false, onClick: (() -> Unit)? = null,
 ) {
     val p = glassPaletteOf()
     val ink = when { !enabled -> p.secondary; destructive -> MaterialTheme.colorScheme.error; else -> p.label }
     Row(
         Modifier.fillMaxWidth().heightIn(min = if (compact) GlassTokens.compactRow else GlassTokens.rowHeight)
             .let { if (onClick != null || onLongClick != null) it.combinedClickable(enabled = enabled, role = Role.Button, onLongClick = onLongClick, onClick = onClick ?: {}) else it }
-            .padding(horizontal = if (compact) GlassTokens.gap else GlassTokens.margin, vertical = if (compact) Space.xs else 10.dp),
+            .padding(horizontal = if (compact) GlassTokens.gap else GlassTokens.margin, vertical = if (compact) Space.xs else GlassTokens.rowPad),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading?.let { it(); Spacer(Modifier.width(GlassTokens.gap)) }
-        icon?.let { Icon(it, null, Modifier.size(24.dp), tint = if (destructive) ink else p.secondary); Spacer(Modifier.width(GlassTokens.gap)) }
+        icon?.let { Icon(it, null, Modifier.size(GlassTokens.rowIcon), tint = if (destructive) ink else p.secondary); Spacer(Modifier.width(GlassTokens.gap)) }
         Column(Modifier.weight(1f)) {
-            Text(if (copy) glassTitle(title) else title, style = if (compact) GlassTokens.subhead else GlassTokens.body, color = ink, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
+            Text(if (copy) glassTitle(title) else title, style = if (mono) GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) else if (compact) GlassTokens.subhead else GlassTokens.body, color = ink, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
             detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = if (compact) GlassTokens.caption1 else GlassTokens.footnote, color = detailColor ?: p.secondary, maxLines = if (compact) 1 else 3, overflow = TextOverflow.Ellipsis) }
         }
         value?.let { Spacer(Modifier.width(8.dp)); Text(it, Modifier.widthIn(max = 180.dp), style = GlassTokens.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         trailing?.let { Spacer(Modifier.width(8.dp)); it() }
-        if (chevron) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(22.dp), tint = p.secondary)
+        if (chevron) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(GlassTokens.rowChevron), tint = p.secondary)
     }
 }
 
@@ -315,7 +325,7 @@ fun GlassExpandRow(title: String, value: String?, open: Boolean, onToggle: () ->
     Column(Modifier.semantics { stateDescription = if (open) "Open" else "Closed" }) {
         GlassRow(
             title, value = value, icon = icon, copy = false, onClick = onToggle,
-            trailing = { Icon(Icons.Rounded.ChevronRight, null, Modifier.size(22.dp).graphicsLayer { rotationZ = turn }, tint = p.secondary) },
+            trailing = { Icon(Icons.Rounded.ChevronRight, null, Modifier.size(GlassTokens.rowChevron).graphicsLayer { rotationZ = turn }, tint = p.secondary) },
         )
         androidx.compose.animation.AnimatedVisibility(
             open,
@@ -332,9 +342,9 @@ fun GlassExpandRow(title: String, value: String?, open: Boolean, onToggle: () ->
 @Composable
 fun GlassChoiceRow(title: String, icon: ImageVector?, options: List<String>, selected: String?, detail: String? = null, onPick: (String) -> Unit) {
     val p = glassPaletteOf()
-    Column(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
-        Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
-            icon?.let { Icon(it, null, Modifier.size(24.dp), tint = p.secondary); Spacer(Modifier.width(GlassTokens.gap)) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = GlassTokens.rowPad)) {
+        Row(Modifier.heightIn(min = GlassTokens.rowHeight - GlassTokens.rowPad * 2), verticalAlignment = Alignment.CenterVertically) {
+            icon?.let { Icon(it, null, Modifier.size(GlassTokens.rowIcon), tint = p.secondary); Spacer(Modifier.width(GlassTokens.gap)) }
             Column(Modifier.weight(1f)) {
                 Text(glassTitle(title), style = GlassTokens.body, color = p.label)
                 detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = GlassTokens.footnote, color = p.secondary) }
@@ -357,10 +367,10 @@ fun GlassToggleRow(title: String, detail: String? = null, checked: Boolean, busy
     Row(
         Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight)
             .toggleable(checked, src, null, enabled = !busy && enabled, role = Role.Switch) { Haptic.toggle(view, it); onChange(it) }
-            .padding(horizontal = GlassTokens.margin, vertical = 10.dp),
+            .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.rowPad),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        icon?.let { Icon(it, null, Modifier.size(24.dp), tint = p.secondary); Spacer(Modifier.width(GlassTokens.gap)) }
+        icon?.let { Icon(it, null, Modifier.size(GlassTokens.rowIcon), tint = p.secondary); Spacer(Modifier.width(GlassTokens.gap)) }
         Column(Modifier.weight(1f)) {
             Text(glassTitle(title), style = GlassTokens.body, color = if (enabled) p.label else p.secondary)
             detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = GlassTokens.footnote, color = p.secondary) }
@@ -410,17 +420,17 @@ fun GlassActionRow(label: String, icon: ImageVector? = null, destructive: Boolea
         Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = GlassTokens.margin), verticalAlignment = Alignment.CenterVertically,
     ) {
-        icon?.let { Icon(it, null, Modifier.size(24.dp), tint = ink); Spacer(Modifier.width(GlassTokens.gap)) }
+        icon?.let { Icon(it, null, Modifier.size(GlassTokens.rowIcon), tint = ink); Spacer(Modifier.width(GlassTokens.gap)) }
         Text(glassTitle(label), style = GlassTokens.body.copy(fontWeight = FontWeight.SemiBold), color = ink)
     }
 }
 
 /**
  * A capsule button. [prominent]: the one main action of a page, in the accent. Else a grey capsule. [destructive]: red text (Delete,
- * Revert). [small]: a button under a row ([RowAction]): 32 dp high with footnote text; the touch area stays 48 dp. A press scales it.
+ * Revert). [small]: a button under a row ([RowAction]): 32 dp high with footnote text; the touch area stays 48 dp. [copy] false keeps the label as it is (a name or a choice that the agent words). A press scales it.
  */
 @Composable
-fun GlassButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, prominent: Boolean = false, enabled: Boolean = true, destructive: Boolean = false, small: Boolean = false, onClick: () -> Unit) {
+fun GlassButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, prominent: Boolean = false, enabled: Boolean = true, destructive: Boolean = false, small: Boolean = false, copy: Boolean = true, onClick: () -> Unit) {
     val p = glassPaletteOf()
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
@@ -441,7 +451,7 @@ fun GlassButton(label: String, modifier: Modifier = Modifier, icon: ImageVector?
         androidx.compose.animation.Crossfade(label to icon, animationSpec = GlassMotion.fade(), label = "buttonLabel") { (text, mark) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 mark?.let { Icon(it, null, Modifier.size(if (small) 16.dp else 20.dp), tint = ink); Spacer(Modifier.width(if (small) Space.xs else 6.dp)) }
-                Text(glassTitle(text), style = if (small) GlassTokens.footnote.copy(fontWeight = FontWeight.SemiBold) else GlassTokens.headline, color = ink, maxLines = 1)
+                Text(if (copy) glassTitle(text) else text, style = if (small) GlassTokens.footnote.copy(fontWeight = FontWeight.SemiBold) else GlassTokens.headline, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -543,6 +553,8 @@ fun GlassStepper(canDown: Boolean, canUp: Boolean, onDown: () -> Unit, onUp: () 
 /**
  * A dialog window that fades in, and fades out when it asks to close (Back, a tap outside, or [content] calling the
  * `close` it gets). [onDismiss] runs after the fade out. Role: dialog.
+ * [page] true: the window is a page, not a dialog. It slides in from the end edge on the push spring and slides out the same way
+ * (Reduce Motion: the fade). Use it for a page that opens over the screens (Processes, Metrics).
  */
 @Composable
 internal fun FadeDialog(
@@ -552,14 +564,19 @@ internal fun FadeDialog(
     exit: (suspend () -> Unit)? = null,
     // In the window of the activity ([WindowOverlay]), not a dialog window: a window that opens during a swipe ends the swipe.
     inWindow: Boolean = false,
+    page: Boolean = false,
     content: @Composable (close: () -> Unit) -> Unit,
 ) {
     val fade = remember { androidx.compose.animation.core.Animatable(0f) }
     val ms = if (Motion.reduced()) 0 else Motion.SMALL
+    val slides = page && !Motion.reduced()
+    // 1 = off the end edge, 0 = in place.
+    val slide = remember { androidx.compose.animation.core.Animatable(if (slides) 1f else 0f) }
     var closing by remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(closing) {
         val out = if (closing && exit != null) launch { exit() } else null
-        fade.animateTo(if (closing) 0f else 1f, androidx.compose.animation.core.tween(ms))
+        if (slides) slide.animateTo(if (closing) 1f else 0f, GlassMotion.reveal())
+        else fade.animateTo(if (closing) 0f else 1f, androidx.compose.animation.core.tween(ms))
         out?.join()
         if (closing) onDismiss()
     }
@@ -577,12 +594,15 @@ internal fun FadeDialog(
         // A dialog is its own window: its frames go to the metrics too (AppMetrics).
         val view = androidx.compose.ui.platform.LocalView.current
         androidx.compose.runtime.DisposableEffect(view) {
-            val stop = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { AppMetrics.attach(it) }
+            val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            // A page has no dim of its own: it slides over the screens.
+            if (page) window?.setDimAmount(0f)
+            val stop = window?.let { AppMetrics.attach(it) }
             onDispose { stop?.invoke() }
         }
         // A dialog that closes takes no more touches: a swipe that came in while its panel slid out tapped a row under the finger
         // (a fast swipe after a tap on a page of the menu drawer opened a chat).
-        Box(Modifier.graphicsLayer { alpha = fade.value }.then(if (closing) Modifier.pointerInput(Unit) { swallowTouches() } else Modifier)) { content(close) }
+        Box(Modifier.graphicsLayer { if (slides) translationX = slide.value * size.width else alpha = fade.value }.then(if (closing) Modifier.pointerInput(Unit) { swallowTouches() } else Modifier)) { content(close) }
     }
 }
 
@@ -622,8 +642,7 @@ fun GlassSnackbarHost(state: androidx.compose.material3.SnackbarHostState, modif
                 Text(data.visuals.message, Modifier.weight(1f, fill = false), style = GlassTokens.subhead, color = p.label)
                 data.visuals.actionLabel?.let { label ->
                     Spacer(Modifier.width(GlassTokens.gap))
-                    Text(label, Modifier.clip(RoundedCornerShape(GlassTokens.groupRadius)).clickable(role = Role.Button) { data.performAction() }
-                        .heightIn(min = GlassTokens.rowHeight).padding(horizontal = Space.sm).wrapContentHeight(), style = GlassTokens.headline, color = p.accentText)
+                    GlassButton(label, prominent = true, small = true) { data.performAction() }
                 }
                 if (data.visuals.withDismissAction) {
                     Spacer(Modifier.width(Space.xs))
@@ -637,7 +656,10 @@ fun GlassSnackbarHost(state: androidx.compose.material3.SnackbarHostState, modif
 /** The tone of a [GlassPill], by the color rule: [Act] is orange (act now, you), [Good] green (done, on), [Bad] red (stop, error), [Neutral] grey. */
 enum class PillTone { Neutral, Act, Good, Bad }
 
-/** A small capsule with a short state or fact ("Update available", "main", "3 changed"). Color is never the only sign: the text says it. */
+/**
+ * The status pill: a small capsule with a short state or fact ("Update available", "main", "3 changed"), sentence case. It does not
+ * react to a touch. Color is never the only sign: the text says it. A pill that opens a choice is a [GlassPickPill].
+ */
 @Composable
 fun GlassPill(text: String, tone: PillTone = PillTone.Neutral, icon: ImageVector? = null) {
     val p = glassPaletteOf()
@@ -652,10 +674,44 @@ fun GlassPill(text: String, tone: PillTone = PillTone.Neutral, icon: ImageVector
             .padding(horizontal = Space.sm, vertical = Space.xs),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
-        icon?.let { Icon(it, null, Modifier.size(14.dp), tint = ink) }
+        icon?.let { Icon(it, null, Modifier.size(GlassTokens.pillIcon), tint = ink) }
         Text(text, Modifier.widthIn(max = 160.dp), style = GlassTokens.caption1, color = if (tone == PillTone.Neutral) p.label else ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/**
+ * The pick pill: a grey capsule that taps to act or to open a short choice (the folder, agent and model of New Chat, the branch of a
+ * folder row, an attachment, a suggestion). A [leading] mark (an icon or a brand), the [text] (a name, kept as it is) and at the end
+ * a [trailing] icon (an arrow for a choice; null for none). It is [GlassTokens.smallButton] high; the touch area is 48 dp.
+ * [label] is the accessibility label.
+ */
+@Composable
+fun GlassPickPill(
+    text: androidx.compose.ui.text.AnnotatedString, label: String, modifier: Modifier = Modifier, trailing: ImageVector? = Icons.Rounded.ExpandMore,
+    maxWidth: Dp = 160.dp, leading: (@Composable () -> Unit)? = null, onClick: () -> Unit,
+) {
+    val p = glassPaletteOf()
+    Box(
+        modifier.pressScale(GlassMotion.PRESS_PILL).minimumInteractiveComponentSize().clip(Corners.pill)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.heightIn(min = GlassTokens.smallButton).clip(Corners.pill).background(p.label.copy(alpha = GlassTokens.SELECTED)).padding(horizontal = Space.md),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        ) {
+            leading?.invoke()
+            Text(text, Modifier.widthIn(max = maxWidth), style = GlassTokens.footnote, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            trailing?.let { Icon(it, null, Modifier.size(GlassTokens.pillIcon), tint = p.secondary) }
+        }
+    }
+}
+
+@Composable
+fun GlassPickPill(
+    text: String, label: String = text, modifier: Modifier = Modifier, trailing: ImageVector? = Icons.Rounded.ExpandMore,
+    maxWidth: Dp = 160.dp, leading: (@Composable () -> Unit)? = null, onClick: () -> Unit,
+) = GlassPickPill(androidx.compose.ui.text.AnnotatedString(text), label, modifier, trailing, maxWidth, leading, onClick)
 
 /** A grey bar where a text will come: a row that is still loading shows its shape first. */
 @Composable
@@ -685,15 +741,15 @@ fun GlassInfoRow(
     // [menu]: the rare actions (Remove, Delete) in a menu behind a More button at the end; a hold on the row opens it too.
     var menuOpen by remember { androidx.compose.runtime.mutableStateOf(false) }
     val hold = onLongClick ?: if (menu.isNotEmpty()) ({ menuOpen = true }) else null
-    val inset = if (leading != null || icon != null) 24.dp + GlassTokens.gap else 0.dp
+    val inset = if (leading != null || icon != null) GlassTokens.rowIcon + GlassTokens.gap else 0.dp
     Column(
         Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight)
             .let { if (onClick != null || hold != null) it.combinedClickable(role = Role.Button, onLongClick = hold, onClick = onClick ?: {}) else it }
-            .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
+            .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.rowPad),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             leading?.let { it(); Spacer(Modifier.width(GlassTokens.gap)) }
-            icon?.let { Icon(it, null, Modifier.size(24.dp), tint = if (error != null) red else p.secondary); Spacer(Modifier.width(GlassTokens.gap)) }
+            icon?.let { Icon(it, null, Modifier.size(GlassTokens.rowIcon), tint = if (error != null) red else p.secondary); Spacer(Modifier.width(GlassTokens.gap)) }
             Column(Modifier.weight(1f)) {
                 Text(if (copy) glassTitle(title) else title, style = GlassTokens.body, color = if (error != null) red else p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (detail != null) Text(detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -707,7 +763,7 @@ fun GlassInfoRow(
                 GlassDropdownMenu(menuOpen, { menuOpen = false }) {
                     menu.forEach { a -> GlassMenuItem(a.label, a.icon ?: Icons.Rounded.MoreHoriz, destructive = a.destructive) { menuOpen = false; a.onClick() } }
                 }
-            } else if (chevron) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(22.dp), tint = p.secondary)
+            } else if (chevron) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(GlassTokens.rowChevron), tint = p.secondary)
         }
         error?.let { Text(it, Modifier.padding(start = inset, top = Space.xs), style = GlassTokens.footnote, color = red, maxLines = 4, overflow = TextOverflow.Ellipsis) }
         if (actions.isNotEmpty()) {
@@ -726,7 +782,7 @@ fun GlassSkeletonRows(count: Int = 4, header: String? = null) {
         repeat(count) { i ->
             row {
                 Row(Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).padding(horizontal = GlassTokens.margin), verticalAlignment = Alignment.CenterVertically) {
-                    GlassSkeleton(Modifier.size(24.dp))
+                    GlassSkeleton(Modifier.size(GlassTokens.rowIcon))
                     Spacer(Modifier.width(GlassTokens.gap))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                         GlassSkeleton(Modifier.fillMaxWidth(if (i % 2 == 0) 0.55f else 0.4f))

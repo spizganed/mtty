@@ -185,7 +185,7 @@ fun GlassChatList(
                     GlassRow(if (e.id in pins) "Unpin" else "Pin", icon = Icons.Rounded.PushPin, copy = false) { held = null; app.pins.toggle(e.id) }
                     if (installed.any { it != e.harness }) GlassRow("Continue In Another Agent", icon = Icons.AutoMirrored.Rounded.ArrowForward, copy = false) { held = null; continueOf = e }
                     GlassRow("Copy Path", icon = Icons.Rounded.ContentCopy, copy = false) { held = null; clipboard.setText(androidx.compose.ui.text.AnnotatedString(e.cwd)) }
-                    GlassRow("Remove from History", icon = Icons.Rounded.DeleteOutline, destructive = true, copy = false) { held = null; mttyd.send("history-hide", "id" to e.id) }
+                    GlassRow("Remove from History", icon = Icons.Rounded.DeleteOutline, destructive = true) { held = null; mttyd.send("history-hide", "id" to e.id) }
                 }
             },
             confirm = { GlassAlertButton("Cancel") { held = null } }, dismiss = null,
@@ -296,7 +296,7 @@ private fun ChatPreview(mttyd: Mttyd, e: HistoryEntry, canContinue: Boolean, onC
             LaunchedEffect(messages) { if (!messages.isNullOrEmpty()) list.scrollToItem(messages.lastIndex) }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
                 when {
-                    messages == null -> item { GlassNote("Loading") }
+                    messages == null -> item { GlassSkeletonRows() }
                     messages.isEmpty() -> item { GlassNote("This chat has no messages that mtty can show.") }
                     else -> items(messages.size) { i ->
                         val m = messages[i]

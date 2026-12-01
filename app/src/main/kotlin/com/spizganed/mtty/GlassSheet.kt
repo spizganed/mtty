@@ -53,6 +53,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
+/** Ours: the drag area of a sheet and the grabber drawn in it. */
+private val GRABBER_AREA = 28.dp
+private val GRABBER_WIDTH = 40.dp
+private val GRABBER_HEIGHT = 5.dp
+
 /**
  * A sheet of the Glass style (Apple, HIG Sheets): a scoped task over the current screen. It has a grabber, two detents (medium and
  * large) and a swipe down that closes it. It is inset from the screen edge so the content peeks through, it has a large corner
@@ -62,6 +67,7 @@ import androidx.compose.ui.unit.dp
 fun GlassSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (expanded: Boolean) -> Unit) {
     var expanded by remember(visible) { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = visible, onBack = onDismiss)
+    val p = glassPaletteOf()
     val screen = LocalConfiguration.current.screenHeightDp.dp
     val height by animateDpAsState(if (expanded) screen * 0.9f else screen * 0.58f, GlassMotion.settle(), label = "detent")
     val opaque by animateFloatAsState(if (expanded) 0.82f else 0.30f, GlassMotion.fade(Motion.SCREEN), label = "opaque")
@@ -69,22 +75,22 @@ fun GlassSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (ex
         // The dim part covers the bars: the shared menu button hides under it.
         Box(Modifier.fillMaxSize()) {
             Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))
+                Modifier.fillMaxSize().background(GlassTokens.scrim)
                     .clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close the sheet", onClick = onDismiss)
                     .semantics { contentDescription = "Close the sheet" }, // a screen reader names the dim area (T-37)
             )
             Column(
                 Modifier.align(Alignment.BottomCenter)
                     .animateEnterExit(enter = slideInVertically(GlassMotion.settle()) { it }, exit = slideOutVertically(GlassMotion.fade(Motion.SCREEN)) { it })
-                    .padding(horizontal = 8.dp).navigationBarsPadding().padding(bottom = 8.dp)
+                    .padding(horizontal = Space.sm).navigationBarsPadding().padding(bottom = Space.sm)
                     // The sheet is as tall as its content, up to the detent: a short sheet leaves no empty glass (the user asked).
                     .fillMaxWidth().heightIn(max = height).animateContentSize(GlassMotion.settle())
-                    .glass(RoundedCornerShape(GlassTokens.sheetRadius)).background(Color.Black.copy(alpha = opaque)),
+                    .glass(RoundedCornerShape(GlassTokens.sheetRadius)).background(p.content.copy(alpha = opaque)),
             ) {
                 // The grabber and its drag area.
                 var drag by remember { mutableStateOf(0f) }
                 Box(
-                    Modifier.fillMaxWidth().height(28.dp).pointerInput(expanded) {
+                    Modifier.fillMaxWidth().height(GRABBER_AREA).pointerInput(expanded) {
                         detectVerticalDragGestures(
                             onDragStart = { drag = 0f },
                             onDragEnd = {
@@ -96,7 +102,7 @@ fun GlassSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (ex
                         ) { _, dy -> drag += dy }
                     },
                     contentAlignment = Alignment.Center,
-                ) { Box(Modifier.width(40.dp).height(5.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.4f))) }
+                ) { Box(Modifier.width(GRABBER_WIDTH).height(GRABBER_HEIGHT).clip(RoundedCornerShape(50)).background(p.secondary)) }
                 content(expanded)
             }
         }

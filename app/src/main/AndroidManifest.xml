@@ -71,6 +71,17 @@
         android:grantUriPermissions="true">
       <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />
     </provider>
+    <!-- The system Files app lists the Linux system and the logs (MttyDocumentsProvider). -->
+    <provider
+        android:name=".MttyDocumentsProvider"
+        android:authorities="${applicationId}.documents"
+        android:exported="true"
+        android:grantUriPermissions="true"
+        android:permission="android.permission.MANAGE_DOCUMENTS">
+      <intent-filter>
+        <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+      </intent-filter>
+    </provider>
     <receiver android:name=".ServicesWidget" android:exported="false" android:label="Servers and services">
       <intent-filter>
         <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

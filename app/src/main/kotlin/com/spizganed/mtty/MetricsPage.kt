@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -40,9 +41,12 @@ fun MetricsPage(mttyd: Mttyd, onClose: () -> Unit) {
     var range by rememberSaveable { mutableStateOf("24h") }
     val m by mttyd.metrics.collectAsState()
     LaunchedEffect(range) { while (true) { mttyd.send("metrics", "range" to range); kotlinx.coroutines.delay(METRICS_POLL_MS) } }
-    FadeDialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { close ->
+    FadeDialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), page = true) { close ->
+        // The skeleton shows while it loads; the content fades in.
+        val loaded = m?.optString("range") == range
+        val shown by androidx.compose.animation.core.animateFloatAsState(if (loaded) 1f else 0f, GlassMotion.fade(), label = "metricsIn")
         GlassFrame("Metrics", subtitle = "What mtty costs the phone", onBack = close) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin).padding(bottom = glassFoot())) {
+            Column(Modifier.fillMaxSize().graphicsLayer { alpha = if (!loaded) 1f else shown }.verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin).padding(bottom = glassFoot())) {
                 GlassSegmented(RANGES, range, copy = false) { range = it }
                 val d = m?.takeIf { it.optString("range") == range }
                 if (d == null) { GlassSkeletonRows(4, "Reading the metrics"); return@Column }

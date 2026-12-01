@@ -88,9 +88,18 @@ internal fun GlassStorage(
     val onNewChat: ((String) -> Unit)? = nav?.let { n ->
         { path: String -> launchPrefs.saveLast(path, launchPrefs.lastHarness ?: "claude", launchPrefs.lastModel, launchPrefs.lastEffort, launchPrefs.lastSource); n.newChat() }
     }
-    // Three depths: the list, the search page, a file. A push goes deeper; Back comes up.
+    // Three depths: the list, the search page, a file. A push goes deeper; Back comes up. A folder change is a push of the whole page
+    // (bar, title and list move together), the same role as every other push. The first listing (null to a folder) cross-fades.
     val depth = when { open != null -> 2; searching -> 1; else -> 0 }
-    AnimatedContent(depth to open, transitionSpec = { GlassMotion.push(forward = targetState.first > initialState.first, reduced) }, contentKey = { it.first to it.second?.path }, label = "glassFile") { (d, f) ->
+    AnimatedContent(
+        StorageNav(depth, open, listing), transitionSpec = {
+            val from = initialState.listing?.path
+            val to = targetState.listing?.path
+            if (targetState.depth == 0 && initialState.depth == 0 && (from == null || to == null)) GlassMotion.morph()
+            else GlassMotion.push(forward = if (targetState.depth != initialState.depth) targetState.depth > initialState.depth else (to?.length ?: 0) > (from?.length ?: 0), reduced)
+        },
+        contentKey = { if (it.depth == 0) it.depth to it.listing?.path else it.depth to it.open?.path }, label = "glassFile",
+    ) { (d, f, listing) ->
         if (d == 1 && listing != null) FileSearchPage(mttyd, listing.path, searchQuery, onSearchQuery, searchCase, onSearchCase, onSearchHit)
         else if (f != null) FileViewer(mttyd, f, canEdit, startLine = startLine(f.path), onExport = { onExport(FileEntry(f.path.substringAfterLast('/'), false, f.size)) }, onDelete = { onDelete(FileEntry(f.path.substringAfterLast('/'), false, f.size)) })
         else {
@@ -101,7 +110,12 @@ internal fun GlassStorage(
             scroll = false, foot = 0.dp,
             actions = if (tab == 1) ({ GlassIconButton(Icons.Rounded.Refresh, "Scan Again", { rescanSpace(mttyd) }) })
             else if (tab == 0 && listing != null) ({
-                if (busy) GlassSpinner()
+                val fade = GlassMotion.fade<Float>()
+                val settle = GlassMotion.settle<androidx.compose.ui.unit.IntSize>()
+                androidx.compose.animation.AnimatedVisibility(
+                    busy, enter = androidx.compose.animation.fadeIn(fade) + androidx.compose.animation.expandHorizontally(settle),
+                    exit = androidx.compose.animation.fadeOut(fade) + androidx.compose.animation.shrinkHorizontally(settle),
+                ) { GlassSpinner() }
                 if (canEdit) GlassIconButton(Icons.Rounded.Add, "New file", onNewFile)
                 if (canEdit) GlassIconButton(Icons.Rounded.Download, "Import files", onImport)
                 Box {
@@ -136,24 +150,30 @@ internal fun GlassStorage(
                 androidx.compose.animation.fadeIn(inSpec) togetherWith androidx.compose.animation.fadeOut(outSpec)
             }) { tab ->
             if (tab == 0) {
-                // A folder change is a push: deeper slides in from the end, up slides back. Each folder has its own scroll.
-                AnimatedContent(
-                    listing, Modifier.fillMaxSize(), label = "storageFolder", contentKey = { it?.path },
-                    transitionSpec = { GlassMotion.push(forward = (targetState?.path?.length ?: 0) > (initialState?.path?.length ?: 0), reduced) },
-                ) { l ->
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = GlassTokens.margin * 2)) {
-                        GlassFilesList(
-                            l, system, onSystem, onOpen, message, busy, canEdit && editing, canEdit, onExport, onDelete,
-                            sort, hidden, filter, { filter = it }, git, recent, onOpenPath, onChanges = openChanges?.let { o -> { l?.path?.let { o(it, null) } } },
-                            onUp = { mttyd.files.list(it) }, projects = projects, onNewChat = onNewChat, onProjectChanges = openChanges?.let { o -> { path: String -> o(path, null) } },
-                        )
-                    }
+                // Each folder is its own page (the push above), so it has its own scroll.
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = GlassTokens.margin * 2)) {
+                    GlassFilesList(
+                        listing, system, onSystem, onOpen, message, busy, canEdit && editing, canEdit, onExport, onDelete,
+                        sort, hidden, filter, { filter = it }, git, recent, onOpenPath, onChanges = openChanges?.let { o -> { listing?.path?.let { o(it, null) } } },
+                        onUp = { mttyd.files.list(it) }, projects = projects, onNewChat = onNewChat, onProjectChanges = openChanges?.let { o -> { path: String -> o(path, null) } },
+                    )
                 }
             } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = GlassTokens.margin * 2)) { StorageSpace(mttyd) }
             }
         }
         }
     }
+}
+
+/** The state of the Storage push: the depth, the open file and the listing of the page. The listing keys the page only at depth 0. */
+private data class StorageNav(val depth: Int, val open: FileView?, val listing: DirListing?)
+
+/** The last non-null [value] (empty before the first): a note that fades out keeps its text while it leaves. */
+@Composable
+internal fun rememberKept(value: String?): String {
+    val kept = remember { arrayOf("") }
+    if (value != null) kept[0] = value
+    return kept[0]
 }
 
 /** The order of the rows: folders first, then by [sort] (name, date: newest first, size: largest first). Hidden: names with a dot. */
@@ -196,26 +216,30 @@ private fun GlassFilesList(
     val p = glassPaletteOf()
     // Breadcrumbs: a tap goes to that folder.
     // One crumb only (the top folder) says nothing the title does not: no row.
-    listing?.takeIf { crumbs(it.path, system).size > 1 }?.let { l ->
-        val list = crumbs(l.path, system)
-        val scroll = rememberScrollState()
-        LaunchedEffect(l.path) { scroll.animateScrollTo(scroll.maxValue) }
-        Row(Modifier.fillMaxWidth().horizontalScroll(scroll), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            list.forEachIndexed { i, (name, path) ->
-                val last = i == list.lastIndex
-                Box(
-                    Modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.hit).clip(Corners.pill).clickable(enabled = !last, role = androidx.compose.ui.semantics.Role.Button) { onUp(path) }.padding(horizontal = GlassTokens.gap),
-                    contentAlignment = androidx.compose.ui.Alignment.Center,
-                ) {
-                    Text(if (name == "root" && path == "/root") "~" else name, style = GlassTokens.subhead, color = if (last) p.label else p.accentText, maxLines = 1)
+    val settle = GlassMotion.settle<Float>()
+    GlassReveal(listing != null && crumbs(listing.path, system).size > 1) {
+        listing?.let { l ->
+            val list = crumbs(l.path, system)
+            val scroll = rememberScrollState()
+            LaunchedEffect(l.path) { scroll.animateScrollTo(scroll.maxValue, settle) }
+            Row(Modifier.fillMaxWidth().horizontalScroll(scroll), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                list.forEachIndexed { i, (name, path) ->
+                    val last = i == list.lastIndex
+                    Box(
+                        Modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.hit).clip(Corners.pill).clickable(enabled = !last, role = androidx.compose.ui.semantics.Role.Button) { onUp(path) }.padding(horizontal = GlassTokens.gap),
+                        contentAlignment = androidx.compose.ui.Alignment.Center,
+                    ) {
+                        Text(if (name == "root" && path == "/root") "~" else name, style = GlassTokens.subhead, color = if (last) p.label else p.accentText, maxLines = 1)
+                    }
+                    if (!last) androidx.compose.material3.Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = p.secondary)
                 }
-                if (!last) androidx.compose.material3.Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = p.secondary)
             }
         }
     }
     GlassSearchField(filter, onFilter, placeholder = "Filter by name")
     Spacer(Modifier.height(GlassTokens.gap))
-    message?.let { GlassNote(it, error = !busy) }
+    val noteText = rememberKept(message)
+    GlassReveal(message != null) { GlassNote(noteText, error = !busy) }
     if (listing == null) { GlassSkeletonRows(6); return }
     // A repo with changes: one row opens the Changes screen.
     val changed = git?.files?.size ?: 0
@@ -224,18 +248,21 @@ private fun GlassFilesList(
     }
     // The recent files: at the top folders only, and with no filter.
     val top = listing.path.trimEnd('/').let { it.endsWith("/$PROJECTS_ROOT") || it == "/root" || it.isEmpty() }
-    if (top && filter.isBlank() && recent.isNotEmpty()) GlassGroup("Recent") {
+    if (top && filter.isBlank() && recent.isNotEmpty()) GlassGroup("Recent", flat = true) {
         recent.take(5).forEach { path ->
             row { GlassRow(path.substringAfterLast('/'), detail = shortPath(path.substringBeforeLast('/')), copy = false, icon = Icons.Rounded.History, onClick = { onOpenPath(path) }) }
         }
     }
     val rows = sortedEntries(listing.entries, sort, hidden, filter)
-    if (listing.entries.isEmpty()) { GlassNote("This folder is empty."); return }
-    if (rows.isEmpty()) { GlassNote(if (filter.isNotBlank()) "No name in this folder has \"${filter.trim()}\"." else "This folder has only hidden files. Show them in the menu."); return }
+    val empty = listing.entries.isEmpty()
+    GlassReveal(empty) { GlassNote("This folder is empty.") }
+    val noneText = if (filter.isNotBlank()) "No name in this folder has \"${filter.trim()}\"." else "This folder has only hidden files. Show them in the menu."
+    GlassReveal(!empty && rows.isEmpty()) { GlassNote(noneText) }
     var menuFor by remember { mutableStateOf<String?>(null) }
     // The top folder of the projects: a folder row shows what mttyd knows about the project.
     val projectsTop = !system && listing.path.trimEnd('/').endsWith("/$PROJECTS_ROOT")
-    GlassGroup {
+    // The group fades in and out when no row is left; while the filter changes, GlassGroup animates its size.
+    GlassReveal(rows.isNotEmpty()) { GlassGroup(flat = true) {
         rows.forEach { e ->
             row {
                 Box {
@@ -267,7 +294,7 @@ private fun GlassFilesList(
                 }
             }
         }
-    }
+    } }
 }
 
 /**

@@ -127,6 +127,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.CompositionLocalProvider
@@ -394,15 +395,8 @@ fun GlassChat(
                     style = GlassTokens.footnote, color = p.secondary,
                 )
                 if (!updating) Row(horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
-                    Box(
-                        Modifier.pressScale(GlassMotion.PRESS_PILL).weight(1f).heightIn(min = GlassTokens.hit).glassTint(RoundedCornerShape(50))
-                            .clickable(role = Role.Button) { mttyd.agentSetup.install(update.agent) },
-                        contentAlignment = Alignment.Center,
-                    ) { Text("Update", style = GlassTokens.headline, color = p.accentText) }
-                    Box(
-                        Modifier.pressScale(GlassMotion.PRESS_PILL).weight(1f).heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button) { updateHidden = true },
-                        contentAlignment = Alignment.Center,
-                    ) { Text("Not Now", style = GlassTokens.headline, color = p.label) }
+                    GlassButton("Update", Modifier.weight(1f), prominent = true) { mttyd.agentSetup.install(update.agent) }
+                    GlassButton("Not Now", Modifier.weight(1f)) { updateHidden = true }
                 }
             } } }
             // The agent waits for something this screen has no card for (a sign-in, a dialog of Claude Code): the terminal has it.
@@ -410,15 +404,9 @@ fun GlassChat(
                 Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("This Needs the Terminal", style = GlassTokens.headline, color = p.label)
                     Text(session?.waiting?.message.orEmpty(), style = GlassTokens.footnote, color = p.secondary, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                    Box(
-                        Modifier.pressScale(GlassMotion.PRESS_PILL).fillMaxWidth().heightIn(min = GlassTokens.hit).glassTint(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onTerminal),
-                        contentAlignment = Alignment.Center,
-                    ) { Text("Switch to Terminal", style = GlassTokens.headline, color = p.accentText) }
+                    GlassButton("Switch to Terminal", Modifier.fillMaxWidth(), prominent = true, onClick = onTerminal)
                     // A report of the screen for a bug: mttyd saves the pane and the state.
-                    Box(
-                        Modifier.pressScale(GlassMotion.PRESS_PILL).fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button) { mttyd.send("report", "session" to name) },
-                        contentAlignment = Alignment.Center,
-                    ) { Text("Save Report", style = GlassTokens.headline, color = p.label) }
+                    GlassButton("Save Report", Modifier.fillMaxWidth()) { mttyd.send("report", "session" to name) }
                 }
             }
             // The card keeps its last content while it slides out.
@@ -463,14 +451,9 @@ fun GlassChat(
             GlassReveal(attachments.isNotEmpty()) { Row(Modifier.horizontalScroll(rememberScrollState()).animateContentSize(GlassMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 attachments.toList().forEach { path ->
                     if (GLASS_IMAGE.containsMatchIn(path)) { GlassAttachedImage(path, mttyd, { viewing = path }) { attachments.remove(path) }; return@forEach }
-                    Row(
-                        Modifier.pressScale(GlassMotion.PRESS_PILL).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.12f)).clickable { attachments.remove(path) }.padding(horizontal = GlassTokens.gap, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        // mttyd adds 6 hex digits before the name so uploads do not collide. The user sees the name only.
-                        Text(path.substringAfterLast('/').replace(UPLOAD_PREFIX, ""), style = GlassTokens.caption1, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
-                        Icon(Icons.Rounded.Close, "Remove the attachment", Modifier.size(14.dp), tint = p.secondary)
-                    }
+                    // mttyd adds 6 hex digits before the name so uploads do not collide. The user sees the name only.
+                    val fileName = path.substringAfterLast('/').replace(UPLOAD_PREFIX, "")
+                    GlassPickPill(fileName, "Remove $fileName", trailing = Icons.Rounded.Close) { attachments.remove(path) }
                 }
             } }
             // Slash commands: the list narrows as you type.
@@ -490,10 +473,7 @@ fun GlassChat(
             // The suggestion of Claude Code for the next message: one tap fills the box.
             val suggestion = session?.suggestion
             AnimatedVisibility(draft.isEmpty() && !suggestion.isNullOrBlank() && !(working != null || session?.busy == true), enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) {
-                Text(
-                    suggestion.orEmpty(), Modifier.clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f)).clickable { draft = suggestion.orEmpty() }.padding(horizontal = GlassTokens.margin, vertical = 8.dp),
-                    style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                GlassPickPill(suggestion.orEmpty(), trailing = null, maxWidth = Dp.Infinity) { draft = suggestion.orEmpty() }
             }
             // The message box, after the Claude app: one glass card. At rest it is one line: + at the start, the field, the mic and
             // the send button at the end. A focus or a draft grows it: the field takes the top, and a row under it holds +, the
@@ -530,16 +510,13 @@ fun GlassChat(
                 ) {
                     val modeName = session?.mode?.let { m -> PERMISSION_MODES.firstOrNull { it.first == m }?.second }
                     val modeInk = if (session?.mode == "bypassPermissions") MaterialTheme.colorScheme.error else p.accentText
-                    Text(
+                    GlassPickPill(
                         androidx.compose.ui.text.buildAnnotatedString {
                             append(modelLabel.orEmpty())
                             if (modeName != null) { append(" · "); pushStyle(androidx.compose.ui.text.SpanStyle(color = modeInk)); append(modeName); pop() }
                         },
-                        Modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.chip).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = GlassTokens.SELECTED))
-                            .clickable(role = Role.Button, onClickLabel = "Change the model") { modelFocus = "model"; modelOpen = true }
-                            .padding(horizontal = Space.md, vertical = 8.dp),
-                        style = GlassTokens.footnote, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
+                        "Change the model", trailing = null, maxWidth = Dp.Infinity,
+                    ) { modelFocus = "model"; modelOpen = true }
                 } }
                 if (voiceOn) Box(
                     Modifier.pressScale().size(BOX_BUTTON).clip(CircleShape).clickable(role = Role.Button, enabled = session?.ready == true) {
@@ -743,7 +720,7 @@ private fun GlassChatRows(
         contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = topBar + GlassTokens.gap, bottom = bottomBar + GlassTokens.gap),
         verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
     ) {
-        items(rows, key = { it.key }) { item ->
+        items(rows, key = { it.key }, contentType = { it::class }) { item ->
             // A tool call and a run of calls share this slot: the size glides and the content cross-fades, so a pill never jumps.
             Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade()).animateContentSize(GlassMotion.settle())) {
                 // The Chat text setting (Appearance) scales the rows,.
@@ -1096,10 +1073,7 @@ private fun LimitCard(limit: UsageLimit, session: Session, mttyd: Mttyd, onHide:
                 mttyd.send("limit-wait", "session" to session.name, "resetsAt" to next, "on" to true)
             }
         }
-        Box(
-            Modifier.pressScale(GlassMotion.PRESS_PILL).fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onHide),
-            contentAlignment = Alignment.Center,
-        ) { Text("Hide", style = GlassTokens.headline, color = p.label) }
+        GlassButton("Hide", Modifier.fillMaxWidth(), onClick = onHide)
     }
 }
 
@@ -1116,21 +1090,12 @@ private fun PermissionCard(prompt: Prompt, mttyd: Mttyd, onTerminal: () -> Unit)
         fun pick(i: Int, label: String) { if (isTypedOption(label)) typing = i else mttyd.send("answer", "index" to i) }
         val (buttons, rest) = promptLayout(prompt.options)
         buttons.forEach { (i, label) ->
-            Box(
-                Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50))
-                    .background(if (i == 0) p.accent.copy(alpha = GlassTokens.FILL) else p.label.copy(alpha = 0.10f))
-                    .clickable(role = Role.Button) { pick(i, label) },
-                contentAlignment = Alignment.Center,
-            ) { Text(if (isTypedOption(label)) "Type Something" else label, style = GlassTokens.headline, color = if (i == 0) p.accentText else p.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = GlassTokens.margin)) }
+            GlassButton(if (isTypedOption(label)) "Type Something" else label, Modifier.fillMaxWidth(), prominent = i == 0, copy = false) { pick(i, label) }
         }
         // The other choices ("always allow" rules, a long list read from the screen) as small rows in a list that scrolls.
         if (rest.isNotEmpty()) Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
             rest.forEach { (i, label) ->
-                Box(
-                    Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(GlassTokens.fieldRadius))
-                        .clickable(role = Role.Button) { pick(i, label) }.padding(horizontal = GlassTokens.gap),
-                    contentAlignment = Alignment.CenterStart,
-                ) { Text(if (isTypedOption(label)) "Type something" else label, style = GlassTokens.subhead, color = p.label, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                GlassRow(if (isTypedOption(label)) "Type Something" else label, copy = false, compact = true) { pick(i, label) }
             }
         }
         typing?.let { i ->
@@ -1140,10 +1105,7 @@ private fun PermissionCard(prompt: Prompt, mttyd: Mttyd, onTerminal: () -> Unit)
             }
         }
         // A choice read from the screen can be a picker the app does not know: the terminal shows it whole.
-        if (prompt.kind != "permission") Box(
-            Modifier.pressScale(GlassMotion.PRESS_PILL).fillMaxWidth().heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onTerminal),
-            contentAlignment = Alignment.Center,
-        ) { Text("Switch to Terminal", style = GlassTokens.subhead, color = p.secondary) }
+        if (prompt.kind != "permission") GlassButton("Switch to Terminal", Modifier.fillMaxWidth(), onClick = onTerminal)
     }
 }
 
@@ -1187,13 +1149,12 @@ private fun GlassImageRow(srcs: List<String>, mttyd: Mttyd, start: Boolean = fal
         val rest = srcs.size - shown.size
         Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
             shown.forEachIndexed { i, src ->
-                LaunchedEffect(src) { mttyd.image(src) }
-                val thumb = srcs.size > 1
+                                val thumb = srcs.size > 1
                 val more = if (i == shown.lastIndex && rest > 0) rest + 1 else 0
                 val label = when { more > 0 -> "Open the images, $more more"; start -> "Image from the agent"; else -> "Image you sent" }
                 val tap = Modifier.clip(corner).clickable(role = Role.Button, onClickLabel = "Open the image") { open(src) }.semantics { contentDescription = label }
                 Box(if (thumb) Modifier.size(Sizes.thumbnail) else Modifier.sizeIn(maxWidth = Sizes.image, maxHeight = Sizes.image), contentAlignment = Alignment.Center) {
-                    when (val pic = mttyd.images[src] ?: Pic.Loading) {
+                    when (val pic = rememberPic(mttyd, src)) {
                         Pic.Loading -> Box((if (thumb) Modifier.fillMaxSize() else Modifier.size(Sizes.image)).clip(corner).background(p.label.copy(alpha = 0.08f)))
                         is Pic.Failed -> Text("Cannot show the image", style = GlassTokens.footnote, color = p.secondary)
                         is Pic.Ready -> androidx.compose.foundation.Image(
@@ -1214,8 +1175,7 @@ private fun GlassImageRow(srcs: List<String>, mttyd: Mttyd, start: Boolean = fal
 @Composable
 private fun GlassAttachedImage(path: String, mttyd: Mttyd, onOpen: () -> Unit, onRemove: () -> Unit) {
     val p = glassPalette()
-    LaunchedEffect(path) { mttyd.image(path) }
-    val pic = mttyd.images[path]
+        val pic = mttyd.images[path]
     Box(Modifier.padding(top = 6.dp, end = 6.dp)) {
         Box(Modifier.size(56.dp).clip(Corners.medium).background(p.label.copy(alpha = 0.12f)).clickable(role = Role.Button, onClickLabel = "Open the image", onClick = onOpen)) {
             if (pic is Pic.Ready) androidx.compose.foundation.Image(pic.bitmap, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
@@ -1249,7 +1209,7 @@ private fun GlassForm(prompt: Prompt, mttyd: Mttyd) {
                             .clickable(role = Role.Checkbox) {
                                 val now = picks[q.question].orEmpty()
                                 picks = picks + (q.question to if (q.multi) (if (on) now - o.label else now + o.label) else setOf(o.label))
-                            }.padding(horizontal = GlassTokens.margin, vertical = 10.dp),
+                            }.padding(horizontal = GlassTokens.margin, vertical = GlassTokens.rowPad),
                     ) {
                         Text(o.label, style = GlassTokens.body, color = if (on) p.accentText else p.label)
                         if (o.description.isNotBlank()) Text(o.description, style = GlassTokens.footnote, color = p.secondary)
@@ -1259,18 +1219,10 @@ private fun GlassForm(prompt: Prompt, mttyd: Mttyd) {
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(
-            Modifier.weight(1f).heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f))
-                .clickable(role = Role.Button) { mttyd.send("answer", "index" to -1) },
-            contentAlignment = Alignment.Center,
-        ) { Text("Skip", style = GlassTokens.headline, color = p.label) }
-        Box(
-            Modifier.pressScale(GlassMotion.PRESS_PILL).weight(1f).heightIn(min = GlassTokens.hit).glassTint(RoundedCornerShape(50), ready)
-                .clickable(enabled = ready, role = Role.Button) {
-                    mttyd.send("answer", "index" to -1, "answers" to org.json.JSONObject(picks.mapValues { it.value.joinToString(", ") }))
-                },
-            contentAlignment = Alignment.Center,
-        ) { Text("Send", style = GlassTokens.headline, color = if (ready) p.accentText else p.secondary) }
+        GlassButton("Skip", Modifier.weight(1f)) { mttyd.send("answer", "index" to -1) }
+        GlassButton("Send", Modifier.weight(1f), prominent = true, enabled = ready) {
+            mttyd.send("answer", "index" to -1, "answers" to org.json.JSONObject(picks.mapValues { it.value.joinToString(", ") }))
+        }
     }
 }
 
@@ -1514,9 +1466,8 @@ private const val RUN_THUMBS = 3
 private fun ToolThumb(src: String, p: GlassTokens.Palette) {
     val mttyd = LocalMttyd.current ?: return
     val open = LocalOpenImage.current
-    LaunchedEffect(src) { mttyd.image(src) }
     val shape = Corners.small
-    when (val pic = mttyd.images[src] ?: Pic.Loading) {
+    when (val pic = rememberPic(mttyd, src)) {
         Pic.Loading -> Box(Modifier.size(GlassTokens.toolThumb).clip(shape).background(p.label.copy(alpha = GlassTokens.TINT)))
         is Pic.Failed -> {}
         is Pic.Ready -> androidx.compose.foundation.Image(

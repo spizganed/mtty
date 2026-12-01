@@ -76,7 +76,7 @@ fun TermSlider(mttyd: Mttyd, term: Term, modifier: Modifier = Modifier) {
     var dragLocal by remember { mutableStateOf(false) }
     AnimatedVisibility(
         (bar.mode && bar.hist > 0) || dragFraction != null, modifier.fillMaxHeight(),
-        enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.SCREEN)),
+        enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.collapse()),
     ) {
         var trackPx by remember { mutableStateOf(0) }
         val thumbHeight = 96.dp // tall and wide: a finger must catch it

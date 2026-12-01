@@ -144,7 +144,7 @@ internal fun LazyListScope.historyItems(
     onMore: () -> Unit, onResume: (HistoryEntry) -> Unit, onHold: (HistoryEntry) -> Unit, pinned: Set<String> = emptySet(),
     openHits: Boolean = false, expanded: Set<String> = emptySet(), onExpand: (String) -> Unit = {},
 ) {
-    if (list == null) item(key = "h-loading") { GlassNote("Loading") }
+    if (list == null) item(key = "h-loading") { GlassSkeletonRows() }
     else if (s.matches.isEmpty() && s.inText.isEmpty() && q.isNotEmpty() && !openHits) item(key = "h-none") { GlassNote(if (q.length >= 2) "No chat matches \"$q\"." else "No chat matches.") }
     val now = System.currentTimeMillis()
     if (q.isEmpty()) { groupedHistory(s.matches.filter { it.id !in pinned }, p, now, expanded, onExpand, onResume, onHold); return }

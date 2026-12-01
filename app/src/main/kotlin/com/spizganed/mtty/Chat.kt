@@ -654,8 +654,7 @@ internal fun AnnotatedString.Builder.appendInline(text: String, code: Color, lin
 private fun ChatImage(src: String, label: String, thumb: Boolean = false, max: Dp = 320.dp) {
     val mttyd = LocalMttyd.current ?: return
     val open = LocalOpenImage.current
-    LaunchedEffect(src) { mttyd.image(src) }
-    when (val pic = mttyd.images[src] ?: Pic.Loading) {
+    when (val pic = rememberPic(mttyd, src)) {
         Pic.Loading -> Box(
             (if (thumb) Modifier.size(Sizes.thumbnail) else Modifier.size(200.dp, 160.dp)).clip(Corners.medium).background(MaterialTheme.colorScheme.surface),
             contentAlignment = Alignment.Center,
@@ -697,9 +696,8 @@ internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit)
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed) { page ->
                 val src = sources[page]
-                LaunchedEffect(src) { mttyd.image(src) }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    when (val pic = mttyd.images[src] ?: Pic.Loading) {
+                    when (val pic = rememberPic(mttyd, src)) {
                         Pic.Loading -> GlassSpinner(28.dp)
                         is Pic.Failed -> Text("Cannot show $src: ${pic.error}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         is Pic.Ready -> ZoomableImage(pic.bitmap, src.substringAfterLast('/'), active = page == pager.currentPage) { zoomed = it }
@@ -747,7 +745,7 @@ private const val ZOOM_DOUBLE_TAP = 2.5f
 @Composable
 private fun ZoomableImage(bitmap: ImageBitmap, label: String, active: Boolean, onZoom: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
-    val settle = remember { Motion.settle<Float>() }
+    val settle = GlassMotion.settle<Float>()
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var box by remember { mutableStateOf(IntSize.Zero) }

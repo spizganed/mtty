@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 /** What the voice mode does now. */
 enum class VoiceState { Listening, Thinking, Speaking }
@@ -71,8 +72,22 @@ fun VoiceMode(
     var muted by remember { mutableStateOf(!voiceDir.startsWith("/")) }
     // The reply that was newest when you spoke: only a newer one is spoken.
     var heard by remember { mutableStateOf(reply?.first) }
-    androidx.activity.compose.BackHandler(onBack = onClose)
+    // The screen fades in, and fades out on a close. A close stops the microphone and the voice first, then fades.
+    val shown = remember { androidx.compose.animation.core.Animatable(0f) }
+    val fadeSpec = GlassMotion.fade<Float>()
+    LaunchedEffect(Unit) { shown.animateTo(1f, fadeSpec) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    val close: () -> Unit = {
+        if (!closing) {
+            closing = true
+            dictation.stop(); live?.stop(); speaker.call = false; speaker.stop()
+            scope.launch { shown.animateTo(0f, fadeSpec); onClose() }
+        }
+    }
+    androidx.activity.compose.BackHandler(onBack = close)
     fun listen() {
+        if (closing) return
         words = ""
         state = VoiceState.Listening
         if (live != null) return // the live microphone stays open
@@ -105,7 +120,7 @@ fun VoiceMode(
     LaunchedEffect(state, speaking) { if (state == VoiceState.Speaking && speaking == null) listen() }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { dictation.stop(); live?.stop(); speaker.call = false; speaker.stop() } }
 
-    Box(Modifier.fillMaxSize().background(p.content).clickable(remember { MutableInteractionSource() }, null) {}) {
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }.background(p.content).clickable(remember { MutableInteractionSource() }, null) {}) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.weight(1f))
             // The mark: it grows with your voice while it listens, tumbles while the agent works and breathes while it speaks.
@@ -147,7 +162,7 @@ fun VoiceMode(
                 // Close: red, as every stop and close.
                 Box(
                     Modifier.pressScale().size(VOICE_CLOSE).clip(CircleShape).background(MaterialTheme.colorScheme.error.copy(alpha = GlassTokens.FILL))
-                        .clickable(role = Role.Button, onClick = onClose).semantics { contentDescription = "Close voice mode" },
+                        .clickable(role = Role.Button, onClick = close).semantics { contentDescription = "Close voice mode" },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.Close, null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.error) }
             }

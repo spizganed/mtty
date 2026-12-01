@@ -159,13 +159,8 @@ private fun NotificationSettings(launch: LaunchPrefs) {
     val nm = remember { context.getSystemService(android.app.NotificationManager::class.java) }
     val bubblesOn by launch.bubbles.collectAsState()
     var allowed by remember { mutableStateOf(android.os.Build.VERSION.SDK_INT < 29 || nm.areBubblesAllowed()) }
-    // The answer comes from a system screen: read it again while this page shows.
-    LaunchedEffect(Unit) {
-        while (true) {
-            allowed = android.os.Build.VERSION.SDK_INT < 29 || nm.areBubblesAllowed()
-            kotlinx.coroutines.delay(1000)
-        }
-    }
+    // The answer comes from a system screen: read it again when the app comes back.
+    ResumeCheck { allowed = android.os.Build.VERSION.SDK_INT < 29 || nm.areBubblesAllowed() }
     fun openSystem(bubbles: Boolean) {
         val action = if (bubbles && android.os.Build.VERSION.SDK_INT >= 29) android.provider.Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS
         else android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
@@ -175,7 +170,7 @@ private fun NotificationSettings(launch: LaunchPrefs) {
         )
     }
     var notify by remember { mutableStateOf(nm.areNotificationsEnabled()) }
-    LaunchedEffect(Unit) { while (true) { notify = nm.areNotificationsEnabled(); kotlinx.coroutines.delay(1000) } }
+    ResumeCheck { notify = nm.areNotificationsEnabled() }
     val I = androidx.compose.material.icons.Icons.Rounded
     GlassGroup(header = "Alerts", footer = "An alert shows when an agent finishes or asks you something, also with the screen off.") {
         row {
@@ -275,7 +270,7 @@ fun SettingsScreen(
     if (showErrors) AlertDialog(
         onDismissRequest = { showErrors = false },
         title = { Text("Errors of mttyd") },
-        text = { Text(errors.takeLast(20).joinToString("\n\n").ifBlank { "No error in the last 24 hours." }, fontSize = TextSize.caption, fontFamily = FontFamily.Monospace) },
+        text = { Text(errors.takeLast(20).joinToString("\n\n").ifBlank { "No error in the last 24 hours." }, style = GlassTokens.caption1.copy(fontFamily = FontFamily.Monospace)) },
         confirmButton = { GlassAlertButton("Close", main = true) { showErrors = false } },
         // All logs of the app, mttyd and fastroot in one text file, keys and tokens removed (Logs.share): for a bug report.
         dismissButton = {
@@ -537,8 +532,8 @@ private class BuildInfo(context: Context) {
 fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val links = LocalUriHandler.current
-    val cs = MaterialTheme.colorScheme
-    val muted = cs.onSurfaceVariant
+    val p = glassPaletteOf()
+    val muted = p.secondary
     val build = remember { BuildInfo(context) }
     ScreenFrame("About", onBack, icon = Icons.Rounded.Info) {
         Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -546,18 +541,19 @@ fun AboutScreen(onBack: () -> Unit) {
             // The mark of the app as on the launcher: the black head on an orange disc. It pops in once when the screen opens.
             val reduced = Motion.reduced()
             val pop = remember { androidx.compose.animation.core.Animatable(if (reduced) 1f else 0.6f) }
-            LaunchedEffect(Unit) { pop.animateTo(1f, Motion.pop()) }
+            val settle = GlassMotion.settle<Float>()
+            LaunchedEffect(Unit) { pop.animateTo(1f, settle) }
             Box(
                 Modifier.size(120.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }.clip(androidx.compose.foundation.shape.CircleShape).background(androidx.compose.ui.res.colorResource(R.color.cat_orange)),
                 contentAlignment = Alignment.Center,
             ) { LogoHead(58, androidx.compose.ui.res.colorResource(R.color.cat_black)) }
-            Text("mtty", Modifier.padding(top = Space.md), style = MaterialTheme.typography.headlineMedium, color = cs.onSurface, fontWeight = FontWeight.Bold)
+            Text("mtty", Modifier.padding(top = Space.md), style = GlassTokens.title2, color = p.label)
             Text("Version ${build.version} (${build.code})", color = muted)
             // A beta says so, with its commit: a bug report then names the exact code.
             if (BuildConfig.CHANNEL == "beta") Text("Beta build of commit ${build.commit}", color = muted)
             Text(
                 "A Linux computer in your pocket, with a chat for AI coding agents.",
-                Modifier.padding(top = Space.md, start = Space.lg, end = Space.lg), color = cs.onSurface,
+                Modifier.padding(top = Space.md, start = Space.lg, end = Space.lg), color = p.label,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
             Spacer(Modifier.height(Space.xl))
@@ -651,10 +647,12 @@ private fun LocalAiSettings(
                     detail = listOfNotNull(if (id in RECOMMENDED_LOCAL) "Recommended" else null, m.size, state).joinToString(" · "),
                     leading = { if (hasBrandIcon(brand)) BrandIcon(brand!!, glassPaletteOf().secondary, 22.dp) else Icon(Icons.Rounded.Memory, null, Modifier.size(22.dp), tint = glassPaletteOf().secondary) },
                     trailing = {
-                        when (m.state) {
-                            "ready" -> GlassButton("Remove", icon = androidx.compose.material.icons.Icons.Rounded.Delete) { removing = id }
-                            "installing" -> GlassSpinner()
-                            else -> GlassButton(if (m.state == "failed") "Try again" else "Install") { onInstall(id) }
+                        androidx.compose.animation.Crossfade(m.state, animationSpec = GlassMotion.fade(), label = "localState") { st ->
+                            when (st) {
+                                "ready" -> GlassButton("Remove", icon = androidx.compose.material.icons.Icons.Rounded.Delete) { removing = id }
+                                "installing" -> GlassSpinner()
+                                else -> GlassButton(if (st == "failed") "Try again" else "Install") { onInstall(id) }
+                            }
                         }
                     },
                 )
@@ -669,7 +667,6 @@ private fun LocalAiSettings(
  */
 @Composable
 private fun HuggingFaceSearch(mttyd: Mttyd) {
-    val cs = MaterialTheme.colorScheme
     val results by mttyd.hf.results.collectAsState()
     val files by mttyd.hf.files.collectAsState()
     val error by mttyd.hf.error.collectAsState()
@@ -691,9 +688,11 @@ private fun HuggingFaceSearch(mttyd: Mttyd) {
             if (query.isNotBlank()) { searching = true; mttyd.hf.search(query) }
         }),
     )
-    error?.let { Text(it, Modifier.padding(top = Space.sm), color = cs.error, fontSize = TextSize.small) }
-    val f = files
+    val errorText = rememberKept(error)
+    GlassReveal(error != null) { Column { Spacer(Modifier.height(Space.sm)); GlassNote(errorText, error = true) } }
     Spacer(Modifier.height(GlassTokens.gap))
+    // The files of a repo and the results swap with a cross fade; the exiting side keeps its own values.
+    androidx.compose.animation.Crossfade(files to results, animationSpec = GlassMotion.fade(), label = "hfPage") { (f, results) ->
     if (f != null) GlassGroup(header = f.repo, footer = if (f.files.isEmpty()) "This repo has no GGUF file." else "A Q4 file is the usual pick: small and still good.") {
         row { GlassActionRow("Back to Results") { mttyd.hf.closeFiles() } }
         f.files.forEach { file ->
@@ -717,6 +716,7 @@ private fun HuggingFaceSearch(mttyd: Mttyd) {
                 }
             }
         }
+    }
     }
 }
 
@@ -961,7 +961,7 @@ internal fun TailscaleSettings(embedded: Boolean = false) {
             }
         } else {
             row { GlassActionRow("Sign In", icon = I.OpenInBrowser) { openLink(context, url) } }
-            row { GlassRow("Copy the Link", icon = I.ContentCopy, detail = url, copy = false) { copy("Sign-in link", url) } }
+            row { GlassRow("Copy the Link", icon = I.ContentCopy, detail = url) { copy("Sign-in link", url) } }
         }
     }
     status?.takeIf { it.state == "Running" }?.let { st ->
@@ -987,7 +987,7 @@ internal fun TailscaleSettings(embedded: Boolean = false) {
                     prefs.edit().putBoolean("ts.ssh", on).apply()
                 }
             }
-            row { GlassRow("Copy the SSH Command", icon = I.ContentCopy, detail = "ssh root@$host", copy = false) { copy("SSH command", "ssh root@$host") } }
+            row { GlassRow("Copy the SSH Command", icon = I.ContentCopy, detail = "ssh root@$host") { copy("SSH command", "ssh root@$host") } }
         }
     }
     line?.let { GlassNote(it, error = failed) }

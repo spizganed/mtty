@@ -373,7 +373,7 @@ fun VoiceSettingsPage(mttyd: Mttyd) {
         }
         if (found.isEmpty()) row { GlassRow("No Doosha voice found", detail = "Put the Doosha runtime in ~/projects/doosha/runtime, or type a voice folder below.", copy = false, enabled = false) }
         row {
-            androidx.compose.material3.OutlinedTextField(
+            OutlinedTextField(
                 dir, { dir = it.trim(); prefs.edit().putString(VoicePrefs.TTS_DIR, dir).apply() },
                 androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = GlassTokens.gap, vertical = Space.sm),
                 placeholder = { androidx.compose.material3.Text("Other voice folder, for example /root/voices/my-voice") }, singleLine = true,

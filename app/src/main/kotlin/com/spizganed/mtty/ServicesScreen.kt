@@ -1,6 +1,8 @@
 package com.spizganed.mtty
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VpnLock
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -92,45 +95,81 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
     BackHandler(logOf != null && editing == null && setupOf == null) { logOf = null }
     BackHandler(detailOf != null && logOf == null && editing == null && setupOf == null) { detailOf = null }
 
-    setupOf?.let { id ->
-        ScreenFrame(if (id == "syncthing") "Syncthing" else "Tailscale", { setupOf = null; services.refreshFeatures() }) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.lg)) {
-                if (id == "syncthing") SyncSettings() else TailscaleSettings()
+    // One page at a time. The key holds what the page shows, so a page that leaves keeps its content while it slides out.
+    val page = when {
+        setupOf != null -> SvcPage(2, setupOf!!, null)
+        editing != null -> SvcPage(2, "edit", editing)
+        logOf != null -> SvcPage(2, "log", logOf)
+        detailOf != null && list.any { it.id == detailOf } -> SvcPage(1, detailOf!!, null)
+        else -> SvcPage(0, "list", null)
+    }
+    LaunchedEffect(detailOf, list) { if (detailOf != null && list.none { it.id == detailOf }) detailOf = null }
+    val reduced = Motion.reduced()
+    androidx.compose.animation.AnimatedContent(
+        page,
+        transitionSpec = { GlassMotion.push(targetState.depth > initialState.depth, reduced) },
+        label = "services-page",
+    ) { pg ->
+    when {
+        pg.depth == 2 && pg.entry == null && pg.id != "log" -> {
+            val id = pg.id
+            ScreenFrame(if (id == "syncthing") "Syncthing" else "Tailscale", { setupOf = null; services.refreshFeatures() }) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.lg)) {
+                    if (id == "syncthing") SyncSettings() else TailscaleSettings()
+                }
             }
         }
-        return
-    }
-    editing?.let { s ->
-        val usedPorts = list.filter { it.id != s.id }.mapNotNull { e -> e.port?.let { it to e.label } }.toMap()
-        ServiceEditScreen(s, editingNew, list.map { it.id }.toSet(), usedPorts, onSave = { services.save(it); detailOf = it.id; editing = null }, onBack = { editing = null })
-        return
-    }
-    logOf?.let { s -> ServiceLogs(services, s, onBack = { logOf = null }); return }
-    detailOf?.let { id ->
-        val s = list.firstOrNull { it.id == id }
-        if (s == null) detailOf = null
-        else {
+        pg.id == "edit" && pg.entry != null -> {
+            val s = pg.entry
+            val usedPorts = list.filter { it.id != s.id }.mapNotNull { e -> e.port?.let { it to e.label } }.toMap()
+            ServiceEditScreen(s, editingNew, list.map { it.id }.toSet(), usedPorts, onSave = { services.save(it); detailOf = it.id; editing = null }, onBack = { editing = null })
+        }
+        pg.id == "log" && pg.entry != null -> ServiceLogs(services, pg.entry, onBack = { logOf = null })
+        pg.depth == 1 -> list.firstOrNull { it.id == pg.id }?.let { s ->
             ServiceDetail(
-                services, s, states[id] ?: SvcState.Stopped, reasons[id], since[id]?.let { now - it },
+                services, s, states[s.id] ?: SvcState.Stopped, reasons[s.id], since[s.id]?.let { now - it },
                 onEdit = { if (s.feature) setupOf = s.id else { editingNew = false; editing = s } }, onLogs = { logOf = s },
                 onRemoved = { detailOf = null }, onBack = { detailOf = null },
             )
-            return
         }
+        else -> ServiceList(services, list, states, reasons, since, live, fileLast, tsIp, now, onAdd = { adding = true }, onOpen = { detailOf = it }, onBack = onBack)
+    }
     }
 
-    ScreenFrame("Servers and services", onBack, action = { GlassIconButton(Icons.Rounded.Add, "Add a service", { adding = true }) }, icon = Icons.Rounded.Dns) {
+    if (adding) {
+        PresetPicker(
+            onPick = { adding = false; editingNew = true; editing = it }, onClose = { adding = false },
+            onFeature = { adding = false; setupOf = it },
+        )
+    }
+}
+
+/** What a page of the services screen shows: its depth (list 0, a service 1, its setup, edit and log 2), its id and its entry. */
+private data class SvcPage(val depth: Int, val id: String, val entry: SvcEntry?)
+
+/** The list of services, or a note and an Add button while it is empty. */
+@Composable
+private fun ServiceList(
+    services: Services, list: List<SvcEntry>, states: Map<String, SvcState>, reasons: Map<String, String>, since: Map<String, Long>,
+    live: Map<String, List<String>>, fileLast: Map<String, String>, tsIp: String?, now: Long,
+    onAdd: () -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    ScreenFrame("Servers and services", onBack, action = { GlassIconButton(Icons.Rounded.Add, "Add a service", onAdd) }, icon = Icons.Rounded.Dns) {
         val running = list.count { (states[it.id] ?: SvcState.Stopped).let { st -> st == SvcState.Running || st == SvcState.Starting } }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
-            if (list.isEmpty()) {
+            androidx.compose.animation.Crossfade(list.isEmpty(), animationSpec = GlassMotion.fade(), label = "services-empty") { empty ->
+            if (empty) Column {
                 GlassNote("No service yet. A service is a program that keeps running in the Linux system: a web server, a bot, a sync tool. It runs while the app runs, also with the screen off.")
-                GlassButton("Add a Service", Modifier.fillMaxWidth(), icon = Icons.Rounded.Add, prominent = true) { adding = true }
+                GlassButton("Add a Service", Modifier.fillMaxWidth(), icon = Icons.Rounded.Add, prominent = true, onClick = onAdd)
             } else GlassGroup(
                 header = "$running of ${list.size} running",
                 footer = "Tap a service for its page: its log, its address and its settings. Start and Stop work on the row.",
             ) {
                 list.forEach { sv ->
                     row {
+                      // The row grows and shrinks when its pills and buttons change.
+                      Box(Modifier.animateContentSize(GlassMotion.settle())) {
                         val st = states[sv.id] ?: SvcState.Stopped
                         val on = st == SvcState.Running || st == SvcState.Starting
                         val last = (live[sv.id]?.lastOrNull() ?: fileLast[sv.id])?.trim()?.takeIf { it.isNotEmpty() }?.take(160)
@@ -153,19 +192,14 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
                                 if (on) RowAction("Stop", Icons.Rounded.Stop) { services.stop(sv.id) }
                                 else RowAction("Start", Icons.Rounded.PlayArrow, enabled = sv.error == null) { services.start(sv.id) },
                             ),
-                            onClick = { detailOf = sv.id },
+                            onClick = { onOpen(sv.id) },
                         )
+                      }
                     }
                 }
             }
+            }
         }
-    }
-
-    if (adding) {
-        PresetPicker(
-            onPick = { adding = false; editingNew = true; editing = it }, onClose = { adding = false },
-            onFeature = { adding = false; setupOf = it },
-        )
     }
 }
 
@@ -183,7 +217,7 @@ private fun ServiceMark(s: SvcEntry, state: SvcState) {
     Box(Modifier.size(28.dp)) {
         androidx.compose.material3.Icon(icon, null, Modifier.size(24.dp).align(Alignment.Center), tint = p.secondary)
         // Green runs, the accent starts, red failed, no dot is stopped (color is not the only sign: the detail line says it).
-        val dot = when (state) { SvcState.Running -> p.green; SvcState.Starting -> p.accent; SvcState.Failed -> androidx.compose.material3.MaterialTheme.colorScheme.error; SvcState.Stopped -> null }
+        val dot = when (state) { SvcState.Running -> p.green; SvcState.Starting -> p.accent; SvcState.Failed -> MaterialTheme.colorScheme.error; SvcState.Stopped -> null }
         dot?.let { Box(Modifier.size(10.dp).align(Alignment.BottomEnd).clip(CircleShape).background(p.content).padding(1.5.dp).clip(CircleShape).background(it)) }
     }
 }
@@ -230,18 +264,18 @@ private fun ServiceDetail(
                             ServiceMark(s, state)
                             Spacer(Modifier.width(GlassTokens.gap))
                             Column(Modifier.weight(1f)) {
-                                Text(stateText(state) + (up?.let { " for ${uptime(it)}" } ?: ""), style = GlassTokens.title2, color = if (state == SvcState.Failed) androidx.compose.material3.MaterialTheme.colorScheme.error else p.label)
+                                Text(stateText(state) + (up?.let { " for ${uptime(it)}" } ?: ""), style = GlassTokens.title2, color = if (state == SvcState.Failed) MaterialTheme.colorScheme.error else p.label)
                                 (s.error ?: reason)?.let { Text(it, style = GlassTokens.footnote, color = p.secondary) }
                             }
-                            if (state == SvcState.Starting) GlassSpinner()
+                            Crossfade(state == SvcState.Starting, animationSpec = GlassMotion.fade(), label = "svc-spin") { if (it) GlassSpinner() else Spacer(Modifier) }
                         }
                         // Two buttons a row at most: three cut their labels on a phone.
-                        Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        Row(Modifier.animateContentSize(GlassMotion.settle()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                             if (on) GlassButton("Stop", Modifier.weight(1f), icon = Icons.Rounded.Stop) { services.stop(s.id) }
                             else GlassButton("Start", Modifier.weight(1f), icon = Icons.Rounded.PlayArrow, prominent = true, enabled = s.error == null) { services.start(s.id) }
                             if (on) GlassButton("Restart", Modifier.weight(1f), icon = Icons.Rounded.RestartAlt) { services.restart(s.id) }
                         }
-                        if (s.port != null && on) GlassButton("Open in Browser", Modifier.fillMaxWidth(), icon = Icons.Rounded.OpenInBrowser) { openLink(context, "http://127.0.0.1:${s.port}/") }
+                        GlassReveal(s.port != null && on) { GlassButton("Open in Browser", Modifier.fillMaxWidth(), icon = Icons.Rounded.OpenInBrowser) { openLink(context, "http://127.0.0.1:${s.port}/") } }
                     }
                 }
             }

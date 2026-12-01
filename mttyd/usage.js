@@ -49,8 +49,12 @@ export const headlessUsage = st => (st.model ? {
 /** A turn with no line from the agent for this long counts as silent (see headlessWorking). */
 export const STALL_MS = 20_000;
 
-/** The working row of a chat-only session: the message and a signature that changes when the message changes. [now] is in ms. */
-export function headlessWorking(st, now) {
+/**
+ * The working row of a chat-only session: the message and a signature that changes when the message changes. [now] is in ms.
+ * [retries]: the agent reports its own failed requests (Claude Code, Codex and pi send api_retry). Its silence is a long think
+ * (Claude Code streams no line while it thinks), so "No answer from the service" is only for the agents that report none.
+ */
+export function headlessWorking(st, now, { retries = false } = {}) {
   // A retry: its count, its cause and the wait before the next try: "Retry 2/3: No connection to the service · next try in 4 s".
   const count = st.retry ? `Retry ${st.retry.attempt}${st.retry.max ? `/${st.retry.max}` : ''}` : null;
   const wait = st.retry?.until ? Math.ceil((st.retry.until - now) / 1000) : 0;
@@ -62,7 +66,7 @@ export function headlessWorking(st, now) {
   const untaken = quiet && st.sentAt > st.lastAt ? now - st.sentAt : 0;
   const detail = st.retry ? (why ? `${count}: ${why}` : count)
     : untaken ? (untaken >= STALL_MS ? `No answer since your message for ${Math.floor(untaken / 1000)} s. If it stays, close the chat and resume it from History` : null)
-    : quiet >= STALL_MS ? `No answer from the service for ${Math.floor(quiet / 1000)} s` : null;
+    : quiet >= STALL_MS && !retries ? `No answer from the service for ${Math.floor(quiet / 1000)} s` : null;
   // The app shows a spinner and only this reason: no word, time or tokens (the tool calls show the progress).
   const working = st.busy ? { detail } : null;
   return { working, sig: working ? `busy|${detail}` : 'null' };

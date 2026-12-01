@@ -123,6 +123,16 @@ toybox `tar` keeps no xattrs, so the export lists the fastroot owners in each sy
 - Changes (`Changes.kt`, `GitClient.kt`, mttyd `git.js`): `git-status` lists the files, `git-diff` sends the parsed hunks of one file (1 MB cap; `full` gives the whole file as context), `git-apply` stages, unstages or reverts a file or one hunk. A hunk goes through `git apply` with the `@@` line the app saw, so a hunk that changed since is refused. The screen opens from the chat bar (the button shows when the repo of the chat has changes; the app asks again when a turn ends), from Files, and from the Edit and Write cards of a chat (`LocalOpenChanges`). A bubble shows Changes and Files over its chat (`BubblePage`); Back goes to the chat.
 - Why: git and the files live in the Linux system, so mttyd does the work and the app only draws. The diff of an Edit card comes from the two texts in the tool call (`DiffText.lineDiff`), so it shows even after more edits; the Changes screen shows the state on disk now.
 
+### Files in the system Files app
+
+- `MttyDocumentsProvider.kt` is a `DocumentsProvider`. It is exported, needs `MANAGE_DOCUMENTS` and has the authority `<applicationId>.documents`, so the Dev app and the release app each have their own.
+- Three roots: "mtty Linux" (`/` of the installed Linux system, `Userland.root`), "mtty Home" (`/root` of that system) and "mtty output" (`files/logs`). The Linux roots show only after the install.
+- A document id is `area:/path`. The area is `linux` or `logs`. The path is inside the area.
+- `resolveInRoot` turns a path into a real `File`. It follows each symbolic link by hand. An absolute link target starts at the root of the area, never at the phone `/`. A `..` in a link target stops at the root. A `..` in a document id, a link loop (more than 40 links) or a bad name is refused. The provider uses this one function for every operation. Unit test: `RootfsPathTest`.
+- The provider reads, writes, creates, deletes, renames, moves, copies and searches (name match, 6 levels, 100 hits, 5000 entries; never through a link). A copy keeps a link as a link. A delete never goes through a link. Each change calls `notifyChange` on the child list of the parent.
+- Why: fastroot paths are plain files in the app folder, so the provider needs no daemon. Absolute links in the Linux system point to the Linux system, so a plain `File` path would read the phone instead. Files made by the provider have the app uid, as the files made by fastroot (the fake owner is only an xattr).
+- Not built: thumbnails, a cleanup job for the output root.
+
 ### Updates and releases
 
 - The version is in `VERSION` (x.y.z). Two channels, Stable and Beta, and two branches, `main` (stable releases only) and `beta` (all work) (`docs/RELEASES.md`): `app/build.gradle.kts` names a beta build "x.y.z-beta.N" (`-PmttyBeta`) and gives every build a version code that always rises: (x * 10000 + y * 100 + z) * 10000 + n, n = 9999 for stable, else N.
@@ -271,6 +281,15 @@ mtty measures what it costs the phone all the time, on the phone only (`metrics.
 - The app sends `metrics-app` each minute: the frame times of each window (FrameMetrics: total, input, layout, draw, sync, GPU, and a janky frame that missed its deadline), by screen (`AppMetrics.screen`; a dialog page is its own window, `FadeDialog` follows it), app memory and GC count, battery current, level and temperature, the thermal state, and the network bytes of the app.
 - Each sample is one line appended to `~/.local/share/mtty/metrics/metrics-YYYY-MM-DD.jsonl` at once (Android ends the app with SIGKILL, so a buffer would lose minutes; about 6 MB of writes a day). Files older than 7 days go.
 - The Metrics page (`MetricsPage.kt`, Tools) asks `metrics` for 1 h, 24 h or 7 days: the means in steps, and the summary. `mtty-metrics` prints the same summary for agents. "What grew" lists a number whose newer half is more than twice the older half.
+
+## Phone resources
+
+- Refresh rate (`FrameRate.kt`): on Android 15 and later the app votes 120 Hz only while the user touches the screen and for 1.5 s after (`FrameRatePolicy`, fed by `dispatchTouchEvent`). `Modifier.fastVote()` on the root of each window passes the vote to every layer. At other times the system picks the rate: an idle chat or the working mark does not hold 120 Hz. A hot phone gets no 120 Hz vote. The category "high" is 90 Hz on some phones, so the vote is a rate. Before Android 15 the app asks for the fastest display mode.
+- ADPF (`AppMetrics.Hint`): one `PerformanceHintManager` session for the UI thread and the RenderThread. Each frame reports its CPU work against its deadline, so the governor raises the clock before a frame is late.
+- Memory: `App.onTrimMemory` drops the decoded chat images when the app leaves the front (`Mttyd.dropImages`); `rememberPic` asks again when an image shows.
+- Permission and setting checks run on resume (`ResumeCheck`), not in a 1 s poll.
+- A fast node (`mttyd/fastnode.js`): Ubuntu and Debian build node with no startup snapshot, so each start takes 500-600 ms under fastroot. Two minutes after its start, mttyd installs the official build of the same major version in `/usr/local/lib/mtty-node` with a link in `/usr/local/bin` (first in PATH): 120-180 ms a start. It checks the SHA-256 from nodejs.org and runs the new node once before the link changes. The mark `~/.config/mtty/fastnode` holds the version.
+- mttyd keeps the git host logins for 60 s (`accountLogin`); a sign-in change reads them again.
 
 ## systemctl with no systemd
 

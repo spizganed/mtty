@@ -70,8 +70,8 @@ internal object ChildLimit {
 internal fun ChildLimitPanel() {
     val context = LocalContext.current
     var off by remember { mutableStateOf(childLimitOff(context)) }
-    // The user switches it in Developer options or over adb: read it again while the page shows.
-    LaunchedEffect(Unit) { while (true) { off = childLimitOff(context); delay(1000) } }
+    // The user switches it in Developer options: read it again when the app comes back.
+    ResumeCheck { off = childLimitOff(context) }
     val sdk = Build.VERSION.SDK_INT
     val last = ChildLimit.lastKill(context)
     val state = when {
@@ -103,9 +103,8 @@ internal fun ChildLimitPanel() {
 private fun CommandRow(command: String) {
     val context = LocalContext.current
     val p = glassPaletteOf()
-    Row(Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap), verticalAlignment = Alignment.CenterVertically) {
-        Text(command, Modifier.weight(1f), style = GlassTokens.footnote.copy(fontFamily = FontFamily.Monospace), color = p.label)
-        Spacer(Modifier.width(GlassTokens.gap))
-        GlassButton("Copy", icon = androidx.compose.material.icons.Icons.Rounded.ContentCopy) { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("adb", command)) }
-    }
+    GlassRow(
+        command, copy = false, mono = true,
+        trailing = { GlassButton("Copy", icon = androidx.compose.material.icons.Icons.Rounded.ContentCopy, small = true) { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("adb", command)) } },
+    )
 }
