@@ -6,6 +6,12 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 1.2.0
+
+- Voice mode listens all the time: download "Voice mode" in Settings, Voice (120 MB, on the phone). It hears when you finish (a pause, or the end of a sentence), and you can talk over the reply to stop it. The phone's echo canceller keeps the reply out of the microphone.
+- The menu floats over a blurred picture of the app, as real glass. The blur costs no GPU work while the menu is open.
+- Project icons show on the Chats page from the start.
+
 ## 1.1.0
 
 - A new look after the Claude app, in Glass and orange. Replies sit on the page with no bubble; chat lists and the menu use flat rows.

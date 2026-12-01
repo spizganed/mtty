@@ -1,5 +1,8 @@
 package com.spizganed.mtty
 
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.draw.drawBehind
 import android.content.Context
@@ -290,7 +293,29 @@ fun MeowTheme(content: @Composable () -> Unit) {
                 MaterialTheme(colorScheme = scheme) {
                     GlassTheme {
                         CompositionLocalProvider(LocalOverlay provides overlay) {
-                            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) { content(); overlay.content?.invoke() }
+                            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                                // The screens blur behind the menu drawer: when it opens, one snapshot of the screens is made small and
+                                // blurred on the CPU (`blurSnapshot`), then shown over them with the alpha of its slide. The GPU blurs
+                                // nothing per frame (a live render effect cost 11 ms of GPU a frame during the slide).
+                                val layer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+                                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().drawWithContent {
+                                    // The picture covers the screens once the drawer is open: they are not drawn under it (each frame
+                                    // drew them, the picture and the panel: 14 ms of GPU a frame).
+                                    if (overlay.blurred != null && overlay.backdrop >= 0.999f) return@drawWithContent
+                                    layer.record { this@drawWithContent.drawContent() }
+                                    drawLayer(layer)
+                                }) { content() }
+                                androidx.compose.runtime.LaunchedEffect(overlay.wantBackdrop) {
+                                    overlay.blurred = if (overlay.wantBackdrop) runCatching { blurSnapshot(layer.toImageBitmap()) }.getOrNull() else null
+                                }
+                                overlay.blurred?.let { img ->
+                                    androidx.compose.foundation.Image(
+                                        img, null, androidx.compose.ui.Modifier.fillMaxSize().graphicsLayer { alpha = overlay.backdrop },
+                                        contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+                                    )
+                                }
+                                overlay.content?.invoke()
+                            }
                         }
                     }
                 }

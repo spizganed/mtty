@@ -440,6 +440,8 @@ class Mttyd(private val url: String) {
     @Volatile var onVoiceText: ((String, Boolean) -> Unit)? = null
     @Volatile var onVoiceError: ((String) -> Unit)? = null
     @Volatile var onVoiceSpeech: ((JSONObject) -> Unit)? = null
+    /** The events of voice mode (`voice-live`: ready, speech, turn, error); [LiveVoice] sets it. */
+    @Volatile var onVoiceLive: ((JSONObject) -> Unit)? = null
 
     /** The steps of the subagent that the app asked for last ([askSubagent]). Null until mttyd answers. */
     val subagent = MutableStateFlow<Subagent?>(null)
@@ -767,6 +769,7 @@ class Mttyd(private val url: String) {
             )
             "voice-text" -> if (m.has("error")) onVoiceError?.invoke(m.getString("error")) else onVoiceText?.invoke(m.optString("text"), m.optBoolean("final"))
             "voice-speech" -> onVoiceSpeech?.invoke(m)
+            "voice-live" -> onVoiceLive?.invoke(m)
             "procs" -> procs.value = parseProcs(m)
             "metrics" -> metrics.value = m
             "usage-all" -> {

@@ -14,6 +14,13 @@ const PACKAGE = 'sherpa-onnx-node@1.13.8';
 
 /** The speech-in models that Settings offers. The first is the default. Each file comes from Hugging Face. */
 export const STT_MODELS = {
+  // Voice mode: Silero VAD finds the speech, Moonshine Tiny writes each turn (RTF 0.06 on this phone, local/RESEARCH-voice.md).
+  live: {
+    label: 'Voice mode (Moonshine Tiny and Silero VAD)', size: '120 MB', license: 'MIT',
+    repo: 'csukuangfj/sherpa-onnx-moonshine-tiny-en-int8',
+    files: { preprocessor: 'preprocess.onnx', encoder: 'encode.int8.onnx', uncachedDecoder: 'uncached_decode.int8.onnx', cachedDecoder: 'cached_decode.int8.onnx', tokens: 'tokens.txt' },
+    extra: { vad: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx' },
+  },
   'en-20M': {
     label: 'English, small', size: '42 MB', license: 'Apache-2.0',
     repo: 'csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17',
@@ -57,13 +64,38 @@ export function floatToPcm(samples) {
 }
 
 /** The speech engine of one mttyd. [dir]: the folder of the package and the models. [say]: sends a message to every app. */
+const require0 = d => createRequire(join(d, 'package.json'))('sherpa-onnx-node');
+
+/** Ours: the pause that ends a part of speech (Silero VAD), and the extra wait when the text does not end a sentence. */
+const LIVE_SILENCE_S = 0.5;
+const LIVE_HOLD_MS = 700;
+
+/**
+ * Pure (with timers): the end of a turn. [part] adds the text of one part of speech. A part that ends a sentence (. ? !) ends the
+ * turn at once; else the turn waits [hold] ms for more speech ([speech] cancels the wait). [emit] gets the whole turn.
+ */
+export function createTurn(emit, hold = LIVE_HOLD_MS, timers = { set: setTimeout, clear: clearTimeout }) {
+  let text = '', timer = null;
+  const done = () => { timers.clear(timer); timer = null; const t = text.trim(); text = ''; if (t) emit(t); };
+  return {
+    part(words) {
+      if (!words) return;
+      text = `${text} ${words}`;
+      timers.clear(timer);
+      if (/[.?!]["')\]]*$/.test(words)) done(); else timer = timers.set(done, hold);
+    },
+    speech() { timers.clear(timer); timer = null; },
+    flush: done,
+  };
+}
+
 export function createVoice(dir, say) {
   const doosha = createDoosha();
   const modelDir = id => join(dir, 'models', id);
   let installing = null, recognizer = null, recognizerId = null, tts = null, ttsDir = null;
   const sherpa = () => createRequire(join(dir, 'package.json'))('sherpa-onnx-node');
   const packageReady = () => existsSync(join(dir, 'node_modules', 'sherpa-onnx-node', 'package.json'));
-  const modelReady = id => STT_MODELS[id] && Object.values(STT_MODELS[id].files).every(f => existsSync(join(modelDir(id), f)));
+  const modelReady = id => STT_MODELS[id] && [...Object.values(STT_MODELS[id].files), ...Object.keys(STT_MODELS[id].extra || {}).map(k => `${k}.onnx`)].every(f => existsSync(join(modelDir(id), f)));
 
   const status = () => ({
     t: 'voice-status', ready: packageReady() && modelReady('en-20M'), installing, bytes: size(),
@@ -90,12 +122,13 @@ export function createVoice(dir, say) {
         step('Installing the speech engine (about 40 MB)');
         await run('npm', ['install', '--prefix', dir, '--no-audit', '--no-fund', '--silent', PACKAGE]);
       }
-      const files = Object.values(m.files);
-      for (const [i, f] of files.entries()) {
+      const files = [...Object.values(m.files).map(f => [f, `https://huggingface.co/${m.repo}/resolve/main/${f}`]),
+        ...Object.entries(m.extra || {}).map(([k, url]) => [`${k}.onnx`, url])];
+      for (const [i, [f, url]] of files.entries()) {
         if (existsSync(join(modelDir(id), f))) continue;
         step(`Downloading the speech model (${i + 1} of ${files.length})`);
         const part = join(modelDir(id), `${f}.part`);
-        await run('curl', ['-fsSL', '--retry', '3', '-o', part, `https://huggingface.co/${m.repo}/resolve/main/${f}`]);
+        await run('curl', ['-fsSL', '--retry', '3', '-o', part, url]);
         renameSync(part, join(modelDir(id), f));
       }
       installing = null;
@@ -197,7 +230,43 @@ export function createVoice(dir, say) {
     return total;
   }
 
-  return { status, install, remove, dictation, speak };
+  /**
+   * Voice mode for one app link: the app streams 16 kHz audio (`voice-audio`); Silero VAD cuts the speech, Moonshine writes each
+   * part, and [turnEnd] decides when the turn is over. [reply] gets `voice-live` events: `speech` when speech starts (the app
+   * stops Read Aloud: barge-in) and `turn` with the text of a finished turn.
+   */
+  function live(reply, dirOverride) {
+    const md = dirOverride || modelDir('live');
+    if (!dirOverride && (!packageReady() || !modelReady('live'))) throw new Error('Install the voice mode model first (Settings, Voice).');
+    const s = dirOverride ? require0(dirOverride) : sherpa();
+    const f = STT_MODELS.live.files;
+    const vad = new s.Vad({ sileroVad: { model: join(md, 'vad.onnx'), threshold: 0.5, minSpeechDuration: 0.25, minSilenceDuration: LIVE_SILENCE_S, windowSize: 512 }, sampleRate: 16000, numThreads: 1, debug: false }, 60);
+    const asr = new s.OfflineRecognizer({
+      featConfig: { sampleRate: 16000, featureDim: 80 },
+      modelConfig: { moonshine: Object.fromEntries(Object.entries(f).filter(([k]) => k !== 'tokens').map(([k, v]) => [k, join(md, v)])), tokens: join(md, f.tokens), numThreads: 2, provider: 'cpu' },
+    });
+    const turn = createTurn(text => reply({ t: 'voice-live', ev: 'turn', text }));
+    let talking = false;
+    return {
+      audio(b64) {
+        vad.acceptWaveform(pcmToFloat(Buffer.from(String(b64 || ''), 'base64')));
+        const now = vad.isDetected();
+        if (now && !talking) { reply({ t: 'voice-live', ev: 'speech' }); turn.speech(); }
+        talking = now;
+        while (!vad.isEmpty()) {
+          const seg = vad.front();
+          vad.pop();
+          const st = asr.createStream();
+          st.acceptWaveform({ samples: seg.samples, sampleRate: 16000 });
+          asr.decode(st);
+          turn.part(asr.getResult(st).text.trim());
+        }
+      },
+      stop() { vad.flush(); turn.flush(); vad.reset(); },
+    };
+  }
+
+  return { status, install, remove, dictation, speak, live };
 }
 
 /** A Doosha voice folder: the runtime folder of the Doosha repo, with its Node runner. */

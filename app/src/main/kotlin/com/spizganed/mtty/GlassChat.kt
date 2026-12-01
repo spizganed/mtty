@@ -239,6 +239,7 @@ fun GlassChat(
     }
     // Voice mode (VoiceMode.kt): the wave button of the empty box opens it.
     var voiceMode by remember { mutableStateOf(false) }
+    LaunchedEffect(voiceMode) { if (voiceMode) mttyd.send("voice-status") }
     var micFor by remember { mutableStateOf("dictation") }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) { if (micFor == "voice") voiceMode = true else listen() } else android.widget.Toast.makeText(context, "Voice input needs the microphone permission.", android.widget.Toast.LENGTH_SHORT).show()
@@ -605,11 +606,15 @@ fun GlassChat(
         if (voiceMode) {
             val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
             val newest = items.lastOrNull { it is ChatItem.Reply && it.id != "live" } as ChatItem.Reply?
-            VoiceMode(
-                dictation, busy = working != null || session?.busy == true, reply = newest?.let { it.key to it.text },
+            // The live microphone, when the voice mode model is installed (Settings, Voice).
+            val liveReady = mttyd.voiceStatus.collectAsState().value?.models?.any { it.id == "live" && it.installed } == true
+            val live = remember(liveReady) { if (liveReady) LiveVoice(context, mttyd) else null }
+            // The status can come after the screen opens: a new answer starts the screen again with the live microphone.
+            androidx.compose.runtime.key(liveReady) { VoiceMode(
+                dictation, live, busy = working != null || session?.busy == true, reply = newest?.let { it.key to it.text },
                 voiceDir = prefs.getString(VoicePrefs.TTS_DIR, "").orEmpty(), speed = prefs.getFloat(VoicePrefs.TTS_SPEED, 1f),
                 onSend = { text -> pinned = true; mttyd.sendMessage(text, emptyList(), text) },
-            ) { voiceMode = false }
+            ) { voiceMode = false } }
         }
         GlassSheet(shellsOpen, onDismiss = { shellsOpen = false }) { _ -> GlassShells(backgroundTasks(items, session)) }
         GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ ->

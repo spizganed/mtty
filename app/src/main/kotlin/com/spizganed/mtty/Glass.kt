@@ -145,8 +145,8 @@ object GlassTokens {
     val smallButton: Dp = 32.dp
     /** Ours: the alpha of a popup menu and an alert: see-through, and the text still reads over a busy chat. */
     const val POPUP_ALPHA = 0.86f
-    /** Ours: the alpha of the dark fill of the menu drawer: the screen shows through only faintly: at 0.84 and 0.94 the text behind still showed (no blur source in the overlay). */
-    const val DRAWER_FILL = 0.97f
+    /** Ours: the fill over the blurred picture of the screens (`OverlayHost.blurred`): the glass shows the app behind it. */
+    const val DRAWER_FILL_BLUR = 0.72f
     /** Ours: the wash of the label colour under a selected flat row (the session on screen in the drawer). */
     const val SELECTED = 0.12f
     /** Apple, HIG Typography: iOS text styles at the default size, in points (size, leading). Weights are Apple's. */
@@ -630,7 +630,8 @@ internal fun GlassShell(
     // A change of the top page cross-fades.
     val pageIn = GlassMotion.fade<Float>()
     val pageOut = GlassMotion.fade<Float>()
-    LaunchedEffect(tab) { if (GLASS_TABS[tab].id == "chats") mttyd.send("history") }
+    // The Chats page: the earlier chats, and the projects for their icons in the section headers.
+    LaunchedEffect(tab) { if (GLASS_TABS[tab].id == "chats") { mttyd.send("history"); mttyd.send("projects") } }
     // Back goes to the place before (GlassNav). On Chats, the root, the first Back says so and a second one closes the app.
     val context = androidx.compose.ui.platform.LocalContext.current
     val activity = androidx.activity.compose.LocalActivity.current

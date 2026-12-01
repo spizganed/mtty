@@ -73,6 +73,8 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `voice-start` | `model` (optional) | Starts a dictation of this link. Replies `voice-text` (empty) |
 | `voice-audio` | `pcm` (base64 of 16 kHz 16-bit mono little-endian audio) | Replies `voice-text` with the words so far |
 | `voice-stop` | | Ends the dictation (adds 0.5 s of silence). Replies `voice-text` with `final: true` |
+| `voice-live-start` | | Starts voice mode on this link: from now `voice-audio` goes to it (Silero VAD and Moonshine, model `live`). Replies `voice-live` `ready`, or `error` |
+| `voice-live-stop` | | Ends voice mode; the speech so far ends its turn |
 | `voice-say` | `id`, `text`, `dir` (folder of a VITS or Piper voice: one `.onnx`, `tokens.txt`, `espeak-ng-data`; or a Doosha runtime folder), `speed` (0.5 to 2) | Replies `voice-speech` for each sentence, or for each chunk of a Doosha voice (24 kHz); Markdown and code blocks left out |
 | `subagent` | `tool`: the id of a tool call that starts a subagent; `session` (default: the followed one) | Claude Code, Codex, OpenCode, pi, Oh My Pi, Hermes and Antigravity. Replies `subagent`: `tool`, `found`, `title`, `done`, `items`, and for Claude Code `stats` (`model`, `contextUsed`, `contextWindow`, `cacheTtl`, `cacheAt`, `turns`, `toolCalls`, `startedAt`, `endedAt`; epoch ms) |
 | `new` with `resume` | `resume`: a Claude Code session id, for pi the name of a kept session file, for Codex a chat UUID, for OpenCode a `ses_` id | Starts the window with that chat: `--resume` (Claude Code), `-c` (pi), `codex resume <id>` or `opencode mini --session <id>`. With no `model` and no `effort`, the window gets the last model and effort of the chat from the store of its agent (`mttyd/stores.js`; Hermes keeps its own). A chat that runs outside mtty gets a window that follows it read only (no agent process; see `external` below) |
@@ -97,6 +99,7 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `voice-status` | `ready`, `installing` (the step, or null), `models: [{ id, label, size, installed }]`, `bytes`, `error` (optional) |
 | `voice-text` | `text` (lower case), `final`; `error` when the dictation cannot start (no model) |
 | `voice-speech` | `id`, `pcm` (base64, 16-bit mono), `rate`, `last`; or `error` and `last` |
+| `voice-live` | `ev`: `ready`, `speech` (speech starts: the app stops Read Aloud), `turn` with `text` (a finished turn: a sentence end, or 0.7 s more of silence), `error` with `error` |
 | `agent-key` | `id`, `ok`, `error` | The answer to `agent-key` |
 | `sessions` | `list`: sessions; `harness`: harness names. Each session and each entry of `agents` has `caps` (booleans from `mttyd/agents.js`; a missing key is false; `terminalChat`: mttyd reads the chat of a terminal window of the agent). Each session has `project`, the same as in `history` |
 | `created` | `session` |

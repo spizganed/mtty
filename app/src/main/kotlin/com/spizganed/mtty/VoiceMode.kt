@@ -48,14 +48,16 @@ enum class VoiceState { Listening, Thinking, Speaking }
 
 /**
  * Voice mode, after the Claude app: a full screen over the chat. Hands-free: it listens, sends what you said as a message at
- * the pause (the dictation of Settings, Voice), shows the working mark while the agent works, speaks the reply with the Read
- * Aloud voice, then listens again. A tap on the mark while it speaks stops the speech and listens (barge-in by touch). The
- * words of both sides stay in the chat as text. Works for every agent: the voice is only around the text.
+ * the end of the turn, shows the working mark while the agent works, speaks the reply with the Read Aloud voice, then listens
+ * again. With [live] (the voice mode model of Settings, Voice) the microphone stays open with the echo canceller: mttyd finds
+ * the end of each turn (Silero VAD, Moonshine), and speaking over the reply stops it (barge-in). Without it, the dictation of
+ * Settings, Voice listens one turn at a time. A tap on the mark while it speaks stops the speech and listens. The words of both
+ * sides stay in the chat as text. Works for every agent: the voice is only around the text.
  * [reply]: the newest finished reply of the agent (key and text), or null. [busy]: the agent works.
  */
 @Composable
 fun VoiceMode(
-    dictation: SpeechInput, busy: Boolean, reply: Pair<String, String>?, voiceDir: String, speed: Float,
+    dictation: SpeechInput, live: LiveVoice?, busy: Boolean, reply: Pair<String, String>?, voiceDir: String, speed: Float,
     onSend: (String) -> Unit, onClose: () -> Unit,
 ) {
     MenuCover()
@@ -63,8 +65,8 @@ fun VoiceMode(
     val context = androidx.compose.ui.platform.LocalContext.current
     val speaker = (context.applicationContext as App).speaker
     val speaking by speaker.speaking.collectAsState()
-    val level by dictation.level.collectAsState()
-    val listening by dictation.listening.collectAsState()
+    val level by (live?.level ?: dictation.level).collectAsState()
+    val listening = (live != null) || dictation.listening.collectAsState().value
     var state by remember { mutableStateOf(VoiceState.Listening) }
     var words by remember { mutableStateOf("") }
     var muted by remember { mutableStateOf(!voiceDir.startsWith("/")) }
@@ -74,15 +76,26 @@ fun VoiceMode(
     fun listen() {
         words = ""
         state = VoiceState.Listening
+        if (live != null) return // the live microphone stays open
         dictation.start({ text, done ->
             words = text
             if (done && text.isNotBlank()) { heard = reply?.first; state = VoiceState.Thinking; onSend(text.trim()) }
         }) { e -> words = e }
     }
     // The loop. Listening ended with no words: listen again. Thinking ended with a new reply: speak it, or listen when muted.
-    LaunchedEffect(Unit) { listen() }
+    LaunchedEffect(Unit) {
+        if (live != null) {
+            speaker.call = true
+            live.start(
+                onSpeech = { if (state == VoiceState.Speaking) { speaker.stop(); listen() } },
+                onTurn = { text -> words = text; heard = reply?.first; state = VoiceState.Thinking; onSend(text) },
+                onError = { e -> words = e },
+            )
+        }
+        listen()
+    }
     LaunchedEffect(state, listening) {
-        if (state == VoiceState.Listening && !listening) { kotlinx.coroutines.delay(VOICE_RESTART_MS); if (state == VoiceState.Listening && !dictation.listening.value) listen() }
+        if (live == null && state == VoiceState.Listening && !listening) { kotlinx.coroutines.delay(VOICE_RESTART_MS); if (state == VoiceState.Listening && !dictation.listening.value) listen() }
     }
     LaunchedEffect(state, busy, reply?.first) {
         if (state != VoiceState.Thinking || busy) return@LaunchedEffect
@@ -91,7 +104,7 @@ fun VoiceMode(
         if (muted) listen() else { state = VoiceState.Speaking; words = ""; speaker.say("voice:${r.first}", r.second, voiceDir, speed) }
     }
     LaunchedEffect(state, speaking) { if (state == VoiceState.Speaking && speaking == null) listen() }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { dictation.stop(); speaker.stop() } }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { dictation.stop(); live?.stop(); speaker.call = false; speaker.stop() } }
 
     Box(Modifier.fillMaxSize().background(p.content).clickable(remember { MutableInteractionSource() }, null) {}) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -106,7 +119,7 @@ fun VoiceMode(
                     .clickable(role = Role.Button, onClickLabel = if (state == VoiceState.Speaking) "Stop and listen" else "Send now") {
                         when (state) {
                             VoiceState.Speaking -> { speaker.stop(); listen() }
-                            VoiceState.Listening -> dictation.stop()
+                            VoiceState.Listening -> if (live == null) dictation.stop()
                             VoiceState.Thinking -> {}
                         }
                     },

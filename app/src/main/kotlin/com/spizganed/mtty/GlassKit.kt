@@ -1,5 +1,7 @@
 package com.spizganed.mtty
 
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
 import androidx.compose.animation.animateContentSize
@@ -739,7 +741,49 @@ fun GlassSkeletonRows(count: Int = 4, header: String? = null) {
 /** The layer over the whole window of an activity: [MeowTheme] draws [content] last, over every screen. */
 internal class OverlayHost {
     var content by androidx.compose.runtime.mutableStateOf<(@Composable () -> Unit)?>(null)
+    /** 0 to 1: how much the blurred picture of the screens shows (the menu drawer sets it as it slides). Read in the draw phase. */
+    var backdrop by androidx.compose.runtime.mutableFloatStateOf(0f)
+    /** The menu drawer is open and wants the blurred picture of the screens behind it. */
+    var wantBackdrop by androidx.compose.runtime.mutableStateOf(false)
+    /** The blurred picture of the screens ([blurSnapshot]), made once when the drawer opens. */
+    var blurred by androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
 }
+
+/**
+ * A picture of the screens, made 1/[BACKDROP_SCALE] of its size and blurred with three box passes (close to a Gaussian). Drawn
+ * back at full size with filtering, it reads as a strong blur. A few ms of CPU, once.
+ */
+internal fun blurSnapshot(shot: androidx.compose.ui.graphics.ImageBitmap): androidx.compose.ui.graphics.ImageBitmap {
+    val full = shot.asAndroidBitmap().let { if (it.config == android.graphics.Bitmap.Config.HARDWARE) it.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else it }
+    val w = (full.width / BACKDROP_SCALE).coerceAtLeast(1); val h = (full.height / BACKDROP_SCALE).coerceAtLeast(1)
+    val small = android.graphics.Bitmap.createScaledBitmap(full, w, h, true)
+    val px = IntArray(w * h).also { small.getPixels(it, 0, w, 0, 0, w, h) }
+    val tmp = IntArray(w * h)
+    repeat(3) { boxBlur(px, tmp, w, h, BACKDROP_RADIUS, horizontal = true); boxBlur(tmp, px, w, h, BACKDROP_RADIUS, horizontal = false) }
+    return android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
+/** One box blur pass of [r] pixels from [src] to [dst], along rows or columns. */
+private fun boxBlur(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
+    val lines = if (horizontal) h else w
+    val len = if (horizontal) w else h
+    for (line in 0 until lines) {
+        var a = 0; var rr = 0; var g = 0; var b = 0
+        fun at(i: Int) = src[if (horizontal) line * w + i.coerceIn(0, len - 1) else i.coerceIn(0, len - 1) * w + line]
+        for (i in -r..r) { val c = at(i); a += c ushr 24; rr += (c shr 16) and 255; g += (c shr 8) and 255; b += c and 255 }
+        val n = 2 * r + 1
+        for (i in 0 until len) {
+            dst[if (horizontal) line * w + i else i * w + line] = ((a / n) shl 24) or ((rr / n) shl 16) or ((g / n) shl 8) or (b / n)
+            val out = at(i - r); val inn = at(i + r + 1)
+            a += (inn ushr 24) - (out ushr 24); rr += ((inn shr 16) and 255) - ((out shr 16) and 255)
+            g += ((inn shr 8) and 255) - ((out shr 8) and 255); b += (inn and 255) - (out and 255)
+        }
+    }
+}
+
+/** Ours: the snapshot behind the menu drawer is made this many times smaller, then blurred by this many pixels a pass. */
+private const val BACKDROP_SCALE = 8
+private const val BACKDROP_RADIUS = 3
 internal val LocalOverlay = androidx.compose.runtime.staticCompositionLocalOf<OverlayHost?> { null }
 
 /**

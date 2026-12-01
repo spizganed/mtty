@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dooshaFrames, floatToPcm, pcmToFloat, sentences, ttsFiles } from './voice.js';
+import { createTurn, dooshaFrames, floatToPcm, pcmToFloat, sentences, ttsFiles } from './voice.js';
 
 test('sentences: no Markdown marks or code blocks, split at sentence ends and lines', () => {
   assert.deepEqual(sentences('Done. See **file.kt**!\n```js\nx()\n```\n- [link](http://a) next'), ['Done.', 'See file.kt!', 'link next']);
@@ -30,4 +30,20 @@ test('dooshaFrames reads whole frames and keeps the rest', () => {
   const r2 = dooshaFrames(Buffer.concat([r.rest, all.subarray(a.length + 3)]));
   assert.equal(r2.frames.length, 1);
   assert.deepEqual([...r2.frames[0].payload], [1, 0, 0, 0, 9, 9]);
+});
+
+test('createTurn: a sentence end sends at once; else it waits, and new speech holds the wait', () => {
+  const sent = [], timers = []; let id = 0;
+  const fake = { set: (fn, ms) => { timers.push({ fn, ms, id: ++id }); return id; }, clear: t => { const i = timers.findIndex(x => x.id === t); if (i >= 0) timers.splice(i, 1); } };
+  const turn = createTurn(t => sent.push(t), 700, fake);
+  turn.part('Hello there.');
+  assert.deepEqual(sent, ['Hello there.']);
+  turn.part('so I was thinking');
+  assert.equal(sent.length, 1);
+  assert.equal(timers.length, 1);
+  turn.speech(); // the user speaks again: no send yet
+  assert.equal(timers.length, 0);
+  turn.part('about the plan');
+  timers[0].fn();
+  assert.deepEqual(sent, ['Hello there.', 'so I was thinking about the plan']);
 });

@@ -6199,6 +6199,7 @@ function serve(key) {
     };
 
     const dictation = voice.dictation(reply);
+    let liveVoice = null; // voice mode of this link (voice.live): the audio goes to it while it runs
     const handlers = {
       visible: m => { visible = m.on !== false; if (visible) { statusTick().catch(() => {}); } },
       list: async () => reply({ t: 'sessions', list: await sessions(), harness: harnessList() }),
@@ -6580,8 +6581,10 @@ function serve(key) {
       'voice-install': m => { voice.install(m.model || undefined); },
       'voice-remove': () => voice.remove(),
       'voice-start': m => { try { dictation.start(m.model || undefined); } catch (e) { reply({ t: 'voice-text', text: '', final: true, error: e.message }); } },
-      'voice-audio': m => dictation.audio(m.pcm),
+      'voice-audio': m => { if (liveVoice) liveVoice.audio(m.pcm); else dictation.audio(m.pcm); },
       'voice-stop': () => dictation.stop(),
+      'voice-live-start': () => { try { liveVoice = voice.live(reply); reply({ t: 'voice-live', ev: 'ready' }); } catch (e) { liveVoice = null; reply({ t: 'voice-live', ev: 'error', error: e.message }); } },
+      'voice-live-stop': () => { liveVoice?.stop(); liveVoice = null; },
       'voice-say': async m => {
         const id = String(m.id || '');
         try { await voice.speak(String(m.text || ''), String(m.dir || ''), m.speed, a => reply({ t: 'voice-speech', id, ...a })); } catch (e) { reply({ t: 'voice-speech', id, error: e.message, last: true }); }
@@ -6743,7 +6746,7 @@ function serve(key) {
       try { await h(m); } catch (e) { logError(`${m.t} failed`, e); reply({ t: 'error', id: m.id, error: e.message }); }
       if (ACTIONS.has(m.t)) poke();
     });
-    ws.on('close', () => { dictation.end(); clients.delete(reply); pokes.delete(statusTick); clearInterval(tick); detach(); if (feed) chatFeedLeave(session, reply); feed = null; });
+    ws.on('close', () => { dictation.end(); liveVoice?.stop(); liveVoice = null; clients.delete(reply); pokes.delete(statusTick); clearInterval(tick); detach(); if (feed) chatFeedLeave(session, reply); feed = null; });
   });
   ensureNpmPrefix();
   ensureGitDefaults();

@@ -1,6 +1,5 @@
 package com.spizganed.mtty
 
-import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
@@ -176,6 +175,9 @@ internal fun drawerRecent(sessions: List<Session>, history: List<HistoryEntry>):
     return history.asSequence().filter { it.id !in open && it.failed == null && !it.external }.sortedByDescending { it.modified }.take(DRAWER_RECENT).toList()
 }
 
+/** Ours: the blurred picture covers the screens after 1 / this of the slide; then the screens under it stop drawing. */
+private const val BACKDROP_RAMP = 2.5f
+
 /** Ours: a drag that moves the open drawer this share of its width to the start closes it on release. */
 private const val DRAWER_CLOSE_SHARE = 0.33f
 
@@ -225,6 +227,10 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
         // A floating panel, inset from the edges as the sidebar of iPadOS. A dark see-through fill with the glass edge: the glass
         // tint over the ground made it look almost white on a black screen (the user).
         val shape = RoundedCornerShape(GlassTokens.groupRadius)
+        // The screens behind blur with the slide (a blurred snapshot, OverlayHost); the blur goes when the drawer leaves.
+        val host = LocalOverlay.current
+        androidx.compose.runtime.LaunchedEffect(host) { androidx.compose.runtime.snapshotFlow { 1f + slide.value }.collect { host?.backdrop = (it * BACKDROP_RAMP).coerceIn(0f, 1f) } }
+        androidx.compose.runtime.DisposableEffect(host) { host?.wantBackdrop = true; onDispose { host?.backdrop = 0f; host?.wantBackdrop = false } }
         Box(Modifier.fillMaxSize()) {
             // The dim part: a tap closes the drawer.
             Box(
@@ -240,7 +246,7 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                     })
                     .graphicsLayer { translationX = slide.value * (size.width + GlassTokens.gap.toPx()) }
                     .statusBarsPadding().navigationBarsPadding().padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
-                    .shadow(16.dp, shape, clip = false).clip(shape).background(p.content.copy(alpha = GlassTokens.DRAWER_FILL))
+                    .clip(shape).background(p.content.copy(alpha = GlassTokens.DRAWER_FILL_BLUR))
                     .border(androidx.compose.foundation.BorderStroke(1.dp, glassEdgeBrush(p)), shape),
             ) {
                 Text("Sessions", Modifier.padding(start = 20.dp, end = GlassTokens.margin, top = 20.dp, bottom = Space.sm), style = GlassTokens.title2, color = p.label)
