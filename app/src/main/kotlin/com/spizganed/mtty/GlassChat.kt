@@ -864,18 +864,18 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                 Text(r!!, Modifier.popIn(popped).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.gap, vertical = 4.dp), style = GlassTokens.body)
             }
-        } ?: Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        } ?: Column(Modifier.fillMaxWidth(0.94f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // A quick reaction before the text sits on your message, not in this bubble.
             val body = splitReaction(item.text).second
             // A streaming reply shows at a steady pace (smoothReveal), for every agent; the final reply finishes it.
             val shown = smoothReveal(item.key, body, item.id == "live")
             val live = item.id == "live" || shown.length < body.length
-            // The text of a reply sits on the ground with no bubble (the user asked, after the Claude app): only your messages and
-            // the thinking text have bubbles. Images go in their own row between the text parts.
+            // Text goes in bubbles. Images go in their own row between them, with no bubble around them.
             val parts = remember(shown) { replyParts(shown) }
             parts.forEachIndexed { i, part -> when (part) {
                 is ReplyPart.Pictures -> Box(Modifier.popIn(popped)) { GlassImageRow(part.srcs, mttyd, start = true) }
-                is ReplyPart.Text -> Box(Modifier.fillMaxWidth().popIn(popped).padding(horizontal = REPLY_INSET)) {
+                // The bubble is as wide as its text, up to the column (a code block or a table fills it).
+                is ReplyPart.Text -> Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
                     // Inline code, file names and links take the accent,. The Glass theme keeps `primary` neutral for controls.
                     // Remember the scheme: a new one on each recomposition rebuilt every reply on each key, keyboard frame and tool call.
                     // One scheme while the theme and accent stay.
@@ -891,7 +891,7 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
                 }
             } }
             // The copy button and the time, under a finished reply.
-            if (item.id != "live") Row(Modifier.offset(x = REPLY_INSET - REPLY_ACTION_PAD), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (item.id != "live") Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 GlassCopy(body, p)
                 GlassReadAloud(item.key, body, p)
                 item.ts?.let { Text(formatTime(it), style = GlassTokens.caption1, color = p.secondary) }
@@ -1472,11 +1472,6 @@ internal fun pictureOf(t: ChatItem.Tool): String? = t.input["file_path"]?.takeIf
 
 /** Ours: a round button in the message box. */
 private val BOX_BUTTON = 40.dp
-
-/** Ours: the side inset of reply text, which has no bubble. */
-private val REPLY_INSET = 4.dp
-/** Ours: the space from the edge of a 32 dp action button to its icon, so the first action under a reply lines up with the text. */
-private val REPLY_ACTION_PAD = 8.dp
 
 /** Ours: the most thumbnails in the pill of a run of steps. */
 private const val RUN_THUMBS = 3

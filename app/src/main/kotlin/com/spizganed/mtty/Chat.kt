@@ -589,7 +589,7 @@ private fun LinkText(
     )
 }
 
-private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)|(?<![\\w*])\\*([^*\\s][^*]*?)\\*(?!\\w)|(?<!\\w)_([^_\\s][^_]*?)_(?!\\w)|(https?://[^\\s<>]*[^\\s<>.,;:!?)\\]'\"*_])")
+private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\(([^)\\s]+)\\)|(?<![\\w*])\\*([^*\\s][^*]*?)\\*(?!\\w)|(?<!\\w)_([^_\\s][^_]*?)_(?!\\w)|((?:https?|file)://[^\\s<>]*[^\\s<>.,;:!?)\\]'\"*_])")
 
 /** A path that an agent names: absolute, with ~ or ./, with a file extension, or with two folders. Dates and "and/or" do not match. */
 private val PATH = Regex("""(?<![\w/.~:@-])(?:~/|\.{1,2}/|/)?[\w@.-]+(?:/[\w@.-]+)+/?(?::\d+(?::\d+)?)?""")
@@ -604,6 +604,26 @@ private fun looksLikePath(t: String): Boolean {
 }
 
 private const val FILE_SCHEME = "mtty-file:"
+
+/** Converts a Markdown link target (`https://`, `file:///path#L10-L20`, or a local path) into a clickable URI, or null if not a link. */
+internal fun linkTargetUri(target: String): String? = when {
+    target.startsWith("http://") || target.startsWith("https://") -> target
+    target.startsWith("file://") -> {
+        val raw = target.removePrefix("file://")
+        val hash = raw.indexOf('#')
+        val path = if (hash >= 0) raw.substring(0, hash) else raw
+        val decoded = runCatching { java.net.URLDecoder.decode(path, "UTF-8") }.getOrDefault(path)
+        val line = if (hash >= 0) Regex("""^L?(\d+)""").find(raw.substring(hash + 1))?.groupValues?.get(1) else null
+        FILE_SCHEME + decoded + (line?.let { ":$it" } ?: "")
+    }
+    looksLikePath(target.substringBefore('#')) -> {
+        val hash = target.indexOf('#')
+        val path = if (hash >= 0) target.substring(0, hash) else target
+        val line = if (hash >= 0) Regex("""^L?(\d+)""").find(target.substring(hash + 1))?.groupValues?.get(1) else null
+        FILE_SCHEME + path + (line?.let { ":$it" } ?: "")
+    }
+    else -> null
+}
 
 @Composable
 private fun inline(text: String): AnnotatedString {
@@ -637,8 +657,22 @@ internal fun AnnotatedString.Builder.appendInline(text: String, code: Color, lin
             }
             g[1].isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = code, fontSize = TextSize.small)) { append(g[1]) }
             g[2].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { appendInline(g[2], code, link) }
-            g[3].isNotEmpty() -> withLink(LinkAnnotation.Url(g[4], link)) { append(g[3]) }
-            g[7].isNotEmpty() -> withLink(LinkAnnotation.Url(g[7], link)) { append(g[7]) }
+            g[3].isNotEmpty() -> {
+                val uri = linkTargetUri(g[4])
+                if (uri != null) {
+                    val label = g[3]
+                    val codeLabel = label.length > 2 && label.startsWith("`") && label.endsWith("`")
+                    withLink(LinkAnnotation.Url(uri, link)) {
+                        if (codeLabel) withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = code, fontSize = TextSize.small)) { append(label.substring(1, label.length - 1)) }
+                        else append(label)
+                    }
+                } else append(m.value)
+            }
+            g[7].isNotEmpty() -> {
+                val uri = linkTargetUri(g[7]) ?: g[7]
+                val shown = if (g[7].startsWith("file://")) uri.removePrefix(FILE_SCHEME).substringAfterLast('/').ifBlank { g[7] } else g[7]
+                withLink(LinkAnnotation.Url(uri, link)) { append(shown) }
+            }
             else -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { appendInline(g[5].ifEmpty { g[6] }, code, link) }
         }
         at = m.range.last + 1
