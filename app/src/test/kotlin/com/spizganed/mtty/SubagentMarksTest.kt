@@ -40,4 +40,18 @@ class SubagentMarksTest {
         assertEquals("Antigravity · flash", subagentMeta("antigravity", "flash", "default"))
         assertEquals("Codex", subagentMeta("codex", null, null))
     }
+
+    @Test fun sessionSubagentsKeepsFinishedAndOrdersWorkingFirst() {
+        val doneTool = ChatItem.Tool("t1", "Agent", mapOf("description" to "done one"), result = "ok", subagent = true)
+        val failTool = ChatItem.Tool("t2", "Agent", mapOf("description" to "failed one"), result = "err", error = true, subagent = true)
+        val runningTool = ChatItem.Tool("t3", "Agent", mapOf("description" to "running one"), result = null, subagent = true)
+        val liveDelegate = DelegateRun("d1", "codex", "delegate live", "gpt-5", "high", done = false, error = null, startedAt = 1, endedAt = null)
+        val doneDelegate = DelegateRun("d2", "claude", "delegate done", "sonnet", "medium", done = true, error = null, startedAt = 2, endedAt = 3)
+        val all = sessionSubagents(listOf(doneTool, failTool, runningTool), listOf(liveDelegate, doneDelegate))
+        assertEquals(listOf("d1", "t3", "d2", "t2", "t1"), all.map { it.tool.id })
+        assertEquals(2, all.count { it.working })
+        assertTrue(all.first { it.tool.id == "t2" }.error)
+        assertFalse(all.first { it.tool.id == "t1" }.working)
+        assertFalse(all.first { it.tool.id == "d2" }.working)
+    }
 }

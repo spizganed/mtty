@@ -9,14 +9,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
@@ -81,24 +86,74 @@ internal fun SubagentMark(harness: String?, tint: androidx.compose.ui.graphics.C
     else Icon(Icons.Rounded.SmartToy, null, Modifier.size(size), tint = tint)
 }
 
+/** One subagent used in this chat, either working or finished. */
+data class SubagentEntry(val tool: ChatItem.Tool, val working: Boolean, val error: Boolean = false)
+
 /**
- * The running subagents of a chat, when more than one runs: a small glass dialog with one row each (a tap opens it,
- * [SubagentScreen]). One subagent needs no list: the button opens it at once. The dialog closes when the last one ends.
+ * All subagents used in this chat (native subagent tool calls plus cross-harness delegates), working first and newest first
+ * within each group. Finished subagents stay in the list so the user can open them later; [SubagentEntry.working] controls
+ * the active badge count and the status icon in [SubagentsDialog].
+ */
+internal fun sessionSubagents(items: List<ChatItem>, delegates: List<DelegateRun>): List<SubagentEntry> {
+    val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
+    val delegateById = delegates.associateBy { it.id }
+    val seen = HashSet<String>()
+    val entries = ArrayList<SubagentEntry>()
+    for (t in items.filterIsInstance<ChatItem.Tool>()) {
+        if (!t.subagent) continue
+        val d = t.delegateId?.let { delegateById[it] }
+        if (d != null) seen += d.id
+        val working = if (d != null) !d.done else subagentWorking(t, ended)
+        val error = if (d != null) d.done && d.error != null else (!working && t.error)
+        entries += SubagentEntry(t, working, error)
+    }
+    for (d in delegates) {
+        if (d.id in seen) continue
+        val t = ChatItem.Tool(
+            id = d.id, name = "Task", input = mapOf("description" to d.role),
+            result = if (d.done) "" else null, error = d.done && d.error != null,
+            subagent = true, running = !d.done, harness = d.harness, model = d.model, effort = d.effort, delegateId = d.id,
+        )
+        entries += SubagentEntry(t, working = !d.done, error = d.done && d.error != null)
+    }
+    val working = entries.filter { it.working }.asReversed()
+    val finished = entries.filterNot { it.working }.asReversed()
+    return working + finished
+}
+
+/**
+ * All subagents of a chat (working and finished): a small glass dialog with one row each (a tap opens it,
+ * [SubagentScreen]). Each row shows a spinner while working, a green check when done, or a red mark on error.
  */
 @Composable
-fun SubagentsDialog(subagents: List<ChatItem.Tool>, onPick: (ChatItem.Tool) -> Unit, onClose: () -> Unit) {
+fun SubagentsDialog(subagents: List<SubagentEntry>, onPick: (ChatItem.Tool) -> Unit, onClose: () -> Unit) {
     val p = glassPaletteOf()
     LaunchedEffect(subagents.isEmpty()) { if (subagents.isEmpty()) onClose() }
+    val workingCount = subagents.count { it.working }
+    val doneCount = subagents.size - workingCount
+    val title = when {
+        workingCount > 0 && doneCount == 0 -> if (workingCount == 1) "1 Subagent Working" else "$workingCount Subagents Working"
+        workingCount > 0 -> "$workingCount Working · $doneCount Done"
+        else -> if (subagents.size == 1) "1 Subagent" else "${subagents.size} Subagents"
+    }
     GlassAlert(
-        onDismiss = onClose, title = { Text(if (subagents.size == 1) "1 Subagent Works" else "${subagents.size} Subagents Work") },
+        onDismiss = onClose, title = { Text(title) },
         text = {
-            Column {
-                subagents.forEach { t ->
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                subagents.forEach { entry ->
+                    val t = entry.tool
                     val detail = subagentMeta(t.harness, t.model, t.effort).ifEmpty { null }
                     GlassRow(
                         summary(t, null).ifBlank { "Subagent" },
                         detail = detail,
                         leading = { SubagentMark(t.harness, p.label, 20.dp) },
+                        trailing = {
+                            when {
+                                entry.working -> WorkingSpinner(16)
+                                entry.error -> Icon(Icons.Rounded.ErrorOutline, "Failed", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+                                else -> Icon(Icons.Rounded.Check, "Done", Modifier.size(16.dp), tint = p.green)
+                            }
+                        },
                         chevron = true, copy = false,
                     ) { onClose(); onPick(t) }
                 }

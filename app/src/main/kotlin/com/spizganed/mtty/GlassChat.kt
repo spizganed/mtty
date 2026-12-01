@@ -295,21 +295,11 @@ fun GlassChat(
         // The scroll edge effect under the bars (Apple: instead of a solid color under controls). The top one covers the whole top bar, so no text shows above the title.
         Box(Modifier.fillMaxWidth().height(topBar + GlassTokens.gap).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
         Box(Modifier.fillMaxWidth().height(110.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content.copy(alpha = 0.85f)))))
-        // The running subagents (native + live cross-harness delegates). A background subagent has its result at once
-        // (mttyd marks it running): it runs until a notice names its call.
+        // All subagents used in this session (native + cross-harness delegates). The button stays visible once any subagent ran;
+        // the badge shows only the count of subagents currently working.
         val delegates by mttyd.delegates.collectAsState()
-        val subagents = remember(items, delegates) {
-            val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
-            val native = items.filterIsInstance<ChatItem.Tool>().filter { subagentWorking(it, ended) }
-            val seen = native.mapNotNullTo(HashSet()) { it.delegateId }
-            val liveDelegates = delegates.filter { !it.done && it.id !in seen }.map { d ->
-                ChatItem.Tool(
-                    id = d.id, name = "Task", input = mapOf("description" to d.role),
-                    subagent = true, running = true, harness = d.harness, model = d.model, effort = d.effort, delegateId = d.id,
-                )
-            }
-            native + liveDelegates
-        }
+        val subagents = remember(items, delegates) { sessionSubagents(items, delegates) }
+        val workingSubagents = subagents.count { it.working }
         // The changes of the repo of this chat: the More menu has them in each git repo, with the count when files
         // changed. Each turn end looks again.
         val openChanges = LocalOpenChanges.current
@@ -348,22 +338,28 @@ fun GlassChat(
                 }
                 else if (terminal) GlassSwitchButton(Icons.Rounded.Terminal, "Switch to Terminal", onTerminal)
                 else if (changes) GlassIconButton(Icons.Rounded.Difference, changesLabel, { openChanges!!(folder!!, null) })
-                // The running subagents: the last button of the bar, at the right edge (the user asked). A small count only when more
-                // than one runs; a tap opens the list. No subagent runs: no button. It grows in from the side, as a bar button comes.
+                // Subagents used in this session: the last button of the bar, at the right edge. Stays visible after they finish so
+                // the user can inspect what they did; the badge shows the count only while subagents are working.
                 androidx.compose.animation.AnimatedVisibility(
                     subagents.isNotEmpty(),
                     enter = androidx.compose.animation.fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandHorizontally(GlassMotion.settle()),
                     exit = androidx.compose.animation.fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkHorizontally(GlassMotion.collapse()),
                 ) {
+                    val label = when {
+                        workingSubagents == 1 -> "1 subagent working"
+                        workingSubagents > 1 -> "$workingSubagents subagents working"
+                        subagents.size == 1 -> "Open the subagent"
+                        else -> "Subagents: ${subagents.size} done"
+                    }
                     Box {
-                        GlassIconButton(Icons.Rounded.SmartToy, if (subagents.size == 1) "Open the subagent" else "Subagents: ${subagents.size}", { if (subagents.size == 1) subagentOpen = subagents.first() else subagentsOpen = true })
-                        if (subagents.size > 1) GlassCountBadge(subagents.size)
+                        GlassIconButton(Icons.Rounded.SmartToy, label, { if (subagents.size == 1) subagentOpen = subagents.first().tool else subagentsOpen = true })
+                        if (workingSubagents > 0) GlassCountBadge(workingSubagents)
                     }
                 }
             }
             traceEnd()
         }
-        // One subagent opens at once; with more, a small glass list (the user asked: no full screen page for a choice).
+        // One subagent opens at once; with more, a small glass list showing working/done state.
         if (subagentsOpen) SubagentsDialog(subagents, onPick = { subagentOpen = it }) { subagentsOpen = false }
         // The bottom: the permission card (when the agent asks) over the composer. Both are glass: they are controls.
         traceBegin("GlassChat:bottom")
