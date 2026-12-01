@@ -7,7 +7,7 @@
 #   mtty (release, no run-as): the crash buffer of logcat, and ~/.config/mtty/errors.log when this shell runs in its system.
 DEV=com.spizganed.mtty.dev
 REL=com.spizganed.mtty
-STATE="${MTTY_ERRORS_STATE:-$HOME/.cache/mtty-app-errors.since}" # run.sh of the scenarios keeps its own
+STATE="${MTTY_ERRORS_STATE:-$HOME/.cache/mtty-app-errors.since}"
 now=$(date -u +%Y-%m-%dT%H:%M:%S)
 if [ "$1" = "--all" ] || [ ! -f "$STATE" ]; then since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%S); else since=$(cat "$STATE"); fi
 out=""

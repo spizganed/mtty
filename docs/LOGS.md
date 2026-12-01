@@ -18,7 +18,7 @@ mttyd also keeps `~/.config/mtty/errors.log` in the Linux system. Settings, Erro
 `scripts/app-errors.sh` shows the errors and crashes of both apps since its last run. Run it from a SessionStart hook of your agent, so each agent session starts with them.
 - mtty dev: the `E` lines of `app.log`, the crash reports in `files/crashes`, and `errors.log` of its Linux system (through `adb shell run-as`).
 - mtty (release): its crashes in the crash buffer of logcat (a release build has no `run-as`), and `errors.log` when the shell runs in its Linux system.
-- `--all` shows the last 24 hours. `MTTY_ERRORS_STATE` names another marker file: the scenario tests use their own, so the session marker stays.
+- `--all` shows the last 24 hours.
 
 ## Errors in the code
 
