@@ -1,7 +1,9 @@
 // Offline speech for the app: sherpa-onnx (github.com/k2-fsa/sherpa-onnx, Apache-2.0) in the Linux system, through its
 // Node package. Nothing ships with the APK: Settings, Voice installs the package and a speech model into VOICE_DIR.
 // Speech in: the app sends 16 kHz 16-bit mono audio (`voice-audio`), mttyd answers the words so far (`voice-text`).
-// Speech out: a VITS or Piper model that the user picks (a folder with the .onnx file, tokens.txt and espeak-ng-data).
+// Speech out: a VITS or Piper model that the user picks (a folder with the .onnx file, tokens.txt and espeak-ng-data), or a
+// Doosha voice: the runtime folder of github.com/spizganed/doosha (`node/doosha-tts.mjs`, `data/`, `model/model.onnx`), run as
+// a child process (`createDoosha`).
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, rmSync, renameSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -56,6 +58,7 @@ export function floatToPcm(samples) {
 
 /** The speech engine of one mttyd. [dir]: the folder of the package and the models. [say]: sends a message to every app. */
 export function createVoice(dir, say) {
+  const doosha = createDoosha();
   const modelDir = id => join(dir, 'models', id);
   let installing = null, recognizer = null, recognizerId = null, tts = null, ttsDir = null;
   const sherpa = () => createRequire(join(dir, 'package.json'))('sherpa-onnx-node');
@@ -166,6 +169,7 @@ export function createVoice(dir, say) {
    * for each. Between sentences mttyd answers other messages (a sentence takes a few hundred ms).
    */
   async function speak(text, voiceDir, speed, out) {
+    if (isDooshaDir(voiceDir)) return doosha.speak(text, voiceDir, speed, out);
     if (!packageReady()) throw new Error('Install the speech engine first (Settings, Voice).');
     if (!tts || ttsDir !== voiceDir) {
       let names;
@@ -194,4 +198,90 @@ export function createVoice(dir, say) {
   }
 
   return { status, install, remove, dictation, speak };
+}
+
+/** A Doosha voice folder: the runtime folder of the Doosha repo, with its Node runner. */
+export const isDooshaDir = d => !!d && existsSync(join(d, 'node', 'doosha-tts.mjs'));
+
+/**
+ * Pure: reads the frames of the Doosha runner from [buf] ([u8 kind][u32le length][payload]). Returns the whole frames and the
+ * bytes left over for the next read.
+ */
+export function dooshaFrames(buf) {
+  const frames = [];
+  let at = 0;
+  while (buf.length - at >= 5) {
+    const len = buf.readUInt32LE(at + 1);
+    if (buf.length - at - 5 < len) break;
+    frames.push({ kind: buf[at], payload: buf.subarray(at + 5, at + 5 + len) });
+    at += 5 + len;
+  }
+  return { frames, rest: buf.subarray(at) };
+}
+
+/** Ours: the runner stops after this long with nothing to say; the next reply starts it again (about 1.5 s). */
+const DOOSHA_IDLE_MS = 5 * 60 * 1000;
+
+/**
+ * The Doosha runner: one `node doosha-tts.mjs` child for the voice folder in use (JS phonemizer and ONNX Runtime, no Python).
+ * JSON lines go in; PCM frames (s16le mono 24 kHz) and events come out. A new reply cancels the one before.
+ */
+function createDoosha() {
+  let child = null, childDir = null, ready = null, rest = Buffer.alloc(0), idle = null, nextId = 0;
+  const jobs = new Map(); // id -> { out, done, fail }
+  const stop = () => { if (child) { try { child.stdin.end(JSON.stringify({ op: 'quit' }) + '\n'); } catch {} child = null; childDir = null; ready = null; } };
+  const arm = () => { clearTimeout(idle); idle = setTimeout(() => { if (!jobs.size) stop(); }, DOOSHA_IDLE_MS); idle.unref?.(); };
+
+  function start(voiceDir) {
+    if (child && childDir === voiceDir) return ready;
+    stop();
+    const p = spawn('node', [join(voiceDir, 'node', 'doosha-tts.mjs'), '--threads', '3'], { cwd: voiceDir, stdio: ['pipe', 'pipe', 'pipe'] });
+    child = p; childDir = voiceDir; rest = Buffer.alloc(0);
+    let err = '';
+    p.stderr.on('data', d => { err = (err + d).slice(-2000); });
+    ready = new Promise((resolve, reject) => {
+      p.stdout.on('data', d => {
+        const r = dooshaFrames(Buffer.concat([rest, d]));
+        rest = Buffer.from(r.rest);
+        for (const f of r.frames) {
+          if (f.kind === 1) {
+            const job = [...jobs.values()].find(j => j.seq === f.payload.readUInt32LE(0));
+            job?.out({ pcm: Buffer.from(f.payload.subarray(4)).toString('base64'), rate: 24000, last: false });
+            continue;
+          }
+          let e;
+          try { e = JSON.parse(f.payload.toString('utf8')); } catch { continue; }
+          if (e.ev === 'ready') { resolve(); continue; }
+          const job = jobs.get(e.id);
+          if (!job) continue;
+          if (e.ev === 'start') job.seq = e.seq;
+          else if (e.ev === 'done' || e.ev === 'cancelled') { jobs.delete(e.id); job.out({ pcm: '', rate: 24000, last: true }); job.done(); arm(); }
+          else if (e.ev === 'error') { jobs.delete(e.id); job.fail(new Error(e.message || 'Doosha failed')); arm(); }
+        }
+      });
+      p.on('error', reject);
+      p.on('close', code => {
+        if (child === p) { child = null; childDir = null; ready = null; }
+        const why = new Error(err.trim().split('\n').pop() || `The Doosha voice stopped (${code})`);
+        reject(why);
+        for (const [id, j] of jobs) { jobs.delete(id); j.fail(why); }
+      });
+    });
+    return ready;
+  }
+
+  async function speak(text, voiceDir, speed, out) {
+    const said = sentences(String(text).slice(0, 20000)).join(' ');
+    if (!said) { out({ pcm: '', rate: 24000, last: true }); return; }
+    await start(voiceDir);
+    for (const id of jobs.keys()) child.stdin.write(JSON.stringify({ op: 'cancel', id }) + '\n');
+    const id = `s${++nextId}`;
+    const rate = Math.min(Math.max(Number(speed) || 1, 0.5), 2);
+    await new Promise((done, fail) => {
+      jobs.set(id, { out, done, fail, seq: -1 });
+      child.stdin.write(JSON.stringify({ op: 'speak', id, text: said, speed: rate }) + '\n');
+    });
+  }
+
+  return { speak, stop };
 }

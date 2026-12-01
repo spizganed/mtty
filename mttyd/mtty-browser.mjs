@@ -7,10 +7,11 @@
 // Chromium, because agents expect it. It needs fastroot with the /proc/self/exe exec fix (2026-11-12): Chromium starts its
 // zygote with it. Playwright knows no Ubuntu 26.04 or Debian 13 build: the Ubuntu 24.04
 // arm64 build runs on them. No Chromium sandbox: it needs namespaces that Android does not give; the app is the sandbox.
-import { spawnSync, spawn } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const DIR = join(process.env.HOME, '.local', 'share', 'mtty', 'browser');
 const MCP_VERSION = '0.0.40'; // Playwright 1.56: tested under fastroot
@@ -69,8 +70,10 @@ if (cmd === 'install') {
 } else if (cmd === 'mcp') {
   if (!installed()) die('The browser is not installed. Run: mtty-browser install');
   writeFileSync(MCP_CONFIG, JSON.stringify({ browser: { browserName: 'chromium', isolated: true, launchOptions: { headless: true, channel: 'chromium-headless-shell', chromiumSandbox: false, args: ['--no-sandbox'] } } }));
-  const c = spawn('node', [MCP_CLI, '--config', MCP_CONFIG], { env, stdio: 'inherit' });
-  c.on('exit', code => process.exit(code ?? 1));
+  // The server runs in this process: a second node for it cost 47 MB in every chat of every agent. process.env has the
+  // Playwright paths already (above); the CLI reads its arguments from process.argv.
+  process.argv = [process.argv[0], MCP_CLI, '--config', MCP_CONFIG];
+  await import(pathToFileURL(MCP_CLI).href);
 } else {
   die('usage: mtty-browser install | status | text <url> | shot <url> <file.png> | mcp', 2);
 }

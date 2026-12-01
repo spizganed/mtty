@@ -626,7 +626,9 @@ function claudeHarnessCommand(harness, { mode, bypass, shell, model, effort, res
   // A headless window has no screen, no status line and no permission hook: the process asks the app through its own protocol (`can_use_tool`).
   // Claude Code installs a new version of itself in the background (a download of about 200 MB and a new 370 MB file):
   // on a phone that costs data, flash and battery during a chat. Tools in the app updates it when the user asks.
-  const env = { DISABLE_AUTOUPDATER: '1' };
+  // Telemetry, error reports and other calls that are not needed cost start time and CPU on a phone (local/CLAUDE-RAM-REPORT.md:
+  // wall time 6.7 s to 5.0 s). The claude.ai connectors and the user's own MCP servers stay: the user uses them.
+  const env = { DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
   writeAtomic(file, JSON.stringify(headless ? { env, hooks: { SessionStart: hooks.SessionStart, Stop: hooks.Stop } } : { env, statusLine, hooks }));
   // The notes say if this session has a terminal: chat only and the terminal mode each get their own file.
   const prompt = join(CONF, headless ? 'claude-prompt-headless.md' : 'claude-prompt.md');

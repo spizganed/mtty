@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { floatToPcm, pcmToFloat, sentences, ttsFiles } from './voice.js';
+import { dooshaFrames, floatToPcm, pcmToFloat, sentences, ttsFiles } from './voice.js';
 
 test('sentences: no Markdown marks or code blocks, split at sentence ends and lines', () => {
   assert.deepEqual(sentences('Done. See **file.kt**!\n```js\nx()\n```\n- [link](http://a) next'), ['Done.', 'See file.kt!', 'link next']);
@@ -17,4 +17,17 @@ test('ttsFiles: one .onnx and tokens.txt; espeak-ng-data when there', () => {
 test('PCM and floats convert both ways', () => {
   const f = pcmToFloat(floatToPcm(Float32Array.from([0, 0.5, -0.5, 1, -1])));
   assert.deepEqual(Array.from(f, x => Math.round(x * 100) / 100), [0, 0.5, -0.5, 1, -1]);
+});
+
+test('dooshaFrames reads whole frames and keeps the rest', () => {
+  const frame = (kind, payload) => { const h = Buffer.alloc(5); h[0] = kind; h.writeUInt32LE(payload.length, 1); return Buffer.concat([h, payload]); };
+  const a = frame(2, Buffer.from('{"ev":"ready"}')), b = frame(1, Buffer.from([1, 0, 0, 0, 9, 9]));
+  const all = Buffer.concat([a, b]);
+  const r = dooshaFrames(all.subarray(0, a.length + 3));
+  assert.equal(r.frames.length, 1);
+  assert.equal(r.frames[0].kind, 2);
+  assert.equal(r.rest.length, 3);
+  const r2 = dooshaFrames(Buffer.concat([r.rest, all.subarray(a.length + 3)]));
+  assert.equal(r2.frames.length, 1);
+  assert.deepEqual([...r2.frames[0].payload], [1, 0, 0, 0, 9, 9]);
 });
