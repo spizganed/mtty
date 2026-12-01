@@ -6,6 +6,16 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 1.4.0
+
+- Antigravity gets full chat support: clean model names with per-model effort levels (including Extra on Neon and Hydrogen, and hidden effort on Orchestrator), mid-turn steering for queued messages, permission mode on New Chat (without the broken Auto sandbox), Orchestrator Planner and Executor pickers in Settings, and a Skills page.
+- Antigravity plan quotas show in Usage and All Usage, and refresh at turn end, once a minute while a turn runs, and on demand (no idle polling).
+- Subagents show a robot button in the chat bar that stays after they finish, with a count badge only while subagents work. The subagents menu shows a spinner while working, a green check when done, or a red mark on failure, along with the agent CLI, model and effort.
+- Cross-harness delegation: any agent can delegate tasks to another signed-in agent CLI (`mtty-delegate` or the `delegate` MCP tool), stream its steps in the subagent view, and stop a running delegate.
+- Assistant replies are back in glass bubbles in chats and subagent views.
+- Markdown `file://` and local path links render as highlighted short file names and open the file at the linked line in Files on tap.
+- Queued messages stay at the bottom of the chat during running turns and chat reloads, and finished Antigravity subagents clear their active state.
+
 ## 1.3.0
 
 - One look everywhere: every screen uses the same rows, pills and buttons, and every change of state moves. Lists of files, changes and processes have flat rows, as Chats.
