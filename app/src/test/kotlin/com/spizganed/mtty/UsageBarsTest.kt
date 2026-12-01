@@ -26,4 +26,12 @@ class UsageBarsTest {
         assertEquals(null, runsOutAt(50f, 1_000L + 5 * 3600 - 60, 5 * 3600L, 1_000L))
         assertEquals(null, runsOutAt(0f, 1_000L + 4 * 3600, 5 * 3600L, 1_000L + 3600))
     }
+
+    @Test fun untouchedLimitWithNoResetShowsQuotaAvailable() {
+        val u = Usage.EMPTY.copy(model = "m", windows = listOf(Window("Claude/GPT 5h", Limit(0f, resetsAt = 0L))))
+        val bar = usageBars(u, now = 1_000).first { it.key == "w:Claude/GPT 5h" }
+        assertEquals("Quota available", bar.detail)
+        assertEquals(null, bar.pace)
+        assertEquals(null, bar.runsOut)
+    }
 }

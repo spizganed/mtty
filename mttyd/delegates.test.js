@@ -1,0 +1,177 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  delegateCommand, delegateSteps, extractDelegateMarker, findDelegate, listDelegates,
+  normalizeDelegateLine, parseDelegateBash, saveDelegateMeta, stopDelegate,
+} from './delegates.js';
+import { acpModelCatalog, splitModelEffort } from './acp-bridge.mjs';
+import { agyUsageJson } from './parsers.js';
+import { agyLast } from './stores.js';
+import { withSubagentMarks } from './tools.js';
+
+test('parseDelegateBash extracts harness, role, model and effort', () => {
+  assert.deepEqual(
+    parseDelegateBash('mtty-delegate claude --role "Fix parser" --model claude-sonnet-5-5 --effort medium "fix it"'),
+    { harness: 'claude', role: 'Fix parser', model: 'claude-sonnet-5-5', effort: 'medium' },
+  );
+  assert.equal(parseDelegateBash('ls -la'), null);
+  assert.equal(parseDelegateBash('mtty-delegate unknown "hi"'), null);
+});
+
+test('extractDelegateMarker finds id and harness', () => {
+  assert.deepEqual(extractDelegateMarker('out [mtty-delegate:del-abc123-ff00aa:claude]\nDone'), { id: 'del-abc123-ff00aa', harness: 'claude' });
+  assert.equal(extractDelegateMarker('nothing'), null);
+});
+
+test('delegateCommand builds real CLI invocations and rejects invalid inputs', () => {
+  const c = delegateCommand('claude', { prompt: 'hello', model: 'claude-sonnet-5-5', effort: 'medium' });
+  assert.equal(c.bin, 'claude');
+  assert.ok(c.args.includes('--output-format') && c.args.includes('stream-json') && c.args.includes('--model') && c.args.includes('--effort'));
+  assert.equal(c.stdin, 'hello');
+  const cx = delegateCommand('codex', { prompt: 'fix', effort: 'low' });
+  assert.equal(cx.bin, 'codex');
+  assert.ok(cx.args.includes('exec') && cx.args.includes('--json'));
+  assert.throws(() => delegateCommand('bad', { prompt: 'hi' }));
+  assert.throws(() => delegateCommand('claude', { prompt: '' }));
+});
+
+test('normalizeDelegateLine handles claude, codex, opencode and plain text', () => {
+  const cl = normalizeDelegateLine('claude', JSON.stringify({ type: 'assistant', message: { role: 'assistant', model: 'claude-sonnet-5-5', content: [{ type: 'text', text: 'hi' }] } }));
+  assert.equal(cl.reply, 'hi');
+  assert.equal(cl.model, 'claude-sonnet-5-5');
+  assert.equal(cl.lines.length, 1);
+
+  const cx = normalizeDelegateLine('codex', JSON.stringify({ type: 'item.completed', item: { id: 'c1', type: 'command_execution', command: 'ls', aggregated_output: 'ok', exit_code: 0 } }));
+  assert.equal(cx.lines.length, 2);
+  assert.equal(cx.lines[0].message.content[0].name, 'Bash');
+
+  const plain = normalizeDelegateLine('hermes', 'Final answer');
+  assert.equal(plain.reply, 'Final answer');
+});
+
+test('delegate store list, find, steps and stop', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mtty-del-'));
+  try {
+    saveDelegateMeta('s1', { id: 'del-1', session: 's1', harness: 'claude', role: 'Refactor', model: 'claude-sonnet-5-5', effort: 'medium', done: true, startedAt: 100, endedAt: 200 }, root);
+    writeFileSync(join(root, 's1', 'del-1.jsonl'), JSON.stringify({ type: 'assistant', message: { role: 'assistant', model: 'claude-sonnet-5-5', content: [{ type: 'text', text: 'done' }] } }) + '\n');
+    const list = listDelegates('s1', root);
+    assert.equal(list.length, 1);
+    assert.equal(list[0].harness, 'claude');
+
+    const hit = findDelegate('s1', 'tool-99', '{"id":"tool-99"} [mtty-delegate:del-1:claude]', root);
+    assert.equal(hit?.id, 'del-1');
+
+    const st = delegateSteps('s1', 'del-1', l => [{ id: '1', kind: 'text', text: JSON.parse(l).message.content[0].text }], root);
+    assert.equal(st.found, true);
+    assert.equal(st.harness, 'claude');
+    assert.equal(st.model, 'claude-sonnet-5-5');
+    assert.equal(st.effort, 'medium');
+
+    assert.equal(stopDelegate('s1', 'del-1', root), true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('acpModelCatalog derives per-model efforts and hides effort for Orchestrator', () => {
+  const r = {
+    models: {
+      currentModelId: 'gemini-4-neon-high',
+      availableModels: [
+        { modelId: 'gemini-4-neon-low', name: 'Gemini 4 Neon (Low)' },
+        { modelId: 'gemini-4-neon-medium', name: 'Gemini 4 Neon (Medium)' },
+        { modelId: 'gemini-4-neon-high', name: 'Gemini 4 Neon (High)' },
+        { modelId: 'gemini-4-neon-xhigh', name: 'Gemini 4 Neon (XHigh)' },
+        { modelId: 'gemini-4-carbon-low', name: 'Gemini 4 Carbon (Low)' },
+        { modelId: 'gemini-4-carbon-medium', name: 'Gemini 4 Carbon (Medium)' },
+        { modelId: 'gemini-4-carbon-high', name: 'Gemini 4 Carbon (High)' },
+        { modelId: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
+      ],
+    },
+    configOptions: [
+      {
+        id: 'model', category: 'model', type: 'select', currentValue: 'gemini-4-neon',
+        options: [
+          { value: 'gemini-4-neon', name: 'Gemini 4 Neon' },
+          { value: 'gemini-4-carbon', name: 'Gemini 4 Carbon' },
+          { value: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
+        ],
+      },
+      {
+        id: 'thought_level', category: 'thought_level', type: 'select', currentValue: 'high',
+        options: [{ value: 'low' }, { value: 'medium' }, { value: 'high' }, { value: 'xhigh' }],
+      },
+    ],
+  };
+  const cat = acpModelCatalog(r);
+  assert.equal(cat.modelConfig, 'model');
+  assert.equal(cat.current, 'gemini-4-neon');
+  assert.deepEqual(cat.models.find(m => m.modelId === 'gemini-4-neon').efforts, ['low', 'medium', 'high', 'xhigh']);
+  assert.deepEqual(cat.models.find(m => m.modelId === 'gemini-4-carbon').efforts, ['low', 'medium', 'high']);
+  assert.deepEqual(cat.models.find(m => m.modelId === 'gemini-pro-orchestrator-neon').efforts, []);
+  assert.deepEqual(splitModelEffort('gemini-4-neon-high', cat.models), { base: 'gemini-4-neon', effort: 'high' });
+});
+
+test('agyUsageJson parses structured agy /usage JSON into card and plan windows', () => {
+  const sample = JSON.stringify({
+    status: 'SUCCESS',
+    command: {
+      name: 'usage',
+      data: {
+        groups: [
+          {
+            name: 'Gemini Models',
+            buckets: [
+              { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.9, reset_time: '2026-12-08T16:15:51Z' },
+              { id: 'gemini-5h', window: '5h', remaining_fraction: 0.75, reset_time: '2026-12-01T21:15:51Z' },
+            ],
+          },
+          {
+            name: 'Claude and GPT models',
+            buckets: [
+              { id: '3p-5h', window: '5h', remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z' },
+            ],
+          },
+        ],
+      },
+    },
+  });
+  const u = agyUsageJson(sample);
+  assert.equal(u.ok, true);
+  assert.equal(u.groups.length, 2);
+  assert.equal(u.fiveHour.used_percentage, 25);
+  assert.equal(u.sevenDay.used_percentage, 10);
+  assert.equal(u.windows.length, 1);
+  assert.equal(u.windows[0].label, 'Claude/GPT 5h');
+  assert.equal(u.windows[0].used_percentage, 0);
+});
+
+test('agyLast reads latest mtty-meta line', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mtty-agy-'));
+  try {
+    const f = join(dir, 'chat.jsonl');
+    writeFileSync(f, '{"type":"mtty-meta","model":"gemini-4-neon","effort":"low"}\n{"type":"mtty-meta","model":"gemini-pro-orchestrator-neon","effort":null}\n');
+    assert.deepEqual(agyLast(f), { model: 'gemini-pro-orchestrator-neon', effort: null });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('withSubagentMarks tags native, Bash mtty-delegate and MCP delegate items', () => {
+  const out = withSubagentMarks([
+    { id: '1', kind: 'tool', name: 'Task', input: { description: 'Explore', model: 'flash' } },
+    { id: '2', kind: 'tool', name: 'Bash', input: { command: 'mtty-delegate claude --role "Edit" --model claude-sonnet-5-5 --effort medium "go"' } },
+    { id: '3', kind: 'tool', name: 'mcp__phone__delegate', input: { harness: 'codex', model: 'gpt-5.4', effort: 'high', prompt: 'hi' } },
+  ], 'antigravity');
+  assert.equal(out[0].subagent, true);
+  assert.equal(out[0].harness, 'antigravity');
+  assert.equal(out[0].model, 'flash');
+  assert.equal(out[1].subagent, true);
+  assert.equal(out[1].harness, 'claude');
+  assert.equal(out[1].model, 'claude-sonnet-5-5');
+  assert.equal(out[1].effort, 'medium');
+  assert.equal(out[1].input.description, 'Edit');
+  assert.equal(out[2].subagent, true);
+  assert.equal(out[2].harness, 'codex');
+  assert.equal(out[2].model, 'gpt-5.4');
+  assert.equal(out[2].effort, 'high');
+});

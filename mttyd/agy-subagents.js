@@ -27,24 +27,44 @@ const json = file => { try { return JSON.parse(readFileSync(file, 'utf8')); } ca
 export function agySubagents(parent, brain = AGY_BRAIN) {
   if (!ID.test(parent || '')) return [];
   const idle = new Map();
+  let stoppedAt = 0;
   for (const f of list(join(gen(brain, parent), 'messages'))) {
     const m = json(join(gen(brain, parent), 'messages', f));
-    const hit = m?.sender === 'system' && IDLE.exec(String(m.content || ''));
-    if (hit) idle.set(hit[1], (hit[2] || '').trim());
+    if (!m) continue;
+    const hit = m.sender === 'system' && IDLE.exec(String(m.content || ''));
+    if (hit) { idle.set(hit[1], (hit[2] || '').trim()); continue; }
+    // agy 1.5.21+: a finished subagent sends its reply straight to the parent with sender === subagent conversationId.
+    if (m.sender && m.sender !== 'system' && m.sender !== parent && !String(m.sender).includes('/')) {
+      idle.set(String(m.sender), String(m.content || '').trim());
+      continue;
+    }
+    if (m.sender === 'system' && /All your subagents and background tasks have been stopped/i.test(String(m.content || ''))) {
+      const t = Date.parse(m.timestamp || '') || 0;
+      if (t > stoppedAt) stoppedAt = t;
+    }
   }
   return list(join(gen(brain, parent), 'subagents')).map(f => {
     const s = json(join(gen(brain, parent), 'subagents', f)) || {};
     const id = s.conversationId || f.slice(0, -5);
-    let tool = null;
+    let tool = null, startedAt = 0;
     if (ID.test(id)) for (const g of list(join(gen(brain, id), 'messages'))) {
       const m = json(join(gen(brain, id), 'messages', g));
-      if (m?.sender === parent && m.sourceMetadata?.tool?.toolCall?.id) { tool = m.sourceMetadata.tool.toolCall.id; break; }
+      if (m?.sender === parent && m.sourceMetadata?.tool?.toolCall?.id) {
+        tool = m.sourceMetadata.tool.toolCall.id;
+        startedAt = Date.parse(m.timestamp || '') || 0;
+        break;
+      }
     }
-    return { id, role: s.subagentDescriptor?.role || 'Subagent', tool, done: idle.has(id), result: idle.get(id) ?? null };
+    const model = s.subagentDescriptor?.model || s.model || null;
+    const done = idle.has(id) || (stoppedAt > 0 && startedAt > 0 && stoppedAt >= startedAt);
+    return {
+      id, role: s.subagentDescriptor?.role || 'Subagent', tool, done, result: idle.get(id) ?? null,
+      ...(model && { model }),
+    };
   });
 }
 
-/** The steps of the subagent that tool call [tool] of the agy conversation [parent] started: { found, title, done, items }. */
+/** The steps of the subagent that tool call [tool] of the agy conversation [parent] started: { found, title, harness, model, effort, done, items }. */
 export function agySubagentSteps(parent, tool, brain = AGY_BRAIN) {
   const subs = agySubagents(parent, brain);
   // A terminal window names a call by its step (agy<step>.<n>), not by the ACP id: its result in the transcript of the parent
@@ -56,7 +76,17 @@ export function agySubagentSteps(parent, tool, brain = AGY_BRAIN) {
   const sub = term?.reported ? { ...found, done: true } : found;
   let text = '';
   try { text = readFileSync(join(gen(brain, sub.id), 'logs', 'transcript.jsonl'), 'utf8'); } catch {}
-  return { found: true, title: sub.role, done: sub.done, items: (r => text.split('\n').flatMap(l => (l ? r.feed(l) : [])))(agyTranscript({ tasks: true })) };
+  let model = sub.model || null;
+  if (!model && text) {
+    for (const l of text.split('\n')) {
+      if (!l.includes('"model"')) continue;
+      try { const e = JSON.parse(l); const m = e?.model || e?.metadata?.model; if (typeof m === 'string' && m) { model = m; break; } } catch {}
+    }
+  }
+  return {
+    found: true, title: sub.role, harness: 'antigravity', model, effort: null, done: sub.done,
+    items: (r => text.split('\n').flatMap(l => (l ? r.feed(l) : [])))(agyTranscript({ tasks: true })),
+  };
 }
 
 /** { child, reported }: the child conversation that the call [tool] of the terminal transcript of [parent] started, and if

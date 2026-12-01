@@ -10,7 +10,9 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -123,14 +125,42 @@ fun AgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> Un
 }
 
 /**
- * Antigravity: the quotas. The sign-in is the Account group above (AgentSignIn). A Gemini key of Oh My Pi needs no sign-in.
- * Check usage runs /usage in a hidden window (agy shows quotas only there): up to a minute.
+ * Antigravity: Orchestrator planner/executor models (settings.json) and live account quotas (`agy -p "/usage"`).
  */
 @Composable
 private fun AntigravityCard(mttyd: Mttyd, launch: LaunchPrefs) {
     val p = glassPaletteOf()
     val usage by mttyd.agentSetup.agyUsage.collectAsState()
     val loading by mttyd.agentSetup.agyLoading.collectAsState()
+    val orch by mttyd.agentSetup.agyOrchestrator.collectAsState()
+    var orchPart by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { mttyd.agentSetup.loadAgyOrchestrator() }
+    orch?.let { o ->
+        GlassGroup(header = "Orchestrator", footer = "Planner and Executor models saved in ~/.gemini/antigravity-cli/settings.json.") {
+            row {
+                GlassExpandRow("Planner", o.planner, orchPart == "planner", { orchPart = if (orchPart == "planner") null else "planner" }, Icons.Rounded.Psychology) {
+                    o.planners.forEach { opt ->
+                        val on = opt == o.planner
+                        GlassRow(opt, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
+                            if (!on) mttyd.agentSetup.setAgyOrchestrator(planner = opt)
+                            orchPart = null
+                        }
+                    }
+                }
+            }
+            row {
+                GlassExpandRow("Executor", o.executor, orchPart == "executor", { orchPart = if (orchPart == "executor") null else "executor" }, Icons.Rounded.Settings) {
+                    o.executors.forEach { opt ->
+                        val on = opt == o.executor
+                        GlassRow(opt, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
+                            if (!on) mttyd.agentSetup.setAgyOrchestrator(executor = opt)
+                            orchPart = null
+                        }
+                    }
+                }
+            }
+        }
+    }
     GlassGroup(header = "Usage", footer = "The quotas of your Google account. A Google Gemini key in Oh My Pi accounts needs no sign-in.") {
         row {
             if (loading) GlassRow("Checking Usage", trailing = { GlassSpinner() })

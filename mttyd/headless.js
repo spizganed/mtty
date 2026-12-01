@@ -145,10 +145,12 @@ export function streamParser(chatItems) {
         // A request that failed and goes again (Claude Code api_retry; the bridges of Codex and pi send the same): the working line
         // says so. Any later output of the turn clears it.
         if (e.subtype === 'api_retry') state.retry = { attempt: Number(e.attempt) || 1, max: Number(e.max_retries) || null, error: String(e.error || '').slice(0, 200), cause: retryCause(e), until: Number(e.retry_delay_ms) > 0 ? Date.now() + Number(e.retry_delay_ms) : null };
-        // A change of the mode or the effort (a bridge says which one holds after a request).
+        // A change of the mode, model or effort (a bridge says which ones hold after a request).
         if (e.subtype === 'status') {
           if (typeof e.permissionMode === 'string') state.permissionMode = e.permissionMode;
+          if (typeof e.model === 'string') state.model = e.model;
           if (typeof e.effort === 'string') state.effort = e.effort;
+          else if (e.effort === null) state.effort = null;
         }
         // A bridge names the slash commands of its agent later (ACP available_commands_update): they join the hints.
         if (e.subtype === 'commands') {

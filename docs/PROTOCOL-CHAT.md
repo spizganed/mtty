@@ -11,8 +11,8 @@ A `chat` message carries items. An item is one of:
 - `{ id, kind: 'text', text }`: a reply in Markdown
 - `{ id, kind: 'thinking', text }`: the reasoning of the agent (the app shows a thinking card)
 - `{ id, kind: 'error', text }`: an error that the agent reported (Codex)
-- `{ id, kind: 'tool', name, input, subagent? }`: a tool call. A second item with the same id replaces the card (new input, a plan update). `TodoWrite` with `input.todos` ([{ content, status }]) is a checklist card: Claude Code and OpenCode write it, mttyd maps Codex `update_plan` and the ACP `plan` update to it. Long strings end after 4000 characters. `subagent: true`: the call starts a subagent. The app shows a tab while the call has no result.
-- `{ id, kind: 'result', tool, error, text, images, running?, subagent? }`: the result of the tool call with the id `tool`. `images` holds image sources.
+- `{ id, kind: 'tool', name, input, subagent?, harness?, model?, effort?, delegateId? }`: a tool call. A second item with the same id replaces the card (new input, a plan update). `TodoWrite` with `input.todos` ([{ content, status }]) is a checklist card: Claude Code and OpenCode write it, mttyd maps Codex `update_plan` and the ACP `plan` update to it. Long strings end after 4000 characters. `subagent: true`: the call starts a subagent (native or `mtty-delegate` / MCP `delegate`). `harness`, `model` and `effort` name the CLI, model and effort of the subagent.
+- `{ id, kind: 'result', tool, error, text, images, running?, subagent?, harness?, delegateId? }`: the result of the tool call with the id `tool`. `images` holds image sources.
   `running: true` on a call that starts no subagent: the text is the live output of a command that runs now (an ACP client terminal, id `<tool>.live`); the real result replaces it.
   `running: true` on a subagent call: the subagent works on after this result (a background subagent of Claude Code), until a `notice` with `tool` names the call. `subagent: true`: the call starts a subagent (a Claude Code `SendMessage` that resumed one).
   Why on the result: the items come one by one, and the state changes with the result, not with the call.

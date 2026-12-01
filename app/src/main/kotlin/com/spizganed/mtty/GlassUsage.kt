@@ -108,9 +108,9 @@ fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> 
     // the bars it will report show at 0 with "Waiting for the agent".
     val claude = window == "claude" || window?.startsWith("claude_") == true
     val expected = buildList {
-        if (claude || window == "codex") { add("5h" to "5 hours"); add("7d" to "7 days") }
+        if (claude || window == "codex" || window == "antigravity") { add("5h" to "5 hours"); add("7d" to "7 days") }
         // OpenCode reports no context: its bar waits only until the first report.
-        if (window != null && window != "shell" && (usage == null || claude || window == "codex")) add("context" to "Context")
+        if (window != null && window != "shell" && (usage == null || claude || window == "codex" || window == "antigravity")) add("context" to "Context")
     }
     val waiting = expected.filter { (k, _) -> reported.none { it.key == k } }.map { (k, label) -> UsageBar(k, label, 0f, "Waiting for the agent", "–") }
     val bars = UsageOrder.sort(reported + waiting, rememberUsageOrder())

@@ -284,8 +284,8 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
         GlassSheet(sheet == "model", onDismiss = { sheet = null }) { _ ->
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = GlassTokens.margin)) {
                 ModelSection(choice, harness, models, hidden, launch)
-                if (harness == "claude") GlassGroup(header = "Permission mode", footer = PERMISSION_HELP[mode]) {
-                    PERMISSION_MODES.forEach { (id, label) -> row { PickRow(label, null, mode == id, null) { launch.setMode(id); if (id == "bypassPermissions") launch.setBypass(true) } } }
+                if (harness == "claude" || harness == "antigravity") GlassGroup(header = "Permission mode", footer = PERMISSION_HELP[mode]) {
+                    PERMISSION_MODES.filter { harness != "antigravity" || it.first != "auto" }.forEach { (id, label) -> row { PickRow(label, null, mode == id, null) { launch.setMode(id); if (id == "bypassPermissions") launch.setBypass(true) } } }
                 }
             }
         }
@@ -374,9 +374,9 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                 }
             }
             ModelSection(choice, harness, models, hidden, launch)
-            if (harness == "claude") {
+            if (harness == "claude" || harness == "antigravity") {
                 GlassGroup(header = "Permission mode", footer = PERMISSION_HELP[mode]) {
-                    PERMISSION_MODES.forEach { (id, label) ->
+                    PERMISSION_MODES.filter { harness != "antigravity" || it.first != "auto" }.forEach { (id, label) ->
                         row { PickRow(label, null, mode == id, null) { launch.setMode(id); if (id == "bypassPermissions") launch.setBypass(true) } }
                     }
                 }

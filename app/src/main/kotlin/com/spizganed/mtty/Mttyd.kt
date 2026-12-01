@@ -162,11 +162,28 @@ sealed interface ChatItem {
         val subagent: Boolean = false,
         /** The subagent works on after the result (a background subagent), until a notice names this call. */
         val running: Boolean = false,
+        /** The CLI harness running this subagent (e.g. "claude", "antigravity", "codex"), if known. */
+        val harness: String? = null,
+        /** Model id reported for this subagent, if known. */
+        val model: String? = null,
+        /** Effort/thinking level reported for this subagent, if known. */
+        val effort: String? = null,
+        /** Cross-harness delegate id (from mtty-delegate / MCP delegate), if any. */
+        val delegateId: String? = null,
     ) : ChatItem
 }
 
+/** One cross-harness delegate run of the attached session (mtty-delegate / MCP delegate). */
+data class DelegateRun(
+    val id: String, val harness: String, val role: String, val model: String?, val effort: String?,
+    val done: Boolean, val error: String?, val startedAt: Long, val endedAt: Long?,
+)
+
 /** The steps of one subagent: its own chat. [done] is false while it works. [found] is false when mttyd has no steps for it. */
-data class Subagent(val tool: String, val title: String, val found: Boolean, val done: Boolean, val items: List<ChatItem>, val stats: SubagentStats? = null)
+data class Subagent(
+    val tool: String, val title: String, val found: Boolean, val done: Boolean, val items: List<ChatItem>,
+    val stats: SubagentStats? = null, val harness: String? = null, val model: String? = null, val effort: String? = null, val delegateId: String? = null,
+)
 
 /** What mttyd knows of a subagent (null fields: no data). Times are epoch ms. [cacheTtl] is "5m" or "1h". */
 data class SubagentStats(
@@ -218,7 +235,7 @@ data class Usage(
 }
 
 /** [group] and [note] are for the Settings list; an unusable model is on a route the harness cannot use. */
-data class Model(val id: String, val name: String, val group: String = "", val note: String = "", val usable: Boolean = true, val efforts: List<String> = emptyList())
+data class Model(val id: String, val name: String, val group: String = "", val note: String = "", val usable: Boolean = true, val efforts: List<String> = emptyList(), val hasEfforts: Boolean = false)
 
 /** The models of one harness. [ready] is false while the harness has no login, for example no OpenCode Go key. */
 /** One optional Local AI model. [state] is "none", "installing", "ready" or "failed"; [line] is the last output line. */
@@ -305,22 +322,35 @@ private const val SETTLE_MS = 1500L
 private var liveSeq = 0
 
 /**
+ * Inserts [item] after the last non-pending row, so queued and not-yet-confirmed user bubbles stay at the end
+ * of the chat while a running turn adds thinking, tool calls, replies or reset items.
+ */
+internal fun appendBeforePending(items: List<ChatItem>, item: ChatItem): List<ChatItem> {
+    val lastReal = items.indexOfLast { !(it is ChatItem.User && it.id.startsWith(PENDING)) }
+    val at = lastReal + 1
+    return if (at == items.size) items + item else items.toMutableList().apply { add(at, item) }
+}
+
+/**
  * Puts a thinking item into the chat. The final item takes the place and the row key of the live one ("live-think").
  * A fixed key stops a ghost row over the step pills and keeps the thinking above the tool calls that follow.
  */
 internal fun mergeThinking(items: List<ChatItem>, think: ChatItem.Thinking, keys: MutableMap<String, String> = HashMap()): List<ChatItem> {
     val liveIdx = items.indexOfFirst { it is ChatItem.Thinking && it.id == "live-think" }
     val same = items.indexOfLast { it is ChatItem.Thinking && it.id == think.id }
+    val staleLive = liveIdx >= 0 && items.subList(liveIdx + 1, items.size).any {
+        (it is ChatItem.User && !it.id.startsWith(PENDING)) || it is ChatItem.Tool || it is ChatItem.Reply
+    }
     return when {
-        // A new live part, or a part that streams on: the live row keeps its key.
+        // A new live part, or a part that streams on: the live row keeps its key unless it belongs to an older step/turn.
         think.id == "live-think" ->
-            if (liveIdx >= 0) items.toMutableList().apply { set(liveIdx, think.copy(key = items[liveIdx].key)) }
-            else items + think.copy(key = "think-${liveSeq++}")
+            if (liveIdx >= 0 && !staleLive) items.toMutableList().apply { set(liveIdx, think.copy(key = items[liveIdx].key)) }
+            else appendBeforePending(if (liveIdx >= 0) items.filterNot { it is ChatItem.Thinking && it.id == "live-think" } else items, think.copy(key = "think-${liveSeq++}"))
         // mttyd sent a final item again: it replaces itself, and the live row goes.
         same >= 0 -> items.toMutableList().apply { set(same, think.copy(key = items[same].key)) }.filterNot { it is ChatItem.Thinking && it.id == "live-think" }
         liveIdx >= 0 -> { keys[think.id] = items[liveIdx].key; items.toMutableList().apply { set(liveIdx, think.copy(key = items[liveIdx].key)) } }
         // A reload of the chat gives the item again: it keeps the key that it took from the live row ([keys]).
-        else -> items + think.copy(key = keyOf(keys, think.id, items))
+        else -> appendBeforePending(items, think.copy(key = keyOf(keys, think.id, items)))
     }
 }
 
@@ -445,9 +475,13 @@ class Mttyd(private val url: String) {
 
     /** The steps of the subagent that the app asked for last ([askSubagent]). Null until mttyd answers. */
     val subagent = MutableStateFlow<Subagent?>(null)
+    /** Live cross-harness delegates of the attached session (mtty-delegate / MCP delegate). */
+    val delegates = MutableStateFlow<List<DelegateRun>>(emptyList())
 
     /** Asks mttyd for the steps of the subagent that the tool call [tool] started. The answer lands in [subagent]. */
     fun askSubagent(tool: String) = send("subagent", "tool" to tool)
+    /** Stops a running cross-harness delegate by id. */
+    fun stopSubagent(id: String) = send("subagent-stop", "id" to id)
     // Until mttyd sends its list. Local models are not in it: they show only once a model is installed.
     val harness = MutableStateFlow(listOf("claude", "opencode", "shell"))
     /** The attached session as mttyd last reported it. */
@@ -687,7 +721,7 @@ class Mttyd(private val url: String) {
     /** One message of mttyd. Internal for the tests (MttydChatTest). */
     internal fun handle(m: JSONObject) {
         val type = m.optString("t")
-        if (type == "chat" || type == "usage" || type == "working") {
+        if (type == "chat" || type == "usage" || type == "working" || type == "delegates") {
             // mttyd names the session of each such message: one of a session that this screen no longer shows is dropped.
             if (m.has("session")) {
                 if (m.optString("session") != wanted.value) return
@@ -751,7 +785,20 @@ class Mttyd(private val url: String) {
                 val list = m.getJSONArray("items")
                 var items = emptyList<ChatItem>()
                 for (i in 0 until list.length()) items = merge(items, list.getJSONObject(i))
-                subagent.value = Subagent(m.getString("tool"), m.optString("title"), m.optBoolean("found"), m.optBoolean("done", true), items, SubagentStats.from(m.optJSONObject("stats")))
+                subagent.value = Subagent(
+                    m.getString("tool"), m.optString("title"), m.optBoolean("found"), m.optBoolean("done", true), items,
+                    SubagentStats.from(m.optJSONObject("stats")), m.text("harness"), m.text("model"), m.text("effort"), m.text("delegateId"),
+                )
+            }
+            "delegates" -> {
+                val list = m.optJSONArray("list")
+                delegates.value = (0 until (list?.length() ?: 0)).map { i ->
+                    val o = list!!.getJSONObject(i)
+                    DelegateRun(
+                        o.getString("id"), o.optString("harness"), o.optString("role"), o.text("model"), o.text("effort"),
+                        o.optBoolean("done"), o.text("error"), o.optLong("startedAt"), if (o.isNull("endedAt")) null else o.optLong("endedAt").takeIf { it > 0 },
+                    )
+                }
             }
             "history" -> {
                 val list = m.getJSONArray("list")
@@ -824,11 +871,12 @@ class Mttyd(private val url: String) {
             }
             "chat" -> {
                 val list = m.getJSONArray("items")
+                val reset = m.optBoolean("reset")
                 // A reset (a new transcript file) keeps the bubbles that the user sent and the transcript has not shown yet.
-                if (m.optBoolean("reset")) wanted.value?.let { Timing.mark("switch:$it", "reset came (${list.length()} items)") }
+                if (reset) wanted.value?.let { Timing.mark("switch:$it", "reset came (${list.length()} items)") }
                 val mergeStart = System.nanoTime()
-                var items = if (m.optBoolean("reset")) chat.value.filter { it is ChatItem.User && it.id.startsWith(PENDING) } else chat.value
-                for (i in 0 until list.length()) items = merge(items, list.getJSONObject(i))
+                var items = if (reset) chat.value.filter { it is ChatItem.User && it.id.startsWith(PENDING) } else chat.value
+                for (i in 0 until list.length()) items = merge(items, list.getJSONObject(i), reset = reset)
                 if (BuildConfig.DEBUG && list.length() > 20) android.util.Log.d("Perf", "chat merge: ${list.length()} items in ${(System.nanoTime() - mergeStart) / 1_000_000} ms")
                 chat.value = items
                 wanted.value?.let { w -> chatCache[w] = items.filterNot { it is ChatItem.User && it.id.startsWith(PENDING) } }
@@ -875,7 +923,7 @@ class Mttyd(private val url: String) {
                 val list = m.getJSONArray("list")
                 val efforts = m.getJSONArray("efforts")
                 models.value += m.getString("harness") to Models(
-                    (0 until list.length()).map { list.getJSONObject(it).let { o -> Model(o.getString("id"), o.getString("name"), o.optString("group"), o.optString("note"), o.optBoolean("usable", true), o.optJSONArray("efforts")?.let { e -> (0 until e.length()).map { i -> e.getString(i) } }.orEmpty()) } },
+                    (0 until list.length()).map { list.getJSONObject(it).let { o -> Model(o.getString("id"), o.getString("name"), o.optString("group"), o.optString("note"), o.optBoolean("usable", true), o.optJSONArray("efforts")?.let { e -> (0 until e.length()).map { i -> e.getString(i) } }.orEmpty(), o.has("efforts")) } },
                     (0 until efforts.length()).map { efforts.getString(it) },
                     m.getBoolean("ready"),
                     m.optString("info"),
@@ -926,7 +974,7 @@ class Mttyd(private val url: String) {
     }
 
     /** Adds one item. A tool result goes into its tool card. */
-    private fun merge(items: List<ChatItem>, o: JSONObject): List<ChatItem> = when (o.getString("kind")) {
+    private fun merge(items: List<ChatItem>, o: JSONObject, reset: Boolean = false): List<ChatItem> = when (o.getString("kind")) {
         "user" -> {
             val user = ChatItem.User(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 })
             // A prompt that a Stop gave back to the chat box is not a bubble when its late transcript line comes.
@@ -945,7 +993,7 @@ class Mttyd(private val url: String) {
                 val cid = o.text("cid")
                 val sent = if (cid != null) pending.firstOrNull { (it as ChatItem.User).cid == cid }
                 else pending.firstOrNull { words((it as ChatItem.User).text) == words(user.text) }
-                    ?: pending.firstOrNull { queuedOf(it) == null }
+                    ?: if (reset) null else pending.firstOrNull { queuedOf(it) == null }
                 when {
                     same >= 0 -> items.toMutableList().apply { set(same, user.copy(key = items[same].key)) }
                     // The line keeps the cid of the bubble it replaces: a queue message that comes after it still names that
@@ -956,7 +1004,7 @@ class Mttyd(private val url: String) {
                         items.map { if (it === sent) user.copy(key = sent.key, cid = sent.cid) else it }
                     }
                     // The old key only while no row has it: a queued bubble that came back holds it (two rows with one key crash the list).
-                    else -> items + user.copy(key = rowKeys[user.id]?.takeIf { k -> items.none { it.key == k } } ?: user.key)
+                    else -> appendBeforePending(items, user.copy(key = rowKeys[user.id]?.takeIf { k -> items.none { it.key == k } } ?: user.key))
                 }
             }
         }
@@ -965,35 +1013,50 @@ class Mttyd(private val url: String) {
             val ts = o.optLong("ts").takeIf { it > 0 }
             val speed = o.optDouble("speed", -1.0).takeIf { it >= 0 }
             // The final reply takes the row key of the live bubble. Each live bubble has its own key.
-            val live = items.firstOrNull { it is ChatItem.Reply && it.id == "live" } as ChatItem.Reply?
+            val liveIdx = items.indexOfFirst { it is ChatItem.Reply && it.id == "live" }
+            val staleLive = id == "live" && liveIdx >= 0 && items.subList(liveIdx + 1, items.size).any {
+                (it is ChatItem.User && !it.id.startsWith(PENDING)) || it is ChatItem.Tool
+            }
+            val live = if (liveIdx >= 0 && !staleLive) items[liveIdx] as ChatItem.Reply else null
             val reply = ChatItem.Reply(id, o.getString("text"), ts, speed, live?.key ?: if (id == "live") "live-${liveSeq++}" else keyOf(rowKeys, id, items))
             if (live != null && id != "live") rowKeys[id] = live.key
             // The final reply takes the place of the live bubble: a tool call that came after the live text stays below it.
             val same = items.indexOfLast { it is ChatItem.Reply && it.id == id }
-            val liveIdx = items.indexOfFirst { it is ChatItem.Reply && it.id == "live" }
             val placed = when {
-                same >= 0 -> items.toMutableList().apply { set(same, reply) }
-                liveIdx >= 0 -> items.toMutableList().apply { set(liveIdx, reply) }
-                else -> items + reply
+                same >= 0 && !staleLive -> items.toMutableList().apply { set(same, reply) }
+                liveIdx >= 0 && !staleLive -> items.toMutableList().apply { set(liveIdx, reply) }
+                else -> appendBeforePending(if (staleLive) items.filterNot { it is ChatItem.Reply && it.id == "live" } else items, reply)
             }
             if (id == "live") placed else placed.filterNot { (it is ChatItem.Reply && it.id == "live") || (it is ChatItem.Thinking && it.id == "live-think") }
         }
         "thinking" -> mergeThinking(items, ChatItem.Thinking(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 }), rowKeys)
-        "notice" -> if (items.any { it.id == o.getString("id") }) items else items + ChatItem.Notice(
+        "notice" -> if (items.any { it.id == o.getString("id") }) items else appendBeforePending(items, ChatItem.Notice(
             o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 }, o.optString("tool").ifEmpty { null },
             o.optBoolean("task"), o.optString("event").ifEmpty { null }, o.optString("status").ifEmpty { null },
-        )
-        "error" -> items + ChatItem.Failure(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 })
+        ))
+        "error" -> appendBeforePending(items, ChatItem.Failure(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 }))
         "image" -> withImage(items, ChatItem.Image(o.getString("id"), o.getString("src"), o.optLong("ts").takeIf { it > 0 }))
         "tool" -> {
             val input = o.optJSONObject("input")
             val fields = input?.keys()?.asSequence()?.associateWith { input.get(it).let { v -> if (v is String) v else v.toString() } }
             val name = o.getString("name")
-            val tool = ChatItem.Tool(o.getString("id"), name, fields ?: emptyMap(), ts = o.optLong("ts").takeIf { it > 0 }, subagent = subagentCall(name, o.optBoolean("subagent"), marksSubagents))
+            val tool = ChatItem.Tool(
+                o.getString("id"), name, fields ?: emptyMap(), ts = o.optLong("ts").takeIf { it > 0 },
+                subagent = subagentCall(name, o.optBoolean("subagent"), marksSubagents),
+                harness = o.text("harness"), model = o.text("model"), effort = o.text("effort"), delegateId = o.text("delegateId"),
+            )
             // A call that comes again (new input from an ACP agent, a plan update) replaces its card in place and keeps the result.
             val same = items.indexOfFirst { it is ChatItem.Tool && it.id == tool.id }
-            if (same < 0) items + tool
-            else items.toMutableList().apply { val old = this[same] as ChatItem.Tool; set(same, tool.copy(result = old.result, error = old.error, images = old.images, running = old.running, subagent = old.subagent || tool.subagent, ts = old.ts ?: tool.ts)) }
+            if (same < 0) appendBeforePending(items, tool)
+            else items.toMutableList().apply {
+                val old = this[same] as ChatItem.Tool
+                set(same, tool.copy(
+                    result = old.result, error = old.error, images = old.images, running = old.running,
+                    subagent = old.subagent || tool.subagent, ts = old.ts ?: tool.ts,
+                    harness = tool.harness ?: old.harness, model = tool.model ?: old.model,
+                    effort = tool.effort ?: old.effort, delegateId = tool.delegateId ?: old.delegateId,
+                ))
+            }
         }
         "result" -> {
             val tool = o.getString("tool")
@@ -1003,6 +1066,8 @@ class Mttyd(private val url: String) {
                     withSubagentResult(it, o.getString("text"), o.optBoolean("running"), o.optBoolean("subagent"), marksSubagents).copy(
                         error = o.optBoolean("error"),
                         images = if (pics == null) emptyList() else (0 until pics.length()).map { i -> pics.getString(i) },
+                        harness = o.text("harness") ?: it.harness,
+                        delegateId = o.text("delegateId") ?: it.delegateId,
                     )
                 } else it
             }
@@ -1072,7 +1137,7 @@ class Mttyd(private val url: String) {
     fun attach(name: String) {
         // The chat and the usage on screen belong to the session before: drop them, so they do not show under the new one.
         if (wanted.value != name) {
-            chat.value = chatCache[name].orEmpty(); usage.value = null; working.value = null
+            chat.value = chatCache[name].orEmpty(); usage.value = null; working.value = null; delegates.value = emptyList()
             // A chat that New Chat started: its first message shows as a bubble on its way until the transcript line replaces it
             // (merge matches it by its words).
             firstMessage?.let { t -> firstMessage = null; chat.value = chat.value + ChatItem.User("${PENDING}first", t, System.currentTimeMillis(), send = Send.Sending) }

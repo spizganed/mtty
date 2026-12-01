@@ -555,6 +555,54 @@ export function agyQuotaState(text) {
   return { account, groups };
 }
 
+/**
+ * Pure: parse `agy -p "/usage" --output-format json` stdout into both:
+ * - card shape: { ok, account, groups: [{ name, limits: [{ label, pct, note }] }] }
+ * - standard plan limits shape: { fiveHour, sevenDay, windows } (used_percentage 0..100, resets_at unix seconds)
+ * Returns { ok: false, error } on invalid/empty JSON.
+ */
+export function agyUsageJson(text) {
+  let raw = String(text || '').trim();
+  // agy may print spinner/warnings before the JSON line; take the last JSON object line.
+  const line = raw.split('\n').reverse().find(l => l.trim().startsWith('{')) || raw;
+  let doc;
+  try { doc = JSON.parse(line); } catch { return { ok: false, error: 'Could not read agy usage JSON' }; }
+  if (doc?.status && doc.status !== 'SUCCESS') return { ok: false, error: String(doc.error || doc.response || 'agy usage failed') };
+  const srcGroups = doc?.command?.data?.groups;
+  if (!Array.isArray(srcGroups) || !srcGroups.length) return { ok: false, error: 'No usage groups returned' };
+  const fmtReset = iso => {
+    const ms = Date.parse(iso || '');
+    if (!Number.isFinite(ms) || ms <= 86400_000) return { resetsAt: 0, note: 'Quota available' };
+    const secs = Math.floor(ms / 1000);
+    const diff = Math.max(0, Math.floor((ms - Date.now()) / 60_000));
+    const d = Math.floor(diff / 1440), h = Math.floor((diff % 1440) / 60), m = diff % 60;
+    const rel = d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m`;
+    return { resetsAt: secs, note: `Refreshes in ${rel}` };
+  };
+  let fiveHour = null, sevenDay = null;
+  const windows = [];
+  const groups = srcGroups.map(g => {
+    const gname = String(g.name || 'Models');
+    const isGemini = /gemini/i.test(gname);
+    const shortGroup = isGemini ? 'Gemini' : /claude/i.test(gname) ? 'Claude/GPT' : gname;
+    const limits = (g.buckets || []).map(b => {
+      const rem = Math.max(0, Math.min(1, Number(b.remaining_fraction ?? 1)));
+      const pctLeft = Math.round(rem * 1000) / 10;
+      const usedPct = Math.round((1 - rem) * 1000) / 10;
+      const { resetsAt, note } = fmtReset(b.reset_time);
+      const win = String(b.window || '');
+      const label = win === '5h' ? '5 hours' : win === 'weekly' ? '7 days' : String(b.name || 'Limit').replace(/\s*Remaining$/i, '');
+      const lim = { used_percentage: usedPct, resets_at: resetsAt };
+      if (isGemini && win === '5h') fiveHour = lim;
+      else if (isGemini && win === 'weekly') sevenDay = lim;
+      else windows.push({ label: `${shortGroup} ${win === '5h' ? '5h' : win === 'weekly' ? '7d' : label}`, ...lim });
+      return { label, pct: pctLeft, note: b.description ? note : note };
+    });
+    return { name: gname, limits };
+  });
+  return { ok: true, account: '', groups, fiveHour, sevenDay, windows };
+}
+
 /** The table of `pi --list-models`: a header line, then provider, model, context and more, split by spaces. */
 export function parsePiModelTable(text) {
   const rows = text.split('\n').map(l => l.trim().split(/\s+/)).filter(r => r.length >= 3);

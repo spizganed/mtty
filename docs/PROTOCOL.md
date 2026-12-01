@@ -76,7 +76,8 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `voice-live-start` | | Starts voice mode on this link: from now `voice-audio` goes to it (Silero VAD and Moonshine, model `live`). Replies `voice-live` `ready`, or `error` |
 | `voice-live-stop` | | Ends voice mode; the speech so far ends its turn |
 | `voice-say` | `id`, `text`, `dir` (folder of a VITS or Piper voice: one `.onnx`, `tokens.txt`, `espeak-ng-data`; or a Doosha runtime folder), `speed` (0.5 to 2) | Replies `voice-speech` for each sentence, or for each chunk of a Doosha voice (24 kHz); Markdown and code blocks left out |
-| `subagent` | `tool`: the id of a tool call that starts a subagent; `session` (default: the followed one) | Claude Code, Codex, OpenCode, pi, Oh My Pi, Hermes and Antigravity. Replies `subagent`: `tool`, `found`, `title`, `done`, `items`, and for Claude Code `stats` (`model`, `contextUsed`, `contextWindow`, `cacheTtl`, `cacheAt`, `turns`, `toolCalls`, `startedAt`, `endedAt`; epoch ms) |
+| `subagent` | `tool`: the id of a tool call or delegate that starts a subagent; `session` (default: the followed one) | Checks cross-harness delegates (`mtty-delegate` / MCP `delegate`) first, then the native store (Claude Code, Codex, OpenCode, pi, Oh My Pi, Hermes, Antigravity). Replies `subagent`: `tool`, `found`, `title`, `harness`, `model`, `effort`, `delegateId`, `done`, `items`, and `stats` (`model`, `contextUsed`, `contextWindow`, `cacheTtl`, `cacheAt`, `turns`, `toolCalls`, `startedAt`, `endedAt`; epoch ms) |
+| `subagent-stop` | `id`: delegate id; `session` (default: the followed one) | Stops a running cross-harness delegate (`SIGTERM`) and replies `delegates` |
 | `new` with `resume` | `resume`: a Claude Code session id, for pi the name of a kept session file, for Codex a chat UUID, for OpenCode a `ses_` id | Starts the window with that chat: `--resume` (Claude Code), `-c` (pi), `codex resume <id>` or `opencode mini --session <id>`. With no `model` and no `effort`, the window gets the last model and effort of the chat from the store of its agent (`mttyd/stores.js`; Hermes keeps its own). A chat that runs outside mtty gets a window that follows it read only (no agent process; see `external` below) |
 | `cat` | `path` | Replies `file`: the text of a file, up to 1 MB |
 | `save` | `path` (a link: the file it names is written, the link stays), `text` (1 MB of UTF-8 or less), `mtime` (of the file as the editor loaded it) | Writes the text through a temp file and keeps the file mode. A file with another `mtime` is refused (an agent changed it). Replies `saved` or `save-error` |
@@ -106,6 +107,7 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `interface` | `session`, `to` |
 | `reported` | `path` |
 | `status` | `session`: one session, sent when it changes (1 s check) |
+| `delegates` | `session`, `list`: cross-harness delegates `{ id, harness, role, model, effort, done, error, startedAt, endedAt }` |
 | `capture` | `text` |
 | `screen` | `cols`, `rows`, `history`, `cursor` {`x`, `y`, `visible`}, `alternate`, `copyMode`, `command`, `title`, `lines`: [{`text`, `runs`: [{`text`, style}]}]. A style lists only non-default values (`bold`, `dim`, `italic`, `underline`, `blink`, `inverse`, `hidden`, `strike`, `overline`, `fg`, `bg`, `underlineColor`, `link`; colors are a palette index or `#rrggbb`). `error` if the session is missing |
 | `shell-commands` | `list`: [{`cmd`, `exit`, `time`, `seconds`, `running`, `output`, `cut`}], newest last |

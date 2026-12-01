@@ -39,4 +39,16 @@ class ThinkingMergeTest {
         assertEquals(liveKey, reloaded.last().key)
         assertEquals("r1", keyOf(keys, "r1", reloaded)) // an item that never streamed keeps its id
     }
+
+    @Test fun aNewLiveThinkingAfterAUserOrToolMovesToTheEndBeforePending() {
+        var items: List<ChatItem> = listOf(
+            ChatItem.User("u1", "hi"),
+            ChatItem.Thinking("live-think", "old thought", key = "think-old"),
+            tool,
+            ChatItem.User("u2", "go"),
+            ChatItem.User("${PENDING}q1", "queued", cid = "q1", send = Send.Sent),
+        )
+        items = mergeThinking(items, ChatItem.Thinking("live-think", "new thought"))
+        assertEquals(listOf("u1", "t1", "u2", "live-think", "${PENDING}q1"), items.map { it.id })
+    }
 }

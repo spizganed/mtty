@@ -893,7 +893,8 @@ internal fun runsOutAt(percent: Float, resetsAt: Long, length: Long, now: Long):
 }
 
 private fun limitBar(key: String, label: String, l: Limit, length: Long?, now: Long) =
-    UsageBar(key, label, l.percent, "resets in ${left(l.resetsAt)} · ${resetClock(l.resetsAt, now)}", pace = length?.let { paceOf(l.resetsAt, it, now) },
+    if (l.resetsAt <= 0L) UsageBar(key, label, l.percent, "Quota available")
+    else UsageBar(key, label, l.percent, "resets in ${left(l.resetsAt)} · ${resetClock(l.resetsAt, now)}", pace = length?.let { paceOf(l.resetsAt, it, now) },
         runsOut = length?.let { runsOutAt(l.percent, l.resetsAt, it, now) })
 
 /** The clock time of [at] (epoch s) for a forecast: "at 14:05" or "Mon 14:05". */

@@ -24,7 +24,9 @@ decoders in `Mttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `mttyd/pr
 | `pi-key` | `provider`, `key` | Saves the key of a provider, then sends `pi-providers`. |
 | `openrouter-key` | `key` | Saves the OpenRouter key and sends `models`. |
 | `oc-auth-list` | | Lists the OpenCode accounts: `ocauth-list`. |
-| `agy-usage` | | Opens `agy` in a hidden window, runs `/usage`, reads the panel (up to 70 s) and answers `agy-usage`. |
+| `agy-usage` | | Runs `agy -p "/usage" --output-format json` and answers `agy-usage`. Also cached for `usage-all` and live chat usage. |
+| `agy-orchestrator` | | Reads Antigravity Orchestrator `planner` and `executor` from `~/.gemini/antigravity-cli/settings.json` and answers `agy-orchestrator`. |
+| `agy-orchestrator-set` | `planner`, `executor` (optional strings) | Saves Orchestrator `planner` and/or `executor` into `~/.gemini/antigravity-cli/settings.json` and answers `agy-orchestrator`. |
 | `local-stats` | | Sends one `local-stats` for each ready model. |
 | `local-remove` | `model` | Removes a model file. A model from Hugging Face also leaves the list: `local-gone`. Else `local`. |
 | `hf-search` | `q` | A search text, or a link to a repo or a file. Answers `hf-results`, `hf-files` or `hf-error`. |
@@ -56,6 +58,7 @@ decoders in `Mttyd.kt`, `StorageClient.kt` and `HuggingFaceClient.kt`. `mttyd/pr
 | --- | --- |
 | `pi-providers` | `installed`, `installing`, `line`, `list`: `{ id, name, hasKey }` for each provider |
 | `agy-usage` | `ok`, `error`, `account`, `groups`: `{ name, limits: [{ label, pct, note }] }` for each model group |
+| `agy-orchestrator` | `planner`, `executor`, `planners` (list of planner strings), `executors` (list of executor strings) |
 | `agent-login` | `id`, `kind` (`wait`, `choice`, `text`, `link`, `done`, `error`, `none`), `title`, `options` and `selected` (a choice), `keys` (a choice that a typed key picks: the key of each row), `secret` (a text that is a key), `optional` (a text with a default: an empty answer keeps it), `url`, `code` (null when the agent shows only a link), `input` (`code`: the window waits for a code from the page), `text` (done or error; Hermes done: "Hermes uses <model> through <provider>") |
 | `ocauth-list` | `lines`: the text lines of the OpenCode accounts list |
 | `local-stats` | `model`, `running`, `promptTps`, `genTps`, `busy`, `rssMb` |

@@ -48,12 +48,13 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
             Column(Modifier.fillMaxSize().graphicsLayer { alpha = if (list == null) 1f else shown }.verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin).padding(bottom = glassFoot())) {
                 when {
                     list == null -> GlassSkeletonRows(3, "Asking each account")
-                    list!!.isEmpty() -> GlassNote("No account reports limits. Claude Code and Codex do, after you sign in.")
+                    list!!.isEmpty() -> GlassNote("No account reports limits. Claude Code, Antigravity and Codex do, after you sign in.")
                     else -> list!!.forEach { a ->
-                        // A kept limit whose window ended since says nothing now: it has reset. No context: no chat is open.
+                        // A kept limit whose window ended since says nothing now: it has reset. resetsAt == 0 means untouched quota (no active timer).
                         val live = a.usage.copy(
-                            fiveHour = a.usage.fiveHour?.takeIf { it.resetsAt > now }, sevenDay = a.usage.sevenDay?.takeIf { it.resetsAt > now },
-                            windows = a.usage.windows.filter { it.limit.resetsAt > now },
+                            fiveHour = a.usage.fiveHour?.takeIf { it.resetsAt == 0L || it.resetsAt > now },
+                            sevenDay = a.usage.sevenDay?.takeIf { it.resetsAt == 0L || it.resetsAt > now },
+                            windows = a.usage.windows.filter { it.limit.resetsAt == 0L || it.limit.resetsAt > now },
                         )
                         val expired = listOfNotNull(a.usage.fiveHour, a.usage.sevenDay).size + a.usage.windows.size - (listOfNotNull(live.fiveHour, live.sevenDay).size + live.windows.size)
                         val bars = usageBars(live, now).filter { it.key != "context" }
@@ -64,7 +65,9 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
                             a.stale -> "Kept numbers from ${ago(a.at)}: the usage service did not answer now."
                             else -> "Updated ${ago(a.at)}."
                         }
-                        GlassGroup(header = "${agentLabel(a.harness)} · ${a.name}", footer = footer) {
+                        val agentName = agentLabel(a.harness)
+                        val header = if (a.name.isBlank() || a.name.equals(agentName, ignoreCase = true)) agentName else "$agentName · ${a.name}"
+                        GlassGroup(header = header, footer = footer) {
                             if (bars.isEmpty()) row { GlassRow(if (expired > 0) "Reset since the last numbers" else "No limits reported", copy = false, leading = { BrandIcon(a.agent, p.secondary, 24.dp) }) }
                             else if (expired > 0) row { GlassRow("Some limits reset since these numbers", copy = false) }
                             bars.forEach { b -> row { LimitRow(b, now) } }

@@ -73,7 +73,7 @@ export function envNotes(facts, kind, headless = null) {
   lines.push(
     '',
     'Other agents',
-    '- You can start another installed and signed-in agent from the shell to hand it a part of the work: "claude -p task", "pi -p task", "opencode run task", "codex exec task". Say in your reply what you started.',
+    '- To delegate a task to another installed and signed-in agent so the user sees it live in mtty (with its icon, model, effort and steps), use `mtty-delegate <agent> [--role "Title"] [--model M] [--effort E] "<task>"` (agents: claude, codex, opencode, antigravity, pi, pimono, hermes) or the MCP tool `delegate`.',
   );
   return lines.join('\n') + '\n';
 }

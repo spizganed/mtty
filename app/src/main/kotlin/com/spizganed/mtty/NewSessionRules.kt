@@ -38,9 +38,16 @@ internal fun modelsFor(models: Map<String, Models>, harness: String?): Models? =
 internal fun effortsFor(harness: String, model: String?, models: Map<String, Models>): List<String> = when (if (harness.startsWith("claude_")) "claude" else harness) {
     "claude" -> if (takesEffort(model)) modelsFor(models, harness)?.efforts.orEmpty() else emptyList()
     "codex" -> models["codex"]?.let { m -> m.list.firstOrNull { it.id == model }?.efforts?.takeIf { it.isNotEmpty() } ?: m.efforts }.orEmpty()
-    // pi, OpenCode and the ACP agents (Grok, Antigravity): the levels of their list. OpenRouter models through Claude Code and the
-    // local models list none.
-    else -> models[harness]?.efforts.orEmpty()
+    // pi, OpenCode and the ACP agents (Grok, Antigravity): respect explicit per-model efforts when present (empty list for
+    // fixed-effort models like Antigravity Orchestrator hides the picker), else fall back to the harness list.
+    else -> models[harness]?.let { m ->
+        val picked = m.list.firstOrNull { it.id == model }
+        when {
+            picked != null && picked.hasEfforts -> picked.efforts
+            picked != null && picked.efforts.isNotEmpty() -> picked.efforts
+            else -> m.efforts
+        }
+    }.orEmpty()
 }
 
 /**

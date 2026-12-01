@@ -52,7 +52,6 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -296,11 +295,20 @@ fun GlassChat(
         // The scroll edge effect under the bars (Apple: instead of a solid color under controls). The top one covers the whole top bar, so no text shows above the title.
         Box(Modifier.fillMaxWidth().height(topBar + GlassTokens.gap).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
         Box(Modifier.fillMaxWidth().height(110.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content.copy(alpha = 0.85f)))))
-        // The running subagents. A background subagent has its result at once (mttyd marks it running): it runs until a notice
-        // names its call.
-        val subagents = remember(items) {
+        // The running subagents (native + live cross-harness delegates). A background subagent has its result at once
+        // (mttyd marks it running): it runs until a notice names its call.
+        val delegates by mttyd.delegates.collectAsState()
+        val subagents = remember(items, delegates) {
             val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
-            items.filterIsInstance<ChatItem.Tool>().filter { subagentWorking(it, ended) }
+            val native = items.filterIsInstance<ChatItem.Tool>().filter { subagentWorking(it, ended) }
+            val seen = native.mapNotNullTo(HashSet()) { it.delegateId }
+            val liveDelegates = delegates.filter { !it.done && it.id !in seen }.map { d ->
+                ChatItem.Tool(
+                    id = d.id, name = "Task", input = mapOf("description" to d.role),
+                    subagent = true, running = true, harness = d.harness, model = d.model, effort = d.effort, delegateId = d.id,
+                )
+            }
+            native + liveDelegates
         }
         // The changes of the repo of this chat: the More menu has them in each git repo, with the count when files
         // changed. Each turn end looks again.
@@ -348,7 +356,7 @@ fun GlassChat(
                     exit = androidx.compose.animation.fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkHorizontally(GlassMotion.collapse()),
                 ) {
                     Box {
-                        GlassIconButton(Icons.Rounded.AccountTree, if (subagents.size == 1) "Open the subagent" else "Subagents: ${subagents.size}", { if (subagents.size == 1) subagentOpen = subagents.first() else subagentsOpen = true })
+                        GlassIconButton(Icons.Rounded.SmartToy, if (subagents.size == 1) "Open the subagent" else "Subagents: ${subagents.size}", { if (subagents.size == 1) subagentOpen = subagents.first() else subagentsOpen = true })
                         if (subagents.size > 1) GlassCountBadge(subagents.size)
                     }
                 }
@@ -1282,13 +1290,13 @@ private fun GlassModels(
         // Every row starts closed, also the model row of the short sheet (the user asked).
         var part by remember(focus) { mutableStateOf<String?>(null) }
         fun toggle(k: String) { part = if (part == k) null else k }
+        val accounts by mttyd.accountSetup.claudeAccounts.collectAsState()
+        val claude = window == "claude" || window.startsWith("claude_")
         val footer = listOfNotNull(
-            "Claude Code also saves the model as the default for new chats.".takeIf { part == "model" && !pi && window != "opencode" && window != "codex" },
+            "Claude Code also saves the model as the default for new chats.".takeIf { part == "model" && claude },
             "Bypass is off for this chat. Pick Bypass in New chat to use it in the next one.".takeIf { part == "mode" && !bypassAllowed },
             "The chat goes on with its history under the other account. It waits until the answer ends.".takeIf { part == "account" },
         ).joinToString(" ").ifEmpty { null }
-        val accounts by mttyd.accountSetup.claudeAccounts.collectAsState()
-        val claude = window == "claude" || window.startsWith("claude_")
         if (claude) LaunchedEffect(Unit) { mttyd.accountSetup.refreshClaude() }
         val showAccount = claude && accounts.size > 1 && !quick
         val showMode = mode != null && quick
@@ -1327,7 +1335,7 @@ private fun GlassModels(
             }
             if (showMode) row {
                 GlassExpandRow("Permission mode", PERMISSION_MODES.firstOrNull { it.first == mode }?.second ?: mode, part == "mode", { toggle("mode") }, Icons.Rounded.Shield) {
-                    PERMISSION_MODES.filter { it.first != "bypassPermissions" || bypassAllowed || mode == it.first }.forEach { (id, name) ->
+                    PERMISSION_MODES.filter { (it.first != "bypassPermissions" || bypassAllowed || mode == it.first) && (window != "antigravity" || it.first != "auto") }.forEach { (id, name) ->
                         GlassRow(name, detail = PERMISSION_HELP[id], trailing = { if (id == mode) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
                             if (id != mode) { mttyd.send("mode", "mode" to id); onDone() }
                         }
@@ -1379,9 +1387,13 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
         verticalArrangement = Arrangement.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ToolBadge(toolIcon(item.name), p)
-            Text(item.name, style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
-            if (!open) Text(summary(item, null), Modifier.weight(1f, fill = false), style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (item.subagent && item.harness != null) SubagentBadge(item.harness, p)
+            else ToolBadge(toolIcon(item.name), p)
+            val title = if (item.subagent && item.harness != null) harnessLabel(item.harness) else item.name
+            val meta = if (item.subagent) subagentMeta(null, item.model, item.effort) else ""
+            val collapsed = listOfNotNull(summary(item, null).ifBlank { null }, meta.ifBlank { null }).joinToString(" · ")
+            Text(title, style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+            if (!open) Text(collapsed, Modifier.weight(1f, fill = false), style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!open && pic != null) ToolThumb(pic, p)
             if (!open) editTexts(item)?.let { (a, b) ->
                 val d = remember(a, b) { DiffText.lineDiff(if (a.isEmpty()) emptyList() else DiffText.lines(a), DiffText.lines(b)) }
@@ -1391,6 +1403,10 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
             ToolState(toolRunning(item), item.error, open, p)
         }
         if (open) {
+            if (item.subagent) {
+                val meta = subagentMeta(item.harness, item.model, item.effort)
+                if (meta.isNotEmpty()) Text(meta, Modifier.padding(top = 6.dp), style = GlassTokens.caption1, color = p.secondary)
+            }
             val mono = GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
             // An edit shows its change as a diff; the other fields stay as text.
             val edit = editTexts(item)
@@ -1419,6 +1435,14 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
 private fun ToolBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, p: GlassTokens.Palette) {
     Box(Modifier.size(GlassTokens.toolBadge).clip(CircleShape).background(p.label.copy(alpha = GlassTokens.TINT)), contentAlignment = Alignment.Center) {
         Icon(icon, null, Modifier.size(GlassTokens.toolIcon), tint = p.label)
+    }
+}
+
+/** Round badge showing the harness brand icon (or dedicated subagent icon) for a subagent tool call. */
+@Composable
+private fun SubagentBadge(harness: String, p: GlassTokens.Palette) {
+    Box(Modifier.size(GlassTokens.toolBadge).clip(CircleShape).background(p.label.copy(alpha = GlassTokens.TINT)), contentAlignment = Alignment.Center) {
+        SubagentMark(harness, p.label, GlassTokens.toolIcon)
     }
 }
 

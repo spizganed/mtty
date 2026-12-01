@@ -17,8 +17,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AccountTree
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -62,19 +66,41 @@ internal fun subagentWorking(tool: ChatItem.Tool, ended: Set<String>) = tool.sub
 /** How often the steps of a working subagent are read again. */
 private const val SUBAGENT_POLL_MS = 2000L
 
+/** Short metadata line naming the agent CLI, model and effort of a subagent ("Claude Code · Sonnet 5.5 · medium"). */
+internal fun subagentMeta(harness: String?, model: String?, effort: String?): String = listOfNotNull(
+    harness?.takeIf { it.isNotBlank() }?.let(::harnessLabel),
+    model?.takeIf { it.isNotBlank() }?.let(::subagentModelLabel),
+    effort?.takeIf { it.isNotBlank() && it != "default" },
+).joinToString(" · ")
+
+/** Dedicated subagent mark: the harness brand icon when known, else the subagent icon (SmartToy). */
+@Composable
+internal fun SubagentMark(harness: String?, tint: androidx.compose.ui.graphics.Color, size: androidx.compose.ui.unit.Dp = 20.dp) {
+    val brand = harness?.let(::brandOfHarness)?.takeIf(::hasBrandIcon)
+    if (brand != null) BrandIcon(brand, tint, size)
+    else Icon(Icons.Rounded.SmartToy, null, Modifier.size(size), tint = tint)
+}
+
 /**
  * The running subagents of a chat, when more than one runs: a small glass dialog with one row each (a tap opens it,
  * [SubagentScreen]). One subagent needs no list: the button opens it at once. The dialog closes when the last one ends.
  */
 @Composable
 fun SubagentsDialog(subagents: List<ChatItem.Tool>, onPick: (ChatItem.Tool) -> Unit, onClose: () -> Unit) {
+    val p = glassPaletteOf()
     LaunchedEffect(subagents.isEmpty()) { if (subagents.isEmpty()) onClose() }
     GlassAlert(
         onDismiss = onClose, title = { Text(if (subagents.size == 1) "1 Subagent Works" else "${subagents.size} Subagents Work") },
         text = {
             Column {
                 subagents.forEach { t ->
-                    GlassRow(summary(t, null).ifBlank { "Subagent" }, icon = Icons.Rounded.AccountTree, chevron = true, copy = false) { onClose(); onPick(t) }
+                    val detail = subagentMeta(t.harness, t.model, t.effort).ifEmpty { null }
+                    GlassRow(
+                        summary(t, null).ifBlank { "Subagent" },
+                        detail = detail,
+                        leading = { SubagentMark(t.harness, p.label, 20.dp) },
+                        chevron = true, copy = false,
+                    ) { onClose(); onPick(t) }
                 }
             }
         },
@@ -93,14 +119,15 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
     // A screen over the chat: the shared menu button of the home hides while it shows.
     val mttyd = LocalMttyd.current ?: return
     val answer by mttyd.subagent.collectAsState()
-    val steps = answer?.takeIf { it.tool == tool.id }
-    LaunchedEffect(tool.id) {
+    val queryId = tool.delegateId ?: tool.id
+    val steps = answer?.takeIf { it.tool == queryId || it.tool == tool.id }
+    LaunchedEffect(queryId) {
         mttyd.subagent.value = null
         while (true) {
-            mttyd.askSubagent(tool.id)
+            mttyd.askSubagent(queryId)
             delay(SUBAGENT_POLL_MS)
             val now = mttyd.subagent.value
-            if (now != null && now.tool == tool.id && now.done) break
+            if (now != null && (now.tool == queryId || now.tool == tool.id) && now.done) break
         }
     }
     FadeDialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), page = true) { close ->
@@ -113,6 +140,10 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
             !steps.done -> "Working · $words"
             else -> "Done · $words"
         }
+        val harness = steps?.harness ?: tool.harness
+        val model = steps?.model ?: steps?.stats?.model ?: tool.model
+        val effort = steps?.effort ?: tool.effort
+        val meta = subagentMeta(harness, model, effort)
         // Compact tool steps group the calls of the subagent as in the chat.
         val all = steps?.items.orEmpty()
         val runs = remember(all, AppTheme.toolSteps) { toolRuns(all, AppTheme.toolSteps == ToolSteps.Compact) }
@@ -149,16 +180,22 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
             // The scroll edge effect under the bar, as in the chat.
             Box(Modifier.fillMaxWidth().height(80.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
             // The top bar of the chat that started it: the same capsule (GlassSessionTop), back on the leading side.
-            // A tap on the capsule shows or hides the numbers of the subagent.
+            // Shows the agent CLI brand mark, model and effort in the subtitle. Tap capsule for full numbers.
             GlassSessionTop(
                 title = steps?.title?.takeIf { steps.found } ?: summary(tool, null).ifBlank { "Subagent" },
-                sub = listOfNotNull("Subagent", state).joinToString(" · "),
-                subColor = if (steps?.done == true && steps.found) p.green else p.secondary, brand = null,
+                sub = listOfNotNull(meta.ifEmpty { "Subagent" }, state).joinToString(" · "),
+                subColor = if (steps?.done == true && steps.found) p.green else p.secondary,
+                brand = harness?.let(::brandOfHarness),
                 titleLabel = "Subagent numbers", onTitle = { details = !details },
                 tabs = emptyList(), current = null, onTab = null,
                 modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
                 leading = { GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to the chat", close) },
-            )
+            ) {
+                val stopId = steps?.delegateId ?: tool.delegateId
+                if (stopId != null && steps?.done != true) {
+                    GlassIconButton(Icons.Rounded.Stop, "Stop subagent", { mttyd.stopSubagent(stopId) }, tint = MaterialTheme.colorScheme.error)
+                }
+            }
         }
     }
 }

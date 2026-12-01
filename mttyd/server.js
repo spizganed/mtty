@@ -20,8 +20,9 @@ import { SLASH as CODEX_SLASH } from './codex-bridge.mjs';
 import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
 import { agySubagentSteps } from './agy-subagents.js';
+import { delegateSteps, findDelegate, listDelegates, stopDelegate } from './delegates.js';
 import { controlRequest, jsonLine, permissionAnswer, cronTools, plainError, streamParser, userMessage } from './headless.js';
-import { limitInfo, outputLog, loginScreenState, agyQuotaState, agyTranscript, ART, hermesGatewayNote, plainTitle, queuedNotice, queuedPrompt, subagentResult, taskNotice, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, retryLine } from './parsers.js';
+import { limitInfo, outputLog, loginScreenState, agyQuotaState, agyUsageJson, agyTranscript, ART, hermesGatewayNote, plainTitle, queuedNotice, queuedPrompt, subagentResult, taskNotice, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, retryLine } from './parsers.js';
 import { HEADLESS_NOTE, agyTerminalCommand, createHarnesses } from './harness.js';
 import { createStorage } from './storage.js';
 import { firstVersion, isNewer } from './storageinfo.js';
@@ -54,7 +55,7 @@ import { cleanSchedule, isDue, nextRun } from './schedules.js';
 import { createVoice } from './voice.js';
 import { ensureFastNode } from './fastnode.js';
 import { open as openFile } from 'node:fs/promises';
-import { acpListedChats, claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, codexLastReply, agyFolders, agyTime } from './stores.js';
+import { acpListedChats, agyLast, claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, codexLastReply, agyFolders, agyTime } from './stores.js';
 import { claudeProcesses, externalChats, procStart } from './external.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
 import { agentInstalled } from './installed.js';
@@ -1082,35 +1083,89 @@ async function agentLoginRead() {
   return state;
 }
 
-// Antigravity usage: agy shows its quotas only in the /usage panel. A hidden window runs agy, sends /usage and reads the panel.
-const AGY_USAGE = '_agyusage';
-let agyUsageBusy = false;
-async function agyUsage() {
-  if (agyUsageBusy) return { ok: false, error: 'A check is running' };
-  agyUsageBusy = true;
+// Antigravity usage: `agy -p "/usage" --output-format json` returns structured 5h and weekly quotas for Gemini and Claude/GPT
+// in ~1-2 s with 0 turns and 0 tokens. Event-driven to avoid idle phone drain: refreshes immediately when an Antigravity
+// turn finishes (debounced 15 s), every 60 s only while an Antigravity turn is actively running, and on demand in Usage/Settings.
+const AGY_SETTINGS = join(HOME, '.gemini', 'antigravity-cli', 'settings.json');
+const AGY_OAUTH = join(HOME, '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
+const AGY_ACTIVE_POLL_MS = 60_000;
+const AGY_TURN_DEBOUNCE_MS = 15_000;
+const agySignedIn = () => { try { return existsSync(AGY_OAUTH) && statSync(AGY_OAUTH).size > 0; } catch { return false; } };
+const agyBusyNow = () => {
+  for (const [sf, run] of headlessRuns) if (sf.endsWith('.antigravity.json') && run.parser?.state?.busy) return true;
+  return false;
+};
+const agyOpenNow = () => {
+  for (const [sf] of headlessRuns) if (sf.endsWith('.antigravity.json')) return true;
+  return false;
+};
+let agyPlanPoll = { data: null, raw: null, at: 0, stale: true, next: 0, busy: false };
+
+async function agyUsage(force = true) {
+  if (agyPlanPoll.busy) return agyPlanPoll.raw ? { ok: true, ...agyPlanPoll.raw } : { ok: false, error: 'A check is running' };
+  const now0 = Date.now();
+  if (!force && agyPlanPoll.raw && now0 < agyPlanPoll.next) return { ok: true, ...agyPlanPoll.raw };
+  agyPlanPoll.busy = true;
   try {
-    await tmux('kill-session', '-t', AGY_USAGE).catch(() => {});
-    const cwd = join(CONF, 'agy-usage'); // an empty folder: agy asks once to trust it
+    const agySh = join(CONF, 'agy.sh');
+    const cmd = existsSync(agySh) ? `sh "${agySh}" -p "/usage" --output-format json` : 'agy -p "/usage" --output-format json';
+    const cwd = join(CONF, 'agy-usage');
     mkdirSync(cwd, { recursive: true });
-    await tmux('new-session', '-d', '-s', AGY_USAGE, '-n', 'agyusage', '-x', '100', '-y', '60', '-c', cwd, 'sh', '-c', `sh "${join(CONF, 'agy.sh')}"`);
-    const read = () => tmux('capture-pane', '-p', '-J', '-t', AGY_USAGE).catch(() => '');
-    const wait = async (test, secs) => { for (let i = 0; i < secs * 2; i++) { const t = await read(); if (test(t)) return t; await new Promise(r => setTimeout(r, 500)); } return null; };
-    let first = await wait(t => /for shortcuts|Select login method|not signed in|trust the contents/i.test(t), 40);
-    if (first !== null && /trust the contents/i.test(first)) {
-      await tmux('send-keys', '-t', AGY_USAGE, 'Enter');
-      first = await wait(t => /for shortcuts|Select login method|not signed in/i.test(t), 30);
+    const out = await run('sh', ['-c', `PATH="$HOME/.local/bin:$PATH"; cd "${cwd}" && ${cmd}`], { timeout: 25_000 }).catch(e => String(e.stdout || e.message || ''));
+    const parsed = agyUsageJson(out);
+    const now = Date.now();
+    if (parsed.ok) {
+      agyPlanPoll = {
+        data: { fiveHour: parsed.fiveHour, sevenDay: parsed.sevenDay, windows: parsed.windows || [] },
+        raw: { account: parsed.account, groups: parsed.groups },
+        at: now, stale: false, next: now + AGY_ACTIVE_POLL_MS, busy: false,
+      };
+      planVersion++;
+      return { ok: true, account: parsed.account, groups: parsed.groups };
     }
-    if (first === null) return { ok: false, error: 'agy did not start' };
-    if (/not signed in|Select login method/i.test(first)) return { ok: false, error: 'Sign in first' };
-    await tmux('send-keys', '-t', AGY_USAGE, '/usage', 'Enter');
-    const panel = await wait(t => /Remaining/.test(t) && /Account:/.test(t), 30);
-    if (panel === null) return { ok: false, error: 'No usage panel' };
-    const state = agyQuotaState(panel);
-    return state.groups.length ? { ok: true, ...state } : { ok: false, error: 'Could not read the panel' };
+    agyPlanPoll = { ...agyPlanPoll, stale: true, next: now + AGY_ACTIVE_POLL_MS, busy: false };
+    return { ok: false, error: parsed.error || 'Could not read Antigravity usage' };
   } finally {
-    await tmux('kill-session', '-t', AGY_USAGE).catch(() => {});
-    agyUsageBusy = false;
+    agyPlanPoll.busy = false;
   }
+}
+
+// Antigravity Orchestrator planner & executor settings in ~/.gemini/antigravity-cli/settings.json.
+const AGY_PLANNERS = ['Gemini 4 Neon', 'Gemini 4 Carbon', 'Claude Opus 5.5'];
+const AGY_EXECUTORS = ['Gemini 4 Hydrogen', 'Gemini 4 Neon', 'Claude Sonnet 5.5'];
+const AGY_ORCH_EFFORTS = {
+  'Gemini 4 Neon': ['Low', 'Medium', 'High', 'XHigh'],
+  'Gemini 4 Hydrogen': ['Low', 'Medium', 'High', 'XHigh'],
+  'Gemini 4 Carbon': ['Low', 'Medium', 'High'],
+  'Claude Opus 5.5': ['Low', 'Medium', 'High'],
+  'Claude Sonnet 5.5': ['Low', 'Medium', 'High'],
+};
+function agyOrchestratorState() {
+  let doc = {};
+  try { doc = JSON.parse(readFileSync(AGY_SETTINGS, 'utf8')); } catch {}
+  const orch = doc?.orchestrator && typeof doc.orchestrator === 'object' ? doc.orchestrator : {};
+  const expand = names => names.flatMap(n => (AGY_ORCH_EFFORTS[n] || ['Low', 'Medium', 'High']).map(e => `${n} (${e})`));
+  return {
+    planner: typeof orch.planner === 'string' ? orch.planner : 'Gemini 4 Neon (Medium)',
+    executor: typeof orch.executor === 'string' ? orch.executor : 'Gemini 4 Hydrogen (Medium)',
+    planners: expand(AGY_PLANNERS),
+    executors: expand(AGY_EXECUTORS),
+  };
+}
+function agyOrchestratorSave(planner, executor) {
+  let doc = {};
+  try { doc = JSON.parse(readFileSync(AGY_SETTINGS, 'utf8')); } catch {}
+  const cur = doc.orchestrator && typeof doc.orchestrator === 'object' ? doc.orchestrator : {};
+  const valid = s => typeof s === 'string' && /^[\w .()-]{3,80}$/.test(s.trim());
+  const next = {
+    ...cur,
+    ...(valid(planner) && { planner: planner.trim() }),
+    ...(valid(executor) && { executor: executor.trim() }),
+  };
+  doc.orchestrator = next;
+  mkdirSync(dirname(AGY_SETTINGS), { recursive: true });
+  writeAtomic(AGY_SETTINGS, JSON.stringify(doc, null, 2) + '\n');
+  return agyOrchestratorState();
 }
 
 /**
@@ -1155,11 +1210,17 @@ function headlessSync(run) {
   // of all of it held the event loop of every client (and a file over the string limit threw). The next calls read on.
   const buf = Buffer.alloc(Math.min(size - run.offset, STREAM_CHUNK));
   try { readSync(fd, buf, 0, buf.length, run.offset); } finally { closeSync(fd); }
+  const hadOffset = run.offset > 0;
+  const turnsBefore = run.parser.state.turns;
   run.offset += buf.length;
   // A UTF-8 character can lie across two reads: the decoder keeps its first bytes for the next read.
   const lines = (run.rest + (run.decoder ??= new StringDecoder('utf8')).write(buf)).split('\n');
   run.rest = lines.pop();
   for (const line of lines) run.parser.feed(line);
+  // Event-driven Antigravity quota refresh: update right after a real turn ends (debounced) with zero idle polling.
+  if (hadOffset && run.sf.endsWith('.antigravity.json') && run.parser.state.turns > turnsBefore && clients.size && agySignedIn() && Date.now() - agyPlanPoll.at >= AGY_TURN_DEBOUNCE_MS) {
+    agyUsage(true).catch(() => {});
+  }
   return run;
 }
 // A user message went into the pipe: the turn starts now.
@@ -1459,6 +1520,7 @@ function resumeSettings(harness, cwd, id) {
     let db;
     try { db = ocDb(); return opencodeLast(db, id); } catch { return none; } finally { try { db?.close(); } catch {} }
   }
+  if (kind === 'antigravity') return /^[\w-]{1,80}$/.test(id) ? agyLast(join(AGY_CHAT, `${id}.jsonl`)) : none;
   return none;
 }
 // The command of [harness] with [opts] and the model and effort of a resumed chat. A value that the harness refuses now
@@ -3156,21 +3218,37 @@ function hermesSubagent(sessionId, tool) {
 const delegateTitle = args => [args.goal, ...(Array.isArray(args.tasks) ? args.tasks.map(t => t?.goal) : [])].filter(Boolean).map(String).join('; ');
 const NO_STEPS = Object.freeze({ found: false, title: 'Subagent', done: true, items: [] });
 
-// The subagents of a session: the steps of the subagent that tool call [tool]
-// started, from the store of the agent, found by the conversation id of the session ([s] is an entry of sessions()).
+// The subagents of a session: checks cross-harness delegates (mtty-delegate / MCP delegate) first, then falls back
+// to the native subagent store of the session's harness. Always attaches harness, model and effort when known.
 function subagentsOf(s, tool, images) {
-  const how = partOf(kindOf(s.window), 'subagents');
-  if (how === 'opencode') return opencodeSubagent(tool);
-  if (how === 'pi') return piSubagent(newestPiSession(`${statusFile(s.name, s.window)}.pi`), tool);
-  if (how === 'hermes') return hermesSubagent(s.chat, tool);
-  if (how === 'codex') return codexSubagent(s, tool);
+  const transcriptPath = () => {
+    const how = partOf(kindOf(s.window), 'subagents');
+    if (how === 'claude') return (!s.headless && readJson(statusFile(s.name, s.window)).transcript_path) || (s.chat && bridgeTranscript(s.window, s.path, s.chat));
+    if (s.chat) return bridgeTranscript(s.window, s.path, s.chat);
+    return null;
+  };
+  let parentText = '';
+  const tp = transcriptPath();
+  if (tp) { try { parentText = readFileSync(tp, 'utf8'); } catch {} }
+  const del = findDelegate(s.name, tool, parentText);
+  if (del) {
+    const res = delegateSteps(s.name, del.id, line => chatItems(line, images));
+    if (res) return { ...res, items: res.items.slice(-MAX_HISTORY) };
+  }
+
+  const kind = kindOf(s.window);
+  const how = partOf(kind, 'subagents');
+  const finish = r => (!r || !r.found ? r : { ...r, harness: r.harness || kind, model: r.model || r.stats?.model || null, effort: r.effort || null });
+  if (how === 'opencode') return finish(opencodeSubagent(tool));
+  if (how === 'pi') return finish(piSubagent(newestPiSession(`${statusFile(s.name, s.window)}.pi`), tool));
+  if (how === 'hermes') return finish(hermesSubagent(s.chat, tool));
+  if (how === 'codex') return finish(codexSubagent(s, tool));
   if (how === 'agy') {
     if (!/^[\w-]{1,100}$/.test(tool || '')) throw new Error('bad tool id');
-    return agySubagentSteps(s.chat, tool) || NO_STEPS;
+    return finish(agySubagentSteps(s.chat, tool) || NO_STEPS);
   }
   if (how === 'claude') {
-    const file = (!s.headless && readJson(statusFile(s.name, s.window)).transcript_path) || (s.chat && bridgeTranscript(s.window, s.path, s.chat));
-    return file ? subagentSteps(file, tool, images) : NO_STEPS;
+    return tp ? finish(subagentSteps(tp, tool, images)) : NO_STEPS;
   }
   return NO_STEPS;
 }
@@ -3881,7 +3959,10 @@ function acpHeadlessCommand(harness, model, mode, resume, effort, replay) {
   if (resume && !/^[\w-]{1,80}$/.test(resume)) throw new Error('bad session id');
   if (effort && !/^[a-z]{1,12}$/.test(effort)) throw new Error(`unknown effort: ${effort}`);
   const a = ACP_CHAT[harness];
-  const env = [`MTTY_TRANSCRIPT_DIR=${a.dir}`, `MTTY_AGY_MODELS=${a.models}`, `MTTY_AGY_COMMAND=${a.program}`, a.args && `MTTY_AGY_ARGS='${a.args}'`, a.env, model && `MTTY_AGY_MODEL='${model}'`, mode === 'bypassPermissions' ? 'MTTY_AGY_MODE=bypass' : mode && mode !== 'manual' && `MTTY_AGY_MODE=${mode}`,
+  const agySh = harness === 'antigravity' && existsSync(join(CONF, 'agy.sh')) ? join(CONF, 'agy.sh') : null;
+  const cmdProg = agySh ? 'sh' : a.program;
+  const cmdArgs = agySh ? `${agySh} acp` : a.args;
+  const env = [`MTTY_TRANSCRIPT_DIR=${a.dir}`, `MTTY_AGY_MODELS=${a.models}`, `MTTY_AGY_COMMAND=${cmdProg}`, cmdArgs && `MTTY_AGY_ARGS='${cmdArgs}'`, agySh && 'MTTY_AGY_TRUST=1', a.env, model && `MTTY_AGY_MODEL='${model}'`, mode === 'bypassPermissions' ? 'MTTY_AGY_MODE=bypass' : mode && mode !== 'manual' && `MTTY_AGY_MODE=${mode}`,
     effort && effort !== 'default' && `MTTY_AGY_EFFORT=${effort}`,
     resume && `MTTY_AGY_RESUME=${resume}`, resume && replay && 'MTTY_AGY_REPLAY=1',
     // An agent with its own store (agents.js, conversation): the bridge writes only its notes. mttyd reads the store.
@@ -4948,17 +5029,20 @@ function pollPlanAll(force) {
   for (const a of claudeAccountList()) {
     if (a.signedIn && (force || Date.now() >= (planPoll.get(a.harness)?.next || 0))) pollPlanUsage(a.harness).catch(() => {});
   }
+  if (agySignedIn() && (force || (agyBusyNow() && Date.now() >= (agyPlanPoll.next || 0)) || (agyPlanPoll.at === 0 && agyOpenNow()))) agyUsage(force).catch(() => {});
 }
 setInterval(() => pollPlanAll(false), 5000).unref();
 
-// The Usage page of all agents (usage-all): the plan limits of each Claude Code account and of Codex, with no chat open.
-// Each signed-in Claude account is asked again now (at most USAGE_ALL_WAIT ms); an account with no answer shows its kept
+// The Usage page of all agents (usage-all): the plan limits of each Claude Code account, Antigravity and Codex, with no chat open.
+// Each signed-in Claude account and Antigravity are asked again now (at most USAGE_ALL_WAIT ms); an account with no answer shows its kept
 // limits (limits.json) with their time. Codex has no usage API: the limits of its newest chat (its rollout) show.
 const USAGE_ALL_WAIT = 8000;
 async function usageAll() {
   const accounts = claudeAccountList();
+  const tasks = accounts.filter(a => a.signedIn).map(a => pollPlanUsage(a.harness).catch(() => {}));
+  if (agySignedIn()) tasks.push(agyUsage(false).catch(() => {}));
   await Promise.race([
-    Promise.all(accounts.filter(a => a.signedIn).map(a => pollPlanUsage(a.harness).catch(() => {}))),
+    Promise.all(tasks),
     new Promise(r => setTimeout(r, USAGE_ALL_WAIT)),
   ]);
   const kept = keptLimits();
@@ -4971,6 +5055,13 @@ async function usageAll() {
       fiveHour: data?.fiveHour || null, sevenDay: data?.sevenDay || null, windows: poll?.data?.windows || [], at: poll?.at || k?.at || 0,
     };
   });
+  if (agySignedIn() || agyPlanPoll.data) {
+    const ad = agyPlanPoll.data;
+    list.push({
+      harness: 'antigravity', agent: 'antigravity', name: 'Antigravity', signedIn: agySignedIn(), stale: !!agyPlanPoll.stale || !ad,
+      fiveHour: ad?.fiveHour || null, sevenDay: ad?.sevenDay || null, windows: ad?.windows || [], at: agyPlanPoll.at || 0,
+    });
+  }
   const codex = chatFiles().find(f => f.harness === 'codex');
   const cu = codex && codexUsage(codex.file);
   if (cu && (cu.fiveHour || cu.sevenDay || cu.windows.length)) {
@@ -4985,7 +5076,7 @@ function reader(out, images) {
   // The chat, usage and working messages name the session that they belong to. The app drops a message of a session that
   // it no longer shows: after a tab switch, a message of the tab before can still be on the way (ghost bubbles).
   let keySession = null;
-  const emit = m => out(m.t === 'chat' || m.t === 'usage' || m.t === 'working' ? { ...m, session: keySession } : m);
+  const emit = m => out(m.t === 'chat' || m.t === 'usage' || m.t === 'working' || m.t === 'delegates' ? { ...m, session: keySession } : m);
   // Every chat message passes the sent images layer (attachments.js): the pictures the user sent show for every agent.
   let shownCwd = null, sentSt = { used: new Set(), prevImage: false };
   const notesTail = createTail(); // chat only, an agent with its own store: the notes of its bridge (readNotes)
@@ -4997,7 +5088,9 @@ function reader(out, images) {
   // unknown, so the poll wins); a new poll answer sends it again with the new limits. Only Claude Code accounts have a poll.
   let usageBase = null, usageBaseAt = 0, usageSrcAt = 0, usageOut, usageHarness = null, planSeen = 0;
   const sendPlanUsage = () => {
-    const usage = usageHarness && isClaude(usageHarness) ? overlayUsage(usageBase, usageBaseAt, planPoll.get(usageHarness)) : usageBase;
+    const poll = usageHarness && isClaude(usageHarness) ? planPoll.get(usageHarness)
+      : usageHarness && kindOf(usageHarness) === 'antigravity' ? agyPlanPoll : null;
+    const usage = poll ? overlayUsage(usageBase, usageBaseAt, poll) : usageBase;
     const sig = JSON.stringify(usage);
     if (sig !== usageOut) { usageOut = sig; emit({ t: 'usage', usage }); }
   };
@@ -5007,7 +5100,7 @@ function reader(out, images) {
     if (msg.reset) sentSt = { used: new Set(), prevImage: false };
     const items = (msg.reset ? mergeByTime(msg.items, turnError ? [...notes, turnError] : notes) : msg.items).map(shownText);
     for (const [n, i] of items.entries()) if (i.kind === 'user' && !i.cid) { const cid = cidMatcher.cidOf(keySession, i.id, i.text); if (cid) items[n] = { ...i, cid }; }
-    return emit({ ...msg, items: withSubagentMarks(withSentImages(items, SENT.records(), shownCwd, sentSt)) });
+    return emit({ ...msg, items: withSubagentMarks(withSentImages(items, SENT.records(), shownCwd, sentSt), usageHarness ? kindOf(usageHarness) : null) });
   };
   const tail = createTail(); // the chat file that this reader follows (transcript.js)
   let hlWorking, hlLive; // the last working state and the last live text sent for a headless window
@@ -5191,16 +5284,24 @@ function reader(out, images) {
     const file = id && /^[\w-]{1,80}$/.test(id) ? join(AGY_BRAIN, id, '.system_generated', 'logs', 'transcript.jsonl') : null;
     const want = file && existsSync(file) ? file : null;
     if (want && want !== tail.file) agyReader = agyTranscript(); // follow reads this file from its start
+    if (!headless && agyPlanPoll.data) sendUsage({ fiveHour: null, sevenDay: null, context: null, model: null, modelId: null, effort: null, cache: null });
     return follow(session, want, line => (agyReader ? agyReader.feed(line) : []));
   }
 
   let headless = false; // the window that this reader shows runs chat only
+  let delegatesOut = '';
+  const checkDelegates = session => {
+    const list = session ? listDelegates(session).map(({ id, harness, role, model, effort, done, error, startedAt, endedAt }) => ({ id, harness, role, model, effort, done: !!done, error: error || null, startedAt, endedAt })) : [];
+    const sig = JSON.stringify(list);
+    if (sig !== delegatesOut) { delegatesOut = sig; emit({ t: 'delegates', list }); }
+  };
   function check(session, harness, cwd) {
     keySession = session || null;
     shownCwd = cwd;
     usageHarness = harness;
     if (planSeen !== planVersion) { planSeen = planVersion; if (usageBase) sendPlanUsage(); } // a new poll answer
     if (!session || !hasChat(harness)) return clearChat();
+    checkDelegates(session);
     // A session that the list does not hold (killed, or new and not listed yet) has no start time: read nothing until the
     // list names it.
     if (!createdAt.has(session)) return;
@@ -5214,7 +5315,7 @@ function reader(out, images) {
     // reader goes on in the same store, so the chat stays and nothing comes twice.
     const k = windowKey(session, harness);
     if (k !== key) {
-      key = k; tail.file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined; usageSrcAt = 0; hlStartError = undefined; turnError = null; hmId = undefined;
+      key = k; tail.file = undefined; statusMtime = 0; statusTranscript = undefined; sentUsage = undefined; usageSrcAt = 0; hlStartError = undefined; turnError = null; hmId = undefined; delegatesOut = '';
       live.clear(); // the new session sends its own spinner, even when the word is the same
       for (const [name, st] of ocState) if (name.startsWith(`${session}.opencode.`)) { st.sent?.delete(send); st.chat?.delete(send); }
       send({ t: 'usage', usage: null }); send({ t: 'working', working: null });
@@ -5390,14 +5491,14 @@ function acpAdapter(harness, name, info) {
     command: (h, { resume, headless, model, mode, effort, replay }) => {
       if (headless) return acpHeadlessCommand(harness, model, mode, resume, effort, replay);
       if (harness === 'hermes') return hermesTerminalCommand(model, resume);
-      if (harness === 'antigravity') return agyTerminalCommand(HARNESS[h], { resume, mode, effort });
+      if (harness === 'antigravity') return agyTerminalCommand(HARNESS[h], { resume, model, mode, effort });
       if (resume) throw new Error(`${name} resumes a chat only in chat only mode`);
       return HARNESS[h];
     },
     models: async () => {
       const list = (() => { try { return JSON.parse(readFileSync(ACP_CHAT[harness].models, 'utf8')); } catch { return []; } })();
-      // The bridge writes the thinking levels of the agent (ACP thought_level) with each model; none: the agent has no effort.
-      return list.length ? { list: list.map(m => ({ id: m.id, ...acpModelLabel(m.name || m.id, name), usable: true })), efforts: list.find(m => Array.isArray(m.efforts))?.efforts || [], ready: true, info } : NO_MODELS;
+      // The bridge writes the thinking levels of each model (ACP thought_level); empty array means fixed effort (Orchestrator).
+      return list.length ? { list: list.map(m => ({ id: m.id, ...acpModelLabel(m.name || m.id, name), usable: true, ...(Array.isArray(m.efforts) && { efforts: m.efforts }) })), efforts: list.find(m => Array.isArray(m.efforts) && m.efforts.length)?.efforts || [], ready: true, info } : NO_MODELS;
     },
     slash: (cwd, h, headless, fromAgent) => (headless ? bridgeCommands(AGY_SLASH, fromAgent) : []),
   };
@@ -5422,7 +5523,7 @@ const ADAPTERS = {
   // Antigravity and Hermes: chat only runs them over ACP (acp-bridge.mjs). It resumes a chat (session/load) and has a model list
   // (from the last start). The terminal mode has neither.
   hermes: acpAdapter('hermes', 'Hermes', 'The models of your last Hermes chat. Hermes sets its provider in `hermes model`.'),
-  antigravity: acpAdapter('antigravity', 'Antigravity', 'The models of your last Antigravity chat. The name holds the thinking level.'),
+  antigravity: acpAdapter('antigravity', 'Antigravity', 'The models of your last Antigravity chat. Orchestrator uses the Planner and Executor in Settings.'),
   deepseek: acpAdapter('deepseek', 'DeepSeek', 'The models of your last DeepSeek chat. Set providers in ~/.dsh/cordis.patch.yml.'),
   cursor: acpAdapter('cursor', 'Cursor', 'The models of your last Cursor chat. Cursor needs a Cursor sign-in: run cursor-agent login in a Cursor terminal.'),
   grok: acpAdapter('grok', 'Grok', 'The models of your last Grok chat. Grok needs a sign-in: run grok in a Grok terminal once.'),
@@ -5808,7 +5909,7 @@ const TOOL_BIN = { claude: 'claude', pi: 'omp', pimono: 'pi', opencode: 'opencod
 const TOOL_NPM = { codex: '@openai/codex', pimono: PI_PKG, grok: '@xai-official/grok', deepseek: '@deepseek-ai/dsh@latest' };
 const TOOL_PATHS = {
   claude: ['.local/share/claude'], opencode: ['.opencode'], hermes: ['.hermes/hermes-agent'], cursor: ['.local/share/cursor-agent'], grok: ['.grok'], pi: ['.local/bin/omp'],
-  codex: [join(NPM_ROOT, '@openai/codex')], pimono: [join(NPM_ROOT, PI_PKG)], deepseek: [join(NPM_ROOT, '@deepseek-ai/dsh')],
+  codex: [join(NPM_ROOT, '@openai/codex')], pimono: [join(NPM_ROOT, PI_PKG)], deepseek: [join(NPM_ROOT, '@deepseek-ai/dsh')], antigravity: ['.local/bin/agy', '.gemini/antigravity-cli'],
 };
 // A sign-in that a file shows: only that the file exists, never its content. null: mttyd cannot tell.
 const toolSignedIn = id => {
@@ -5816,6 +5917,7 @@ const toolSignedIn = id => {
   if (id === 'deepseek') return agentKeySet('deepseek');
   if (id === 'codex') return existsSync(join(HOME, '.codex', 'auth.json'));
   if (id === 'opencode') return existsSync(join(HOME, '.local', 'share', 'opencode', 'auth.json'));
+  if (id === 'antigravity') return agySignedIn();
   return null;
 };
 const toolMemo = new Map(); // id -> { at, info }
@@ -5967,7 +6069,7 @@ esac
 }
 
 function installSvcCli() {
-  for (const name of ['mtty-svc', 'mtty-screen', 'mtty-run', 'mtty-api', 'mtty-browser', 'mtty-help', 'mtty-metrics']) {
+  for (const name of ['mtty-svc', 'mtty-screen', 'mtty-run', 'mtty-api', 'mtty-browser', 'mtty-help', 'mtty-metrics', 'mtty-delegate']) {
     try {
       const script = join(dirname(fileURLToPath(import.meta.url)), `${name}.mjs`);
       if (existsSync(script)) writeFileSync(`/usr/local/bin/${name}`, `#!/bin/sh\nexec node ${script} "$@"\n`, { mode: 0o755 });
@@ -6083,7 +6185,38 @@ function watchStatus() {
 }
 
 // One call of the phone through the app (the same way as `mtty-api`): { ok, text?, data?, error? }.
+// `delegate` runs locally inside mttyd via mtty-delegate.mjs so every MCP-capable agent can delegate to another CLI harness.
+async function runDelegateMcp(text, session) {
+  let req;
+  try { req = JSON.parse(String(text || '{}')); } catch { return { ok: false, error: 'Bad delegate JSON' }; }
+  const script = join(dirname(fileURLToPath(import.meta.url)), 'mtty-delegate.mjs');
+  const cwd = req.cwd || (session ? await sessionPath(session).catch(() => HOME) : HOME) || HOME;
+  const args = [script, String(req.harness || ''), '--cwd', cwd];
+  if (req.role) args.push('--role', String(req.role));
+  if (req.model) args.push('--model', String(req.model));
+  if (req.effort) args.push('--effort', String(req.effort));
+  args.push(String(req.prompt || ''));
+  return new Promise(done => {
+    const child = spawn(process.execPath, args, {
+      cwd,
+      env: { ...process.env, ...(session ? { MTTY_SESSION: session } : {}) },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let out = '', err = '';
+    const timer = setTimeout(() => { try { child.kill('SIGTERM'); } catch {} }, 10 * 60_000);
+    child.stdout.on('data', d => { out += d; });
+    child.stderr.on('data', d => { err += d; });
+    child.on('error', e => { clearTimeout(timer); done({ ok: false, error: e.message }); });
+    child.on('close', code => {
+      clearTimeout(timer);
+      if (code === 0) done({ ok: true, text: out.trim() || 'Done' });
+      else done({ ok: false, error: (err || out || `Delegate exited with ${code}`).trim().slice(-2000) });
+    });
+  });
+}
+
 function phoneApi(cmd, text, from, session) {
+  if (cmd === 'delegate') return runDelegateMcp(text, session);
   return new Promise(done => {
     const req = ++apiSeq;
     const timer = setTimeout(() => { apiWait.delete(req); done({ ok: false, error: 'The app did not answer. Open mtty and try again.' }); }, cmd === 'dialog' ? 310000 : 18000);
@@ -6435,6 +6568,11 @@ function serve(key) {
         const s = (await sessions()).find(x => x.name === (m.session || session));
         reply({ t: 'subagent', tool: m.tool, ...(s ? subagentsOf(s, m.tool, images()) : NO_STEPS) });
       },
+      'subagent-stop': m => {
+        const target = m.session || session;
+        if (target && m.id) stopDelegate(target, String(m.id));
+        if (target) reply({ t: 'delegates', session: target, list: listDelegates(target).map(({ id, harness, role, model, effort, done, error, startedAt, endedAt }) => ({ id, harness, role, model, effort, done: !!done, error: error || null, startedAt, endedAt })) });
+      },
       repos: async () => reply({
         t: 'repos',
         list: JSON.parse(await run('gh', ['repo', 'list', '--limit', '200', '--json', 'nameWithOwner,isPrivate,description,updatedAt'])),
@@ -6564,7 +6702,9 @@ function serve(key) {
       system: () => reply(systemState()),
       'system-update': () => { systemUpdate(); },
       'agent-install': m => agentRun(m.id, 'install'),
-      'agy-usage': async () => reply({ t: 'agy-usage', ...(await agyUsage()) }),
+      'agy-usage': async () => reply({ t: 'agy-usage', ...(await agyUsage(true)) }),
+      'agy-orchestrator': () => reply({ t: 'agy-orchestrator', ...agyOrchestratorState() }),
+      'agy-orchestrator-set': m => reply({ t: 'agy-orchestrator', ...agyOrchestratorSave(m.planner, m.executor) }),
       'agent-login-start': async m => { await agentLoginStart(m.id, m.target, m.action); await new Promise(r => setTimeout(r, 1500)); reply({ t: 'agent-login', id: m.id, ...(await agentLoginRead()) }); },
       'agent-login-state': async m => reply({ t: 'agent-login', id: m.id, ...(await agentLoginRead()) }),
       'agent-login-choose': async m => {

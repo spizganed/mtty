@@ -189,6 +189,19 @@ export function claudeLastReply(file, max = 300) {
   return text;
 }
 
+/** Antigravity / ACP bridge transcript: the last `mtty-meta` line names the model and effort. */
+export function agyLast(file) {
+  let out = { model: null, effort: null };
+  eachLineBack(file, line => {
+    if (!line.includes('"mtty-meta"')) return false;
+    const e = parse(line);
+    if (e?.type !== 'mtty-meta') return false;
+    out = { model: e.model || null, effort: e.effort || null };
+    return true;
+  });
+  return out;
+}
+
 /** Pure: the folders of the workspace_uris of an Antigravity conversation (a JSON list of file URIs). Bad input: none. */
 export function agyFolders(uris) {
   let list;

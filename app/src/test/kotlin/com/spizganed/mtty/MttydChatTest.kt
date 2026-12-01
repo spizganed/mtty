@@ -75,4 +75,36 @@ class MttydChatTest {
         link.handle(chat(JSONObject().put("id", "u2").put("kind", "user").put("text", "go").put("cid", "c2")).put("session", "s"))
         assertEquals(listOf("${PENDING}c1", "u2"), link.chat.value.map { it.id })
     }
+
+    /** A queued message stays at the end while the running turn adds thinking, tools and replies. */
+    @Test fun aQueuedBubbleStaysAtTheEndWhileTheTurnRuns() {
+        val link = Mttyd("ws://127.0.0.1:1")
+        link.wanted.value = "s"
+        link.chat.value = listOf(
+            ChatItem.User("u1", "first", 1),
+            ChatItem.User("${PENDING}q1", "follow up", 2, cid = "q1", send = Send.Sent),
+        )
+        link.handle(queue("q1" to "q1"))
+        link.handle(chat(
+            JSONObject().put("id", "live-think").put("kind", "thinking").put("text", "working"),
+            JSONObject().put("id", "t1").put("kind", "tool").put("name", "Edit"),
+            JSONObject().put("id", "r1").put("kind", "text").put("text", "done"),
+        ).put("session", "s"))
+        assertEquals(listOf("u1", "t1", "r1", "${PENDING}q1"), link.chat.value.map { it.id })
+    }
+
+    /** A chat reset keeps unmatched pending/queued bubbles at the end, never above older messages. */
+    @Test fun aResetKeepsQueuedBubblesAtTheEndAndDoesNotStealThem() {
+        val link = Mttyd("ws://127.0.0.1:1")
+        link.wanted.value = "s"
+        link.chat.value = listOf(
+            ChatItem.User("${PENDING}q1", "usage update", 2, cid = "q1", send = Send.Sent),
+        )
+        link.handle(chat(
+            JSONObject().put("id", "u1").put("kind", "user").put("text", "older prompt"),
+            JSONObject().put("id", "t1").put("kind", "tool").put("name", "Edit"),
+            JSONObject().put("id", "u2").put("kind", "user").put("text", "go"),
+        ).put("reset", true).put("session", "s"))
+        assertEquals(listOf("u1", "t1", "u2", "${PENDING}q1"), link.chat.value.map { it.id })
+    }
 }

@@ -45,6 +45,16 @@ class NewSessionRulesTest {
         assertEquals(listOf("minimal"), effortsFor("pi", "a", all))
         assertEquals(emptyList<String>(), effortsFor("local", "a", all))
         assertEquals(listOf("high", "low"), effortsFor("grok", "grok-4.7", all + ("grok" to models("grok-4.7", efforts = listOf("high", "low")))))
+        val agy = Models(
+            listOf(
+                Model("gemini-4-neon", "Gemini 4 Neon", efforts = listOf("low", "medium", "high", "xhigh"), hasEfforts = true),
+                Model("gemini-pro-orchestrator-neon", "Orchestrator (Neon)", efforts = emptyList(), hasEfforts = true),
+            ),
+            listOf("low", "medium", "high", "xhigh"),
+            true,
+        )
+        assertEquals(listOf("low", "medium", "high", "xhigh"), effortsFor("antigravity", "gemini-4-neon", mapOf("antigravity" to agy)))
+        assertEquals(emptyList<String>(), effortsFor("antigravity", "gemini-pro-orchestrator-neon", mapOf("antigravity" to agy)))
     }
 
     @Test fun sessionEffortsFollowTheCaps() {

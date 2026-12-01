@@ -57,6 +57,7 @@ export const SKILL_DIRS = {
   pi: ['.pi/agent/skills'],
   pimono: ['.omp/agent/skills'],
   hermes: ['.hermes/skills'],
+  antigravity: ['.gemini/config/skills', '.agents/skills', '.gemini/antigravity-cli/skills', '.gemini/skills'],
 };
 /** The agents that read the "only by /name" key. */
 export const COMMAND_ONLY_AGENTS = new Set(['claude']);

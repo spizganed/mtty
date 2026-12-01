@@ -222,6 +222,45 @@ export function grokContextUsed(update) {
   return (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
 }
 
+const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+/**
+ * Pure: split a legacy flattened Antigravity model id ("gemini-4-neon-high") into { base, effort } when [models] contains
+ * the base id ("gemini-4-neon"). Otherwise returns { base: id, effort: null }.
+ */
+export function splitModelEffort(id, models) {
+  if (!id || !Array.isArray(models)) return { base: id || null, effort: null };
+  if (models.some(m => m.modelId === id)) return { base: id, effort: null };
+  const m = String(id).match(/^(.+)-(low|medium|high|xhigh|max)$/);
+  if (m && models.some(x => x.modelId === m[1])) return { base: m[1], effort: m[2] };
+  return { base: id, effort: null };
+}
+
+/**
+ * Pure: canonical model catalog from an ACP session/new or session/load response.
+ * When configOptions has a model select (Antigravity 1.5+, DeepSeek), prefer its clean base models (e.g. "gemini-4-neon",
+ * "gemini-pro-orchestrator-neon") and derive exact per-model efforts from availableModels variants when present.
+ * Orchestrator models have no effort suffix variants -> efforts: [] (picker hides effort automatically).
+ */
+export function acpModelCatalog(r) {
+  const opt = modelOption(r?.configOptions);
+  const eff = effortOption(r?.configOptions);
+  const avail = Array.isArray(r?.models?.availableModels) ? r.models.availableModels : null;
+  if (opt && opt.models.length) {
+    const anyVariant = avail && opt.models.some(m => avail.some(a => EFFORT_ORDER.some(lv => a.modelId === `${m.modelId}-${lv}`)));
+    const models = opt.models.map(m => {
+      if (anyVariant) {
+        const matched = EFFORT_ORDER.filter(lv => avail.some(a => a.modelId === `${m.modelId}-${lv}`));
+        return { ...m, efforts: matched };
+      }
+      return { ...m, ...(eff && { efforts: eff.values }) };
+    });
+    return { modelConfig: opt.id, models, current: opt.current || null, effortOpt: eff };
+  }
+  const models = (avail || []).map(m => ({ modelId: m.modelId, name: m.name || m.modelId, ...(eff && { efforts: eff.values }) }));
+  return { modelConfig: null, models, current: r?.models?.currentModelId || null, effortOpt: eff };
+}
+
 /** Pure: the thinking level choice of an ACP configOptions list (the category 'thought_level'), or null. */
 export function effortOption(options) {
   const o = (options || []).find(x => x.category === 'thought_level' && x.type === 'select');
@@ -337,7 +376,7 @@ function main() {
   const dir = process.env.MTTY_TRANSCRIPT_DIR || join(tmpdir(), 'agy-chat');
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
-  const state = { quiet: new Set(), session: null, transcript: null, model: process.env.MTTY_AGY_MODEL || null, models: [], bypass: process.env.MTTY_AGY_MODE === 'bypass', wantMode: process.env.MTTY_AGY_MODE === 'bypass' ? 'bypassPermissions' : process.env.MTTY_AGY_MODE || null, wantEffort: process.env.MTTY_AGY_EFFORT || null, busy: false, text: '', thought: '', waiting: new Map(), tools: new Map(), running: new Set(), queue: [], open: new Set(), watch: null, asks: new Map(), answered: new Set(), planId: `plan-${Date.now()}`, planShown: new Set() };
+  const state = { quiet: new Set(), session: null, transcript: null, model: process.env.MTTY_AGY_MODEL || null, models: [], bypass: process.env.MTTY_AGY_MODE === 'bypass', wantMode: process.env.MTTY_AGY_MODE === 'bypass' ? 'bypassPermissions' : process.env.MTTY_AGY_MODE || null, wantEffort: process.env.MTTY_AGY_EFFORT || null, busy: false, inFlight: 0, text: '', thought: '', waiting: new Map(), tools: new Map(), running: new Set(), queue: [], open: new Set(), watch: null, asks: new Map(), answered: new Set(), planId: `plan-${Date.now()}`, planShown: new Set() };
   // Each line carries the folder: the History list of mttyd reads it (chatHead).
   const line = (type, message) => ({ timestamp: new Date().toISOString(), isSidechain: false, type, uuid: randomUUID(), cwd, message });
   const note = (type, message) => { if (state.transcript) appendFileSync(state.transcript, JSON.stringify(line(type, message)) + '\n'); };
@@ -403,22 +442,54 @@ function main() {
   const saveModels = () => {
     const file = process.env.MTTY_AGY_MODELS;
     if (!file || !state.models.length) return;
-    try { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(state.models.map(m => ({ id: m.modelId, name: m.name || m.modelId, ...(state.effortOpt && { efforts: state.effortOpt.values }) })))); } catch {}
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify(state.models.map(m => ({
+        id: m.modelId, name: m.name || m.modelId,
+        ...(Array.isArray(m.efforts) ? { efforts: m.efforts } : state.effortOpt ? { efforts: state.effortOpt.values } : {}),
+      }))));
+    } catch {}
+  };
+  const applyConfigOptions = opts => {
+    if (!Array.isArray(opts)) return false;
+    const mOpt = modelOption(opts);
+    const eOpt = effortOption(opts);
+    const md = modesOf({ configOptions: opts });
+    if (mOpt?.current) state.model = mOpt.current;
+    state.effortOpt = eOpt;
+    if (md && state.modes?.config) state.modes.current = md.current;
+    return !!(mOpt || eOpt !== undefined || md);
   };
   // [resume]: session/load continues an earlier chat. The agent replays the old messages as updates first. A transcript that
   // has the chat skips them; a missing or empty one gets them (a chat begun in another client, or a lost file).
-  // A model of the configOptions (DeepSeek Harness) goes through session/set_config_option; the others have session/set_model.
-  const setModel = id => state.modelConfig
-    ? call('session/set_config_option', { sessionId: state.session, configId: state.modelConfig, value: state.models.find(m => m.modelId === id)?.value ?? id })
-    : call('session/set_model', { sessionId: state.session, modelId: id });
+  const setModel = async id => {
+    const split = splitModelEffort(id, state.models);
+    const target = split.base || id;
+    const res = state.modelConfig
+      ? await call('session/set_config_option', { sessionId: state.session, configId: state.modelConfig, value: state.models.find(m => m.modelId === target)?.value ?? target })
+      : await call('session/set_model', { sessionId: state.session, modelId: target });
+    state.model = target;
+    if (res?.configOptions) applyConfigOptions(res.configOptions);
+    if (split.effort && state.effortOpt) await setEffort(split.effort).catch(() => {});
+    return res;
+  };
   // The permission mode that the app shows: bypass is the bridge's own (it allows every request), the others are modes of the agent.
   const shownMode = () => (state.bypass ? 'bypassPermissions' : state.modes ? appMode(state.modes.current) : 'default');
-  const status = () => out({ type: 'system', subtype: 'status', permissionMode: shownMode(), ...(state.effortOpt?.current && { effort: state.effortOpt.current }) });
+  const writeMeta = () => {
+    if (!notesOnly && state.transcript && state.model) {
+      try { appendFileSync(state.transcript, JSON.stringify({ type: 'mtty-meta', model: state.model, effort: state.effortOpt?.current ?? null }) + '\n'); } catch {}
+    }
+  };
+  const status = () => {
+    writeMeta();
+    out({ type: 'system', subtype: 'status', permissionMode: shownMode(), ...(state.model && { model: state.model }), effort: state.effortOpt?.current ?? null });
+  };
   // A mode the agent does not have changes nothing: the status line tells the app the mode that holds.
+  // When switching to Bypass, move the underlying ACP mode back to default so auto (sandbox) or plan does not stay stuck.
   const setMode = async mode => {
     state.wantMode = mode;
     state.bypass = mode === 'bypassPermissions';
-    const id = state.bypass ? null : acpMode(mode, state.modes);
+    const id = state.bypass ? acpMode('default', state.modes) : acpMode(mode, state.modes);
     if (id == null || id === state.modes.current) return;
     if (state.modes.config) await call('session/set_config_option', { sessionId: state.session, configId: state.modes.config, value: id });
     else await call('session/set_mode', { sessionId: state.session, modeId: id });
@@ -428,8 +499,9 @@ function main() {
     state.wantEffort = level;
     const v = effortValue(level, state.effortOpt);
     if (v == null || v === state.effortOpt.current) return;
-    await call('session/set_config_option', { sessionId: state.session, configId: state.effortOpt.id, value: v });
-    state.effortOpt.current = v;
+    const res = await call('session/set_config_option', { sessionId: state.session, configId: state.effortOpt.id, value: v });
+    if (res?.configOptions) applyConfigOptions(res.configOptions);
+    else state.effortOpt.current = v;
   };
   // Extra folders (/add-dir). ACP sets them only at session/new, session/load and session/resume, so /add-dir loads the session again.
   const extraDirs = [];
@@ -457,17 +529,21 @@ function main() {
       state.session = r.sessionId;
     }
     state.modes = modesOf(r);
-    state.effortOpt = effortOption(r?.configOptions);
-    const opt = modelOption(r?.configOptions);
-    // agy 1.5.13 has both: the ids of models.availableModels carry the thinking level (gemini-3.8-flash-low) and take
-    // session/set_model; session/set_config_option ignores them. The config choice serves only an agent with no model list.
-    state.modelConfig = r?.models?.availableModels ? null : opt?.id || null;
-    state.models = r?.models?.availableModels || opt?.models || state.models;
+    const cat = acpModelCatalog(r);
+    state.effortOpt = cat.effortOpt;
+    state.modelConfig = cat.modelConfig;
+    state.models = cat.models.length ? cat.models : state.models;
     state.windows = { ...state.windows, ...windowsOf(r?.models?.availableModels) };
     saveModels();
-    const current = r?.models?.currentModelId || opt?.current;
-    if (state.model && state.model !== current) await setModel(state.model).catch(() => {});
-    else state.model = current || state.model;
+    const current = cat.current;
+    if (state.model) {
+      const split = splitModelEffort(state.model, state.models);
+      if (split.effort && !state.wantEffort) state.wantEffort = split.effort;
+      if (split.base && split.base !== current) await setModel(split.base).catch(() => {});
+      else state.model = current || split.base;
+    } else {
+      state.model = current || state.model;
+    }
     state.transcript = join(dir, `${basename(String(state.session))}.jsonl`);
     if (!notesOnly && (!resume || !existsSync(state.transcript))) writeFileSync(state.transcript, '');
     if (resume && !notesOnly) reopenSubagents();
@@ -477,35 +553,48 @@ function main() {
     out({ type: 'system', subtype: 'init', session_id: state.session, model: state.model, permissionMode: shownMode(), ...(state.effortOpt?.current && { effort: state.effortOpt.current }), slash_commands: SLASH.map(s => s.name), tools: [], mcp_servers: [] });
   };
 
+  // Antigravity ACP supports mid-turn steering: sending session/prompt while a turn runs injects the message after the
+  // active step instead of holding until turn end. Other ACP agents queue locally until the turn finishes.
+  const canSteer = () => agentName() === 'Antigravity';
   const send = async message => {
     const prompt = promptOf(message.content, state.caps?.prompt);
     if (!prompt.length) { out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.session }); return; }
-    if (state.busy) { state.queue.push(message); return; }
+    if (state.busy && !canSteer()) { state.queue.push(message); return; }
+    const steering = state.busy;
     state.busy = true;
+    state.inFlight++;
     state.sent = true;
-    state.planId = `plan-${Date.now()}`; // a plan of this turn gets its own card (unique after a resume too)
-    clearTimeout(state.idleFlush); flush(); // text that agy sent between turns ends before the new turn
+    if (!steering) {
+      state.planId = `plan-${Date.now()}`; // a plan of this turn gets its own card (unique after a resume too)
+      clearTimeout(state.idleFlush); flush(); // text that agy sent between turns ends before the new turn
+    }
     // The message of the user goes into the transcript too: the chat shows it after a reload, and History takes its title from it.
     const said = prompt.filter(b => b.type === 'text').map(b => b.text).join('\n');
     if (said) log('user', { role: 'user', content: said });
-    out({ type: 'stream_event', event: { type: 'message_start' } });
+    if (!steering) out({ type: 'stream_event', event: { type: 'message_start' } });
+    let err = null, res = null;
     try {
-      const r = await call('session/prompt', { sessionId: state.session, prompt });
-      flush();
+      res = await call('session/prompt', { sessionId: state.session, prompt });
+    } catch (e) {
+      err = e;
+    }
+    state.inFlight = Math.max(0, state.inFlight - 1);
+    if (state.inFlight > 0) return; // a newer steering prompt owns the active turn and will emit the final result
+    flush();
+    if (err) {
+      out({ type: 'result', subtype: 'error', is_error: true, result: String(err.message || err), session_id: state.session });
+    } else {
       // The context is what the last model call read: usage_update (Antigravity, DeepSeek Harness) or the last response_completed
       // (Grok) give it. The usage of a turn sums every call of it, so a turn with tool calls would count the context many times.
       // Grok puts the usage of the turn in _meta. DeepSeek Harness reports no usage here.
-      const u = r?.usage || r?._meta?.usage || {};
+      const u = res?.usage || res?._meta?.usage || {};
       const ctx = state.ctx?.used;
       out({ type: 'assistant', message: { role: 'assistant', content: [], usage: ctx != null
         ? { input_tokens: ctx, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: u.outputTokens || 0 }
         : { input_tokens: u.inputTokens || 0, cache_read_input_tokens: u.cachedReadTokens || 0, cache_creation_input_tokens: u.cachedWriteTokens || u.cacheCreationTokens || 0, output_tokens: u.outputTokens || 0 } } });
-      out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.session, total_cost_usd: 0, usage: {}, stop_reason: r?.stopReason,
+      out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.session, total_cost_usd: 0, usage: {}, stop_reason: res?.stopReason,
         ...((state.ctx?.size || state.windows?.[state.model]) && { modelUsage: { [state.model]: { contextWindow: state.ctx?.size || state.windows[state.model] } } }) });
       askOpen();
-    } catch (e) {
-      flush();
-      out({ type: 'result', subtype: 'error', is_error: true, result: String(e.message || e), session_id: state.session });
     }
     state.busy = false;
     state.running.clear();
@@ -554,7 +643,7 @@ function main() {
         out({ type: 'control_cancel_request', request_id: id });
       }
     }
-    if (r.subtype === 'set_model' && r.model) setModel(r.model).then(() => { state.model = r.model; }).catch(() => {});
+    if (r.subtype === 'set_model' && r.model) setModel(r.model).catch(() => {}).then(status);
     if (r.subtype === 'set_permission_mode') setMode(r.mode).catch(() => {}).then(status);
     if (r.subtype === 'set_effort' && r.effort) setEffort(r.effort).catch(() => {}).then(status);
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
@@ -629,12 +718,8 @@ function main() {
         out({ type: 'system', subtype: 'commands', slash_commands: commandHints(u.availableCommands) });
         break;
       case 'config_option_update': {
-        // A model with its own thinking level (agy: set_model of gemini-3.8-flash-low) changes the level: the pill follows.
-        const e = effortOption(u.configOptions);
-        const md = modesOf({ configOptions: u.configOptions });
-        if (e && state.effortOpt) state.effortOpt.current = e.current;
-        if (md && state.modes?.config) state.modes.current = md.current;
-        if (e || md) status();
+        // Switching model can change available/active thinking levels (or remove thought_level for Orchestrator).
+        if (applyConfigOptions(u.configOptions)) status();
         break;
       }
       case 'current_mode_update':

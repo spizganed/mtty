@@ -34,4 +34,10 @@ class SubagentMarksTest {
         assertFalse(marked.subagent)
         assertEquals("{\"resumedAgentId\":\"a1\"}", marked.result)
     }
+
+    @Test fun subagentMetaFormatsHarnessModelAndEffort() {
+        assertEquals("Claude Code · Sonnet 5.5 · medium", subagentMeta("claude", "claude-sonnet-5-5", "medium"))
+        assertEquals("Antigravity · flash", subagentMeta("antigravity", "flash", "default"))
+        assertEquals("Codex", subagentMeta("codex", null, null))
+    }
 }

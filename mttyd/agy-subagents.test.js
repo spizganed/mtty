@@ -70,3 +70,18 @@ test('agyTranscript and agySubagentSteps: a terminal subagent, from its start to
   assert.equal(s.items[0].text, 'Count the files.');
   assert.equal(agySubagentSteps('p', 'agy9.0', brain), null);
 });
+
+test('agySubagents 1.5.21: direct sender message and force-cancel system notice end subagents', () => {
+  const b2 = mkdtempSync(join(tmpdir(), 'agy-brain2-'));
+  const w = (id, path, o) => { const f = join(b2, id, '.system_generated', path); mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, JSON.stringify(o)); };
+  w('p', 'subagents/s1.json', { conversationId: 's1', subagentDescriptor: { typeName: 'research', role: 'Inspector' }, state: 'SUBAGENT_STATE_ALIVE' });
+  w('p', 'subagents/s2.json', { conversationId: 's2', subagentDescriptor: { typeName: 'research', role: 'Stopped' }, state: 'SUBAGENT_STATE_ALIVE' });
+  w('s1', 'messages/m1.json', { sender: 'p', recipient: 's1', timestamp: '2026-12-01T16:18:00Z', sourceMetadata: { tool: { toolCall: { id: 'c1' } } } });
+  w('s2', 'messages/m1.json', { sender: 'p', recipient: 's2', timestamp: '2026-12-01T16:18:00Z', sourceMetadata: { tool: { toolCall: { id: 'c2' } } } });
+  w('p', 'messages/r1.json', { sender: 's1', recipient: 'p', timestamp: '2026-12-01T16:18:30Z', content: 'Summary ready' });
+  w('p', 'messages/c1.json', { sender: 'system', recipient: 'p', timestamp: '2026-12-01T16:19:00Z', content: '[Notice] All your subagents and background tasks have been stopped due to user force cancellation.' });
+  const list = agySubagents('p', b2).sort((x, y) => x.id.localeCompare(y.id));
+  assert.equal(list[0].done, true);
+  assert.equal(list[0].result, 'Summary ready');
+  assert.equal(list[1].done, true);
+});

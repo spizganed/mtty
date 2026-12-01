@@ -57,6 +57,29 @@ export const TOOLS = [
     name: 'open', description: 'Open a link (https:, mailto:, geo: and similar) in the matching app of the phone.',
     inputSchema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] }, call: a => ['open', String(a.url ?? '')],
   },
+  {
+    name: 'delegate',
+    description: 'Run another installed CLI coding agent (claude, codex, opencode, antigravity, pi, pimono, hermes) as a tracked subagent of this chat. The user sees it live in mtty with its icon, model, effort and steps.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        harness: { type: 'string', enum: ['claude', 'codex', 'opencode', 'antigravity', 'pi', 'pimono', 'hermes'], description: 'Target CLI harness' },
+        prompt: { type: 'string', description: 'Clear task prompt for the delegated agent' },
+        role: { type: 'string', description: 'Short 2-5 word title shown in mtty' },
+        model: { type: 'string', description: 'Optional model id for the target harness' },
+        effort: { type: 'string', description: 'Optional effort/thinking level (low, medium, high, xhigh)' },
+        cwd: { type: 'string', description: 'Optional working directory (defaults to session folder)' },
+      },
+      required: ['harness', 'prompt'],
+    },
+    call: a => ['delegate', JSON.stringify({
+      harness: String(a.harness ?? ''), prompt: String(a.prompt ?? ''),
+      ...(a.role ? { role: String(a.role) } : {}),
+      ...(a.model ? { model: String(a.model) } : {}),
+      ...(a.effort ? { effort: String(a.effort) } : {}),
+      ...(a.cwd ? { cwd: String(a.cwd) } : {}),
+    })],
+  },
 ];
 
 /** The name of the agent as the user knows it, from the clientInfo name of `initialize`. */

@@ -33,6 +33,9 @@ data class AgyGroup(val name: String, val limits: List<AgyLimit>)
 /** The answer of `/usage` in agy: [error] is set when it could not read the panel ("Sign in first"). */
 data class AgyUsage(val account: String, val groups: List<AgyGroup>, val error: String?)
 
+/** Antigravity Orchestrator planner and executor models in ~/.gemini/antigravity-cli/settings.json. */
+data class AgyOrchestrator(val planner: String, val executor: String, val planners: List<String>, val executors: List<String>)
+
 /** The state of the "update everything" run. */
 /** The update of the Linux system and the agents: [step] of [steps] done, and the last lines of its output. */
 data class SystemUpdate(
@@ -49,6 +52,7 @@ class AgentSetupClient(private val mttyd: Mttyd) {
     val system = MutableStateFlow(SystemUpdate())
     val agyUsage = MutableStateFlow<AgyUsage?>(null)
     val agyLoading = MutableStateFlow(false)
+    val agyOrchestrator = MutableStateFlow<AgyOrchestrator?>(null)
     /** The step of the agent sign-in that runs now (null before the first answer). */
     val login = MutableStateFlow<AgentLogin?>(null)
     /** The answers of `tools-info`, by agent or module id. An id that is not in the map has no answer yet. */
@@ -69,8 +73,15 @@ class AgentSetupClient(private val mttyd: Mttyd) {
     /** Types a key, an answer or the code of a page into the sign-in window. */
     fun sendLoginText(text: String) = mttyd.send("agent-login-text", "text" to text)
 
-    /** Asks mttyd to read the quotas of Antigravity. It takes up to a minute: [agyLoading] is true until the answer. */
+    /** Asks mttyd to read the quotas of Antigravity via `agy -p /usage`. [agyLoading] is true until the answer. */
     fun checkAgyUsage() { agyLoading.value = true; mttyd.send("agy-usage") }
+    /** Reads the Antigravity Orchestrator planner/executor models from settings.json. */
+    fun loadAgyOrchestrator() = mttyd.send("agy-orchestrator")
+    /** Saves the Antigravity Orchestrator planner and/or executor model to settings.json. */
+    fun setAgyOrchestrator(planner: String? = null, executor: String? = null) = mttyd.send(
+        "agy-orchestrator-set",
+        *listOfNotNull(planner?.let { "planner" to it }, executor?.let { "executor" to it }).toTypedArray(),
+    )
 
     fun refreshAgents() = mttyd.send("agents")
     /** Asks for the version, update, sign-in and size of every installed agent and module. [fresh] asks mttyd to look again. */
@@ -103,6 +114,12 @@ class AgentSetupClient(private val mttyd: Mttyd) {
                         AgyGroup(o.getString("name"), List(l.length()) { j -> l.getJSONObject(j).let { AgyLimit(it.optString("label"), if (it.isNull("pct")) null else it.getDouble("pct"), it.optString("note")) } })
                     } }.orEmpty(),
                     if (m.optBoolean("ok")) null else m.optString("error", "Failed"),
+                )
+            }
+            "agy-orchestrator" -> {
+                fun list(k: String) = m.optJSONArray(k)?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
+                agyOrchestrator.value = AgyOrchestrator(
+                    m.optString("planner"), m.optString("executor"), list("planners"), list("executors"),
                 )
             }
             "tools-info" -> {
