@@ -41,6 +41,8 @@ What each agent (harness) can do in mtty, and how to keep them level. The truth 
 | Task notifications as their own row | yes | no (no task event) | no | no | no | Antigravity (a subagent that ended) | no |
 | Resume from History | yes | yes | yes | yes | yes | both modes (Antigravity), chat only (Cursor) | chat only |
 | Slash hints | yes | yes | yes | yes | yes | yes | yes |
+| Voice mode (the wave button; dictation in, Read Aloud out; `VoiceMode.kt`) | yes | yes | yes | yes | yes | yes | yes |
+| Working mark and the moving "Thinking" label | yes | yes | yes | yes | yes | yes | yes |
 | Context and tokens in the usage | yes | yes | yes (the window from the models.dev catalog) | yes | yes | Antigravity yes (`usage_update`), Grok yes (`response_completed`), Cursor no (its ACP sends no usage) | yes (`usage_update`) |
 | Usage limit card, continues by itself | yes (plan limits, limit line) | yes (error of the turn) | yes (error of the turn) | yes (error of the turn) | yes (error of the turn) | yes (error of the turn) | yes (error of the turn) |
 | Usage history (all chats: days, weeks, hours, models, folders) | yes | yes | yes | yes | yes (its database, one record for each session and model) | Antigravity yes (its transcripts), Grok, Cursor no | no |

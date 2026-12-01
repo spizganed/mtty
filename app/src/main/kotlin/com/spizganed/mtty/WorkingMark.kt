@@ -43,9 +43,11 @@ fun WorkingMark(size: Dp, modifier: Modifier = Modifier) {
         0f, 1f, infiniteRepeatable(tween(MARK_LOOP_MS, easing = LinearEasing)), label = "markClock",
     )
     val count = if (size < MARK_SMALL) MARK_EMBERS_SMALL else MARK_EMBERS
+    // A big mark (voice mode) needs more strokes per trail, or the trail shows as a row of beads.
+    val segments = if (size >= MARK_BIG) MARK_SEGMENTS_BIG else MARK_SEGMENTS
     val seeds = remember(count) { fibonacciSphere(count) }
     // Work arrays made once: a draw allocates nothing.
-    val poses = remember(count) { Array(MARK_SEGMENTS + 1) { FloatArray(count * 3) } }
+    val poses = remember(count, segments) { Array(segments + 1) { FloatArray(count * 3) } }
     val order = remember(count) { IntArray(count) }
     val base = p.accent
     val rim = remember(base) { lerp(base, Color.White, MARK_RIM) }
@@ -57,7 +59,7 @@ fun WorkingMark(size: Dp, modifier: Modifier = Modifier) {
         val stroke = half * MARK_STROKE
         // Pose every ember at now and at a few moments before, then draw each trail back to front: thin and dim at its tail,
         // full at its head.
-        for (s in 0..MARK_SEGMENTS) pose(seeds, t - MARK_TRAIL * s / MARK_SEGMENTS, poses[s])
+        for (s in 0..segments) pose(seeds, t - MARK_TRAIL * s / segments, poses[s])
         val now = poses[0]
         // Back to front: an insertion sort of the ember numbers by depth (few embers, no boxing).
         for (j in 0 until count) {
@@ -66,13 +68,13 @@ fun WorkingMark(size: Dp, modifier: Modifier = Modifier) {
             order[k] = j
         }
         for (i in order) {
-            for (s in MARK_SEGMENTS downTo 1) {
+            for (s in segments downTo 1) {
                 val a = poses[s]; val b = poses[s - 1]
                 val z = b[i * 3 + 2]
                 val near = (z + 1f) / 2f
                 val k = MARK_FOCAL / (MARK_FOCAL - z)
                 val ka = MARK_FOCAL / (MARK_FOCAL - a[i * 3 + 2])
-                val fresh = 1f - (s - 1f) / MARK_SEGMENTS
+                val fresh = 1f - (s - 1f) / segments
                 val from = Offset(center.x + a[i * 3] * radius * ka, center.y + a[i * 3 + 1] * radius * ka)
                 val to = Offset(center.x + b[i * 3] * radius * k, center.y + b[i * 3 + 1] * radius * k)
                 val ink = lerp(base, rim, near * near).copy(alpha = (MARK_BACK + (1f - MARK_BACK) * near) * fresh)
@@ -156,6 +158,8 @@ private const val MARK_STILL = 0.04f
 /** The trail of an ember, as a part of the loop (about 290 ms), drawn in [MARK_SEGMENTS] strokes that thin to [MARK_TAIL]. */
 private const val MARK_TRAIL = 0.03f
 private const val MARK_SEGMENTS = 6
+private const val MARK_SEGMENTS_BIG = 18
+private val MARK_BIG = 64.dp
 private const val MARK_TAIL = 0.35f
 private const val MARK_RADIUS = 0.62f
 private const val MARK_STROKE = 0.13f

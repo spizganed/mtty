@@ -354,15 +354,15 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
- * The mark of the app: the head cut out, with the eyes as holes. It is the same shape in the top bar pill,
- * on the launcher icon and in the notifications. The height sets the size; the width follows the picture.
+ * The mark of the app: the cat head as a terminal window, the prompt cut out (art/icon.py). It is the same shape on the
+ * launcher icon and in the notifications. The height sets the size; the width follows the picture.
  */
 @Composable
 internal fun LogoHead(height: Int, tint: Color = MaterialTheme.colorScheme.onSurface) {
     Image(
         painterResource(R.drawable.logo_head_cut), null,
-        // The picture is 684 x 580: the width follows the height.
-        Modifier.height(height.dp).aspectRatio(684f / 580f),
+        // The picture is 46 x 56.5: the width follows the height.
+        Modifier.height(height.dp).aspectRatio(46f / 56.5f),
         colorFilter = ColorFilter.tint(tint),
     )
 }

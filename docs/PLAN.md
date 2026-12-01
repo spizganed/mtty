@@ -72,7 +72,7 @@ A model on the phone reads slowly; the harness hints and the Local AI page say s
 
 ## Logo and icons
 
-- The black cat head with no whiskers: `art/head-mono-launcher.svg` (the mark), `art/icons.py` (makes `art/icon.svg`, the Android drawables and `colors.xml`). It shows in the launcher icon (adaptive, with a monochrome layer), the notification icon, the splash, the top bar and the README.
+- The mark: the cat head as a terminal window, black, with an orange prompt (`>` and the cursor). `art/icon.py` makes the launcher icon (adaptive, with a monochrome layer), the notification icon, the splash, the logo in the app (`logo_head_cut`) and `art/icon.svg` (the README, the web site). `art/icons.py` writes `colors.xml`.
 - `Brands.kt` draws brand marks of harnesses, models and providers from Simple Icons (CC0) and Lobe Icons (MIT), each in its real brand colour, never the accent. Claude Code (the agent, `claudecode`) has the Claude Code mascot; the Claude models and Anthropic have the Claude mark.
 
 ## Publish rules

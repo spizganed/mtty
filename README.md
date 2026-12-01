@@ -1,4 +1,4 @@
-<p align="center"><img src="art/icon.svg" width="160" alt="mtty: a black cat head on orange"></p>
+<p align="center"><img src="art/icon.svg" width="160" alt="mtty: a cat head shaped as a terminal window, on orange"></p>
 
 # mtty
 

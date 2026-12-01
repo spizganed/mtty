@@ -61,3 +61,23 @@ open(RES + "ic_notify.xml", "w").write(vector(group(cut.replace("#FFFFFFFF", "#F
     '<group android:pivotX="54" android:pivotY="52.5" android:scaleX="1.0" android:scaleY="1.0">',
     '<group android:translateX="-6.5" android:translateY="-5.5" android:scaleX="0.34" android:scaleY="0.34">'), size=24, view=24))
 print("written")
+
+# The SVG icon for the README and the web site: the orange disc with the head, 1024 px.
+svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="1024" height="1024">'
+       '<circle cx="54" cy="54" r="54" fill="#FF9F0A"/>'
+       f'<g transform="translate({PIVOT[0]} {PIVOT[1]}) scale({SCALE * 1.04}) translate({-PIVOT[0]} {-PIVOT[1]})">'
+       f'<path fill="#000" d="{HEAD}"/>'
+       f'<path fill="none" stroke="#FF9F0A" stroke-width="{STROKE}" stroke-linecap="round" stroke-linejoin="round" '
+       f'd="M{CHEVRON[0][0]},{CHEVRON[0][1]} L{CHEVRON[1][0]},{CHEVRON[1][1]} L{CHEVRON[2][0]},{CHEVRON[2][1]}"/>'
+       f'<path fill="#FF9F0A" d="{cursor_rect()}"/></g></svg>\n')
+for f in ("art/icon.svg", "docs/img/icon.svg"):
+    open(f, "w").write(svg)
+
+# The head alone on a transparent ground, the prompt as holes: the mark in the app (LogoHead). The view box is the box of the
+# head (x 31 to 77, y 23.5 to 80), so the height sets the size and the width follows (46 : 56.5).
+logo = ('<?xml version="1.0" encoding="utf-8"?>\n<!-- Made by art/icon.py. Do not edit. -->\n'
+        '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
+        '    android:width="22.8dp" android:height="28dp" android:viewportWidth="46" android:viewportHeight="56.5">\n'
+        '  <group android:translateX="-31" android:translateY="-23.5">\n'
+        f'{cut.replace("#FFFFFFFF", "#FF000000")}  </group>\n</vector>\n')
+open(RES + "logo_head_cut.xml", "w").write(logo)

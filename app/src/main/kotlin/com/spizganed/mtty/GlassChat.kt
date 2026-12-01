@@ -1,5 +1,6 @@
 package com.spizganed.mtty
 
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material.icons.automirrored.rounded.Login
@@ -236,8 +237,11 @@ fun GlassChat(
             android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
+    // Voice mode (VoiceMode.kt): the wave button of the empty box opens it.
+    var voiceMode by remember { mutableStateOf(false) }
+    var micFor by remember { mutableStateOf("dictation") }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) listen() else android.widget.Toast.makeText(context, "Voice input needs the microphone permission.", android.widget.Toast.LENGTH_SHORT).show()
+        if (ok) { if (micFor == "voice") voiceMode = true else listen() } else android.widget.Toast.makeText(context, "Voice input needs the microphone permission.", android.widget.Toast.LENGTH_SHORT).show()
     }
     // The shells that Claude Code left in the background (the footer count; chat only names them by call id).
     var shellsOpen by remember { mutableStateOf(false) }
@@ -497,7 +501,8 @@ fun GlassChat(
             var boxFocus by remember { mutableStateOf(false) }
             val grown = boxFocus || draft.isNotEmpty() || attachments.isNotEmpty()
             val sendShown = draft.isNotBlank() || attachments.isNotEmpty() || busy
-            val ends = (if (voiceOn) 1 else 0) + (if (sendShown) 1 else 0)
+            val waveShown = voiceOn && !sendShown && session?.ready == true
+            val ends = (if (voiceOn) 1 else 0) + (if (sendShown || waveShown) 1 else 0)
             val insetStart by androidx.compose.animation.core.animateDpAsState(if (grown) GlassTokens.gap else BOX_BUTTON + Space.xs, GlassMotion.settle(), label = "boxStart")
             val insetEnd by androidx.compose.animation.core.animateDpAsState(if (grown) GlassTokens.gap else (BOX_BUTTON + 2.dp) * ends + Space.xs, GlassMotion.settle(), label = "boxEnd")
             val insetBottom by androidx.compose.animation.core.animateDpAsState(if (grown) BOX_BUTTON + Space.xs else 10.dp, GlassMotion.settle(), label = "boxBottom")
@@ -540,7 +545,7 @@ fun GlassChat(
                             listening -> dictation.stop()
                             !dictation.available -> android.widget.Toast.makeText(context, "No speech service on this phone", android.widget.Toast.LENGTH_SHORT).show()
                             androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED -> listen()
-                            else -> askMic.launch(android.Manifest.permission.RECORD_AUDIO)
+                            else -> { micFor = "dictation"; askMic.launch(android.Manifest.permission.RECORD_AUDIO) }
                         }
                     }.semantics { contentDescription = if (listening) "Stop listening" else "Speak a message" },
                     contentAlignment = Alignment.Center,
@@ -549,6 +554,24 @@ fun GlassChat(
                     val pulse by androidx.compose.animation.core.animateFloatAsState(if (listening) 0.7f + 0.5f * voiceLevel else 0f, GlassMotion.fade(), label = "voice")
                     if (pulse > 0f) Box(Modifier.size(BOX_BUTTON).graphicsLayer { scaleX = pulse; scaleY = pulse }.clip(CircleShape).background(p.accent.copy(alpha = 0.25f)))
                     Icon(Icons.Rounded.Mic, null, Modifier.size(22.dp), tint = if (listening) p.accent else p.secondary)
+                }
+                // Voice mode, as the Claude app has it: the wave button sits where Send is while the box is empty.
+                AnimatedVisibility(
+                    waveShown,
+                    enter = scaleIn(GlassMotion.settle(), initialScale = 0.6f) + fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandHorizontally(GlassMotion.settle()),
+                    exit = scaleOut(GlassMotion.fade(), targetScale = 0.6f) + fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkHorizontally(GlassMotion.settle()),
+                ) {
+                    Box(
+                        Modifier.padding(2.dp).pressScale().size(36.dp).clip(CircleShape).background(p.accent.copy(alpha = GlassTokens.FILL))
+                            .clickable(role = Role.Button) {
+                                when {
+                                    !dictation.available -> android.widget.Toast.makeText(context, "No speech service on this phone", android.widget.Toast.LENGTH_SHORT).show()
+                                    androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED -> voiceMode = true
+                                    else -> { micFor = "voice"; askMic.launch(android.Manifest.permission.RECORD_AUDIO) }
+                                }
+                            }.semantics { contentDescription = "Voice mode" },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Rounded.GraphicEq, null, Modifier.size(20.dp), tint = p.accentText) }
                 }
                 AnimatedVisibility(
                     sendShown,
@@ -579,6 +602,15 @@ fun GlassChat(
         // The errors of the agent show over the composer.
         snackbar?.let { GlassSnackbarHost(it, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomBar)) }
         subagentOpen?.let { t -> SubagentScreen(t) { subagentOpen = null } }
+        if (voiceMode) {
+            val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
+            val newest = items.lastOrNull { it is ChatItem.Reply && it.id != "live" } as ChatItem.Reply?
+            VoiceMode(
+                dictation, busy = working != null || session?.busy == true, reply = newest?.let { it.key to it.text },
+                voiceDir = prefs.getString(VoicePrefs.TTS_DIR, "").orEmpty(), speed = prefs.getFloat(VoicePrefs.TTS_SPEED, 1f),
+                onSend = { text -> pinned = true; mttyd.sendMessage(text, emptyList(), text) },
+            ) { voiceMode = false }
+        }
         GlassSheet(shellsOpen, onDismiss = { shellsOpen = false }) { _ -> GlassShells(backgroundTasks(items, session)) }
         GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ ->
             GlassModels(

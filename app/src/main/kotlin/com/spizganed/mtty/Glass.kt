@@ -145,8 +145,8 @@ object GlassTokens {
     val smallButton: Dp = 32.dp
     /** Ours: the alpha of a popup menu and an alert: see-through, and the text still reads over a busy chat. */
     const val POPUP_ALPHA = 0.86f
-    /** Ours: the alpha of the dark fill of the menu drawer: the screen shows through only faintly: at 0.84 the text behind fought the rows (no blur source in the overlay). */
-    const val DRAWER_FILL = 0.94f
+    /** Ours: the alpha of the dark fill of the menu drawer: the screen shows through only faintly: at 0.84 and 0.94 the text behind still showed (no blur source in the overlay). */
+    const val DRAWER_FILL = 0.97f
     /** Ours: the wash of the label colour under a selected flat row (the session on screen in the drawer). */
     const val SELECTED = 0.12f
     /** Apple, HIG Typography: iOS text styles at the default size, in points (size, leading). Weights are Apple's. */
