@@ -462,6 +462,8 @@ fun SettingsScreen(
                 SettingsPage.ChildLimit -> ChildLimitPanel()
                 SettingsPage.Guide -> { SetupGuidePanel { openFrom(SettingsPage.Guide, SettingsPage.Linux) }; GlassGroup { row { GlassRow("More guides", icon = Icons.Rounded.MenuBook, chevron = true, onClick = onGuides) } } }
                 SettingsPage.Models -> {
+                    // A chat-only agent writes its list when its first chat starts: ask again when the page opens.
+                    LaunchedEffect(Unit) { mttyd.harness.value.forEach { mttyd.send("models", "harness" to it) } }
                     GlassGroup { row { GlassRow("Local AI", icon = Icons.Rounded.Memory, chevron = true) { openFrom(SettingsPage.Models, SettingsPage.Local) } } }
                     var open by remember { mutableStateOf(emptySet<String>()) }
                     models.filter { (h, m) -> m.list.isNotEmpty() && !h.startsWith("claude_") && modelsOf.let { it == null || h in modelSources(it) } }.forEach { (harness, m) ->

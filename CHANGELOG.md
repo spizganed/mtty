@@ -6,6 +6,11 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 1.4.1
+
+- Fix the model sheet of a chat: it asks for the current model list each time it opens, so the model name, the effort row and the model choices work again in the full screen app. The pill shows the model name, not its id.
+- Settings, Models asks for the lists when it opens.
+
 ## 1.4.0
 
 - Antigravity gets full chat support: clean model names with per-model effort levels (including Extra on Neon and Hydrogen, and hidden effort on Orchestrator), mid-turn steering for queued messages, permission mode on New Chat (without the broken Auto sandbox), Orchestrator Planner and Executor pickers in Settings, and a Skills page.

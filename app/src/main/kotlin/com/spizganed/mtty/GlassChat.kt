@@ -1273,6 +1273,8 @@ private fun GlassModels(
     var query by remember { mutableStateOf("") }
     // The model pill over the message box opens a short sheet: the model, the effort and the permission mode (the user asked).
     val quick = focus == "model"
+    // The list can be older than the chat (see SessionLinkEffects): the open sheet asks for the current one.
+    if (quick) LaunchedEffect(window) { mttyd.send("models", "harness" to window) }
     Column(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
         if (!quick) session?.let { ChatSheetHead(it) }
         if (quick && models == null) { GlassNote("Loading"); return@Column }

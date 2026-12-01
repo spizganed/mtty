@@ -240,6 +240,12 @@ internal fun SessionLinkEffects(link: Mttyd, term: Term, name: String?, follow: 
         window?.let { link.send("models", "harness" to it) }
     }
     LaunchedEffect(connected) { if (connected) link.agentSetup.refreshAgents() }
+    // A chat-only agent (Antigravity and the other ACP agents) writes its model list when its bridge starts, after this screen first
+    // asked. The first status names the model in use: when the list lacks it, ask again, so the pill and the sheet show its name.
+    val modelId = link.usage.collectAsState().value?.modelId
+    LaunchedEffect(window, modelId, connected) {
+        if (connected && window != null && modelId != null && link.models.value[window]?.list.orEmpty().none { selected(it, modelId) }) link.send("models", "harness" to window)
+    }
 }
 
 /**
