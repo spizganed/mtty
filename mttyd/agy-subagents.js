@@ -112,23 +112,33 @@ export function agyEndNotice(sub) {
 }
 
 const TASK_END = /^Task id "([^"]+)" (finished|was canceled) with result:\n?([\s\S]*?)(?:\nLog: \S+)?$/;
+const TASK_FORCE_STOP = /All your subagents and background tasks have been stopped/i;
 
 /**
  * The background tasks of the agy conversation [chat] that ended: [{ id, status, code, result }]. A task id is
  * "<chat>/task-<n>". agy writes one message to the conversation when a task ends (messages/*.json, sender is the task).
- * status: completed (exit 0), failed (exit not 0), stopped (canceled).
+ * status: completed (exit 0), failed (exit not 0), stopped (canceled). Force-cancel notices yield id "*".
  */
 export function agyTaskEnds(chat, brain = AGY_BRAIN) {
   if (!ID.test(chat || '')) return [];
   const out = [];
+  let stoppedAt = -1;
   for (const f of list(join(gen(brain, chat), 'messages'))) {
     const m = json(join(gen(brain, chat), 'messages', f));
-    const hit = m && typeof m.content === 'string' && TASK_END.exec(m.content.trim());
+    if (!m || typeof m.content !== 'string') continue;
+    const text = m.content.trim();
+    if (TASK_FORCE_STOP.test(text)) {
+      const t = Date.parse(m.timestamp || '') || 0;
+      if (t > stoppedAt) stoppedAt = t;
+      continue;
+    }
+    const hit = TASK_END.exec(text);
     if (!hit) continue;
     const result = hit[3].replace(/^Command exited with code \d+\.\s*(?:Command output:\s*)?/, '').trim();
     const code = /^Command exited with code (\d+)/.exec(hit[3])?.[1];
     out.push({ id: hit[1], status: hit[2] === 'was canceled' ? 'stopped' : code && code !== '0' ? 'failed' : 'completed', code: code === undefined ? null : Number(code), result });
   }
+  if (stoppedAt >= 0) out.push({ id: '*', status: 'stopped', code: null, result: '', at: stoppedAt });
   return out;
 }
 

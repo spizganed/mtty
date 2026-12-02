@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.InsertDriveFile
@@ -115,6 +116,11 @@ internal fun StorageSpace(mttyd: Mttyd) {
         header = if (items.isEmpty()) "Clean Up" else "Clean Up · ${bytesText(items.sumOf { it.bytes })}",
         footer = cleaned?.let { "Freed ${bytesText(it.second)}." } ?: "Builds and installs make these again when they need them.",
     ) {
+        if (items.isNotEmpty()) row {
+            GlassActionRow("Clean All", icon = Icons.Rounded.DeleteSweep, destructive = true) {
+                asking = CleanAsk("Clean all (${items.size} items, ${bytesText(items.sumOf { it.bytes })})?", items.joinToString("\n") { "${it.label} (${bytesText(it.bytes)})" }) { items.forEach { it.ask.go() } }
+            }
+        }
         items.forEach { c ->
             row {
                 GlassRow(c.label, detail = c.detail, copy = false, trailing = {

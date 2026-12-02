@@ -15,6 +15,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** [mode] is the Claude Code permission mode. [prompt] is the choice on the screen, if any. */
@@ -280,6 +281,18 @@ data class SkillInfo(val name: String, val description: String, val path: String
 /** The skills page of [harness]: [canCommandOnly] the agent reads the switch; [shared] the Claude Code skills work here by /name too. */
 data class AgentSkills(val harness: String, val list: List<SkillInfo>, val canCommandOnly: Boolean, val shared: Boolean, val error: String? = null)
 
+/** One MCP server of an agent ([McpListPage]). [env] and [headers] are the key names only: mttyd never sends a secret value. */
+data class McpServer(val name: String, val transport: String, val enabled: Boolean, val builtin: Boolean, val command: String?, val args: List<String>, val url: String?, val env: List<String>, val headers: List<String>)
+
+/** The MCP servers of [harness]; [error] is the last failure of a save. */
+data class AgentMcp(val harness: String, val supported: Boolean, val servers: List<McpServer>, val error: String? = null)
+
+/** One setting of an agent CLI. [value] by [type]: bool Boolean, string String, list List<String>, strings/flags/plugins Map<String, Any?>, permissions Map with "allow" and "deny" lists; null: not set. */
+data class ConfigField(val key: String, val type: String, val options: List<String>, val value: Any?)
+
+/** The CLI settings page of [harness]: [hooks] are read-only (event to count). */
+data class AgentConfig(val harness: String, val supported: Boolean, val fields: List<ConfigField>, val hooks: List<Pair<String, Int>>, val error: String? = null)
+
 /** The label of a chat that another process runs (a `claude -p` job, an agent in another terminal). */
 const val OUTSIDE_LABEL = "Running outside mtty"
 
@@ -308,6 +321,9 @@ enum class Send { Sending, Sent, Failed }
 
 /** How long a sent message waits for the answer "sent" of mttyd. Then its bubble turns red and a tap sends it again. */
 internal const val SEND_ACK_MS = 20_000L
+
+/** How long a command waits for the link before it fails with "No link to the Linux system". */
+internal const val LINK_WAIT_MS = 6_000L
 
 /** An attached file in a sent text: "@/tmp/mtty-attach/NAME" (mttyd upload). */
 private val ATTACH_TAG = Regex("""@\S*/mtty-attach/\S+\s*""")
@@ -456,6 +472,17 @@ class Mttyd(private val url: String) {
     /** The skills of one agent (Settings, an agent, Skills), and the text of one SKILL.md (path to text; null text: not readable). */
     val skills = MutableStateFlow<AgentSkills?>(null)
     val skillText = MutableStateFlow<Pair<String, String?>?>(null)
+    /** The MCP servers and the CLI settings of one agent (Claude Code, Antigravity); mttyd answers every request with the new state. */
+    val mcpServers = MutableStateFlow<AgentMcp?>(null)
+    val agentConfig = MutableStateFlow<AgentConfig?>(null)
+    fun listMcp(harness: String) = send("mcp", "harness" to harness, "action" to "list")
+    /** [fields]: name, oldName, transport, enabled, command, args, url, env, headers (a JSONObject; a null value keeps the stored secret). */
+    fun saveMcp(harness: String, vararg fields: Pair<String, Any?>) = send("mcp", "harness" to harness, "action" to "save", *fields)
+    fun removeMcp(harness: String, name: String) = send("mcp", "harness" to harness, "action" to "remove", "name" to name)
+    fun toggleMcp(harness: String, name: String, enabled: Boolean) = send("mcp", "harness" to harness, "action" to "toggle", "name" to name, "enabled" to enabled)
+    fun loadAgentConfig(harness: String) = send("agent_config", "harness" to harness)
+    /** [set] maps a setting key to its new value, or to JSONObject.NULL to remove the key. */
+    fun setAgentConfig(harness: String, set: Map<String, Any?>) = send("agent_config", "harness" to harness, "set" to JSONObject(set.mapValues { it.value ?: JSONObject.NULL }))
     /** The answer to chat-size: the tokens of a saved chat before a resume. */
     val chatSize = MutableStateFlow<ChatSize?>(null)
     val usageHistory = MutableStateFlow<UsageHistory?>(null)
@@ -663,6 +690,7 @@ class Mttyd(private val url: String) {
                 ScheduleAlarm.wakeAt.takeIf { it > 0 }?.let { ScheduleAlarm.wakeAt = 0; send("schedule-wake", "at" to it) }
                 // The requests for state that came while the link was down.
                 pending.drain().forEach { webSocket.send(it) }
+                flushQueued(webSocket)
                 localAi.refresh()
                 // A request that the drop lost: ask again for each image that still loads.
                 images.filterValues { it is Pic.Loading }.keys.forEach { send("image", "src" to it) }
@@ -849,6 +877,28 @@ class Mttyd(private val url: String) {
                 skills.value = AgentSkills(m.getString("harness"), (0 until (list?.length() ?: 0)).map { i ->
                     list!!.getJSONObject(i).let { o -> SkillInfo(o.getString("name"), o.optString("description"), o.getString("path"), o.text("group"), o.optBoolean("commandOnly"), o.optLong("modified")) }
                 }, m.optBoolean("commandOnly"), m.optBoolean("shared"), m.text("error"))
+            }
+            "mcp" -> {
+                val list = m.optJSONArray("servers")
+                fun strs(o: JSONObject, k: String) = o.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+                mcpServers.value = AgentMcp(m.getString("harness"), m.optBoolean("supported"), (0 until (list?.length() ?: 0)).map { i ->
+                    list!!.getJSONObject(i).let { o -> McpServer(o.getString("name"), o.optString("transport", "stdio"), o.optBoolean("enabled", true), o.optBoolean("builtin"), o.text("command"), strs(o, "args"), o.text("url"), strs(o, "env"), strs(o, "headers")) }
+                }, m.text("error"))
+            }
+            "agent_config" -> {
+                fun plain(v: Any?): Any? = when (v) {
+                    is JSONArray -> (0 until v.length()).map { plain(v.get(it)) }
+                    is JSONObject -> v.keys().asSequence().associateWith { plain(v.get(it)) }
+                    JSONObject.NULL -> null
+                    else -> v
+                }
+                val list = m.optJSONArray("fields")
+                val hooks = m.optJSONArray("hooks")
+                agentConfig.value = AgentConfig(m.getString("harness"), m.optBoolean("supported"), (0 until (list?.length() ?: 0)).map { i ->
+                    list!!.getJSONObject(i).let { o ->
+                        ConfigField(o.getString("key"), o.getString("type"), o.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(), plain(o.opt("value")))
+                    }
+                }, (0 until (hooks?.length() ?: 0)).map { i -> hooks!!.getJSONObject(i).let { it.getString("event") to it.optInt("count") } }, m.text("error"))
             }
             "skill-text" -> skillText.value = m.getString("path") to m.text("text")
             "history-peek" -> {
@@ -1180,8 +1230,37 @@ class Mttyd(private val url: String) {
         val attempt = ++out.attempt
         val json = JSONObject().put("t", "send").put("text", out.text).put("files", org.json.JSONArray(out.files)).put("cid", cid)
         // No link: say so now. Requests for state wait for the link (PendingRequests); a message must not go in late unseen.
+        // The link is starting or back in a moment: the message waits for it ([LINK_WAIT_MS]).
+        if (!connected.value && !shut) return queue(json.toString(), cid)
         if (!connected.value || ws?.send(json.toString()) != true) return sendState(cid, Send.Failed, "No link to the Linux system")
+        awaitAck(cid, attempt)
+    }
+
+    private fun awaitAck(cid: String, attempt: Int) =
         main.postDelayed({ if (outbox[cid]?.attempt == attempt) sendState(cid, Send.Failed, "No answer from the Linux system") }, SEND_ACK_MS)
+
+    /** A command of [send] or [deliver] that waits for the link. [cid]: the message it carries, if any. */
+    private class PendingCmd(val text: String, val cid: String?)
+    private val queued = ArrayList<PendingCmd>()
+
+    /** Holds [text] until the link opens. After [LINK_WAIT_MS] with no link, it fails with the visible error. */
+    private fun queue(text: String, cid: String?) {
+        val item = PendingCmd(text, cid)
+        synchronized(queued) { queued += item }
+        main.postDelayed({
+            if (synchronized(queued) { queued.remove(item) }) {
+                if (cid != null) sendState(cid, Send.Failed, "No link to the Linux system") else noLink()
+            }
+        }, LINK_WAIT_MS)
+    }
+
+    /** The link is open: sends the queued commands in order. */
+    private fun flushQueued(webSocket: WebSocket) {
+        val items = synchronized(queued) { queued.toList().also { queued.clear() } }
+        for (q in items) {
+            if (!webSocket.send(q.text)) { if (q.cid != null) sendState(q.cid, Send.Failed, "No link to the Linux system") else noLink(); continue }
+            q.cid?.let { cid -> outbox[cid]?.let { awaitAck(cid, it.attempt) } }
+        }
     }
 
     /** Sets the way of the bubble of [cid]. A message with no bubble (files only) that fails shows its error as an event. */
@@ -1285,7 +1364,8 @@ class Mttyd(private val url: String) {
      */
     /**
      * Sends one message to mttyd. With no link, a request for state waits for the link ([PendingRequests]), a view signal
-     * ([QUIET]) goes, and any other action fails with an error that the user sees: it is not done. False: it did not go.
+     * ([QUIET]) goes, and any other action waits up to [LINK_WAIT_MS] for the link, then fails with an error that the user
+     * sees (at once when the link is shut). False: it did not go.
      */
     fun send(type: String, vararg fields: Pair<String, Any?>): Boolean {
         val o = JSONObject().put("t", type)
@@ -1293,6 +1373,7 @@ class Mttyd(private val url: String) {
         val text = o.toString()
         if (!connected.value && pending.keep(type, o.optString("harness").ifEmpty { o.optString("path") }.ifEmpty { null }, text)) return true
         if (connected.value && ws?.send(text) == true) return true
+        if (type !in QUIET && !shut) { queue(text, null); return true }
         if (type !in QUIET) noLink()
         return false
     }

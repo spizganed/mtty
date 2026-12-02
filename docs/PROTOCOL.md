@@ -61,6 +61,8 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `chat-size` | `harness`, `id` | The size of a saved chat before a resume (`chatsize.js`). Replies `chat-size`: `id`, `harness`, `tokens`, `exact`, `window`. Claude Code and Codex: `exact` true, the context of the last turn (Claude: input, cache read, cache write and output of the last usage; Codex: the last `token_count`, with `window`). Other file stores: an estimate, the file size / 6. A chat in a database (OpenCode, Hermes) or not found: `tokens` null. The app asks before a resume of 100,000 tokens or more (`BIG_CHAT_TOKENS`) |
 | `history-peek` | `harness`, `id` | The messages of an earlier chat for its read-only preview. Replies `history-peek`: `harness`, `id`, `messages` of `{ role, text }` (`role` is `user` or `assistant`). Tools and thinking stay out. It sends the newest 300 messages, each cut to 6000 characters. File stores are read line by line (`search.js` `lineMessage`); OpenCode and Hermes are read from their databases. A chat that is not found gives an empty list |
 | `skills` | `harness` | The skills page of an agent. Replies `skills`: `harness`, `list` of `{ name, description, path, group, commandOnly, modified }` (the SKILL.md folders that the agent reads; `group` is the category folder of a Hermes skill), `commandOnly` (true: the agent reads the switch "only by /name", Claude Code only), `shared` (true for Codex and OpenCode: mtty's bridges also take the Claude Code skills by /name) |
+| `mcp` | `action` (`list`, `save`, `remove`, `toggle`), `harness` (`claude`, `antigravity`), `name`, and for `save` the server fields | The MCP servers of the user for an agent (`mttyd/mcp.mjs`). Claude Code: `~/.claude.json`. Antigravity: `~/.config/mtty/agy-mcp.json`. A write changes only `mcpServers` and `mttyDisabledMcpServers`. Replies `mcp`: `harness`, `supported`, `servers` of `{ name, transport, command, args, url, env, headers, enabled, builtin }` (`env` and `headers` list keys only: no secret leaves mttyd), `error` |
+| `agent_config` | `harness` (`claude`, `antigravity`), `set` (optional map key to value; null removes the key) | The safe CLI settings of an agent (`mttyd/agent-config.mjs`). Only the keys in `FIELDS` are read or written; other keys and login files stay untouched. Without `set` it lists. Replies `agent_config`: `harness`, `supported`, `fields` of `{ key, type, options?, value }`, `hooks` (Claude Code: a summary of its hooks), `error` |
 | `skill-command-only` | `harness`, `path`, `on` | Sets or removes `disable-model-invocation: true` in the front matter of that SKILL.md. Only a SKILL.md in a skill folder of an agent. Replies `skills` for `harness`, with `error` when it failed |
 | `skill-text` | `path` | Replies `skill-text`: `path`, `text` (the file, at most 256 KB), or null `text` when it is not a skill file |
 | `history-hide` | `id` | Removes an earlier chat from History. mttyd adds the id to `hidden-chats.json` in its config folder; `history` and `history-search` leave it out. The file of the agent stays. Replies `history` |
@@ -160,6 +162,15 @@ The status line command saves the status JSON to `~/.cache/mtty/status/<session>
 The table `HARNESS` in `server.js` maps harness names to commands. `~/.config/mtty/harness.json` adds or overrides names.
 A command with `CLAUDE_CONFIG_DIR=<dir> claude` is a Claude Code account of its own: own login and chats, shared `CLAUDE.md`, skills, commands, agents and project memory with `~/.claude`.
 Tmux sessions use their own server: `tmux -L mtty attach`. mttyd removes `SSH_*`, `CLAUDE*` and `TMUX*` from the window environment.
+
+## Hook bridge
+
+Claude Code runs the bridge for the `PermissionRequest` and `Notification` hook events and sends the event as JSON on stdin. The bridge is `mttyd/prebuilt/mtty-hook` (C, `tools/mtty-hook/mtty-hook.c`). When that file is missing, `node mttyd/hook.mjs` runs: it has the same files and the same output. All files sit next to `$MTTY_STATUS`:
+
+- `.log`: one JSON line for each event: `at`, `event`, `tool`, and `type` or `note`.
+- `.notify`: a `Notification` event as `{ at, type, message }` (`message` is 300 characters at most).
+- `.perm.<id>.json`: a `PermissionRequest` as `{ at, pid, tool, input, suggestions, mode }`. The bridge writes it with a rename and waits for `.perm.<id>.answer`. `ExitPlanMode` is not held: the terminal screen shows the plan.
+- The answer `{ behavior: allow|deny, updatedInput?, updatedPermissions?, message? }` becomes the `hookSpecificOutput` decision on stdout. An answer with no `behavior` gives no output: Claude Code asks in the terminal. The bridge removes both files on exit, also on SIGTERM and SIGINT.
 
 ## Shell hooks and the command log
 

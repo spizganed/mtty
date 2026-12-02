@@ -5,7 +5,7 @@
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { writeAtomic } from './atomic.js';
 import { subagentStats } from './subagent-stats.js';
 import { toolInput, toolName } from './tools.js';
@@ -314,6 +314,17 @@ export function delegateSteps(session, id, parseLines, root = DELEGATES_DIR) {
   };
 }
 
+/** Pure: first 200 chars of whitespace-normalized [prompt], used as fallback prefix match. */
+export function promptHead(prompt) {
+  return String(prompt || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+}
+
+/** Pure: 8-char sha1 prefix of trimmed [prompt] for exact tool-call matching. */
+export function promptHash(prompt) {
+  const s = String(prompt || '').trim();
+  return s ? createHash('sha1').update(s).digest('hex').slice(0, 8) : '';
+}
+
 /** Find a delegate matching a parent tool call id (or a delegate id directly) in [session]. */
 export function findDelegate(session, toolOrId, transcriptText = '', root = DELEGATES_DIR) {
   if (!SAFE_ID.test(session || '')) return null;
@@ -321,16 +332,81 @@ export function findDelegate(session, toolOrId, transcriptText = '', root = DELE
   if (!list.length) return null;
   const direct = list.find(d => d.id === toolOrId || d.tool === toolOrId);
   if (direct) return direct;
-  // Look for `[mtty-delegate:<id>:<harness>]` inside the parent tool's result in the transcript.
-  if (transcriptText && toolOrId) {
-    const idx = transcriptText.indexOf(toolOrId);
-    if (idx >= 0) {
-      const slice = transcriptText.slice(idx, idx + 16_000);
-      const hit = extractDelegateMarker(slice);
-      if (hit) return list.find(d => d.id === hit.id) || null;
+  if (!transcriptText || !toolOrId) return null;
+
+  const { marker, input } = findToolCallInTranscript(transcriptText, toolOrId);
+  if (marker) return list.find(d => d.id === marker.id) || null;
+  if (!input) return null;
+
+  // No marker in tool_result (still running, or timed out on MCP): match by promptHash, then role + head.
+  // Prefer running (!d.done) first, then newest finished match.
+  const pick = matches => matches.find(d => !d.done) || matches[0] || null;
+  const bash = typeof input.command === 'string' ? parseDelegateBash(input.command) : null;
+  const harness = (typeof input.harness === 'string' && input.harness.toLowerCase()) || bash?.harness || null;
+  const byHarness = harness ? list.filter(d => !d.harness || d.harness === harness) : list;
+
+  if (typeof input.prompt === 'string' && input.prompt.trim()) {
+    const hash = promptHash(input.prompt);
+    const exact = byHarness.filter(d => d.promptHash && d.promptHash === hash);
+    if (exact.length) {
+      const role = typeof input.role === 'string' ? input.role.trim() : '';
+      const withRole = role ? exact.filter(d => d.role === role) : [];
+      return pick(withRole.length ? withRole : exact);
     }
   }
-  return null;
+
+  const role = typeof input.role === 'string' ? input.role.trim() : (bash?.role || '');
+  const rawHay = typeof input.prompt === 'string' ? input.prompt : input.command;
+  const hay = String(rawHay || '').replace(/\s+/g, ' ').trim();
+  if (!hay) return null;
+  const headMatches = byHarness.filter(d => {
+    const h = promptHead(d.head);
+    return h && hay.includes(h) && (!role || d.role === role);
+  });
+  if (!headMatches.length) return null;
+  headMatches.sort((a, b) => (Number(!!a.done) - Number(!!b.done)) || (promptHead(b.head).length - promptHead(a.head).length));
+  return headMatches[0];
+}
+
+function resultTextOf(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.map(b => (typeof b === 'string' ? b : (b?.text || ''))).join('\n');
+}
+
+/**
+ * Scan [text] for the `tool_result` marker and `tool_use` input belonging only to [toolId].
+ * Parses JSONL lines instead of slicing so parallel sibling results never hijack each other.
+ */
+function findToolCallInTranscript(text, toolId) {
+  let marker = null;
+  let input = null;
+  for (const line of text.split('\n')) {
+    if (!line || !line.includes(toolId)) continue;
+    let obj;
+    try { obj = JSON.parse(line); } catch { continue; }
+    if (obj?.type === 'tool_result' && (obj.tool_use_id === toolId || obj.id === toolId)) {
+      const hit = extractDelegateMarker(resultTextOf(obj.content ?? obj.output));
+      if (hit) marker = hit;
+      continue;
+    }
+    if (obj?.type === 'tool_use' && obj.id === toolId) {
+      input = obj.input && typeof obj.input === 'object' ? obj.input : {};
+      continue;
+    }
+    const content = obj?.message?.content ?? obj?.content;
+    if (!Array.isArray(content)) continue;
+    for (const b of content) {
+      if (!b || typeof b !== 'object') continue;
+      if (b.type === 'tool_result' && b.tool_use_id === toolId) {
+        const hit = extractDelegateMarker(resultTextOf(b.content ?? b.output));
+        if (hit) marker = hit;
+      } else if (b.type === 'tool_use' && b.id === toolId) {
+        input = b.input && typeof b.input === 'object' ? b.input : {};
+      }
+    }
+  }
+  return { marker, input };
 }
 
 /** Stop a running delegate [id] of [session]. Returns true if found. */

@@ -1,6 +1,6 @@
 // Storage: the size of folders, the build caches and deletes. Used by the storage page of the app.
 import { execFile } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { writeAtomic } from './atomic.js';
 import { DAY_MS, gitSummary, isDaemonLog, oldPaths } from './storageinfo.js';
@@ -75,7 +75,7 @@ export function createStorage({ home: HOME, conf: CONF, fast, run, tmp: TMP = '/
   // Build caches: global ones at known places, and the build folders of the projects. Each can go: a build makes it again.
   const GLOBAL_CACHES = [
     ['.gradle/caches', 'Gradle cache'], ['.gradle/wrapper/dists', 'Gradle versions'], ['.m2/repository', 'Maven repository'],
-    ['.npm/_cacache', 'npm cache'], ['.cache/yarn', 'Yarn cache'], ['.bun/install/cache', 'Bun cache'], ['.local/share/pnpm/store', 'pnpm store'],
+    ['.cache/yarn', 'Yarn cache'], ['.bun/install/cache', 'Bun cache'], ['.local/share/pnpm/store', 'pnpm store'],
     ['.cache/pip', 'pip cache'], ['.cache/uv', 'uv cache'], ['.cache/go-build', 'Go build cache'], ['go/pkg/mod', 'Go modules'],
     ['.cargo/registry', 'Cargo registry'], ['.cargo/git', 'Cargo git sources'], ['.ccache', 'ccache'], ['.cache/ccache', 'ccache'],
     ['.android/cache', 'Android cache'], ['.konan', 'Kotlin/Native'], ['.cache/node-gyp', 'node-gyp headers'], ['.cache/ms-playwright', 'Playwright browsers'],
@@ -187,6 +187,11 @@ export function createStorage({ home: HOME, conf: CONF, fast, run, tmp: TMP = '/
   const SAFE = [
     { id: 'pip', label: 'pip cache', detail: 'Downloaded Python packages. pip downloads them again when needed.' },
     { id: 'gradle-logs', label: 'Gradle daemon logs', detail: 'Logs of Gradle daemons, older than 1 day.' },
+    { id: 'claude-versions', label: 'Old Claude Code versions', detail: 'Installed versions of Claude Code, except the one the claude command runs.' },
+    { id: 'claude-cli-cache', label: 'Claude Code cache', detail: 'The cache of the Claude Code CLI (~/.cache/claude-cli-nodejs). It fills again.' },
+    { id: 'npm', label: 'npm cache', detail: 'Downloaded npm packages and logs (~/.npm). npm downloads them again when needed.' },
+    { id: 'gradle-caches', label: 'Gradle caches', detail: 'Downloaded dependencies of Gradle (~/.gradle/caches). The next build downloads them again.' },
+    { id: 'status-streams', label: 'Old session streams', detail: 'Chat stream files in ~/.cache/mtty/status that no file touched for 1 day.' },
     { id: 'claude-tmp', label: 'Old Claude Code temp folders', detail: 'Session folders in /tmp/claude-0 that no file touched for 1 day.' },
   ];
   const newestIn = async path => {
@@ -200,6 +205,24 @@ export function createStorage({ home: HOME, conf: CONF, fast, run, tmp: TMP = '/
   async function safePaths(id) {
     const now = Date.now();
     if (id === 'pip') { const p = join(HOME, '.cache', 'pip'); return existsSync(p) ? [p] : []; }
+    if (id === 'claude-cli-cache') { const p = join(HOME, '.cache', 'claude-cli-nodejs'); return existsSync(p) ? [p] : []; }
+    if (id === 'npm') { const p = join(HOME, '.npm'); return existsSync(p) ? [p] : []; }
+    if (id === 'gradle-caches') { const p = join(HOME, '.gradle', 'caches'); return existsSync(p) ? [p] : []; }
+    if (id === 'claude-versions') {
+      const base = join(HOME, '.local', 'share', 'claude', 'versions');
+      let current;
+      try { current = realpathSync(join(HOME, '.local', 'bin', 'claude')); } catch { return []; }
+      // The claude command must point into the versions folder, else nothing is known to be in use.
+      if (!current.startsWith(base + '/')) return [];
+      const keep = current.slice(base.length + 1).split('/')[0];
+      try { return readdirSync(base).filter(n => n !== keep).map(n => join(base, n)); } catch { return []; }
+    }
+    if (id === 'status-streams') {
+      const base = join(HOME, '.cache', 'mtty', 'status');
+      const list = [];
+      try { for (const f of readdirSync(base)) if (f.endsWith('.stream')) { try { list.push({ path: join(base, f), newest: statSync(join(base, f)).mtimeMs }); } catch {} } } catch {}
+      return oldPaths(list, now, DAY_MS);
+    }
     if (id === 'gradle-logs') {
       const base = join(HOME, '.gradle', 'daemon');
       const out = [];

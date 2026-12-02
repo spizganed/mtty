@@ -101,7 +101,7 @@ private fun versionCommand(id: String) = "PATH=\$HOME/.local/bin:\$HOME/.opencod
  * the agent has no accounts page (Codex): the page says how to sign in. [onRemoved] runs after a remove starts.
  */
 @Composable
-fun AgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> Unit)?, onModels: () -> Unit, onSkills: () -> Unit, onRemoved: () -> Unit) {
+fun AgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> Unit)?, onModels: () -> Unit, onSkills: () -> Unit, onRemoved: () -> Unit, afterSkills: @Composable () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     val userland = (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).userland
     var version by remember(a.id) { mutableStateOf("…") }
@@ -114,7 +114,7 @@ fun AgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> Un
             val out = StringBuilder(); userland.runIn(d, versionCommand(a.id)) { out.append(it) }; out.toString().trim().ifBlank { "unknown" }
         }
     }
-    GlassAgentPage(mttyd, a, launch, version, onAccounts, onModels, onSkills, onRemove = { removing = true })
+    GlassAgentPage(mttyd, a, launch, version, onAccounts, onModels, onSkills, afterSkills, onRemove = { removing = true })
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
         title = { Text("Remove ${a.name}?") },
@@ -232,7 +232,7 @@ private fun GlassAgents(mttyd: Mttyd, agents: List<Agent>, system: SystemUpdate,
 
 /** The page of one agent in the Glass style: about and version, then account and models, then Remove in red at the end. */
 @Composable
-private fun GlassAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version: String, onAccounts: (() -> Unit)?, onModels: () -> Unit, onSkills: () -> Unit, onRemove: () -> Unit) {
+private fun GlassAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version: String, onAccounts: (() -> Unit)?, onModels: () -> Unit, onSkills: () -> Unit, afterSkills: @Composable () -> Unit, onRemove: () -> Unit) {
     GlassGroup(footer = a.about) {
         row { GlassRow("Version", value = if (a.installed) version else "Not installed") }
         row {
@@ -268,5 +268,6 @@ private fun GlassAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version:
         }
     }
     AgentSkillsRow(mttyd, a.id, onSkills)
+    afterSkills()
     GlassGroup { row { GlassActionRow("Remove ${a.name}", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true, onClick = onRemove) } }
 }

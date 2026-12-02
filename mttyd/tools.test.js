@@ -14,6 +14,8 @@ test('a known tool gets the app name, in any case', () => {
   assert.equal(toolName('hermes', 'terminal'), 'Bash');
   assert.equal(toolName('pi', 'find'), 'Glob');
   assert.equal(toolName('codex', 'exec_command'), 'Bash');
+  assert.equal(toolName('agy', 'schedule'), 'CronCreate');
+  assert.equal(toolName('agy', 'manage_task'), 'BashOutput');
   assert.ok(knownTool('acp', 'execute'));
 });
 

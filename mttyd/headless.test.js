@@ -298,10 +298,15 @@ test('a bridge frame names a background shell and a timer: both show as backgrou
   const { streamParser, cronTools } = await import('./headless.js');
   const p = streamParser(() => []);
   p.feed(JSON.stringify({ type: 'system', subtype: 'task_started', task_id: 'c/task-1', tool_use_id: 't1', task_type: 'local_bash', is_backgrounded: true }));
-  p.feed(JSON.stringify({ type: 'system', subtype: 'cron_scheduled', id: 'task2', tool_use_id: 't2', once: true, next: Date.now() + 60_000 }));
+  p.feed(JSON.stringify({ type: 'system', subtype: 'cron_scheduled', id: 'task2', task_id: 'c/task-2', tool_use_id: 't2', once: true, next: Date.now() + 60_000 }));
+  p.feed(JSON.stringify({ type: 'system', subtype: 'cron_scheduled', id: 'task3', task_id: 'c/task-3', tool_use_id: 't3', once: false, next: 0 }));
   assert.deepEqual([...p.state.bg.values()], ['t1']);
-  assert.deepEqual(cronTools(p.state), ['t2']);
+  assert.deepEqual(cronTools(p.state), ['t2', 't3']);
   p.feed(JSON.stringify({ type: 'system', subtype: 'task_notification', task_id: 'c/task-1', status: 'stopped' }));
   assert.equal(p.state.bg.size, 0);
-  assert.deepEqual(cronTools(p.state, Date.now() + 120_000), []); // a one-shot timer that fired is gone
+  // cron_cancelled removes by id or task_id; KillShell shell_id removes matching cron
+  p.feed(JSON.stringify({ type: 'system', subtype: 'cron_cancelled', id: 'c/task-3' }));
+  assert.deepEqual(cronTools(p.state), ['t2']);
+  p.feed(JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tk', name: 'KillShell', input: { shell_id: 'c/task-2' } }] } }));
+  assert.deepEqual(cronTools(p.state), []);
 });

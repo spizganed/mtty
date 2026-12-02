@@ -494,3 +494,26 @@ test('plainTitle: no spinner glyph, no "OC | " of OpenCode', () => {
   assert.equal(plainTitle('~/p/x'), '~/p/x');
   assert.equal(plainTitle(undefined), '');
 });
+
+test('agyTranscript maps schedule and manage_task to CronCreate, BashOutput and KillShell', async () => {
+  const { agyTranscript } = await import('./parsers.js');
+  const r = agyTranscript();
+  const created = '2026-12-02T14:00:00.000Z';
+  const items = r.feed(JSON.stringify({
+    step_index: 0,
+    type: 'PLANNER_RESPONSE',
+    created_at: created,
+    tool_calls: [
+      { name: 'schedule', args: { DurationSeconds: 180, Prompt: '"ping"' } },
+      { name: 'schedule', args: { CronExpression: '"*/5 * * * *"', Prompt: '"poll"' } },
+      { name: 'manage_task', args: { Action: '"status"', TaskId: '"c1/task-1"' } },
+      { name: 'manage_task', args: { Action: '"kill"', TaskId: '"c1/task-1"' } },
+    ],
+  }));
+  assert.deepEqual(items.map(i => [i.name, i.input]), [
+    ['CronCreate', { prompt: 'ping', recurring: false, after: '3 min', next: String(Date.parse(created) + 180_000) }],
+    ['CronCreate', { prompt: 'poll', cron: '*/5 * * * *', recurring: true }],
+    ['BashOutput', { bash_id: 'c1/task-1' }],
+    ['KillShell', { shell_id: 'c1/task-1' }],
+  ]);
+});

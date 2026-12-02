@@ -9,7 +9,8 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import {
-  DELEGATES_DIR, DELEGATE_HARNESSES, delegateCommand, newDelegateId, normalizeDelegateLine, saveDelegateMeta,
+  DELEGATES_DIR, DELEGATE_HARNESSES, delegateCommand, newDelegateId, normalizeDelegateLine,
+  promptHash, promptHead, saveDelegateMeta,
 } from './delegates.js';
 
 function usage() {
@@ -81,6 +82,9 @@ async function main() {
   const role = opts.role || opts.prompt.split('\n')[0].slice(0, 60);
   const meta = {
     id, session, harness: opts.harness, role,
+    // Start of normalized prompt + sha1 prefix: matches parent tool_use while running or after MCP timeout.
+    head: promptHead(opts.prompt),
+    promptHash: promptHash(opts.prompt),
     model: opts.model || null, effort: opts.effort || null, cwd: opts.cwd,
     done: false, error: null, startedAt: Date.now(), endedAt: null, pid: process.pid, result: '',
   };

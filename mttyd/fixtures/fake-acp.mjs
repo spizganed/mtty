@@ -92,6 +92,26 @@ createInterface({ input: process.stdin }).on('line', l => {
     upd({ sessionUpdate: 'current_mode_update', currentModeId: 'default' });
     w({ id: m.id, result: { stopReason: 'end_turn' } });
   }
+  else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('schedule recurring')) {
+    const call = { toolCallId: 's_rec', name: 'schedule', kind: 'other', title: 'Run schedule', rawInput: { CronExpression: '*/5 * * * *', Prompt: 'ping' } };
+    upd({ sessionUpdate: 'tool_call', ...call, status: 'in_progress' });
+    upd({ sessionUpdate: 'tool_call_update', ...call, status: 'completed', rawOutput: { output: 'Tool is running as a background task with task id: c1/task-264\nTask Description: Cron' } });
+    w({ id: m.id, result: { stopReason: 'end_turn' } });
+  }
+  else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('kill task')) {
+    const call = { toolCallId: 'k_1', name: 'manage_task', kind: 'other', title: 'Run manage_task', rawInput: { Action: 'kill', TaskId: 'c1/task-264' } };
+    upd({ sessionUpdate: 'tool_call', ...call, status: 'in_progress' });
+    upd({ sessionUpdate: 'tool_call_update', ...call, status: 'completed', rawOutput: { output: 'Task "c1/task-264" cancelled.' } });
+    w({ id: m.id, result: { stopReason: 'end_turn' } });
+  }
+  else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('slow turn')) {
+    upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'first' } });
+    setTimeout(() => w({ id: m.id, result: { stopReason: 'end_turn' } }), 150);
+  }
+  else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('steer me')) {
+    upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'steered' } });
+    setTimeout(() => w({ id: m.id, result: { stopReason: 'end_turn' } }), 200);
+  }
   // A prompt about subagents starts one in the background (invoke_subagent) and ends the turn at once, as agy does.
   else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('subagent')) {
     const call = { toolCallId: 'call_9', name: 'invoke_subagent', kind: 'other', title: 'Run invoke_subagent', rawInput: { Role: 'Counter', Prompt: 'count', TypeName: 'self' } };

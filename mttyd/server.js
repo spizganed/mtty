@@ -39,6 +39,8 @@ import { resolveNamed } from './openpath.js';
 import { closePipe, pipeReady, writePipe } from './fifo.js';
 import * as gitWork from './git.js';
 import { searchFiles } from './grepfiles.js';
+import { configRequest } from './agent-config.mjs';
+import { mcpRequest } from './mcp.mjs';
 import { COMMAND_ONLY_AGENTS, isSkillFile, listSkills, setCommandOnly } from './skills.mjs';
 import { createSentStore, IMAGE_MIME, withSentImages } from './attachments.js';
 import { toolInput, toolName, withSubagentMarks } from './tools.js';
@@ -55,7 +57,7 @@ import { cleanSchedule, isDue, nextRun } from './schedules.js';
 import { createVoice } from './voice.js';
 import { ensureFastNode } from './fastnode.js';
 import { open as openFile } from 'node:fs/promises';
-import { acpListedChats, agyLast, claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, codexLastReply, agyFolders, agyTime } from './stores.js';
+import { acpListedChats, agyLast, claudeLast, codexLast, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, claudeTurnOrigin, codexLastReply, agyFolders, agyTime } from './stores.js';
 import { claudeProcesses, externalChats, procStart } from './external.js';
 import { capsOf, isUnsupported, need, partOf } from './agents.js';
 import { agentInstalled } from './installed.js';
@@ -265,6 +267,9 @@ function logError(what, e) {
   console.error(text);
   try { appendFileSync(join(CONF, 'errors.log'), `${new Date().toISOString()} ${text}\n`); } catch {}
 }
+/** A refusal that the user sees in the app (busy, a missing file, a closed window): not a fault of mttyd, so errors.log skips it. */
+const EXPECTED_ERROR = /^(Wait until|This project has|Send a message first|unknown harness|Only Claude Code accounts)|no current target|can't find (session|window)|is not running/;
+function expectedError(e, t) { const m = String(e?.message || e); return EXPECTED_ERROR.test(m) || (t === 'open' && /^ENOENT/.test(m)); }
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) process.on('uncaughtException', e => { logError('uncaught exception', e); console.error(e.stack || e); process.exit(1); });
 process.on('unhandledRejection', e => logError('unhandled rejection', e));
 
@@ -480,7 +485,7 @@ function ensureNpmPrefix() {
   if ([join(NPM_ROOT, PI_OLD_PKG), join(LOCAL_DIR, 'pi', 'node_modules')].some(f => existsSync(f)))
     moves.push(`${NODE_SETUP}\nsh ${join(CONF, 'local-lfm.sh')} pi install`);
   if (existsSync(join(oldCodex, 'bin', 'codex')) && !existsSync(join(NPM_ROOT, '@openai', 'codex')))
-    moves.push(`${NPM} install -g @openai/codex && rm -rf "$HOME/.local/share/mtty/codex"`);
+    moves.push(`${NODE_SETUP}\nif ${NPM} --version >/dev/null 2>&1; then ${NPM} install -g @openai/codex && rm -rf "$HOME/.local/share/mtty/codex"; fi`);
   if (!moves.length) return;
   run('sh', ['-c', moves.join('\n')], { timeout: 600000 }).then(() => tellAgents()).catch(e => {
     logError('npm move failed', e);
@@ -617,7 +622,9 @@ function claudeHarnessCommand(harness, { mode, bypass, shell, model, effort, res
   // The Stop hook marks each finished turn, also one too short for the 1.5 s screen check to see.
   // A permission request waits in hook.mjs for the answer of the app. Any later event means the request is over: the user answered in the terminal.
   const release = { type: 'command', command: 'rm -f "$MTTY_STATUS.notify"; for f in "$MTTY_STATUS".perm.*.json; do [ -e "$f" ] && echo {} > "${f%.json}.answer"; done; true' };
-  const bridge = { type: 'command', command: `node ${join(dirname(fileURLToPath(import.meta.url)), 'hook.mjs')}` };
+  // mtty-hook (tools/mtty-hook) is the C version of hook.mjs: no Node start for each event. Without the binary, hook.mjs runs.
+  const hookDir = dirname(fileURLToPath(import.meta.url));
+  const bridge = { type: 'command', command: existsSync(join(hookDir, 'mtty-hook')) ? join(hookDir, 'mtty-hook') : `node ${join(hookDir, 'hook.mjs')}` };
   // The Bash tool of the agent gets no status variables: a program that it starts (a `claude -p` job, a script) cannot write
   // the status of this window. Claude Code sources $CLAUDE_ENV_FILE before each Bash command; its own hooks keep the variables.
   const scrub = { type: 'command', command: `[ -n "$CLAUDE_ENV_FILE" ] && echo 'unset ${SCRUB_ENV}' >> "$CLAUDE_ENV_FILE"; true` };
@@ -1107,11 +1114,8 @@ async function agyUsage(force = true) {
   if (!force && agyPlanPoll.raw && now0 < agyPlanPoll.next) return { ok: true, ...agyPlanPoll.raw };
   agyPlanPoll.busy = true;
   try {
-    const agySh = join(CONF, 'agy.sh');
-    const cmd = existsSync(agySh) ? `sh "${agySh}" -p "/usage" --output-format json` : 'agy -p "/usage" --output-format json';
-    const cwd = join(CONF, 'agy-usage');
-    mkdirSync(cwd, { recursive: true });
-    const out = await run('sh', ['-c', `PATH="$HOME/.local/bin:$PATH"; cd "${cwd}" && ${cmd}`], { timeout: 25_000 }).catch(e => String(e.stdout || e.message || ''));
+    const bin = join(HOME, '.local', 'bin', 'agy');
+    const out = await run(existsSync(bin) ? bin : 'agy', ['usage', '--json'], { timeout: 25_000 }).catch(e => String(e.stdout || e.message || ''));
     const parsed = agyUsageJson(out);
     const now = Date.now();
     if (parsed.ok) {
@@ -2003,7 +2007,7 @@ function metricsMessage(range) {
   };
 }
 
-const DAY = 24 * 3600 * 1000;
+const DAY = 24 * 3600 * 1000, HOUR = 3600 * 1000;
 /**
  * The other folders that the clean empties (tmpclean.js cleanSpot). Claude Code makes a session-env folder for each session
  * and never removes it (thousands of empty folders that each sync scan walks). The status files of closed sessions (the
@@ -2015,6 +2019,12 @@ function leftoverSpots(open, chats) {
     ...claude.map(d => ({ dir: join(d, 'session-env'), maxAge: DAY, keep: chats })),
     { dir: STATUS, maxAge: 7 * DAY, keep: open.map(x => `${x.name}.`) },
     { dir: '/var/cache/apt/archives', maxAge: 3600 * 1000, only: '\\.deb$', busy: '/var/lib/dpkg' },
+    // Build and tool leftovers in /tmp that the 6 h clean keeps too long, and a lock file that no process holds.
+    { dir: '/tmp', maxAge: HOUR, only: '^mtty-acp-auth-|\\.apk$|build.*\\.log$|^kotlin-daemon.*\\.log$' },
+    { dir: '/tmp', maxAge: HOUR, only: '\\.lock$', locks: true },
+    { dir: join(HOME, '.cache', 'mtty'), maxAge: DAY, only: '\\.cpuprofile$' },
+    { dir: STATUS, maxAge: HOUR, empty: true, keep: open.map(x => `${x.name}.`) },
+    { log: '/var/log/dpkg.log', max: 1024 * 1024, busy: '/var/lib/dpkg' },
   ];
 }
 /** Cleans /tmp of entries untouched for [maxAge] ms ([why]: hourly, closed or manual). [done] gets the new state. */
@@ -2373,6 +2383,7 @@ async function respawnFresh(session, win, cwd, command, ...freshArgs) {
   try { await tmux('respawn-window', '-k', '-t', `${session}:${win}`, '-c', cwd, '-e', fresh(session, win, ...freshArgs), command); }
   catch (e) { kept.undo(); throw e; }
   kept.drop();
+  baselineEvents(session, win);
 }
 // The switch between chat only and the terminal: stop the window and start the
 // other mode on the same conversation, with resume = the conversation id in the store of the agent. Both modes read that
@@ -2461,7 +2472,7 @@ async function switchAccount(session, to) {
   let id, mode, model, effort;
   if (hl) {
     const st = headlessSync(hl).parser.state;
-    if (st.busy || st.pending.size) throw new Error('Wait until Claude Code has finished its answer');
+    if (st.busy || st.pending.size) throw new Error('Wait until the agent has finished its answer');
     id = st.sessionId || readJson(`${sf}.headless`).sessionId;
     mode = HL_MODES[st.permissionMode]; model = st.model; effort = st.effort;
   } else {
@@ -2469,7 +2480,7 @@ async function switchAccount(session, to) {
     const status = readJson(sf);
     // A window that has not started its chat yet (the sign-in or the first-start screens after a switch) can switch back.
     id = status.session_id || switchedChat.get(session);
-    if (shown.busy || (shown.prompt && status.session_id)) throw new Error('Wait until Claude Code has finished its answer');
+    if (shown.busy || (shown.prompt && status.session_id)) throw new Error('Wait until the agent has finished its answer');
     mode = shown.mode; model = status.model?.id; effort = status.effort?.level;
   }
   const slug = cwd.replace(/[^a-zA-Z0-9]/g, '-');
@@ -2676,14 +2687,16 @@ async function sendMessage(s, m, cid, reply) {
   const outside = refuseOutside(s, win);
   if (outside) await takeOver(s, win, outside);
   const busy = await busyNow(s);
+  const hl = await headlessOf(s);
+  const steer = isClaude(win) || (kindOf(win) === 'antigravity' && !!hl);
   const queued = { id: `q${++queueSeq}`, text, files, ...(cid ? { cid } : {}) };
-  if (!isClaude(win) && busy) {
+  if (!steer && busy) {
     queues.set(s, [...queueOf(s), queued]);
     tellQueue(s);
     return done(true);
   }
   // Chat only: the message has a uuid, so the chip can withdraw it with cancel_async_message and the stream says when it starts.
-  const uuid = isClaude(win) && (await headlessOf(s)) ? randomUUID() : undefined;
+  const uuid = isClaude(win) && hl ? randomUUID() : undefined;
   cidMatcher.sent(s, cid, text);
   if (files.length) await sendWithFiles(s, text, files, uuid); else await send(s, text, uuid);
   // Claude Code queues it: a chip shows it until Claude Code takes it, and the chip can take it back.
@@ -5771,6 +5784,8 @@ function forgetOpen(name) {
 async function restoreOpenSessions() {
   try {
     for (const e of toRestore(readOpen(OPEN_FILE), await sessions())) {
+      // A harness that was removed since: the entry goes, with no error.
+      if (!Object.hasOwn(HARNESS, e.harness) || !HARNESS[e.harness]) { forgetOpen(e.name); continue; }
       await newSession({ name: e.name, cwd: e.cwd, harness: e.harness, headless: e.headless, resume: e.resume, mode: e.mode, bypass: e.mode === 'bypassPermissions', model: e.model, effort: e.effort })
         .catch(err => logError(`reopen ${e.name}`, err));
     }
@@ -5793,9 +5808,17 @@ function watchActive() {
   watchActiveAt = Date.now();
   if (watchNext && watchNext.slow) { clearTimeout(watchNext.t); watchNext = { t: setTimeout(() => watchPass?.(), WATCH_FAST), slow: false }; }
 }
+const lastSeen = new Map(); // session name -> { events, prompt, busy, turns }: what the watcher saw at its last look
+/** The events of a window so far are old: a Stop hook of the process that ended must not give a done alert (a switch of interface). */
+function baselineEvents(session, win) {
+  let events = 0;
+  try { events = statSync(statusFile(session, win) + '.events').size; } catch {}
+  const was = lastSeen.get(session);
+  if (was) lastSeen.set(session, { ...was, events });
+}
 function watchSessions() {
   const missing = missingPolls;
-  const last = new Map(); // session name -> { events, prompt, busy }
+  const last = lastSeen;
   let shape = null;
   let lastCount = 0; // the sessions of the last pass: a drop to 0 cleans /tmp
   // The first look runs at once: a session that starts before the first timer tick is a change too.
@@ -5862,7 +5885,8 @@ function watchSessions() {
         const text = parsed ? parsed.reply : piTurn ? piTurn.reply : transcript ? claudeLastReply(transcript) : codexTurnEnd && s.chat ? codexLastReply(codexResumeFile(s.chat)) : null;
         const reply = text && text.length > 300 ? `${text.slice(0, 297)}...` : text;
         lastReplies.set(s.name, { text: reply || '', at: Date.now() });
-        alert({ session: s.name, kind: 'done', title: s.title.replace(/^[^\p{L}\p{N}]+\s*/u, ''), text: `${s.window} finished in ${basename(s.path)}`, ...(reply ? { reply } : {}) });
+        // A turn that a finished subagent or background task started is no answer to the user: no done alert.
+        if (!(transcript && claudeTurnOrigin(transcript) === 'task-notification')) alert({ session: s.name, kind: 'done', title: s.title.replace(/^[^\p{L}\p{N}]+\s*/u, ''), text: `${s.window} finished in ${basename(s.path)}`, ...(reply ? { reply } : {}) });
       }
       if (prompt && prompt !== was.prompt) {
         alert({ session: s.name, kind: 'waiting', title: s.prompt.question || 'Needs your answer', text: `${s.window} waits in ${basename(s.path)}` });
@@ -6204,7 +6228,7 @@ async function runDelegateMcp(text, session) {
   return new Promise(done => {
     const child = spawn(process.execPath, args, {
       cwd,
-      env: { ...process.env, ...(session ? { MTTY_SESSION: session } : {}) },
+      env: { NODE_COMPILE_CACHE: join(HOME, '.cache', 'mtty', 'node-compile'), ...process.env, ...(session ? { MTTY_SESSION: session } : {}) },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let out = '', err = '';
@@ -6448,7 +6472,7 @@ function serve(key) {
         }
         catch (e) {
           if (!cid) throw e;
-          logError('send failed', e);
+          if (!expectedError(e, 'send')) logError('send failed', e);
           reply({ t: 'send-failed', session: s, cid, error: e.message || String(e) });
         }
       },
@@ -6529,6 +6553,10 @@ function serve(key) {
       history: async () => reply({ t: 'history', list: visibleChats(await withExternal(withOpenCodeChats(chatHistory(HISTORY_MAX)))) }),
       // The skills page of an agent: its skill files, and the switch "only by /name" where the agent reads it.
       skills: m => reply(skillsReply(String(m.harness || ''))),
+      // The MCP servers of the user for an agent (mcp.mjs): action list|save|remove|toggle.
+      mcp: m => reply({ t: 'mcp', ...mcpRequest(m, HOME) }),
+      // The safe CLI settings of an agent (agent-config.mjs): `set` holds the keys to change.
+      agent_config: m => reply({ t: 'agent_config', ...configRequest(m, HOME) }),
       'skill-text': m => {
         const file = String(m.path || '');
         let text = null;
@@ -6908,7 +6936,7 @@ function serve(key) {
       }
       const h = Object.hasOwn(handlers, m.t) ? handlers[m.t] : null; // not "constructor" or "toString"
       if (!h) return reply({ t: 'error', id: m.id, error: `unknown message: ${m.t}` });
-      try { await h(m); } catch (e) { logError(`${m.t} failed`, e); reply({ t: 'error', id: m.id, error: e.message }); }
+      try { await h(m); } catch (e) { if (!expectedError(e, m.t)) logError(`${m.t} failed`, e); reply({ t: 'error', id: m.id, error: e.message }); }
       if (ACTIONS.has(m.t)) poke();
     });
     ws.on('close', () => { dictation.end(); liveVoice?.stop(); liveVoice = null; clients.delete(reply); pokes.delete(statusTick); clearInterval(tick); detach(); if (feed) chatFeedLeave(session, reply); feed = null; });

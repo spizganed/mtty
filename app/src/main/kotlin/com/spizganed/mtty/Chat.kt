@@ -589,7 +589,7 @@ private fun LinkText(
     )
 }
 
-private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\(([^)\\s]+)\\)|(?<![\\w*])\\*([^*\\s][^*]*?)\\*(?!\\w)|(?<!\\w)_([^_\\s][^_]*?)_(?!\\w)|((?:https?|file)://[^\\s<>]*[^\\s<>.,;:!?)\\]'\"*_])")
+private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\(([^)\\s]+)\\)|(?<![\\w*])\\*([^*\\s][^*]*?)\\*(?!\\w)|(?<!\\w)_([^_\\s][^_]*?)_(?!\\w)|((?:https?|file)://[^\\s<>]*[^\\s<>.,;:!?)\\]'\"*_])|(?<![\\w.:/@-])((?:localhost|127\\.0\\.0\\.1):\\d{1,5}(?:/[^\\s<>]*[^\\s<>.,;:!?)\\]'\"*_])?)")
 
 /** A path that an agent names: absolute, with ~ or ./, with a file extension, or with two folders. Dates and "and/or" do not match. */
 private val PATH = Regex("""(?<![\w/.~:@-])(?:~/|\.{1,2}/|/)?[\w@.-]+(?:/[\w@.-]+)+/?(?::\d+(?::\d+)?)?""")
@@ -603,11 +603,14 @@ private fun looksLikePath(t: String): Boolean {
     return rooted || ext || body.count { it == '/' } >= 2
 }
 
+private val LOCAL_BARE_LINK = Regex("""(?:localhost|127\.0\.0\.1):\d{1,5}(?:/\S*)?""")
+
 private const val FILE_SCHEME = "mtty-file:"
 
 /** Converts a Markdown link target (`https://`, `file:///path#L10-L20`, or a local path) into a clickable URI, or null if not a link. */
 internal fun linkTargetUri(target: String): String? = when {
     target.startsWith("http://") || target.startsWith("https://") -> target
+    LOCAL_BARE_LINK.matches(target) -> "http://127.0.0.1:" + target.substringAfter(':')
     target.startsWith("file://") -> {
         val raw = target.removePrefix("file://")
         val hash = raw.indexOf('#')
@@ -673,6 +676,7 @@ internal fun AnnotatedString.Builder.appendInline(text: String, code: Color, lin
                 val shown = if (g[7].startsWith("file://")) uri.removePrefix(FILE_SCHEME).substringAfterLast('/').ifBlank { g[7] } else g[7]
                 withLink(LinkAnnotation.Url(uri, link)) { append(shown) }
             }
+            g[8].isNotEmpty() -> withLink(LinkAnnotation.Url(linkTargetUri(g[8]) ?: g[8], link)) { append(g[8]) }
             else -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { appendInline(g[5].ifEmpty { g[6] }, code, link) }
         }
         at = m.range.last + 1

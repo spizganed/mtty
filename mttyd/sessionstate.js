@@ -63,8 +63,10 @@ export const DRAIN_QUIET_MS = 8000;
  */
 export function drainDue({ q, s, was, now = Date.now(), sentAt = 0 }) {
   if (!q?.some(x => !x.claude && !x.sending) || q.some(x => x.sending)) return false;
-  if (was?.busy && !s.busy && !s.prompt) return true;
-  if (!s.ready || s.busy || s.prompt || s.login) return false;
+  // Antigravity closes open ask_question / plan cards when a user message arrives (acp-bridge.mjs), so queued messages drain.
+  const blocked = s.prompt && !(s.headless && s.window === 'antigravity');
+  if (was?.busy && !s.busy && !blocked) return true;
+  if (!s.ready || s.busy || blocked || s.login) return false;
   // Chat only: busy is set by the write itself and cleared by the result, so idle is exact. A terminal needs a moment.
   return !!s.headless || now - sentAt >= DRAIN_QUIET_MS;
 }

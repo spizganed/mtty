@@ -2,6 +2,7 @@ package com.spizganed.mtty
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -9,17 +10,21 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import dev.snipme.highlights.Highlights
 import dev.snipme.highlights.model.SyntaxLanguage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** The colours of code: the file viewer, the diffs and the code blocks of a chat. The accent marks keywords. */
 class SyntaxColors(val keyword: Color, val string: Color, val number: Color, val comment: Color)
 
 @Composable
-fun syntaxColors() = SyntaxColors(
-    keyword = MaterialTheme.colorScheme.primary,
-    string = LocalAppColors.current.codeString,
-    number = LocalAppColors.current.codeNumber,
-    comment = MaterialTheme.colorScheme.onSurfaceVariant,
-)
+fun syntaxColors(): SyntaxColors {
+    val keyword = MaterialTheme.colorScheme.primary
+    val string = LocalAppColors.current.codeString
+    val number = LocalAppColors.current.codeNumber
+    val comment = MaterialTheme.colorScheme.onSurfaceVariant
+    // One object while the four colours stay: a row of code keys its text on it, and a new copy on each recomposition would rebuild every row.
+    return remember(keyword, string, number, comment) { SyntaxColors(keyword, string, number, comment) }
+}
 
 /** The kind of a span of code. Each kind has one colour of [SyntaxColors]. */
 enum class SyntaxKind { Keyword, String, Number, Comment }
@@ -135,3 +140,6 @@ fun lineSpans(lines: List<String>, ext: String): List<List<SyntaxSpan>> {
     }
     return out
 }
+
+/** [lineSpans] on a background thread: a large file never holds the first frame. The caller shows plain text until it returns. */
+suspend fun lineSpansOffMain(lines: List<String>, ext: String): List<List<SyntaxSpan>> = withContext(Dispatchers.Default) { lineSpans(lines, ext) }

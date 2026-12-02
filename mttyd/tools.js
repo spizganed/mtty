@@ -10,9 +10,19 @@ export const TOOLS = {
   // ACP: the tool kind of the protocol. DeepSeek Harness sends kind "other" and the tool name as the title: acpTitle.
   acp: { execute: 'Bash', edit: 'Edit', read: 'Read', search: 'Grep', fetch: 'WebFetch', delete: 'Bash', move: 'Bash' },
   // Antigravity: the tool names of its own transcript (brain/<id>/.system_generated/logs/transcript.jsonl).
-  agy: { run_command: 'Bash', read_file: 'Read', write_file: 'Write', search_web: 'WebSearch', invoke_subagent: 'Task', ask_question: 'AskUserQuestion' },
+  agy: { run_command: 'Bash', read_file: 'Read', write_file: 'Write', search_web: 'WebSearch', invoke_subagent: 'Task', ask_question: 'AskUserQuestion', schedule: 'CronCreate', manage_task: 'BashOutput' },
   acpTitle: { bash: 'Bash', read: 'Read', write: 'Write', edit: 'Edit', glob: 'Glob', grep: 'Grep' },
 };
+
+const spanText = s => (s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${String(Math.round((s % 3600) / 60)).padStart(2, '0')} min`);
+
+/** The CronCreate input of an Antigravity `schedule` call, for both the ACP bridge and the terminal transcript parser. */
+export function agyScheduleInput(raw = {}, at = 0) {
+  if (raw.CronExpression) return { prompt: String(raw.Prompt || ''), cron: String(raw.CronExpression), recurring: true };
+  const s = Math.max(0, Number(raw.DurationSeconds) || 0);
+  const next = at ? at + s * 1000 : 0;
+  return { prompt: String(raw.Prompt || ''), recurring: false, after: spanText(s), ...(next && { next: String(next) }) };
+}
 
 /** The app name of tool [name] of [agent] (a key of TOOLS), or the real name when the table has none. */
 export function toolName(agent, name) {

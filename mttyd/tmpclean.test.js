@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { closeSync, openSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync, existsSync } from 'node:fs';
+import { closeSync, openSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cleanSpot, cleanTmp, tmpVictims } from './tmpclean.js';
+import { cleanSpot, cleanTmp, tmpVictims, trimLog } from './tmpclean.js';
 
 const H = 3600 * 1000;
 
@@ -51,5 +51,25 @@ test('cleanSpot: old names go; kept prefixes, other names, new entries and a bus
     const busy = mkdtempSync(join(tmpdir(), 'cleanspot-busy-')), fd = openSync(join(busy, 'lock'), 'w');
     try { assert.equal(cleanSpot({ dir: root, maxAge: 6 * H, busy }).count, 0); } finally { closeSync(fd); rmSync(busy, { recursive: true, force: true }); }
     assert.equal(existsSync(join(root, 'c.deb')), true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('cleanSpot: a dead lock goes, a held lock stays; empty files go; trimLog empties a big log', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cleanspot-lock-'));
+  try {
+    const old = (Date.now() - 3 * H) / 1000;
+    const mk = (n, body) => { writeFileSync(join(root, n), body); utimesSync(join(root, n), old, old); };
+    mk('dead.lock', ''); mk('held.lock', ''); mk('empty.json', ''); mk('full.json', 'x');
+    const fd = openSync(join(root, 'held.lock'), 'r');
+    try { assert.equal(cleanSpot({ dir: root, maxAge: H, only: '\\.lock$', locks: true }).count, 1); } finally { closeSync(fd); }
+    assert.equal(existsSync(join(root, 'dead.lock')), false);
+    assert.equal(existsSync(join(root, 'held.lock')), true);
+    assert.equal(cleanSpot({ dir: root, maxAge: H, empty: true }).count, 1);
+    assert.equal(existsSync(join(root, 'empty.json')), false);
+    assert.equal(existsSync(join(root, 'full.json')), true);
+    writeFileSync(join(root, 'dpkg.log'), 'x'.repeat(2000));
+    assert.equal(trimLog({ log: join(root, 'dpkg.log'), max: 5000 }).count, 0);
+    assert.equal(trimLog({ log: join(root, 'dpkg.log'), max: 1000 }).count, 1);
+    assert.equal(statSync(join(root, 'dpkg.log')).size, 0);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

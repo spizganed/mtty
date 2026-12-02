@@ -1,6 +1,6 @@
 // The pure parsers of mttyd: a screen text or a transcript line as chat items, a prompt or usage.
 // No state, no native modules: the tests run on any machine with `node --test mttyd/parsers.test.js`.
-import { toolInput, toolName } from './tools.js';
+import { agyScheduleInput, toolInput, toolName } from './tools.js';
 import { readFileSync } from 'node:fs';
 
 const MAX_FIELD = 4000;
@@ -639,7 +639,7 @@ const agyArg = v => {
   try { return JSON.parse(v); } catch { return v; }
 };
 // The input of an Antigravity tool call in the field names of the app cards.
-function agyInput(name, args) {
+function agyInput(name, args, at = 0) {
   const a = Object.fromEntries(Object.entries(args || {}).map(([k, v]) => [k, agyArg(v)]));
   const path = a.AbsolutePath ?? a.Path ?? a.path;
   if (name === 'run_command') return { command: String(a.CommandLine ?? a.command ?? ''), ...(a.toolSummary ? { description: String(a.toolSummary) } : {}) };
@@ -647,6 +647,8 @@ function agyInput(name, args) {
   if (name === 'write_file') return { file_path: String(path ?? ''), content: String(a.Content ?? '') };
   if (name === 'search_web') return { query: String(a.query ?? a.Query ?? '') };
   if (name === 'invoke_subagent') return { description: String(a.Role || 'Subagent'), prompt: String(a.Prompt ?? '') };
+  if (name === 'schedule') return agyScheduleInput(a, at);
+  if (name === 'manage_task') return String(a.Action).toLowerCase() === 'kill' ? { shell_id: String(a.TaskId ?? '') } : { bash_id: String(a.TaskId || 'all') };
   if (name === 'ask_question') {
     const qs = (Array.isArray(a.questions) ? a.questions : []).filter(q => q && typeof q.question === 'string');
     return { questions: qs.map(q => ({ question: q.question, header: '', multiSelect: !!q.is_multi_select, options: (Array.isArray(q.options) ? q.options : []).map(o => ({ label: String(typeof o === 'string' ? o : o?.label ?? ''), description: '' })) })) };
@@ -688,9 +690,10 @@ export function agyTranscript({ tasks = false } = {}) {
       if (typeof e.thinking === 'string' && e.thinking.trim()) items.push({ id: `${id}.r`, kind: 'thinking', text: cut(e.thinking.trim()), ts });
       if (typeof e.content === 'string' && e.content.trim()) items.push({ id, kind: 'text', text: e.content.trim(), ts });
       (Array.isArray(e.tool_calls) ? e.tool_calls : []).forEach((c, k) => {
-        const tid = `${id}.${k}`, raw = String(c?.name || 'tool'), name = toolName('agy', raw);
+        const tid = `${id}.${k}`, raw = String(c?.name || 'tool');
         open.push(tid);
-        const input = agyInput(raw, c?.args);
+        const input = agyInput(raw, c?.args, ts);
+        const name = raw === 'manage_task' && 'shell_id' in input ? 'KillShell' : toolName('agy', raw);
         if (raw === 'invoke_subagent') starts.set(tid, input.description);
         items.push({ id: tid, kind: 'tool', name, input: Object.fromEntries(Object.entries(input).map(([a, v]) => [a, typeof v === 'string' ? cut(v) : v])), ts });
       });

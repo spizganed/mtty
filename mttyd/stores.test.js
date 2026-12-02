@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { claudeLast, codexLast, eachLineBack, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply , acpListedChats } from './stores.js';
+import { claudeLast, codexLast, eachLineBack, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, claudeTurnOrigin, acpListedChats } from './stores.js';
 
 const setup = () => {
   const dir = mkdtempSync(join(tmpdir(), 'stores-test-'));
@@ -199,4 +199,23 @@ test('acpListedChats: History entries of an agent session list, without the chat
     { file: 'acp:grok', harness: 'grok', id: 'a1', modified: Date.parse('2026-11-24T03:00:00Z'), entry: { cwd: '/p', title: 'Fix the bug' } },
     { file: 'acp:grok', harness: 'grok', id: 'b2', modified: 5, entry: { cwd: '/q', title: 'Chat from outside mtty' } },
   ]);
+});
+
+test('claudeTurnOrigin names who started the last turn', () => {
+  const { dir, done } = setup();
+  const f = join(dir, 'o.jsonl');
+  const tn = '<task-notification><summary>x</summary></task-notification>';
+  writeFileSync(f, jsonl([
+    { type: 'user', message: { content: 'hi' } },
+    { type: 'assistant', message: { content: [{ type: 'text', text: 'a' }] } },
+    { type: 'attachment', attachment: { type: 'queued_command', origin: { kind: 'task-notification' }, prompt: tn } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'x' }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', content: 'ok' }] } },
+  ]));
+  assert.equal(claudeTurnOrigin(f), 'task-notification');
+  writeFileSync(f, jsonl([{ type: 'user', message: { content: tn } }, { type: 'assistant', message: { content: [] } }]));
+  assert.equal(claudeTurnOrigin(f), 'task-notification');
+  writeFileSync(f, jsonl([{ type: 'user', message: { content: 'hi' } }]));
+  assert.equal(claudeTurnOrigin(f), 'human');
+  done();
 });

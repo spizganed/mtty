@@ -189,6 +189,30 @@ export function claudeLastReply(file, max = 300) {
   return text;
 }
 
+/**
+ * Who started the last turn of a Claude Code transcript (the main chat): the `origin.kind` of its last prompt line, 'task-notification'
+ * for a finished background task or subagent, 'human' for a message of the user. null when the file has none.
+ */
+export function claudeTurnOrigin(file) {
+  let kind = null;
+  eachLineBack(file, line => {
+    if (!line.includes('"user"') && !line.includes('queued_command')) return false;
+    const e = parse(line);
+    if (!e || e.isSidechain || e.isMeta) return false;
+    if (e.type === 'attachment' && e.attachment?.type === 'queued_command') {
+      const a = e.attachment;
+      kind = a.origin?.kind || (a.commandMode === 'task-notification' ? 'task-notification' : 'human');
+      return true;
+    }
+    if (e.type !== 'user') return false;
+    const c = e.message?.content;
+    if (Array.isArray(c) && c.some(b => b?.type === 'tool_result')) return false;
+    kind = e.origin?.kind || (typeof c === 'string' && /^<task-notification>/.test(c) ? 'task-notification' : 'human');
+    return true;
+  });
+  return kind;
+}
+
 /** Antigravity / ACP bridge transcript: the last `mtty-meta` line names the model and effort. */
 export function agyLast(file) {
   let out = { model: null, effort: null };

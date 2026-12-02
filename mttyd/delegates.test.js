@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   delegateCommand, delegateIdsIn, delegateSteps, extractDelegateMarker, findDelegate, listDelegates,
-  normalizeDelegateLine, parseDelegateBash, saveDelegateMeta, stopDelegate,
+  normalizeDelegateLine, parseDelegateBash, promptHash, promptHead, saveDelegateMeta, stopDelegate,
 } from './delegates.js';
 import { acpModelCatalog, splitModelEffort } from './acp-bridge.mjs';
 import { agyUsageJson } from './parsers.js';
@@ -61,7 +61,8 @@ test('delegate store list, find, steps and stop', () => {
     assert.equal(list.length, 1);
     assert.equal(list[0].harness, 'claude');
 
-    const hit = findDelegate('s1', 'tool-99', '{"id":"tool-99"} [mtty-delegate:del-1:claude]', root);
+    const trLine = JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tool-99', content: '[mtty-delegate:del-1:claude]' }] } });
+    const hit = findDelegate('s1', 'tool-99', trLine, root);
     assert.equal(hit?.id, 'del-1');
 
     const st = delegateSteps('s1', 'del-1', l => [{ id: '1', kind: 'text', text: JSON.parse(l).message.content[0].text }], root);
@@ -193,4 +194,147 @@ test('delegateIdsIn finds only the delegates that this chat file started, and re
     assert.deepEqual([...delegateIdsIn(b, scan)], []);
     assert.deepEqual([...delegateIdsIn(null, scan)], []);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('findDelegate: a running delegate matches the input of its tool call (no marker yet)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mtty-del-run-'));
+  try {
+    saveDelegateMeta('s2', { id: 'del-2', session: 's2', harness: 'claude', role: 'Fix bug', head: 'Fix the login bug', done: false, pid: process.pid, startedAt: 1 }, root);
+    saveDelegateMeta('s2', { id: 'del-3', session: 's2', harness: 'claude', role: 'Other', head: 'Write docs', done: false, pid: process.pid, startedAt: 2 }, root);
+    const line = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'mcp__phone__delegate', input: { prompt: 'Fix the login bug\nin auth.js', role: 'Fix bug' } }] } });
+    assert.equal(findDelegate('s2', 'toolu_1', line, root)?.id, 'del-2');
+    assert.equal(findDelegate('s2', 'toolu_9', line, root), null);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('findDelegate: 4 parallel mcp_phone_delegate calls with shared prefix do not hijack sibling markers or collide on head', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mtty-del-par-'));
+  try {
+    const sharedPrefix = 'Investigate the repository carefully.\nRead every relevant module and report findings.\n';
+    const prompts = [
+      `${sharedPrefix}Target 1: "auth"\tcheck\\tokens\rand sessions`,
+      `${sharedPrefix}Target 2: "billing"\tcheck\\invoices`,
+      `${sharedPrefix}Target 3: "sync"\tcheck\\conflicts`,
+      `${sharedPrefix}Target 4: "ui"\tcheck\\cards`,
+    ];
+    const metas = prompts.map((p, i) => ({
+      id: `del-p${i + 1}`,
+      session: 's-par',
+      harness: 'claude',
+      role: `Worker ${i + 1}`,
+      head: promptHead(p),
+      promptHash: promptHash(p),
+      done: i === 1, // call #2 finished first
+      pid: i === 1 ? undefined : process.pid,
+      startedAt: 100 + i,
+      endedAt: i === 1 ? 200 : null,
+    }));
+    for (const m of metas) saveDelegateMeta('s-par', m, root);
+
+    const toolUses = prompts.map((p, i) => ({
+      type: 'tool_use',
+      id: `toolu_p${i + 1}`,
+      name: 'mcp_phone_delegate',
+      input: { harness: 'claude', role: `Worker ${i + 1}`, prompt: p },
+    }));
+    const transcript = [
+      JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: toolUses } }),
+      // Only call #2 has a tool_result marker so far, placed right next to the tool_use line.
+      JSON.stringify({
+        type: 'user',
+        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_p2', content: '[mtty-delegate:del-p2:claude]\nDone' }] },
+      }),
+    ].join('\n');
+
+    assert.equal(findDelegate('s-par', 'toolu_p1', transcript, root)?.id, 'del-p1');
+    assert.equal(findDelegate('s-par', 'toolu_p2', transcript, root)?.id, 'del-p2');
+    assert.equal(findDelegate('s-par', 'toolu_p3', transcript, root)?.id, 'del-p3');
+    assert.equal(findDelegate('s-par', 'toolu_p4', transcript, root)?.id, 'del-p4');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('findDelegate: resolves timed-out MCP call (error tool_result without marker) to finished delegate on disk', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mtty-del-timeout-'));
+  try {
+    const prompt = 'Run full audit\non "server.js" and \\utils\\';
+    saveDelegateMeta('s-to', {
+      id: 'del-old',
+      session: 's-to',
+      harness: 'codex',
+      role: 'Audit',
+      head: promptHead(prompt),
+      promptHash: promptHash(prompt),
+      done: true,
+      startedAt: 100,
+      endedAt: 150,
+    }, root);
+    saveDelegateMeta('s-to', {
+      id: 'del-new',
+      session: 's-to',
+      harness: 'codex',
+      role: 'Audit',
+      head: promptHead(prompt),
+      promptHash: promptHash(prompt),
+      done: true,
+      startedAt: 200,
+      endedAt: 300,
+    }, root);
+
+    const transcript = [
+      JSON.stringify({
+        type: 'assistant',
+        message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_to', name: 'mcp_phone_delegate', input: { harness: 'codex', role: 'Audit', prompt } }] },
+      }),
+      JSON.stringify({
+        type: 'user',
+        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_to', is_error: true, content: 'MCP error -32001: Request timed out after 180s' }] },
+      }),
+    ].join('\n');
+
+    // No marker in tool_result, delegate is done=true on disk -> resolves to newest finished match.
+    assert.equal(findDelegate('s-to', 'toolu_to', transcript, root)?.id, 'del-new');
+
+    // When a running delegate also matches, running (!done) wins over finished.
+    saveDelegateMeta('s-to', {
+      id: 'del-run',
+      session: 's-to',
+      harness: 'codex',
+      role: 'Audit',
+      head: promptHead(prompt),
+      promptHash: promptHash(prompt),
+      done: false,
+      pid: process.pid,
+      startedAt: 150,
+    }, root);
+    assert.equal(findDelegate('s-to', 'toolu_to', transcript, root)?.id, 'del-run');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('findDelegate: Bash mtty-delegate falls back to role + 200-char normalized head', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mtty-del-bash-'));
+  try {
+    const shared = 'Inspect the database layer and check every query builder call across all modules in the workspace ';
+    const p1 = `${shared}specifically looking at migrations/001.sql`;
+    const p2 = `${shared}specifically looking at migrations/002.sql`;
+    saveDelegateMeta('s-bash', {
+      id: 'del-b1', session: 's-bash', harness: 'claude', role: 'Check 001',
+      head: promptHead(p1), promptHash: promptHash(p1), done: false, pid: process.pid, startedAt: 10,
+    }, root);
+    saveDelegateMeta('s-bash', {
+      id: 'del-b2', session: 's-bash', harness: 'claude', role: 'Check 002',
+      head: promptHead(p2), promptHash: promptHash(p2), done: false, pid: process.pid, startedAt: 20,
+    }, root);
+    const transcript = JSON.stringify({
+      type: 'assistant',
+      message: {
+        role: 'assistant',
+        content: [
+          { type: 'tool_use', id: 'toolu_b1', name: 'Bash', input: { command: `mtty-delegate claude --role "Check 001" "${p1}"`, description: 'Run 1' } },
+          { type: 'tool_use', id: 'toolu_b2', name: 'Bash', input: { command: `mtty-delegate claude --role "Check 002" "${p2}"`, description: 'Run 2' } },
+        ],
+      },
+    });
+    assert.equal(findDelegate('s-bash', 'toolu_b1', transcript, root)?.id, 'del-b1');
+    assert.equal(findDelegate('s-bash', 'toolu_b2', transcript, root)?.id, 'del-b2');
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

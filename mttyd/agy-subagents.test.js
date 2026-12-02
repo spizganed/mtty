@@ -97,8 +97,10 @@ test('agyTaskEnds reads the end messages of background tasks, agyTaskNotice name
   msg('c', 'Task id "chat1/task-3" was canceled with result:\nTool execution was canceled\nLog: file:///x/task-3.log');
   msg('d', '[Notice] All your subagents and background tasks have been stopped due to user force cancellation.');
   const ends = agyTaskEnds('chat1', b).sort((x, y) => x.id.localeCompare(y.id));
-  assert.deepEqual(ends.map(e => [e.id, e.status, e.code]), [['chat1/task-1', 'completed', 0], ['chat1/task-2', 'failed', 2], ['chat1/task-3', 'stopped', null]]);
-  assert.equal(ends[1].result, 'boom');
-  assert.match(agyTaskNotice({ tool: 't9', command: 'make\n-j2' }, ends[2]), /<tool-use-id>t9<\/tool-use-id><status>stopped<\/status><summary>Background command "make -j2" was stopped<\/summary>/);
+  assert.deepEqual(ends.map(e => [e.id, e.status, e.code]), [['*', 'stopped', null], ['chat1/task-1', 'completed', 0], ['chat1/task-2', 'failed', 2], ['chat1/task-3', 'stopped', null]]);
+  assert.equal(ends[2].result, 'boom');
+  assert.match(agyTaskNotice({ tool: 't9', command: 'make\n-j2' }, ends[3]), /<tool-use-id>t9<\/tool-use-id><status>stopped<\/status><summary>Background command "make -j2" was stopped<\/summary>/);
+  writeFileSync(join(dir, 'd.json'), JSON.stringify({ id: 'd', sender: 'system', timestamp: '2026-12-02T14:00:00Z', content: '[Notice] All your subagents and background tasks have been stopped due to user force cancellation.' }));
+  assert.equal(agyTaskEnds('chat1', b).find(e => e.id === '*')?.at, Date.parse('2026-12-02T14:00:00Z'));
   assert.deepEqual(agyTaskEnds('../x', b), []);
 });

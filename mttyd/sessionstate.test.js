@@ -163,6 +163,9 @@ test('a queued message goes in when the agent is idle, also when no look saw the
   // the turn ended with an open question at that look; the later look sends
   assert.equal(drainDue({ q, s: { ...idle, prompt: { question: 'ok?' } }, was: { busy: true } }), false);
   assert.equal(drainDue({ q, s: idle, was: { busy: false } }), true);
+  // Antigravity headless closes open ask_question / plan prompts on user message, so queued messages drain
+  assert.equal(drainDue({ q, s: { ...idle, window: 'antigravity', prompt: { kind: 'form', form: [] } }, was: { busy: false } }), true);
+  assert.equal(drainDue({ q, s: { ...idle, window: 'antigravity', busy: true, prompt: { kind: 'form', form: [] } }, was: { busy: true } }), false);
   // still working, not ready, login: no
   assert.equal(drainDue({ q, s: { ...idle, busy: true }, was: { busy: true } }), false);
   assert.equal(drainDue({ q, s: { ...idle, ready: false }, was: { busy: false } }), false);

@@ -1,5 +1,12 @@
 package com.spizganed.mtty
 
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.horizontalScroll
@@ -96,7 +103,9 @@ internal fun GlassStorage(
             val from = initialState.listing?.path
             val to = targetState.listing?.path
             if (targetState.depth == 0 && initialState.depth == 0 && (from == null || to == null)) GlassMotion.morph()
-            else GlassMotion.push(forward = if (targetState.depth != initialState.depth) targetState.depth > initialState.depth else (to?.length ?: 0) > (from?.length ?: 0), reduced)
+            // Open or close a file or the search: a scale and fade (the page rises out of the list). A folder change is a push.
+            else if (targetState.depth != initialState.depth) depthTransition(forward = targetState.depth > initialState.depth, reduced)
+            else GlassMotion.push(forward = (to?.length ?: 0) > (from?.length ?: 0), reduced)
         },
         contentKey = { if (it.depth == 0) it.depth to it.listing?.path else it.depth to it.open?.path }, label = "glassFile",
     ) { (d, f, listing) ->
@@ -163,6 +172,21 @@ internal fun GlassStorage(
         }
         }
     }
+}
+
+/** Ours: the size a page has at the start of its open and at the end of its close: a little under full. */
+private const val DEPTH_SCALE = 0.94f
+
+/**
+ * Opens or closes a page of Storage (a file, the search): the new page scales up from [DEPTH_SCALE] and fades in over the old one,
+ * which stays still under it. A close: the page shrinks and fades out over the list. The spring is the push spring ([GlassMotion.reveal]).
+ * [reduced] (Reduce Motion): a cross fade.
+ */
+private fun depthTransition(forward: Boolean, reduced: Boolean): ContentTransform {
+    if (reduced) return GlassMotion.push(forward, true)
+    val spring = GlassMotion.reveal()
+    return if (forward) (fadeIn(spring) + scaleIn(spring, initialScale = DEPTH_SCALE) togetherWith ExitTransition.None).apply { targetContentZIndex = 1f }
+    else (EnterTransition.None togetherWith fadeOut(spring) + scaleOut(spring, targetScale = DEPTH_SCALE)).apply { targetContentZIndex = -1f }
 }
 
 /** The state of the Storage push: the depth, the open file and the listing of the page. The listing keys the page only at depth 0. */

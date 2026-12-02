@@ -300,6 +300,11 @@ fun GlassChat(
         val delegates by mttyd.delegates.collectAsState()
         val subagents = remember(items, delegates) { sessionSubagents(items, delegates) }
         val workingSubagents = subagents.count { it.working }
+        // Local servers: ports of this chat and registered services that answer now. The pill shows for one or more live ones.
+        val localServers = rememberLocalServers(items)
+        val liveServers = localServers.filter { it.running }
+        var serversOpen by remember { mutableStateOf(false) }
+        val serversContext = androidx.compose.ui.platform.LocalContext.current
         // The changes of the repo of this chat: the More menu has them in each git repo, with the count when files
         // changed. Each turn end looks again.
         val openChanges = LocalOpenChanges.current
@@ -339,6 +344,22 @@ fun GlassChat(
                 }
                 else if (terminal) GlassSwitchButton(Icons.Rounded.Terminal, "Switch to Terminal", onTerminal)
                 else if (changes) GlassIconButton(Icons.Rounded.Difference, changesLabel, { openChanges!!(folder!!, null) })
+                // Local servers: one live server and nothing stopped opens at once; a long press or more servers open the list.
+                androidx.compose.animation.AnimatedVisibility(
+                    liveServers.isNotEmpty(),
+                    enter = androidx.compose.animation.fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandHorizontally(GlassMotion.settle()),
+                    exit = androidx.compose.animation.fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkHorizontally(GlassMotion.collapse()),
+                ) {
+                    val direct = liveServers.size == 1 && localServers.size == 1
+                    Box {
+                        GlassServersButton(
+                            if (liveServers.size == 1) "Open local server ${liveServers.first().label}" else "Local servers: ${liveServers.size}",
+                            onClick = { if (direct) openLink(serversContext, liveServers.first().url) else serversOpen = true },
+                            onLongClick = { serversOpen = true },
+                        )
+                        if (liveServers.size > 1) GlassCountBadge(liveServers.size)
+                    }
+                }
                 // Subagents used in this session: the last button of the bar, at the right edge. Stays visible after they finish so
                 // the user can inspect what they did; the badge shows the count only while subagents are working.
                 androidx.compose.animation.AnimatedVisibility(
@@ -360,6 +381,7 @@ fun GlassChat(
             }
             traceEnd()
         }
+        if (serversOpen) LocalServersDialog(localServers) { serversOpen = false }
         // One subagent opens at once; with more, a small glass list showing working/done state.
         if (subagentsOpen) SubagentsDialog(subagents, onPick = { subagentOpen = it }) { subagentsOpen = false }
         // The bottom: the permission card (when the agent asks) over the composer. Both are glass: they are controls.
@@ -714,6 +736,14 @@ private fun GlassChatRows(
         lastBottom = bottomBar
         if (grow > 0.dp && !pinned) list.scrollBy(with(density) { grow.toPx() })
     }
+    // Only a row that arrives after the first load pops in. A bulk load (a history reload: more than 3 new rows) never does.
+    val seenIds = remember(name) { HashSet<String>() }
+    val liveIds = remember(name) { HashSet<String>() }
+    if (seenIds.isEmpty()) items.mapTo(seenIds) { it.id }
+    else items.filter { it.id !in seenIds }.let { fresh ->
+        if (fresh.size <= 3) fresh.mapTo(liveIds) { it.id }
+        fresh.mapTo(seenIds) { it.id }
+    }
     traceBegin("GlassChat:list")
     LazyColumn(
         Modifier.fillMaxSize().markInFrame("switch:$name", "rows in a frame (${items.size})", attached == name && items.isNotEmpty()), list,
@@ -730,7 +760,7 @@ private fun GlassChatRows(
                 traceBegin("GlassChat:row")
                 ChatTextScale {
                 val run = runs[item.key]
-                val popped = item.id == items.lastOrNull()?.id
+                val popped = item.id == items.lastOrNull()?.id && item.id in liveIds
                 if (item is ChatItem.Image) GlassUserImages(imageRuns[item.key].orEmpty(), mttyd)
                 else if (item is ChatItem.Tool) {
                     // The cross-fade runs only between one call and a run of calls. A new step or a result changes the run, not the key:

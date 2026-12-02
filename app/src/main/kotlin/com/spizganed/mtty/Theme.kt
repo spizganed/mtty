@@ -349,3 +349,7 @@ internal object Haptic {
         if (NEW) android.view.HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE else android.view.HapticFeedbackConstants.CONTEXT_CLICK,
     )
 }
+
+/** This style at [size] sp, with the line height scaled by the same ratio (the pinch zoom of the file viewer). */
+fun androidx.compose.ui.text.TextStyle.atSize(size: Float): androidx.compose.ui.text.TextStyle =
+    copy(fontSize = size.sp, lineHeight = (size * lineHeight.value / fontSize.value).sp)

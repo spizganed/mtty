@@ -78,6 +78,16 @@ internal fun subagentMeta(harness: String?, model: String?, effort: String?): St
     effort?.takeIf { it.isNotBlank() && it != "default" },
 ).joinToString(" · ")
 
+/** [subagentMeta] with no agent name, for a spot that already shows the agent mark ("Sonnet 5.5 · medium"). */
+internal fun subagentModelLine(model: String?, effort: String?): String = subagentMeta(null, model, effort)
+
+/** The name of a subagent row: its role (or label, title, description); else the first line of the call; a path falls back to its folder name. */
+internal fun subagentTitle(t: ChatItem.Tool): String {
+    val named = listOf("role", "label", "title", "description").firstNotNullOfOrNull { k -> t.input[k]?.lineSequence()?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() } }
+    val text = named ?: summary(t, null).trim()
+    return if (text.startsWith("/")) text.trimEnd('/').substringAfterLast('/') else text
+}
+
 /** Dedicated subagent mark: the harness brand icon when known, else the subagent icon (SmartToy). */
 @Composable
 internal fun SubagentMark(harness: String?, tint: androidx.compose.ui.graphics.Color, size: androidx.compose.ui.unit.Dp = 20.dp) {
@@ -154,9 +164,9 @@ fun SubagentsDialog(subagents: List<SubagentEntry>, onPick: (ChatItem.Tool) -> U
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                 subagents.forEach { entry ->
                     val t = entry.tool
-                    val detail = subagentMeta(t.harness, t.model, t.effort).ifEmpty { null }
+                    val detail = subagentModelLine(t.model, t.effort).ifEmpty { null }
                     GlassRow(
-                        summary(t, null).ifBlank { "Subagent" },
+                        subagentTitle(t).ifBlank { "Subagent" },
                         detail = detail,
                         leading = { SubagentMark(t.harness, p.label, 20.dp) },
                         trailing = {
@@ -205,12 +215,12 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
             steps == null -> "Loading"
             !steps.found -> null
             !steps.done -> "Working · $words"
-            else -> "Done · $words"
+            else -> words
         }
         val harness = steps?.harness ?: tool.harness
         val model = steps?.model ?: steps?.stats?.model ?: tool.model
         val effort = steps?.effort ?: tool.effort
-        val meta = subagentMeta(harness, model, effort)
+        val meta = subagentModelLine(model, effort)
         // Compact tool steps group the calls of the subagent as in the chat.
         val all = steps?.items.orEmpty()
         val runs = remember(all, AppTheme.toolSteps) { toolRuns(all, AppTheme.toolSteps == ToolSteps.Compact) }
@@ -248,12 +258,12 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
             // The scroll edge effect under the bar, as in the chat.
             Box(Modifier.fillMaxWidth().height(topBar + GlassTokens.gap).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
             // The top bar of the chat that started it: the same capsule (GlassSessionTop), back on the leading side.
-            // Shows the agent CLI brand mark, model and effort in the subtitle. Tap capsule for full numbers.
+            // Shows one agent CLI brand mark, then model and effort, in the subtitle. Tap capsule for full numbers.
             GlassSessionTop(
                 title = steps?.title?.takeIf { steps.found } ?: summary(tool, null).ifBlank { "Subagent" },
-                sub = listOfNotNull(meta.ifEmpty { "Subagent" }, state).joinToString(" · "),
-                subColor = if (steps?.done == true && steps.found) p.green else p.secondary,
-                brand = harness?.let(::brandOfHarness), modelBrand = model?.let(::brandOfModel),
+                sub = listOfNotNull(meta.ifEmpty { null }, state).joinToString(" · "),
+                subColor = p.secondary,
+                brand = harness?.let(::brandOfHarness),
                 titleLabel = "Subagent numbers", onTitle = { details = !details },
                 tabs = emptyList(), current = null, onTab = null,
                 modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),

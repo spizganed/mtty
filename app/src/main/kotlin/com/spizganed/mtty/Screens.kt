@@ -212,6 +212,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     ChildLimit("Child process limit", Icons.Rounded.AccountTree), Schedules("Scheduled chats", Icons.Rounded.Schedule),
     MttySync("mtty sync", Icons.Rounded.Sync), Adb("Always-on ADB", Icons.Rounded.Adb), Pi("Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy), Voice("Voice", Icons.Rounded.RecordVoiceOver),
     Skills("Skills", Icons.Rounded.AutoAwesome), Skill("Skill", Icons.Rounded.AutoAwesome), ErrorLogs("Errors and logs", Icons.Rounded.Warning),
+    Mcp("MCP servers", Icons.Rounded.Dns), McpServer("MCP server", Icons.Rounded.Dns), AgentConfig("CLI settings", Icons.Rounded.Settings),
 }
 
 /** Starts a hung mttyd again. The sessions stay: they live in tmux and the PTY host, not in mttyd. */
@@ -280,6 +281,7 @@ fun SettingsScreen(
     // The agent whose page shows (SettingsPage.Agent).
     var agentId by rememberSaveable { mutableStateOf<String?>(null) }
     var skillPath by rememberSaveable { mutableStateOf<String?>(null) } // the SKILL.md of the Skill page
+    var mcpName by rememberSaveable { mutableStateOf("") } // the MCP server of the McpServer page; "" adds one
     // The Models page from an agent page shows only the models of that agent. From Settings it shows all agents.
     var modelsOf by rememberSaveable { mutableStateOf<String?>(null) }
     fun back() {
@@ -311,9 +313,12 @@ fun SettingsScreen(
         SettingsPage.Agent -> agents.firstOrNull { it.id == agentId }?.name ?: "Agent"
         SettingsPage.Skills -> "${agents.firstOrNull { it.id == agentId }?.name ?: "Agent"} Skills"
         SettingsPage.Skill -> skillName ?: "Skill"
+        SettingsPage.Mcp -> "${agents.firstOrNull { it.id == agentId }?.name ?: "Agent"} MCP"
+        SettingsPage.McpServer -> mcpName.ifEmpty { "Add Server" }
+        SettingsPage.AgentConfig -> "${agents.firstOrNull { it.id == agentId }?.name ?: "Agent"} Settings"
         else -> shown?.title ?: "Settings"
     }, { if (shown != null) back() else onBack() }, icon = shown?.icon ?: Icons.Rounded.Settings, menu = onMenu.takeIf { shown == null },
-        copy = shown != SettingsPage.Skill) { // a skill name stays as it is written (/name)
+        copy = shown != SettingsPage.Skill && shown != SettingsPage.McpServer) { // a skill or server name stays as it is written
         Column(Modifier.padding(horizontal = GlassTokens.margin).scrollFaded(if (shown == null) listScroll else pageScrolls.getOrPut(shown) { androidx.compose.foundation.ScrollState(0) }).padding(bottom = Space.xxl)) {
             when (shown) {
                 null -> {
@@ -405,10 +410,19 @@ fun SettingsScreen(
                         onModels = { modelsOf = a.id; openFrom(SettingsPage.Agent, SettingsPage.Models) },
                         onSkills = { openFrom(SettingsPage.Agent, SettingsPage.Skills) },
                         onRemoved = { back() },
+                        afterSkills = {
+                            if (hasAgentConfig(a.id)) {
+                                AgentMcpRow(mttyd, a.id) { openFrom(SettingsPage.Agent, SettingsPage.Mcp) }
+                                AgentConfigRow(mttyd, a.id) { openFrom(SettingsPage.Agent, SettingsPage.AgentConfig) }
+                            }
+                        },
                     )
                 }
                 SettingsPage.Skills -> agentId?.let { id -> SkillsPage(mttyd, id) { k -> skillPath = k.path; openFrom(SettingsPage.Skills, SettingsPage.Skill) } }
                 SettingsPage.Skill -> { val id = agentId; val path = skillPath; if (id != null && path != null) SkillPage(mttyd, id, path) }
+                SettingsPage.Mcp -> agentId?.let { id -> McpListPage(mttyd, id) { n -> mcpName = n; openFrom(SettingsPage.Mcp, SettingsPage.McpServer) } }
+                SettingsPage.McpServer -> agentId?.let { id -> McpEditPage(mttyd, id, mcpName) { back() } }
+                SettingsPage.AgentConfig -> agentId?.let { id -> AgentConfigPage(mttyd, id) }
                 SettingsPage.Pi -> PiProvidersSettings(pi, onPiInstall, onPiKey)
                 SettingsPage.Accounts -> AccountsPanel(mttyd, accounts)
                 SettingsPage.Claude -> ClaudeAccountsPanel(mttyd, claudeAccounts)

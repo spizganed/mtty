@@ -10,6 +10,8 @@ import { createInterface } from 'node:readline';
 import { toolOf, resultText, toolStep, permissionPick, commandHints, replayLines, keepTail, acpMcpServers, isPlanToggle, acpErrorText } from './acp-bridge.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
+// Tests run inside mtty Antigravity sessions too: drop inherited MTTY_AGY_* overrides so each test controls bridge mode/args.
+for (const k of Object.keys(process.env)) if (k.startsWith('MTTY_AGY_')) delete process.env[k];
 
 test('toolOf and resultText map ACP tool calls to Claude tools', () => {
   assert.deepEqual(toolOf({ kind: 'execute', rawInput: { CommandLine: 'ls' } }), { name: 'Bash', input: { command: 'ls' } });
@@ -461,6 +463,57 @@ test('Antigravity schedule is a scheduled job card with its next run; manage_tas
   const done = toolStep(s.call, { toolCallId: 's1', status: 'completed', rawOutput: { output: 'Tool is running as a background task with task id: c1/task-263\nTask Description: Timer: 3m' } }, now + 5);
   assert.deepEqual(agyJob(done.call), { id: 'task263', next: now + 180_000, after: '3 min' });
   assert.equal(resultText(done.call), 'Scheduled one-shot job task263 (After 3 min)');
+  const rec = toolStep(undefined, { toolCallId: 's2', name: 'schedule', kind: 'other', status: 'completed', rawInput: { CronExpression: '*/5 * * * *', Prompt: 'poll it' }, rawOutput: { output: 'Tool is running as a background task with task id: c1/task-264\nTask Description: Cron' } }, now);
+  assert.deepEqual(rec.use, { name: 'CronCreate', input: { prompt: 'poll it', cron: '*/5 * * * *', recurring: true } });
+  assert.deepEqual(agyJob(rec.call), { id: 'task264', next: 0, cron: '*/5 * * * *' });
+  assert.equal(resultText(rec.call), 'Scheduled recurring job task264 (*/5 * * * *)');
   assert.deepEqual(toolOf({ name: 'manage_task', kind: 'other', rawInput: { Action: 'status', TaskId: 'c1/task-353' } }), { name: 'BashOutput', input: { bash_id: 'c1/task-353' } });
   assert.deepEqual(toolOf({ name: 'manage_task', kind: 'other', rawInput: { Action: 'kill', TaskId: 'c1/task-353' } }), { name: 'KillShell', input: { shell_id: 'c1/task-353' } });
+});
+
+test('Antigravity recurring schedule emits cron_scheduled once:false and manage_task kill / force-stop emits cron_cancelled', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+  const home = mkdtempSync(join(tmpdir(), 'acp-home-'));
+  const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, HOME: home, MTTY_TRANSCRIPT_DIR: dir, MTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs') } });
+  const seen = [];
+  createInterface({ input: p.stdout }).on('line', l => seen.push(JSON.parse(l)));
+  const waitFor = f => new Promise(res => { const t = setInterval(() => { const m = seen.find(f); if (m) { clearInterval(t); res(m); } }, 20); });
+  const user = text => p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }) + '\n');
+  await waitFor(m => m.subtype === 'init');
+  user('schedule recurring');
+  const sched = await waitFor(m => m.subtype === 'cron_scheduled');
+  assert.deepEqual([sched.id, sched.task_id, sched.once], ['task264', 'c1/task-264', false]);
+  user('kill task');
+  const cancelled = await waitFor(m => m.subtype === 'cron_cancelled' && m.id === 'task264');
+  assert.ok(cancelled);
+  // Also verify Stop force-cancel notice clears a running recurring cron via watchTasks()
+  user('schedule recurring');
+  await waitFor(m => m.subtype === 'cron_scheduled' && seen.indexOf(m) > seen.indexOf(cancelled));
+  const msgDir = join(home, '.gemini', 'antigravity-cli', 'brain', 's1', '.system_generated', 'messages');
+  mkdirSync(msgDir, { recursive: true });
+  writeFileSync(join(msgDir, 'stop.json'), JSON.stringify({ sender: 'system', content: '[Notice] All your subagents and background tasks have been stopped due to user force cancellation.' }));
+  const forceCancelled = await waitFor(m => m.subtype === 'cron_cancelled' && seen.indexOf(m) > seen.indexOf(cancelled));
+  p.kill();
+  assert.equal(forceCancelled.id, 'task264');
+});
+
+test('Antigravity mid-turn steering flushes buffered text, logs second user message, and emits one final result', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+  // Name the command with "agy" in path via symlink/wrapper? agentName() checks /hermes|cursor|grok|dsh/, else Antigravity!
+  const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, MTTY_TRANSCRIPT_DIR: dir, MTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs') } });
+  const seen = [];
+  createInterface({ input: p.stdout }).on('line', l => seen.push(JSON.parse(l)));
+  const waitFor = f => new Promise(res => { const t = setInterval(() => { const m = seen.find(f); if (m) { clearInterval(t); res(m); } }, 20); });
+  const user = text => p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }) + '\n');
+  await waitFor(m => m.subtype === 'init');
+  user('slow turn');
+  await waitFor(m => m.type === 'stream_event' && m.event?.delta?.text === 'first');
+  user('steer me');
+  await waitFor(m => m.type === 'result');
+  await new Promise(r => setTimeout(r, 80));
+  p.kill();
+  assert.equal(seen.filter(m => m.type === 'result').length, 1);
+  const lines = readFileSync(join(dir, 's1.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  const summary = lines.map(l => (typeof l.message.content === 'string' ? l.message.content : l.message.content[0]?.text));
+  assert.deepEqual(summary, ['slow turn', 'first', 'steer me', 'steered']);
 });

@@ -15,8 +15,9 @@ import { createInterface } from 'node:readline';
 import { basename, dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
-import { knownTool, toolName } from './tools.js';
+import { agyScheduleInput, knownTool, toolName } from './tools.js';
 import { agyEndNotice, agySubagents, agyTaskEnds, agyTaskNotice } from './agy-subagents.js';
+import { userAcpConfig } from './mcp.mjs';
 
 
 /** Pure: the Claude tool name and input of an ACP tool call. */
@@ -109,25 +110,21 @@ const rawText = call => {
   return (call.content || []).filter(c => c.type === 'content' && c.content?.type === 'text').map(c => c.content.text).join('');
 };
 
-const spanText = s => (s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${String(Math.round((s % 3600) / 60)).padStart(2, '0')} min`);
-
 /**
- * Pure: the Antigravity `schedule` tool ({ DurationSeconds, Prompt }: a one-shot timer that sends the prompt back to the agent)
- * as CronCreate, the card of a scheduled job. `next` is the time of the run (ms): the call time (call.at) plus the duration.
+ * Pure: the Antigravity `schedule` tool ({ DurationSeconds, CronExpression, Prompt }) as CronCreate, the card of a scheduled job.
  */
 function agySchedule(call, raw) {
-  const s = Math.max(0, Number(raw.DurationSeconds) || 0);
-  const next = call.at ? call.at + s * 1000 : 0;
-  return { name: 'CronCreate', input: { prompt: String(raw.Prompt || ''), recurring: false, after: spanText(s), ...(next && { next: String(next) }) } };
+  return { name: 'CronCreate', input: agyScheduleInput(raw, call.at || 0) };
 }
 
-/** Pure: the scheduled one-shot job of a `schedule` call, { id, next }, or null for any other call. The id is the number of the task
-    without the conversation part: "c1/task-263" gives "task263". */
+/** Pure: the scheduled job of a `schedule` call, { id, next, after | cron }, or null for any other call. The id is the number
+    of the task without the conversation part: "c1/task-263" gives "task263". */
 export function agyJob(call) {
   if (!isAgyTool(call, 'schedule')) return null;
   const use = agySchedule(call, call.rawInput || call.args || {});
   const id = BG_TASK.exec(rawText(call))?.[1] || call.toolCallId;
-  return { id: `task${String(id).split('/').pop().replace(/\D/g, '') || '0'}`, next: Number(use.input.next) || 0, after: use.input.after };
+  const base = { id: `task${String(id).split('/').pop().replace(/\D/g, '') || '0'}`, next: Number(use.input.next) || 0 };
+  return use.input.recurring ? { ...base, cron: use.input.cron } : { ...base, after: use.input.after };
 }
 
 /** Pure: the ACP tool call starts an Antigravity subagent. */
@@ -175,7 +172,7 @@ export function acpErrorText(err) {
 /** Pure: the text of the result of a finished ACP tool call. */
 export function resultText(call) {
   const job = agyJob(call);
-  if (job) return `Scheduled one-shot job ${job.id} (After ${job.after})`;
+  if (job) return job.cron ? `Scheduled recurring job ${job.id} (${job.cron})` : `Scheduled one-shot job ${job.id} (After ${job.after})`;
   const bg = bgTask(call);
   if (bg) return `Command running in background with ID: ${bg.id}.${bg.log ? ` Output is being written to: ${bg.log}` : ''}`;
   const out = call.rawOutput?.output;
@@ -420,10 +417,13 @@ function main() {
   const out = o => process.stdout.write(JSON.stringify(o) + '\n');
   // The tools of mtty for the agent (MTTY_AGY_MCP: a Claude-style MCP config, now the browser of mtty-browser). Each session
   // gets them at its start. A bare command gets the path of /usr/local/bin, where mttyd puts its commands.
+  const which = c => (c.includes('/') || !existsSync(`/usr/local/bin/${c}`) ? c : `/usr/local/bin/${c}`);
+  // The enabled servers of the user (~/.config/mtty/agy-mcp.json, Settings, Agents, MCP) come after the tools of mtty.
   const mcpServers = (() => {
-    try {
-      return acpMcpServers(JSON.parse(readFileSync(process.env.MTTY_AGY_MCP, 'utf8')), c => (c.includes('/') || !existsSync(`/usr/local/bin/${c}`) ? c : `/usr/local/bin/${c}`));
-    } catch { return []; }
+    let own = [];
+    try { own = acpMcpServers(JSON.parse(readFileSync(process.env.MTTY_AGY_MCP, 'utf8')), which); } catch {}
+    const mine = acpMcpServers(userAcpConfig(), which).filter(s => !own.some(o => o.name === s.name));
+    return [...own, ...mine];
   })();
   // The phone tools of mttyd over HTTP for this chat, when the agent takes HTTP MCP servers (withHttpPhone).
   const phone = (() => {
@@ -610,7 +610,7 @@ function main() {
     // The mode and the thinking level that the window was started with go to the new session too (a /new keeps them).
     if (state.wantMode) await setMode(state.wantMode).catch(() => {});
     if (state.wantEffort) await setEffort(state.wantEffort).catch(() => {});
-    out({ type: 'system', subtype: 'init', session_id: state.session, model: state.model, permissionMode: shownMode(), ...(state.effortOpt?.current && { effort: state.effortOpt.current }), slash_commands: SLASH.map(s => s.name), tools: [], mcp_servers: [] });
+    out({ type: 'system', subtype: 'init', session_id: state.session, model: state.model, permissionMode: shownMode(), ...(state.effortOpt?.current && { effort: state.effortOpt.current }), slash_commands: SLASH.map(s => s.name), tools: [], mcp_servers: servers().map(s => ({ name: s.name, status: 'connected' })) });
   };
 
   // Antigravity ACP supports mid-turn steering: sending session/prompt while a turn runs injects the message after the
@@ -624,10 +624,8 @@ function main() {
     state.busy = true;
     state.inFlight++;
     state.sent = true;
-    if (!steering) {
-      state.planId = `plan-${Date.now()}`; // a plan of this turn gets its own card (unique after a resume too)
-      clearTimeout(state.idleFlush); flush(); // text that agy sent between turns ends before the new turn
-    }
+    if (!steering) state.planId = `plan-${Date.now()}`; // a plan of this turn gets its own card (unique after a resume too)
+    clearTimeout(state.idleFlush); flush(); // flush any buffered text before the user message in transcript order
     // The message of the user goes into the transcript too: the chat shows it after a reload, and History takes its title from it.
     const said = prompt.filter(b => b.type === 'text').map(b => b.text).join('\n');
     if (said) log('user', { role: 'user', content: said });
@@ -761,12 +759,28 @@ function main() {
           // in the background tasks (headless.js, trackShells and trackCrons).
           const bg = step.call.status !== 'failed' && bgTask(step.call);
           if (bg && !state.bg.has(bg.id)) {
-            state.bg.set(bg.id, { tool: u.toolCallId, command: String(toolOf(step.call).input.command || '') });
+            state.bg.set(bg.id, { tool: u.toolCallId, command: String(toolOf(step.call).input.command || ''), at: step.call.at || Date.now() });
             out({ type: 'system', subtype: 'task_started', task_id: bg.id, tool_use_id: u.toolCallId, task_type: 'local_bash', is_backgrounded: true });
             watchTasks();
           }
           const job = step.call.status !== 'failed' && agyJob(step.call);
-          if (job) out({ type: 'system', subtype: 'cron_scheduled', id: job.id, tool_use_id: u.toolCallId, once: true, next: job.next });
+          if (job) {
+            const taskId = BG_TASK.exec(rawText(step.call))?.[1];
+            out({ type: 'system', subtype: 'cron_scheduled', id: job.id, ...(taskId && { task_id: taskId }), tool_use_id: u.toolCallId, once: !job.cron, next: job.next });
+            if (taskId && !state.bg.has(taskId)) {
+              state.bg.set(taskId, { tool: u.toolCallId, cronId: job.id, at: step.call.at || Date.now() });
+              watchTasks();
+            }
+          }
+          if (step.call.status !== 'failed' && isAgyTool(step.call, 'manage_task')) {
+            const raw = step.call.rawInput || step.call.args || {};
+            if (String(raw.Action).toLowerCase() === 'kill' && raw.TaskId) {
+              const id = String(raw.TaskId);
+              const task = state.bg.get(id);
+              if (task) endTask(id, task, { status: 'stopped' });
+              else out({ type: 'system', subtype: 'cron_cancelled', id });
+            }
+          }
           const sub = isAgySubagent(step.call) && step.call.status !== 'failed';
           if (sub) { state.open.add(u.toolCallId); watchSubagents(); }
           log('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: u.toolCallId, content: sub ? `Async agent launched: ${toolOf(step.call).input.description}` : resultText(step.call) || termText(step.call), is_error: step.call.status === 'failed' }] });
@@ -830,15 +844,27 @@ function main() {
   // The background tasks of agy (a command past WaitMsBeforeAsync). agy tells the chat nothing over ACP when one ends: it writes
   // a message "Task id <id> finished|was canceled with result" to the files of the chat (agyTaskEnds). A Stop ends them all
   // ("user force cancellation"): agy cancels every task of the chat with its turn.
+  const endTask = (id, task, e) => {
+    state.bg.delete(id);
+    if (task.cronId) {
+      out({ type: 'system', subtype: 'cron_cancelled', id: task.cronId });
+      return;
+    }
+    out({ type: 'system', subtype: 'task_notification', task_id: id, tool_use_id: task.tool, status: e.status });
+    note('user', { role: 'user', content: agyTaskNotice(task, e) });
+  };
   const watchTasks = () => {
     if (state.bgWatch || !state.bg.size) return;
     state.bgWatch = setInterval(() => {
       for (const e of agyTaskEnds(state.session)) {
+        if (e.id === '*') {
+          for (const [id, task] of [...state.bg.entries()]) {
+            if (!e.at || !task.at || e.at + 1000 >= task.at) endTask(id, task, e);
+          }
+          continue;
+        }
         const task = state.bg.get(e.id);
-        if (!task) continue;
-        state.bg.delete(e.id);
-        out({ type: 'system', subtype: 'task_notification', task_id: e.id, tool_use_id: task.tool, status: e.status });
-        note('user', { role: 'user', content: agyTaskNotice(task, e) });
+        if (task) endTask(e.id, task, e);
       }
       if (!state.bg.size) { clearInterval(state.bgWatch); state.bgWatch = null; }
     }, SUBAGENT_POLL_MS);

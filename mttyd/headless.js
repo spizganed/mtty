@@ -110,13 +110,22 @@ export function streamParser(chatItems) {
   };
   // Scheduled jobs (CronCreate). The stream has no frame for them: the result of CronCreate names the job, CronDelete ends it.
   // A job lives only as long as this process; a one-shot job ends when it fired.
+  const deleteCron = id => {
+    if (!id) return;
+    state.crons.delete(id);
+    for (const [k, v] of state.crons) {
+      if (v.taskId === id || (!v.taskId && (id.includes('/') || /^task/i.test(id)) && k === `task${id.split('/').pop().replace(/\D/g, '')}`)) state.crons.delete(k);
+    }
+  };
   const trackCrons = e => {
-    // An ACP bridge (Antigravity `schedule`) says it with a frame: a timer that fires once at `next` (ms).
-    if (e.type === 'system' && e.subtype === 'cron_scheduled' && e.id) { state.crons.set(String(e.id), { tool: String(e.tool_use_id), once: e.once !== false, next: Number(e.next) || 0 }); return; }
+    // An ACP bridge (Antigravity `schedule`) says it with a frame: a timer that fires once at `next` (ms), or recurring.
+    if (e.type === 'system' && e.subtype === 'cron_scheduled' && e.id) { state.crons.set(String(e.id), { tool: String(e.tool_use_id), ...(e.task_id && { taskId: String(e.task_id) }), once: e.once !== false, next: Number(e.next) || 0 }); return; }
+    if (e.type === 'system' && e.subtype === 'cron_cancelled') { deleteCron(String(e.id || e.task_id || '')); return; }
     const c = e.message?.content;
     if (!Array.isArray(c)) return;
     for (const b of c) {
-      if (e.type === 'assistant' && b?.type === 'tool_use' && b.name === 'CronDelete') state.crons.delete(String(b.input?.id || ''));
+      if (e.type === 'assistant' && b?.type === 'tool_use' && b.name === 'CronDelete') deleteCron(String(b.input?.id || ''));
+      if (e.type === 'assistant' && b?.type === 'tool_use' && b.name === 'KillShell') deleteCron(String(b.input?.shell_id || ''));
       const r = e.tool_use_result;
       if (e.type === 'user' && b?.type === 'tool_result' && r?.id && r.humanSchedule) {
         state.crons.set(String(r.id), { tool: b.tool_use_id, once: r.recurring === false, next: Number(r.nextFireAt) || 0 });

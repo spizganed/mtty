@@ -3,7 +3,7 @@
 // untouched for TMP_AGE_CLOSED). It never removes what a process uses (an open file, a working folder), a socket, a pipe, a
 // lock, or the folders of tmux and X. `/tmp/claude-0` holds a folder for each Claude Code session (claude-0/<folder>/<session>):
 // it is cleaned one session folder at a time.
-import { lstatSync, readdirSync, readlinkSync, rmSync } from 'node:fs';
+import { lstatSync, readdirSync, readlinkSync, rmSync, truncateSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const TMP_AGE_IDLE = 6 * 3600 * 1000;
@@ -24,10 +24,10 @@ const NESTED = { 'claude-0': 2 };
  * open file, a working folder); an entry that holds one of them stays. [names]: names that stay at any age (the session ids of
  * the open chats: their folder in claude-0). Pure: the caller reads the files and removes them.
  */
-export function tmpVictims(entries, inUse, now, maxAge, names = new Set()) {
+export function tmpVictims(entries, inUse, now, maxAge, names = new Set(), useKeep = true) {
   const held = [...inUse];
   return entries.filter(e => {
-    if (KEEP.some(r => r.test(e.name)) || names.has(e.name)) return false;
+    if ((useKeep && KEEP.some(r => r.test(e.name))) || names.has(e.name)) return false;
     if (e.kind === 'socket' || e.kind === 'fifo' || e.kind === 'other') return false;
     if (e.newest == null || now - e.newest < maxAge) return false;
     return !held.some(p => p === e.path || p.startsWith(`${e.path}/`));
@@ -68,7 +68,7 @@ function measure(path) {
 const kindOf = st => (st.isSymbolicLink() ? 'link' : st.isDirectory() ? 'dir' : st.isFile() ? 'file' : st.isSocket() ? 'socket' : st.isFIFO() ? 'fifo' : 'other');
 
 /** The entries of [dir] to look at: its children, and the children [depth] levels down in a NESTED folder. */
-function entriesOf(dir, depth = 1) {
+function entriesOf(dir, depth = 1, pass = () => true) {
   const out = [];
   let names = [];
   try { names = readdirSync(dir); } catch { return out; }
@@ -76,8 +76,9 @@ function entriesOf(dir, depth = 1) {
     const path = join(dir, name);
     let st;
     try { st = lstatSync(path); } catch { continue; }
-    if (depth === 1 && NESTED[name] && st.isDirectory()) { out.push(...entriesOf(path, NESTED[name])); continue; }
-    if (depth > 1 && st.isDirectory()) { out.push(...entriesOf(path, depth - 1)); continue; }
+    if (depth === 1 && NESTED[name] && st.isDirectory()) { out.push(...entriesOf(path, NESTED[name], pass)); continue; }
+    if (depth > 1 && st.isDirectory()) { out.push(...entriesOf(path, depth - 1, pass)); continue; }
+    if (!pass(name)) continue; // before the walk of a folder: a spot with a name filter does not measure the rest
     const kind = kindOf(st);
     const m = kind === 'dir' ? measure(path) : { newest: st.mtimeMs, bytes: st.size };
     out.push({ path, name, kind, ...m });
@@ -102,21 +103,35 @@ export function cleanTmp(root, maxAge, names = new Set(), now = Date.now()) {
  * spot waits, for example /var/lib/dpkg while apt runs) }. Returns { count, bytes }.
  */
 export function cleanSpot(spot, now = Date.now()) {
-  const { dir, maxAge, only, keep = [], busy } = spot;
+  const { dir, maxAge, only, keep = [], busy, empty, locks } = spot;
   if (busy && heldPaths(busy).size) return { count: 0, bytes: 0 };
   const re = only ? new RegExp(only) : null;
-  const entries = entriesOf(dir).filter(e => (!re || re.test(e.name)) && !keep.some(k => e.name.startsWith(k)));
+  const entries = entriesOf(dir, 1, name => (!re || re.test(name)) && !keep.some(k => name.startsWith(k)))
+    .filter(e => !empty || (e.kind === 'file' && e.bytes === 0))
+    .filter(e => !locks || e.kind === 'file');
   let count = 0, bytes = 0;
-  for (const v of tmpVictims(entries, heldPaths(dir), now, maxAge)) {
+  // locks: a lock file stays while a process holds it open; a dead one goes (a flock holder keeps the file open).
+  for (const v of tmpVictims(entries, heldPaths(dir), now, maxAge, new Set(), !locks)) {
     try { rmSync(v.path, { recursive: true, force: true }); count++; bytes += v.bytes; } catch {}
   }
   return { count, bytes };
 }
 
+/** Empties a log that grew over [max] bytes (a log that nothing rotates, /var/log/dpkg.log). A running dpkg holds it: it waits. */
+export function trimLog({ log, max, busy }) {
+  if (busy && heldPaths(busy).size) return { count: 0, bytes: 0 };
+  try {
+    const size = lstatSync(log).size;
+    if (size <= max) return { count: 0, bytes: 0 };
+    truncateSync(log, 0);
+    return { count: 1, bytes: size };
+  } catch { return { count: 0, bytes: 0 }; }
+}
+
 /** The /tmp clean, then each spot: one total. */
 export function cleanAll(root, maxAge, names, spots = [], now = Date.now()) {
   const r = cleanTmp(root, maxAge, names, now);
-  for (const s of spots) { const x = cleanSpot(s, now); r.count += x.count; r.bytes += x.bytes; }
+  for (const s of spots) { const x = s.log ? trimLog(s) : cleanSpot(s, now); r.count += x.count; r.bytes += x.bytes; }
   return r;
 }
 
