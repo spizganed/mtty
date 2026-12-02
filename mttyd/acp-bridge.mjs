@@ -45,9 +45,29 @@ export function toolOf(call) {
     const background = !!bgTask(call);
     return { name: 'Bash', input: { command: raw.CommandLine || raw.command || call.title || '', ...(raw.toolSummary && { description: String(raw.toolSummary) }), ...(background && { run_in_background: true }) } };
   }
-  if (kind === 'edit') return { name: 'Edit', input: { file_path: path, new_string: raw.Content || call.content?.find(c => c.type === 'diff')?.newText || '' } };
+  if (kind === 'edit' || (call.content || []).some(c => c.type === 'diff')) return editOf(call, raw, path);
   if (kind === 'read') return { name: 'Read', input: { file_path: path } };
   return { name: knownTool('acp', kind) ? toolName('acp', kind) : String(call.name || call.title || kind), input: raw };
+}
+
+const str = (...v) => { const s = v.find(x => typeof x === 'string'); return s === undefined ? '' : s; };
+
+/**
+ * Pure: an ACP edit call as Edit (old_string, new_string), Write (content: a new file, no old text) or MultiEdit (edits: one
+ * pair for each diff block). The text comes from the diff blocks of the call, else from the raw input of the agent
+ * (Antigravity TargetContent/ReplacementContent, OpenCode oldString/newString, Claude-style old_string/new_string).
+ */
+function editOf(call, raw, path) {
+  const diffs = (call.content || []).filter(c => c.type === 'diff');
+  const file_path = diffs[0]?.path || path;
+  if (diffs.length > 1) {
+    return { name: 'MultiEdit', input: { file_path, edits: diffs.map(d => ({ old_string: str(d.oldText), new_string: str(d.newText) })) } };
+  }
+  const d = diffs[0];
+  const old = d ? d.oldText : [raw.TargetContent, raw.old_string, raw.OldString, raw.oldString].find(x => typeof x === 'string');
+  const next = str(d?.newText, raw.ReplacementContent, raw.new_string, raw.NewString, raw.newString, raw.Content, raw.content);
+  if (typeof old !== 'string' || old === '') return { name: 'Write', input: { file_path, content: next } };
+  return { name: 'Edit', input: { file_path, old_string: old, new_string: next } };
 }
 
 const SUBAGENT_POLL_MS = 3000;

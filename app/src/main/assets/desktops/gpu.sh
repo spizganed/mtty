@@ -19,8 +19,18 @@ case "$ID" in
   debian|ubuntu) apt-get -y install --no-install-recommends libegl-mesa0 libgbm1 libgl1-mesa-dri libglx-mesa0 mesa-libgallium mesa-vulkan-drivers libvulkan1 || true ;;
   fedora) dnf -y install mesa-dri-drivers mesa-vulkan-drivers mesa-libEGL mesa-libGL mesa-libgbm vulkan-loader || true ;;
 esac
+# SHA-256 of each tarball of $MESA_TAG. Change them with the tag.
+case "$pkg" in
+  debian_trixie) sha=41414e990483010bddd088c3ee6d13bbd50b62c9de06f21896539ba2c3e8383b ;;
+  ubuntu_noble) sha=17e594d4b0a1b7a484a548054977992342b604195798080b95a36fbafa009f69 ;;
+  ubuntu_questing) sha=49532999f3ae0491e808b3a1a703cf472e398f8f85391391796dccc11e2884f9 ;;
+  ubuntu_resolute) sha=bf3eafc3dc4399f91b7a57dfe231586d9c61c4023a3d2d8f7b58244f3f07a5f8 ;;
+  fedora_43) sha=25824487e5e0cf065e1cc0f54c328da07df50a035c330ab1bf14a9b0e333fd30 ;;
+  fedora_44) sha=c2d0ad17be799e2f09f2c61ab93846c4cdb0a3ee7193febb73fac461b4078ba1 ;;
+esac
 file=mesa-for-android-container_${MESA_TAG#mesa-}_${pkg}_arm64.tar.gz
-if curl -fL --retry 3 -o "/tmp/$file" "https://github.com/lfdevs/mesa-for-android-container/releases/download/$MESA_TAG/$file" && tar xzf "/tmp/$file" -C /; then
+if curl -fL --retry 3 -o "/tmp/$file" "https://github.com/lfdevs/mesa-for-android-container/releases/download/$MESA_TAG/$file" \
+  && echo "$sha  /tmp/$file" | sha256sum -c --quiet - && tar xzf "/tmp/$file" -C /; then
   rm -f "/tmp/$file"
   ldconfig 2>/dev/null || true
   # An update of the distro Mesa would put the old files back.

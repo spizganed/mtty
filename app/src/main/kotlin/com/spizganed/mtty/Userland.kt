@@ -132,6 +132,7 @@ class Userland(private val context: Context) {
 
     /** Stops [p] and the programs under it: they do not end with it. */
     fun killTree(p: Process) {
+        // Android's java.lang.Process has no public pid(): read the field of the implementation.
         val pid = runCatching { p.javaClass.getDeclaredField("pid").apply { isAccessible = true }.getInt(p) }.getOrNull()
         fun children(parent: Int): List<Int> = runCatching {
             val q = ProcessBuilder("/system/bin/pgrep", "-P", parent.toString()).start()
@@ -348,7 +349,7 @@ class Userland(private val context: Context) {
             // SHA256SUMS has a signature of the key "LXC pre-built images" (assets/lxc-images.gpg); the file must match its sum.
             Distro.Arch -> {
                 val path = "os/ArchLinuxARM-aarch64-latest.tar.gz"
-                val mirror = ARCH_MIRRORS.maxBy { speed("http://$it.mirror.archlinuxarm.org/$path") }
+                val mirror = fastestMirror(path)
                 prefs.edit().putString("archMirror", mirror).apply()
                 lxcImage("archlinux", d, i)
             }
@@ -411,10 +412,19 @@ class Userland(private val context: Context) {
         if (d == Distro.Arch) org.tukaani.xz.XZInputStream(java.io.BufferedInputStream(input, 1 shl 16)) else java.util.zip.GZIPInputStream(input, 1 shl 16)
 
     /** MB/s of a 1 MB request; 0 if the mirror fails. The order is right, the value is low (TCP slow start). */
-    private fun speed(url: String): Double = runCatching {
+    /** Probes all [ARCH_MIRRORS] at once (3 s each) and returns the fastest that answered; the first one when none did. */
+    private fun fastestMirror(path: String): String {
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(ARCH_MIRRORS.size)
+        try {
+            val jobs = ARCH_MIRRORS.map { m -> m to pool.submit<Double> { speed("http://$m.mirror.archlinuxarm.org/$path", 3000) } }
+            return jobs.maxBy { (_, f) -> runCatching { f.get() }.getOrDefault(0.0) }.first
+        } finally { pool.shutdownNow() }
+    }
+
+    private fun speed(url: String, timeoutMs: Int = 10000): Double = runCatching {
         val t0 = System.nanoTime()
         val c = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 5000; readTimeout = 10000; setRequestProperty("Range", "bytes=0-1048575")
+            connectTimeout = minOf(5000, timeoutMs); readTimeout = timeoutMs; setRequestProperty("Range", "bytes=0-1048575")
         }
         val n = c.inputStream.use { it.readBytes().size }
         n / ((System.nanoTime() - t0) / 1e9) / 1048576
@@ -1053,6 +1063,9 @@ class Userland(private val context: Context) {
             [ -n "${'$'}F" ] || { echo "No Tailscale release found"; exit 1; }
             echo "Downloading ${'$'}F"
             curl -fsSL -o ts.tgz "https://pkgs.tailscale.com/stable/${'$'}F"
+            W=${'$'}(curl -fsSL "https://pkgs.tailscale.com/stable/${'$'}F.sha256" | tr -d ' \n\r' | cut -c1-64)
+            G=${'$'}(sha256sum ts.tgz | cut -c1-64)
+            if [ -z "${'$'}W" ] || [ "${'$'}W" != "${'$'}G" ]; then rm -f ts.tgz; echo "Tailscale download does not match its SHA-256"; exit 1; fi
             D=${'$'}{F%.tgz}
             tar -xzf ts.tgz "${'$'}D/tailscale" "${'$'}D/tailscaled"
             install -m 755 "${'$'}D/tailscale" "${'$'}D/tailscaled" /usr/local/bin/

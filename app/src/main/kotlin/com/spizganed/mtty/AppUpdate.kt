@@ -31,7 +31,7 @@ import java.io.File
  * The in-app updater: it reads the GitHub Releases of mtty, and offers a newer release once. Two channels (docs/RELEASES.md):
  * Stable reads the releases `v<x.y.z>`; Beta also reads the pre-releases `v<x.y.z>-beta.<N>` and takes the newest
  * of both. "Newer" compares version codes ([versionCode]), as Android does: it refuses an older code. The download goes to
- * cache/share (the FileProvider path), and the Android installer installs it over this app (same key). The Dev build never
+ * cache/update (a FileProvider path), and the Android installer installs it over this app (same key). The Dev build never
  * checks: it is not a release build.
  * A release also has the dex metadata of the APK (`mtty-<v>.dm`, `mtty-<v>-api28.dm` for Android 9 to 11, from the build): the
  * install session takes it next to the APK, so Android compiles the start-up code at the install. Without it the app ran
@@ -139,9 +139,9 @@ object AppUpdate {
     /** The APK of a release and its dex metadata (null: the release has none, or its download failed). */
     class Download(val apk: File, val dm: File?)
 
-    /** Downloads [release] into cache/share and reports 0 to 100 (-1: size unknown). Blocking. The dex metadata is optional. */
+    /** Downloads [release] into cache/update and reports 0 to 100 (-1: size unknown). Blocking. The dex metadata is optional. */
     fun download(context: Context, release: Release, onProgress: (Int) -> Unit): Download {
-        val dir = File(context.cacheDir, "share").apply { mkdirs() }
+        val dir = File(context.cacheDir, "update").apply { mkdirs() }
         val apk = fetchFile(release.apkUrl, File(dir, "mtty-${release.version}.apk"), onProgress)
         val dm = release.dmUrl?.let { url ->
             runCatching { fetchFile(url, File(dir, "mtty-${release.version}.dm")) {} }.onFailure { Logs.w("AppUpdate", "no dex metadata: ${it.message}") }.getOrNull()

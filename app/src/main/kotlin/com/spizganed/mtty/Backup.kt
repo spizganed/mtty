@@ -86,6 +86,7 @@ object Backup {
             return if (tar.waitFor() != 0) "Some files could not be read: " + err.readLines().firstOrNull().orEmpty().take(160) else null
         } finally {
             prefsFile.delete()
+            passphrase?.fill('\u0000')
         }
     }
 
@@ -112,7 +113,10 @@ object Backup {
      * system. Start the app again after it. Returns null, or a warning that names the entries that could not be written.
      * [passphrase] is ignored for a plain file.
      */
-    fun import(context: Context, distro: Distro?, input: InputStream, passphrase: CharArray, beforeWrite: () -> Unit, progress: (Long) -> Unit): String? {
+    fun import(context: Context, distro: Distro?, input: InputStream, passphrase: CharArray, beforeWrite: () -> Unit, progress: (Long) -> Unit): String? =
+        try { importAll(context, distro, input, passphrase, beforeWrite, progress) } finally { passphrase.fill('\u0000') }
+
+    private fun importAll(context: Context, distro: Distro?, input: InputStream, passphrase: CharArray, beforeWrite: () -> Unit, progress: (Long) -> Unit): String? {
         val counted = java.io.PushbackInputStream(Counting.reader(input, progress), MAGIC_PLAIN.length)
         val head = ByteArray(MAGIC_PLAIN.length)
         var got = 0
@@ -189,7 +193,10 @@ object Backup {
     }
 
     private fun key(passphrase: CharArray, salt: ByteArray, iterations: Int) =
-        SecretKeySpec(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(PBEKeySpec(passphrase, salt, iterations, 256)).encoded, "AES")
+        PBEKeySpec(passphrase, salt, iterations, 256).let { spec ->
+            try { SecretKeySpec(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded, "AES") }
+            finally { spec.clearPassword() }
+        }
 
     /** The nonce is the chunk number. The header word (size and last-chunk flag) is authenticated, so a cut file is found. */
     private fun cipher(mode: Int, key: SecretKeySpec, n: Long, header: Int) = Cipher.getInstance("AES/GCM/NoPadding").apply {

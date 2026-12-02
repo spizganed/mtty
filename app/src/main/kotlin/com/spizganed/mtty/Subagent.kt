@@ -230,6 +230,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
         val density = androidx.compose.ui.platform.LocalDensity.current
         var topBar by remember { mutableStateOf(104.dp) }
         var details by remember { mutableStateOf(false) }
+        val readAloud = rememberReadAloud()
         androidx.compose.runtime.CompositionLocalProvider(LocalCardWidth provides 1f) {
         Box(Modifier.fillMaxSize().background(p.content)) {
             LazyColumn(
@@ -244,7 +245,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                     rows.isEmpty() -> item(key = "empty") { Box(glassItem()) { GlassNote("The subagent has no steps yet.") } }
                     else -> items(rows, key = { it.key }) { item ->
                         Box(glassItem()) {
-                            ChatTextScale { runs[item.key]?.let { GlassToolRun(it, p) } ?: GlassChatItem(item, p, mttyd) }
+                            ChatTextScale { runs[item.key]?.let { GlassToolRun(it, p) } ?: GlassChatItem(item, p, mttyd, readAloud = if (item is ChatItem.Reply) readAloud else ReadAloud.Off) }
                         }
                     }
                 }

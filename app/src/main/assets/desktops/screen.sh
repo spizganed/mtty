@@ -34,7 +34,7 @@ FAST=$(for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq; do c
 [ -n "$FAST" ] && command -v taskset >/dev/null && taskset -cp "$FAST" $$ >/dev/null 2>&1
 # A higher priority for the programs that play video (Firefox, VLC) and for the X server. A thread starts at the priority of its
 # process, so a loop raises the new threads.
-( while sleep 4; do for p in $(pgrep -x firefox-bin) $(pgrep -x vlc) $(pgrep -f 'Xvfb|libmtty-xvfb'); do
+( while kill -0 $$ 2>/dev/null && sleep 4; do for p in $(pgrep -x firefox-bin) $(pgrep -x vlc) $(pgrep -f 'Xvfb|libmtty-xvfb'); do
     for t in /proc/$p/task/*; do renice -n -8 -p "${t##*/}" >/dev/null 2>&1; done; done; done ) &
 W=${MTTY_W:-2400}; H=${MTTY_H:-1080}
 # The terminal of the desktop gives the same setup as a mtty window: PATH, IS_SANDBOX and the shell (mttyd writes mtty-shell).
@@ -50,7 +50,7 @@ if grep -q -E '^vout=(xcb_x11|gl)$' /root/.config/vlc/vlcrc 2>/dev/null; then se
 elif grep -q '^vout=' /root/.config/vlc/vlcrc 2>/dev/null; then :
 elif grep -q '^#vout=' /root/.config/vlc/vlcrc 2>/dev/null; then sed -i "s|^#vout=.*|vout=$VOUT|" /root/.config/vlc/vlcrc
 else printf '[core]\nvout=%s\n' "$VOUT" >> /root/.config/vlc/vlcrc; fi
-grep -q geteuid /usr/bin/vlc 2>/dev/null && sed -i 's/geteuid/getppid/' /usr/bin/vlc
+grep -q geteuid /usr/bin/vlc 2>/dev/null && LC_ALL=C sed -i 's/geteuid/getppid/' /usr/bin/vlc
 # Firefox: its sandbox needs user namespaces, which an app does not have.
 export MOZ_SHM_NO_SEALS=1 MOZ_FAKE_NO_SANDBOX=1 MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
 # MTTY_VNC=1 forces Xvnc (for a comparison of the two paths).

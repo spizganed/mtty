@@ -2,4 +2,5 @@
 <!-- mtty-api share copies a file here before it hands it to another app (ApiCommand.kt). -->
 <paths>
   <cache-path name="share" path="share/" />
+  <cache-path name="update" path="update/" />
 </paths>

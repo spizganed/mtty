@@ -5,7 +5,14 @@ import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.OkHttpClient
@@ -333,44 +340,8 @@ private fun shownText(text: String) = text.replace(IMAGE_TAG, "").trim()
 
 /** The time that a chat, usage or working message of a session switch waits for the answer of mttyd to the attach. */
 private const val SETTLE_MS = 1500L
-private var liveSeq = 0
-
-/**
- * Inserts [item] after the last non-pending row, so queued and not-yet-confirmed user bubbles stay at the end
- * of the chat while a running turn adds thinking, tool calls, replies or reset items.
- */
-internal fun appendBeforePending(items: List<ChatItem>, item: ChatItem): List<ChatItem> {
-    val lastReal = items.indexOfLast { !(it is ChatItem.User && it.id.startsWith(PENDING)) }
-    val at = lastReal + 1
-    return if (at == items.size) items + item else items.toMutableList().apply { add(at, item) }
-}
-
-/**
- * Puts a thinking item into the chat. The final item takes the place and the row key of the live one ("live-think").
- * A fixed key stops a ghost row over the step pills and keeps the thinking above the tool calls that follow.
- */
-internal fun mergeThinking(items: List<ChatItem>, think: ChatItem.Thinking, keys: MutableMap<String, String> = HashMap()): List<ChatItem> {
-    val liveIdx = items.indexOfFirst { it is ChatItem.Thinking && it.id == "live-think" }
-    val same = items.indexOfLast { it is ChatItem.Thinking && it.id == think.id }
-    val staleLive = liveIdx >= 0 && items.subList(liveIdx + 1, items.size).any {
-        (it is ChatItem.User && !it.id.startsWith(PENDING)) || it is ChatItem.Tool || it is ChatItem.Reply
-    }
-    return when {
-        // A new live part, or a part that streams on: the live row keeps its key unless it belongs to an older step/turn.
-        think.id == "live-think" ->
-            if (liveIdx >= 0 && !staleLive) items.toMutableList().apply { set(liveIdx, think.copy(key = items[liveIdx].key)) }
-            else appendBeforePending(if (liveIdx >= 0) items.filterNot { it is ChatItem.Thinking && it.id == "live-think" } else items, think.copy(key = "think-${liveSeq++}"))
-        // mttyd sent a final item again: it replaces itself, and the live row goes.
-        same >= 0 -> items.toMutableList().apply { set(same, think.copy(key = items[same].key)) }.filterNot { it is ChatItem.Thinking && it.id == "live-think" }
-        liveIdx >= 0 -> { keys[think.id] = items[liveIdx].key; items.toMutableList().apply { set(liveIdx, think.copy(key = items[liveIdx].key)) } }
-        // A reload of the chat gives the item again: it keeps the key that it took from the live row ([keys]).
-        else -> appendBeforePending(items, think.copy(key = keyOf(keys, think.id, items)))
-    }
-}
-
-/** The row key of an item that comes again: the key that it took from a live row before, while no row has that key; else its id. */
-internal fun keyOf(keys: Map<String, String>, id: String, items: List<ChatItem>): String =
-    keys[id]?.takeIf { k -> items.none { it.key == k } } ?: id
+/** The counter of the row keys of live bubbles ([ChatMerger]). */
+internal var liveSeq = 0
 
 /** The models of one harness. [ready] is false while the harness has no login, for example no OpenCode Go key. */
 data class Models(val list: List<Model>, val efforts: List<String>, val ready: Boolean, val info: String = "")
@@ -509,6 +480,9 @@ class Mttyd(private val url: String) {
     /** The OpenCode sign-in and the accounts OpenCode lists. */
     val ocAuth = OpenCodeAuthClient(this)
     val chat = MutableStateFlow<List<ChatItem>>(emptyList())
+    /** The ids of the rows of the last reset batch (a tab switch, a reload). The chat does not animate these rows as new. */
+    @Volatile var resetIds: Set<String> = emptySet()
+        private set
     /**
      * False while no screen shows this link (the app left the screen): mttyd then reads its chat and status less often.
      * Alerts do not depend on it. A bubble link stays visible.
@@ -526,8 +500,9 @@ class Mttyd(private val url: String) {
      * a final reply or thinking from its live bubble. A reload of the chat (a tab switch, a reset) gives the item again: it keeps
      * that key. A new key made the list fade the old row out over the new one, and the fading row stayed on the screen as a
      * ghost bubble (user bugs, 2026-11-26 for user lines, 2026-11-28 for replies).
+     * One map for each session (session name to item id to key); a closed session drops its map.
      */
-    private val rowKeys = HashMap<String, String>()
+    private val rowKeys = HashMap<String, HashMap<String, String>>()
     /** The spinner of a working window: the flavour text, the time and the tokens. Null when no window works. */
     val working = MutableStateFlow<Working?>(null)
     /** The messages that wait for the running turn to end, in the order they go in. */
@@ -540,8 +515,18 @@ class Mttyd(private val url: String) {
     val scrollbar = MutableStateFlow(Scrollbar())
     /** The shells installed in the userland, for the shell setting. */
     val shells = MutableStateFlow<List<String>>(emptyList())
-    /** Images by source. An entry exists once the UI asks for the image. */
+    /**
+     * Images by source. An entry exists once the UI asks for the image. At most [PIC_COUNT] decoded pictures or [PIC_BYTES]
+     * stay: the one used longest ago goes first ([pics]), and a screen that shows it again asks again ([rememberPic]).
+     */
     val images = mutableStateMapOf<String, Pic>()
+    private val pics = PicBudget(PIC_COUNT, PIC_BYTES)
+
+    /** A decoded picture (or its error) came: it goes into [images], and the oldest pictures over the budget go out. */
+    private fun putPic(src: String, pic: Pic, bytes: Long) {
+        images[src] = pic
+        if (pic is Pic.Ready) pics.put(src, bytes).forEach { images.remove(it) } else pics.remove(src)
+    }
 
     /** The storage screen: the scanned folder and the build caches. */
     val storage = StorageClient(this)
@@ -576,7 +561,17 @@ class Mttyd(private val url: String) {
 
     private val main = Handler(Looper.getMainLooper())
 
-    /** Runs a command of mtty-run in its own thread and streams the output lines back, then {done, code}. */
+    /**
+     * The work of the CLI calls (mtty-run, mtty-api, mtty-svc), off the main thread. Each kind has its own lane of a few
+     * threads: a burst of calls waits in the lane and starts no thread for each call, and a full lane of one kind does not
+     * block the other kinds. [close] drops the calls that did not start yet.
+     */
+    private val jobs = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @OptIn(ExperimentalCoroutinesApi::class) private val runLane = Dispatchers.IO.limitedParallelism(8)
+    @OptIn(ExperimentalCoroutinesApi::class) private val apiLane = Dispatchers.IO.limitedParallelism(4)
+    @OptIn(ExperimentalCoroutinesApi::class) private val svcLane = Dispatchers.IO.limitedParallelism(4)
+
+    /** Runs a command of mtty-run in [runLane] and streams the output lines back, then {done, code}. */
     private fun run(m: JSONObject) {
         val req = m.optInt("req", -1)
         if (m.optBoolean("cancel")) { runs.remove(req)?.invoke(); return }
@@ -590,7 +585,7 @@ class Mttyd(private val url: String) {
     /** The calls of `mtty-api` (see [ApiCommand]): the command, its text and who asks in, the answer out. Set by the app. */
     var onApi: ((String, String, String) -> JSONObject)? = null
 
-    /** Answers a call of the CLI (mtty-api). Runs on its own thread: the clipboard waits for the main thread. */
+    /** Answers a call of the CLI (mtty-api). Runs in [apiLane]: the clipboard waits for the main thread. */
     private fun api(m: JSONObject) {
         val req = m.optInt("req", -1)
         // Only the main link answers. A bubble link stays silent, as in [run].
@@ -607,7 +602,7 @@ class Mttyd(private val url: String) {
         return if (chat == null) who else "$who in \u201c$chat\u201d"
     }
 
-    /** Answers a services command of the CLI (mtty-svc). Runs on its own thread: the command can wait for the service. */
+    /** Answers a services command of the CLI (mtty-svc). Runs in [svcLane]: the command can wait for the service. */
     private fun svc(m: JSONObject) {
         val req = m.optInt("req", -1)
         // Only the main link knows the services. A bubble link stays silent, as in [run].
@@ -655,6 +650,7 @@ class Mttyd(private val url: String) {
         ws?.close(1000, null)
         ws = null
         connected.value = false
+        jobs.coroutineContext.cancelChildren()
     }
 
     private fun connect() {
@@ -694,17 +690,23 @@ class Mttyd(private val url: String) {
                     val pic = try {
                         if (m.has("data")) decode(m.getString("data")) else Pic.Failed(m.optString("error"))
                     } catch (e: Exception) { Pic.Failed("not a readable image") } catch (e: OutOfMemoryError) { Pic.Failed("image too large") }
-                    main.post { images[src] = pic }
+                    val bytes = (pic as? Pic.Ready)?.bitmap?.asAndroidBitmap()?.allocationByteCount?.toLong() ?: 0L
+                    main.post { putPic(src, pic, bytes) }
                 } else if (m.optString("t") == "run") {
-                    Thread { Logs.tryLog("Mttyd", "mtty-run") { run(m) } }.start()
+                    // A cancel goes at once: the lane can be full of commands that run for long.
+                    jobs.launch(if (m.optBoolean("cancel")) Dispatchers.IO else runLane) { Logs.tryLog("Mttyd", "mtty-run") { run(m) } }
                 } else if (m.optString("t") == "api") {
-                    Thread { api(m) }.start()
+                    jobs.launch(apiLane) { api(m) }
                 } else if (m.optString("t") == "svc") {
                     // A services command waits until the service really started or stopped: off the main thread.
-                    Thread { svc(m) }.start()
+                    jobs.launch(svcLane) { svc(m) }
                 } else {
+                    // The items of a chat message (a reset can hold thousands) are decoded here, off the main thread. This one
+                    // thread reads the messages in order and the main thread runs them in that order: a reset never passes a
+                    // later delta. A bad item decodes again in handle, which logs it.
+                    val decoded = if (m.optString("t") == "chat") runCatching { chatEntries(m.getJSONArray("items")) }.getOrNull() else null
                     // A message with a missing field must not crash the app: log it and go on.
-                    main.post { runCatching { handle(m) }.onFailure { Logs.e("Mttyd", "bad message ${m.optString("t")}", it) } }
+                    main.post { runCatching { handle(m, decoded) }.onFailure { Logs.e("Mttyd", "bad message ${m.optString("t")}", it) } }
                 }
             }
 
@@ -731,7 +733,7 @@ class Mttyd(private val url: String) {
     private var settleUntil = 0L
 
     /** One message of mttyd. Internal for the tests (MttydChatTest). */
-    internal fun handle(m: JSONObject) {
+    internal fun handle(m: JSONObject, decoded: List<ChatEntry>? = null) {
         val type = m.optString("t")
         if (type == "chat" || type == "usage" || type == "working" || type == "delegates") {
             // mttyd names the session of each such message: one of a session that this screen no longer shows is dropped.
@@ -758,6 +760,7 @@ class Mttyd(private val url: String) {
                 closedHere.listed(all.map { it.name })
                 // A new session can take the name of a closed one: its chat must not start with the old cached chat.
                 chatCache.keys.retainAll(all.map { it.name }.toSet())
+                rowKeys.keys.retainAll(all.map { it.name }.toSet() + "")
                 sessions.value = all.filter { it.name !in closing }
                 val h = m.getJSONArray("harness")
                 harness.value = (0 until h.length()).map { h.getString(it) }
@@ -776,7 +779,10 @@ class Mttyd(private val url: String) {
             "killed" -> { Timing.mark("close:${m.optString("session")}", "mttyd answered killed"); send("list") }
             // The terminal of the shown session ended (the user typed exit, or the agent quit): drop its row at once, then ask for the truth.
             "detached" -> {
-                m.optString("session").takeIf { it.isNotEmpty() }?.let { n -> sessions.value = sessions.value.filter { it.name != n } }
+                m.optString("session").takeIf { it.isNotEmpty() }?.let { n ->
+                    sessions.value = sessions.value.filter { it.name != n }
+                    chatCache.remove(n); rowKeys.remove(n)
+                }
                 send("list")
             }
             "projects" -> {
@@ -795,8 +801,10 @@ class Mttyd(private val url: String) {
             }
             "subagent" -> {
                 val list = m.getJSONArray("items")
-                var items = emptyList<ChatItem>()
-                for (i in 0 until list.length()) items = merge(items, list.getJSONObject(i))
+                val merge = merger(emptyList())
+                for (e in chatEntries(list)) merge.merge(e)
+                takenBackText = merge.takenBack
+                val items = merge.items
                 subagent.value = Subagent(
                     m.getString("tool"), m.optString("title"), m.optBoolean("found"), m.optBoolean("done", true), items,
                     SubagentStats.from(m.optJSONObject("stats")), m.text("harness"), m.text("model"), m.text("effort"), m.text("delegateId"),
@@ -899,14 +907,19 @@ class Mttyd(private val url: String) {
                 }
             }
             "chat" -> {
-                val list = m.getJSONArray("items")
+                // The WebSocket thread decodes the items ([decoded]); a test decodes them here.
+                val list = decoded ?: chatEntries(m.getJSONArray("items"))
                 val reset = m.optBoolean("reset")
                 // A reset (a new transcript file) keeps the bubbles that the user sent and the transcript has not shown yet.
-                if (reset) wanted.value?.let { Timing.mark("switch:$it", "reset came (${list.length()} items)") }
+                if (reset) wanted.value?.let { Timing.mark("switch:$it", "reset came (${list.size} items)") }
                 val mergeStart = System.nanoTime()
-                var items = if (reset) chat.value.filter { it is ChatItem.User && it.id.startsWith(PENDING) } else chat.value
-                for (i in 0 until list.length()) items = merge(items, list.getJSONObject(i), reset = reset)
-                if (BuildConfig.DEBUG && list.length() > 20) android.util.Log.d("Perf", "chat merge: ${list.length()} items in ${(System.nanoTime() - mergeStart) / 1_000_000} ms")
+                // One mutable list for the whole message, published once.
+                val merge = merger(if (reset) chat.value.filter { it is ChatItem.User && it.id.startsWith(PENDING) } else chat.value)
+                for (e in list) merge.merge(e, reset = reset)
+                takenBackText = merge.takenBack
+                val items = merge.items
+                if (BuildConfig.DEBUG && list.size > 20) android.util.Log.d("Perf", "chat merge: ${list.size} items in ${(System.nanoTime() - mergeStart) / 1_000_000} ms")
+                if (reset) resetIds = items.mapTo(HashSet()) { it.id }
                 chat.value = items
                 wanted.value?.let { w -> chatCache[w] = items.filterNot { it is ChatItem.User && it.id.startsWith(PENDING) } }
                 showQueued()
@@ -987,121 +1000,11 @@ class Mttyd(private val url: String) {
 
     private fun limit(o: JSONObject) = Limit(o.optDouble("used_percentage", 0.0).toFloat(), o.optLong("resets_at"))
 
-    /**
-     * Adds an image of a sent message. The transcript puts the images of a message before its line, and the chat folds them into
-     * its bubble. The bubble of a message on its way sits at the end already, so the image goes in before it. A bubble with
-     * pictures and no words gets no transcript line: its first image replaces it.
-     */
-    private fun withImage(items: List<ChatItem>, image: ChatItem.Image): List<ChatItem> {
-        if (items.any { it is ChatItem.Image && it.id == image.id }) return items
-        val at = items.indexOfFirst { it is ChatItem.User && it.id.startsWith(PENDING) && it.send != Send.Failed }
-        if (at < 0) return items + image
-        val bubble = items[at] as ChatItem.User
-        val out = items.toMutableList()
-        if (bubble.text.isBlank() && bubble.images.isNotEmpty()) out[at] = image else out.add(at, image)
-        return out
-    }
+    /** The row keys of the attached session ([rowKeys]). */
+    private fun sessionKeys() = rowKeys.getOrPut(wanted.value.orEmpty()) { HashMap() }
 
-    /** Adds one item. A tool result goes into its tool card. */
-    private fun merge(items: List<ChatItem>, o: JSONObject, reset: Boolean = false): List<ChatItem> = when (o.getString("kind")) {
-        "user" -> {
-            val user = ChatItem.User(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 })
-            // A prompt that a Stop gave back to the chat box is not a bubble when its late transcript line comes.
-            val back = takenBackText
-            if (back != null && user.text.trim() == back.trim()) {
-                takenBackText = null
-                items
-            } else {
-                // A line that is already in the chat (mttyd sent it again) replaces itself: no second bubble.
-                val same = items.indexOfFirst { it is ChatItem.User && it.id == user.id }
-                // Else it replaces the bubble shown at send time: the one with the same text, else the oldest that is not in the
-                // queue. A failed bubble stays: the agent did not get it. A queued bubble stays too: the queue shows it again, and
-                // the line that took its key made a second row with that key (a crash of the list).
-                val pending = items.filter { it is ChatItem.User && it.id.startsWith(PENDING) && it.send != Send.Failed }
-                // mttyd names the cid of the message that made the line: that bubble, and no guess. An older mttyd names none.
-                val cid = o.text("cid")
-                val sent = if (cid != null) pending.firstOrNull { (it as ChatItem.User).cid == cid }
-                else pending.firstOrNull { words((it as ChatItem.User).text) == words(user.text) }
-                    ?: if (reset) null else pending.firstOrNull { queuedOf(it) == null }
-                when {
-                    same >= 0 -> items.toMutableList().apply { set(same, user.copy(key = items[same].key)) }
-                    // The line keeps the cid of the bubble it replaces: a queue message that comes after it still names that
-                    // cid, and showQueued must not add the message again.
-                    // Its pictures came as image items before it: the bubble shows those.
-                    sent != null -> {
-                        rowKeys[user.id] = (sent as ChatItem.User).key
-                        items.map { if (it === sent) user.copy(key = sent.key, cid = sent.cid) else it }
-                    }
-                    // The old key only while no row has it: a queued bubble that came back holds it (two rows with one key crash the list).
-                    else -> appendBeforePending(items, user.copy(key = rowKeys[user.id]?.takeIf { k -> items.none { it.key == k } } ?: user.key))
-                }
-            }
-        }
-        "text" -> {
-            val id = o.getString("id")
-            val ts = o.optLong("ts").takeIf { it > 0 }
-            // The final reply takes the row key of the live bubble. Each live bubble has its own key.
-            val liveIdx = items.indexOfFirst { it is ChatItem.Reply && it.id == "live" }
-            val staleLive = id == "live" && liveIdx >= 0 && items.subList(liveIdx + 1, items.size).any {
-                (it is ChatItem.User && !it.id.startsWith(PENDING)) || it is ChatItem.Tool
-            }
-            val live = if (liveIdx >= 0 && !staleLive) items[liveIdx] as ChatItem.Reply else null
-            val reply = ChatItem.Reply(id, o.getString("text"), ts, live?.key ?: if (id == "live") "live-${liveSeq++}" else keyOf(rowKeys, id, items))
-            if (live != null && id != "live") rowKeys[id] = live.key
-            // The final reply takes the place of the live bubble: a tool call that came after the live text stays below it.
-            val same = items.indexOfLast { it is ChatItem.Reply && it.id == id }
-            val placed = when {
-                same >= 0 && !staleLive -> items.toMutableList().apply { set(same, reply) }
-                liveIdx >= 0 && !staleLive -> items.toMutableList().apply { set(liveIdx, reply) }
-                else -> appendBeforePending(if (staleLive) items.filterNot { it is ChatItem.Reply && it.id == "live" } else items, reply)
-            }
-            if (id == "live") placed else placed.filterNot { (it is ChatItem.Reply && it.id == "live") || (it is ChatItem.Thinking && it.id == "live-think") }
-        }
-        "thinking" -> mergeThinking(items, ChatItem.Thinking(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 }), rowKeys)
-        "notice" -> if (items.any { it.id == o.getString("id") }) items else appendBeforePending(items, ChatItem.Notice(
-            o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 }, o.optString("tool").ifEmpty { null },
-            o.optBoolean("task"), o.optString("event").ifEmpty { null }, o.optString("status").ifEmpty { null },
-        ))
-        "error" -> appendBeforePending(items, ChatItem.Failure(o.getString("id"), o.getString("text"), o.optLong("ts").takeIf { it > 0 }))
-        "image" -> withImage(items, ChatItem.Image(o.getString("id"), o.getString("src"), o.optLong("ts").takeIf { it > 0 }))
-        "tool" -> {
-            val input = o.optJSONObject("input")
-            val fields = input?.keys()?.asSequence()?.associateWith { input.get(it).let { v -> if (v is String) v else v.toString() } }
-            val name = o.getString("name")
-            val tool = ChatItem.Tool(
-                o.getString("id"), name, fields ?: emptyMap(), ts = o.optLong("ts").takeIf { it > 0 },
-                subagent = subagentCall(name, o.optBoolean("subagent"), marksSubagents),
-                harness = o.text("harness"), model = o.text("model"), effort = o.text("effort"), delegateId = o.text("delegateId"),
-            )
-            // A call that comes again (new input from an ACP agent, a plan update) replaces its card in place and keeps the result.
-            val same = items.indexOfFirst { it is ChatItem.Tool && it.id == tool.id }
-            if (same < 0) appendBeforePending(items, tool)
-            else items.toMutableList().apply {
-                val old = this[same] as ChatItem.Tool
-                set(same, tool.copy(
-                    result = old.result, error = old.error, images = old.images, running = old.running,
-                    subagent = old.subagent || tool.subagent, ts = old.ts ?: tool.ts,
-                    harness = tool.harness ?: old.harness, model = tool.model ?: old.model,
-                    effort = tool.effort ?: old.effort, delegateId = tool.delegateId ?: old.delegateId,
-                ))
-            }
-        }
-        "result" -> {
-            val tool = o.getString("tool")
-            items.map {
-                if (it is ChatItem.Tool && it.id == tool) {
-                    val pics = o.optJSONArray("images")
-                    withSubagentResult(it, o.getString("text"), o.optBoolean("running"), o.optBoolean("subagent"), marksSubagents).copy(
-                        error = o.optBoolean("error"),
-                        images = if (pics == null) emptyList() else (0 until pics.length()).map { i -> pics.getString(i) },
-                        harness = o.text("harness") ?: it.harness,
-                        delegateId = o.text("delegateId") ?: it.delegateId,
-                    )
-                } else it
-            }
-        }
-        else -> items
-    }
+    /** A merge of chat items into [start], with the state of this link. Set [takenBackText] from it after the merge. */
+    private fun merger(start: List<ChatItem>) = ChatMerger(start, sessionKeys(), takenBackText, marksSubagents, ::queuedOf)
 
     private fun session(o: JSONObject) = Session(
         o.getString("name"), o.getString("path"), o.getString("window"), o.getString("title"), o.getBoolean("busy"),
@@ -1323,6 +1226,7 @@ class Mttyd(private val url: String) {
         closing += session
         closedHere.add(session)
         chatCache.remove(session)
+        rowKeys.remove(session)
         sessions.value = sessions.value.filter { it.name != session }
         send("kill", "session" to session)
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
@@ -1367,11 +1271,11 @@ class Mttyd(private val url: String) {
     }
 
     /** Drops the decoded images (each up to 2048 px, about 16 MB). A screen that shows one asks again ([rememberPic]). */
-    fun dropImages() = images.clear()
+    fun dropImages() { images.clear(); pics.clear() }
 
     /** Asks mttyd for an image once. The result lands in [images]. */
     fun image(src: String) {
-        if (src in images) return
+        if (src in images) { pics.touch(src); return }
         images[src] = Pic.Loading
         send("image", "src" to src)
     }
@@ -1425,6 +1329,46 @@ internal class PendingRequests {
     }
 }
 
+/** The budget of [Mttyd.images]: at most this many decoded pictures, and at most this many bytes of them. */
+internal const val PIC_COUNT = 24
+internal const val PIC_BYTES = 64L * 1024 * 1024
+
+/**
+ * The decoded pictures in memory by their last use, oldest first, with their size. Pure, for tests: [Mttyd] removes from its
+ * map the sources that [put] gives back.
+ */
+internal class PicBudget(private val maxCount: Int, private val maxBytes: Long) {
+    private val sizes = LinkedHashMap<String, Long>(16, 0.75f, true)
+    private var total = 0L
+
+    /** Adds [src] or uses it again. Gives back the sources to drop, oldest first; never [src] itself. */
+    fun put(src: String, bytes: Long): List<String> {
+        sizes.remove(src)?.let { total -= it }
+        sizes[src] = bytes
+        total += bytes
+        val drop = ArrayList<String>()
+        val it = sizes.entries.iterator()
+        while ((sizes.size > maxCount || total > maxBytes) && it.hasNext()) {
+            val e = it.next()
+            if (e.key == src) continue
+            total -= e.value
+            drop += e.key
+            it.remove()
+        }
+        return drop
+    }
+
+    /** Marks [src] as used now. */
+    fun touch(src: String) { sizes.get(src) }
+
+    fun remove(src: String) { sizes.remove(src)?.let { total -= it } }
+
+    fun clear() { sizes.clear(); total = 0 }
+
+    val count get() = sizes.size
+    val bytes get() = total
+}
+
 /** The sessions that this app closed. A list that names one again (a new session with that name, or a failed close) drops it. */
 internal class ClosedSessions {
     private val names: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
@@ -1441,6 +1385,7 @@ internal class ClosedSessions {
 @androidx.compose.runtime.Composable
 internal fun rememberPic(mttyd: Mttyd, src: String): Pic {
     val pic = mttyd.images[src]
-    androidx.compose.runtime.LaunchedEffect(src, pic == null) { if (pic == null) mttyd.image(src) }
+    // Asks when the picture is not in memory; else marks it as used now, so the budget drops another one first.
+    androidx.compose.runtime.LaunchedEffect(src, pic == null) { mttyd.image(src) }
     return pic ?: Pic.Loading
 }

@@ -174,4 +174,20 @@ object DiffText {
 
     /** The lines of a text. A last line end gives no empty last line. */
     fun lines(text: String): List<String> = text.split('\n').let { if (it.size > 1 && it.last().isEmpty()) it.dropLast(1) else it }
+
+    /**
+     * The old and new text of an edit tool call, or null for another tool. Edit: old_string and new_string. Write: no old text.
+     * MultiEdit: the old texts and the new texts of [edits] (a JSON array text), each side joined by a line end.
+     * mttyd maps the edit calls of every agent to these three (acp-bridge.mjs, tools.js).
+     */
+    fun editTexts(name: String, input: Map<String, String>): Pair<String, String>? = when (name) {
+        "Edit" -> input["new_string"]?.let { (input["old_string"] ?: "") to it }
+        "Write" -> input["content"]?.let { "" to it }
+        "MultiEdit" -> try {
+            val arr = org.json.JSONArray(input["edits"] ?: "[]")
+            val pairs = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map { it.optString("old_string", "") to it.optString("new_string", "") }
+            if (pairs.isEmpty()) null else pairs.joinToString("\n") { it.first } to pairs.joinToString("\n") { it.second }
+        } catch (_: Exception) { null }
+        else -> null
+    }
 }

@@ -54,6 +54,15 @@ class AdbSetup(private val app: App) {
     private var connectPort: Int? = null
     private val listeners = mutableListOf<NsdManager.DiscoveryListener>()
 
+    /** One resolve at a time: NsdManager fails a second one with FAILURE_ALREADY_ACTIVE. Each item brings the callback for its port. */
+    private val resolves = SerialQueue<Pair<NsdServiceInfo, (Int) -> Unit>> { (service, found), done ->
+        @Suppress("DEPRECATION")
+        nsd.resolveService(service, object : NsdManager.ResolveListener {
+            override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) { Logs.w("adb", "resolve of ${info.serviceName} failed: $errorCode"); done() }
+            override fun onServiceResolved(info: NsdServiceInfo) { done(); app.scope.launch { found(info.port) } }
+        })
+    }
+
     fun developerOptions() = Settings.Global.getInt(app.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
 
     /** Runs [command] in the Linux system and gives its output, or null with no system. */
@@ -120,11 +129,7 @@ class AdbSetup(private val app: App) {
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
             override fun onServiceLost(service: NsdServiceInfo) {}
             override fun onServiceFound(service: NsdServiceInfo) {
-                @Suppress("DEPRECATION")
-                nsd.resolveService(service, object : NsdManager.ResolveListener {
-                    override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) { Logs.w("adb", "resolve of ${info.serviceName} failed: $errorCode") }
-                    override fun onServiceResolved(info: NsdServiceInfo) { app.scope.launch { found(info.port) } }
-                })
+                resolves.add(service to found)
             }
         }
         Logs.tryLog("adb", "discover $type") { nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener); listeners += listener }
@@ -133,6 +138,7 @@ class AdbSetup(private val app: App) {
     private fun stopDiscovery() {
         listeners.forEach { l -> Logs.tryLog("adb", "stop discovery") { nsd.stopServiceDiscovery(l) } }
         listeners.clear()
+        resolves.clear()
     }
 
     private fun askCode() {
@@ -154,7 +160,7 @@ class AdbSetup(private val app: App) {
 
 /**
  * Settings, Always-on ADB: the state, then two steps that Android needs, then the one main action (Pair and Connect).
- * The steps read Android again every 2 s: the user changes them in the Settings app and comes back.
+ * The steps read Android again each time the app comes back to the front: the user changes them in the Settings app and returns.
  */
 @androidx.compose.runtime.Composable
 internal fun AdbSettings() {

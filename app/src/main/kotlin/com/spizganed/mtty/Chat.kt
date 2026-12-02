@@ -155,8 +155,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -1034,10 +1032,17 @@ private fun left(at: Long): String {
     }
 }
 
-internal fun formatTime(ts: Long): String {
-    val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-    return fmt.format(Date(ts))
+/** One formatter per pattern and locale: a formatter is immutable, and a new one per row cost each recomposition. */
+private val timeFormats = java.util.concurrent.ConcurrentHashMap<Pair<String, Locale>, java.time.format.DateTimeFormatter>()
+
+/** [ms] (since 1970) in [pattern], in the locale and time zone of the phone now. */
+internal fun formatMillis(ms: Long, pattern: String): String {
+    val locale = Locale.getDefault()
+    val fmt = timeFormats.getOrPut(pattern to locale) { java.time.format.DateTimeFormatter.ofPattern(pattern, locale) }
+    return fmt.format(java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()))
 }
+
+internal fun formatTime(ts: Long): String = formatMillis(ts, "HH:mm")
 
 internal fun tokens(n: Long) = when {
     n >= 1_000_000 -> "%.1fM".format(n / 1_000_000f)

@@ -6,6 +6,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DiffTextTest {
+    @Test fun editTextsGivesAPairForEditWriteAndMultiEdit() {
+        assertEquals("a" to "b", DiffText.editTexts("Edit", mapOf("old_string" to "a", "new_string" to "b")))
+        assertEquals("" to "x", DiffText.editTexts("Edit", mapOf("new_string" to "x")))
+        assertEquals("" to "new file", DiffText.editTexts("Write", mapOf("content" to "new file")))
+        val edits = """[{"old_string":"a","new_string":"b"},{"old_string":"c","new_string":"d\ne"}]"""
+        assertEquals("a\nc" to "b\nd\ne", DiffText.editTexts("MultiEdit", mapOf("edits" to edits)))
+        assertNull(DiffText.editTexts("MultiEdit", mapOf("edits" to "[]")))
+        assertNull(DiffText.editTexts("MultiEdit", mapOf("edits" to "nope")))
+        assertNull(DiffText.editTexts("Bash", mapOf("command" to "ls")))
+    }
+
     @Test fun wordMarksFindTheChangedWord() {
         val a = "val x = foo(1)"
         val b = "val x = bar(1)"

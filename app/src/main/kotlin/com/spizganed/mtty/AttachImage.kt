@@ -2,6 +2,9 @@ package com.spizganed.mtty
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 
 /**
@@ -23,6 +26,24 @@ internal fun fitInside(w: Int, h: Int, edge: Int = IMAGE_EDGE): Pair<Int, Int> {
     return maxOf(1, Math.round(w * k).toInt()) to maxOf(1, Math.round(h * k).toInt())
 }
 
+/** The turn and mirror that show an EXIF orientation upright: degrees clockwise, then a flip across the vertical axis. */
+internal data class ExifTurn(val degrees: Int, val flip: Boolean) { val upright get() = degrees == 0 && !flip }
+
+internal fun exifTurn(orientation: Int): ExifTurn = when (orientation) {
+    ExifInterface.ORIENTATION_ROTATE_90 -> ExifTurn(90, false)
+    ExifInterface.ORIENTATION_ROTATE_180 -> ExifTurn(180, false)
+    ExifInterface.ORIENTATION_ROTATE_270 -> ExifTurn(270, false)
+    ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> ExifTurn(0, true)
+    ExifInterface.ORIENTATION_FLIP_VERTICAL -> ExifTurn(180, true)
+    ExifInterface.ORIENTATION_TRANSPOSE -> ExifTurn(270, true)
+    ExifInterface.ORIENTATION_TRANSVERSE -> ExifTurn(90, true)
+    else -> ExifTurn(0, false)
+}
+
+private fun readTurn(bytes: ByteArray): ExifTurn = runCatching {
+    exifTurn(ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL))
+}.getOrDefault(ExifTurn(0, false))
+
 /** The name and bytes to upload for an attached file [name]: a smaller picture, or the file as it is. */
 internal fun optimizedAttachment(name: String, bytes: ByteArray): Pair<String, ByteArray> {
     if (!SCALED.containsMatchIn(name)) return name to bytes
@@ -31,17 +52,22 @@ internal fun optimizedAttachment(name: String, bytes: ByteArray): Pair<String, B
     val (w, h) = bounds.outWidth to bounds.outHeight
     if (w <= 0 || h <= 0) return name to bytes
     val (tw, th) = fitInside(w, h)
-    if (tw == w && bytes.size <= IMAGE_SMALL) return name to bytes
+    val turn = readTurn(bytes)
+    if (tw == w && bytes.size <= IMAGE_SMALL && turn.upright) return name to bytes
     var sample = 1
     while (w / (sample * 2) >= tw && h / (sample * 2) >= th) sample *= 2
     val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return name to bytes
     val scaled = if (decoded.width == tw && decoded.height == th) decoded else Bitmap.createScaledBitmap(decoded, tw, th, true)
-    val alpha = scaled.hasAlpha()
+    // The re-encoded file has no EXIF: turn the pixels upright, or a portrait photo goes out on its side.
+    val upright = if (turn.upright) scaled else Bitmap.createBitmap(scaled, 0, 0, scaled.width, scaled.height,
+        Matrix().apply { if (turn.flip) postScale(-1f, 1f); postRotate(turn.degrees.toFloat()) }, true)
+    if (upright !== scaled && scaled !== decoded) scaled.recycle()
+    val alpha = upright.hasAlpha()
     val out = ByteArrayOutputStream()
-    scaled.compress(if (alpha) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, if (alpha) 100 else JPEG_QUALITY, out)
-    if (scaled !== decoded) scaled.recycle()
+    upright.compress(if (alpha) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, if (alpha) 100 else JPEG_QUALITY, out)
+    if (upright !== decoded) upright.recycle()
     decoded.recycle()
     val small = out.toByteArray()
-    if (small.size >= bytes.size && tw == w) return name to bytes
+    if (small.size >= bytes.size && tw == w && turn.upright) return name to bytes
     return name.substringBeforeLast('.') + (if (alpha) ".png" else ".jpg") to small
 }

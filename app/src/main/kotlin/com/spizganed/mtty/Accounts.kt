@@ -41,7 +41,6 @@ private fun tokenPage(id: String) = when (id) {
 /** The accounts page of Settings: GitHub and GitLab, each with its state and the way to connect. */
 @Composable
 fun AccountsPanel(mttyd: Mttyd, accounts: List<Account>) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var tokenFor by remember { mutableStateOf<Account?>(null) }
     GlassGitAccounts(mttyd, accounts) { tokenFor = it }
     tokenFor?.let { a ->

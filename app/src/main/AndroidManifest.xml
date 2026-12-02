@@ -63,7 +63,7 @@
     <receiver android:name=".NotifyReceiver" android:exported="false" />
     <receiver android:name=".InstallResultReceiver" android:exported="false" />
     <receiver android:name=".ScheduleAlarmReceiver" android:exported="false" />
-    <!-- mtty-api share: a file copied to cache/share goes to another app as a content link. -->
+    <!-- mtty-api share: a file copied to cache/share (or an update APK in cache/update) goes to another app as a content link. -->
     <provider
         android:name="androidx.core.content.FileProvider"
         android:authorities="${applicationId}.share"

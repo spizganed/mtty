@@ -19,8 +19,8 @@ const files = {
   chat: join(repo, 'docs/PROTOCOL-CHAT.md'),
 };
 const inRepo = Object.values(files).every(existsSync);
-// Mttyd.kt and the feature clients (StorageClient.kt, ...) read the messages.
-const appFiles = () => [files.app, ...readdirSync(appDir).filter(f => /Client\.kt$/.test(f)).map(f => join(appDir, f))];
+// Mttyd.kt, ChatMerge.kt (the kinds of chat rows) and the feature clients (StorageClient.kt, ...) read the messages.
+const appFiles = () => [files.app, join(appDir, 'ChatMerge.kt'), ...readdirSync(appDir).filter(f => /Client\.kt$/.test(f)).map(f => join(appDir, f))];
 
 // Messages that mttyd sends to its command line tools, not to the app.
 const FOR_TOOLS = ['api', 'api-res', 'capture', 'cpu-profile', 'detached', 'run', 'run-res', 'screen', 'shell-commands', 'svc', 'svc-res'];

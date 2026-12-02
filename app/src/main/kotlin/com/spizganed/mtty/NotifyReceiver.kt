@@ -18,7 +18,7 @@ class NotifyReceiver : BroadcastReceiver() {
             val id = intent.getIntExtra(Notify.EXTRA_DIALOG, -1)
             val typed = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notify.KEY_REPLY)?.toString()
             ApiCommand.answer(id, typed ?: intent.getStringExtra(Notify.EXTRA_PICK))
-            context.getSystemService(NotificationManager::class.java).cancel(id)
+            context.getSystemService(NotificationManager::class.java).cancel(Notify.SCRIPT_TAG, id)
             return
         }
         // The pairing code of Wireless debugging (AdbSetup).

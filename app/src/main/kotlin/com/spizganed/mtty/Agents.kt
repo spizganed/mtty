@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.foundation.border
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -93,27 +92,19 @@ private fun signInHint(id: String) = when (id) {
     else -> "This agent has no account page. Sign in from a shell session."
 }
 
-/** The command that prints the version of an agent. The folders of its program are on the PATH. */
-private fun versionCommand(id: String) = "PATH=\$HOME/.local/bin:\$HOME/.opencode/bin:\$PATH; ${when (id) { "antigravity" -> "agy"; "cursor" -> "cursor-agent"; "deepseek" -> "dsh"; else -> id }} --version 2>&1 | head -1"
-
 /**
  * The page of one agent: its version, an update, its accounts, the models, and the removal. [onAccounts] is null when
  * the agent has no accounts page (Codex): the page says how to sign in. [onRemoved] runs after a remove starts.
  */
 @Composable
 fun AgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> Unit)?, onModels: () -> Unit, onSkills: () -> Unit, onRemoved: () -> Unit, afterSkills: @Composable () -> Unit = {}) {
-    val cs = MaterialTheme.colorScheme
-    val userland = (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).userland
-    var version by remember(a.id) { mutableStateOf("…") }
+    // The version comes from mttyd (tools-info), not from a shell. It is asked again after an install ends (busy goes to null).
+    val tools by mttyd.agentSetup.tools.collectAsState()
     var removing by remember { mutableStateOf(false) }
-    // The version is read again after an install ends (busy goes from "install" to null).
     LaunchedEffect(a.id, a.busy, a.installed) {
-        if (a.busy != null || !a.installed) return@LaunchedEffect
-        val d = userland.installed.value ?: return@LaunchedEffect
-        version = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val out = StringBuilder(); userland.runIn(d, versionCommand(a.id)) { out.append(it) }; out.toString().trim().ifBlank { "unknown" }
-        }
+        if (a.busy == null && a.installed) mttyd.agentSetup.refreshTools()
     }
+    val version = tools[a.id]?.let { it.version ?: "unknown" } ?: "…"
     GlassAgentPage(mttyd, a, launch, version, onAccounts, onModels, onSkills, afterSkills, onRemove = { removing = true })
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },

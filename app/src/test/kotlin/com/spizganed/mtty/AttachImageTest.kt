@@ -14,3 +14,16 @@ class AttachImageTest {
         assertEquals(1568 to 1568, fitInside(1568, 1568))
     }
 }
+
+class ExifTurnTest {
+    @org.junit.Test fun mapsOrientations() {
+        org.junit.Assert.assertEquals(ExifTurn(90, false), exifTurn(6))
+        org.junit.Assert.assertEquals(ExifTurn(270, false), exifTurn(8))
+        org.junit.Assert.assertEquals(ExifTurn(180, false), exifTurn(3))
+        org.junit.Assert.assertEquals(ExifTurn(0, true), exifTurn(2))
+        org.junit.Assert.assertEquals(ExifTurn(270, true), exifTurn(5))
+        org.junit.Assert.assertEquals(ExifTurn(90, true), exifTurn(7))
+        org.junit.Assert.assertTrue(exifTurn(1).upright)
+        org.junit.Assert.assertTrue(exifTurn(0).upright)
+    }
+}

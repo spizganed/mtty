@@ -113,6 +113,7 @@ class App : Application() {
         super.onCreate()
         // First: a crash from here on leaves a report (Crashes).
         Crashes.install(this)
+        initBrands(this)
         Logs.init(this)
         // Android drops the overnight cloud job at a reboot: set it again.
         runCatching { CloudBackup.schedule(this) }.onFailure { Logs.w("CloudBackup", "schedule", it) }
@@ -206,6 +207,9 @@ object Notify {
     const val SERVICES = "services"
     /** Notifications that a script posts with `mtty-api notify`. */
     const val SCRIPTS = "scripts"
+
+    /** The tag of every script notification (mtty-api notify, dialog): its ids never collide with the ids of sessions. */
+    const val SCRIPT_TAG = "script"
     /** Questions that a script asks with `mtty-api dialog`: heads-up, because the script waits. */
     const val QUESTIONS = "questions"
     private const val SERVICES_ID = 2

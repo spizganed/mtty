@@ -68,10 +68,10 @@ object ApiCommand {
         val wait = java.util.concurrent.CompletableFuture<String?>()
         asked[id] = wait
         val nm = context.getSystemService(android.app.NotificationManager::class.java)
-        nm.notify(id, b.build())
+        nm.notify(Notify.SCRIPT_TAG, id, b.build())
         val got = runCatching { wait.get(DIALOG_WAIT_S, TimeUnit.SECONDS) }.getOrNull()
         asked.remove(id)
-        nm.cancel(id)
+        nm.cancel(Notify.SCRIPT_TAG, id)
         return if (got == null) JSONObject().put("ok", false).put("error", "No answer") else JSONObject().put("ok", true).put("text", got)
     }
     private const val DIALOG_WAIT_S = 300L
@@ -131,7 +131,7 @@ object ApiCommand {
                         .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle(title).setContentText(body)
                         .setStyle(android.app.Notification.BigTextStyle().bigText(body)).setAutoCancel(true)
                         .setContentIntent(Notify.open(context, null)).build()
-                    context.getSystemService(android.app.NotificationManager::class.java).notify(SCRIPT_IDS.getAndIncrement(), n)
+                    context.getSystemService(android.app.NotificationManager::class.java).notify(Notify.SCRIPT_TAG, SCRIPT_IDS.getAndIncrement(), n)
                     ok()
                 }
                 "share" -> {
@@ -190,7 +190,7 @@ object ApiCommand {
                     if (!done.await(8, TimeUnit.SECONDS)) cancel.cancel()
                     val l = loc ?: lm.getLastKnownLocation(provider) ?: return JSONObject().put("ok", false).put("error", "No location fix in 8 s.")
                     // The user always sees who read the location.
-                    context.getSystemService(android.app.NotificationManager::class.java).notify(SCRIPT_IDS.getAndIncrement(),
+                    context.getSystemService(android.app.NotificationManager::class.java).notify(Notify.SCRIPT_TAG, SCRIPT_IDS.getAndIncrement(),
                         android.app.Notification.Builder(context, Notify.SCRIPTS).setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
                             .setContentTitle("$who read your location").setContentIntent(Notify.open(context, null)).setAutoCancel(true).build())
                     ok().put("data", JSONObject().put("latitude", l.latitude).put("longitude", l.longitude)

@@ -15,8 +15,30 @@ for (const k of Object.keys(process.env)) if (k.startsWith('MTTY_AGY_')) delete 
 
 test('toolOf and resultText map ACP tool calls to Claude tools', () => {
   assert.deepEqual(toolOf({ kind: 'execute', rawInput: { CommandLine: 'ls' } }), { name: 'Bash', input: { command: 'ls' } });
-  assert.deepEqual(toolOf({ kind: 'edit', locations: [{ path: '/a' }], rawInput: { Content: 'x' } }), { name: 'Edit', input: { file_path: '/a', new_string: 'x' } });
+  assert.deepEqual(toolOf({ kind: 'edit', locations: [{ path: '/a' }], rawInput: { Content: 'x' } }), { name: 'Write', input: { file_path: '/a', content: 'x' } });
   assert.equal(resultText({ rawOutput: { output: 'Command exited with code 0.\n\nCommand output:\nhi' } }), 'hi');
+});
+
+test('toolOf: edit calls of each agent become Edit, Write or MultiEdit with old and new text', () => {
+  // Codex / OpenCode: a diff content block.
+  assert.deepEqual(toolOf({ kind: 'edit', locations: [{ path: '/a' }], content: [{ type: 'diff', path: '/a', oldText: 'a\nb', newText: 'a\nc' }] }),
+    { name: 'Edit', input: { file_path: '/a', old_string: 'a\nb', new_string: 'a\nc' } });
+  // A new file: oldText null.
+  assert.deepEqual(toolOf({ kind: 'edit', content: [{ type: 'diff', path: '/n', oldText: null, newText: 'hi' }] }),
+    { name: 'Write', input: { file_path: '/n', content: 'hi' } });
+  // Antigravity replace_file_content: raw TargetContent and ReplacementContent, no diff block.
+  assert.deepEqual(toolOf({ kind: 'edit', rawInput: { AbsolutePath: '/g', TargetContent: 'foo', ReplacementContent: 'bar' } }),
+    { name: 'Edit', input: { file_path: '/g', old_string: 'foo', new_string: 'bar' } });
+  // Claude-style and OpenCode raw names.
+  assert.deepEqual(toolOf({ kind: 'edit', rawInput: { filePath: 'x', path: '/o', oldString: 'p', newString: 'q' } }),
+    { name: 'Edit', input: { file_path: '/o', old_string: 'p', new_string: 'q' } });
+  assert.deepEqual(toolOf({ kind: 'edit', rawInput: { path: '/c', old_string: 'p', new_string: 'q' } }),
+    { name: 'Edit', input: { file_path: '/c', old_string: 'p', new_string: 'q' } });
+  // Several diff blocks: MultiEdit.
+  assert.deepEqual(toolOf({ kind: 'edit', content: [{ type: 'diff', path: '/m', oldText: 'a', newText: 'b' }, { type: 'diff', path: '/m', oldText: 'c', newText: 'd' }] }),
+    { name: 'MultiEdit', input: { file_path: '/m', edits: [{ old_string: 'a', new_string: 'b' }, { old_string: 'c', new_string: 'd' }] } });
+  // A diff block on a call with another kind still gives an edit.
+  assert.equal(toolOf({ kind: 'other', content: [{ type: 'diff', path: '/z', oldText: 'a', newText: 'b' }] }).name, 'Edit');
 });
 
 for (const allow of [true, false]) {

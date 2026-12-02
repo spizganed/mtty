@@ -50,7 +50,6 @@ import android.util.Base64
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -135,7 +134,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import dev.chrisbanes.haze.hazeSource
 
 /**
@@ -156,12 +154,13 @@ fun GlassChat(
     // still slides out, so this screen keeps its last list when it is not the attached session.
     val live by mttyd.chat.collectAsState()
     val attached by mttyd.wanted.collectAsState()
-    var kept by remember { mutableStateOf(live) }
+    var kept by remember(name) { mutableStateOf(live) }
     if (attached == name) SideEffect { kept = live }
     // The chat in view is read; a chat that slides out is not in view.
     SeenEffect(name.takeIf { attached == name })
-    // A short reset with no rows (a new link, a status write) keeps the old rows (steadyItems).
-    val items = steadyItems(if (attached == name) live else kept)
+    // A short reset with no rows (a new link, a status write) keeps the old rows (steadyItems). Keyed by the chat: a switch
+    // never holds the rows of the chat before. GlassChatRows shows these rows for the chat in front.
+    val items = androidx.compose.runtime.key(name) { steadyItems(if (attached == name) live else kept) }
     val sessions by mttyd.sessions.collectAsState()
     val session = sessions.firstOrNull { it.name == name }
     // [onSwitch] (the main app only; a bubble has its own row of bubbles): go to another open chat. The Boolean is true for the
@@ -280,7 +279,8 @@ fun GlassChat(
             transitionSpec = { GlassMotion.switch(order.indexOf(targetState.name) >= order.indexOf(initialState.name), reducedMotion) },
             contentKey = { it.name }, label = "chatSwitch",
         ) { shown ->
-            GlassChatRows(mttyd, shown, attached, live, working.takeIf { attached == shown.name }, sessions.firstOrNull { it.name == shown.name }?.busy == true, topBar, bottomBar, sessions.firstOrNull { it.name == shown.name }?.window)
+            // The chat in front shares the rows of this screen (one steadyItems); a chat that slides out keeps its last rows.
+            GlassChatRows(mttyd, shown, attached, items, current = attached == shown.name && shown.name == name, working.takeIf { attached == shown.name }, sessions.firstOrNull { it.name == shown.name }?.busy == true, topBar, bottomBar, sessions.firstOrNull { it.name == shown.name }?.window)
         }
         // Scrolled up: a button above the composer goes back to the newest message and pins the chat again.
         androidx.compose.animation.AnimatedVisibility(
@@ -438,21 +438,16 @@ fun GlassChat(
             val pill = Modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.chip).glass(RoundedCornerShape(50)).clip(RoundedCornerShape(50))
             GlassReveal(shells.isNotEmpty()) {
                 Row(Modifier.animateContentSize(GlassMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GlassReveal(shells.isNotEmpty()) {
-                        Row(
-                            pill.clickable(role = Role.Button, onClickLabel = "Show the background tasks") { shellsOpen = true }.padding(horizontal = Space.md),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
-                        ) {
-                            val kinds = shells.map { taskIcon(it) }.distinct()
-                            Icon(kinds.singleOrNull() ?: Icons.Rounded.Layers, null, Modifier.size(16.dp), tint = p.label)
-                            Text(if (shells.size == 1) taskTitle(shells.first()).take(SESSION_TAB_MAX) else "${shells.size} tasks", style = GlassTokens.footnote, color = p.label, maxLines = 1)
-                            // One task: its timer next to its name (how long it runs, or when a scheduled job runs next). With more,
-                            // the count alone keeps the pill short; the sheet has the timer of each.
-                            if (shells.size == 1) {
-                                val now by rememberNow(true)
-                                taskClock(shells.first(), now * 1000)?.let { Text(it, style = GlassTokens.footnote.copy(fontFeatureSettings = "tnum"), color = p.secondary, maxLines = 1) }
-                            }
-                        }
+                    Row(
+                        pill.clickable(role = Role.Button, onClickLabel = "Show the background tasks") { shellsOpen = true }.padding(horizontal = Space.md),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                    ) {
+                        val kinds = shells.map { taskIcon(it) }.distinct()
+                        Icon(kinds.singleOrNull() ?: Icons.Rounded.Layers, null, Modifier.size(16.dp), tint = p.label)
+                        Text(if (shells.size == 1) taskTitle(shells.first()).take(SESSION_TAB_MAX) else "${shells.size} tasks", style = GlassTokens.footnote, color = p.label, maxLines = 1)
+                        // One task: its timer next to its name (how long it runs, or when a scheduled job runs next). With more,
+                        // the count alone keeps the pill short; the sheet has the timer of each.
+                        if (shells.size == 1) GlassTaskClock(shells.first(), p)
                     }
                 }
             }
@@ -623,7 +618,7 @@ fun GlassChat(
  */
 @Composable
 private fun GlassChatRows(
-    mttyd: Mttyd, state: SessionScreenState, attached: String?, live: List<ChatItem>, working: Working?, busy: Boolean,
+    mttyd: Mttyd, state: SessionScreenState, attached: String?, shownItems: List<ChatItem>, current: Boolean, working: Working?, busy: Boolean,
     topBar: androidx.compose.ui.unit.Dp, bottomBar: androidx.compose.ui.unit.Dp, window: String? = null,
 ) {
     val name = state.name
@@ -635,10 +630,10 @@ private fun GlassChatRows(
         AgentSignInSheet(mttyd, signingIn, a.id, a.name, keyName = a.key, onDone = { mttyd.agentSetup.refreshAgents() }, onDismiss = { signingIn = false })
     }
     val p = glassPalette()
-    var kept by remember { mutableStateOf(live) }
-    if (attached == name) SideEffect { kept = live }
-    // A short reset with no rows (a new link, a status write) keeps the old rows (steadyItems).
-    val items = steadyItems(if (attached == name) live else kept)
+    // [shownItems] already went through steadyItems in GlassChat.
+    var kept by remember { mutableStateOf(shownItems) }
+    if (current) SideEffect { kept = shownItems }
+    val items = if (current) shownItems else kept
     MarkDrawn("switch:$name", "first rows drawn (${items.size})", attached == name && items.isNotEmpty())
     val list = state.glassScroll.list
     // Compact tool steps (Settings, Appearance): a run of two or more tool calls in a row shows as one capsule.
@@ -676,6 +671,12 @@ private fun GlassChatRows(
         }
         out
     }
+    // Read once for the list, not in each row: the queued message of each pending bubble, and the Read Aloud voice.
+    val queue by mttyd.queue.collectAsState()
+    val queuedFor = remember(queue, items) {
+        items.mapNotNull { item -> mttyd.queuedOf(item)?.let { item.key to it } }.toMap()
+    }
+    val readAloud = rememberReadAloud()
     val rows = remember(items, runs, imageRuns, reactions) {
         val hidden = runs.values.flatMap { r -> r.drop(1).map { it.key } }.toSet()
         // imageRuns lists only the runs that show as their own row: the others are in a bubble.
@@ -714,12 +715,13 @@ private fun GlassChatRows(
         lastBottom = bottomBar
         if (grow > 0.dp && !pinned) list.scrollBy(with(density) { grow.toPx() })
     }
-    // Only a row that arrives after the first load pops in. A bulk load (a history reload: more than 3 new rows) never does.
+    // Only a row that arrives after the first load pops in. A bulk load (a history reload: more than 3 new rows) never does, and
+    // a row of a reset batch (a tab switch, a reload: Mttyd.resetIds) never does.
     val seenIds = remember(name) { HashSet<String>() }
     val liveIds = remember(name) { HashSet<String>() }
     if (seenIds.isEmpty()) items.mapTo(seenIds) { it.id }
     else items.filter { it.id !in seenIds }.let { fresh ->
-        if (fresh.size <= 3) fresh.mapTo(liveIds) { it.id }
+        if (fresh.size <= 3) { val reset = mttyd.resetIds; fresh.filter { it.id !in reset }.mapTo(liveIds) { it.id } }
         fresh.mapTo(seenIds) { it.id }
     }
     traceBegin("GlassChat:list")
@@ -753,7 +755,10 @@ private fun GlassChatRows(
                         GlassChatItem(item, p, mttyd, popped = popped)
                         GlassButton("Sign In", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Login, prominent = true) { signingIn = true }
                     }
-                } else GlassChatItem(item, p, mttyd, popped = popped, reaction = reactions[item.key], images = bubbleImages[item.key].orEmpty())
+                } else GlassChatItem(
+                    item, p, mttyd, popped = popped, reaction = reactions[item.key], images = bubbleImages[item.key].orEmpty(),
+                    queuedNow = queuedFor[item.key], readAloud = if (item is ChatItem.Reply) readAloud else ReadAloud.Off,
+                )
                 }
                 traceEnd()
             }
@@ -786,6 +791,17 @@ private fun GlassChatRows(
     traceEnd()
 }
 
+/**
+ * The timer of one background task ([taskClock]). The 1 s tick recomposes only this text. Its height is one footnote line, so a
+ * tick never changes the height of the composer column (bottomBar) and never moves the chat list.
+ */
+@Composable
+private fun GlassTaskClock(task: ChatItem.Tool, p: GlassTokens.Palette) {
+    val now by rememberNow(true)
+    val line = with(androidx.compose.ui.platform.LocalDensity.current) { GlassTokens.footnote.lineHeight.toDp() }
+    taskClock(task, now * 1000)?.let { Text(it, Modifier.height(line), style = GlassTokens.footnote.copy(fontFeatureSettings = "tnum"), color = p.secondary, maxLines = 1) }
+}
+
 /** The cat button of a bubble: it opens the app on this session. The Glass chat and the Glass terminal bar show it. */
 @Composable
 internal fun GlassOpenAppButton(onOpenApp: () -> Unit) {
@@ -804,13 +820,16 @@ internal fun glassPalette() = glassPaletteOf()
 private val REACTION_DROP = 18.dp
 
 @Composable
-internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd, popped: Boolean = false, reaction: String? = null, images: List<String> = emptyList()) {
+internal fun GlassChatItem(
+    item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd, popped: Boolean = false, reaction: String? = null, images: List<String> = emptyList(),
+    queuedNow: Queued? = null, readAloud: ReadAloud = ReadAloud.Off,
+) {
     CountRedraws("GlassChatItem")
     when (item) {
         // Mine: the accent, with dark text (contrast above 7:1). Yours: grey. The bubble is how a person sees whose turn it is.
+        // A message that waits for the running turn ([queuedNow], read once for the list): its bubble says "Queued", and a tap
+        // takes it back to the box.
         is ChatItem.User -> {
-            // A message that waits for the running turn: its bubble says "Queued", and a tap takes it back to the box.
-            val queuedNow = mttyd.queue.collectAsState().value.let { mttyd.queuedOf(item) }
             val failed = item.send == Send.Failed
             Column(
                 Modifier.fillMaxWidth().let { m ->
@@ -900,7 +919,7 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
             // The copy button and the time, under a finished reply.
             if (item.id != "live") Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 GlassCopy(body, p)
-                GlassReadAloud(item.key, body, p)
+                GlassReadAloud(item.key, body, p, readAloud)
                 item.ts?.let { Text(formatTime(it), style = GlassTokens.caption1, color = p.secondary) }
             }
         }
@@ -969,21 +988,41 @@ private fun androidx.compose.foundation.layout.BoxScope.ReactionMark(reaction: S
     )
 }
 
+/**
+ * What Read Aloud needs, read once for a whole list of rows ([rememberReadAloud]): [dir] is the voice folder ("" with no voice),
+ * [speaking] is the key of the reply that plays now.
+ */
+@androidx.compose.runtime.Immutable
+internal data class ReadAloud(val dir: String, val speaking: String?) {
+    companion object { val Off = ReadAloud("", null) }
+}
+
+/** The voice of Settings, Voice (the set one, else the first found) and the reply that plays. One read for the list, not one per row. */
+@Composable
+internal fun rememberReadAloud(): ReadAloud {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val app = context.applicationContext as App
+    val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
+    val status by app.mttyd.voiceStatus.collectAsState()
+    val set = rememberPref(prefs, VoicePrefs.TTS_DIR) { it.getString(VoicePrefs.TTS_DIR, "").orEmpty() }
+    val speaking by app.speaker.speaking.collectAsState()
+    val dir = set.ifEmpty { status?.voices?.firstOrNull()?.dir.orEmpty() }
+    return remember(dir, speaking) { ReadAloud(dir, speaking) }
+}
+
 /** Read Aloud under a reply, when a voice is set or found (Settings, Voice): mttyd speaks it offline; a second tap stops it. */
 @Composable
-private fun GlassReadAloud(key: String, text: String, p: GlassTokens.Palette) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
-    val status by (context.applicationContext as App).mttyd.voiceStatus.collectAsState()
-    val set = rememberPref(prefs, VoicePrefs.TTS_DIR) { it.getString(VoicePrefs.TTS_DIR, "").orEmpty() }
-    val dir = set.ifEmpty { status?.voices?.firstOrNull()?.dir.orEmpty() }
+private fun GlassReadAloud(key: String, text: String, p: GlassTokens.Palette, readAloud: ReadAloud) {
+    val dir = readAloud.dir
     if (!dir.startsWith("/")) return
+    val context = androidx.compose.ui.platform.LocalContext.current
     val speaker = (context.applicationContext as App).speaker
-    val playing = speaker.speaking.collectAsState().value == key
+    val playing = readAloud.speaking == key
     val label = if (playing) "Stop reading" else "Read aloud"
     Box(
         Modifier.pressScale().size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label) {
-            if (playing) speaker.stop() else speaker.say(key, text, dir, prefs.getFloat(VoicePrefs.TTS_SPEED, 1f))
+            val speed = context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE).getFloat(VoicePrefs.TTS_SPEED, 1f)
+            if (playing) speaker.stop() else speaker.say(key, text, dir, speed)
         }.semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
@@ -1025,7 +1064,7 @@ private fun Modifier.clip20() = this.then(Modifier.clip(RoundedCornerShape(Glass
 private fun limitTime(at: Long): String {
     val ms = at * 1000
     val sameDay = android.text.format.DateUtils.isToday(ms)
-    return java.text.SimpleDateFormat(if (sameDay) "HH:mm" else "EEE HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ms))
+    return formatMillis(ms, if (sameDay) "HH:mm" else "EEE HH:mm")
 }
 
 /**
@@ -1548,14 +1587,10 @@ internal fun toolIcon(name: String) = when (name) {
 }
 
 /** The input fields that the diff of an edit card replaces. */
-private val EDIT_FIELDS = setOf("old_string", "new_string", "content")
+private val EDIT_FIELDS = setOf("old_string", "new_string", "content", "edits")
 
 /** The old and new text of an Edit or Write call (the Claude Code field names; tools.js maps the other agents to them). */
-internal fun editTexts(t: ChatItem.Tool): Pair<String, String>? = when (t.name) {
-    "Edit" -> t.input["new_string"]?.let { (t.input["old_string"] ?: "") to it }
-    "Write" -> t.input["content"]?.let { "" to it }
-    else -> null
-}
+internal fun editTexts(t: ChatItem.Tool): Pair<String, String>? = DiffText.editTexts(t.name, t.input)
 
 /** Ours: the most lines that the diff of an edit card shows. */
 private const val EDIT_LINES = 60
