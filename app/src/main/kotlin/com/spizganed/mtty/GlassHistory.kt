@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 internal class HistorySearch(val matches: List<HistoryEntry>, val inText: List<SearchHit>, val more: Boolean)
 
 /** The agents that a search can name ([chatQuery]). */
-private val QUERY_AGENTS = listOf("claude", "opencode", "pi", "pimono", "codex", "hermes", "antigravity", "cursor", "grok", "deepseek", "local", "shell")
+private val QUERY_AGENTS = listOf("claude", "opencode", "pi", "pimono", "codex", "hermes", "antigravity", "cursor", "grok", "deepseek", "shell")
 
 /** A search of the Chats page: [agent] is the start of an agent name ("codex: login" gives "codex"), [text] the rest. */
 internal data class ChatQuery(val agent: String?, val text: String) {

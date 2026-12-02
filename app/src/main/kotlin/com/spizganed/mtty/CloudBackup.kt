@@ -95,14 +95,14 @@ object CloudBackup {
     }
 
     /** The full backup now: exports the `.mttybak` into the Linux system, uploads it, and removes the local copy. */
-    fun backUpNow(c: Context, passphrase: CharArray?, withModels: Boolean, progress: (String) -> Unit): String {
+    fun backUpNow(c: Context, passphrase: CharArray?, progress: (String) -> Unit): String {
         val u = (c.applicationContext as App).userland
         val d = u.installed.value ?: error("Install a Linux system first.")
         if (remote(c) == null) error("Pick a remote first.")
         val name = "mtty-${LocalDateTime.now().toString().take(16).replace(':', '-')}.mttybak"
         val file = File(File(u.root(d), "root"), "$WORK/$name").also { it.parentFile!!.mkdirs() }
         try {
-            val warn = file.outputStream().use { out -> Backup.export(c, out, passphrase, withModels) { progress("Writing the backup · ${it / (1 shl 20)} MB") } }
+            val warn = file.outputStream().use { out -> Backup.export(c, out, passphrase) { progress("Writing the backup · ${it / (1 shl 20)} MB") } }
             progress("Uploading to ${remote(c)}")
             upload(c, "$WORK/$name", "mtty-", { progress(it.take(120)) })?.let { error(it) }
             prefs(c).edit().putLong("cloud.last", System.currentTimeMillis()).apply()

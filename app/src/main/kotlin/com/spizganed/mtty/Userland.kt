@@ -13,14 +13,8 @@ import java.net.URL
 import java.security.MessageDigest
 import org.json.JSONObject
 
-/** The web page port of Syncthing in the Linux system. Not 8384, the default of Syncthing. Each build has its own: both apps can run. */
-const val SYNC_PORT = BuildConfig.SYNC_PORT
-
 /** The SOCKS5 proxy of Tailscale in the Linux system. */
 const val TS_SOCKS = BuildConfig.TS_SOCKS_PORT
-
-/** The Syncthing release the app installs. The same version runs on the computers, so the database format fits. */
-private const val SYNC_VERSION = "2.1.7"
 
 /** The package manager of a distro. */
 
@@ -195,8 +189,8 @@ class Userland(private val context: Context) {
             if [ ${'$'}# -gt 0 ]; then
               find "${'$'}@" -type l -lname '*/.l2s.*' -print0 2>/dev/null | tar --null -T - -chf - | tar -xpf - -C /mnt/mtty-to || true
             fi
-            # The session folders of Claude can be symlinks into a Syncthing folder. A part copy has no Syncthing folder: it copies
-            # their current files, not the links. The whole setup brings the Syncthing folder, so the links stay links.
+            # The session folders of Claude can be symlinks into a sync folder. A part copy has no sync folder: it copies
+            # their current files, not the links. The whole setup brings the sync folder, so the links stay links.
             if [ -d .claude/projects ] && [ "$what" != Everything ]; then
               { r=0; tar --exclude='.l2s.*' -chvf - .claude/projects || r=${'$'}?; [ ${'$'}r -le 1 ]; } | tar -xpf - -C /mnt/mtty-to
             fi
@@ -204,8 +198,8 @@ class Userland(private val context: Context) {
               if [ -e ${'$'}keep/${'$'}k ]; then cp -p ${'$'}keep/${'$'}k /mnt/mtty-to/.config/mtty/; fi
             done
             ${if (what == CopyWhat.Everything) """
-            # The programs that the app installed from a release (they are not in the home folder): without them Syncthing and Tailscale do not start in the target.
-            for f in syncthing tailscale tailscaled; do
+            # The programs that the app installed from a release (they are not in the home folder): without them Tailscale does not start in the target.
+            for f in tailscale tailscaled; do
               if [ -x /usr/local/bin/${'$'}f ]; then cp -p /usr/local/bin/${'$'}f /mnt/mtty-to-bin/${'$'}f; fi
             done""" else ""}
             echo Done
@@ -1040,41 +1034,6 @@ class Userland(private val context: Context) {
         Thread.sleep(500)
     }
 
-    // Syncthing (a temporary sync between the machines) ----------------------------------------------------------
-
-
-    fun syncthingInstalled() = installed.value?.let { File(root(it), "usr/local/bin/syncthing").exists() } == true
-
-    /**
-     * Installs Syncthing from the official release (a static program, the same for every distro). The package of Debian is
-     * too old: Syncthing 2 changed the database and a 1.x program cannot read it. [onLine] gets the last output line.
-     * Returns an error text, or null when done.
-     */
-    suspend fun installSyncthing(onLine: (String) -> Unit): String? = withContext(Dispatchers.IO) {
-        val d = installed.value ?: return@withContext "The Linux system is not installed."
-        val script = """
-            V=$SYNC_VERSION
-            B=https://github.com/syncthing/syncthing/releases/download/v${'$'}V
-            cd /tmp
-            echo "Downloading Syncthing ${'$'}V"
-            curl -fsSL -o st.tgz ${'$'}B/syncthing-linux-arm64-v${'$'}V.tar.gz
-            echo "Checking the download"
-            curl -fsSL ${'$'}B/sha256sum.txt.asc | grep " syncthing-linux-arm64-v${'$'}V.tar.gz" | sed 's/ .*/  st.tgz/' | sha256sum -c -
-            tar -xzf st.tgz --strip-components=1 syncthing-linux-arm64-v${'$'}V/syncthing
-            install -m 755 syncthing /usr/local/bin/syncthing
-            rm -f st.tgz syncthing
-        """.trimIndent()
-        val p = nativeEnv(ProcessBuilder(linuxCmd(d, "/bin/bash", "-c", "set -e\n$script"))).redirectErrorStream(true).start()
-        val tail = ArrayDeque<String>()
-        p.inputStream.bufferedReader().forEachLine { line ->
-            val l = line.substringAfterLast('\r').trim()
-            if (l.isEmpty()) return@forEachLine
-            tail.addLast(l); if (tail.size > 6) tail.removeFirst()
-            onLine(l.take(120))
-        }
-        if (p.waitFor() != 0) "Exit code ${p.exitValue()}: ${tail.joinToString(" / ")}" else null
-    }
-
     // Tailscale in userspace mode ------------------------------------------------------------------------------------
 
     private var loginProcess: Process? = null
@@ -1171,20 +1130,7 @@ class Userland(private val context: Context) {
     }
 
 
-    /** The device ID of the running Syncthing, or null when it does not answer. Reads the API key from its config. */
-    suspend fun syncthingId(): String? = withContext(Dispatchers.IO) {
-        val d = installed.value ?: return@withContext null
-        val xml = File(root(d), "root/.config/syncthing/config.xml").takeIf { it.exists() }?.readText() ?: return@withContext null
-        val key = Regex("<apikey>([^<]+)</apikey>").find(xml)?.groupValues?.get(1) ?: return@withContext null
-        runCatching {
-            // system/status can hang for many seconds. Every answer carries the ID in a header.
-            val c = URL("http://127.0.0.1:$SYNC_PORT/rest/system/ping").openConnection() as HttpURLConnection
-            c.setRequestProperty("X-API-Key", key); c.connectTimeout = 1500; c.readTimeout = 2500
-            c.getHeaderField("X-Syncthing-Id")?.takeIf { it.isNotBlank() }
-        }.getOrNull()
-    }
-
-    // Background services (services.toml): the same fastroot start that Syncthing uses --------------------------
+    // Background services (services.toml): the same fastroot start that Tailscale uses --------------------------
 
     /**
      * Starts [s] in the Linux system. Its environment is clean plus the entry's own variables, and MTTY_SVC

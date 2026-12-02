@@ -72,7 +72,7 @@ const HANDLERS = {
     for (const [name, f] of files) out.push(`- ${name}: \`${f}\` (${kb(size(f))})`);
     if (!files.length) out.push('- No CLAUDE.md file. `/init` writes one.');
     if (notes.length) { out.push('', `Memory notes of this project (\`${dir}\`):`); for (const f of notes) out.push(`- ${f} (${kb(size(join(dir, f)))})`); }
-    out.push('', 'Ask Claude to change a memory file, or open it in Files.');
+    out.push('', 'Ask Claude to change a memory file, or open it in the file viewer.');
     return out.join('\n');
   },
 

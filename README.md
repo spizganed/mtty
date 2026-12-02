@@ -12,7 +12,7 @@ No PC, no root and no unlocked phone are needed.
   <img src="docs/img/chats.png" width="24%" alt="The chat list with agents of several makers">
   <img src="docs/img/chat.png" width="24%" alt="A chat with an agent">
   <img src="docs/img/newchat.png" width="24%" alt="New Chat: a greeting, Quick Start, and a message box with the folder, the agent and the model">
-  <img src="docs/img/tools.png" width="24%" alt="Tools: usage, processes, metrics and the agents that mtty installs with one tap">
+  <img src="docs/img/tools.png" width="24%" alt="Tools: usage and the agents that mtty installs with one tap">
 </p>
 
 ## Install
@@ -59,14 +59,14 @@ A phone is a small ARM computer, and Android runs on the Linux kernel. Only the 
 - At a usage limit, continue the same chat on another Claude account with one tap.
 - Let the agent set up its own tools: "install Rust and set up a project" works, because the shell is real.
 - Let the agent use the phone: clipboard, notifications, questions to you, location, share (`mtty-api`, also as an MCP server).
-- Dictate a message and have replies read aloud, offline (Settings, Voice).
+- Dictate a message with the speech service of the phone, and have replies read aloud offline (Settings, Voice).
 - Schedule a chat: it runs at the set time, also when the app is closed.
 - Let the agent build an Android app and test it on this phone by tapping ([agentADB](https://github.com/spizganed/agentADB)).
 - Run servers and scripts in the background, with home screen widgets.
 - Install a Linux desktop with one tap (KDE Plasma on Debian and Ubuntu, XFCE on all systems) ([docs/DESKTOP.md](docs/DESKTOP.md)).
 - Browse, copy and edit the files of the Linux system and the logs in the system Files app of the phone.
 - Connect GitHub and GitLab, so agents can clone, push and open pull requests.
-- See what the agent changed: the Changes screen shows a diff of each file, and you can stage or revert a file or one change. The file viewer finds text, shows images and edits small files.
+- See what the agent changed: the Edit cards of a chat show the diff of each edit. The file viewer finds text, shows images and edits small files.
 
 ## Limits
 

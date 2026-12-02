@@ -132,7 +132,7 @@ fun brandOfHarness(id: String): String? = if (id.startsWith("claude_")) "claudec
     "grok" -> "grok"
     "deepseek" -> "deepseek"
     "openrouter" -> "openrouter"
-    "pi", "local" -> "omp"
+    "pi" -> "omp"
     "pimono" -> "pimono"
     "shell" -> "shell"
     else -> null

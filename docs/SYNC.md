@@ -2,7 +2,6 @@
 
 The own sync tool is its own repo: **mtty sync** (`github.com/spizganed/mtty-sync`, public, Apache-2.0). Its
 `docs/ARCHITECTURE.md` says how it works. This file keeps the requirements that the user set, and how mtty uses it.
-Syncthing stays in the release app until mtty sync replaces it.
 
 ## How mtty uses it
 
@@ -44,7 +43,7 @@ Never syncs: caches and build outputs (`node_modules`, `build/`, `.gradle`, `tar
 - **No fights.** The sync merges, or picks one result by a clear rule. Machines never overwrite each other in a loop.
 - **Quiet repo (user idea, 2026-11-12).** The sync writes into a repo only when it is quiet: no git process, no `index.lock`, no rebase or merge, no file changed for a few seconds. Sending only reads the repo, so it can run at any time. A repo that never gets quiet shows in the GUI, so the user can let the sync in.
 - **Conflicts** that the sync cannot merge are rare and visible. The user picks a side in the app. No silent `.sync-conflict` files.
-- **No fork** of Syncthing, Mutagen or another tool. Own small, fast code. Libraries are fine.
+- **No fork** of Mutagen or another tool. Own small, fast code. Libraries are fine.
 - **Fast.** Changes reach the other machine in seconds. A start after a long time offline catches up quickly.
 
 ### Where it runs and setup
@@ -53,10 +52,6 @@ Never syncs: caches and build outputs (`node_modules`, `build/`, `.gradle`, `tar
 - Setup in 1, 2, 3 clicks: no config files, no IDs to copy.
 - The GUI is native, not a web page: gpui, in the look of mtty (user, 2026-11-21). It shows what syncs, the state of each machine and the conflicts.
 - The app finds the agents and their files by itself and asks once about each.
-
-### Why not Syncthing
-
-It does not know repos or agents. It needs `.stignore` files and folder IDs set by hand on each machine. It copies `.git` as plain files, so two live machines can break a repo. It cannot map paths. Its conflicts are `.sync-conflict` files.
 
 ### Decided model (user, 2026-11-12): one writer for each repo
 

@@ -33,17 +33,12 @@ class BubbleActivity : ComponentActivity() {
     private var session: String? = null
     private var term: Term? = null
 
-    override fun onResume() {
-        super.onResume()
-        AppMetrics.screen = "bubble"
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The app draws under the keyboard and moves the composer with it, frame by frame (as MainActivity does).
         // The window keeps its size.
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
-        AppMetrics.attach(this)
+        Hint.attach(this)
         val app = application as App
         val session = intent.getStringExtra(Notify.EXTRA_SESSION) ?: run { finish(); return }
         this.session = session
@@ -57,13 +52,9 @@ class BubbleActivity : ComponentActivity() {
         setContent {
             MeowTheme { androidx.compose.runtime.CompositionLocalProvider(LocalSwitchMemory provides sessionWindow.switch) {
                 BubbleBorder {
-                val connected by mttyd.connected.collectAsState()
                 val chatAvailable by mttyd.chatAvailable.collectAsState()
-                val sessions by mttyd.sessions.collectAsState()
                 val current by mttyd.current.collectAsState()
                 val snackbar = remember { SnackbarHostState() }
-                // A page over the chat: Changes or Files. It opens in the bubble, as in the app; Back goes to the chat.
-                val page = remember { mutableStateOf<BubblePage?>(null) }
                 // The bubble shows one session. What differs from the app is only where a request goes (SessionHost).
                 val host = remember {
                     object : SessionHost {
@@ -71,9 +62,8 @@ class BubbleActivity : ComponentActivity() {
                         override val onOpenApp: (() -> Unit) = { openApp() }
                         override fun onClosed() = closeBubble()
                         override fun onGone() = closeBubble()
-                        override fun openPath(opened: Event.Opened) { page.value = BubblePage.Files(opened) }
+                        override fun openPath(opened: Event.Opened) = openApp { it.putExtra(EXTRA_OPEN_PATH, opened.path).putExtra(EXTRA_OPEN_DIR, opened.dir).putExtra(EXTRA_OPEN_LINE, opened.line ?: 0) }
                         override fun openSettings(page: String) = openApp { it.putExtra(EXTRA_SETTINGS_PAGE, page) }
-                        override fun openChanges(path: String, file: String?) { page.value = BubblePage.Changes(path, file) }
                     }
                 }
                 // A bubble opens no bubbles for other sessions: it has no New button, and each bubble saw every new session.
@@ -91,35 +81,11 @@ class BubbleActivity : ComponentActivity() {
                 TermLookEffects(term)
                 androidx.activity.compose.BackHandler(enabled = terminalView && sessionWindow.terminalWanted) { sessionWindow.terminalWanted = false }
                 if (!terminal) {
-                    val reduced = Motion.reduced()
-                    androidx.compose.animation.AnimatedContent(
-                        page.value, transitionSpec = { GlassMotion.push(forward = targetState != null, reduced) }, label = "bubblePage",
-                    ) { shown ->
-                        when (shown) {
-                            null -> {
-                                val haze = remember { dev.chrisbanes.haze.HazeState() }
-                                androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blur && !rememberPhoneHot()) haze else null), LocalOpenChanges provides host::openChanges) {
-                                    GlassChat(mttyd, sessionWindow.of(session), snackbar, onClosed = host::onClosed, onTerminal = {
-                                        if (openTerminal(mttyd, session, current)) sessionWindow.terminalWanted = true
-                                    }, onOpenApp = host.onOpenApp, onAccounts = { host.openSettings("opencode") })
-                                }
-                            }
-                            is BubblePage.Changes -> ChangesScreen(
-                                mttyd, shown.path, shown.file, active = page.value == shown,
-                                onOpenFile = { f -> page.value = BubblePage.Files(Event.Opened(f, false)) },
-                                onBack = { page.value = null },
-                            )
-                            is BubblePage.Files -> {
-                                val t = shown.opened
-                                // A folder opens as a listing; a file opens in the viewer, with its folder behind it (as in the app).
-                                FilesScreen(
-                                    mttyd,
-                                    start = if (t.dir) t.path else t.path.substringBeforeLast('/').ifEmpty { "/" },
-                                    openFile = t.path.takeIf { !t.dir }, openLine = t.line, fromLink = true,
-                                    active = page.value == shown, onBack = { page.value = null },
-                                )
-                            }
-                        }
+                    val haze = remember { dev.chrisbanes.haze.HazeState() }
+                    androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blur && !rememberPhoneHot()) haze else null)) {
+                        GlassChat(mttyd, sessionWindow.of(session), snackbar, onClosed = host::onClosed, onTerminal = {
+                            if (openTerminal(mttyd, session, current)) sessionWindow.terminalWanted = true
+                        }, onOpenApp = host.onOpenApp, onAccounts = { host.openSettings("opencode") })
                     }
                 } else GlassTheme(keepAccent = true) {
                     Box(Modifier.fillMaxSize().fastVote().background(MaterialTheme.colorScheme.background)) {
@@ -137,7 +103,7 @@ class BubbleActivity : ComponentActivity() {
         }
     }
 
-    /** Open the app on this session. [extra] adds what the app opens: a path in Files, a page of Settings. */
+    /** Open the app on this session. [extra] adds what the app opens: a file to read, a page of Settings. */
     private fun openApp(extra: (Intent) -> Intent = { it }) {
         startActivity(
             extra(Intent(this, MainActivity::class.java).putExtra(Notify.EXTRA_SESSION, session))
@@ -156,12 +122,6 @@ class BubbleActivity : ComponentActivity() {
         session?.let { (application as App).releaseBubbleLink(it) }
         super.onDestroy()
     }
-}
-
-/** A page that a bubble shows over its chat. */
-private sealed interface BubblePage {
-    data class Changes(val path: String, val file: String?) : BubblePage
-    data class Files(val opened: Event.Opened) : BubblePage
 }
 
 /**

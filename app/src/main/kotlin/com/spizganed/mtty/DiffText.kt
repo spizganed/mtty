@@ -1,9 +1,12 @@
 package com.spizganed.mtty
 
 /**
- * Pure text helpers of the Changes screen and the file viewer: word marks in a diff, the line diff of an edit, find in a
+ * Pure text helpers of the edit cards and the file viewer: word marks in a diff, the line diff of an edit, find in a
  * text, and the JSON pretty view. No Compose here, so the unit tests reach them.
  */
+/** One line of a diff. [k]: ' ', '+' or '-'. [o] and [n]: the old and new line numbers, 0 when the line has none. */
+data class DiffLine(val k: Char, val t: String, val o: Int, val n: Int)
+
 object DiffText {
     /** Ours: a line pair with more tokens than this gets only one mark (common start and end). The token match costs n x m. */
     private const val TOKEN_MAX = 300

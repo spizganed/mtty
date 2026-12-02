@@ -64,7 +64,7 @@ internal fun SkillsPage(mttyd: Mttyd, harness: String, onSkill: (SkillInfo) -> U
 
 /**
  * One skill: who starts it (a choice of two where the agent reads the switch), when it changed, and its SKILL.md as a
- * document. Edit opens the file in Files.
+ * document. Edit opens the file in the file viewer.
  */
 @Composable
 internal fun SkillPage(mttyd: Mttyd, harness: String, path: String) {
@@ -82,7 +82,7 @@ internal fun SkillPage(mttyd: Mttyd, harness: String, path: String) {
         }
     } else GlassNote("This agent starts a skill when the task fits its description; type /${k.name} to start it yourself. It has no setting for only /name. Changed ${ago(k.modified)}.")
     GlassGroup {
-        row { GlassActionRow("Edit in Files", icon = Icons.Rounded.Edit) { mttyd.events.tryEmit(Event.Opened(path, false)) } }
+        row { GlassActionRow("Edit file", icon = Icons.Rounded.Edit) { mttyd.events.tryEmit(Event.Opened(path, false)) } }
     }
     val body = text?.takeIf { it.first == path }
     androidx.compose.animation.Crossfade(body, animationSpec = GlassMotion.fade(), label = "skillBody") { b ->

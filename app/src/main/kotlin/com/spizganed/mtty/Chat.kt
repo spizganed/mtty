@@ -195,7 +195,7 @@ class ChatScroll {
 
 /**
  * The link handler of a chat: a tap on a path in a reply asks mttyd to open it (an [Event.Opened] comes back, and the
- * session host opens Files). Any other link goes to the browser. The Glass chat uses it.
+ * session host opens the file viewer). Any other link goes to the browser. The Glass chat uses it.
  */
 @Composable
 internal fun rememberFileLinks(mttyd: Mttyd?, cwd: String?): androidx.compose.ui.platform.UriHandler {
@@ -1000,10 +1000,10 @@ internal fun rememberUsageOrder(): List<String> {
  * button or Back closes it. BubbleActivity uses it too.
  */
 @Composable
-fun UsageScreen(usage: Usage?, chat: String, localStats: Map<String, LocalStats> = emptyMap(), onDismiss: () -> Unit) {
+fun UsageScreen(usage: Usage?, chat: String, onDismiss: () -> Unit) {
     FadeDialog(
         onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) { close -> GlassUsage(usage, chat, localStats, onClose = close) }
+    ) { close -> GlassUsage(usage, chat, onClose = close) }
 }
 
 /** The memory of the phone in use (used, total in bytes), read every 2 s while [active]. */

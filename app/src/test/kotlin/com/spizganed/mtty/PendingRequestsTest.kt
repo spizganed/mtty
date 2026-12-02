@@ -24,15 +24,6 @@ class PendingRequestsTest {
         assertEquals(emptyList<String>(), p.drain())
     }
 
-    /** User bug (2026-11-26): a bubble asked for the git status before its link was up; the Changes button came late. */
-    @Test fun keepsOneGitStatusForEachFolder() {
-        val p = PendingRequests()
-        p.keep("git-status", "/a", "a1")
-        p.keep("git-status", "/b", "b")
-        p.keep("git-status", "/a", "a2")
-        assertEquals(listOf("b", "a2"), p.drain())
-    }
-
     /** The polls of the usage and schedules pages wait for the link, so "No link" shows only for an action of the user. */
     @Test fun keepsThePollsAndNotTheActions() {
         val p = PendingRequests()

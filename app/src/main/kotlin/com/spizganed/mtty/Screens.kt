@@ -137,7 +137,7 @@ import kotlinx.coroutines.delay
  * back from the left. The terminal of a session (Main) opens from Chats or the drawer, so it is deeper than the Glass home.
  * Was: Main was 0 (the terminal was the home), and a terminal opened from Chats slid in from the left, as a Back.
  */
-enum class Screen(val depth: Int) { Glass(1), Main(2), Files(3), Changes(4), About(4), Keys(4), Guides(4), Services(4) }
+enum class Screen(val depth: Int) { Glass(1), Main(2), Viewer(3), About(4), Keys(4), Guides(4), Services(4) }
 
 /** A screen: black, inside the safe area, with the bar on top and the content below. */
 @Composable
@@ -205,8 +205,8 @@ private fun GlassGroupScope.voiceRows(launch: LaunchPrefs, onOpen: () -> Unit) {
 private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Appearance("Appearance", Icons.Rounded.Palette), Agents("Agents", Icons.Rounded.SmartToy), Accounts("GitHub and GitLab", Icons.Rounded.Key),
     Claude("Claude Code accounts", Icons.Rounded.Key), OpenCode("OpenCode accounts", Icons.Rounded.Key), Windows("Terminal", Icons.Rounded.Terminal),
-    Notifications("Alerts and bubbles", Icons.Rounded.Notifications), Models("Models", Icons.Rounded.AutoAwesome), Local("Local AI", Icons.Rounded.Memory),
-    Providers("Cloud providers", Icons.Rounded.Cloud), Backup("Backup and restore", Icons.Rounded.Save), Sync("Syncthing", Icons.Rounded.Sync),
+    Notifications("Alerts and bubbles", Icons.Rounded.Notifications), Models("Models", Icons.Rounded.AutoAwesome),
+    Providers("Cloud providers", Icons.Rounded.Cloud), Backup("Backup and restore", Icons.Rounded.Save),
     Tunnel("Tunnel", Icons.Rounded.VpnLock), Desktop("Desktop", Icons.Rounded.DesktopWindows), Tools("Developer tools", Icons.Rounded.Build),
     Linux("Linux systems", Icons.Rounded.Layers), Permissions("Permissions", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
     ChildLimit("Child process limit", Icons.Rounded.AccountTree), Schedules("Scheduled chats", Icons.Rounded.Schedule),
@@ -233,7 +233,7 @@ private fun RestartMttydRow() {
 }
 
 /**
- * Settings: a list of pages (accounts, terminal and windows, models, Local AI, cloud providers, guides, about).
+ * Settings: a list of pages (accounts, terminal and windows, models, cloud providers, guides, about).
  * A tap opens the page; Back goes to the list.
  */
 @Composable
@@ -245,17 +245,12 @@ fun SettingsScreen(
     models: Map<String, Models>,
     hidden: Map<String, Set<String>>,
     onToggle: (String, String) -> Unit,
-    local: Map<String, LocalAi>,
-    onLocalInstall: (String) -> Unit,
-    localStats: Map<String, LocalStats>,
-    onPollLocalStats: () -> Unit,
     pi: PiProviders?,
     onPiInstall: () -> Unit,
     onPiKey: (String, String) -> Unit,
     onOpenRouterKey: (String) -> Unit,
     onAbout: () -> Unit,
     onServices: () -> Unit,
-    onStorage: () -> Unit,
     onKeys: () -> Unit,
     onGuides: () -> Unit,
     onBack: () -> Unit,
@@ -461,7 +456,6 @@ fun SettingsScreen(
                 SettingsPage.Models -> {
                     // A chat-only agent writes its list when its first chat starts: ask again when the page opens.
                     LaunchedEffect(Unit) { mttyd.harness.value.forEach { mttyd.send("models", "harness" to it) } }
-                    GlassGroup { row { GlassRow("Local AI", icon = Icons.Rounded.Memory, chevron = true) { openFrom(SettingsPage.Models, SettingsPage.Local) } } }
                     var open by remember { mutableStateOf(emptySet<String>()) }
                     models.filter { (h, m) -> m.list.isNotEmpty() && !h.startsWith("claude_") && modelsOf.let { it == null || h in modelSources(it) } }.forEach { (harness, m) ->
                         val long = m.list.size > 8
@@ -490,7 +484,6 @@ fun SettingsScreen(
                         }
                     }
                 }
-                SettingsPage.Local -> LocalAiSettings(mttyd, local, onLocalInstall, localStats, onPollLocalStats)
                 SettingsPage.Providers -> {
                     SectionTitle("Model Providers")
                     OpenRouterSettings(models["openrouter"]?.ready == true, onOpenRouterKey)
@@ -499,7 +492,6 @@ fun SettingsScreen(
                     PiProvidersSettings(pi, onPiInstall, onPiKey)
                 }
                 SettingsPage.Backup -> BackupSettings()
-                SettingsPage.Sync -> SyncSettings()
                 SettingsPage.MttySync -> MttySyncSettings()
                 SettingsPage.Adb -> AdbSettings()
                 SettingsPage.Tunnel -> TunnelSettings()
@@ -606,126 +598,6 @@ private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: 
     }
 }
 
-/** The optional Local AI models. Nothing is in the app: a button downloads the model and builds llama.cpp, once. */
-/** The Local AI models that run well on a mid-range phone: good answers at a usable speed. */
-private val RECOMMENDED_LOCAL = setOf("qwen3.5-4b", "lfm3")
-
-@Composable
-private fun LocalAiSettings(
-    mttyd: Mttyd,
-    local: Map<String, LocalAi>,
-    onInstall: (String) -> Unit,
-    stats: Map<String, LocalStats>,
-    onPoll: () -> Unit,
-) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    // Live stats: ask mttyd every 2 s while Settings is open.
-    LaunchedEffect(Unit) { while (true) { onPoll(); delay(2000) } }
-    HuggingFaceSearch(mttyd)
-    var removing by remember { mutableStateOf<String?>(null) }
-    removing?.let { id ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text("Remove ${local[id]?.name ?: id}?") },
-            text = { Text(if (local[id]?.custom == true) "The model file is deleted and the model leaves the list." else "The model file is deleted. You can install it again.") },
-            confirmButton = { GlassAlertButton("Remove", destructive = true) { mttyd.localAi.remove(id); removing = null } },
-            dismissButton = { GlassAlertButton("Cancel") { removing = null } },
-        )
-    }
-    GlassGroup(header = "Models", footer = "Models that run on this phone, with Oh My Pi. Up to 4B runs well on a mid-range phone. Low-end phones can be too slow for any model. Flagship phones run larger ones.") {
-        local.entries.sortedBy { it.key !in RECOMMENDED_LOCAL }.forEach { (id, m) ->
-            row {
-                val brand = brandOfModel("${m.name} $id")
-                val state = when (m.state) {
-                    "ready" -> stats[id]?.takeIf { it.running }?.let { "Running" + (if (it.genTps > 0) " · read ${"%.0f".format(it.promptTps)} · write ${"%.1f".format(it.genTps)} tokens/s" else "") } ?: "Installed"
-                    "installing" -> m.line
-                    "failed" -> "Failed: ${m.line}"
-                    else -> "Not installed"
-                }
-                GlassRow(
-                    m.name, copy = false, destructive = false,
-                    detail = listOfNotNull(if (id in RECOMMENDED_LOCAL) "Recommended" else null, m.size, state).joinToString(" · "),
-                    leading = { if (hasBrandIcon(brand)) BrandIcon(brand!!, glassPaletteOf().secondary, 22.dp) else Icon(Icons.Rounded.Memory, null, Modifier.size(22.dp), tint = glassPaletteOf().secondary) },
-                    trailing = {
-                        androidx.compose.animation.Crossfade(m.state, animationSpec = GlassMotion.fade(), label = "localState") { st ->
-                            when (st) {
-                                "ready" -> GlassButton("Remove", icon = androidx.compose.material.icons.Icons.Rounded.Delete) { removing = id }
-                                "installing" -> GlassSpinner()
-                                else -> GlassButton(if (st == "failed") "Try again" else "Install") { onInstall(id) }
-                            }
-                        }
-                    },
-                )
-            }
-        }
-    }
-}
-
-/**
- * Search Hugging Face for GGUF models, or paste a link. A result shows its files with their sizes; a tap on a file
- * downloads it and adds it to the list below. A file bigger than half the memory of the phone is marked.
- */
-@Composable
-private fun HuggingFaceSearch(mttyd: Mttyd) {
-    val results by mttyd.hf.results.collectAsState()
-    val files by mttyd.hf.files.collectAsState()
-    val error by mttyd.hf.error.collectAsState()
-    var query by rememberSaveable { mutableStateOf("") }
-    var searching by remember { mutableStateOf(false) }
-    LaunchedEffect(results, files, error) { searching = false }
-    DisposableEffect(Unit) { onDispose { mttyd.hf.clear() } }
-    SectionTitle("Add from Hugging Face")
-    GlassField(
-        query, { query = it }, Modifier.fillMaxWidth(),
-        placeholder = { Text("Search, or paste a link") }, singleLine = true,
-        trailingIcon = {
-            androidx.compose.animation.Crossfade(searching, animationSpec = GlassMotion.fade(), label = "hfSearch") { busy ->
-                if (busy) GlassSpinner() else GlassIconButton(Icons.Rounded.Search, "Search", { if (query.isNotBlank()) { searching = true; mttyd.hf.search(query) } })
-            }
-        },
-        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = {
-            if (query.isNotBlank()) { searching = true; mttyd.hf.search(query) }
-        }),
-    )
-    val errorText = rememberKept(error)
-    GlassReveal(error != null) { Column { Spacer(Modifier.height(Space.sm)); GlassNote(errorText, error = true) } }
-    Spacer(Modifier.height(GlassTokens.gap))
-    // The files of a repo and the results swap with a cross fade; the exiting side keeps its own values.
-    androidx.compose.animation.Crossfade(files to results, animationSpec = GlassMotion.fade(), label = "hfPage") { (f, results) ->
-    if (f != null) GlassGroup(header = f.repo, footer = if (f.files.isEmpty()) "This repo has no GGUF file." else "A Q4 file is the usual pick: small and still good.") {
-        row { GlassActionRow("Back to Results") { mttyd.hf.closeFiles() } }
-        f.files.forEach { file ->
-            val big = f.ram > 0 && file.size > f.ram / 2
-            row {
-                GlassRow(
-                    file.name.substringAfterLast('/'), copy = false, detail = "%.1f GB".format(file.size / 1e9) + if (big) " · too big for this phone" else "",
-                    trailing = { Icon(Icons.Rounded.Download, "Download ${file.name}", tint = glassPaletteOf().label) },
-                ) { mttyd.hf.add(f.repo, file.name, file.size) }
-            }
-        }
-    } else results?.let { list ->
-        GlassGroup(header = "Results", footer = if (list.isEmpty()) "No GGUF model found." else null) {
-            list.forEach { res ->
-                row {
-                    val brand = brandOfModel(res.repo)
-                    GlassRow(
-                        res.repo.substringAfter('/'), copy = false, detail = "${res.repo.substringBefore('/')} · ${compactCount(res.downloads)} downloads", chevron = true,
-                        leading = { if (hasBrandIcon(brand)) BrandIcon(brand!!, glassPaletteOf().secondary, 20.dp) else Icon(Icons.Rounded.Memory, null, Modifier.size(20.dp), tint = glassPaletteOf().secondary) },
-                    ) { searching = true; mttyd.hf.listFiles(res.repo) }
-                }
-            }
-        }
-    }
-    }
-}
-
-private fun compactCount(n: Long) = when {
-    n >= 1_000_000 -> "%.1fM".format(n / 1e6)
-    n >= 1_000 -> "${n / 1000}k"
-    else -> "$n"
-}
-
 /** One box for the OpenRouter key. It unlocks the free OpenRouter models in Claude Code and the OpenRouter provider in pi. */
 @Composable
 private fun OpenRouterSettings(hasKey: Boolean, onKey: (String) -> Unit) {
@@ -787,78 +659,6 @@ internal fun Modifier.scrollFaded(): Modifier = scrollFaded(rememberScrollState(
 internal fun Modifier.scrollFaded(state: androidx.compose.foundation.ScrollState): Modifier = fadeEdges(state, false).verticalScroll(state)
 
 /** Backup and restore of everything in the app, as one encrypted file ([Backup]), in a folder that the user picks. */
-
-/** Syncthing in the app's Linux system: install, start and stop, the device ID, and a link to its web page. A stop-gap until mtty has its own sync. */
-@Composable
-internal fun SyncSettings(embedded: Boolean = false) {
-    val context = LocalContext.current
-    val app = context.applicationContext as App
-    val userland = app.userland
-    val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
-    val distro = userland.installed.collectAsState().value
-    val scope = rememberCoroutineScope()
-    var installedNow by remember { mutableStateOf(userland.syncthingInstalled()) }
-    val svcStates by app.services.states.collectAsState()
-    val svcReasons by app.services.reasons.collectAsState()
-    var wanted by remember { mutableStateOf(prefs.getBoolean("sync", false)) }
-    // The switch follows the service: the page of the service and this page show the same thing.
-    LaunchedEffect(svcStates["syncthing"]) { wanted = svcStates["syncthing"] == SvcState.Running || svcStates["syncthing"] == SvcState.Starting }
-    var id by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var line by remember { mutableStateOf<String?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    // While the page is open, ask Syncthing for its ID every 2 s: it answers when it runs.
-    LaunchedEffect(wanted, installedNow) {
-        while (true) {
-            id = if (wanted && installedNow) userland.syncthingId() else null
-            kotlinx.coroutines.delay(2000)
-        }
-    }
-    if (distro == null) { GlassNote("Install a Linux system first."); return }
-    if (!installedNow) {
-        GlassGroup(footer = "Syncthing keeps folders the same on this phone and your computers, with no cloud. About 25 MB.") {
-            row {
-                GlassActionRow("Install Syncthing", icon = androidx.compose.material.icons.Icons.Rounded.Download, enabled = !busy) {
-                    busy = true; failed = false; line = "Installing"
-                    scope.launch {
-                        val error = userland.installSyncthing { line = it }
-                        busy = false; failed = error != null
-                        line = error ?: "Installed."
-                        installedNow = userland.syncthingInstalled()
-                        app.services.refreshFeatures()
-                    }
-                }
-            }
-        }
-    } else {
-        if (!embedded) GlassGroup(footer = "Keeps folders the same on this phone and your computers.") {
-            row {
-                val runState = when {
-                    svcStates["syncthing"] == SvcState.Failed -> svcReasons["syncthing"] ?: "Failed. The log on its page says why."
-                    id != null -> "Running"
-                    wanted -> "Starting"
-                    else -> "Stopped"
-                }
-                GlassToggleRow("Run Syncthing", runState, wanted, icon = androidx.compose.material.icons.Icons.Rounded.Sync) { on ->
-                    wanted = on
-                    prefs.edit().putBoolean("sync", on).apply()
-                    if (on) app.services.start("syncthing") else app.services.stop("syncthing")
-                }
-            }
-        }
-        MobileDataRow()
-        if (id != null) {
-            val api = remember(distro) { SyncApi(java.io.File(userland.root(distro), "root/.config/syncthing/config.xml")) }
-            SyncPanel(api)
-            // The page of the service has Open in Browser already.
-            if (!embedded) GlassGroup(footer = "The full settings of Syncthing, in the browser.") {
-                row { GlassActionRow("Open Web Page", icon = androidx.compose.material.icons.Icons.Rounded.OpenInBrowser) { openLink(context, "http://127.0.0.1:$SYNC_PORT") } }
-            }
-        } else if (wanted) GlassNote("Connecting to Syncthing.")
-        else GlassNote("Start Syncthing to see its folders and computers.")
-    }
-    line?.let { GlassNote(it, error = failed) }
-}
 
 /** A setting with a title, one line about it, and a switch. The whole row toggles. */
 @Composable

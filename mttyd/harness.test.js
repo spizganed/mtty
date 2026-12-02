@@ -16,17 +16,16 @@ test('Claude Code is known by its command, also for accounts and OpenRouter', ()
 
 test('pi is known by omp.sh', () => {
   assert.equal(h.isPi('pi'), true);
-  assert.equal(h.isPi('local'), true);
   assert.equal(h.isPi('claude'), false);
 });
 
-test('the chat-only mode: every agent but the shell (pi and the local models over the pi bridge)', () => {
-  for (const n of ['claude', 'openrouter', 'codex', 'opencode', 'antigravity', 'hermes', 'pi', 'local']) assert.equal(h.headlessCapable(n), true, n);
+test('the chat-only mode: every agent but the shell (pi over the pi bridge)', () => {
+  for (const n of ['claude', 'openrouter', 'codex', 'opencode', 'antigravity', 'hermes', 'pi']) assert.equal(h.headlessCapable(n), true, n);
   for (const n of ['shell', 'unknown']) assert.equal(h.headlessCapable(n), false, n);
 });
 
 test('the chat of a window: every agent but the shell and an unknown harness', () => {
-  for (const n of ['claude', 'pi', 'codex', 'opencode', 'local']) assert.equal(h.hasChat(n), true, n);
+  for (const n of ['claude', 'pi', 'codex', 'opencode']) assert.equal(h.hasChat(n), true, n);
   assert.equal(h.hasChat('shell'), false);
   assert.equal(h.hasChat('unknown'), false);
   assert.equal(h.hasChat(undefined), false);
@@ -35,7 +34,6 @@ test('the chat of a window: every agent but the shell and an unknown harness', (
 test('the kind: by name, then by command; an unknown harness is custom, never Claude Code', () => {
   assert.equal(h.kindOf('codex'), 'codex');
   assert.equal(h.kindOf('claude_2'), 'claude');
-  assert.equal(h.kindOf('local'), 'pi');
   assert.equal(h.kindOf('unknown'), 'custom');
 });
 

@@ -6,18 +6,18 @@ Quick start: add an entry to `services.toml`, then run `mtty-svc status <id>`. T
 
 ## The screen
 
-Settings, "Servers" (title "Servers and services"). A header line says how many run. One row for each entry: its mark (Syncthing, Tailscale, a server with a port, a script) with a dot for its state (green runs, accent starts, red failed), the name, the state line (state and uptime, the port, "starts with the app", or the error), and a switch.
+Settings, "Servers" (title "Servers and services"). A header line says how many run. One row for each entry: its mark (Tailscale, a server with a port, a script) with a dot for its state (green runs, accent starts, red failed), the name, the state line (state and uptime, the port, "starts with the app", or the error), and a switch.
 
 A tap opens the page of the service (`ServiceDetail` in `ServicesScreen.kt`):
 - the state card: the state and the uptime (`Services.since`), Start or Stop and Restart, and Open in Browser for a service with a port that runs;
 - the newest 8 log lines, live, and **Full Log** (the last 200 lines, newest at the end; Copy, and Share with keys and tokens removed);
-- Syncthing: its folders, computers and device ID (`SyncSettings(embedded = true)`); Tailscale: sign-in, name, address and SSH (`TailscaleSettings(embedded = true)`);
-- the settings: address, command, folder, "Start with the app", "Start again when it stops", **Edit**, and **Remove Service** (not for Syncthing and Tailscale).
+- Tailscale: sign-in, name, address and SSH (`TailscaleSettings(embedded = true)`);
+- the settings: address, command, folder, "Start with the app", "Start again when it stops", **Edit**, and **Remove Service** (not for Tailscale).
 
-**Add** offers six presets: Syncthing, Tailscale, Web server (`python3 -m http.server 8080`), Hermes gateway (`hermes gateway run`), Run a script and Custom. Syncthing and Tailscale open their setup page (install); once installed, they are rows of the list.
+**Add** offers five presets: Tailscale, Web server (`python3 -m http.server 8080`), Hermes gateway (`hermes gateway run`), Run a script and Custom. Tailscale opens its setup page (install); once installed, it is a row of the list.
 
 The form: name, command, working folder, port, "Start with the app", "Start again when it stops", and environment (one `NAME=value` per line). Save says why it cannot save: no command, a port outside 1024 to 65535, a port that another service uses, or an environment line with no `=`.
-Wi-Fi only (`SyncNetwork.kt`): Syncthing and mtty sync run only on a network that is not metered, unless "Use mobile data" is on (their pages; pref `sync_mobile_data`, off by default). On a metered network the app stops them, and the Syncthing row says "Waits for Wi-Fi"; on Wi-Fi it starts the ones it stopped. A start on a metered network waits the same way. Not tested on mobile data yet.
+Wi-Fi only (`SyncNetwork.kt`): mtty sync runs only on a network that is not metered, unless "Use mobile data" is on (its page; pref `sync_mobile_data`, off by default). On a metered network the app stops it and its page says "Waits for Wi-Fi"; on Wi-Fi it starts it again. A start on a metered network waits the same way. Not tested on mobile data yet.
 Each service gets `PYTHONUNBUFFERED=1`, so a Python service writes its log lines at once.
 One notification shows while services run: "N services running". A tap opens this screen. A wake lock keeps the CPU on.
 
@@ -45,8 +45,8 @@ The app starts entries with `autostart = true` when it opens. With `restart = tr
 How a service starts and stops:
 - Start, stop and restart of one service run one after the other (one queue for each), so a quick off and on cannot start a second copy.
 - The app finds every process of a service by `MTTY_SVC=<id>` in its environment (`servicePids` in `Userland.kt`). Stop sends SIGKILL to all and waits up to 5 s. Start first ends any copy that still runs, also one of an earlier app process, so a restart never leaves an orphan copy.
-- Syncthing and Tailscale are app features, not entries of `services.toml`. They use the same start and stop (ids `syncthing`, `tailscale`, `features()` in `Services.kt`), and the Servers screen lists them. "Start with the app" is an app choice (`sync`, `ts`). An entry in `services.toml` that runs one of them leaves the file at the next start; its autostart carries over.
-- Syncthing reaches the tailnet through the Tailscale proxy (`ALL_PROXY`), with a direct fallback; the local network stays direct. tailscaled runs with `--no-logs-no-support`. A watchdog in its command restarts it when `tailscale status` gives no answer (a guard: tailscaled hung in netlink under proot).
+- Tailscale is an app feature, not an entry of `services.toml`. It uses the same start and stop (id `tailscale`, `features()` in `Services.kt`), and the Servers screen lists them. "Start with the app" is an app choice (`ts`). An entry in `services.toml` that runs it leaves the file at the next start; its autostart carries over.
+- tailscaled runs with `--no-logs-no-support`. A watchdog in its command restarts it when `tailscale status` gives no answer (a guard: tailscaled hung in netlink under proot).
 
 ## The CLI
 

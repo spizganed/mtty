@@ -41,4 +41,4 @@ Fork, branch from `main`, and keep one change in each pull request. Say what you
 
 ## License of your contribution
 
-mtty is under the AGPL-3.0 with the conditions of [NOTICE](../NOTICE). Before the owner merges your pull request, you must agree to the [Contributor License Agreement](CLA.md). Tick the box in the pull request template. You keep your copyright.
+mtty is under the AGPL-3.0 with the conditions of [NOTICE](../NOTICE). You keep your copyright.

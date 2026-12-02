@@ -59,24 +59,6 @@ test('storageDelete removes a cache and refuses a protected folder', async () =>
   rmSync(home, { recursive: true, force: true });
 });
 
-test('storageProjects lists each project at once, then fills in git and size', async () => {
-  const { home, storage } = setup();
-  const repo = join(home, 'projects', 'app');
-  await run('git', ['-C', repo, 'init', '-q']);
-  writeFileSync(join(repo, 'a.txt'), 'x');
-  const sent = [];
-  await storage.storageProjects(m => sent.push(m), () => true, true);
-  assert.equal(sent[0].items[0].loading, true);
-  const last = sent.at(-1);
-  assert.equal(last.done, true);
-  const app = last.items.find(i => i.name === 'app');
-  assert.equal(app.loading, false);
-  assert.ok(app.bytes >= 5000);
-  assert.ok(app.changed >= 1);
-  assert.ok(app.branch);
-  rmSync(home, { recursive: true, force: true });
-});
-
 test('storageSafe and storageClean handle the pip cache and old temp folders', async () => {
   const home = mkdtempSync(join(tmpdir(), 'storage-safe-'));
   const tmp = mkdtempSync(join(tmpdir(), 'storage-tmp-'));

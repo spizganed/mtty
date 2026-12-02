@@ -10,14 +10,14 @@ const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'server.j
 const table = src.slice(src.indexOf('const ADAPTERS = {'), src.indexOf('/** The adapter of a harness'));
 
 test('every known agent has a command, a model list and slash hints', () => {
-  for (const name of ['shell', 'opencode', 'codex', 'openrouter', 'pi', 'local', 'custom']) {
+  for (const name of ['shell', 'opencode', 'codex', 'openrouter', 'pi', 'custom']) {
     const m = table.match(new RegExp(`\\n  ${name}[:\\s]`));
     assert.ok(m || (name === 'pi' && table.includes('pi: piAdapter')), `ADAPTERS has ${name}`);
   }
   const body = table.replace(/\s+/g, ' ');
   for (const part of ['command', 'models', 'slash']) {
     const n = (body.match(new RegExp(`\\b${part}\\b`, 'g')) || []).length;
-    assert.ok(n >= 6, `${part} appears for each adapter (${n})`);
+    assert.ok(n >= 5, `${part} appears for each adapter (${n})`);
   }
 });
 

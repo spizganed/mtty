@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { writeAtomic } from './atomic.js';
-import { DAY_MS, gitSummary, isDaemonLog, oldPaths } from './storageinfo.js';
+import { DAY_MS, isDaemonLog, oldPaths } from './storageinfo.js';
 
 /** [home] and [conf] are folders. [fast] and [run] come from mttyd: the single-core wrapper and the command runner. */
 export function createStorage({ home: HOME, conf: CONF, fast, run, tmp: TMP = '/tmp' }) {
@@ -136,52 +136,6 @@ export function createStorage({ home: HOME, conf: CONF, fast, run, tmp: TMP = '/
     saveDu();
     return bytes;
   }
-  // The projects of ~/projects with size, branch, changed files and last activity. The list comes at once (names and folder times);
-  // each project fills in when its git and du answer. A folder with no repo of its own (a group of repos) sums its repos one level down.
-  async function repoSummary(dir) {
-    try {
-      const [st, log] = await Promise.all([run('git', ['-C', dir, '--no-optional-locks', 'status', '--porcelain', '-b']), run('git', ['-C', dir, 'log', '-1', '--format=%ct']).catch(() => '')]);
-      const s = gitSummary(st, log);
-      let touched = 0;
-      try { touched = statSync(join(dir, '.git', 'index')).mtimeMs; } catch {}
-      return { branch: s.head, changed: s.changed, last: Math.max(s.last, touched) };
-    } catch { return null; }
-  }
-  async function projectSummary(dir) {
-    const own = existsSync(join(dir, '.git')) ? await repoSummary(dir) : null;
-    if (own) return { ...own, repos: 0 };
-    let kids = [];
-    try { kids = readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory() && existsSync(join(dir, e.name, '.git'))); } catch {}
-    const subs = (await Promise.all(kids.map(e => repoSummary(join(dir, e.name))))).filter(Boolean);
-    if (!subs.length) return { branch: null, changed: null, last: 0, repos: 0 };
-    return { branch: null, changed: subs.reduce((n, s) => n + s.changed, 0), last: Math.max(...subs.map(s => s.last)), repos: subs.length };
-  }
-  async function storageProjects(send, live, fresh) {
-    const root = join(HOME, 'projects');
-    let dirs = [];
-    try { dirs = readdirSync(root, { withFileTypes: true }).filter(e => e.isDirectory() && !e.name.startsWith('.')); } catch {}
-    const items = dirs.map(e => {
-      const path = join(root, e.name);
-      let last = 0;
-      try { last = statSync(path).mtimeMs; } catch {}
-      return { name: e.name, path, bytes: 0, branch: null, changed: null, repos: 0, last, loading: true };
-    });
-    const push = done => send({ items: items.map(i => ({ ...i })).sort((a, b) => b.last - a.last), done });
-    push(false);
-    let i = 0;
-    const worker = async () => {
-      while (i < items.length && live()) {
-        const it = items[i++];
-        const [info, bytes] = await Promise.all([projectSummary(it.path), duBytes(it.path, fresh)]);
-        if (!live()) return;
-        Object.assign(it, { ...info, last: Math.max(it.last, info.last), bytes, loading: false });
-        push(false);
-      }
-    };
-    await Promise.all([worker(), worker()]);
-    if (live()) push(true);
-  }
-
   // The safe cleans of the Space page. Each one names what it removes; mttyd finds the paths itself at each call, so the app
   // never sends a path to delete here.
   const SAFE = [
@@ -287,5 +241,5 @@ export function createStorage({ home: HOME, conf: CONF, fast, run, tmp: TMP = '/
     saveDu();
     return freed;
   }
-  return { storageScan, storageCaches, storageDelete, storageProjects, storageSafe, storageClean, pathBytes: duBytes };
+  return { storageScan, storageCaches, storageDelete, storageSafe, storageClean, pathBytes: duBytes };
 }

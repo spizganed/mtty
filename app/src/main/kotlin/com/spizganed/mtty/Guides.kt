@@ -53,7 +53,7 @@ private val GUIDES = listOf(
         "Tailscale",
         "A private network between your devices (a tailnet). Each device gets a fixed address that starts with 100. " +
             "The link is encrypted and works from any network, with no port forwarding.",
-        "Reach the Linux system of this app from your other machines, and reach them from here: Syncthing, ADB, web servers, " +
+        "Reach the Linux system of this app from your other machines, and reach them from here: ADB, web servers, " +
             "services, SSH, and SSH through one machine into the next.",
         listOf(
             "Servers, Tailscale runs tailscaled inside the Linux system of the app. It is sandboxed: only the programs in the Linux system use the tailnet.",
@@ -70,17 +70,6 @@ private val GUIDES = listOf(
             "Tailscale off on a device, a different account, a firewall on the PC, or battery limits on the phone.",
     ),
     Guide(
-        "Syncthing",
-        "Syncs folders between your devices directly, with no cloud between them. Settings, Servers (Add, Syncthing) installs it in the Linux system.",
-        "The same projects on the phone and on the PC, with no git push for each small change. Your agent memory and sessions on every device.",
-        listOf("Syncthing finds your devices on the same Wi-Fi. With Tailscale it finds them from any network."),
-        listOf(
-            "Open Settings, Servers, then Add, then Syncthing. Install it.",
-            "Install Syncthing on your PC. Add the device ID of each side on the other side.",
-            "Share a folder. Accept it on the other side. See the example setups below.",
-        ),
-    ),
-    Guide(
         "SSH in both ways",
         "A terminal on another machine. SSH connects with a key, so no password crosses the network.",
         "Open a terminal on the PC from this phone, and open this Linux system from the PC.",
@@ -94,18 +83,6 @@ private val GUIDES = listOf(
             "Ask me for the PC address and user, then add the PC public key to the authorized keys here. Test both directions and write the " +
             "ssh commands I should use. Never print a private key.",
     ),
-)
-
-/** An example setup: a title and what to do. */
-private val EXAMPLES = listOf(
-    "Claude sessions on every device" to
-        "Sync ~/.claude/projects (the sessions) and the memory files between the PC and the phone with Syncthing. Resume a session on any synced device. " +
-        "Claude Code keeps the sessions of each project in a folder named after the project path: use the same path on both machines.",
-    "One projects folder" to
-        "Sync ~/projects with your projects folder on the PC. Work on the PC, then go on with the same files on the phone. " +
-        "Add build folders (node_modules, build, .gradle) to the ignore list of the folder: each machine builds its own.",
-    "Your own setup" to
-        "Any folder with any device: a NAS, a server, a second phone. Mix Syncthing, Tailscale, SSH and ADB as you need.",
 )
 
 /** The guides: what each tool is and why, the steps, and a copy button for the prompt that an agent can follow. */
@@ -129,16 +106,6 @@ fun GuidesScreen(onBack: () -> Unit) {
                         }
                     }
                     g.prompt?.let { prompt -> row { Box(Modifier.padding(GlassTokens.gap)) { CopyText("Copy prompt", prompt, wide = true) } } }
-                }
-            }
-            GlassGroup(header = "Example setups") {
-                EXAMPLES.forEach { (title, text) ->
-                    row {
-                        Column(Modifier.fillMaxWidth().padding(GlassTokens.margin)) {
-                            Text(title, style = GlassTokens.body.copy(fontWeight = FontWeight.SemiBold), color = p.label)
-                            Text(text, Modifier.padding(top = Space.xs), style = GlassTokens.footnote, color = p.secondary)
-                        }
-                    }
                 }
             }
         }

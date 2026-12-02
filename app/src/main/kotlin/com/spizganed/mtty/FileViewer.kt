@@ -116,6 +116,28 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.rememberTextMeasurer
+
+/** Puts a text into the chat box of the open chat and shows that chat. Null: no chat is open. */
+internal val LocalAskAgent = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
+/** Ours: the room at the end of a list of lines, so the floating tab bar does not cover the last line. */
+internal val ListFoot = 128.dp
+
+/** Ours: the style of code lines in the file viewer and the edit cards. */
+internal val CodeStyle @Composable get() = GlassTokens.footnote.copy(fontFamily = FontFamily.Monospace, lineHeight = 18.sp)
+
+/** The width of [chars] characters in the monospace [style], so a list of lines can scroll sideways as one block. */
+@Composable
+internal fun monoWidth(chars: Int, style: TextStyle): Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val one = remember(style, density) { measurer.measure("0000000000", style).size.width / 10f }
+    return with(density) { (one * chars.coerceAtMost(4000)).toDp() }
+}
 
 /** The file names that the viewer shows as a picture (mttyd `image`, attachments.js IMAGE_MIME). */
 internal val IMAGE_EXT = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
@@ -145,6 +167,40 @@ private const val PICTURE_RATIO = 4f / 3f
 /** The way a file shows. */
 private enum class ViewMode { Code, Rendered, Pretty }
 
+/** "412 lines". A file that was cut at the size limit shows "412+ lines". */
+internal fun lineCount(f: FileView): String {
+    val n = if (f.text.isEmpty()) 0 else f.text.count { it == '\n' } + if (f.text.endsWith("\n")) 0 else 1
+    return "$n${if (f.truncated) "+" else ""} ${if (n == 1) "line" else "lines"}"
+}
+
+internal fun sizeText(bytes: Long) = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+    else -> "${bytes / (1024 * 1024)} MB"
+}
+
+/** A text button that copies [text] to the clipboard. */
+@Composable
+internal fun CopyText(label: String, text: String, wide: Boolean = false) {
+    val view = LocalView.current
+    val copy: () -> Unit = {
+        view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
+        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+    }
+    GlassButton(label, if (wide) Modifier.fillMaxWidth() else Modifier, icon = Icons.Rounded.ContentCopy, onClick = copy)
+}
+
+/** The page of one file that a chat link or an agent named: it asks mttyd for the file, shows the viewer, Back returns to [onBack]. */
+@Composable
+internal fun FileViewerScreen(mttyd: Mttyd, path: String, line: Int?, onBack: () -> Unit) {
+    val file by mttyd.viewer.file.collectAsState()
+    LaunchedEffect(path) { mttyd.viewer.file.value = null; mttyd.send("cat", "path" to path) }
+    BackHandler(onBack = onBack)
+    val f = file?.takeIf { it.path == path }
+    if (f != null) FileViewer(mttyd, f, startLine = line)
+    else GlassFrame(path.substringAfterLast('/'), copy = false, onBack = onBack) { GlassSkeletonRows(6) }
+}
+
 /**
  * A file as a page: the name as the title, a path bar that stays, then the lines with numbers and code colors.
  * Find in the file, go to a line, soft wrap, a Markdown and a JSON view, images, a line range to copy or to ask the agent
@@ -152,7 +208,7 @@ private enum class ViewMode { Code, Rendered, Pretty }
  * viewer turns into the editor: only its buttons and the body fade.
  */
 @Composable
-internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: () -> Unit, onDelete: () -> Unit, startLine: Int? = null) {
+internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
     val p = glassPaletteOf()
     val view = LocalView.current
     val context = LocalContext.current
@@ -217,11 +273,11 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: (
     var saving by remember { mutableStateOf(false) }
     var leave by remember { mutableStateOf(false) }
     val changed = editing && value.text != f.text
-    val saveError by mttyd.files.saveError.collectAsState()
-    val saved by mttyd.files.saved.collectAsState()
+    val saveError by mttyd.viewer.saveError.collectAsState()
+    val saved by mttyd.viewer.saved.collectAsState()
     fun startEdit() {
         value = TextFieldValue(f.text); undo.clear(); redo.clear(); saving = false
-        mttyd.files.saveError.value = null; mttyd.files.saved.value = null
+        mttyd.viewer.saveError.value = null; mttyd.viewer.saved.value = null
         editing = true
     }
     fun edit(next: TextFieldValue) {
@@ -243,7 +299,7 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: (
     LaunchedEffect(saveError) { if (saveError != null) saving = false }
     BackHandler(enabled = editing) { if (changed) leave = true else editing = false }
     // Not UTF-8: a save would write a replacement mark for each bad byte. Such a file stays read only.
-    val canEditThis = canEdit && !f.binary && !f.truncated && f.utf8 && f.size <= EDIT_MAX && mode == ViewMode.Code
+    val canEditThis = !f.binary && !f.truncated && f.utf8 && f.size <= EDIT_MAX && mode == ViewMode.Code
 
     val fade = GlassMotion.fade<Float>()
     GlassFrame(
@@ -260,7 +316,7 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: (
                         GlassIconButton(Icons.AutoMirrored.Rounded.Undo, "Undo", { undo.removeLastOrNull()?.let { redo += value; value = it } })
                         GlassIconButton(Icons.AutoMirrored.Rounded.Redo, "Redo", { redo.removeLastOrNull()?.let { undo += value; value = it } })
                         GlassReveal(saving) { GlassSpinner() }
-                        GlassButton("Save", prominent = true, enabled = changed && !saving) { saving = true; mttyd.files.saveError.value = null; mttyd.send("save", "path" to f.path, "text" to value.text, "mtime" to f.mtime) }
+                        GlassButton("Save", prominent = true, enabled = changed && !saving) { saving = true; mttyd.viewer.saveError.value = null; mttyd.send("save", "path" to f.path, "text" to value.text, "mtime" to f.mtime) }
                     } else {
                         if (!f.binary) GlassIconButton(Icons.Rounded.Search, if (finding) "Close find" else "Find in the file", { finding = !finding; if (!finding) query = "" })
                         Box {
@@ -274,8 +330,6 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: (
                                 if (!f.binary) GlassMenuItem("Copy All", Icons.Rounded.ContentCopy) { menu = false; copy("File", f.text) }
                                 if (ask != null) GlassMenuItem("Ask the Agent", Icons.Rounded.ChatBubbleOutline) { menu = false; ask("About ${shortPath(f.path)}: ") }
                                 if (canEditThis) GlassMenuItem("Edit", Icons.Rounded.Edit) { menu = false; startEdit() }
-                                if (canEdit) GlassMenuItem("Export", Icons.Rounded.Download) { menu = false; onExport() }
-                                if (canEdit) GlassMenuItem("Delete", Icons.Rounded.Delete, destructive = true) { menu = false; onDelete() }
                             }
                         }
                     }
@@ -325,7 +379,7 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, canEdit: Boolean, onExport: (
         Box(Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = bodyAlpha.value }) {
         when (shownKind) {
             0 -> ImagePreview(mttyd, f.path)
-            1 -> GlassNote("This file is not text: ${sizeText(f.size)}. Export it to open it in another app.")
+            1 -> GlassNote("This file is not text: ${sizeText(f.size)}. Open it from the Files app.")
             2 -> Column(Modifier.fillMaxSize().verticalScroll(mdScroll).padding(horizontal = GlassTokens.margin)) {
                 MarkdownDocument(f.text); Spacer(Modifier.height(ListFoot))
             }
@@ -641,82 +695,6 @@ private fun EditorBody(value: TextFieldValue, onValue: (TextFieldValue) -> Unit,
             cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent),
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
         )
-    }
-}
-
-/**
- * Text search in the files of [folder]: a field (a pause in typing starts the search), Aa for the case, and the hits by
- * file. A tap opens the file at that line.
- */
-@Composable
-internal fun FileSearchPage(
-    mttyd: Mttyd, folder: String, query: String, onQuery: (String) -> Unit, caseSensitive: Boolean, onCase: (Boolean) -> Unit,
-    onOpen: (path: String, line: Int) -> Unit,
-) {
-    val p = glassPaletteOf()
-    val result by mttyd.files.search.collectAsState()
-    // The answer that belongs to this folder, text and case. A new search waits for its own answer (the sequence number).
-    var asked by remember { mutableStateOf(-1L) }
-    LaunchedEffect(query, caseSensitive) {
-        if (query.trim().length < 2) return@LaunchedEffect
-        // Back from a hit: the answer is there already.
-        val now = mttyd.files.search.value
-        if (now != null && now.path.trimEnd('/') == folder.trimEnd('/') && now.q == query.trim() && now.case == caseSensitive) { asked = now.seq - 1; return@LaunchedEffect }
-        kotlinx.coroutines.delay(Motion.SEARCH_DEBOUNCE_MS)
-        asked = mttyd.files.search.value?.seq ?: 0L
-        mttyd.send("file-search", "path" to folder, "q" to query.trim(), "case" to caseSensitive)
-    }
-    val shown = result?.takeIf { it.seq > asked && it.path.trimEnd('/') == folder.trimEnd('/') && it.q == query.trim() && it.case == caseSensitive }
-    val waiting = query.trim().length >= 2 && shown == null
-    GlassFrame("Search", copy = true, subtitle = shortPath(folder)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-            GlassSearchField(query, onQuery, Modifier.weight(1f), placeholder = "Text in these files")
-            GlassButton("Aa", prominent = caseSensitive) { onCase(!caseSensitive) }
-        }
-        Spacer(Modifier.height(GlassTokens.gap))
-        val groups = remember(shown) { shown?.hits?.groupBy { it.file }.orEmpty() }
-        androidx.compose.animation.Crossfade(
-            when { query.trim().length < 2 -> "hint"; waiting || shown == null -> "wait"; shown.error != null -> "error"; groups.isEmpty() -> "none"; else -> "hits" },
-            animationSpec = GlassMotion.fade(), label = "searchState",
-        ) { state ->
-            when (state) {
-                "hint" -> GlassNote("Type 2 or more characters. The search reads every text file under this folder, not in .git or node_modules.")
-                "wait" -> Row(Modifier.padding(horizontal = GlassTokens.margin), horizontalArrangement = Arrangement.spacedBy(Space.sm)) { GlassSpinner(); Text("Searching", style = GlassTokens.footnote, color = p.secondary) }
-                "error" -> GlassNote(shown?.error.orEmpty(), error = true)
-                "none" -> GlassNote("No file has \"${query.trim()}\".")
-                else -> LazyColumn(Modifier.fillMaxSize()) {
-                    item(key = "count") {
-                        val n = shown?.hits?.size ?: 0
-                        GlassNote("$n ${if (n == 1) "hit" else "hits"} in ${groups.size} ${if (groups.size == 1) "file" else "files"}${if (shown?.more == true) ". The list stops here: search for longer text" else ""}.")
-                    }
-                    groups.forEach { (file, hits) ->
-                        item(key = "f:$file") {
-                            Text(file, glassItem().fillMaxWidth().padding(start = GlassTokens.margin, end = GlassTokens.margin, top = GlassTokens.gap, bottom = Space.xs), style = GlassTokens.subhead.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = p.label)
-                        }
-                        items(hits.size, key = { "h:$file:${hits[it].line}:$it" }) { i ->
-                            val h = hits[i]
-                            val text = remember(h, caseSensitive) {
-                                buildAnnotatedString {
-                                    val t = h.text.trim()
-                                    append(t)
-                                    var at = t.indexOf(query.trim(), 0, !caseSensitive)
-                                    while (at >= 0 && query.isNotBlank()) { addStyle(SpanStyle(background = p.accent.copy(alpha = GlassTokens.SELECTION_ALPHA)), at, at + query.trim().length); at = t.indexOf(query.trim(), at + query.trim().length, !caseSensitive) }
-                                }
-                            }
-                            Row(
-                                glassItem().fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open $file at line ${h.line}") { onOpen(folder.trimEnd('/') + "/" + file, h.line) }
-                                    .heightIn(min = GlassTokens.compactRow).padding(horizontal = GlassTokens.margin, vertical = Space.xs),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
-                            ) {
-                                Text("${h.line}", Modifier.width(GlassTokens.hit), style = CodeStyle, color = p.secondary, textAlign = TextAlign.End)
-                                Text(text, Modifier.weight(1f), style = CodeStyle, color = p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                    item(key = "end") { Spacer(Modifier.height(ListFoot)) }
-                }
-            }
-        }
     }
 }
 

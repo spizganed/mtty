@@ -14,7 +14,6 @@ import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -95,7 +94,7 @@ fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
  * and a bar. The cost and the tokens follow when the harness reports them. Back is the system Back.
  */
 @Composable
-fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> = emptyMap(), window: String? = null, history: UsageHistory? = null, onClose: (() -> Unit)? = null) {
+fun GlassUsage(usage: Usage?, chat: String, window: String? = null, history: UsageHistory? = null, onClose: (() -> Unit)? = null) {
     val p = glassPaletteOf()
     val now by rememberNow(true)
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -190,12 +189,6 @@ fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> 
                     }
                 }
             }
-        }
-        // A local model (llama-server): its speed and its RAM, while it runs.
-        val stats = usage?.modelId?.let { localStats[it] } ?: localStats.values.firstOrNull()
-        if (stats?.running == true) GlassGroup {
-            row { GlassRow("Speed", icon = Icons.Rounded.Speed, detail = "tokens/s", value = "read ${"%.0f".format(stats.promptTps)} · write ${"%.1f".format(stats.genTps)}") }
-            row { GlassRow("RAM", icon = Icons.Rounded.Memory, value = "${stats.rssMb} MB") }
         }
         history?.let { UsageStats(it) }
         usage?.cost?.let { cost ->

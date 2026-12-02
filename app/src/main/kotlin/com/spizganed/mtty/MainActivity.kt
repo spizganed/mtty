@@ -238,7 +238,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         fastestDisplayMode()
-        AppMetrics.attach(this)
+        Hint.attach(this)
         val prefs = getSharedPreferences("mtty", MODE_PRIVATE)
         val term = Term(this, mttyd)
         val hidden = HiddenModels(prefs)
@@ -264,7 +264,6 @@ class MainActivity : ComponentActivity() {
                                         app.userland.tailscaleSsh(ssh)
                                     }
                                 }
-                                // Syncthing is a service now: the Services screen starts the entries that ask for it.
                                 // Android 17 blocks the local network (the router, a PC, a NAS, ADB on Wi-Fi) for every
                                 // program of the app until the user allows it. The internet works without it.
                                 val wanted = listOfNotNull(
@@ -275,7 +274,7 @@ class MainActivity : ComponentActivity() {
                             }
                             Main(
                                 mttyd, term, hidden, launch, app.mainWindow, wantServices = wantServices, servicesOpened = { wantServices = false },
-                                wantSettings = wantSettings, settingsOpened = { wantSettings = null },
+                                wantSettings = wantSettings, settingsOpened = { wantSettings = null }, wantPath = wantPath, pathOpened = { wantPath = null },
                             )
                         }
                         else -> SetupScreen(
@@ -318,6 +317,10 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(Notify.EXTRA_SERVICES, false) == true) wantServices = true
         // A bubble asks the app to open a page of Settings (BubbleHost).
         intent?.getStringExtra(EXTRA_SETTINGS_PAGE)?.takeIf { it.length <= 64 }?.let { wantSettings = it }
+        // A bubble asks the app to open a path of a chat link (BubbleActivity).
+        intent?.getStringExtra(EXTRA_OPEN_PATH)?.takeIf { it.length <= 4096 }?.let {
+            wantPath = Event.Opened(it, intent.getBooleanExtra(EXTRA_OPEN_DIR, false), intent.getIntExtra(EXTRA_OPEN_LINE, 0).takeIf { n -> n > 0 })
+        }
     }
 
     private companion object { val SESSION_NAME = Regex("[\\w.-]{1,64}") }
@@ -325,13 +328,15 @@ class MainActivity : ComponentActivity() {
     /** Set by a bubble: the next frame opens Settings on this page. */
     private var wantSettings by mutableStateOf<String?>(null)
 
+    /** Set by a bubble: the next frame opens this path. */
+    private var wantPath by mutableStateOf<Event.Opened?>(null)
+
     /** Set by the services notification: the next frame opens the Services screen. */
     private var wantServices by mutableStateOf(false)
 
     override fun onResume() {
         super.onResume()
         app.foreground = true
-        AppMetrics.screen = AppMetrics.mainScreen
         Notify.clearAlerts(this)
         Notify.hideBackgroundBubbles(this)
         // Android stopped mttyd while the child process limit is on: show the fix once for each kill.
@@ -378,6 +383,7 @@ private fun Main(
     mttyd: Mttyd, term: Term, hiddenModels: HiddenModels, launch: LaunchPrefs, window: SessionWindow,
     wantServices: Boolean = false, servicesOpened: () -> Unit = {},
     wantSettings: String? = null, settingsOpened: () -> Unit = {},
+    wantPath: Event.Opened? = null, pathOpened: () -> Unit = {},
 ) {
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val connected by mttyd.connected.collectAsState()
@@ -402,11 +408,6 @@ private fun Main(
     var glassChat by nav::chat
     // The first screen is the home: after the first install its empty state shows the first steps (choose agents, accounts).
     var screen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(home) }
-    // The name of the screen on view, for the frame numbers of the metrics (AppMetrics).
-    androidx.compose.runtime.SideEffect {
-        AppMetrics.mainScreen = if (screen == Screen.Glass) (if (glassChat != null) "chat" else GLASS_TABS.getOrNull(glassTab)?.id ?: "home") else screen.name.lowercase()
-        AppMetrics.screen = AppMetrics.mainScreen
-    }
     // The new chat page of Glass, and the sessions before a start (the new one opens when it shows up).
     val glassNewChat = nav.newChatState
     val glassOpening = remember { mutableStateOf<Set<String>?>(null) }
@@ -434,10 +435,7 @@ private fun Main(
     AppUpdateOnStart()
     // The place in the Settings list: it stays while About or another screen covers Settings.
     val settingsScroll = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.foundation.ScrollState.Saver) { androidx.compose.foundation.ScrollState(0) }
-    var filesTarget by remember { mutableStateOf<Event.Opened?>(null) } // a path that an agent named: Files opens it
-    // The Changes screen: the folder, the file to open first, and the screen that Back returns to.
-    var changesTarget by remember { mutableStateOf<Pair<String, String?>?>(null) }
-    var changesReturn by remember { mutableStateOf(Screen.Glass) }
+    var filesTarget by remember { mutableStateOf<Event.Opened?>(null) } // a file that an agent named: the viewer opens it
     var settingsStart by remember { mutableStateOf<String?>(null) } // The Settings page to open first: "accounts", "agents" or none
     val agentList by mttyd.agentSetup.agents.collectAsState()
     launch.agentCaps = { id -> agentList.firstOrNull { it.id == id }?.caps }
@@ -456,11 +454,10 @@ private fun Main(
     val terminalView by launch.terminalView.collectAsState()
     val terminal = terminalShown(terminalWanted, current, chatAvailable, terminalView)
     val snackbar = remember { SnackbarHostState() }
-    var filesTab by remember { mutableStateOf(0) } // the Storage screen opens on Files, or on Space from Settings
 
     // First connect: open the first session, or ask for a new one.
     LaunchedEffect(wanted) { wanted?.let { launch.saveSession(it) } }
-    // What the shared session screen asks of the app: Files, Settings, and what to show when a session ends.
+    // What the shared session screen asks of the app: a file, Settings, and what to show when a session ends.
     val host = remember {
         object : SessionHost {
             override val tabs = true
@@ -473,10 +470,8 @@ private fun Main(
                 val next = mttyd.sessions.value.firstOrNull()?.name
                 if (next != null) mttyd.attach(next) else mttyd.wanted.value = null
             }
-            override fun openPath(opened: Event.Opened) { filesTarget = opened; screen = Screen.Files }
-            override fun openChanges(path: String, file: String?) {
-                if (screen != Screen.Changes) changesReturn = screen
-                changesTarget = path to file; screen = Screen.Changes
+            override fun openPath(opened: Event.Opened) {
+                if (opened.dir) openSystemFiles(appContext, "linux") else { filesTarget = opened; screen = Screen.Viewer }
             }
             override fun openSettings(page: String) { settingsStart = page; glassTab = GLASS_SETTINGS_TAB; screen = Screen.Glass }
         }
@@ -487,6 +482,7 @@ private fun Main(
     SessionLinkEffects(mttyd, term, wanted, follow = false, termView = true)
     // A Settings page from a bubble: Settings opens it.
     LaunchedEffect(wantSettings) { wantSettings?.let { host.openSettings(it); settingsOpened() } }
+    LaunchedEffect(wantPath) { wantPath?.let { host.openPath(it); pathOpened() } }
     LaunchedEffect(sessions, connected) {
         if (connected && wanted == null && sessions.isNotEmpty()) mttyd.attach((sessions.firstOrNull { it.name == launch.lastSession } ?: sessions.first()).name)
     }
@@ -598,17 +594,12 @@ private fun Main(
             order.mapNotNull { h -> models[h]?.let { h to it } }.toMap(),
             hidden,
             hiddenModels::toggle,
-            local = mttyd.localAi.models.collectAsState().value,
-            onLocalInstall = { mttyd.localAi.install(it) },
-            pi = mttyd.localAi.pi.collectAsState().value,
-            onPiInstall = { mttyd.localAi.installPi() },
-            onPiKey = { provider, key -> mttyd.localAi.setPiKey(provider, key) },
-            onOpenRouterKey = { mttyd.localAi.setOpenRouterKey(it) },
-            localStats = mttyd.localAi.stats.collectAsState().value,
-            onPollLocalStats = { mttyd.localAi.pollStats() },
+            pi = mttyd.piClient.pi.collectAsState().value,
+            onPiInstall = { mttyd.piClient.installPi() },
+            onPiKey = { provider, key -> mttyd.piClient.setPiKey(provider, key) },
+            onOpenRouterKey = { mttyd.piClient.setOpenRouterKey(it) },
             onAbout = { screen = Screen.About },
             onServices = { screen = Screen.Services },
-            onStorage = { filesTarget = null; filesTab = 1; screen = Screen.Files },
             onKeys = { screen = Screen.Keys },
             onGuides = { screen = Screen.Guides },
             onBack = { screen = home },
@@ -622,14 +613,14 @@ private fun Main(
     // The tapped switch button, while the change between a Glass chat and its terminal runs. Reduce Motion keeps the fade.
     val switchOrigin = window.switch.tapped.takeIf { !reducedMotion && setOf(screens.currentState, screens.targetState) == setOf(Screen.Glass, Screen.Main) }
     LaunchedEffect(screens.currentState, screens.targetState) { if (screens.currentState == screens.targetState) window.switch.tapped = null }
-    // The Changes screen and the chat box are open to every screen: a diff card, Files, and the file viewer use them.
+    // The chat box is open to every screen: Files and the file viewer use it.
     val askAgent: ((String) -> Unit)? = wanted?.takeIf { w -> sessions.any { it.name == w && it.window != "shell" } }?.let { w ->
         { text: String -> window.of(w).draft = joinDraft(window.of(w).draft, text); glassChat = w; filesTarget = null; screen = Screen.Glass }
     }
-    // The saved state of the Glass screen (the open Settings page, its scroll) stays while Files, Changes or Servers covers
+    // The saved state of the Glass screen (the open Settings page, its scroll) stays while Files or Servers covers
     // it: Back from a file that a Settings page opened returns to that page.
     val glassState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    androidx.compose.runtime.CompositionLocalProvider(LocalOpenChanges provides host::openChanges, LocalAskAgent provides askAgent, LocalSessionNav provides sessionNav) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalAskAgent provides askAgent, LocalSessionNav provides sessionNav) {
     screens.AnimatedContent(
         // Between two screens the ground is opaque: the push fades the old screen, and the session must not show through.
         if (covered) Modifier.background(MaterialTheme.colorScheme.background) else Modifier,
@@ -665,32 +656,15 @@ private fun Main(
                 onDesktop = { settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB },
                 onSettings = { settingsStart = it; glassTab = GLASS_SETTINGS_TAB },
                 window = window, snackbar = snackbar, newChatState = glassNewChat, opening = glassOpening, resuming = glassResume,
-                storage = { active, back, menu -> FilesScreen(mttyd, start = null, active = active, menu = menu, onBack = back) },
+                storage = { active, back, menu -> GlassStorage(mttyd, active, back, menu) },
             ) { menu -> settingsScreen(menu) } }
             Screen.Services -> ServicesScreen(appContext.let { (it as App).services }, onBack = { screen = home })
             Screen.About -> AboutScreen(onBack = { screen = home })
             Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = home })
             Screen.Guides -> GuidesScreen(onBack = { screen = home })
-            Screen.Changes -> changesTarget?.let { (path, file) ->
-                ChangesScreen(
-                    mttyd, path, file,
-                    onOpenFile = { f -> filesTarget = Event.Opened(f, false); screen = Screen.Files },
-                    // changesTarget stays: the screen still draws while it slides out. The next open sets it again.
-                    onBack = { screen = changesReturn },
-                )
-            }
-            Screen.Files -> {
-                val t = filesTarget
-                // A folder opens as a listing; a file opens in the viewer, with its folder behind it.
-                FilesScreen(
-                    mttyd,
-                    start = if (t == null) current?.path else if (t.dir) t.path else t.path.substringBeforeLast('/').ifEmpty { "/" },
-                    openFile = t?.takeIf { !it.dir }?.path,
-                    openLine = t?.line,
-                    fromLink = t != null,
-                    startTab = filesTab,
-                    onBack = { filesTarget = null; filesTab = 0; screen = home },
-                )
+            Screen.Viewer -> filesTarget?.let { t ->
+                // filesTarget stays: the screen still draws while it slides out. The next open sets it again.
+                FileViewerScreen(mttyd, t.path, t.line, onBack = { screen = home })
             }
         }
         }

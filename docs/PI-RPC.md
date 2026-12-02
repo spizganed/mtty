@@ -7,7 +7,6 @@ How mtty runs pi (`pimono`) and Oh My Pi (`omp`) with no terminal screen. Source
 - `mttyd/pi-rpc-bridge.mjs` runs `<omp.sh|pimono.sh> --mode rpc --session-dir "$MTTY_STATUS.pi"` (plus `--model`, `--thinking`, `-c`). It speaks the Claude stream to mttyd, as `codex-bridge.mjs` does (`piHeadlessCommand` in `server.js`).
 - The chat is the session file that pi writes to the session folder of the window. The terminal mode writes the same folder, so `readPi` reads one store in both modes.
 - The terminal gets the live text and the usage from the socket of the extension `pi-bridge.ts`. Chat only gets them from the stream of the bridge (`headlessState`); it loads no extension.
-- The local models harness (`local`) runs Oh My Pi too: chat only starts the llama.cpp server with `local-lfm.sh`, then the same bridge on `local-<model>/<model>` with thinking off.
 
 ## The stream
 

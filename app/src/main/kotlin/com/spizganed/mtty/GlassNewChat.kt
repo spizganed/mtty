@@ -577,8 +577,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
     val sources = modelSources(harness)
     // The same id can sit in two sources: both show, each under its own source, so a tap says which harness serves it.
     val picks = sources.flatMap { h -> models[h]?.list.orEmpty().filter { it.usable && it.id !in hidden[h].orEmpty() }.map { h to it } }
-    if (harness == "pi" && listOf("pi", "local").none { models[it]?.list.orEmpty().isNotEmpty() }) {
-        GlassNote("No model yet. Set a provider key in Settings, Cloud providers, or install a model in Settings, Local AI.")
+    if (harness == "pi" && models["pi"]?.list.orEmpty().isEmpty()) {
+        GlassNote("No model yet. Set a provider key in Settings, Cloud providers.")
     }
     val model = choice.model
     var open by remember { mutableStateOf(false) }

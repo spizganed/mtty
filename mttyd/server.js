@@ -2,11 +2,11 @@
 // Text frames are JSON messages. Binary frames are terminal bytes in both directions.
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { appendFileSync, chmodSync, closeSync, copyFileSync, cpSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statfsSync, writeSync, ftruncateSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, closeSync, copyFileSync, cpSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, writeSync, ftruncateSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
 import { handle as phoneMcpHandle } from './mcp-phone.mjs';
-import { cpus, homedir, hostname, tmpdir, totalmem } from 'node:os';
+import { cpus, homedir, hostname, tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -33,12 +33,9 @@ import { projectIcon } from './projecticon.js';
 import { claudeSeedUsage, claudeStatusUsage, codexShownUsage, headlessUsage, headlessWorking, piShownUsage, prettyModel, scopedWindows, seedLimits } from './usage.js';
 import { fetchPlanUsage, overlayUsage, pickLimits, pollStep, statusSampleAt } from './planusage.js';
 import { labelsIn, stepCount, updateScript } from './system-update.js';
-import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
 import { createLinkGate, createSessionStores, drainDue, pipeFresh, queueFileData, queuesFromFile, createSendChain, createCidMatcher, createDurableMaps } from './sessionstate.js';
 import { resolveNamed } from './openpath.js';
 import { closePipe, pipeReady, writePipe } from './fifo.js';
-import * as gitWork from './git.js';
-import { searchFiles } from './grepfiles.js';
 import { configRequest } from './agent-config.mjs';
 import { mcpRequest } from './mcp.mjs';
 import { COMMAND_ONLY_AGENTS, isSkillFile, listSkills, setCommandOnly } from './skills.mjs';
@@ -48,8 +45,6 @@ import { subagentStats } from './subagent-stats.js';
 import { lineMessage, searchLines, snippet } from './search.js';
 import { Worker } from 'node:worker_threads';
 import { TMP_AGE_CLOSED, TMP_AGE_IDLE } from './tmpclean.js';
-import { accumulate, createRecorder, newMinute, sampleOf, series as metricSeries, summary as metricSummary } from './metrics.js';
-import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { createFakeProc, createTable, lower, memInfo, plan as procPlan, smallCores, stop as stopProc } from './procs.js';
 import { TITLE_KINDS, needsTitle, parseTitle, titlePrompt } from './titles.js';
 import { addUsage, lastDays, mergeDays, sumFacets, usageReader, dayOf } from './usagehistory.js';
@@ -92,20 +87,9 @@ const MAX_UPLOAD = 20 * 1024 * 1024;
 const PROJECTS = join(HOME, 'projects');
 const TRASH = join(HOME, '.local', 'share', 'mtty', 'trash');
 
-const MAX_FILE = 1024 * 1024; // the Files viewer shows up to this much text: it draws lines lazily
+const MAX_FILE = 1024 * 1024; // the file viewer shows up to this much text: it draws lines lazily
 
-// Files screen: a folder listing (folders first) and a text file. A path starts at HOME unless it is absolute.
-function listDir(path) {
-  const dir = resolve(HOME, (path || '.').replace(/^~(?=\/|$)/, '.'));
-  const entries = readdirSync(dir, { withFileTypes: true }).map(e => {
-    let size = 0, mtime = 0;
-    try { const st = statSync(join(dir, e.name)); size = st.size; mtime = Math.round(st.mtimeMs); } catch {} // a dangling link has no size
-    return { name: e.name, dir: e.isDirectory() || (e.isSymbolicLink() && isDir(join(dir, e.name))), size, mtime };
-  });
-  entries.sort((a, b) => b.dir - a.dir || a.name.localeCompare(b.name));
-  return { path: dir, parent: dir === '/' ? null : dirname(dir), entries };
-}
-
+// File viewer: a text file. A path starts at HOME unless it is absolute.
 function isDir(p) { try { return statSync(p).isDirectory(); } catch { return false; } }
 
 /** A path of the app: absolute, or from HOME (with or without ~). */
@@ -172,7 +156,6 @@ const apiWait = new Map(); // mtty-api: request id -> the connection that waits 
 let apiSeq = 0;
 const runWait = new Map(); // mtty-run: request id -> the connection that reads the output
 let runSeq = 0;
-const localStatsCache = new Map(); // model id -> {promptTps, genTps, rssMb, running}
 // session name -> the reply functions of every connection that shows it: the app and its bubbles can show one session at once.
 const sessionReply = new Map();
 const toSession = (session, msg) => { for (const r of sessionReply.get(session) || []) r(msg); };
@@ -274,9 +257,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
 process.on('unhandledRejection', e => logError('unhandled rejection', e));
 
 // The harness names in the order of the app's chips: the shell is last, a name from harness.json goes before it.
-const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'pimono', 'local', 'codex', 'hermes', 'antigravity', 'cursor', 'grok', 'deepseek'];
-// Local models show only when one is installed: before that, only their own page in Settings shows them.
-const harnessList = () => Object.keys(HARNESS).filter(h => h !== 'local' || readyModels().length > 0).sort((a, b) => {
+const HARNESS_ORDER = ['claude', 'opencode', 'openrouter', 'pi', 'pimono', 'codex', 'hermes', 'antigravity', 'cursor', 'grok', 'deepseek'];
+const harnessList = () => Object.keys(HARNESS).sort((a, b) => {
   const rank = h => (h === 'shell' ? 99 : HARNESS_ORDER.includes(h) ? HARNESS_ORDER.indexOf(h) : 50);
   return rank(a) - rank(b);
 });
@@ -459,7 +441,7 @@ const TOOLS = [
   ['/usr/share/bash-completion/bash_completion', 'bash-completion', 'bash-completion', 'bash-completion'],
 ];
 // git creates objects with link(). fastroot turns each hard link into a symlink and hidden .l2s.* files, which break
-// Syncthing. createObject=rename avoids link(). Set it once in the global git config; keep a value the user chose.
+// sync tools. createObject=rename avoids link(). Set it once in the global git config; keep a value the user chose.
 // untrackedCache: each stat is slow on the phone, and the cache skips the scan of folders that did not change.
 // git status in a repo of 20k files: 6.6 s without it, 4.5 s with it (Dev Ubuntu, 2026-11-03).
 const GIT_DEFAULTS = [['core.createObject', 'rename'], ['core.untrackedCache', 'true']];
@@ -483,7 +465,7 @@ function ensureNpmPrefix() {
   const moves = [];
   // The old pi packages go, and the system gets Oh My Pi. Pi is its own agent (pimono).
   if ([join(NPM_ROOT, PI_OLD_PKG), join(LOCAL_DIR, 'pi', 'node_modules')].some(f => existsSync(f)))
-    moves.push(`${NODE_SETUP}\nsh ${join(CONF, 'local-lfm.sh')} pi install`);
+    moves.push(`${NODE_SETUP}\nsh ${join(CONF, 'pi-install.sh')}`);
   if (existsSync(join(oldCodex, 'bin', 'codex')) && !existsSync(join(NPM_ROOT, '@openai', 'codex')))
     moves.push(`${NODE_SETUP}\nif ${NPM} --version >/dev/null 2>&1; then ${NPM} install -g @openai/codex && rm -rf "$HOME/.local/share/mtty/codex"; fi`);
   if (!moves.length) return;
@@ -1617,7 +1599,7 @@ function fresh(session, harness, restore, sessionId, mode, model, effort) {
 
 // The first lines of a chat file hold its folder and its first message. Returns null when it has neither.
 function chatHead(file, firstText) {
-  let cwd = null, title = null, local = false, script = false;
+  let cwd = null, title = null, script = false;
   let fd;
   try {
     fd = openSync(file, 'r');
@@ -1635,7 +1617,6 @@ function chatHead(file, firstText) {
         try { e = JSON.parse(line); } catch { continue; }
         if (!e || typeof e !== 'object') continue;
         if (!cwd && (e.cwd || e.payload?.cwd)) cwd = e.cwd || e.payload.cwd;
-        if (e.type === 'model_change' && /^local/.test(e.provider || '')) local = true;
         // A `claude -p` of a script or another agent (entrypoint sdk-cli): not a chat of the user. mtty's own runs say `mtty`.
         if (e.entrypoint === 'sdk-cli') script = true;
         if (!title) {
@@ -1654,7 +1635,7 @@ function chatHead(file, firstText) {
       } catch {}
     }
   } catch {} finally { try { if (fd !== undefined) closeSync(fd); } catch {} }
-  return title && cwd && !local && !script ? { cwd, title } : null;
+  return title && cwd && !script ? { cwd, title } : null;
 }
 const CHUNK = 256 * 1024, HEAD_MAX = 4 * 1024 * 1024; // the head of a chat file: read up to 4 MB to find the folder and the first message
 // A run that failed before its first turn (T-29) has a small file; a chat that ran has a real reply near its start.
@@ -1910,7 +1891,7 @@ function tmpCleanSave(patch) {
   mkdirSync(CONF, { recursive: true });
   writeAtomic(TMP_CLEAN, JSON.stringify({ ...tmpCleanState(), ...patch }));
 }
-// The process manager (procs.js): one table for the rules and the Processes screen. The rules run every 30 s.
+// The process manager (procs.js): one table for the rules and the fake /proc files. The rules run every 30 s.
 const procTable = createTable();
 const procDone = new Set(); // pids that have their low priority
 const procActions = []; // the last 20 things the rules did: { at, name, why }
@@ -1919,7 +1900,6 @@ let procList = [], procAt = 0;
 function procSample() {
   procList = procTable();
   procAt = Date.now();
-  accumulate(metricMinute, procList);
   for (const pid of procDone) if (!procList.some(p => p.pid === pid)) procDone.delete(pid);
   return procList;
 }
@@ -1958,53 +1938,6 @@ function fakeProcLive() {
   };
   tick();
   setInterval(tick, 10_000).unref?.();
-}
-function procsMessage() {
-  if (Date.now() - procAt > 1500) procSample();
-  let load = '';
-  try { load = readFileSync('/proc/loadavg', 'utf8'); } catch {}
-  load = load.split(' ').slice(0, 3).map(Number);
-  const list = procList.map(({ pid, ppid, name, args, kind, owner, orphan, cpu, rss, writes, writeRate, idleMs, age, nice, state, start, self }) =>
-    ({ pid, ppid, name, args: args.slice(0, 300), kind, owner, orphan, cpu, rss, writes, writeRate, idleMs, age, nice, state, start, self }));
-  return { t: 'procs', list, mem: memInfo(), load, cores: littleCores, actions: procActions };
-}
-
-// The metrics (metrics.js): one sample a minute, written to its file at once.
-const metrics = createRecorder(join(HOME, '.local', 'share', 'mtty', 'metrics'));
-let metricMinute = newMinute(), metricAt = Date.now(), metricMsgs = 0, metricApp = null;
-// The histogram counts the timer step too: an idle loop reads LOOP_STEP ms. The step is taken off, so 0 is no delay.
-const LOOP_STEP = 10;
-const loopDelay = monitorEventLoopDelay({ resolution: LOOP_STEP });
-loopDelay.enable();
-function metricTick() {
-  const now = Date.now(), secs = (now - metricAt) / 1000;
-  let load = '', disk = null;
-  try { load = readFileSync('/proc/loadavg', 'utf8'); } catch {}
-  try { const f = statfsSync(HOME); disk = f.bavail * f.bsize; } catch {}
-  const ms = v => +Math.max(0, v / 1e6 - LOOP_STEP).toFixed(1);
-  metrics.add(sampleOf(metricMinute, secs, {
-    mem: memInfo(), load: +load.split(' ')[0] || 0, disk, links: clients.size, msgs: metricMsgs, rss: process.memoryUsage().rss,
-    loop: { p50: ms(loopDelay.percentile(50)), p99: ms(loopDelay.percentile(99)), max: ms(loopDelay.max) },
-    ...(metricApp ? { app: metricApp } : {}),
-  }, now));
-  metricMinute = newMinute(metricMinute.last); metricAt = now; metricMsgs = 0; metricApp = null;
-  loopDelay.reset();
-  // Each sample goes to the file at once: Android ends the app with SIGKILL, so a buffer would lose minutes (about 6 MB a day).
-  metrics.flush(now);
-}
-const METRIC_RANGES = { '1h': [3600_000, 60], '24h': [86400_000, 96], '7d': [7 * 86400_000, 84] };
-function metricsMessage(range) {
-  const [span, buckets] = METRIC_RANGES[range] || METRIC_RANGES['24h'];
-  const until = Date.now(), since = until - span, samples = metrics.read(since);
-  const s = f => metricSeries(samples, since, until, buckets, f);
-  return {
-    t: 'metrics', range, since, until,
-    cpu: s(x => x.cpu), writes: s(x => x.writes),
-    mem: s(x => x.mem && { available: x.mem.available, swapUsed: x.mem.swapTotal - x.mem.swapFree }),
-    loop: s(x => x.loop), frames: s(x => x.app?.frames && { p50: x.app.frames.p50, p95: x.app.frames.p95, p99: x.app.frames.p99, janky: 100 * x.app.frames.janky / Math.max(1, x.app.frames.n) }),
-    battery: s(x => x.app && { currentMa: x.app.currentMa, tempC: x.app.tempC }),
-    summary: metricSummary(samples),
-  };
 }
 
 const DAY = 24 * 3600 * 1000, HOUR = 3600 * 1000;
@@ -2711,7 +2644,7 @@ const cidMatcher = createCidMatcher();
 const sendChain = createSendChain(sessionStores.store(), (s, cid, m, reply) => sendMessage(s, m, cid, reply));
 const sendInOrder = (s, m, cid, reply) => sendChain.send(s, cid, m, reply);
 
-// Offline speech (voice.js): sherpa-onnx in ~/.local/share/mtty/voice, installed from Settings, Voice.
+// Offline text-to-speech (voice.js): the sherpa-onnx package in ~/.local/share/mtty/voice, installed from Settings, Voice.
 const voice = createVoice(join(HOME, '.local', 'share', 'mtty', 'voice'), m => { for (const c of clients) c(m); });
 
 // Scheduled chats (schedules.js), kept in SCHEDULES_FILE. Every 30 s a due schedule starts a chat with its prompt, as a
@@ -3397,10 +3330,7 @@ function piBridge(path) {
           piLivePending.set(path, cur);
           const base = path.split('/').pop().replace(/\.pisock$/, '').replace(/\.json$/, '');
           const session = base.split('.')[0];
-          const mid = piUsage.get(path)?.modelId;
-          const st = mid ? localStatsCache.get(mid) : null;
-          const speed = st && st.running ? st.genTps : null;
-          toSession(session, { t: 'chat', session, items: [{ id: 'live', kind: 'text', text: cur, speed }] });
+          toSession(session, { t: 'chat', session, items: [{ id: 'live', kind: 'text', text: cur }] });
         }
         if (m.t === 'agent_end' || m.t === 'message_end') { piLiveText.delete(path); piLivePending.delete(path); piThinkText.delete(path); piThinkPending.delete(path); }
         // A run that ended with no retry to follow is a turn end: the done alert of watchSessions, with the last text reply.
@@ -3663,7 +3593,7 @@ case "$(opencode --version 2>/dev/null)" in 2.*) exec opencode mini "$@" ;; *) e
 `;
 
 // The agents (harnesses) a person can install or remove. A fresh app ships none: the first-run card and Settings, Agents do it.
-// pi uses its own install job (it is also the base of the Local AI models); the others run one shell script.
+// pi uses its own install job ; the others run one shell script.
 const NODE_DIR = '$HOME/.local/share/mtty/lfm3';
 // Debian and Ubuntu have no npm that works with new packages: use the official Node.js, shared with the pi install.
 const NODE_SETUP = `if [ ! -x "${NODE_DIR}/node/bin/npm" ]; then
@@ -4167,100 +4097,11 @@ function opencodeCommand(model, effort, resume) {
   return `OPENCODE_CONFIG=${file} sh ${join(CONF, 'opencode.sh')}${tail}`;
 }
 
-// The local harness: llama.cpp serves one model on its own port and pi runs against it.
-// pi is light: its prompt is about 1,300 tokens. OpenCode sends 7,900 and Claude Code more, too much for a model of this size.
-// All models run on the CPU: the Linux userland cannot load the phone's GPU libraries.
-// `sampling` holds the settings from the model card of the vendor (Liquid AI). Qwen3.5 and Gemma 4 have none yet: the server defaults apply.
-const LOCAL_MODELS = {
-  lfm3: {
-    name: 'LFM3 1.7B', port: 8081, size: '1 GB', sampling: '--temp 0.1 --top-k 50 --repeat-penalty 1.1',
-    file: 'LFM3-1.7B-QAD-Q4_0.gguf',
-    url: 'https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-QAD-Q4_0.gguf',
-  },
-  'lfm2.5': {
-    name: 'LFM2.5 1.2B', port: 8082, size: '0.7 GB', sampling: '--temp 0.1 --top-k 50 --repeat-penalty 1.05',
-    file: 'LFM2.5-1.2B-Instruct-Q4_0.gguf',
-    url: 'https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/main/LFM2.5-1.2B-Instruct-Q4_0.gguf',
-  },
-  'lfm2.5-8b': {
-    name: 'LFM2.5 8B A1B', port: 8083, size: '4.8 GB', sampling: '--temp 0.2 --top-k 80 --repeat-penalty 1.05',
-    file: 'LFM2.5-8B-A1B-Q4_0.gguf',
-    url: 'https://huggingface.co/LiquidAI/LFM2.5-8B-A1B-GGUF/resolve/main/LFM2.5-8B-A1B-Q4_0.gguf',
-  },
-  'granite4.2-3b': {
-    name: 'Granite 4.2 3B', port: 8086, size: '2.1 GB', sampling: '--temp 1.0 --top-p 0.95 --chat-template-kwargs {"enable_thinking":false}',
-    file: 'granite-4.2-3b-Q4_0.gguf',
-    url: 'https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF/resolve/main/granite-4.2-3b-Q4_0.gguf',
-  },
-  'granite4.2-8b': {
-    name: 'Granite 4.2 8B (slow)', port: 8087, size: '5.1 GB', sampling: '--temp 1.0 --top-p 0.95 --chat-template-kwargs {"enable_thinking":false}',
-    file: 'granite-4.2-8b-Q4_0.gguf',
-    url: 'https://huggingface.co/ibm-granite/granite-4.2-8b-GGUF/resolve/main/granite-4.2-8b-Q4_0.gguf',
-  },
-  'qwen3.5-4b': {
-    name: 'Qwen3.5 4B', port: 8084, size: '2.6 GB',
-    file: 'Qwen3.5-4B-Q4_0.gguf',
-    url: 'https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_0.gguf',
-  },
-  // Uncensored Qwen3.5 (HauhauCS, refusals removed; the card claims no capability loss, with no numbers). Qwen3.5 mixes linear and full attention layers: its KV cache is small, so a 64K window is cheap. Thinking is off. NOT tested on the phone: speed and memory at 64K.
-  'qwen3.5-2b-unc': {
-    name: 'Qwen3.5 2B uncensored', port: 8088, size: '1.3 GB', ctx: 65536,
-    sampling: '--temp 0.7 --top-p 0.8 --top-k 20 --chat-template-kwargs {"enable_thinking":false}',
-    file: 'Qwen3.5-2B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf',
-    url: 'https://huggingface.co/HauhauCS/Qwen3.5-2B-Uncensored-HauhauCS-Aggressive/resolve/main/Qwen3.5-2B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf',
-  },
-  'qwen3.5-4b-unc': {
-    name: 'Qwen3.5 4B uncensored', port: 8089, size: '2.7 GB', ctx: 65536,
-    sampling: '--temp 0.7 --top-p 0.8 --top-k 20 --chat-template-kwargs {"enable_thinking":false}',
-    file: 'Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf',
-    url: 'https://huggingface.co/HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive/resolve/main/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf',
-  },
-  'gemma4-e2b': {
-    name: 'Gemma 4 E2B', port: 8085, size: '3.3 GB',
-    file: 'gemma-4-E2B_q4_0-it.gguf',
-    url: 'https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/main/gemma-4-E2B_q4_0-it.gguf',
-  },
-};
-// Models the user added from Hugging Face. They live in local-models.json and join the list above.
-const CUSTOM_LOCAL = join(homedir(), '.config', 'mtty', 'local-models.json');
-const BUILTIN_LOCAL = new Set(Object.keys(LOCAL_MODELS));
-// The ids go into a shell `case` pattern: keep only the ids that hfModelId can make.
-const readCustomLocal = () => {
-  try {
-    const all = JSON.parse(readFileSync(CUSTOM_LOCAL, 'utf8'));
-    return Object.fromEntries(Object.entries(all).filter(([id, m]) => /^[a-z0-9.-]{1,48}$/.test(id) && m && typeof m === 'object'));
-  } catch { return {}; }
-};
-Object.assign(LOCAL_MODELS, readCustomLocal());
-let LOCAL_ENTRIES = Object.entries(LOCAL_MODELS);
-
-// The script builds llama.cpp, installs Oh My Pi and loads the model on the first start, then starts the server if it does not run.
-// Usage: local-lfm.sh <model> [install]. With `install` it stops before it starts the server. The model `pi` installs only Oh My Pi.
-// A file name comes from a Hugging Face repo: a third party. Single quotes keep `$(...)` and backticks in it from running.
-const shq = v => `'${String(v ?? '').replace(/'/g, `'\\''`)}'`;
-const localScript = () => `set -e
+// The script installs Oh My Pi (omp) and removes the old pi npm package. Usage: pi-install.sh
+const PI_INSTALL_SCRIPT = `set -e
 D="$HOME/.local/share/mtty/lfm3"
 mkdir -p "$D"
-ONLYPI=0
-case "$1" in
-  pi) ONLYPI=1; FILE=""; URL=""; PORT=0; SIZE=""; CTX=32768; SAMPLING="" ;;
-${LOCAL_ENTRIES.map(([id, m]) => `  ${id}) FILE=${shq(m.file)}; URL=${shq(m.url)}; PORT=${Number(m.port) || 0}; SIZE=${shq(m.size)}; CTX=${Number(m.ctx) || 32768}; SAMPLING=${shq(m.sampling || '')} ;;`).join('\n')}
-  *) echo "unknown model: $1"; exit 1 ;;
-esac
-BD="$D/llama.cpp/build/bin"
-BIN="$BD/llama"
-GGUF="$D/$FILE"
-if [ $ONLYPI = 0 ] && [ ! -x "$BIN" ]; then
-  echo "First start: building llama.cpp. This takes several minutes."
-  if command -v apt-get >/dev/null; then apt-get -y install --no-install-recommends cmake g++ make git
-  elif command -v dnf >/dev/null; then dnf -y install cmake gcc-c++ make git
-  else pacman -S --noconfirm --needed cmake gcc make git; fi
-  [ -d "$D/llama.cpp" ] || git clone --depth 1 https://github.com/ggml-org/llama.cpp "$D/llama.cpp"
-  cmake -S "$D/llama.cpp" -B "$D/llama.cpp/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
-  cmake --build "$D/llama.cpp/build" --target llama-app -j 4
-fi
-# "pi install" installs Oh My Pi. A model install adds Oh My Pi only when neither Oh My Pi nor pi is there: Local AI uses the one that is there.
-if [ ! -x "$HOME/.local/bin/omp" ] && { [ $ONLYPI = 1 ] || [ ! -x "$HOME/.local/bin/pi" ]; }; then
+if [ ! -x "$HOME/.local/bin/omp" ]; then
   echo "Installing Oh My Pi."
   curl -fsSL https://omp.sh/install -o /tmp/mtty-omp-install.sh && sh /tmp/mtty-omp-install.sh --binary </dev/null >"$D/omp.log" 2>&1 || {
     echo "Oh My Pi install failed: $(tail -2 "$D/omp.log" | tr '\\n' ' ')"
@@ -4272,31 +4113,6 @@ if [ -d "$HOME/.local/lib/node_modules/@mariozechner/pi-coding-agent" ] || [ -d 
   echo "Removing the old pi."
   PATH="$D/node/bin:$PATH" npm uninstall -g @mariozechner/pi-coding-agent >/dev/null 2>&1 || true
   rm -rf "$HOME/.local/share/mtty/pi"
-fi
-[ $ONLYPI = 1 ] && exit 0
-if [ ! -f "$GGUF" ]; then
-  echo "Downloading the model ($SIZE)."
-  curl -fL -C - -o "$GGUF.part" "$URL"
-  mv "$GGUF.part" "$GGUF"
-fi
-[ "$2" = install ] && exit 0
-if ! curl -sf http://127.0.0.1:$PORT/health >/dev/null; then
-  # One model at a time: the other servers hold memory.
-  for a in ${LOCAL_ENTRIES.map(([id]) => id).join(' ')}; do [ "$a" = "$1" ] || pkill -f -- "--alias $a " 2>/dev/null || true; done
-  # The build's own libraries must come first: an older llama.cpp in the system library path crashes the server.
-  export LD_LIBRARY_PATH="$BD"
-  # Pin to the fast cores (clock at least 80% of the top clock) and use all of them: the slow cores halve the speed, and 4 threads read the prompt 30% faster than 3.
-  TOP=$(cat /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq 2>/dev/null | sort -n | tail -1)
-  CORES=""; N=0
-  if [ -n "$TOP" ]; then
-    for c in /sys/devices/system/cpu/cpu[0-9]*; do
-      [ "$(cat $c/cpufreq/cpuinfo_max_freq 2>/dev/null || echo 0)" -ge $((TOP * 8 / 10)) ] && { CORES="$CORES,\${c##*cpu}"; N=$((N + 1)); }
-    done
-  fi
-  PIN=""; THREADS=4
-  if [ $N -gt 1 ] && command -v taskset >/dev/null; then PIN="taskset -c \${CORES#,}"; THREADS=$N; fi
-  nohup $PIN "$BIN" serve -m "$GGUF" --alias "$1" --jinja -c $CTX -t $THREADS -fa on --metrics $SAMPLING --host 127.0.0.1 --port $PORT >"$D/server-$1.log" 2>&1 &
-  for i in $(seq 120); do curl -sf http://127.0.0.1:$PORT/health >/dev/null && break; sleep 1; done
 fi
 `;
 
@@ -4353,52 +4169,31 @@ function writeOmpEnv() {
   modelMemo.clear(); // a new key can add models
 }
 
-// The window command of the local harness for one model.
-// Local AI runs on Oh My Pi when it is installed, else on pi.
-// It runs at start, before piInstalled and pimonoInstalled exist: it checks the files itself.
-const localSh = () => (!existsSync(join(HOME, '.local', 'bin', 'omp')) && existsSync(join(HOME, '.local', 'bin', 'pi')) ? PIMONO_SH : OMP_SH);
-function localCommand(model = 'lfm3') {
-  if (!LOCAL_MODELS[model]) throw new Error(`unknown local model: ${model}`);
-  const sh = localSh();
-  return `sh ${join(CONF, 'local-lfm.sh')} ${model} && MTTY_PI_SOCK="$MTTY_STATUS.pisock" sh ${sh}${sh === OMP_SH ? ' --allow-home' : ''} -e ${join(CONF, 'pi-bridge.ts')} --provider local-${model} --model ${model} --thinking off --session-dir "$MTTY_STATUS.pi"`;
-}
-
-// The pi config of the local harness: one OpenAI-compatible provider for each model, the llama.cpp server.
-function setupLocal() {
+// Writes the scripts and keys of the pi agents.
+function setupPiFiles() {
   mkdirSync(PI_DIR, { recursive: true });
   // The keys live in the folder of pi first: Oh My Pi gets a copy (it also gets them as variables, writeOmpEnv).
   const auth = join(PI_DIR, 'auth.json');
   if (existsSync(auth)) toPiDirs('auth.json', readFileSync(auth, 'utf8'), 0o600);
-  writeFileSync(join(CONF, 'local-lfm.sh'), localScript());
+  writeFileSync(join(CONF, 'pi-install.sh'), PI_INSTALL_SCRIPT);
   copyFileSync(fileURLToPath(new URL('./pi-bridge.ts', import.meta.url)), join(CONF, 'pi-bridge.ts'));
   writeFileSync(OMP_SH, OMP_SCRIPT);
   writeFileSync(PIMONO_SH, PIMONO_SCRIPT);
   writeFileSync(join(CONF, 'agy.sh'), AGY_SCRIPT);
   writeOmpEnv();
   writeAgentNotes();
-  toPiDirs('models.json', JSON.stringify({
-    $schema: 'https://pi.dev/schemas/models.schema.json',
-    providers: Object.fromEntries(LOCAL_ENTRIES.map(([id, m]) => [`local-${id}`, {
-      baseUrl: `http://127.0.0.1:${m.port}/v1`,
-      api: 'openai-completions',
-      apiKey: 'local',
-      models: [{ id, name: m.name, contextWindow: m.ctx || 32768, maxTokens: 4096 }],
-    }])),
-  }, null, 2) + '\n');
+  toPiDirs('models.json', JSON.stringify({ $schema: 'https://pi.dev/schemas/models.schema.json', providers: {} }, null, 2) + '\n');
 }
-setupLocal();
+setupPiFiles();
 writeFileSync(join(CONF, 'opencode.sh'), OPENCODE_SCRIPT);
 writeFileSync(join(CONF, 'codex.sh'), CODEX_SCRIPT);
 HARNESS.opencode ??= opencodeCommand();
 HARNESS.codex ??= `sh ${join(CONF, 'codex.sh')}`;
-HARNESS.local ??= localCommand(); // harness.json can override it
 HARNESS.pi ??= piCommand();
 HARNESS.pimono ??= piCommand(undefined, undefined, false, PIMONO_SH);
 
-// The optional Local AI download: llama.cpp, pi and a model. The app starts it from Settings and shows the last output line.
+// Directory of the optional downloads of mtty.
 const LOCAL_DIR = join(HOME, '.local', 'share', 'mtty');
-const localReady = model => ['lfm3/llama.cpp/build/bin/llama', `lfm3/${LOCAL_MODELS[model].file}`].every(f => existsSync(join(LOCAL_DIR, f)))
-  && (piInstalled() || pimonoInstalled());
 // Accounts for the git hosts: GitHub through gh, GitLab through glab. Both CLIs come with the userland packages.
 const GIT_HOSTS = {
   github: { name: 'GitHub', host: 'github.com', cli: 'gh' },
@@ -4568,78 +4363,9 @@ async function installGitCli() {
   tellAccounts();
 }
 
-const readyModels = () => LOCAL_ENTRIES.filter(([id]) => localReady(id));
-const localInstalls = new Map(); // model -> { line } of a running install
-
-// A `local` message: the model, with its name and size for the Settings row.
-const localMsg = (model, state, line) => ({ model, name: LOCAL_MODELS[model].name, size: LOCAL_MODELS[model].size, state, line, custom: !BUILTIN_LOCAL.has(model) });
-
-// Hugging Face (huggingface.js): search GGUF models, list the GGUF files of one repo, add one file as a local model.
-const hf = createHuggingFace();
-const hfSearch = q => hf.search(q);
-const hfFiles = repo => hf.files(repo);
-function hfAdd(repo, file, size) {
-  const id = hfModelId(file);
-  if (!LOCAL_MODELS[id]) {
-    const used = new Set(Object.values(LOCAL_MODELS).map(m => m.port));
-    let port = 8090; while (used.has(port)) port++;
-    const entry = hfEntry(repo, file, size, port);
-    const custom = readCustomLocal();
-    custom[id] = entry;
-    writeAtomic(CUSTOM_LOCAL, JSON.stringify(custom, null, 2) + '\n');
-    LOCAL_MODELS[id] = entry;
-    LOCAL_ENTRIES = Object.entries(LOCAL_MODELS);
-    setupLocal();
-  }
-  installLocal(id);
-  return id;
-}
-// Removes the model file. A model from Hugging Face also leaves the list.
-function localRemove(id) {
-  const m = LOCAL_MODELS[id];
-  if (!m || localInstalls.has(id)) return false;
-  run('pkill', ['-f', '--', `--alias ${id} `]).catch(() => {});
-  rmSync(join(LOCAL_DIR, 'lfm3', m.file), { force: true });
-  rmSync(join(LOCAL_DIR, 'lfm3', m.file + '.part'), { force: true });
-  rmSync(join(LOCAL_DIR, 'lfm3', `server-${id}.log`), { force: true }); // the log of its llama.cpp server
-  if (!BUILTIN_LOCAL.has(id)) {
-    const custom = readCustomLocal();
-    delete custom[id];
-    writeAtomic(CUSTOM_LOCAL, JSON.stringify(custom, null, 2) + '\n');
-    delete LOCAL_MODELS[id];
-    LOCAL_ENTRIES = Object.entries(LOCAL_MODELS);
-    setupLocal();
-  }
-  return true;
-}
-const localStatus = model => (localInstalls.has(model)
-  ? localMsg(model, 'installing', localInstalls.get(model).line)
-  : localMsg(model, localReady(model) ? 'ready' : 'none'));
-const tellLocal = msg => { for (const c of clients) c({ t: 'local', ...msg }); };
-
-// The live stats of one model: the average speeds from the llama.cpp /metrics page and the memory of the server process.
-async function localStats(model) {
-  const serves = p => {
-    try { return readFileSync(`/proc/${p}/cmdline`, 'latin1').includes(`--alias\0${model}\0`); } catch { return false; }
-  };
-  const pid = readdirSync('/proc').find(p => /^\d+$/.test(p) && serves(p));
-  if (!pid) return { model, running: false };
-  const stats = { model, running: true, promptTps: 0, genTps: 0, busy: 0, rssMb: 0 };
-  try {
-    const rss = readFileSync(`/proc/${pid}/status`, 'utf8').match(/VmRSS:\s+(\d+) kB/);
-    stats.rssMb = rss ? Math.round(rss[1] / 1024) : 0;
-    const text = await (await fetch(`http://127.0.0.1:${LOCAL_MODELS[model].port}/metrics`, { signal: AbortSignal.timeout(1000) })).text();
-    const get = name => Number(text.match(new RegExp(`^llamacpp:${name}\\s+(\\S+)`, 'm'))?.[1]) || 0;
-    stats.promptTps = get('prompt_tokens_seconds');
-    stats.genTps = get('predicted_tokens_seconds');
-    stats.busy = get('requests_processing');
-  } catch {}
-  return stats;
-}
-
-// Runs the install script for [model] ("pi" installs only pi). [job.line] holds the last output line; [onLine] and [onDone] tell the app.
-function runInstall(model, job, onLine, onDone) {
-  const p = spawn('sh', [join(CONF, 'local-lfm.sh'), model, 'install'], { stdio: ['ignore', 'pipe', 'pipe'] });
+// Runs the pi install script. [job.line] holds the last output line; [onLine] and [onDone] tell the app.
+function runInstall(job, onLine, onDone) {
+  const p = spawn('sh', [join(CONF, 'pi-install.sh')], { stdio: ['ignore', 'pipe', 'pipe'] });
   const onData = d => {
     // Progress bars use carriage returns: the last non-empty piece is the current line.
     const line = d.toString().split(/[\r\n]+/).map(l => l.trim()).filter(Boolean).pop();
@@ -4650,22 +4376,6 @@ function runInstall(model, job, onLine, onDone) {
   p.stdout.on('data', onData);
   p.stderr.on('data', onData);
   p.on('close', onDone);
-}
-
-function installLocal(model) {
-  if (!LOCAL_MODELS[model] || localInstalls.has(model)) return;
-  const job = { line: 'Starting' };
-  localInstalls.set(model, job);
-  runInstall(model, job, () => tellLocal(localStatus(model)), code => {
-    localInstalls.delete(model);
-    tellLocal(code === 0 && localReady(model) ? localMsg(model, 'ready') : localMsg(model, 'failed', job.line));
-    tellHarnesses();
-  });
-}
-/** Sends the list of harnesses again: it changes when the first local model arrives or the last one goes. */
-async function tellHarnesses() {
-  const list = await sessions();
-  for (const c of clients) c({ t: 'sessions', list, harness: harnessList() });
 }
 
 // The pi harness for cloud providers: pi, its keys and its model list. The keys are in the auth.json of the pi agent dir.
@@ -4699,7 +4409,7 @@ function savePiKey(provider, key) {
 function installPi() {
   if (piInstall || piInstalled()) return;
   piInstall = { line: 'Starting' };
-  runInstall('pi', piInstall, tellPi, () => { piInstall = null; tellPi(); });
+  runInstall(piInstall, tellPi, () => { piInstall = null; tellPi(); });
 }
 
 // The models of the providers that have a key, from `omp models --json`. A model id is "provider/model".
@@ -4720,7 +4430,7 @@ function piModelsNow() {
     execFile('sh', [OMP_SH, 'models', '--json'], { timeout: 60000, maxBuffer: 16 * 1024 * 1024 }, (_err, out) => {
       let models = [];
       try { models = JSON.parse(String(out || '')).models || []; } catch {}
-      resolve(models.filter(m => m.kind === 'chat' && !m.provider.startsWith('local-')).map(m => ({
+      resolve(models.filter(m => m.kind === 'chat').map(m => ({
         id: m.selector || `${m.provider}/${m.id}`, name: m.name || m.id, group: PI_PROVIDERS.find(p => p.id === m.provider)?.name || m.provider,
         note: m.contextWindow ? `${Math.round(m.contextWindow / 1000)}K context` : '',
       })));
@@ -4728,11 +4438,11 @@ function piModelsNow() {
   });
 }
 
-// The models of pi: `pi --list-models` prints a table (provider, model, context, ...). Local models belong to the local harness.
+// The models of pi: `pi --list-models` prints a table (provider, model, context, ...).
 function pimonoModelsNow() {
   return new Promise(resolve => {
     execFile('sh', [PIMONO_SH, '--offline', '--list-models'], { timeout: 60000, maxBuffer: 16 * 1024 * 1024 }, (_err, out) => {
-      resolve(parsePiModelTable(String(out || '')).filter(m => !m.provider.startsWith('local-')).map(m => ({
+      resolve(parsePiModelTable(String(out || '')).map(m => ({
         id: `${m.provider}/${m.model}`, name: m.model, group: PI_PROVIDERS.find(p => p.id === m.provider)?.name || m.provider,
         note: m.context ? `${m.context} context` : '',
       })));
@@ -5545,7 +5255,7 @@ const ADAPTERS = {
   deepseek: acpAdapter('deepseek', 'DeepSeek', 'The models of your last DeepSeek chat. Set providers in ~/.dsh/cordis.patch.yml.'),
   cursor: acpAdapter('cursor', 'Cursor', 'The models of your last Cursor chat. Cursor needs a Cursor sign-in: run cursor-agent login in a Cursor terminal.'),
   grok: acpAdapter('grok', 'Grok', 'The models of your last Grok chat. Grok needs a sign-in: run grok in a Grok terminal once.'),
-  // harness.json can point `openrouter` or `local` at any command: the command decides, as for a Claude Code account.
+  // harness.json can point `openrouter` at any command: the command decides, as for a Claude Code account.
   openrouter: {
     command: (h, opts) => (isClaude(h) ? claudeHarnessCommand(h, opts) : ADAPTERS.custom.command(h, opts)),
     models: async () => ({ list: orReady() ? await orModels() : [], efforts: EFFORTS, ready: orReady(), info: 'Free OpenRouter models that can call tools. Set the OpenRouter key in Settings.' }),
@@ -5553,20 +5263,6 @@ const ADAPTERS = {
   },
   pi: piAdapter,
   pimono: pimonoAdapter,
-  local: {
-    command: (h, opts) => {
-      // Chat only: the llama.cpp server starts as for the terminal, then the pi bridge runs on its model.
-      if (opts.headless && !isClaude(h)) {
-        const model = opts.model || 'lfm3';
-        if (!LOCAL_MODELS[model]) throw new Error(`unknown local model: ${model}`);
-        return `sh ${join(CONF, 'local-lfm.sh')} ${model} && ${piHeadlessCommand(`local-${model}/${model}`, 'off', !!opts.resume, localSh())}`;
-      }
-      if (opts.model) { if (opts.resume && !isClaude(h)) throw new Error('This harness cannot resume a chat yet'); return localCommand(opts.model); }
-      return isClaude(h) ? claudeHarnessCommand(h, opts) : ADAPTERS.custom.command(h, opts);
-    },
-    models: async () => ({ list: readyModels().map(([id, m]) => ({ id, name: m.name })), efforts: PI_EFFORTS, ready: readyModels().length > 0 }),
-    slash: (cwd, h) => (isPi(h) ? PI_COMMANDS : claudeSlashCommands(cwd, h)),
-  },
   // A harness from harness.json that is none of the above: it runs as the user wrote it and cannot resume.
   custom: {
     command: (h, { resume }) => { if (resume) throw new Error('This harness cannot resume a chat yet'); return HARNESS[h]; },
@@ -5930,7 +5626,7 @@ function run(cmd, args, opts = {}) {
 }
 
 // Storage (the size of folders, build caches, deletes): storage.js.
-const { storageScan, storageCaches, storageDelete, storageProjects, storageSafe, storageClean, pathBytes } = createStorage({ home: HOME, conf: CONF, fast, run });
+const { storageScan, storageCaches, storageDelete, storageSafe, storageClean, pathBytes } = createStorage({ home: HOME, conf: CONF, fast, run });
 
 // The Tools page: the version, the newest version, the sign-in state and the size of each installed agent and module. One answer
 // for each item (`tools-info`), so the rows of the page fill in as they come. The answers stay 10 minutes; `fresh` asks again.
@@ -5975,9 +5671,9 @@ async function toolModuleInfo(id) {
   return { kind: 'module', id, version, latest: null, update: false, signedIn: null, bytes };
 }
 
-// A model server runs only while a window uses it. Two empty checks in a row stop it: the server starts before its window does.
+// A background service runs only while a window uses it. Two empty checks in a row stop it: the service starts before its window does.
 const idleLocal = new Map();
-// The command lines of all processes, from one read of /proc. A pgrep for each local model every 15 s spawned a process
+// The command lines of all processes, from one read of /proc. A pgrep every 15 s spawned a process
 // that scanned /proc each time: the biggest part of the CPU time of an idle mttyd.
 function procLines() {
   const out = [];
@@ -5987,14 +5683,6 @@ function procLines() {
   }
   return out;
 }
-async function reapLocal(force, lines = procLines()) {
-  const alive = pattern => lines.some(l => l.includes(pattern));
-  for (const [id] of LOCAL_ENTRIES) {
-    if (!alive(`--alias ${id} `)) { idleLocal.delete(id); continue; }
-    if (alive(`--provider local-${id} `)) { idleLocal.delete(id); continue; }
-    if (force || idleLocal.get(id)) { idleLocal.delete(id); run('pkill', ['-f', '--', `--alias ${id} `]).catch(() => {}); } else idleLocal.set(id, true);
-  }
-}
 // OpenCode starts a background service of its own. It stops when no window runs OpenCode.
 async function reapOpenCode(force, all = procLines()) {
   const lines = all.filter(l => l.includes('opencode'));
@@ -6003,7 +5691,7 @@ async function reapOpenCode(force, all = procLines()) {
   if (lines.some(l => !/opencode serve --service/.test(l))) return idleLocal.delete('opencode');
   if (force || idleLocal.get('opencode')) { idleLocal.delete('opencode'); run('opencode', ['service', 'stop'], { env: ocEnv() }).catch(() => {}); } else idleLocal.set('opencode', true);
 }
-const reapAll = force => { const lines = procLines(); return Promise.all([reapLocal(force, lines), reapOpenCode(force, lines)]).catch(() => {}); };
+const reapAll = force => { const lines = procLines(); return Promise.all([reapOpenCode(force, lines)]).catch(() => {}); };
 setInterval(() => reapAll(), 15_000).unref();
 
 // Branch and the count of changed files, from one `git status` call.
@@ -6098,7 +5786,7 @@ esac
 }
 
 function installSvcCli() {
-  for (const name of ['mtty-svc', 'mtty-screen', 'mtty-run', 'mtty-api', 'mtty-browser', 'mtty-help', 'mtty-metrics', 'mtty-delegate']) {
+  for (const name of ['mtty-svc', 'mtty-screen', 'mtty-run', 'mtty-api', 'mtty-browser', 'mtty-help', 'mtty-delegate']) {
     try {
       const script = join(dirname(fileURLToPath(import.meta.url)), `${name}.mjs`);
       if (existsSync(script)) writeFileSync(`/usr/local/bin/${name}`, `#!/bin/sh\nexec node ${script} "$@"\n`, { mode: 0o755 });
@@ -6317,7 +6005,7 @@ function serve(key) {
     let cwd = null;
 
     const reply = msg => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
-    const storageRun = { n: 0 }, cacheRun = { n: 0 }, projRun = { n: 0 }, safeRun = { n: 0 }, fileSearchRun = { n: 0 }; // the newest scan of this connection
+    const storageRun = { n: 0 }, cacheRun = { n: 0 }, safeRun = { n: 0 }; // the newest scan of this connection
     clients.add(reply);
     reply({ t: 'wake', busy: wakeBusy });
     replayAlerts(reply);
@@ -6374,8 +6062,6 @@ function serve(key) {
       }
     };
 
-    const dictation = voice.dictation(reply);
-    let liveVoice = null; // voice mode of this link (voice.live): the audio goes to it while it runs
     const handlers = {
       visible: m => { visible = m.on !== false; if (visible) { statusTick().catch(() => {}); } },
       list: async () => reply({ t: 'sessions', list: await sessions(), harness: harnessList() }),
@@ -6636,8 +6322,6 @@ function serve(key) {
         for (const r of clients) r({ t: 'projects', list: await projects() });
         reply({ t: 'branch-ready', path, branch: m.branch });
       },
-      procs: () => reply(procsMessage()),
-      metrics: m => reply(metricsMessage(String(m.range || '24h'))),
       // A CPU profile of mttyd itself for [secs] (1 to 120) with the built-in inspector: the file opens in Chrome DevTools,
       // and `node mttyd/profile-top.mjs <file>` lists the functions by own time. For a measured fix, not a guess.
       'cpu-profile': async m => {
@@ -6655,20 +6339,10 @@ function serve(key) {
           reply({ t: 'cpu-profile', file });
         } catch (e) { reply({ t: 'error', error: `Profile failed: ${e.message}` }); } finally { s.disconnect(); }
       },
-      // The app's numbers of the last minute (frames, memory, battery, network): the next sample takes them.
-      'metrics-app': m => { if (m.data && typeof m.data === 'object' && JSON.stringify(m.data).length < 8000) metricApp = m.data; },
-      'proc-stop': m => {
-        const p = procList.find(x => x.pid === m.pid && x.start === m.start);
-        if (!p || p.self) return reply({ t: 'error', error: 'That process ended already.' });
-        stopProc(p.pid, p.start);
-        setTimeout(() => reply(procsMessage()), 600);
-      },
-      ls: m => reply({ t: 'dir', ...listDir(m.path) }),
       // One scan at a time for each connection: a new one stops sending the old one.
       // `fresh`: measure again ("Scan again"). Without it, the sizes of the last scan come back at once.
       'storage-scan': m => { const id = ++storageRun.n; storageScan(m.path, r => reply({ t: 'storage', ...r }), () => storageRun.n === id, !!m.fresh); },
       'storage-caches': m => { const id = ++cacheRun.n; storageCaches(r => reply({ t: 'storage-caches', ...r }), () => cacheRun.n === id, !!m.fresh); },
-      'storage-projects': m => { const id = ++projRun.n; storageProjects(r => reply({ t: 'storage-projects', ...r }), () => projRun.n === id, !!m.fresh); },
       'usage-all': async () => reply({ t: 'usage-all', list: await usageAll() }),
       'tmp-clean-state': () => reply({ t: 'tmp-clean', ...tmpCleanState(), running: tmpCleaning }),
       'tmp-clean': m => {
@@ -6688,26 +6362,6 @@ function serve(key) {
       save: m => {
         try { reply({ t: 'saved', ...saveTextFile(m.path, m.text, m.mtime) }); }
         catch (e) { reply({ t: 'save-error', path: m.path, error: e.message }); }
-      },
-      // Text search in the files of a folder (grepfiles.js). One search at a time for each connection: an older answer is dropped.
-      'file-search': async m => {
-        const id = ++fileSearchRun.n;
-        try { const r = await searchFiles(homePath(m.path), m.q, !!m.case); if (id === fileSearchRun.n) reply({ t: 'file-search', ...r }); }
-        catch (e) { if (id === fileSearchRun.n) reply({ t: 'file-search', path: homePath(m.path), q: String(m.q || ''), case: !!m.case, hits: [], more: false, error: e.message }); }
-      },
-      // The Changes screen (git.js). A failed git call answers git-error with the action, so the screen shows why.
-      'git-status': async m => {
-        try { reply({ t: 'git-status', ...(await gitWork.status(homePath(m.path))) }); }
-        catch (e) { reply({ t: 'git-error', op: 'status', path: m.path, error: e.message }); }
-      },
-      'git-diff': async m => {
-        try { reply({ t: 'git-diff', ...(await gitWork.diff(homePath(m.path), m.file, { staged: !!m.staged, full: !!m.full })) }); }
-        catch (e) { reply({ t: 'git-error', op: 'diff', path: m.path, file: m.file, error: e.message }); }
-      },
-      'git-apply': async m => {
-        const hunk = Number.isInteger(m.hunk) ? m.hunk : null;
-        try { reply({ t: 'git-applied', ...(await gitWork.apply(homePath(m.path), m.file, String(m.action), { hunk, header: m.header ?? null, trash: TRASH })) }); }
-        catch (e) { reply({ t: 'git-error', op: String(m.action), path: m.path, file: m.file, error: e.message }); }
       },
       // Resolves a path that an agent named in a reply (relative to the session folder, ~ or absolute, with an optional :line).
       open: m => {
@@ -6729,8 +6383,6 @@ function serve(key) {
         try { reply({ t: 'image', src: m.src, ...(await image(m.src, images(), session)) }); }
         catch (e) { reply({ t: 'image', src: m.src, error: e.message }); }
       },
-      'local-status': () => LOCAL_ENTRIES.forEach(([id]) => reply({ t: 'local', ...localStatus(id) })),
-      'local-stats': async () => { for (const [id] of readyModels()) { const st = await localStats(id); localStatsCache.set(id, st); reply({ t: 'local-stats', ...st }); } },
       agents: async () => reply({ t: 'agents', list: await agentList() }),
       system: () => reply(systemState()),
       'system-update': () => { systemUpdate(); },
@@ -6763,15 +6415,10 @@ function serve(key) {
       accounts: async () => reply({ t: 'accounts', list: await accountList() }),
       'claude-accounts': () => reply({ t: 'claude-accounts', list: claudeAccountList() }),
       'usage-refresh': () => pollPlanAll(true),
-      // Offline speech (voice.js). The install runs on and tells every app each step in `voice-status`.
+      // Offline text-to-speech (voice.js). The install runs on and tells every app each step in `voice-status`.
       'voice-status': () => reply(voice.status()),
-      'voice-install': m => { voice.install(m.model || undefined); },
+      'voice-install': () => { voice.install(); },
       'voice-remove': () => voice.remove(),
-      'voice-start': m => { try { dictation.start(m.model || undefined); } catch (e) { reply({ t: 'voice-text', text: '', final: true, error: e.message }); } },
-      'voice-audio': m => { if (liveVoice) liveVoice.audio(m.pcm); else dictation.audio(m.pcm); },
-      'voice-stop': () => dictation.stop(),
-      'voice-live-start': () => { try { liveVoice = voice.live(reply); reply({ t: 'voice-live', ev: 'ready' }); } catch (e) { liveVoice = null; reply({ t: 'voice-live', ev: 'error', error: e.message }); } },
-      'voice-live-stop': () => { liveVoice?.stop(); liveVoice = null; },
       'voice-say': async m => {
         const id = String(m.id || '');
         try { await voice.speak(String(m.text || ''), String(m.dir || ''), m.speed, a => reply({ t: 'voice-speech', id, ...a })); } catch (e) { reply({ t: 'voice-speech', id, error: e.message, last: true }); }
@@ -6786,31 +6433,6 @@ function serve(key) {
       'pi-status': () => reply(piStatus()),
       'pi-install': () => { installPi(); reply(piStatus()); },
       'pi-key': m => { savePiKey(m.provider, m.key); tellPi(); },
-      'local-install': m => { installLocal(m.model); reply({ t: 'local', ...localStatus(m.model) }); },
-      'local-remove': m => {
-        const custom = LOCAL_MODELS[m.model] && !BUILTIN_LOCAL.has(m.model);
-        if (!localRemove(m.model)) return;
-        for (const c of clients) c(custom ? { t: 'local-gone', model: m.model } : { t: 'local', ...localStatus(m.model) });
-        tellHarnesses();
-      },
-      'hf-search': async m => {
-        // A pasted link goes straight to its files, or adds the one file it names.
-        const link = /huggingface\.co|hf\.co|^[\w.-]+\/[\w.-]+$/.test(m.q.trim()) ? hfParse(m.q) : null;
-        try {
-          if (link?.file) { const id = hfAdd(link.repo, link.file, 0); reply({ t: 'hf-added', model: id }); for (const c of clients) c({ t: 'local', ...localStatus(id) }); return; }
-          if (link) { reply({ t: 'hf-files', repo: link.repo, files: await hfFiles(link.repo), ram: totalmem() }); return; }
-          reply({ t: 'hf-results', q: m.q, models: await hfSearch(m.q) });
-        } catch (e) { reply({ t: 'hf-error', text: e.message || String(e) }); }
-      },
-      'hf-files': async m => {
-        try { reply({ t: 'hf-files', repo: m.repo, files: await hfFiles(m.repo), ram: totalmem() }); }
-        catch (e) { reply({ t: 'hf-error', text: e.message || String(e) }); }
-      },
-      'hf-add': m => {
-        const id = hfAdd(m.repo, m.file, m.size || 0);
-        reply({ t: 'hf-added', model: id });
-        for (const c of clients) c({ t: 'local', ...localStatus(id) });
-      },
       shells: async () => reply({ t: 'shells', list: await shells() }),
       models: async m => reply({ t: 'models', harness: m.harness, ...(await modelList(m.harness)) }),
       model: m => switchModel(m.session || session, m.model),
@@ -6860,7 +6482,6 @@ function serve(key) {
     };
 
     ws.on('message', async (raw, isBinary) => {
-      metricMsgs++;
       if (isBinary) { watchActive(); return term?.write(raw.toString('utf8')); } // keys from the terminal view
       let m;
       try { m = JSON.parse(raw); } catch { return reply({ t: 'error', error: 'bad json' }); }
@@ -6939,7 +6560,7 @@ function serve(key) {
       try { await h(m); } catch (e) { if (!expectedError(e, m.t)) logError(`${m.t} failed`, e); reply({ t: 'error', id: m.id, error: e.message }); }
       if (ACTIONS.has(m.t)) poke();
     });
-    ws.on('close', () => { dictation.end(); liveVoice?.stop(); liveVoice = null; clients.delete(reply); pokes.delete(statusTick); clearInterval(tick); detach(); if (feed) chatFeedLeave(session, reply); feed = null; });
+    ws.on('close', () => { clients.delete(reply); pokes.delete(statusTick); clearInterval(tick); detach(); if (feed) chatFeedLeave(session, reply); feed = null; });
   });
   ensureNpmPrefix();
   ensureGitDefaults();
@@ -6968,8 +6589,6 @@ if (MAIN) {
   // The official node build starts 3-4 times faster than the distribution's (fastnode.js). Two minutes after the start, so
   // the download does not slow the first screens; once, then only after a failure.
   setTimeout(() => ensureFastNode({ mark: join(CONF, 'fastnode'), log: m => console.log(m) }).catch(e => console.log(`fastnode: ${e.message}`)), 120_000).unref?.();
-  setInterval(metricTick, 60_000).unref?.();
-  process.on('exit', () => metrics.flush());
   process.once('SIGTERM', () => process.exit(0)); // the exit handlers run (by default SIGTERM ends node with none)
   setTimeout(procRules, 5000).unref?.();
   setInterval(procRules, 30_000).unref?.();

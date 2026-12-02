@@ -56,7 +56,7 @@ class LinkService : Service() {
         if (lock == null) {
             val wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mtty:agents").apply { setReferenceCounted(false) }
             lock = wake
-            // The CPU stays on while it has work: an agent works, a service runs (Tailscale, Syncthing, a server), or the link
+            // The CPU stays on while it has work: an agent works, a service runs (Tailscale, a server), or the link
             // is down (mttyd starts). With all idle for WAKE_GRACE_MS the lock goes, so an idle phone can sleep.
             val app = application as App
             wakeJob = app.scope.launch {
@@ -68,7 +68,7 @@ class LinkService : Service() {
                 }
             }
         }
-        // Without it Android drops multicast packets: Syncthing could not find devices on the Wi-Fi, and .local names fail.
+        // Without it Android drops multicast packets and .local names fail.
         if (multicast == null) multicast = getSystemService(android.net.wifi.WifiManager::class.java)?.createMulticastLock("mtty")?.apply {
             setReferenceCounted(false)
             Logs.tryLog("Link", "multicast lock") { acquire() }

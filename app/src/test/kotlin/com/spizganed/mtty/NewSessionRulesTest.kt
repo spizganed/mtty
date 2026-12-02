@@ -19,7 +19,6 @@ class NewSessionRulesTest {
     @Test fun sourceLabelNamesWhereTheModelRuns() {
         val m = Model("x", "X", group = "Go plan")
         assertEquals("Claude", sourceLabel("claude", m))
-        assertEquals("On this phone", sourceLabel("local", m))
         assertEquals("Go plan", sourceLabel("opencode", m))
         assertEquals("OpenCode", sourceLabel("opencode", Model("y", "Y")))
     }
@@ -43,7 +42,6 @@ class NewSessionRulesTest {
         assertEquals(listOf("low", "high"), effortsFor("claude_2", null, all))
         assertEquals(emptyList<String>(), effortsFor("claude", "glm-5", all))
         assertEquals(listOf("minimal"), effortsFor("pi", "a", all))
-        assertEquals(emptyList<String>(), effortsFor("local", "a", all))
         assertEquals(listOf("high", "low"), effortsFor("grok", "grok-4.7", all + ("grok" to models("grok-4.7", efforts = listOf("high", "low")))))
         val agy = Models(
             listOf(

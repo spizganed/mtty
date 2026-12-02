@@ -90,7 +90,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     GlassGroup(footer = if (filesMissing) "No Files app can open it. Install one, or open mtty Linux from the menu of any app that picks files." else null) {
         row {
             GlassRow("Open in System Files", icon = Icons.Rounded.FolderOpen, detail = "The Linux system and its home folder in the Files app.", chevron = true, enabled = inUse != null) {
-                filesMissing = !openInSystemFiles(context)
+                filesMissing = !openSystemFiles(context, "linux")
             }
         }
     }

@@ -1,6 +1,6 @@
 # mttyd protocol
 
-WebSocket messages between the app (or the `pt` test client) and mttyd. Settings, storage and Local AI messages: `docs/PROTOCOL-SETTINGS.md`. Chat items, attachments, agent capabilities and subagents: `docs/PROTOCOL-CHAT.md`. `mttyd/protocol.test.js` fails when code and these files drift apart.
+WebSocket messages between the app (or the `pt` test client) and mttyd. Settings and storage messages: `docs/PROTOCOL-SETTINGS.md`. Chat items, attachments, agent capabilities and subagents: `docs/PROTOCOL-CHAT.md`. `mttyd/protocol.test.js` fails when code and these files drift apart.
 
 ## Connection
 
@@ -43,8 +43,6 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `image` | `src` | Replies `image`. `src`: `tx:<id>` or an image file relative to the session folder |
 | `model` | `model` | Sends `/model <model>`. Claude Code also saves it as the default for new sessions |
 | `effort` | `level` | Sends `/effort <level>` |
-| `local-status` | | Replies one `local` for each model |
-| `local-install` | `model` | Starts the install of one Local AI model. Sends `local` on each output line |
 | `usage-refresh` | | Polls the plan usage of every signed-in Claude Code account now. The app sends it when the Usage screen opens. No reply: the `usage` message follows when the limits changed. Polls also run every 30 s while a client is connected (60 s after a 401; a 429 waits 60 s, doubling to 5 min, and then the interval stays 60 s) |
 | `claude-accounts` | | Replies `claude-accounts`: `main` and the extra accounts, each with `harness` (`claude`, `claude_<id>`), `name`, `signedIn` |
 | `claude-account-add` | `name` | Makes an account: folder `~/.claude-<id>`, harness `claude_<id>`, stored in `~/.config/mtty/claude-accounts.json`. Every client gets `claude-accounts` |
@@ -55,7 +53,6 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `project-new` | `name` | Makes `~/projects/<name>`. Replies `projects` |
 | `repos` | | Replies `repos`: the user's GitHub repos (`gh repo list`) |
 | `project-clone` | `repo` (`owner/name`) | Clones it into `~/projects/<name>` with `gh repo clone`. Replies `cloned` |
-| `ls` | `path` (relative to the home folder, or absolute) | Replies `dir`: the folder listing for the Files screen |
 | `open` | `path` (relative to `cwd`, `~/` or absolute; an optional `:line` or `:line:column` suffix), `cwd` | Replies `opened`: `{ path, dir, line }` (`line`: the number of the suffix, or null; the viewer opens at it). A path that is not there also tries the phone storage (`Download/...` in `/sdcard`), and a bare file name the nearest match under `cwd`, up to 4 folders deep, never in `node_modules` or `.git` (`openpath.js`). An error when nothing matches |
 | `history` | none | Replies `history`: `list` of `{ id, harness, cwd, title, modified, external, failed, project }`, earlier chats of every agent whose store mttyd reads (Claude Code, Codex, OpenCode, pi, Oh My Pi, Hermes, Antigravity) and the chats that the ACP agents list (Cursor, Grok, DeepSeek), newest first. `harness` of a Claude Code chat is the account that ran it last (its process files). `external` is `{ pid, since }` (`since`: epoch ms) for a chat that runs outside mtty now; `pid` is null when only a Codex rollout written in the last 30 s shows it. `failed` (Claude Code chats) is the error text of a run that never ran a turn (only a synthetic error reply, as a `claude -p` that failed to sign in), else null. `project` is the folder after a `projects` folder in `cwd` (any case, any machine) when `~/projects` has a folder of that name (`project-aliases.json` in the config folder maps old names), else null. A Claude Code chat with the entrypoint `sdk-cli` (a `claude -p` of a script or another agent) is not listed |
 | `chat-size` | `harness`, `id` | The size of a saved chat before a resume (`chatsize.js`). Replies `chat-size`: `id`, `harness`, `tokens`, `exact`, `window`. Claude Code and Codex: `exact` true, the context of the last turn (Claude: input, cache read, cache write and output of the last usage; Codex: the last `token_count`, with `window`). Other file stores: an estimate, the file size / 6. A chat in a database (OpenCode, Hermes) or not found: `tokens` null. The app asks before a resume of 100,000 tokens or more (`BIG_CHAT_TOKENS`) |
@@ -69,24 +66,15 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `history-search` | `q` (2 to 200 characters) | Searches the text of the messages of every chat, any case, newest first. Replies `history-search`: `q`, `more` (true: it stopped after 40 hits or 6 s) and `list` of `{ id, harness, cwd, title, modified, snippet, count }`. `snippet` is about 90 characters around the first hit, `count` the messages with a hit. File stores are read line by line (`search.js`); Hermes and OpenCode (its `session_message` rows and titles) are searched in their databases |
 | `usage-all` | | The plan limits of every account, for the Usage page of all agents. mttyd asks the usage API of each signed-in Claude Code account now (at most 8 s), then replies `usage-all`: `list` of `{ harness, agent (claude, codex), name, signedIn, stale (older numbers: no live answer), fiveHour, sevenDay (each `{ used_percentage, resets_at }` or null), windows (`{ label, used_percentage, resets_at }`), at (ms of the numbers, 0: none) }`. An account with no answer keeps the numbers of `limits.json`. Codex has no usage API: its row comes from the rate limits of its newest chat (rollout), and only when it has some |
 | `usage-history` | `days` (1 to 60, default 14) | Replies `usage-history`: `days`, oldest first, each `{ day (YYYY-MM-DD), agents: { <agent>: { input, output, cacheRead, cacheWrite, cost, turns } } }`. Also `models`, `projects` (folders) and `hours` (0 to 23, local time): `{ <key>: totals }` over the same days. From the transcripts of Claude Code (each account, subagents too), Codex, pi and Antigravity (`brain/*/.system_generated/logs/transcript.jsonl`), and the databases of OpenCode and Hermes (one record for each session and model, at its last use). `cost` only where the agent records it (pi, OpenCode, Hermes: its estimate). Grok, Cursor, Gemini CLI and DeepSeek Harness: none (no local record of tokens, or no format seen yet). The first scan reads the last 60 days; later scans read only what the files added (`usagehistory.js`, cache in `~/.cache/mtty/usage-history.json`) |
-| `voice-status` | | Replies `voice-status`. Offline speech (`voice.js`): sherpa-onnx in `~/.local/share/mtty/voice` |
-| `voice-install` | `model` (optional, default `en-20M`) | Installs the sherpa-onnx Node package (1.13.8) and the speech model. Every client gets `voice-status` at each step, with `error` when it fails |
-| `voice-remove` | | Deletes the engine and the models. Every client gets `voice-status` |
-| `voice-start` | `model` (optional) | Starts a dictation of this link. Replies `voice-text` (empty) |
-| `voice-audio` | `pcm` (base64 of 16 kHz 16-bit mono little-endian audio) | Replies `voice-text` with the words so far |
-| `voice-stop` | | Ends the dictation (adds 0.5 s of silence). Replies `voice-text` with `final: true` |
-| `voice-live-start` | | Starts voice mode on this link: from now `voice-audio` goes to it (Silero VAD and Moonshine, model `live`). Replies `voice-live` `ready`, or `error` |
-| `voice-live-stop` | | Ends voice mode; the speech so far ends its turn |
+| `voice-status` | | Replies `voice-status`. Offline text-to-speech (`voice.js`): the sherpa-onnx package in `~/.local/share/mtty/voice`, and the Doosha voices found |
+| `voice-install` | | Installs the sherpa-onnx Node package (1.13.8) that Piper and VITS voices need. Every client gets `voice-status` at each step, with `error` when it fails |
+| `voice-remove` | | Deletes the engine. Every client gets `voice-status` |
 | `voice-say` | `id`, `text`, `dir` (folder of a VITS or Piper voice: one `.onnx`, `tokens.txt`, `espeak-ng-data`; or a Doosha runtime folder), `speed` (0.5 to 2) | Replies `voice-speech` for each sentence, or for each chunk of a Doosha voice (24 kHz); Markdown and code blocks left out |
 | `subagent` | `tool`: the id of a tool call or delegate that starts a subagent; `session` (default: the followed one) | Checks cross-harness delegates (`mtty-delegate` / MCP `delegate`) first, then the native store (Claude Code, Codex, OpenCode, pi, Oh My Pi, Hermes, Antigravity). Replies `subagent`: `tool`, `found`, `title`, `harness`, `model`, `effort`, `delegateId`, `done`, `items`, and `stats` (`model`, `contextUsed`, `contextWindow`, `cacheTtl`, `cacheAt`, `turns`, `toolCalls`, `startedAt`, `endedAt`; epoch ms) |
 | `subagent-stop` | `id`: delegate id; `session` (default: the followed one) | Stops a running cross-harness delegate (`SIGTERM`) and replies `delegates` |
 | `new` with `resume` | `resume`: a Claude Code session id, for pi the name of a kept session file, for Codex a chat UUID, for OpenCode a `ses_` id | Starts the window with that chat: `--resume` (Claude Code), `-c` (pi), `codex resume <id>` or `opencode mini --session <id>`. With no `model` and no `effort`, the window gets the last model and effort of the chat from the store of its agent (`mttyd/stores.js`; Hermes keeps its own). A chat that runs outside mtty gets a window that follows it read only (no agent process; see `external` below) |
-| `cat` | `path` | Replies `file`: the text of a file, up to 1 MB |
+| `cat` | `path` | Replies `file`: the text of a file, up to 1 MB (the file viewer) |
 | `save` | `path` (a link: the file it names is written, the link stays), `text` (1 MB of UTF-8 or less), `mtime` (of the file as the editor loaded it) | Writes the text through a temp file and keeps the file mode. A file with another `mtime` is refused (an agent changed it). Replies `saved` or `save-error` |
-| `file-search` | `path` (a folder), `q` (plain text, 2 to 200 characters), `case` (true: the same case only) | Searches the text of the files under the folder with ripgrep (grep when rg is missing), hidden and git-ignored files too, never in `.git`, `node_modules`, `build`, `.gradle`, `dist`, `.venv`, `__pycache__`. At most 50 hits for each file and 300 in all, 15 s (`grepfiles.js`). A newer search of the connection drops the answer of an older one. Replies `file-search` |
-| `git-status` | `path` (any folder in the repo) | Replies `git-status` (`git.js`), or `git-error` with `op: "status"` |
-| `git-diff` | `path`, `file` (relative to the repo top), `staged` (the index against HEAD; default the work tree against the index), `full` (the whole file as context) | Replies `git-diff`, or `git-error` with `op: "diff"`. An untracked file diffs against `/dev/null` |
-| `git-apply` | `path`, `file`, `action` (`stage`, `unstage`, `revert`), `hunk` (index; none: the whole file), `header` (the `@@` line of that hunk as the app saw it) | One hunk goes through `git apply` (`--cached` to stage, `--cached -R` to unstage, `-R` to revert). A hunk with another `header` is refused (the file changed). Revert of a whole file runs `git checkout --` (staged changes stay); an untracked file moves to `~/.local/share/mtty/trash` (a copy and a delete across file systems). Replies `git-applied` (`root`, `file`, `action`, `hunk`, `trashed`), or `git-error` with `op` set to the action |
 | `project-trash` | `name` | Moves the folder to `~/.local/share/mtty/trash`. Nothing is deleted. Replies `trashed`, then `projects` |
 | `workspace-add`, `workspace-remove` | `path` | Saves or drops a folder in `~/.config/mtty/workspaces.json`. Replies `projects` (an entry has `saved`) |
 | `workspace-find` | none | Finds git repos in `$HOME`, 4 levels deep. Replies `workspace-found` with `list` |
@@ -99,10 +87,8 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 
 | `t` | Fields |
 | --- | --- |
-| `voice-status` | `ready`, `installing` (the step, or null), `models: [{ id, label, size, installed }]`, `bytes`, `error` (optional) |
-| `voice-text` | `text` (lower case), `final`; `error` when the dictation cannot start (no model) |
+| `voice-status` | `ready` (the package is installed), `installing` (the step, or null), `bytes`, `voices: [{ name, dir }]` (Doosha runtimes found), `error` (optional) |
 | `voice-speech` | `id`, `pcm` (base64, 16-bit mono), `rate`, `last`; or `error` and `last` |
-| `voice-live` | `ev`: `ready`, `speech` (speech starts: the app stops Read Aloud), `turn` with `text` (a finished turn: a sentence end, or 0.7 s more of silence), `error` with `error` |
 | `agent-key` | `id`, `ok`, `error` | The answer to `agent-key` |
 | `sessions` | `list`: sessions; `harness`: harness names. Each session and each entry of `agents` has `caps` (booleans from `mttyd/agents.js`; a missing key is false; `terminalChat`: mttyd reads the chat of a terminal window of the agent). Each session has `project`, the same as in `history` |
 | `created` | `session` |
@@ -117,15 +103,9 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `detached` | `session` (its terminal ended) |
 | `killed` | `session` (the app hides the row at `kill`; a row still listed after 5 s comes back with an error) |
 | `projects` | `list`: `{ name, path, git, modified, icon? }` |
-| `dir` | `path` (absolute), `parent` (null at `/`), `entries`: `{ name, dir, size, mtime }` (`mtime`: epoch ms), folders first |
 | `file` | `path`, `size`, `mtime`, `binary`; `truncated`, `utf8` (false: the bytes are not valid UTF-8; the editor stays read only) and `text` (empty for a binary file) |
-| `file-search` | `path` (resolved), `q`, `case`, `hits`: `{ file (relative to path), line, text (300 characters at most) }`, `more` (true: cut at 300 hits or by the time limit), `error` (a bad query) |
 | `saved` | `path`, `mtime`: the answer to `save` |
 | `save-error` | `path`, `error` |
-| `git-status` | `path`, `repo` (false outside a repo: no other field); `root`, `branch` (`HEAD` when detached), `ahead`, `behind`, `files`: `{ path, x, y, kind, staged, unstaged, old }`. `x` and `y` are the two letters of `git status --porcelain`; `kind` is `modified`, `added`, `deleted`, `renamed`, `untracked` or `conflict`; `old` is the earlier name of a rename. Untracked files are listed one by one |
-| `git-diff` | `root`, `file`, `staged`, `full`, `truncated` (the diff text was cut at 1 MB), `binary`, `added`, `removed`, `head` (the header lines), `hunks`: `{ header, oldStart, oldLines, newStart, newLines, section, lines }`; a line is `{ k, t, o, n, noEol }`: `k` is `" "`, `"+"` or `"-"`, `o` and `n` the old and new line numbers (0 when the line has none) |
-| `git-applied` | `root`, `file`, `action`, `hunk`, `trashed` (where a reverted new file went) |
-| `git-error` | `op` (`status`, `diff`, or the action of `git-apply`), `path`, `file`, `error`: the last lines of the git error |
 | `trashed` | `name`, `to` |
 | `repos` | `list`: `{ nameWithOwner, isPrivate, description, updatedAt }` |
 | `cloned` | `name` |
@@ -136,7 +116,6 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `usage` | `session`; `usage`: `{ fiveHour, sevenDay, context, model, modelId, effort, cost, tokens, windows }` or null. Claude Code: from the status line JSON, plus one model's weekly window ("Fable (7 days)") in `windows`. Codex: rollout `rate_limits` (300 minutes or less is `fiveHour`, 10080 is `sevenDay`, any other goes in `windows` as `{ label, used_percentage, resets_at }`). OpenCode: `cost` (dollars, 0 on a plan) and `tokens` from `opencode session export`. pi: the same two, summed from the chat file. A new connection gets it again. `fiveHour` and `sevenDay` are `{ used_percentage, resets_at }`; `context` is the status line `context_window` object. Claude Code plan limits are live: mttyd polls the usage API (`usage-refresh`) and the newest sample wins by its own time (a status line: the time of its last request). The usage message is sent again when a poll changes the limits. On a 401 the poll data is stale and the status line numbers show |
 | `commands` | `list`: `{ name, description }`: built-ins, then skills and command files of `~/.claude` and `<project>/.claude` |
 | `image` | `src`; `mime` and `data` (base64), or `error` |
-| `local` | `model`, `name`, `size`, `gpu`; `state`: `none`, `installing`, `ready` or `failed`; `line`: the last output line of the install |
 | `models` | `harness`; `list`: `{ id, name, group, note, usable, efforts }` (`efforts` only for Codex, from `~/.codex/models_cache.json`); `efforts`; `ready`: false while the harness has no login; `info`: text for the Settings list |
 | `alert` | `session`, `kind` (`done` or `waiting`), `title`, `text`, `reply` (a done alert: the last reply, at most 300 characters; for Claude Code, and for chat only of every agent): to every app |
 | `error` | `error`, `id` |
@@ -158,7 +137,6 @@ The status line command saves the status JSON to `~/.cache/mtty/status/<session>
 
 ## Harnesses
 
-`local` lists the Local AI models (table `LOCAL_MODELS` in `server.js`). Each runs on the CPU in its own llama.cpp server. The first install builds llama.cpp and downloads the model.
 The table `HARNESS` in `server.js` maps harness names to commands. `~/.config/mtty/harness.json` adds or overrides names.
 A command with `CLAUDE_CONFIG_DIR=<dir> claude` is a Claude Code account of its own: own login and chats, shared `CLAUDE.md`, skills, commands, agents and project memory with `~/.claude`.
 Tmux sessions use their own server: `tmux -L mtty attach`. mttyd removes `SSH_*`, `CLAUDE*` and `TMUX*` from the window environment.

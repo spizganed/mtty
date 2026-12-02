@@ -128,7 +128,7 @@ sealed interface ChatItem {
         override val id: String, val text: String, val ts: Long? = null, override val key: String = id,
         val cid: String? = null, val send: Send? = null, val error: String? = null, val images: List<String> = emptyList(),
     ) : ChatItem
-    data class Reply(override val id: String, val text: String, val ts: Long? = null, val speed: Double? = null, override val key: String = id) : ChatItem
+    data class Reply(override val id: String, val text: String, val ts: Long? = null, override val key: String = id) : ChatItem
 
     /** The thinking of the model. The id "live-think" is the part that streams now; the transcript item replaces it ([mergeThinking]). */
     data class Thinking(override val id: String, val text: String, val ts: Long? = null, override val key: String = id) : ChatItem
@@ -238,8 +238,6 @@ data class Usage(
 /** [group] and [note] are for the Settings list; an unusable model is on a route the harness cannot use. */
 data class Model(val id: String, val name: String, val group: String = "", val note: String = "", val usable: Boolean = true, val efforts: List<String> = emptyList(), val hasEfforts: Boolean = false)
 
-/** The models of one harness. [ready] is false while the harness has no login, for example no OpenCode Go key. */
-/** One optional Local AI model. [state] is "none", "installing", "ready" or "failed"; [line] is the last output line. */
 /** The scroll state of a tmux pane. [pos] counts lines up from the bottom; [hist] is the lines above the screen. */
 data class Scrollbar(val mode: Boolean = false, val pos: Int = 0, val hist: Int = 0, val rows: Int = 0)
 
@@ -374,6 +372,7 @@ internal fun mergeThinking(items: List<ChatItem>, think: ChatItem.Thinking, keys
 internal fun keyOf(keys: Map<String, String>, id: String, items: List<ChatItem>): String =
     keys[id]?.takeIf { k -> items.none { it.key == k } } ?: id
 
+/** The models of one harness. [ready] is false while the harness has no login, for example no OpenCode Go key. */
 data class Models(val list: List<Model>, val efforts: List<String>, val ready: Boolean, val info: String = "")
 
 /** A slash command for the chat box hints. */
@@ -403,7 +402,6 @@ private fun harnessLabelOf(id: String) = when (id) {
     "openrouter" -> "Claude Code · OpenRouter"
     "pi" -> "Oh My Pi"
     "pimono" -> "pi"
-    "local" -> "Oh My Pi · on this phone"
     "codex" -> "Codex"
     "hermes" -> "Hermes"
     "antigravity" -> "Antigravity"
@@ -421,7 +419,6 @@ fun harnessHint(id: String) = when (id) {
     "opencode" -> "An open coding agent. Free models need no account. Slow with a model on this phone."
     "pi" -> "Pi with tools built in: LSP, subagents, web search. Cloud models need a key in Settings."
     "pimono" -> "The small agent that Oh My Pi forks. Cloud models need a key in Settings."
-    "local" -> "Oh My Pi on a model that runs on this phone. No account. Small models struggle with long tasks."
     "hermes" -> "The self-improving agent of Nous Research. Chat or terminal. Sign In sets its provider."
     "antigravity" -> "Google's terminal coding agent. It replaced Gemini CLI. Sign in with a Google account in the terminal, or add a Google Gemini key in the Oh My Pi accounts."
     "cursor" -> "Cursor's coding agent. Chat or terminal. Needs a Cursor account: run cursor-agent login in a Cursor terminal."
@@ -488,17 +485,9 @@ class Mttyd(private val url: String) {
     val usageHistory = MutableStateFlow<UsageHistory?>(null)
     /** The plan limits of each Claude Code account and of Codex, for the Usage page of all agents (usage-all). */
     val usageAll = MutableStateFlow<List<AccountUsage>?>(null)
-    /** The processes of the Linux system (`procs`), for the Processes page. */
-    val procs = MutableStateFlow<Procs?>(null)
-    /** The metrics of one range (`metrics`: series and summary), for the Metrics page. */
-    val metrics = MutableStateFlow<JSONObject?>(null)
-    /** Offline speech (mttyd/voice.js): the state of the install, and the listeners of a dictation and of Read Aloud. */
+    /** Offline text-to-speech (mttyd/voice.js): the state of the install, and the listener of Read Aloud. */
     val voiceStatus = MutableStateFlow<VoiceStatus?>(null)
-    @Volatile var onVoiceText: ((String, Boolean) -> Unit)? = null
-    @Volatile var onVoiceError: ((String) -> Unit)? = null
     @Volatile var onVoiceSpeech: ((JSONObject) -> Unit)? = null
-    /** The events of voice mode (`voice-live`: ready, speech, turn, error); [LiveVoice] sets it. */
-    @Volatile var onVoiceLive: ((JSONObject) -> Unit)? = null
 
     /** The steps of the subagent that the app asked for last ([askSubagent]). Null until mttyd answers. */
     val subagent = MutableStateFlow<Subagent?>(null)
@@ -509,7 +498,7 @@ class Mttyd(private val url: String) {
     fun askSubagent(tool: String) = send("subagent", "tool" to tool)
     /** Stops a running cross-harness delegate by id. */
     fun stopSubagent(id: String) = send("subagent-stop", "id" to id)
-    // Until mttyd sends its list. Local models are not in it: they show only once a model is installed.
+    // Until mttyd sends its list.
     val harness = MutableStateFlow(listOf("claude", "opencode", "shell"))
     /** The attached session as mttyd last reported it. */
     val current = MutableStateFlow<Session?>(null)
@@ -563,16 +552,11 @@ class Mttyd(private val url: String) {
     /** The git accounts and the Claude Code accounts. */
     val accountSetup = AccountSetupClient(this)
 
-    /** The Local AI models, their live stats and the pi providers. */
-    val localAi = LocalAiClient(this)
+    /** The pi providers. */
+    val piClient = PiClient(this)
 
-    /** The file browser. */
-    val files = FilesClient(this)
-    /** The Changes screen: git status, diffs and hunk actions. */
-    val git = GitClient(this)
-
-    /** The Hugging Face search: results, the files of one repo, and the last error. */
-    val hf = HuggingFaceClient(this)
+    /** The file viewer: the open file and the answers to a save. */
+    val viewer = ViewerClient()
 
     /** Model lists by harness name. */
     val models = MutableStateFlow<Map<String, Models>>(emptyMap())
@@ -691,7 +675,7 @@ class Mttyd(private val url: String) {
                 // The requests for state that came while the link was down.
                 pending.drain().forEach { webSocket.send(it) }
                 flushQueued(webSocket)
-                localAi.refresh()
+                piClient.refresh()
                 // A request that the drop lost: ask again for each image that still loads.
                 images.filterValues { it is Pic.Loading }.keys.forEach { send("image", "src" to it) }
             }.let {}
@@ -759,8 +743,8 @@ class Mttyd(private val url: String) {
                 settling = null
             }
         }
-        if (storage.handle(type, m) || hf.handle(type, m) || ocAuth.handle(type, m) || agentSetup.handle(type, m) ||
-            accountSetup.handle(type, m) || localAi.handle(type, m) || files.handle(type, m) || git.handle(type, m)
+        if (storage.handle(type, m) || ocAuth.handle(type, m) || agentSetup.handle(type, m) ||
+            accountSetup.handle(type, m) || piClient.handle(type, m) || viewer.handle(type, m)
         ) return
         when (type) {
             "opened" -> events.tryEmit(Event.Opened(m.getString("path"), m.getBoolean("dir"), m.optInt("line").takeIf { it > 0 }))
@@ -840,14 +824,9 @@ class Mttyd(private val url: String) {
             "voice-status" -> voiceStatus.value = VoiceStatus(
                 m.optBoolean("ready"), m.optString("installing").takeIf { !m.isNull("installing") && it.isNotEmpty() }, m.optLong("bytes"),
                 m.optString("error").ifEmpty { null },
-                m.optJSONArray("models")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).let { o -> VoiceModel(o.getString("id"), o.optString("label"), o.optString("size"), o.optBoolean("installed")) } } } ?: emptyList(),
                 m.optJSONArray("voices")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).let { o -> FoundVoice(o.optString("name"), o.getString("dir")) } } } ?: emptyList(),
             )
-            "voice-text" -> if (m.has("error")) onVoiceError?.invoke(m.getString("error")) else onVoiceText?.invoke(m.optString("text"), m.optBoolean("final"))
             "voice-speech" -> onVoiceSpeech?.invoke(m)
-            "voice-live" -> onVoiceLive?.invoke(m)
-            "procs" -> procs.value = parseProcs(m)
-            "metrics" -> metrics.value = m
             "usage-all" -> {
                 val list = m.getJSONArray("list")
                 usageAll.value = (0 until list.length()).map { i ->
@@ -1061,14 +1040,13 @@ class Mttyd(private val url: String) {
         "text" -> {
             val id = o.getString("id")
             val ts = o.optLong("ts").takeIf { it > 0 }
-            val speed = o.optDouble("speed", -1.0).takeIf { it >= 0 }
             // The final reply takes the row key of the live bubble. Each live bubble has its own key.
             val liveIdx = items.indexOfFirst { it is ChatItem.Reply && it.id == "live" }
             val staleLive = id == "live" && liveIdx >= 0 && items.subList(liveIdx + 1, items.size).any {
                 (it is ChatItem.User && !it.id.startsWith(PENDING)) || it is ChatItem.Tool
             }
             val live = if (liveIdx >= 0 && !staleLive) items[liveIdx] as ChatItem.Reply else null
-            val reply = ChatItem.Reply(id, o.getString("text"), ts, speed, live?.key ?: if (id == "live") "live-${liveSeq++}" else keyOf(rowKeys, id, items))
+            val reply = ChatItem.Reply(id, o.getString("text"), ts, live?.key ?: if (id == "live") "live-${liveSeq++}" else keyOf(rowKeys, id, items))
             if (live != null && id != "live") rowKeys[id] = live.key
             // The final reply takes the place of the live bubble: a tool call that came after the live text stays below it.
             val same = items.indexOfLast { it is ChatItem.Reply && it.id == id }
@@ -1433,7 +1411,7 @@ internal class PendingRequests {
     /** Keeps [text] when [type] is a request for state. False: the caller sends it as it is. */
     @Synchronized fun keep(type: String, harness: String?, text: String): Boolean {
         if (type !in KEPT) return false
-        val key = if (type == "models" || type == "git-status") "$type:${harness.orEmpty()}" else type
+        val key = if (type == "models") "$type:${harness.orEmpty()}" else type
         waiting.remove(key)
         waiting[key] = text
         return true
@@ -1443,7 +1421,7 @@ internal class PendingRequests {
     @Synchronized fun drain(): List<String> = waiting.values.toList().also { waiting.clear() }
 
     companion object {
-        val KEPT = setOf("commands", "models", "follow", "list", "history", "agents", "git-status", "usage-all", "usage-refresh", "usage-history", "schedules")
+        val KEPT = setOf("commands", "models", "follow", "list", "history", "agents", "usage-all", "usage-refresh", "usage-history", "schedules")
     }
 }
 

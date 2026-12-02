@@ -2,30 +2,6 @@
 
 export const DAY_MS = 86_400_000;
 
-/** The name after "## " in the first line of `git status --porcelain -b`. Null: no name (a detached HEAD). */
-export function headName(line) {
-  const text = String(line || '').replace(/^## /, '');
-  if (text.startsWith('HEAD (no branch)')) return null;
-  const fresh = text.match(/^No commits yet on (\S+)/);
-  if (fresh) return fresh[1];
-  return text.split(/\.\.\.| /)[0] || null;
-}
-
-/**
- * The summary of one repo from `git status --porcelain -b` and `git log -1 --format=%ct`:
- * the name of the head, the number of changed files and the time of the last commit (ms, 0: none).
- */
-export function gitSummary(statusOut, logOut) {
-  const lines = String(statusOut || '').split('\n').filter(Boolean);
-  const head = lines.find(l => l.startsWith('## '));
-  const sec = Number(String(logOut || '').trim());
-  return {
-    head: head ? headName(head) : null,
-    changed: lines.filter(l => !l.startsWith('## ')).length,
-    last: Number.isFinite(sec) && sec > 0 ? sec * 1000 : 0,
-  };
-}
-
 /** The entries of [list] (`{ path, newest }`, newest = ms of the newest file in it) that no file touched for [maxAge] ms. */
 export function oldPaths(list, now, maxAge = DAY_MS) {
   return list.filter(e => Number.isFinite(e.newest) && now - e.newest >= maxAge).map(e => e.path);

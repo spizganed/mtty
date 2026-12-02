@@ -21,7 +21,7 @@ data class SvcEntry(
     val restart: Boolean,
     val env: Map<String, String>,
     val error: String? = null,
-    /** A feature of the app (Syncthing, Tailscale): the app defines it, its own page drives it, the Services screen hides it. */
+    /** A feature of the app (Tailscale): the app defines it, its own page drives it, the Services screen hides it. */
     val feature: Boolean = false,
 )
 
@@ -202,7 +202,7 @@ object ServicesToml {
 
 /**
  * The services of services.toml and their processes. The app starts each one in the Linux system with fastroot, the
- * same way it starts Syncthing. The file is the list: a change there reloads this screen at once.
+ * same way it starts Tailscale. The file is the list: a change there reloads this screen at once.
  */
 class Services(private val context: Context, private val userland: Userland) {
     val list = MutableStateFlow<List<SvcEntry>>(emptyList())
@@ -282,9 +282,6 @@ class Services(private val context: Context, private val userland: Userland) {
         lane(id).execute { stopNow(id) }
     }
 
-    /** Stops [id] for a reason that is not the user (no network): the row shows [reason]. */
-    fun pause(id: String, reason: String) { lane(id).execute { stopNow(id); setReason(id, reason) } }
-
     fun restart(id: String) {
         lane(id).execute {
             stopNow(id)
@@ -304,11 +301,6 @@ class Services(private val context: Context, private val userland: Userland) {
         val s = list.value.firstOrNull { it.id == id } ?: return
         if (s.error != null) return
         if (procs[id]?.isAlive == true) return
-        // Syncthing on mobile data waits for Wi-Fi, unless the user allows mobile data (SyncNetwork).
-        if (id == "syncthing" && (context.applicationContext as App).syncNetwork.blocked()) {
-            (context.applicationContext as App).syncNetwork.wait(id)
-            setState(id, SvcState.Stopped); setReason(id, SyncNetwork.WAIT_TEXT); notifyState(); return
-        }
         // A copy that this app process does not know (a start before an app restart, or a stop that failed) goes first.
         if (userland.serviceRunning(id)) {
             userland.killService(id)
@@ -405,16 +397,10 @@ class Services(private val context: Context, private val userland: Userland) {
     private val prefs get() = context.getSharedPreferences("mtty", Context.MODE_PRIVATE)
 
     /**
-     * The features of the app that run as services: Syncthing and Tailscale, once installed. Their own pages start,
-     * stop and set them up; "start with the app" is a choice of the app ("sync", "ts"), not a line of services.toml.
+     * The features of the app that run as services: Tailscale, once installed. Their own pages start,
+     * stop and set them up; "start with the app" is a choice of the app ("ts"), not a line of services.toml.
      */
     private fun features(): List<SvcEntry> = buildList {
-        if (userland.syncthingInstalled()) add(SvcEntry(
-            id = "syncthing", label = "Syncthing",
-            command = SYNCTHING_FIX + "syncthing serve --no-browser --no-upgrade --home=/root/.config/syncthing --gui-address=127.0.0.1:$SYNC_PORT",
-            cwd = "/root", port = SYNC_PORT, autostart = prefs.getBoolean("sync", false), restart = true,
-            env = mapOf("STNOUPGRADE" to "1", "STNORESTART" to "1", "STNODEFAULTFOLDER" to "1") + SYNCTHING_PROXY, feature = true,
-        ))
         if (userland.tailscaleInstalled()) add(SvcEntry(
             id = "tailscale", label = "Tailscale", command = userland.tailscaledCommand, cwd = "/root", port = null,
             autostart = prefs.getBoolean("ts", false), restart = true, env = emptyMap(), feature = true,
@@ -422,15 +408,13 @@ class Services(private val context: Context, private val userland: Userland) {
     }
 
     /**
-     * Older versions kept Syncthing and Tailscale in services.toml, and a user can have an own entry that runs one of
-     * them. Each such entry leaves the file: its autostart becomes the choice of the app, and its process ends, so the
+     * Older versions kept Tailscale in services.toml, and a user can have an own entry that runs it. Such an entry leaves the file: its autostart becomes the choice of the app, and its process ends, so the
      * feature starts the only copy. Returns the new text of the file.
      */
     private fun moveFeatures(text: String): String {
         var t = text
         for (e in ServicesToml.parse(text)) {
             val key = when {
-                e.id == "syncthing" || "syncthing serve" in e.command -> "sync"
                 e.id == "tailscale" || "tailscaled" in e.command -> "ts"
                 else -> continue
             }
@@ -499,7 +483,7 @@ class Services(private val context: Context, private val userland: Userland) {
 
     fun save(s: SvcEntry) {
         if (s.feature) {
-            prefs.edit().putBoolean(if (s.id == "syncthing") "sync" else "ts", s.autostart).apply()
+            prefs.edit().putBoolean("ts", s.autostart).apply()
             refreshFeatures()
             return
         }
@@ -573,26 +557,9 @@ class Services(private val context: Context, private val userland: Userland) {
         const val QUICK_MS = 10_000L
         const val RESTART_MS = 2_000L
         const val MAX_QUICK_FAILS = 5
-        /**
-         * Syncthing reaches the tailnet (100.x) through the proxy of the Tailscale service. With Tailscale off, the dial
-         * falls back to a direct one (Syncthing does that unless ALL_PROXY_NO_FALLBACK is set). The local network stays direct.
-         */
-        val SYNCTHING_PROXY = mapOf(
-            "ALL_PROXY" to "socks5://127.0.0.1:$TS_SOCKS",
-            "NO_PROXY" to "127.0.0.1,localhost,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fe80::/10",
-        )
         /** The ids of the features of the app: services.toml cannot hold an entry with one of them. */
-        val FEATURES = setOf("syncthing", "tailscale")
+        val FEATURES = setOf("tailscale")
 
-        /**
-         * Syncthing hung on the phone: a call that lists the network interfaces (a netlink RTM_GETADDR dump) never returned
-         * under proot. fastroot fakes netlink in its own way (translate.c), so this fix is only a guard now. Syncthing makes it for each "default" listen address (0.0.0.0) in /rest/system/status and in the
-         * announcements, and a config change then waits for the lock that the call holds. Proven with a goroutine dump and
-         * 300 loops of config changes with no hang. Fix: a listen address with a fixed host, and no local discovery. The
-         * phone dials its peers (Tailscale address in the device entry), so it needs no inbound listener. Runs before each start.
-         */
-        private const val SYNCTHING_FIX =
-            "f=/root/.config/syncthing/config.xml; [ -f \$f ] && sed -i 's#<listenAddress>default</listenAddress>#<listenAddress>tcp://127.0.0.1:22000</listenAddress>#; s#<localAnnounceEnabled>true<#<localAnnounceEnabled>false<#' \$f; "
         /** How long a stop waits for the processes of a service to end. */
         const val GONE_MS = 5_000L
     }

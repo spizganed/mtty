@@ -26,7 +26,6 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
@@ -119,7 +118,6 @@ internal fun BackupSettings() {
     var encrypt by remember { mutableStateOf(prefs.getBoolean("backupEncrypt", true)) }
     // The passphrase dialog: it opens when an encrypted backup starts. The passphrase is never stored.
     var asking by remember { mutableStateOf(false) }
-    var withModels by remember { mutableStateOf(false) }
     var folder by remember { mutableStateOf(prefs.getString("backupDir", null)?.let(Uri::parse)) }
     var backUpAfterPick by remember { mutableStateOf(false) }
     var lastFull by remember { mutableStateOf(prefs.getLong("lastFullBackup", 0L)) }
@@ -158,7 +156,7 @@ internal fun BackupSettings() {
             val file = DocumentsContract.createDocument(r, parent, "application/octet-stream", name)
                 ?: error("The folder does not take a new file. Pick another folder.")
             val warn = try {
-                r.openOutputStream(file)!!.use { out -> Backup.export(context, out, secret, withModels) { BackupJob.progress("Writing the backup · ${mb(it)}") } }
+                r.openOutputStream(file)!!.use { out -> Backup.export(context, out, secret) { BackupJob.progress("Writing the backup · ${mb(it)}") } }
             } catch (e: Exception) {
                 Logs.tryLog("Backup", "delete of the half file") { DocumentsContract.deleteDocument(r, file) } // no half file stays in the folder
                 throw e
@@ -170,7 +168,7 @@ internal fun BackupSettings() {
         }
     }
     fun backUpToCloud(secret: CharArray?) {
-        BackupJob.start(app, "Writing the backup", canCancel = true) { CloudBackup.backUpNow(context, secret, withModels) { BackupJob.progress(it) } }
+        BackupJob.start(app, "Writing the backup", canCancel = true) { CloudBackup.backUpNow(context, secret) { BackupJob.progress(it) } }
     }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val after = backUpAfterPick
@@ -241,7 +239,6 @@ internal fun BackupSettings() {
                 encrypt = it; prefs.edit().putBoolean("backupEncrypt", it).apply()
             }
         }
-        row { GlassToggleRow("Local AI models", "1 to 5 GB for each model.", withModels, icon = Icons.Rounded.Memory, enabled = !job.busy) { withModels = it } }
     }
 
     GlassGroup(header = "Nightly", footer = "A small file with settings, chats and unpushed work, in the same folder, while the phone charges. No logins and no keys. The newest ${SmallBackup.KEEP} stay.") {

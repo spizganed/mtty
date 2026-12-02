@@ -554,7 +554,7 @@ fun GlassStepper(canDown: Boolean, canUp: Boolean, onDown: () -> Unit, onUp: () 
  * A dialog window that fades in, and fades out when it asks to close (Back, a tap outside, or [content] calling the
  * `close` it gets). [onDismiss] runs after the fade out. Role: dialog.
  * [page] true: the window is a page, not a dialog. It slides in from the end edge on the push spring and slides out the same way
- * (Reduce Motion: the fade). Use it for a page that opens over the screens (Processes, Metrics).
+ * (Reduce Motion: the fade). Use it for a page that opens over the screens.
  */
 @Composable
 internal fun FadeDialog(
@@ -591,13 +591,13 @@ internal fun FadeDialog(
         return
     }
     Dialog(close, properties) {
-        // A dialog is its own window: its frames go to the metrics too (AppMetrics).
+        // A dialog is its own window: its frames go to the performance hint too (Hint).
         val view = androidx.compose.ui.platform.LocalView.current
         androidx.compose.runtime.DisposableEffect(view) {
             val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
             // A page has no dim of its own: it slides over the screens.
             if (page) window?.setDimAmount(0f)
-            val stop = window?.let { AppMetrics.attach(it) }
+            val stop = window?.let { Hint.attach(it) }
             onDispose { stop?.invoke() }
         }
         // A dialog that closes takes no more touches: a swipe that came in while its panel slid out tapped a row under the finger

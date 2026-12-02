@@ -60,7 +60,7 @@ internal fun scannedText(at: Long): String {
 
 internal fun shortPath(p: String) = p.replace(Regex("^/root(?=/|$)"), "~")
 
-// Storage has two parts on the Files screen (Files.kt): the files (Projects or the whole Linux system) and Space. Every delete asks first.
+// Storage has one page (StoragePage.kt): the entries that open the system Files app, and Space. Every delete asks first.
 
 /** A question before a clean or a delete: the title names what goes and its size. */
 private class CleanAsk(val title: String, val detail: String, val go: () -> Unit)

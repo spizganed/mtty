@@ -10,9 +10,9 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * Wi-Fi only for sync (docs/SERVICES.md): Syncthing and mtty sync run only on a network that is not metered (Wi-Fi,
- * Ethernet), unless the user allows mobile data. On a metered network this stops them and remembers them; on Wi-Fi it
- * starts the ones it stopped. A start on a metered network waits for Wi-Fi.
+ * Wi-Fi only for sync (docs/SERVICES.md): mtty sync runs only on a network that is not metered (Wi-Fi,
+ * Ethernet), unless the user allows mobile data. On a metered network this stops it and remembers it; on Wi-Fi it
+ * starts it again. A start on a metered network waits for Wi-Fi.
  */
 class SyncNetwork(private val app: App) {
     private val prefs = app.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
@@ -20,7 +20,7 @@ class SyncNetwork(private val app: App) {
     val metered = MutableStateFlow(false)
     /** True while the phone has a network that reaches the internet (Android checked it). The chat says when it is false. */
     val online = MutableStateFlow(true)
-    /** The syncs that wait for Wi-Fi: "syncthing" (a service) and "mtty-sync". */
+    /** The syncs that wait for Wi-Fi: "mtty-sync". */
     private val waiting = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     var mobileData: Boolean
@@ -55,13 +55,10 @@ class SyncNetwork(private val app: App) {
     fun apply() {
         Thread {
             if (blocked()) {
-                val st = app.services.state("syncthing")
-                if (st == SvcState.Running || st == SvcState.Starting) { waiting += "syncthing"; app.services.pause("syncthing", WAIT_TEXT) }
                 if (app.mttySync.running()) { waiting += "mtty-sync"; app.mttySync.stop() }
                 if (waiting.isNotEmpty()) Logs.i("SyncNetwork", "mobile data: paused ${waiting.joinToString()}")
             } else {
                 val ids = waiting.toList(); waiting.clear()
-                if ("syncthing" in ids) app.services.start("syncthing")
                 if ("mtty-sync" in ids) app.mttySync.start()
                 if (ids.isNotEmpty()) Logs.i("SyncNetwork", "Wi-Fi: started ${ids.joinToString()}")
             }

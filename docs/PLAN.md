@@ -29,12 +29,11 @@ Built: the phantom process killer (Android 12 and later). The app reads the sett
 ## Network
 
 - Tailscale: `tailscaled` runs in userspace mode inside the userland. SSH comes from Tailscale SSH (Servers, Tailscale, Set up). No sshd.
-  - Outgoing connections to tailnet peers go through the SOCKS5 proxy of tailscaled (port 1055 in the release app). Syncthing uses `ALL_PROXY`.
+  - Outgoing connections to tailnet peers go through the SOCKS5 proxy of tailscaled (port 1055 in the release app).
   - With the Tailscale app and tailscaled both on, the phone shows twice in the tailnet.
 - No port below 1024 (Android gives no app that right). Dev servers use 8080 and up; `tailscale serve` can map 443. All apps share one network, so a port another app uses is not free.
 - LAN access is a separate switch. The default is key login only.
 - No `ping` (no raw sockets), no `systemd` (mttyd starts the services), no Docker. Every distro package is arm64: x86-only programs do not run (for example Google's `aapt2`; Android builds need the arm64 one).
-- Syncthing runs in the userland of the release app. A native screen shows folders, devices and sync state through the REST API on the loopback port `SYNC_PORT` (18384 release, 28384 Dev).
 
 ## Harnesses
 
@@ -44,13 +43,13 @@ Go serves some models on its Anthropic route, so Claude Code uses them with no p
 
 ## Screens
 
-- **Main:** top bar (sessions button; one pill with the folder and, under it, the agent icon and the chat title; usage ring; More menu with Changes and the terminal or chat switch), the chat or terminal, prompt card, the model chip (model and effort, a tap changes them), composer. The empty screen has two buttons and the newest chats.
+- **Main:** top bar (sessions button; one pill with the folder and, under it, the agent icon and the chat title; usage ring; the terminal or chat switch), the chat or terminal, prompt card, the model chip (model and effort, a tap changes them), composer. The empty screen has two buttons and the newest chats.
 - **Chat:** bubbles, live streaming, thinking cards, tool cards, diffs, images, error cards, file links.
 - **Terminal:** the editable keys row (Esc, Tab, Shift-Tab, Ctrl, Alt, Ctrl-C, arrows, `/ @ | ~ -`; Ctrl and Alt latch for one key) and orange links. Settings, Terminal and windows, Keys row adds keys: a label and the text to send (`\e` Escape, `\t` Tab, `^D` Ctrl+D).
-- **Others:** image viewer, Files (viewer with find, editor), Changes (git diff, stage and revert per hunk), History, Guides, Settings (a list of pages), New session (project, agent, model list, effort). Sheets are for short pickers only: model, effort, mode, usage, keys.
-- **Guides:** each has a "Copy prompt" button (a prompt for a coding agent on the user's PC that does the setup), then the manual steps. Guides: always-on ADB and Tailscale with SSH and Syncthing between PC and phone.
+- **Others:** image viewer, Files (viewer with find, editor), History, Guides, Settings (a list of pages), New session (project, agent, model list, effort). Sheets are for short pickers only: model, effort, mode, usage, keys.
+- **Guides:** each has a "Copy prompt" button (a prompt for a coding agent on the user's PC that does the setup), then the manual steps. Guides: always-on ADB and Tailscale with SSH between PC and phone.
 
-Planned: share into mtty from other apps, a Files explorer for `/sdcard`, a tree of subagents.
+Planned: share into mtty from other apps, a tree of subagents.
 
 ## Projects and sessions
 
@@ -65,10 +64,6 @@ Planned: share into mtty from other apps, a Files explorer for `/sdcard`, a tree
 
 Goal: an agent hands work to an agent of another harness, and the app shows every running subagent. Now: the environment note says an agent can start others from the shell (`claude -p`, `pi -p`, `opencode run`, `codex exec`) and must say what it started. The app does not see such a run.
 Plan: (1) a `mtty` command: `spawn <harness> "<task>"`, `list`, `read <id>`, `send <id> "<text>"`, over the mttyd socket; (2) mttyd records the parent of each child, and the Chats page shows children under it; (3) the agent note names `mtty spawn`. Open: how a child returns its result, the child limit on a low-memory phone, cost warnings for paid models.
-
-## Local models
-
-A model on the phone reads slowly; the harness hints and the Local AI page say so. Pi sends the smallest prompt, and llama.cpp caches the prompt, so later turns are faster. Idea, not built: local models in OpenCode as a "slow" option through its OpenAI-compatible provider. Claude Code with a local model needs a translation layer.
 
 ## Logo and icons
 

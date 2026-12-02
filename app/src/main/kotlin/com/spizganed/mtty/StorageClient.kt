@@ -10,12 +10,6 @@ data class StorageEntry(val name: String, val path: String, val bytes: Long, val
 data class StorageDir(val path: String, val parent: String?, val entries: List<StorageEntry>, val done: Boolean, val total: Long, val free: Long, val error: String?, val at: Long = 0)
 data class CacheItem(val path: String, val label: String, val project: String?, val bytes: Long)
 data class Caches(val items: List<CacheItem>, val done: Boolean, val at: Long = 0)
-/**
- * One project of ~/projects. [loading]: git and size are not known yet. [branch] and [changed] are null for a folder with no repo;
- * a folder that holds [repos] repos sums their changes. [last] is the ms of the last activity.
- */
-data class ProjectInfo(val name: String, val path: String, val bytes: Long, val branch: String?, val changed: Int?, val repos: Int, val last: Long, val loading: Boolean)
-data class ProjectList(val items: List<ProjectInfo>, val done: Boolean)
 /** A clean that is safe: [id] goes to mttyd, which finds the paths itself. */
 data class SafeClean(val id: String, val label: String, val detail: String, val count: Int, val bytes: Long)
 data class SafeCleans(val items: List<SafeClean>, val done: Boolean)
@@ -31,7 +25,6 @@ data class TmpClean(val off: Boolean, val running: Boolean, val last: TmpCleanRu
 class StorageClient(private val mttyd: Mttyd) {
     val scan = MutableStateFlow<StorageDir?>(null)
     val caches = MutableStateFlow<Caches?>(null)
-    val projects = MutableStateFlow<ProjectList?>(null)
     val safe = MutableStateFlow<SafeCleans?>(null)
     /** The bytes that the last safe clean freed, with its id: the page says it in a short note. */
     val cleaned = MutableStateFlow<Pair<String, Long>?>(null)
@@ -56,11 +49,6 @@ class StorageClient(private val mttyd: Mttyd) {
     fun scanCaches(fresh: Boolean = false) {
         if (fresh) caches.value = null
         if (fresh || caches.value == null) mttyd.send("storage-caches", *(if (fresh) arrayOf("fresh" to true) else emptyArray()))
-    }
-
-    /** Lists the projects. The list that shows stays until the new facts come. [fresh] measures the sizes again. */
-    fun scanProjects(fresh: Boolean = false) {
-        mttyd.send("storage-projects", "fresh" to fresh)
     }
 
     /** Lists the safe cleans: it asks each time, because what is old changes. */
@@ -93,24 +81,6 @@ class StorageClient(private val mttyd: Mttyd) {
                 caches.value = Caches(
                     (0 until l.length()).map { i -> l.getJSONObject(i).let { CacheItem(it.getString("path"), it.getString("label"), it.text("project"), it.optLong("bytes")) } },
                     m.optBoolean("done"), m.optLong("at"),
-                )
-            }
-            "storage-projects" -> {
-                val l = m.getJSONArray("items")
-                // A project that is not measured yet keeps the facts of the last list: the row does not go back to grey bars.
-                val before = projects.value?.items.orEmpty().associateBy { it.path }
-                projects.value = ProjectList(
-                    (0 until l.length()).map { i ->
-                        l.getJSONObject(i).let {
-                            val path = it.getString("path")
-                            if (it.optBoolean("loading") && path in before) before.getValue(path)
-                            else ProjectInfo(
-                                it.getString("name"), path, it.optLong("bytes"), it.text("branch"),
-                                if (it.isNull("changed")) null else it.optInt("changed"), it.optInt("repos"), it.optLong("last"), it.optBoolean("loading"),
-                            )
-                        }
-                    },
-                    m.optBoolean("done"),
                 )
             }
             "storage-safe" -> {

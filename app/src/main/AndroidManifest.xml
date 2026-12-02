@@ -10,9 +10,9 @@
   <uses-permission android:name="android.permission.VIBRATE" />
   <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-  <!-- Android 17: the router, PCs and servers on the local network (ping, ssh, Syncthing, ADB on Wi-Fi). -->
+  <!-- Android 17: the router, PCs and servers on the local network (ping, ssh, ADB on Wi-Fi). -->
   <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
-  <!-- Syncthing finds devices on the same network, and mDNS (.local names) works: Android drops multicast without it. -->
+  <!-- mDNS (.local names) works: Android drops multicast without it. -->
   <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
   <!-- The phone storage at /sdcard in the Linux system ("All files access"). -->
   <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />

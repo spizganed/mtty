@@ -62,7 +62,7 @@ import kotlinx.coroutines.launch
 /**
  * Background services: the list from services.toml, each with its state and its switch. A tap opens the page of a service:
  * its state, uptime, address, the newest log lines and its settings. The file is the truth: the app starts and stops what
- * it names, and a change there shows here at once. Syncthing and Tailscale are features of the app with setup pages of their own.
+ * it names, and a change there shows here at once. Tailscale is a feature of the app with a setup page of its own.
  */
 @Composable
 internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
@@ -85,7 +85,7 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
     var editingNew by remember { mutableStateOf(false) }
     var detailOf by remember { mutableStateOf<String?>(null) }
     var logOf by remember { mutableStateOf<SvcEntry?>(null) }
-    // Syncthing and Tailscale have a setup page of their own: install, sign in, device ID.
+    // Tailscale has a setup page of its own: install, sign in, address.
     var setupOf by remember { mutableStateOf<String?>(null) }
     val nowSec by rememberNow(true) // seconds
     val now = nowSec * 1000
@@ -113,9 +113,9 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
     when {
         pg.depth == 2 && pg.entry == null && pg.id != "log" -> {
             val id = pg.id
-            ScreenFrame(if (id == "syncthing") "Syncthing" else "Tailscale", { setupOf = null; services.refreshFeatures() }) {
+            ScreenFrame("Tailscale", { setupOf = null; services.refreshFeatures() }) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.lg)) {
-                    if (id == "syncthing") SyncSettings() else TailscaleSettings()
+                    TailscaleSettings()
                 }
             }
         }
@@ -203,12 +203,11 @@ private fun ServiceList(
     }
 }
 
-/** The mark of a service on its row: its kind (Syncthing, Tailscale, a server with a port, a script) and a dot with its state. */
+/** The mark of a service on its row: its kind (Tailscale, a server with a port, a script) and a dot with its state. */
 @Composable
 private fun ServiceMark(s: SvcEntry, state: SvcState) {
     val p = glassPaletteOf()
     val icon = when {
-        s.id == "syncthing" -> Icons.Rounded.Sync
         s.id == "tailscale" -> Icons.Rounded.VpnLock
         s.id.startsWith("hermes") -> Icons.Rounded.Forum
         s.port != null -> Icons.Rounded.Dns
@@ -289,8 +288,7 @@ private fun ServiceDetail(
                 }
                 row { GlassRow("Full Log", icon = Icons.AutoMirrored.Rounded.Article, chevron = true, onClick = onLogs) }
             }
-            // Syncthing and Tailscale: their own setup (folders and computers; sign-in, address and SSH) on this page.
-            if (s.id == "syncthing") SyncSettings(embedded = true)
+            // Tailscale: its own setup (sign-in, address and SSH) on this page.
             if (s.id == "tailscale") TailscaleSettings(embedded = true)
             GlassGroup(header = "Settings") {
                 if (s.port != null) row { GlassRow("Address", icon = Icons.Rounded.Dns, value = "127.0.0.1:${s.port}", copy = false) }
@@ -328,7 +326,6 @@ private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit, onFeat
         title = { Text("Add a Service") },
         text = {
             Column {
-                GlassRow("Syncthing", icon = Icons.Rounded.Sync, detail = "Sync folders between your machines.", chevron = true) { onFeature("syncthing") }
                 GlassRow("Tailscale", icon = Icons.Rounded.VpnLock, detail = "Reach this phone from your other devices.", chevron = true) { onFeature("tailscale") }
                 GlassRow("Web server", icon = Icons.Rounded.Dns, detail = "Serves the files of a folder on a port.", chevron = true) { onPick(web) }
                 GlassRow("Hermes gateway", icon = Icons.Rounded.Forum, detail = "Hermes in your chat apps. Needs Hermes and hermes gateway setup.", chevron = true) { onPick(hermes) }

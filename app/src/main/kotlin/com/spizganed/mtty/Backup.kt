@@ -47,11 +47,11 @@ object Backup {
     private fun home(context: Context, distro: Distro) = File(Userland(context).root(distro), "root")
 
     /**
-     * Writes everything of the app to [out]. [passphrase] null writes a plain file. [withModels]: also the Local AI models
-     * (1 to 5 GB each). [progress] gets the bytes written; it can throw to stop the backup.
+     * Writes everything of the app to [out]. [passphrase] null writes a plain file.
+     * [progress] gets the bytes written; it can throw to stop the backup.
      * Returns null, or a warning when tar could not read some files (the backup holds all the others).
      */
-    fun export(context: Context, out: OutputStream, passphrase: CharArray?, withModels: Boolean, progress: (Long) -> Unit): String? {
+    fun export(context: Context, out: OutputStream, passphrase: CharArray?, progress: (Long) -> Unit): String? {
         if (passphrase != null && passphrase.size < MIN_PASS) throw IOException("Type a passphrase of $MIN_PASS characters or more first.")
         val dir = context.filesDir
         val prefsFile = File(dir, ALL_PREFS)
@@ -70,7 +70,6 @@ object Backup {
             // A SQLite WAL and its shm file belong to the db file of the same moment. A copy of a live db pairs them wrongly
             // and the restored db is "malformed" (OpenCode). Without them the db opens at its last checkpoint.
             skip += listOf("*.db-wal", "*.db-shm")
-            if (!withModels) skip += "*.gguf"
             val err = File(context.cacheDir, "backup-tar.err")
             // The key comes first: tar starts only when the encryption can take its output.
             val enc = if (passphrase != null) Encrypt(Counting(out, progress), passphrase)
@@ -136,8 +135,8 @@ object Backup {
             prefsFile.delete()
         }
         // The Dev app must not take the network identity of the release app (a restore brings the Tailscale node key,
-        // the Syncthing and mtty sync device keys): its Tailscale, Syncthing and mtty sync stay off until the user turns them on.
-        if (BuildConfig.DEBUG) prefs.edit().putBoolean("ts", false).putBoolean("sync", false).putBoolean(MttySync.PREF, false).commit()
+        // the mtty sync device key): its Tailscale and mtty sync stay off until the user turns them on.
+        if (BuildConfig.DEBUG) prefs.edit().putBoolean("ts", false).putBoolean(MttySync.PREF, false).commit()
         if (full) for (d in Distro.entries) {
             // The backup leaves /tmp out. It must exist with the sticky bit (see Userland.unpack).
             val root = File(dir, d.name.lowercase())

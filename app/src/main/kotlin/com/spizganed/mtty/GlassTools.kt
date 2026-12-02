@@ -12,8 +12,6 @@ import androidx.compose.material.icons.rounded.Adb
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
@@ -54,8 +52,6 @@ fun GlassTools(mttyd: Mttyd, onMenu: () -> Unit, onAdb: () -> Unit, onOpenAgent:
     var error by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<Agent?>(null) }
     var usageOpen by remember { mutableStateOf(false) }
-    var procsOpen by remember { mutableStateOf(false) }
-    var metricsOpen by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(MODULES.filter { userland.moduleInstalled(it) }.map { it.id }.toSet()) }
     LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents() }
     // The first look uses what mttyd knows; after an install, an update or a remove ends, mttyd looks again.
@@ -73,8 +69,6 @@ fun GlassTools(mttyd: Mttyd, onMenu: () -> Unit, onAdb: () -> Unit, onOpenAgent:
     }
     val installed = agents.filter { it.installed || it.busy != null }
     if (usageOpen) UsageAllPage(mttyd) { usageOpen = false }
-    if (procsOpen) ProcessesPage(mttyd) { procsOpen = false }
-    if (metricsOpen) MetricsPage(mttyd) { metricsOpen = false }
     GlassFrame("Tools", menu = onMenu) {
         Column(
             Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m }.verticalScroll(rememberScrollState())
@@ -83,10 +77,6 @@ fun GlassTools(mttyd: Mttyd, onMenu: () -> Unit, onAdb: () -> Unit, onOpenAgent:
             // The usage of every agent and account, with no chat open (UsageAllPage).
             GlassGroup {
                 row { GlassRow("Usage", icon = androidx.compose.material.icons.Icons.Rounded.DataUsage, detail = "The limits of every account, and the tokens of all chats", chevron = true) { usageOpen = true } }
-                // Every process of the Linux system with its RAM, CPU and writes (ProcessesPage).
-                row { GlassRow("Processes", icon = androidx.compose.material.icons.Icons.Rounded.Memory, detail = "What runs now: RAM, CPU, disk writes, and Stop", chevron = true) { procsOpen = true } }
-                // CPU, writes, memory, frames and battery over an hour, a day or a week (MetricsPage).
-                row { GlassRow("Metrics", icon = Icons.Rounded.Insights, detail = "What mtty costs the phone over time, frame times too", chevron = true) { metricsOpen = true } }
             }
             if (agents.isNotEmpty()) GlassGroup(
                 header = "Agents",

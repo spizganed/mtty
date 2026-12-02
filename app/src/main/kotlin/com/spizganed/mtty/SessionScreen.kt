@@ -156,11 +156,8 @@ interface SessionHost {
     /** The session ended elsewhere (the agent exited, another window closed it). */
     fun onGone()
 
-    /** The agent or a link named a path: open it in Files. */
+    /** The agent or a link named a path: a file opens in the viewer, a folder in the system Files app. */
     fun openPath(opened: Event.Opened)
-
-    /** Open the Changes screen on a folder, at a file when it is not null. */
-    fun openChanges(path: String, file: String?)
 
     /** Open a page of Settings ("opencode": the OpenCode accounts). */
     fun openSettings(page: String)
@@ -335,8 +332,13 @@ internal fun SessionSheets(link: Mttyd, window: SessionWindow, name: String?) {
     val current by link.current.collectAsState()
     val usage = link.usage.collectAsState().value.takeIf { current != null && name != null }
     LaunchedEffect(window.usageOpen) { if (window.usageOpen) link.send("usage-refresh") }
-    if (window.usageOpen && name != null) UsageScreen(usage, current?.title?.ifBlank { null } ?: current?.name ?: name, link.localAi.stats.collectAsState().value) { window.usageOpen = false }
+    if (window.usageOpen && name != null) UsageScreen(usage, current?.title?.ifBlank { null } ?: current?.name ?: name) { window.usageOpen = false }
 }
 
 /** The intent extra of a bubble that asks the app to open a page of Settings. */
 internal const val EXTRA_SETTINGS_PAGE = "settingsPage"
+
+/** The intent extras of a bubble that asks the app to open a path: the path, whether it is a folder, and the line (0: none). */
+internal const val EXTRA_OPEN_PATH = "openPath"
+internal const val EXTRA_OPEN_DIR = "openDir"
+internal const val EXTRA_OPEN_LINE = "openLine"

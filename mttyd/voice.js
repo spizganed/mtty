@@ -1,33 +1,16 @@
-// Offline speech for the app: sherpa-onnx (github.com/k2-fsa/sherpa-onnx, Apache-2.0) in the Linux system, through its
-// Node package. Nothing ships with the APK: Settings, Voice installs the package and a speech model into VOICE_DIR.
-// Speech in: the app sends 16 kHz 16-bit mono audio (`voice-audio`), mttyd answers the words so far (`voice-text`).
+// Offline text-to-speech for the app: sherpa-onnx (github.com/k2-fsa/sherpa-onnx, Apache-2.0) in the Linux system, through its
+// Node package. Nothing ships with the APK: Settings, Voice installs the package into VOICE_DIR when a Piper or VITS voice needs it.
 // Speech out: a VITS or Piper model that the user picks (a folder with the .onnx file, tokens.txt and espeak-ng-data), or a
 // Doosha voice: the runtime folder of github.com/spizganed/doosha (`node/doosha-tts.mjs`, `data/`, `model/model.onnx`), run as
-// a child process (`createDoosha`).
+// a child process (`createDoosha`). Speech in is the speech service of the phone (the app); mttyd has no recognizer.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, rmSync, renameSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 // 1.13: the last line with the espeak-ng frontend that Piper voices need (2.x wants an outside phonemizer).
 const PACKAGE = 'sherpa-onnx-node@1.13.8';
-
-/** The speech-in models that Settings offers. The first is the default. Each file comes from Hugging Face. */
-export const STT_MODELS = {
-  // Voice mode: Silero VAD finds the speech, Moonshine Tiny writes each turn (RTF 0.06 on this phone, local/RESEARCH-voice.md).
-  live: {
-    label: 'Voice mode (Moonshine Tiny and Silero VAD)', size: '120 MB', license: 'MIT',
-    repo: 'csukuangfj/sherpa-onnx-moonshine-tiny-en-int8',
-    files: { preprocessor: 'preprocess.onnx', encoder: 'encode.int8.onnx', uncachedDecoder: 'uncached_decode.int8.onnx', cachedDecoder: 'cached_decode.int8.onnx', tokens: 'tokens.txt' },
-    extra: { vad: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx' },
-  },
-  'en-20M': {
-    label: 'English, small', size: '42 MB', license: 'Apache-2.0',
-    repo: 'csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17',
-    files: { encoder: 'encoder-epoch-99-avg-1.int8.onnx', decoder: 'decoder-epoch-99-avg-1.onnx', joiner: 'joiner-epoch-99-avg-1.int8.onnx', tokens: 'tokens.txt' },
-  },
-};
 
 /**
  * Pure: the files of a VITS or Piper voice in [dir] ([names]: the file names in it): { model, tokens, dataDir? } or an error
@@ -50,13 +33,6 @@ export function sentences(text) {
   return plain.split(/(?<=[.!?])\s+|\n+/).map(x => x.replace(/\s+/g, ' ').trim()).filter(x => /[\p{L}\p{N}]/u.test(x));
 }
 
-/** Pure: 16-bit little-endian PCM (a Buffer) as floats in -1 to 1. */
-export function pcmToFloat(buf) {
-  const n = Math.floor(buf.length / 2), out = new Float32Array(n);
-  for (let i = 0; i < n; i++) out[i] = buf.readInt16LE(i * 2) / 32768;
-  return out;
-}
-
 /** Pure: floats in -1 to 1 as 16-bit little-endian PCM (a Buffer). */
 export function floatToPcm(samples) {
   const out = Buffer.alloc(samples.length * 2);
@@ -64,45 +40,14 @@ export function floatToPcm(samples) {
   return out;
 }
 
-/** The speech engine of one mttyd. [dir]: the folder of the package and the models. [say]: sends a message to every app. */
-const require0 = d => createRequire(join(d, 'package.json'))('sherpa-onnx-node');
-
-/** Ours: the pause that ends a part of speech (Silero VAD), and the extra wait when the text does not end a sentence. */
-const LIVE_SILENCE_S = 0.5;
-const LIVE_HOLD_MS = 700;
-
-/**
- * Pure (with timers): the end of a turn. [part] adds the text of one part of speech. A part that ends a sentence (. ? !) ends the
- * turn at once; else the turn waits [hold] ms for more speech ([speech] cancels the wait). [emit] gets the whole turn.
- */
-export function createTurn(emit, hold = LIVE_HOLD_MS, timers = { set: setTimeout, clear: clearTimeout }) {
-  let text = '', timer = null;
-  const done = () => { timers.clear(timer); timer = null; const t = text.trim(); text = ''; if (t) emit(t); };
-  return {
-    part(words) {
-      if (!words) return;
-      text = `${text} ${words}`;
-      timers.clear(timer);
-      if (/[.?!]["')\]]*$/.test(words)) done(); else timer = timers.set(done, hold);
-    },
-    speech() { timers.clear(timer); timer = null; },
-    flush: done,
-  };
-}
-
+/** The speech engine of one mttyd. [dir]: the folder of the package. [say]: sends a message to every app. */
 export function createVoice(dir, say) {
   const doosha = createDoosha();
-  const modelDir = id => join(dir, 'models', id);
-  let installing = null, recognizer = null, recognizerId = null, tts = null, ttsDir = null;
+  let installing = null, tts = null, ttsDir = null;
   const sherpa = () => createRequire(join(dir, 'package.json'))('sherpa-onnx-node');
   const packageReady = () => existsSync(join(dir, 'node_modules', 'sherpa-onnx-node', 'package.json'));
-  const modelReady = id => STT_MODELS[id] && [...Object.values(STT_MODELS[id].files), ...Object.keys(STT_MODELS[id].extra || {}).map(k => `${k}.onnx`)].every(f => existsSync(join(modelDir(id), f)));
 
-  const status = () => ({
-    t: 'voice-status', ready: packageReady() && modelReady('en-20M'), installing, bytes: size(),
-    models: Object.entries(STT_MODELS).map(([id, m]) => ({ id, label: m.label, size: m.size, installed: modelReady(id) })),
-    voices: dooshaVoices(),
-  });
+  const status = () => ({ t: 'voice-status', ready: packageReady(), installing, bytes: size(), voices: dooshaVoices() });
 
   const run = (cmd, args) => new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'] });
@@ -112,26 +57,15 @@ export function createVoice(dir, say) {
     p.on('close', code => (code === 0 ? resolve() : reject(new Error(err.trim().split('\n').pop() || `${cmd} failed (${code})`))));
   });
 
-  /** Installs the package and the model [id]. Every app gets `voice-status` at each step. */
-  async function install(id = 'en-20M') {
-    const m = STT_MODELS[id];
-    if (!m) throw new Error(`No such speech model: ${id}`);
+  /** Installs the sherpa-onnx package (Piper and VITS voices need it; Doosha does not). Every app gets `voice-status` at each step. */
+  async function install() {
     if (installing) return;
     const step = text => { installing = text; say(status()); };
     try {
-      mkdirSync(modelDir(id), { recursive: true });
+      mkdirSync(dir, { recursive: true });
       if (!packageReady()) {
         step('Installing the speech engine (about 40 MB)');
         await run('npm', ['install', '--prefix', dir, '--no-audit', '--no-fund', '--silent', PACKAGE]);
-      }
-      const files = [...Object.values(m.files).map(f => [f, `https://huggingface.co/${m.repo}/resolve/main/${f}`]),
-        ...Object.entries(m.extra || {}).map(([k, url]) => [`${k}.onnx`, url])];
-      for (const [i, [f, url]] of files.entries()) {
-        if (existsSync(join(modelDir(id), f))) continue;
-        step(`Downloading the speech model (${i + 1} of ${files.length})`);
-        const part = join(modelDir(id), `${f}.part`);
-        await run('curl', ['-fsSL', '--retry', '3', '-o', part, url]);
-        renameSync(part, join(modelDir(id), f));
       }
       installing = null;
       say(status());
@@ -142,61 +76,9 @@ export function createVoice(dir, say) {
   }
 
   function remove() {
-    recognizer = null; recognizerId = null;
+    tts = null; ttsDir = null;
     rmSync(dir, { recursive: true, force: true });
     say(status());
-  }
-
-  function getRecognizer(id = 'en-20M') {
-    if (recognizer && recognizerId === id) return recognizer;
-    if (!packageReady() || !modelReady(id)) throw new Error('Install the offline speech model first (Settings, Voice).');
-    const f = Object.fromEntries(Object.entries(STT_MODELS[id].files).map(([k, v]) => [k, join(modelDir(id), v)]));
-    recognizer = new (sherpa().OnlineRecognizer)({
-      featConfig: { sampleRate: 16000, featureDim: 80 },
-      modelConfig: { transducer: { encoder: f.encoder, decoder: f.decoder, joiner: f.joiner }, tokens: f.tokens, numThreads: 2, provider: 'cpu' },
-      decodingMethod: 'greedy_search', enableEndpoint: true,
-    });
-    recognizerId = id;
-    return recognizer;
-  }
-
-  /**
-   * One dictation of one app link. [reply] sends to that link. The words of each spoken part end at a pause (an endpoint);
-   * `voice-text` has the text of the done parts and the part so far, and `final` at the end.
-   */
-  function dictation(reply) {
-    let stream = null, done = '';
-    const text = () => {
-      const now = recognizer.getResult(stream).text.trim().toLowerCase();
-      return [done, now].filter(Boolean).join(' ');
-    };
-    const decode = () => {
-      while (recognizer.isReady(stream)) recognizer.decode(stream);
-      if (recognizer.isEndpoint(stream)) {
-        const part = recognizer.getResult(stream).text.trim().toLowerCase();
-        if (part) done = [done, part].filter(Boolean).join(' ');
-        recognizer.reset(stream);
-      }
-    };
-    return {
-      start(id) { const r = getRecognizer(id); stream = r.createStream(); done = ''; reply({ t: 'voice-text', text: '', final: false }); },
-      audio(b64) {
-        if (!stream) return;
-        stream.acceptWaveform({ samples: pcmToFloat(Buffer.from(String(b64 || ''), 'base64')), sampleRate: 16000 });
-        decode();
-        reply({ t: 'voice-text', text: text(), final: false });
-      },
-      stop() {
-        if (!stream) return;
-        // A short silence at the end lets the model finish the last word.
-        stream.acceptWaveform({ samples: new Float32Array(16000 * 0.5), sampleRate: 16000 });
-        stream.inputFinished();
-        decode();
-        reply({ t: 'voice-text', text: text(), final: true });
-        stream = null;
-      },
-      end() { stream = null; },
-    };
   }
 
   /**
@@ -224,7 +106,7 @@ export function createVoice(dir, say) {
     if (!parts.length) out({ pcm: '', rate: 16000, last: true });
   }
 
-  /** The size of the installed engine and models in bytes. */
+  /** The size of the installed engine in bytes. */
   function size() {
     let total = 0;
     const walk = d => { for (const n of (() => { try { return readdirSync(d); } catch { return []; } })()) { const p = join(d, n); try { const s = statSync(p); if (s.isDirectory()) walk(p); else total += s.size; } catch {} } };
@@ -232,43 +114,7 @@ export function createVoice(dir, say) {
     return total;
   }
 
-  /**
-   * Voice mode for one app link: the app streams 16 kHz audio (`voice-audio`); Silero VAD cuts the speech, Moonshine writes each
-   * part, and [turnEnd] decides when the turn is over. [reply] gets `voice-live` events: `speech` when speech starts (the app
-   * stops Read Aloud: barge-in) and `turn` with the text of a finished turn.
-   */
-  function live(reply, dirOverride) {
-    const md = dirOverride || modelDir('live');
-    if (!dirOverride && (!packageReady() || !modelReady('live'))) throw new Error('Install the voice mode model first (Settings, Voice).');
-    const s = dirOverride ? require0(dirOverride) : sherpa();
-    const f = STT_MODELS.live.files;
-    const vad = new s.Vad({ sileroVad: { model: join(md, 'vad.onnx'), threshold: 0.5, minSpeechDuration: 0.25, minSilenceDuration: LIVE_SILENCE_S, windowSize: 512 }, sampleRate: 16000, numThreads: 1, debug: false }, 60);
-    const asr = new s.OfflineRecognizer({
-      featConfig: { sampleRate: 16000, featureDim: 80 },
-      modelConfig: { moonshine: Object.fromEntries(Object.entries(f).filter(([k]) => k !== 'tokens').map(([k, v]) => [k, join(md, v)])), tokens: join(md, f.tokens), numThreads: 2, provider: 'cpu' },
-    });
-    const turn = createTurn(text => reply({ t: 'voice-live', ev: 'turn', text }));
-    let talking = false;
-    return {
-      audio(b64) {
-        vad.acceptWaveform(pcmToFloat(Buffer.from(String(b64 || ''), 'base64')));
-        const now = vad.isDetected();
-        if (now && !talking) { reply({ t: 'voice-live', ev: 'speech' }); turn.speech(); }
-        talking = now;
-        while (!vad.isEmpty()) {
-          const seg = vad.front();
-          vad.pop();
-          const st = asr.createStream();
-          st.acceptWaveform({ samples: seg.samples, sampleRate: 16000 });
-          asr.decode(st);
-          turn.part(asr.getResult(st).text.trim());
-        }
-      },
-      stop() { vad.flush(); turn.flush(); vad.reset(); },
-    };
-  }
-
-  return { status, install, remove, dictation, speak, live };
+  return { status, install, remove, speak };
 }
 
 /** A Doosha voice folder: the runtime folder of the Doosha repo, with its Node runner. */

@@ -225,9 +225,7 @@ fun GlassChat(
     // Voice input (Settings, Appearance): a microphone button in the box. Dictation with no dialog: the words go into the box while
     // the user speaks, after the text already there.
     val voiceOn = rememberPref(remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, LaunchPrefs.VOICE) { it.getBoolean(LaunchPrefs.VOICE, true) }
-    // Settings, Voice: offline dictation with sherpa-onnx in the Linux system, else the speech service of the phone.
-    val offlineVoice = rememberPref(remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, VoicePrefs.OFFLINE) { it.getBoolean(VoicePrefs.OFFLINE, false) }
-    val dictation: SpeechInput = remember(offlineVoice) { if (offlineVoice) OfflineDictation(mttyd) else Dictation(context) }
+    val dictation = remember { Dictation(context) }
     androidx.compose.runtime.DisposableEffect(dictation) { onDispose { dictation.destroy() } }
     val listening by dictation.listening.collectAsState()
     val voiceLevel by dictation.level.collectAsState()
@@ -270,8 +268,8 @@ fun GlassChat(
     val drawerOpen = remember { mutableStateOf(false) }
     traceEnd()
     androidx.compose.animation.AnimatedContent(usageOpen, transitionSpec = { GlassMotion.push(forward = targetState, reducedMotion) }, label = "usagePush") { showUsage ->
-    if (showUsage) GlassUsage(usage, session?.title?.ifBlank { null } ?: name, mttyd.localAi.stats.collectAsState().value, window = session?.window, history = mttyd.usageHistory.collectAsState().value) else
-    // A path in a reply opens Files (rememberFileLinks).
+    if (showUsage) GlassUsage(usage, session?.title?.ifBlank { null } ?: name, window = session?.window, history = mttyd.usageHistory.collectAsState().value) else
+    // A path in a reply opens the file viewer (rememberFileLinks).
     CompositionLocalProvider(LocalMttyd provides mttyd, LocalOpenImage provides openImage, androidx.compose.ui.platform.LocalUriHandler provides rememberFileLinks(mttyd, session?.path), LocalDrawerOpen provides drawerOpen) {
     // The keyboard shrinks the whole screen, so the height of the bars does not change while it opens.
     Box(Modifier.fillMaxSize().background(p.content).imePadding().drawerSwipe(enabled = onSwitch != null) { drawerOpen.value = true }) {
@@ -305,14 +303,6 @@ fun GlassChat(
         val liveServers = localServers.filter { it.running }
         var serversOpen by remember { mutableStateOf(false) }
         val serversContext = androidx.compose.ui.platform.LocalContext.current
-        // The changes of the repo of this chat: the More menu has them in each git repo, with the count when files
-        // changed. Each turn end looks again.
-        val openChanges = LocalOpenChanges.current
-        val folder = session?.path
-        val gitNow = folder?.let { mttyd.git.status.collectAsState().value[it] }
-        LaunchedEffect(folder, session?.busy) { if (folder != null && openChanges != null) mttyd.git.refresh(folder) }
-        val changed = gitNow?.takeIf { it.repo }?.files?.size ?: 0
-        val changes = openChanges != null && folder != null && gitNow?.repo == true
         // The caps say if this chat has a terminal (canOpenTerminal).
         val terminal = canOpenTerminal(session)
         var subagentsOpen by remember { mutableStateOf(false) }
@@ -335,15 +325,7 @@ fun GlassChat(
                 // More: the actions with no button of their own.
                 if (onOpenApp != null) GlassOpenAppButton(onOpenApp)
                 GlassUsageButton(usage, onClick = { usageOpen = true })
-                // Two actions share the More menu. One action alone is its own button: a menu with one item is one tap too many.
-                val changesLabel = if (changed == 0) "Changes" else "Changes ($changed ${if (changed == 1) "File" else "Files"})"
-                if (changes && terminal) GlassMoreButton { close, fromHere ->
-                    // Short words; the count of changed files is a grey number at the end (the user asked for short labels).
-                    GlassMenuItem("Changes", Icons.Rounded.Difference, trailing = if (changed > 0) ({ Text("$changed", style = GlassTokens.subhead, color = p.secondary) }) else null) { close(); openChanges!!(folder!!, null) }
-                    GlassMenuItem("Switch to Terminal", Icons.Rounded.Terminal) { close(); fromHere(); onTerminal() }
-                }
-                else if (terminal) GlassSwitchButton(Icons.Rounded.Terminal, "Switch to Terminal", onTerminal)
-                else if (changes) GlassIconButton(Icons.Rounded.Difference, changesLabel, { openChanges!!(folder!!, null) })
+                if (terminal) GlassSwitchButton(Icons.Rounded.Terminal, "Switch to Terminal", onTerminal)
                 // Local servers: one live server and nothing stopped opens at once; a long press or more servers open the list.
                 androidx.compose.animation.AnimatedVisibility(
                     liveServers.isNotEmpty(),
@@ -606,15 +588,11 @@ fun GlassChat(
         if (voiceMode) {
             val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
             val newest = items.lastOrNull { it is ChatItem.Reply && it.id != "live" } as ChatItem.Reply?
-            // The live microphone, when the voice mode model is installed (Settings, Voice).
-            val liveReady = mttyd.voiceStatus.collectAsState().value?.models?.any { it.id == "live" && it.installed } == true
-            val live = remember(liveReady) { if (liveReady) LiveVoice(context, mttyd) else null }
-            // The status can come after the screen opens: a new answer starts the screen again with the live microphone.
-            androidx.compose.runtime.key(liveReady) { VoiceMode(
-                dictation, live, busy = working != null || session?.busy == true, reply = newest?.let { it.key to it.text },
+            VoiceMode(
+                dictation, busy = working != null || session?.busy == true, reply = newest?.let { it.key to it.text },
                 voiceDir = readAloudDir(prefs, mttyd.voiceStatus.value), speed = prefs.getFloat(VoicePrefs.TTS_SPEED, 1f),
                 onSend = { text -> pinned = true; mttyd.sendMessage(text, emptyList(), text) },
-            ) { voiceMode = false } }
+            ) { voiceMode = false }
         }
         GlassSheet(shellsOpen, onDismiss = { shellsOpen = false }) { _ -> GlassShells(backgroundTasks(items, session)) }
         GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ ->
@@ -1579,10 +1557,10 @@ internal fun editTexts(t: ChatItem.Tool): Pair<String, String>? = when (t.name) 
     else -> null
 }
 
-/** Ours: the most lines that the diff of an edit card shows. The Changes screen shows the rest. */
+/** Ours: the most lines that the diff of an edit card shows. */
 private const val EDIT_LINES = 60
 
-/** The change of an edit card: removed lines red, added lines green, with word marks. A button opens the file in Changes. */
+/** The change of an edit card: removed lines red, added lines green, with word marks. */
 @Composable
 private fun EditDiff(old: String, new: String, file: String) {
     val p = glassPaletteOf()
@@ -1606,10 +1584,6 @@ private fun EditDiff(old: String, new: String, file: String) {
             }
         }
         if (lines.size > EDIT_LINES) Text("${lines.size - EDIT_LINES} more lines", Modifier.padding(6.dp), style = GlassTokens.caption1, color = p.secondary)
-    }
-    val openChanges = LocalOpenChanges.current
-    if (openChanges != null && file.startsWith("/")) GlassButton("Show in Changes", Modifier.padding(top = 8.dp), icon = Icons.Rounded.Difference) {
-        openChanges(file.substringBeforeLast('/').ifEmpty { "/" }, file)
     }
 }
 

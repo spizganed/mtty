@@ -19,7 +19,7 @@ env = { REPORT_PORT = "48766" }
 - `mtty-svc` does not change the file. For a lasting change, edit `services.toml`.
 - Logs: `~/.config/mtty/logs/<id>.log` (cut to 1000 lines past 512 KB). Python services get `PYTHONUNBUFFERED=1`.
 - The user sees each service in Settings, Servers: state, log, Start, Stop, Edit.
-- Syncthing and Tailscale are app features, not entries of the file (see `mtty-help network`).
+- Tailscale is an app feature, not an entry of the file (see `mtty-help network`).
 - The user reaches a port from other devices over Tailscale: `http://<phone name>:<port>`.
 
 ## systemctl and journalctl

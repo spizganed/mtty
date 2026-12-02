@@ -299,10 +299,16 @@ internal fun notifySystemFilesRoots(context: Context) {
     context.contentResolver.notifyChange(DocumentsContract.buildRootsUri("${context.packageName}.documents"), null)
 }
 
-/** Opens the "mtty Linux" root in the system Files app. False when no Files app takes it. */
-internal fun openInSystemFiles(context: Context): Boolean {
+/**
+ * Opens the root [rootId] ("linux", "home" or "logs") in the system Files app (DocumentsUI). The intent names the package of the
+ * app that picks documents: with no package Android shows a chooser. False when no Files app takes it.
+ */
+internal fun openSystemFiles(context: Context, rootId: String = "home"): Boolean {
+    val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+    val files = context.packageManager.resolveActivity(picker, 0)?.activityInfo?.packageName
     val intent = Intent(Intent.ACTION_VIEW).setDataAndType(
-        DocumentsContract.buildRootUri("${context.packageName}.documents", "linux"), DocumentsContract.Root.MIME_TYPE_ITEM,
+        DocumentsContract.buildRootUri(BuildConfig.APPLICATION_ID + ".documents", rootId), Root.MIME_TYPE_ITEM,
     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    if (files != null) intent.setPackage(files)
     return try { context.startActivity(intent); true } catch (e: ActivityNotFoundException) { false }
 }

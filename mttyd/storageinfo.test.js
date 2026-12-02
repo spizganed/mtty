@@ -1,20 +1,7 @@
 // Run: node --test mttyd/storageinfo.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { headName, firstVersion, gitSummary, isDaemonLog, isNewer, oldPaths } from './storageinfo.js';
-
-test('headName reads the name of every status head', () => {
-  assert.equal(headName('## beta...origin/beta [ahead 2]'), 'beta');
-  assert.equal(headName('## main'), 'main');
-  assert.equal(headName('## No commits yet on trunk'), 'trunk');
-  assert.equal(headName('## HEAD (no branch)'), null);
-});
-
-test('gitSummary counts changed files and reads the commit time', () => {
-  const s = gitSummary('## main...origin/main\n M a.js\n?? b.js\n', '1700000000\n');
-  assert.deepEqual(s, { head: 'main', changed: 2, last: 1700000000000 });
-  assert.deepEqual(gitSummary('', ''), { head: null, changed: 0, last: 0 });
-});
+import { firstVersion, isDaemonLog, isNewer, oldPaths } from './storageinfo.js';
 
 test('oldPaths keeps what a file touched inside the age', () => {
   const now = 10 * 86_400_000;

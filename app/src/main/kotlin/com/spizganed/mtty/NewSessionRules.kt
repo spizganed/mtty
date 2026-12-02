@@ -11,13 +11,12 @@ internal fun sourceLabel(harness: String, m: Model) = when (harness) {
     "claude" -> "Claude"
     "openrouter" -> "OpenRouter (free models)"
     "pi", "pimono" -> "Cloud providers"
-    "local" -> "On this phone"
     "codex" -> "Codex"
     else -> m.group.ifEmpty { harnessLabel(harness) }
 }
 
-/** pi, Oh My Pi and Oh My Pi on a local model: the same bridge, so the same thinking levels and model sheet. */
-internal fun isPiHarness(h: String?) = h == "pi" || h == "pimono" || h == "local"
+/** pi and Oh My Pi: the same bridge, so the same thinking levels and model sheet. */
+internal fun isPiHarness(h: String?) = h == "pi" || h == "pimono"
 
 /** The harness that mttyd starts: the chip names the agent, the model says which source runs it. */
 internal fun realHarness(chip: String, model: String?, models: Map<String, Models>): String {
@@ -70,5 +69,5 @@ internal fun sessionEfforts(window: String?, caps: Caps?, modelId: String?, mode
 internal fun needsGoKey(harness: Any?, model: Any?, models: Map<String, Models>): Boolean =
     harness == "opencode" && models["opencode"]?.let { m -> !m.ready && m.list.firstOrNull { it.id == model }?.group == "Go plan" } == true
 
-/** The model lists of an agent: Claude Code also runs OpenRouter models, Oh My Pi also runs local models. */
-internal fun modelSources(agent: String): List<String> = when (agent) { "claude" -> listOf("claude", "openrouter"); "pi" -> listOf("pi", "local"); else -> listOf(agent) }
+/** The model lists of an agent: Claude Code also runs OpenRouter models. */
+internal fun modelSources(agent: String): List<String> = when (agent) { "claude" -> listOf("claude", "openrouter"); else -> listOf(agent) }

@@ -29,16 +29,16 @@ import androidx.compose.material.icons.rounded.PlayArrow
  * and the text comes back while the user speaks. It stops after a pause in the speech, or on [stop].
  * Call every function on the main thread.
  */
-class Dictation(private val context: Context) : SpeechInput {
-    override val listening = MutableStateFlow(false)
+class Dictation(private val context: Context) {
+    val listening = MutableStateFlow(false)
     /** The loudness of the voice, 0 to 1: the mic button pulses with it. */
-    override val level = MutableStateFlow(0f)
+    val level = MutableStateFlow(0f)
     private var recognizer: SpeechRecognizer? = null
 
-    override val available get() = SpeechRecognizer.isRecognitionAvailable(context)
+    val available get() = SpeechRecognizer.isRecognitionAvailable(context)
 
     /** [onText] gets the words so far ([done] false) and then the end result ([done] true). */
-    override fun start(onText: (text: String, done: Boolean) -> Unit, onError: (String) -> Unit) {
+    fun start(onText: (text: String, done: Boolean) -> Unit, onError: (String) -> Unit) {
         stop()
         val r = SpeechRecognizer.createSpeechRecognizer(context)
         recognizer = r
@@ -75,11 +75,11 @@ class Dictation(private val context: Context) : SpeechInput {
     }
 
     /** Stops listening. The words so far still come as the end result. */
-    override fun stop() {
+    fun stop() {
         recognizer?.stopListening()
     }
 
-    override fun destroy() {
+    fun destroy() {
         recognizer?.destroy()
         recognizer = null
         listening.value = false
@@ -96,29 +96,15 @@ class Dictation(private val context: Context) : SpeechInput {
     private fun words(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }
 }
 
-/** The two dictation engines share this face: the message box does not care which one listens. */
-interface SpeechInput {
-    val listening: MutableStateFlow<Boolean>
-    val level: MutableStateFlow<Float>
-    /** False when this engine cannot listen on this phone. */
-    val available: Boolean
-    fun start(onText: (text: String, done: Boolean) -> Unit, onError: (String) -> Unit)
-    fun stop()
-    fun destroy()
-}
-
-/** The prefs of offline speech (Settings, Voice). */
+/** The prefs of Read Aloud (Settings, Voice). */
 object VoicePrefs {
-    /** Dictation with sherpa-onnx in the Linux system, not with the speech service of the phone. */
-    const val OFFLINE = "voice.offline"
     /** The folder of the VITS or Piper voice for Read Aloud, in the Linux system. */
     const val TTS_DIR = "voice.ttsDir"
     const val TTS_SPEED = "voice.ttsSpeed"
 }
 
-/** The state of offline speech in mttyd (`voice-status`). */
-data class VoiceStatus(val ready: Boolean, val installing: String?, val bytes: Long, val error: String?, val models: List<VoiceModel>, val voices: List<FoundVoice> = emptyList())
-data class VoiceModel(val id: String, val label: String, val size: String, val installed: Boolean)
+/** The state of offline text-to-speech in mttyd (`voice-status`): [ready] is the sherpa-onnx package for Piper and VITS voices. */
+data class VoiceStatus(val ready: Boolean, val installing: String?, val bytes: Long, val error: String?, val voices: List<FoundVoice> = emptyList())
 /** A voice that mttyd found in the Linux system (a Doosha runtime folder). */
 data class FoundVoice(val name: String, val dir: String)
 
@@ -127,140 +113,11 @@ internal fun readAloudDir(prefs: android.content.SharedPreferences, status: Voic
     prefs.getString(VoicePrefs.TTS_DIR, "").orEmpty().ifEmpty { status?.voices?.firstOrNull()?.dir.orEmpty() }
 
 /**
- * Offline dictation: the app records 16 kHz mono audio and sends it to mttyd every 100 ms; sherpa-onnx in the Linux system
- * (mttyd/voice.js) sends the words back. Works with no internet. Call every function on the main thread.
- */
-class OfflineDictation(private val mttyd: Mttyd) : SpeechInput {
-    override val listening = MutableStateFlow(false)
-    override val level = MutableStateFlow(0f)
-    override val available = true
-    @Volatile private var recording = false
-    private var thread: Thread? = null
-    private var onText: ((String, Boolean) -> Unit)? = null
-
-    @android.annotation.SuppressLint("MissingPermission") // the chat asks for the microphone before it calls start
-    override fun start(onText: (text: String, done: Boolean) -> Unit, onError: (String) -> Unit) {
-        destroy()
-        mttyd.onVoiceText = { text, done -> this.onText?.invoke(text, done); if (done) finish() }
-        mttyd.onVoiceError = { finish(); onError(it) }
-        this.onText = onText
-        val rate = 16000
-        val min = android.media.AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
-        val rec = runCatching {
-            android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, android.media.AudioFormat.CHANNEL_IN_MONO,
-                android.media.AudioFormat.ENCODING_PCM_16BIT, maxOf(min, CHUNK * 4))
-        }.getOrNull()?.takeIf { it.state == android.media.AudioRecord.STATE_INITIALIZED }
-            ?: return onError("The microphone did not start.")
-        if (!mttyd.send("voice-start")) { rec.release(); return }
-        recording = true
-        listening.value = true
-        rec.startRecording()
-        thread = Thread {
-            val buf = ByteArray(CHUNK)
-            try {
-                while (recording) {
-                    val n = rec.read(buf, 0, buf.size)
-                    if (n <= 0) continue
-                    var sum = 0.0
-                    for (i in 0 until n / 2) { val s = ((buf[i * 2 + 1].toInt() shl 8) or (buf[i * 2].toInt() and 0xff)).toShort().toDouble(); sum += s * s }
-                    level.value = (Math.sqrt(sum / (n / 2)) / 6000.0).toFloat().coerceIn(0f, 1f)
-                    mttyd.send("voice-audio", "pcm" to android.util.Base64.encodeToString(buf, 0, n, android.util.Base64.NO_WRAP))
-                }
-            } finally { rec.stop(); rec.release() }
-            mttyd.send("voice-stop")
-        }.apply { isDaemon = true; start() }
-    }
-
-    /** Stops recording. The end result comes from mttyd a moment later. */
-    override fun stop() { recording = false; level.value = 0f }
-
-    override fun destroy() { recording = false; onText = null; finish() }
-
-    private fun finish() { listening.value = false; level.value = 0f }
-
-    private companion object { const val CHUNK = 3200 } // 100 ms of 16 kHz 16-bit audio
-}
-
-/**
- * The microphone of voice mode: one open stream for the whole session, with the echo canceller of the phone, so the agent's
- * spoken reply does not count as the user's speech. mttyd cuts the turns (`voice-live-start`, Silero VAD and Moonshine) and
- * sends `speech` when the user starts to talk (barge-in) and `turn` with the words. While it runs the phone is in communication
- * mode on the loudspeaker: the echo canceller then knows what Read Aloud plays. Call every function on the main thread.
- */
-class LiveVoice(private val context: Context, private val mttyd: Mttyd) {
-    val level = MutableStateFlow(0f)
-    @Volatile private var recording = false
-    private var thread: Thread? = null
-    private val audio = context.getSystemService(android.media.AudioManager::class.java)
-    private var oldMode = android.media.AudioManager.MODE_NORMAL
-
-    @android.annotation.SuppressLint("MissingPermission") // voice mode asks for the microphone before it opens
-    fun start(onSpeech: () -> Unit, onTurn: (String) -> Unit, onError: (String) -> Unit) {
-        stop()
-        val main = android.os.Handler(android.os.Looper.getMainLooper())
-        mttyd.onVoiceLive = { m ->
-            main.post {
-                when (m.optString("ev")) {
-                    "speech" -> onSpeech()
-                    "turn" -> m.optString("text").takeIf { it.isNotBlank() }?.let(onTurn)
-                    "error" -> { stop(); onError(m.optString("error")) }
-                }
-            }
-        }
-        val rate = 16000
-        val min = android.media.AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
-        val rec = runCatching {
-            android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate, android.media.AudioFormat.CHANNEL_IN_MONO,
-                android.media.AudioFormat.ENCODING_PCM_16BIT, maxOf(min, CHUNK * 4))
-        }.getOrNull()?.takeIf { it.state == android.media.AudioRecord.STATE_INITIALIZED } ?: return onError("The microphone did not start.")
-        if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId)?.enabled = true
-        if (android.media.audiofx.NoiseSuppressor.isAvailable()) android.media.audiofx.NoiseSuppressor.create(rec.audioSessionId)?.enabled = true
-        oldMode = audio.mode
-        audio.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
-        if (android.os.Build.VERSION.SDK_INT >= 31) audio.availableCommunicationDevices.firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }?.let { audio.setCommunicationDevice(it) }
-        else @Suppress("DEPRECATION") run { audio.isSpeakerphoneOn = true }
-        if (!mttyd.send("voice-live-start")) { rec.release(); restoreAudio(); return onError("The chat service is not connected.") }
-        recording = true
-        rec.startRecording()
-        thread = Thread {
-            val buf = ByteArray(CHUNK)
-            try {
-                while (recording) {
-                    val n = rec.read(buf, 0, buf.size)
-                    if (n <= 0) continue
-                    var sum = 0.0
-                    for (i in 0 until n / 2) { val v = ((buf[i * 2 + 1].toInt() shl 8) or (buf[i * 2].toInt() and 0xff)).toShort().toDouble(); sum += v * v }
-                    level.value = (Math.sqrt(sum / (n / 2)) / 6000.0).toFloat().coerceIn(0f, 1f)
-                    mttyd.send("voice-audio", "pcm" to android.util.Base64.encodeToString(buf, 0, n, android.util.Base64.NO_WRAP))
-                }
-            } finally { rec.stop(); rec.release() }
-        }.apply { isDaemon = true; start() }
-    }
-
-    fun stop() {
-        if (recording) mttyd.send("voice-live-stop")
-        recording = false
-        level.value = 0f
-        mttyd.onVoiceLive = null
-        restoreAudio()
-    }
-
-    private fun restoreAudio() {
-        if (android.os.Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice() else @Suppress("DEPRECATION") run { audio.isSpeakerphoneOn = false }
-        audio.mode = oldMode
-    }
-
-    private companion object { const val CHUNK = 3200 } // 100 ms of 16 kHz 16-bit audio
-}
-
-/**
  * Read Aloud: mttyd speaks a text with the voice of Settings, Voice, one sentence at a time (`voice-speech`); this plays the
  * parts in order. A new text or [stop] ends the old one. [speaking] is the id of the text that plays.
  */
 class Speaker(private val context: Context, private val mttyd: Mttyd) {
     val speaking = MutableStateFlow<String?>(null)
-    /** True during voice mode: the speech plays as a call, so the echo canceller of [LiveVoice] hears it as the far end. */
-    @Volatile var call = false
     private var track: android.media.AudioTrack? = null
     private val parts = java.util.concurrent.LinkedBlockingQueue<Pair<ByteArray, Int>>()
     private var player: Thread? = null
@@ -291,7 +148,7 @@ class Speaker(private val context: Context, private val mttyd: Mttyd) {
                     val t = track?.takeIf { it.sampleRate == rate } ?: run {
                         track?.release()
                         android.media.AudioTrack.Builder()
-                            .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(if (call) android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION else android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                            .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
                             .setAudioFormat(android.media.AudioFormat.Builder().setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
                             .setTransferMode(android.media.AudioTrack.MODE_STREAM).build().also { track = it; it.play() }
                     }
@@ -314,8 +171,8 @@ class Speaker(private val context: Context, private val mttyd: Mttyd) {
 }
 
 /**
- * Settings, Voice: offline speech with sherpa-onnx (Apache-2.0) in the Linux system. Dictation with a small English model
- * (a download), and Read Aloud with a voice the user picks: a folder with a VITS or Piper voice.
+ * Settings, Voice: voice mode and Read Aloud. Dictation uses the speech service of the phone. Read Aloud runs offline in the
+ * Linux system: Doosha, or a folder with a VITS or Piper voice (sherpa-onnx, Apache-2.0).
  */
 @androidx.compose.runtime.Composable
 fun VoiceSettingsPage(mttyd: Mttyd) {
@@ -323,37 +180,27 @@ fun VoiceSettingsPage(mttyd: Mttyd) {
     val prefs = androidx.compose.runtime.remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
     val status by mttyd.voiceStatus.collectAsState()
     androidx.compose.runtime.LaunchedEffect(Unit) { mttyd.send("voice-status") }
-    val offline = rememberPref(prefs, VoicePrefs.OFFLINE) { it.getBoolean(VoicePrefs.OFFLINE, false) }
     val s = status
     // Voice mode first: the user did not find how to start it.
     val launch = remember { LaunchPrefs(prefs) }
     val voiceOn by launch.voice.collectAsState()
-    GlassGroup(header = "Voice mode", footer = "In a chat, tap the wave button at the end of the empty message box: you talk, the agent answers aloud, and it listens again. The microphone button next to it types what you say.") {
+    GlassGroup(header = "Voice mode", footer = "In a chat, tap the wave button at the end of the empty message box: you talk, the agent answers aloud, and it listens again. The microphone button next to it types what you say, with the speech service of the phone.") {
         row { GlassToggleRow("Voice buttons", "The microphone and the wave button in the message box.", voiceOn, icon = androidx.compose.material.icons.Icons.Rounded.GraphicEq) { launch.setVoice(it) } }
     }
-    GlassGroup(header = "Speech to text", footer = "Offline dictation runs in the Linux system with sherpa-onnx (Apache-2.0): no internet, nothing leaves the phone. The model knows English. Without it, the speech service of the phone listens.") {
-        s?.models?.forEach { m ->
-            row {
-                GlassRow(
-                    "Speech model: ${m.label}", copy = false, icon = androidx.compose.material.icons.Icons.Rounded.GraphicEq,
-                    detail = s.installing ?: s.error ?: if (m.installed) "Installed · ${sizeText(s.bytes)} with the engine" else "${m.size} and the engine (about 40 MB)",
-                    value = if (s.installing != null) "…" else null,
-                ) {}
-            }
-            row {
-                when {
-                    s.installing != null -> GlassRow("Installing…", enabled = false, copy = false)
-                    m.installed -> GlassActionRow("Remove Offline Speech", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true) {
-                        prefs.edit().putBoolean(VoicePrefs.OFFLINE, false).apply(); mttyd.send("voice-remove")
-                    }
-                    else -> GlassActionRow("Download", icon = androidx.compose.material.icons.Icons.Rounded.Download) { mttyd.send("voice-install", "model" to m.id) }
-                }
-            }
-        }
-        if (s == null) row { GlassRow("Waiting for the chat service", enabled = false, copy = false) }
+    GlassGroup(header = "Speech engine", footer = "Only Piper and VITS voices need it (sherpa-onnx, Apache-2.0). Doosha runs without it. Dictation and voice mode use the speech service of the phone.") {
         row {
-            GlassToggleRow("Use offline dictation", if (s?.ready == true) "The microphone button uses the model above." else "Download the model first.", offline && s?.ready == true, enabled = s?.ready == true,
-                icon = androidx.compose.material.icons.Icons.Rounded.Mic) { prefs.edit().putBoolean(VoicePrefs.OFFLINE, it).apply() }
+            GlassRow(
+                "Speech engine", copy = false, icon = androidx.compose.material.icons.Icons.Rounded.GraphicEq,
+                detail = s?.installing ?: s?.error ?: if (s == null) "Waiting for the chat service" else if (s.ready) "Installed · ${sizeText(s.bytes)}" else "About 40 MB",
+                value = if (s?.installing != null) "…" else null,
+            ) {}
+        }
+        if (s != null) row {
+            when {
+                s.installing != null -> GlassRow("Installing…", enabled = false, copy = false)
+                s.ready -> GlassActionRow("Remove Speech Engine", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true) { mttyd.send("voice-remove") }
+                else -> GlassActionRow("Download", icon = androidx.compose.material.icons.Icons.Rounded.Download) { mttyd.send("voice-install") }
+            }
         }
     }
     var dir by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(prefs.getString(VoicePrefs.TTS_DIR, "") ?: "") }
