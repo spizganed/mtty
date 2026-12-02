@@ -1,0 +1,232 @@
+package com.spizganed.mtty.userland
+import com.spizganed.mtty.*
+import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.viewer.*
+import com.spizganed.mtty.ui.desktop.*
+import com.spizganed.mtty.ui.settings.*
+import com.spizganed.mtty.daemon.*
+import com.spizganed.mtty.backup.*
+import com.spizganed.mtty.sync.*
+import com.spizganed.mtty.platform.*
+
+import android.content.Context
+import android.os.Build
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * Starts, monitors, restarts, and stops the mttyd daemon inside the userland.
+ */
+internal class DaemonProcess(private val u: Userland) {
+    private var mttyd: Process? = null
+    /** The mttyd processes that the app ends itself: their SIGKILL is no sign of Android's child process limit. */
+    /** Why Linux does not start on this phone (the fastroot self test failed), or null. The main screen shows it. */
+    val startProblem = MutableStateFlow<String?>(null)
+    private var selfTested = false
+
+    /**
+     * Runs /bin/true under fastroot, once in each app process and before the first mttyd start. An Android update can change
+     * SELinux or seccomp so that the launcher cannot run: mttyd then never listens, and the app waited 15 s and named no cause.
+     * Null: Linux runs. Else the reason, also in [startProblem].
+     */
+    private fun selfTest(d: Distro): String? {
+        if (selfTested) return null
+        // An Android update is what breaks the launcher: the test runs once for each Android build (200 to 350 ms), and
+        // again after a start that failed.
+        val mark = File(u.files, "selftest.fingerprint")
+        if (runCatching { mark.readText() }.getOrNull() == Build.FINGERPRINT) { selfTested = true; return null }
+        val problem = try {
+            val p = u.nativeEnv(ProcessBuilder(u.linuxCmd(d, "/bin/true"))).redirectErrorStream(true).start()
+            val out = StringBuilder()
+            val reader = Thread { runCatching { out.append(p.inputStream.bufferedReader().readText().take(400)) } }.apply { start() }
+            if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); "Linux did not answer in 5 s." }
+            else { reader.join(500); if (p.exitValue() == 0) null else "Linux stopped with code ${p.exitValue()}. ${out.toString().trim().lineSequence().lastOrNull().orEmpty()}".trim() }
+        } catch (e: Exception) { "Linux did not start: ${e.message}" }
+        if (problem != null) { Logs.e("Userland", "fastroot self test failed: $problem"); mark.delete() }
+        else { selfTested = true; Logs.tryLog("Userland", "self test mark") { mark.writeText(Build.FINGERPRINT) } }
+        startProblem.value = problem
+        return problem
+    }
+
+    /** The SHA-1 of the packed mttyd tar, once per process (startMttydOnce). */
+    @Volatile private var packedTarSha: ByteArray? = null
+
+    /** True after mttyd ended by itself (a crash, a kill), until App starts it again. */
+    val mttydDied = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val ownStops: MutableSet<Process> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
+
+    /**
+     * mttyd ended by SIGKILL that the app did not send. With the child process limit on (Android 12 and later), this is
+     * the phantom process killer: record it, so the app shows the fix, and post the notice. With the limit off, the kill
+     * came from somewhere else (low memory, a kill by hand): no notice.
+     */
+    private fun phantomKill(context: Context) {
+        if (Build.VERSION.SDK_INT < 31 || childLimitOff(context)) return
+        ChildLimit.killed(context)
+        Notify.stopped(context)
+    }
+
+    /** True when mttyd answers on its port. mttyd of a previous run of the app keeps the port open. */
+    private fun portOpen(): Boolean = runCatching {
+        java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", BuildConfig.MTTYD_PORT), 250) }
+        true
+    }.getOrDefault(false)
+
+    /**
+     * Starts mttyd in the installed userland, if it does not run. The app's mttyd (server.js and node_modules,
+     * node-pty built for arm64 glibc) is assets/mttyd.tar; each start unpacks it again, so an app update updates it.
+     * Returns mttyd's token when mttyd answers on its port, or null if it does not answer in 15 s.
+     */
+    suspend fun startMttyd(): String? = mttydLock.withLock { startMttydOnce() }
+
+    /**
+     * Settings, Restart mttyd: a hung mttyd stops and starts again. The sessions keep running: tmux and the PTY host
+     * are their own processes, and the new mttyd finds them. Returns the token, or null when it does not answer.
+     */
+    suspend fun restartMttyd(): String? = mttydLock.withLock {
+        withContext(Dispatchers.IO) {
+            mttyd?.let { ownStops += it }
+            mttyd = null
+            Logs.tryLog("Userland", "pkill of mttyd") { ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor() }
+            var waited = 0
+            while (portOpen() && waited < 40) { Thread.sleep(250); waited++ }
+        }
+        startMttydOnce()
+    }
+
+    /** The app and the restart watch can both start mttyd: one start at a time, or two nodes race for the port. */
+    private val mttydLock = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * The Linux system uses the time zone of the phone: /etc/localtime points to its zone file, /etc/timezone names it.
+     * It runs at each mttyd start and when the phone changes its zone (App). glibc reads /etc/localtime again, so running
+     * programs follow too. The base install has tzdata, so a new system has the zone files from the first start.
+     */
+    private fun syncTimeZone(root: File, id: String = java.util.TimeZone.getDefault().id) = Logs.tryLog("Userland", "time zone $id") {
+        if (!File(root, "usr/share/zoneinfo/$id").isFile) return@tryLog
+        val link = File(root, "etc/localtime")
+        val target = "/usr/share/zoneinfo/$id"
+        if (runCatching { android.system.Os.readlink(link.path) }.getOrNull() != target) {
+            link.delete()
+            android.system.Os.symlink(target, link.path)
+        }
+        File(root, "etc/timezone").takeIf { !it.isFile || it.readText().trim() != id }?.writeText("$id\n")
+    }
+
+    /** Copies the zone [id] of the phone (default: the zone of the app now) into the system in use. App calls it on a zone change. */
+    fun syncTimeZoneNow(id: String? = null) { u.installed.value?.let { syncTimeZone(u.root(it), id ?: java.util.TimeZone.getDefault().id) } }
+
+    private suspend fun startMttydOnce(): String? = withContext(Dispatchers.IO) {
+        val d = u.installed.value ?: return@withContext null
+        Logs.tryLog("Userland", "chmod 1777 of /tmp") { android.system.Os.chmod(File(u.root(d), "tmp").path, 1023) }
+        // A system from an older install or a restore can still have "/" at 0700. Set it again at each start.
+        Logs.tryLog("Userland", "mode of /") { u.fixRootMode(u.root(d)) }
+        Logs.tryLog("Userland", "move of old names") { Migration.moveOldNames(u.root(d)) }
+        syncTimeZone(u.root(d))
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        if (!portOpen() && selfTest(d) != null) return@withContext null
+        val tTest = android.os.SystemClock.elapsedRealtime()
+        val tokenFile = File(u.root(d), "root/.config/mtty/token")
+        val versionFile = File(u.files, "mttyd.version")
+        // The daemon keeps one version file and one log here. Others are from its older name: they go.
+        u.files.listFiles()?.filter { it.isFile && (it.name.endsWith(".version") || it.name.endsWith(".log")) && it.name != "mttyd.version" }?.forEach { it.delete() }
+        try {
+            // The packed tar cannot change while the app runs: it is read and hashed once in each process, not at each start
+            // check (the watchdog asks every 10 s while the link is down).
+            val tarSha = packedTarSha ?: u.context.assets.open("mttyd.tar").use { inp ->
+                val md = java.security.MessageDigest.getInstance("SHA-1")
+                val buf = ByteArray(64 * 1024)
+                while (true) { val n = inp.read(buf); if (n < 0) break; md.update(buf, 0, n) }
+                md.digest()
+            }.also { packedTarSha = it }
+            // A folder ~/.config/mtty/mttyd in the userland overrides the packed files, so mttyd changes with no
+            // reinstall: edit the files there, then `pkill -f "node server.js"`; the app starts mttyd again within 10 s.
+            // The tmux sessions keep running. node_modules stays the packed one.
+            val overlay = File(u.root(d), "root/.config/mtty/mttyd")
+            val overlayFiles = if (overlay.isDirectory) overlay.walkTopDown().filter { it.isFile && "node_modules" !in it.path }.toList() else emptyList()
+            val sha = java.security.MessageDigest.getInstance("SHA-1").apply {
+                update(tarSha)
+                overlayFiles.sortedBy { it.path }.forEach { update("${it.path}:${it.length()}:${it.lastModified()}".toByteArray()) }
+            }
+            val version = sha.digest().joinToString("") { "%02x".format(it) }
+            // A mttyd that outlived the app keeps its sessions, and that is wanted. But after an app update it still runs the
+            // old code and holds the port: when the packed mttyd changed, stop the old one first.
+            val changed = versionFile.takeIf { it.exists() }?.readText() != version
+            if (changed) {
+                mttyd?.let { ownStops += it }
+                Logs.tryLog("Userland", "pkill of mttyd") { ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor() }
+                // A new node that binds before the old one let go of the port stops with "address in use", and the app
+                // stays unconnected. Wait for the port itself, not for a fixed time.
+                var waited = 0
+                while (portOpen() && waited < 20) { Thread.sleep(250); waited++ }
+            }
+            // A mttyd of the same version that still answers is the one to use: a second node could not bind anyway.
+            if (mttyd?.isAlive != true && !portOpen()) {
+                val dir = File(u.root(d), "opt/mtty/mttyd").apply { deleteRecursively(); mkdirs() }
+                // /opt/mtty holds only the daemon: a folder of an older name (before the rename to mttyd) goes.
+                dir.parentFile?.listFiles()?.filter { it.name != dir.name }?.forEach { it.deleteRecursively() }
+                val tar = File(u.context.cacheDir, "mttyd.tar")
+                u.context.assets.open("mttyd.tar").use { inp -> tar.outputStream().use { inp.copyTo(it) } }
+                val rc = ProcessBuilder("/system/bin/tar", "-xf", tar.path, "-C", dir.path).redirectErrorStream(true)
+                    .redirectOutput(File("/dev/null")).start().waitFor()
+                tar.delete()
+                if (rc != 0) error("The unpack of mttyd failed (tar code $rc). Free some space.")
+                versionFile.writeText(version) // only after a good unpack: a failed one tries again at the next start
+                overlayFiles.forEach { f -> f.copyTo(File(dir, f.relativeTo(overlay).path).apply { parentFile?.mkdirs() }, overwrite = true) }
+                mttyd = u.nativeEnv(ProcessBuilder(u.linuxCmd(d, "/bin/bash", "-c", "cd /opt/mtty/mttyd && exec node server.js")))
+                    .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(Logs.file(u.context, "mttyd.log"))).start()
+                    .also { pr ->
+                        Thread {
+                            val c = pr.waitFor()
+                            Logs.w("Mttyd", "mttyd ended with code $c")
+                            val own = ownStops.remove(pr)
+                            if (c == 137 && !own) phantomKill(u.context)
+                            if (!own) mttydDied.set(true) // App starts it again at once, not after its 10 s wait
+                        }.start()
+                    }
+            }
+        } catch (e: Exception) {
+            Logs.e("Mttyd", "mttyd did not start", e)
+            return@withContext null
+        }
+        // The token file is there before the new node listens: the port is the sign that mttyd is ready.
+        val tSpawn = android.os.SystemClock.elapsedRealtime()
+        // A start that never listens tests Linux again at the next start (selfTest).
+        // Checked every 100 ms for up to 15 s: a check every 500 ms lost up to half a second of each start.
+        repeat(150) {
+            if (portOpen() && tokenFile.exists() && tokenFile.length() > 0) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - tSpawn > 100) Logs.i("Mttyd", "start: self test ${tTest - t0} ms, unpack and spawn ${tSpawn - tTest} ms, until it listens ${now - tSpawn} ms")
+                return@withContext tokenFile.readText().trim()
+            }
+            Thread.sleep(100)
+        }
+        File(u.files, "selftest.fingerprint").delete(); selfTested = false
+        null
+    }
+
+    /**
+     * Stops mttyd and its tmux sessions: SIGTERM to node. pkill reaches only the app's own processes.
+     */
+    fun stopMttyd() {
+        val p = mttyd ?: return
+        ownStops += p
+        ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor()
+        if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly()
+        mttyd = null
+    }
+
+    /**
+     * Stops everything this app runs in the userland: mttyd, tmux and the agents. Unlike [stopMttyd] it also stops an
+     * mttyd that outlived the app. pkill reaches only the app's own processes.
+     */
+    fun stopAll() {
+        mttyd?.let { ownStops += it }
+        mttyd = null
+        for (pattern in listOf("node server.js", "libfastroot.so")) Logs.tryLog("Userland", "pkill of $pattern") { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
+        Thread.sleep(500)
+    }
+}

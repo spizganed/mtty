@@ -1,0 +1,511 @@
+package com.spizganed.mtty.ui.glass
+import com.spizganed.mtty.*
+import com.spizganed.mtty.ui.viewer.*
+import com.spizganed.mtty.ui.desktop.*
+import com.spizganed.mtty.ui.settings.*
+import com.spizganed.mtty.daemon.*
+import com.spizganed.mtty.userland.*
+import com.spizganed.mtty.backup.*
+import com.spizganed.mtty.sync.*
+import com.spizganed.mtty.platform.*
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.NoteAdd
+import androidx.compose.material.icons.rounded.RadioButtonChecked
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+/**
+ * A tool call: a capsule with the icon of the tool, its name and first argument, and its state at the end (a spinner while it
+ * runs, a green check when done, a red mark on an error) with a chevron. A tap opens it in place and shows every argument and
+ * the result, each in an inset box. A second tap closes it. The height change is animated.
+ */
+@Composable
+internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
+    val pic = pictureOf(item)
+    // A Read of a picture starts open, so the picture shows at once (the user asked); closed, a thumbnail stays.
+    var open by remember(item.id) { mutableStateOf(pic != null) }
+    var steps by remember(item.id) { mutableStateOf(false) }
+    if (steps) SubagentScreen(item) { steps = false }
+    val error = MaterialTheme.colorScheme.error
+    Column(
+        Modifier.pressScale(if (open) GlassMotion.PRESS_CARD else GlassMotion.PRESS_PILL).animateContentSize(if (open) GlassMotion.settle() else GlassMotion.collapse()).clip(RoundedCornerShape(if (open) GlassTokens.groupRadius else 50.dp)).background(p.label.copy(alpha = 0.08f))
+            .heightIn(min = 40.dp).padding(horizontal = GlassTokens.margin, vertical = 8.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        // Only the header row folds the capsule: the open content below takes a long press to select its text.
+        Row(
+            Modifier.clickable(role = Role.Button, onClickLabel = if (open) "Close the tool call" else "Open the tool call") { open = !open },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (item.subagent && item.harness != null) SubagentBadge(item.harness, p)
+            else ToolBadge(toolIcon(item.name), p)
+            val title = if (item.subagent && item.harness != null) harnessLabel(item.harness) else item.name
+            val meta = if (item.subagent) subagentMeta(null, item.model, item.effort) else ""
+            val collapsed = listOfNotNull(summary(item, null).ifBlank { null }, meta.ifBlank { null }).joinToString(" · ")
+            Text(title, style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+            if (!open) Text(collapsed, Modifier.weight(1f, fill = false), style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!open && pic != null) ToolThumb(pic, p)
+            if (!open) editTexts(item)?.let { (a, b) ->
+                val d = remember(a, b) { DiffText.lineDiff(if (a.isEmpty()) emptyList() else DiffText.lines(a), DiffText.lines(b)) }
+                Text("+${d.count { it.k == '+' }}", style = GlassTokens.footnote, color = p.green)
+                Text("−${d.count { it.k == '-' }}", style = GlassTokens.footnote, color = error)
+            }
+            ToolState(toolRunning(item), item.error, open, p)
+        }
+        if (open) {
+            if (item.subagent) {
+                val meta = subagentMeta(item.harness, item.model, item.effort)
+                if (meta.isNotEmpty()) Text(meta, Modifier.padding(top = 6.dp), style = GlassTokens.caption1, color = p.secondary)
+            }
+            val mono = GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+            // An edit shows its change as a diff; the other fields stay as text.
+            val edit = editTexts(item)
+            item.input.forEach { (k, v) ->
+                if (edit != null && k in EDIT_FIELDS) return@forEach
+                ToolLabel(k, v, p)
+                ToolInset(v.take(TOOL_TEXT_MAX), mono, p.label, p)
+            }
+            if (edit != null) EditDiff(edit.first, edit.second, item.input["file_path"].orEmpty())
+            // A Read of a picture shows the picture (tools.js gives every agent the Claude Code names), so a screenshot the
+            // agent looked at is in the chat, not only its path.
+            val mttyd = LocalMttyd.current
+            if (pic != null && mttyd != null) Box(Modifier.padding(top = 8.dp)) { GlassImageRow(listOf(pic), mttyd, start = true) }
+            ToolLabel("Result", item.result, p)
+            Box(Modifier.padding(bottom = 4.dp)) {
+                ToolInset(item.result?.take(TOOL_TEXT_MAX)?.ifBlank { "No output" } ?: "Running", mono, if (item.error) error else p.label, p)
+            }
+            // A subagent has its own steps: they open as a chat of their own.
+            if (item.subagent) GlassButton("Show Steps", Modifier.padding(top = 8.dp, bottom = 4.dp)) { steps = true }
+        }
+    }
+}
+
+/** The icon of a tool call in a round tint of the label colour (the tool kind, not its state). */
+@Composable
+private fun ToolBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, p: GlassTokens.Palette) {
+    Box(Modifier.size(GlassTokens.toolBadge).clip(CircleShape).background(p.label.copy(alpha = GlassTokens.TINT)), contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(GlassTokens.toolIcon), tint = p.label)
+    }
+}
+
+/** Round badge showing the harness brand icon (or dedicated subagent icon) for a subagent tool call. */
+@Composable
+private fun SubagentBadge(harness: String, p: GlassTokens.Palette) {
+    Box(Modifier.size(GlassTokens.toolBadge).clip(CircleShape).background(p.label.copy(alpha = GlassTokens.TINT)), contentAlignment = Alignment.Center) {
+        SubagentMark(harness, p.label, GlassTokens.toolIcon)
+    }
+}
+
+/**
+ * The state of a tool call or a run, at the end of its capsule: a spinner while it runs, a green check when done, a red mark on
+ * an error (the color rule), then a chevron that turns when it is [open]. The state changes cross-fade.
+ */
+@Composable
+private fun ToolState(running: Boolean, error: Boolean, open: Boolean, p: GlassTokens.Palette) {
+    val red = MaterialTheme.colorScheme.error
+    val spec = GlassMotion.fade<Float>()
+    androidx.compose.animation.Crossfade(when { error -> 2; running -> 0; else -> 1 }, animationSpec = spec, label = "toolState") { st ->
+        when (st) {
+            0 -> GlassSpinner(GlassTokens.toolIcon)
+            1 -> Icon(Icons.Rounded.Check, "Done", Modifier.size(GlassTokens.toolIcon), tint = p.green)
+            else -> Icon(Icons.Rounded.ErrorOutline, "Failed", Modifier.size(GlassTokens.toolIcon), tint = red)
+        }
+    }
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, GlassMotion.settle(), label = "toolChevron")
+    Icon(Icons.Rounded.ExpandMore, null, Modifier.size(GlassTokens.toolIcon).graphicsLayer { rotationZ = turn }, tint = p.secondary)
+}
+
+/** An argument or the result of an open tool call: monospace text in an inset box, darker than the capsule. */
+@Composable
+private fun ToolInset(text: String, style: androidx.compose.ui.text.TextStyle, color: Color, p: GlassTokens.Palette) {
+    SelectionContainer {
+        Text(text, Modifier.fillMaxWidth().clip(Corners.medium).background(p.content.copy(alpha = GlassTokens.INSET)).padding(horizontal = 10.dp, vertical = 8.dp), style = style, color = color)
+    }
+}
+
+/** The label above an argument or the result of an open tool call, with a small Copy button for its [text] (null: no button). */
+@Composable
+private fun ToolLabel(label: String, text: String?, p: GlassTokens.Palette) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = GlassTokens.caption1, color = p.secondary)
+        if (!text.isNullOrEmpty()) Box(
+            Modifier.pressScale().size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Copy $label") {
+                view.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+            }.semantics { contentDescription = "Copy $label" },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.ContentCopy, null, Modifier.size(GlassTokens.toolIcon), tint = p.secondary) }
+    }
+}
+
+/** The picture that a tool call reads, or null: a Read of an image file (tools.js gives every agent the Read name and file_path). */
+internal fun pictureOf(t: ChatItem.Tool): String? = t.input["file_path"]?.takeIf { t.name == "Read" && GLASS_IMAGE.containsMatchIn(it) }
+
+/** Ours: the most thumbnails in the pill of a run of steps. */
+private const val RUN_THUMBS = 3
+
+/** A small picture in a tool capsule: a tap opens it in the image viewer. Grey while it loads; nothing when it cannot load. */
+@Composable
+private fun ToolThumb(src: String, p: GlassTokens.Palette) {
+    val mttyd = LocalMttyd.current ?: return
+    val open = LocalOpenImage.current
+    val shape = Corners.small
+    when (val pic = rememberPic(mttyd, src)) {
+        Pic.Loading -> Box(Modifier.size(GlassTokens.toolThumb).clip(shape).background(p.label.copy(alpha = GlassTokens.TINT)))
+        is Pic.Failed -> {}
+        is Pic.Ready -> androidx.compose.foundation.Image(
+            pic.bitmap, "Picture the agent read",
+            Modifier.pressScale().size(GlassTokens.toolThumb).clip(shape).clickable(role = Role.Button, onClickLabel = "Open the image") { open(src) },
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        )
+    }
+}
+
+/** The icon of a tool by its name (tools.js maps every agent to the Claude Code names). */
+internal fun toolIcon(name: String) = when (name) {
+    "Bash", "BashOutput", "KillShell", "KillBash" -> Icons.Rounded.Terminal
+    "Read" -> Icons.Rounded.Description
+    "Edit", "MultiEdit", "NotebookEdit" -> Icons.Rounded.Edit
+    "Write" -> Icons.Rounded.NoteAdd
+    "Grep", "Glob", "ToolSearch" -> Icons.Rounded.Search
+    "WebFetch", "WebSearch" -> Icons.Rounded.Language
+    "Task", "Agent", "SendMessage" -> Icons.Rounded.SmartToy
+    "TodoWrite" -> Icons.Rounded.Checklist
+    "Monitor" -> Icons.Rounded.Visibility
+    "CronCreate", "CronDelete", "CronList", "ScheduleWakeup" -> Icons.Rounded.Schedule
+    "Skill" -> Icons.Rounded.AutoAwesome
+    else -> if (name.startsWith("mcp__")) Icons.Rounded.Extension else Icons.Rounded.Build
+}
+
+/** The input fields that the diff of an edit card replaces. */
+private val EDIT_FIELDS = setOf("old_string", "new_string", "content", "edits")
+
+/** The old and new text of an Edit or Write call (the Claude Code field names; tools.js maps the other agents to them). */
+internal fun editTexts(t: ChatItem.Tool): Pair<String, String>? = DiffText.editTexts(t.name, t.input)
+
+/** Ours: the most lines that the diff of an edit card shows. */
+private const val EDIT_LINES = 60
+
+/** The change of an edit card: removed lines red, added lines green, with word marks. */
+@Composable
+private fun EditDiff(old: String, new: String, file: String) {
+    val p = glassPaletteOf()
+    val app = LocalAppColors.current
+    val colors = syntaxColors()
+    val ext = file.substringAfterLast('.', "").lowercase()
+    val lines = remember(old, new) { DiffText.lineDiff(if (old.isEmpty()) emptyList() else DiffText.lines(old), DiffText.lines(new)) }
+    val marks = remember(lines) { DiffText.hunkMarks(lines) }
+    val style = CodeStyle
+    Column(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(GlassTokens.fieldRadius))) {
+        lines.take(EDIT_LINES).forEachIndexed { i, l ->
+            val ground = when (l.k) { '+' -> app.diffAdd; '-' -> app.diffRemove; else -> Color.Transparent }
+            val mark = if (l.k == '+') p.green.copy(alpha = 0.35f) else MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
+            val text = remember(l, colors) {
+                val base = highlight(l.t, ext, colors)
+                marks[i]?.let { ms -> androidx.compose.ui.text.buildAnnotatedString { append(base); ms.forEach { r -> addStyle(androidx.compose.ui.text.SpanStyle(background = mark), r.first, minOf(r.last + 1, l.t.length)) } } } ?: base
+            }
+            Row(Modifier.fillMaxWidth().background(ground).padding(horizontal = 6.dp)) {
+                Text(if (l.k == ' ') " " else l.k.toString(), Modifier.width(14.dp), style = style, color = when (l.k) { '+' -> p.green; '-' -> MaterialTheme.colorScheme.error; else -> p.secondary })
+                Text(if (text.isEmpty()) androidx.compose.ui.text.AnnotatedString(" ") else text, style = style, color = p.label)
+            }
+        }
+        if (lines.size > EDIT_LINES) Text("${lines.size - EDIT_LINES} more lines", Modifier.padding(6.dp), style = GlassTokens.caption1, color = p.secondary)
+    }
+}
+
+/** Ours: the most text one argument or result shows in an open tool call. A longer text is cut. */
+private const val TOOL_TEXT_MAX = 4000
+
+/** A file name that mttyd pastes as an image. */
+internal val GLASS_IMAGE = Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNORE_CASE)
+
+/** A run of tool calls in Compact mode: one capsule with the count. A tap opens it and shows each call; each opens on its own. */
+@Composable
+internal fun GlassToolRun(run: List<ChatItem.Tool>, p: GlassTokens.Palette) {
+    var open by remember(run.first().id) { mutableStateOf(false) }
+    val names = run.map { it.name }.distinct().take(3).joinToString(", ")
+    val fadeSpec = GlassMotion.fade<Float>()
+    // It opens with the settle spring and closes faster, with no overshoot.
+    Column(Modifier.animateContentSize(if (open) GlassMotion.settle() else GlassMotion.collapse()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // The pill grows and shrinks with its text (a new step, a new name); the count cross-fades.
+        Row(
+            Modifier.pressScale(GlassMotion.PRESS_PILL).animateContentSize(GlassMotion.settle()).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.08f))
+                .clickable(role = Role.Button, onClickLabel = if (open) "Close the tool calls" else "Open the tool calls") { open = !open }
+                .heightIn(min = 40.dp).padding(horizontal = GlassTokens.margin, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ToolBadge(Icons.Rounded.Layers, p)
+            androidx.compose.animation.AnimatedContent(run.size, transitionSpec = { fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec) }, label = "runCount") { n ->
+                Text("$n steps", style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+            }
+            Text(names, Modifier.weight(1f, fill = false), style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // The pictures that the steps read, as thumbnails: they show without a tap.
+            if (!open) run.mapNotNull(::pictureOf).take(RUN_THUMBS).forEach { ToolThumb(it, p) }
+            ToolState(run.any(::toolRunning), run.any { it.error }, open, p)
+        }
+        if (open) run.forEach { GlassToolCapsule(it, p) }
+    }
+}
+
+/** The name of a Bash tool in one line, for the chip and the sheet: its description, else its command without a leading `cd`. */
+internal fun shellName(t: ChatItem.Tool) =
+    (t.input["description"] ?: shellParts(t.input["command"].orEmpty()).second).lineSequence().firstOrNull()?.trim().orEmpty().ifBlank { "Bash" }
+
+private val LEADING_CD = Regex("""^\s*cd\s+("[^"]+"|'[^']+'|[^\s;&]+)\s*(?:;|&&)\s*""")
+
+/** A shell command split into the folder of a leading `cd DIR;` or `cd DIR &&` (null when it has none) and the rest. */
+internal fun shellParts(command: String): Pair<String?, String> {
+    val m = LEADING_CD.find(command) ?: return null to command.trim()
+    return m.groupValues[1].trim('"', '\'') to command.substring(m.range.last + 1).trim()
+}
+
+/** The output file that Claude Code names in the result of a background command, or null for any other result. */
+internal fun shellOutputFile(result: String?): String? =
+    result?.let { Regex("""Output is being written to: (\S+?)\.?(?:\s|$)""").find(it)?.groupValues?.get(1) }
+
+/**
+ * The background tasks that run now: shells (Bash with run_in_background), monitors (Monitor) and scheduled jobs (CronCreate).
+ * Chat only: mttyd names the calls ([Session.shellTools], [Session.cronTools]). A terminal: [Session.shells] is the count of the
+ * Claude Code footer; the newest calls that no notice ended are the ones that run. A scheduled job runs until a CronDelete.
+ */
+internal fun backgroundTasks(items: List<ChatItem>, session: Session?): List<ChatItem.Tool> {
+    val tools = items.filterIsInstance<ChatItem.Tool>()
+    if (session?.headless == true) {
+        val ids = session.shellTools.toSet() + session.cronTools
+        return tools.filter { it.id in ids }
+    }
+    val running = session?.shells ?: 0
+    val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
+    val shells = if (running == 0) emptyList() else tools.filter {
+        it.id !in ended && ((it.name == "Bash" && it.input["run_in_background"] == "true") || (it.name == "Monitor" && it.result != null && !it.error))
+    }.takeLast(running)
+    val deleted = tools.filter { it.name == "CronDelete" }.mapNotNullTo(HashSet()) { it.input["id"] }
+    val crons = tools.filter { t -> t.name == "CronCreate" && !t.error && cronJob(t.result)?.let { it.second && it.first !in deleted } == true }
+    return shells + crons
+}
+
+/** The job id of a CronCreate result and whether it repeats, or null for any other text. */
+internal fun cronJob(result: String?): Pair<String, Boolean>? =
+    result?.let { Regex("""Scheduled (recurring |one-shot )?job (\w+)""").find(it) }?.let { it.groupValues[2] to (it.groupValues[1] == "recurring ") }
+
+/** The schedule that Claude Code names in a CronCreate result ("Every hour at :07"), else the cron expression of the call. */
+private fun cronSchedule(t: ChatItem.Tool) =
+    t.result?.let { Regex("""job \w+ \(([^)]*)\)""").find(it)?.groupValues?.get(1) } ?: t.input["cron"].orEmpty()
+
+/** The name of a background task in one line, for the chip and the sheet. */
+internal fun taskTitle(t: ChatItem.Tool) = when (t.name) {
+    "Monitor" -> t.input["description"]?.lineSequence()?.firstOrNull()?.trim()?.ifBlank { null } ?: "Monitor"
+    "CronCreate" -> cronSchedule(t).ifBlank { "Scheduled job" }
+    else -> shellName(t)
+}
+
+internal fun taskIcon(t: ChatItem.Tool) = when (t.name) {
+    "Monitor" -> Icons.Rounded.Visibility
+    "CronCreate" -> Icons.Rounded.Schedule
+    else -> Icons.Rounded.Terminal
+}
+
+/**
+ * The background tasks, in a sheet, each on its own card. Each one: its icon badge, name, what it is, its timer ([taskClock]), a
+ * spinner and a chevron, and the command (a shell without the leading `cd`, a monitor) or the prompt (a scheduled job) in an
+ * inset box. A tap opens the whole text and the facts.
+ * The note of Claude Code ("Command running in background with ID ...") does not show: the output file is the part of it that helps.
+ */
+@Composable
+internal fun GlassShells(shells: List<ChatItem.Tool>) {
+    val p = glassPalette()
+    val mono = GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+    val now by rememberNow(shells.isNotEmpty())
+    Column(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
+        Text("In the Background", style = GlassTokens.headline, color = p.label)
+        Text(
+            if (shells.size == 1) "1 task runs now. Tap it for the whole text." else "${shells.size} tasks run now. Tap one for the whole text.",
+            Modifier.padding(top = Space.xxs, bottom = GlassTokens.gap), style = GlassTokens.footnote, color = p.secondary,
+        )
+        if (shells.isEmpty()) GlassNote("No task runs in the background.")
+        else GlassGroup(separate = true) {
+            shells.forEach { t ->
+                row {
+                    var open by remember(t.id) { mutableStateOf(false) }
+                    val cron = t.name == "CronCreate"
+                    val (dir, command) = if (cron) null to t.input["prompt"].orEmpty() else shellParts(t.input["command"].orEmpty())
+                    val file = if (cron) null else shellOutputFile(t.result)
+                    val output = t.result?.takeIf { t.name == "Bash" && file == null && it.isNotBlank() }
+                    val what = when (t.name) {
+                        "Monitor" -> "Monitor · watches the output"
+                        "CronCreate" -> if (cronJob(t.result)?.second == false) "Scheduled once" else "Scheduled job · repeats"
+                        else -> listOfNotNull(dir?.trimEnd('/')?.substringAfterLast('/')?.ifEmpty { dir }, "Shell · running").joinToString(" · ")
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Show less" else "Show the whole text") { open = !open }
+                            .animateContentSize(GlassMotion.settle()).padding(GlassTokens.margin),
+                        verticalArrangement = Arrangement.spacedBy(Space.sm),
+                    ) {
+                        // The head keeps one shape open or closed: the badge, two lines of title, the kind, the timer and the state.
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                            ToolBadge(taskIcon(t), p)
+                            Column(Modifier.weight(1f)) {
+                                Text(taskTitle(t), style = GlassTokens.body.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(what, style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            // The timer: how long it runs, or the next run of a scheduled job. Tabular digits, so it does not jitter.
+                            taskClock(t, now * 1000)?.let { Text(it, style = GlassTokens.footnote.copy(fontFeatureSettings = "tnum"), color = p.secondary, maxLines = 1) }
+                            ToolState(running = true, error = false, open = open, p = p)
+                        }
+                        // Every text is in the same inset box; open, each one is selectable and wraps in its box.
+                        if (command.isNotBlank()) {
+                            if (open) ShellFact(if (cron) "Prompt" else "Command", command, if (cron) GlassTokens.footnote else mono, p)
+                            else Text(
+                                command, Modifier.fillMaxWidth().clip(Corners.medium).background(p.content.copy(alpha = GlassTokens.INSET)).padding(horizontal = 10.dp, vertical = 8.dp),
+                                style = if (cron) GlassTokens.footnote else mono, color = p.label, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (open) {
+                            dir?.let { ShellFact("Folder", it, mono, p) }
+                            file?.let { ShellFact("Output file", it, mono, p) }
+                            cronJob(t.result)?.let { ShellFact("Job", it.first, mono, p) }
+                            output?.let { ShellFact("Output", it.lines().takeLast(12).joinToString("\n"), mono, p) }
+                        } else output?.let { Text(it.lines().last { l -> l.isNotBlank() }, style = mono, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A labeled fact of a background task (command, folder, output file, output): selectable, in the inset box of a tool call. */
+@Composable
+private fun ShellFact(label: String, value: String, style: androidx.compose.ui.text.TextStyle, p: GlassTokens.Palette) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        Text(label, style = GlassTokens.caption1, color = p.secondary)
+        ToolInset(value, style, p.label, p)
+    }
+}
+
+/** The share of the row width that a reply, a thought and a task notice take. The chat leaves a ragged edge on the end side; the subagent screen reads full width. */
+internal val LocalCardWidth = androidx.compose.runtime.compositionLocalOf { 0.94f }
+
+/** A tool call runs: it has no result yet, or its result is the live output of a command that runs now (not a subagent). */
+internal fun toolRunning(t: ChatItem.Tool) = t.result == null || (t.running && !t.subagent)
+
+/** One step of the checklist of an agent: [status] is pending, in_progress or completed. */
+internal data class PlanStep(val text: String, val status: String)
+
+/**
+ * The steps of a checklist call, or null for any other call. Claude Code and OpenCode write TodoWrite with `todos`
+ * ([{ content, status }]); mttyd gives the checklists of Codex (update_plan) and the ACP agents (plan) the same shape.
+ */
+internal fun planSteps(item: ChatItem.Tool): List<PlanStep>? {
+    if (item.name != "TodoWrite") return null
+    val list = runCatching { org.json.JSONArray(item.input["todos"] ?: return null) }.getOrNull() ?: return null
+    return (0 until list.length()).mapNotNull { i -> list.optJSONObject(i)?.let { o -> o.optString("content").takeIf { it.isNotBlank() }?.let { PlanStep(it, o.optString("status", "pending")) } } }
+}
+
+/**
+ * The checklist of an agent: a card that stays open, with the count of done steps. Green is done, the accent is the step that
+ * runs now, grey is still to do (the color rule). An update of the plan changes the card in place (same call id).
+ */
+@Composable
+internal fun GlassPlanCard(steps: List<PlanStep>, p: GlassTokens.Palette) {
+    val done = steps.count { it.status == "completed" }
+    Column(
+        Modifier.animateContentSize(GlassMotion.settle()).clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.label.copy(alpha = 0.08f))
+            .semantics(mergeDescendants = true) {}.padding(horizontal = GlassTokens.margin, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Rounded.Checklist, null, Modifier.size(18.dp), tint = p.secondary)
+            Text("Plan", style = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+            Text("$done of ${steps.size} done", style = GlassTokens.footnote, color = p.secondary)
+        }
+        steps.forEach { step ->
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val (icon, tint, label) = when (step.status) {
+                    "completed" -> Triple(Icons.Rounded.CheckCircle, p.green, "Done")
+                    "in_progress" -> Triple(Icons.Rounded.RadioButtonChecked, p.accent, "Running")
+                    else -> Triple(Icons.Rounded.RadioButtonUnchecked, p.secondary, "To do")
+                }
+                Icon(icon, label, Modifier.size(18.dp).padding(top = 1.dp), tint = tint)
+                Text(step.text, style = GlassTokens.footnote, color = if (step.status == "completed") p.secondary else p.label)
+            }
+        }
+    }
+}
+
+/**
+ * Compact tool steps: each run of 2 or more tool calls in a row, by the key of its first call. The chat and the subagent steps
+ * show a run as one capsule ([GlassToolRun]). A checklist (TodoWrite) and any other item end a run.
+ */
+internal fun toolRuns(items: List<ChatItem>, compact: Boolean): Map<String, List<ChatItem.Tool>> {
+    val out = mutableMapOf<String, List<ChatItem.Tool>>()
+    if (!compact) return out
+    var run = mutableListOf<ChatItem.Tool>()
+    fun close() { if (run.size >= 2) out[run.first().key] = run; run = mutableListOf() }
+    for (item in items) if (item is ChatItem.Tool && planSteps(item) == null) run += item else close()
+    close()
+    return out
+}
+
+/** The rows of a list with [runs]: the first call of a run stands for the whole run, the other calls of it go. */
+internal fun withoutRunMembers(items: List<ChatItem>, runs: Map<String, List<ChatItem.Tool>>): List<ChatItem> {
+    val hidden = runs.values.flatMap { r -> r.drop(1).map { it.key } }.toSet()
+    return items.filter { it.key !in hidden }
+}

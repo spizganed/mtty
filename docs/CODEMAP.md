@@ -4,35 +4,64 @@ Where things are in the big files. `ARCHITECTURE.md` says how the parts connect 
 
 ## Where to change what
 
-- **A chat row** (message, tool capsule, table, image): `GlassChat.kt`, `GlassChatRows`, `GlassChatItem`, `GlassToolCapsule`; Markdown and images in `Chat.kt` (`Markdown`, `ImageViewer`).
-- **Prompt card, waiting card, background shells, voice**: `GlassChat.kt`, `PermissionCard` (`promptLayout`), `GlassShells` (`backgroundTasks`: shells, monitors, scheduled jobs; their timers in `TaskClock.kt`), the mic in the composer; the voice settings page is in `Screens.kt`.
+- **A chat row** (message, tool capsule, table, image): `GlassChatRows.kt` (`GlassChatRows`, `GlassChatItem`), `GlassToolCards.kt` (`GlassToolCapsule`, `GlassToolRun`); Markdown and images in `Chat.kt` (`Markdown`, `ImageViewer`).
+- **Prompt card, waiting card, background shells, voice**: `GlassSheets.kt` (`PermissionCard`, `promptLayout`), `GlassToolCards.kt` (`GlassShells`, `backgroundTasks`; their timers in `TaskClock.kt`), `GlassComposer.kt` (the mic); the voice settings page is in `Screens.kt`.
 - **Usage screen**: `GlassUsage.kt` (also `usageIcon`); `Chat.kt` has `usageBars` (with the pace of a limit) and `UsageScreen` (the window of the terminal bar). Order: `UsageOrder`.
 - **Usage that mttyd sends**: `server.js`, `reader` (Claude status line), `codexUsage`, `piUsage`; pure parts in `usage.js`.
-- **Key tray**: `MainActivity.kt`, `KeysRow`, `KeysTray`. **Session top bar** (chat and terminal) and **the menu drawer**: `GlassTerminal.kt`, `GlassSessionTop`, `SessionsDrawer` (`activeOrder`, `drawerRecent`, `DrawerFoot`), `GlassMoreButton`; the terminal bar is `GlassTerminalBar`, the chat items are in `GlassChat`.
+- **Key tray**: `MainActivity.kt`, `KeysRow`, `KeysTray`. **Session top bar** (chat and terminal) and **the menu drawer**: `GlassTerminal.kt`, `GlassSessionTop`, `SessionsDrawer` (`activeOrder`, `drawerRecent`, `DrawerFoot`), `GlassMoreButton`; the terminal bar is `GlassTerminalBar`, the chat items are in `GlassChatRows.kt`.
 - **The terminal of one session**: `Session.kt`, `SessionPane`; `SessionScreen.kt`, `SessionColumnContent`. The slide between two terminal tabs: `TermSwitchSlide`; `MainActivity.kt` starts it in `onTab`.
 - **New chat screen**: `GlassNewChat.kt` (`AgentChoice`; the home screen with the greeting and the message box, `HomePill`; All Options is the full form); rules (effort, model source) with tests in `NewSessionRules.kt`.
 - **Settings pages**: `Screens.kt`, `SettingsPage` (the list), `SettingsScreen`, one `...Settings` function for each page.
-- **Chat options sheet** (head with usage tiles, open chats, account, mode, chat actions) and **model sheet** (model and effort; the glass model pill over the message box opens it): `GlassChat.kt`, `ChatSheetHead` and `GlassModels`. **Login card, launch prefs**: `Picker.kt`. **Smaller attached pictures**: `AttachImage.kt`. **Background tasks sheet**: `GlassShells`, `GlassTaskNotice` (a task notification row), `shellParts` in `GlassChat.kt`. **Quick reactions and reply images**: `splitReaction`, `replyParts` in `Chat.kt`.
+- **Chat options sheet** (head with usage tiles, open chats, account, mode, chat actions) and **model sheet** (model and effort; the glass model pill over the message box opens it): `GlassSheets.kt` (`ChatSheetHead`, `GlassModels`). **Login card, launch prefs**: `Picker.kt`. **Smaller attached pictures**: `AttachImage.kt`. **Background tasks sheet**: `GlassToolCards.kt` (`GlassShells`, `shellParts`), `GlassChatRows.kt` (`GlassTaskNotice`). **Quick reactions and reply images**: `splitReaction`, `replyParts` in `Chat.kt`.
 - **A new message between mttyd and the app**: `server.js`, the `handlers` object in `serve` (app to mttyd), the `send({ t: ... })` calls (mttyd to app) and the `when` in `Mttyd.kt`. Document it in `PROTOCOL.md`, `PROTOCOL-SETTINGS.md` or `PROTOCOL-CHAT.md`.
 - **Motion and timing**: `MainActivity.kt`, `object Motion`. Colors, sizes and type: `Theme.kt`.
 
 ## App (`app/src/main/kotlin/com/spizganed/mtty/`)
 
-- `Screens.kt`: the screens above Main (`Screen` enum, `ScreenFrame`, `SettingsScreen`, `AboutScreen`).
-- `Chat.kt`: shared chat parts (Markdown, images, file links, usage bars). `MainActivity.kt`: `Main` (holds all screens; `Screen.Main` is the terminal screen), `Motion`, keys.
-- `Mttyd.kt`: the WebSocket client, the shared protocol data classes and the state flows. `ChatMerge.kt`: the decode of chat items (`chatEntries`) and the merge of one chat message into the list (`ChatMerger`). `attach(name)` drops the chat and usage of the session before; `settling` ignores late messages of that session until mttyd answers.
-- Feature clients (each owns its flows, sends and decode; `Mttyd.handle` offers a message to each): `StorageClient.kt`, `OpenCodeAuthClient.kt`, `AgentSetupClient.kt`, `AccountSetupClient.kt`, `PiClient.kt`, `ViewerClient.kt`.
-- `Userland.kt`: install, start and stop of the Linux system. `Setup.kt`, `Distros.kt`, `TarExtract.kt`, `Pgp.kt`, `Owners.kt`: first setup, distro page, unpack and check. `ChildLimit.kt`: the phantom process killer (detect, record a kill, the fix page).
-- `Desktop.kt`, `DesktopFb.kt`, `DesktopGl.kt`, `DesktopAudio.kt`: the desktop (`docs/DESKTOP.md`).
-- `Services.kt`, `ServicesScreen.kt`, `ServicesWidget.kt`: `services.toml`. `Backup.kt`, `BackupScreen.kt`, `SmallBackup.kt`, `Storage.kt`: backup and its page, storage page. `LinkService.kt` checks every 30 min if the nightly small backup is due.
-- `SessionScreen.kt`: parts of a session screen that the app and the bubble share. `Session.kt`, `Term.kt`, `TermSlider.kt`, `XBuffer.kt`: the app side of the terminal core. `App.kt`, `LinkService.kt`, `BubbleActivity.kt`, `NotifyReceiver.kt`: process owner, foreground service, bubble, alert buttons.
-- `Unread.kt`: the sessions with a finished reply that the user did not see yet (in memory only).
-- `ApiCommand.kt`, `RunCommand.kt`, `ScriptsWidget.kt`: `mtty-api`, `mtty-run`, widget. `Voice.kt`: dictation (`Dictation`) and Read Aloud (`Speaker`). `ScheduleAlarm.kt`: the alarm that starts the app for a scheduled chat.
-- `Theme.kt`, `Appearance.kt`, `Fonts.kt`, `Brands.kt`, `Highlight.kt`: tokens, appearance, fonts, brand marks (paths and colours in `assets/brands.json`, parsed once), code colors. `WorkingMark.kt`: the working mark (the activity indicator) and `ShimmerText`. `VoiceMode.kt`: the voice mode screen. The app icon comes from `art/icon.py`.
-- Settings pages in their own files: `Agents.kt` (install and remove agents), `SignInSheet.kt` (the sign-in sheet of every agent: the steps of the mttyd login window, the API key of an agent with no sign-in, and the login of a chat), `Accounts.kt` (GitHub and GitLab), `ClaudeAccounts.kt` (Claude Code accounts), `OpenCodeAuth.kt` (OpenCode accounts), `Keys.kt` (the keys row), `Guides.kt`.
-- `StoragePage.kt`: the Storage tab (entries that open the system Files app, then Space). `MttyDocumentsProvider.kt`: the files of the app in the system Files app, and `openSystemFiles`. `FileViewer.kt`: the file viewer (pinch zoom, fast scroll thumb, find, line ranges) and the small editor. `LocalServers.kt`: the Servers button and dialog of the chat (ports from the chat and `services.toml`). `McpSettings.kt`: the MCP page and the Settings page of an agent. `DiffText.kt`: word marks, line diff, find, JSON pretty (pure, unit tested). `LogTerminal.kt`: a read-only terminal for the output of a job. `TermFind.kt`: search in the terminal.
-- `Subagent.kt`: the subagent mark of a tool call, `SubagentsDialog` (the list that the subagents button opens when more than one runs) and `SubagentScreen` (one subagent). `Crashes.kt`: crash reports and the dialog at the next start. `Links.kt`: `openLink` and `openSystemPage`. `Logs.kt`: the app log and Share Logs. `SyncNetwork.kt`: sync on Wi-Fi only. `Handoff.kt`: the first message of a chat moved to another agent. `Schedules.kt`: Settings, Scheduled chats. `LowMemory.kt`: a notice when Android ended the app for low memory. `Perf.kt`: redraw counts (Dev build). `AppUpdate.kt`: the updater (GitHub releases). `AdbSetup.kt`: always-on ADB. `MttySync.kt`, `MttySyncScreen.kt`: mtty sync (`docs/SYNC.md`). `Migration.kt`: renames the folders of the earlier app name once. `Gestures.kt`: the swipe that opens the menu drawer (`drawerSwipe`). `UsageAll.kt`: the usage of all accounts (`UsageAllPage`). `Brands.kt` `projectBitmap`: the face of a bubble (a ring in the colour of its folder, the agent mark in the middle, no text).
-- Glass, the only style (`MeowTheme` wraps every screen in `GlassTheme`): `Glass.kt` (tokens, `glass()`, `GLASS_TABS`, `GlassShell`, `GlassFailedRun`), `GlassNav.kt` (the places of the home and their back stack), `Skills.kt` (the Skills row, list and page of an agent), `GlassChat.kt` (`GlassChatRows`: the list of one chat), `GlassSheet.kt`, `GlassChats.kt` (`GlassChatList`: the Chats page, `SessionRow`, `ChatPreview`, `ContinueIn`), `Pins.kt` (pinned chats, New Chat presets), `GlassNewChat.kt` (`FolderRow`: a project with its branch and repo pills; Quick Start; `sortByLastChat`), `GlassHistory.kt` (the earlier chats of the Chats page by day, the folder chips, the search), `GlassTools.kt` (agents and modules with version, size, update, sign-in; links to Servers and Scheduled Chats), `GlassUsage.kt`, `GlassTerminal.kt` (`GlassSessionTop`, `GlassTerminalBar`; the title opens `SessionMenu` in `MainActivity.kt`), `GlassKit.kt` (page kit; `GlassInfoRow`, `GlassPill`, `RowAction`, `GlassSkeletonRows`: the shared row of Tools, Storage and Servers), The Space part (`StorageSpace`: free space, Clean Up with Clean All, Auto Clean, folders) is in `Storage.kt`; the data flows are in `StorageClient.kt` (safe cleans) and `AgentSetupClient.kt` (`tools`).
+Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest lives in 9 subpackages (`ui/glass`, `ui/viewer`, `ui/desktop`, `ui/settings`, `daemon`, `userland`, `backup`, `sync`, `platform`).
+
+- **Root entrypoints**:
+  - `App.kt`, `LinkService.kt`, `BubbleActivity.kt`, `NotifyReceiver.kt`: process owner, foreground service, bubble, alert buttons. `LinkService.kt` checks every 30 min if the nightly small backup is due.
+  - `MainActivity.kt`: `Main` (holds all screens; `Screen.Main` is the terminal screen), `Motion`, keys.
+  - `MttyDocumentsProvider.kt`: the files of the app in the system Files app, and `openSystemFiles`.
+  - `ScheduleAlarm.kt`: the alarm that starts the app for a scheduled chat.
+  - `ScriptsWidget.kt`, `ServicesWidget.kt`: home screen widgets (`~/.shortcuts`, `services.toml`).
+  - `AppUpdate.kt`: the updater (GitHub releases).
+- **`ui/glass/`** (Glass is the only style; `MeowTheme` wraps every screen in `GlassTheme`):
+  - Chat split (`GlassChat` family): `GlassChat.kt` (chat shell, top pills, task clock), `GlassChatRows.kt` (`GlassChatRows`, `GlassChatItem`, `GlassTaskNotice`, reaction and image rows), `GlassComposer.kt` (`GlassComposer`, attachments, voice controls), `GlassToolCards.kt` (`GlassToolCapsule`, `GlassToolRun`, `GlassPlanCard`, `GlassShells`, `backgroundTasks`, `shellParts`), `GlassSheets.kt` (`LimitCard`, `PermissionCard`, `ChatSheetHead`, `GlassModels`).
+  - `Chat.kt`: shared chat parts (Markdown, images, file links, usage bars). `ChatMerge.kt`: decode of chat items (`chatEntries`) and merge into the list (`ChatMerger`).
+  - `Glass.kt` (tokens, `glass()`, `GLASS_TABS`, `GlassShell`, `GlassFailedRun`), `GlassNav.kt` (home places and back stack), `GlassSheet.kt`, `GlassKit.kt` (page kit; `GlassInfoRow`, `GlassPill`, `RowAction`, `GlassSkeletonRows`: the shared row of Tools, Storage and Servers).
+  - `GlassChats.kt` (`GlassChatList`: the Chats page, `SessionRow`, `ChatPreview`, `ContinueIn`), `Pins.kt` (pinned chats, New Chat presets), `GlassNewChat.kt` (`FolderRow`, `AgentChoice`, `HomePill`, `sortByLastChat`), `NewSessionRules.kt`, `GlassHistory.kt` (earlier chats by day, folder chips, search), `GlassTools.kt` (agents and modules; links to Servers and Scheduled Chats), `GlassUsage.kt`, `GlassTerminal.kt` (`GlassSessionTop`, `GlassTerminalBar`, `SessionsDrawer`; the title opens `SessionMenu` in `MainActivity.kt`).
+  - `SessionScreen.kt` (shared app/bubble session screen), `Term.kt`, `TermSlider.kt`, `TermFind.kt`, `LogTerminal.kt` (read-only job output terminal), `Keys.kt` (the keys row).
+  - `Theme.kt`, `Fonts.kt`, `Brands.kt` (brand marks in `assets/brands.json`, `projectBitmap` for bubbles), `WorkingMark.kt` (`ShimmerText`), `VoiceMode.kt` (voice mode screen), `Unread.kt` (in-memory unread replies), `Gestures.kt` (`drawerSwipe`), `Picker.kt`, `AttachImage.kt`, `SignInSheet.kt`, `Subagent.kt` (`SubagentsDialog`, `SubagentScreen`), `TaskClock.kt`. The app icon comes from `art/icon.py`.
+- **`ui/viewer/`**:
+  - `FileViewer.kt`: the file viewer (pinch zoom, fast scroll thumb, find, line ranges) and the small editor.
+  - `DiffText.kt`: word marks, line diff, find, JSON pretty (pure, unit tested). `Highlight.kt`: code colors (`lineSpans`). `ViewerClient.kt`: `cat` and `save` answers.
+- **`ui/desktop/`**:
+  - `Desktop.kt`, `DesktopFb.kt`, `DesktopGl.kt`, `DesktopAudio.kt`: the desktop (`docs/DESKTOP.md`). `XBuffer.kt`: terminal/X buffer.
+- **`ui/settings/`**:
+  - `Screens.kt`: screens above Main (`Screen` enum, `ScreenFrame`, `SettingsScreen`, `AboutScreen`, voice and settings pages).
+  - `Agents.kt` (install and remove agents), `Accounts.kt` (GitHub and GitLab), `ClaudeAccounts.kt` (Claude Code accounts), `OpenCodeAuth.kt` (OpenCode accounts), `Appearance.kt`, `Guides.kt`, `Skills.kt` (Skills row, list and page of an agent), `McpSettings.kt` (MCP and agent settings pages), `Schedules.kt` (Settings, Scheduled chats), `UsageAll.kt` (`UsageAllPage`), `AdbSetup.kt` (always-on ADB).
+  - `Services.kt`, `ServicesScreen.kt`, `LocalServers.kt` (Servers button and dialog of the chat).
+  - `BackupScreen.kt`, `MttySyncScreen.kt` (`docs/SYNC.md`), `LogsScreen.kt` (logs viewer and Share Logs), `Setup.kt` (first setup).
+  - `StoragePage.kt` (entries that open the system Files app, then Space), `Storage.kt` (`StorageSpace`: free space, Clean Up with Clean All, Auto Clean, folders).
+- **`daemon/`**:
+  - `Mttyd.kt`: the WebSocket client, shared protocol data classes and state flows.
+  - Feature clients (`Mttyd.handle` offers messages to each): `StorageClient.kt`, `OpenCodeAuthClient.kt`, `AgentSetupClient.kt`, `AccountSetupClient.kt`, `PiClient.kt`.
+  - `Session.kt`, `History.kt`, `ModelName.kt`, `Handoff.kt` (first message of a chat moved to another agent), `ApiCommand.kt` (`mtty-api`), `RunCommand.kt` (`mtty-run`).
+- **`userland/`**:
+  - `Userland.kt`: facade, install state, command runner and `/proc` binds (`fakeProc`).
+  - `DistroInstaller.kt`: download, verify and unpack Linux distros.
+  - `DaemonProcess.kt`: `mttyd` start, stop, `selfTest` and `phantomKill`.
+  - `DesktopHost.kt`: desktop install, X/Xvfb start and stop.
+  - `TailscaleHost.kt`: Tailscale install, daemon and `status`.
+  - `Distros.kt`, `TarExtract.kt`, `Pgp.kt`, `Migration.kt` (renames earlier app folders once), `Tunnel.kt`.
+- **`backup/`**:
+  - `Backup.kt`, `CloudBackup.kt`, `SmallBackup.kt`.
+- **`sync/`**:
+  - `MttySync.kt`, `SerialQueue.kt`, `SyncNetwork.kt` (sync on Wi-Fi only).
+- **`platform/`**:
+  - `ChildLimit.kt` (phantom process killer), `Crashes.kt`, `FrameRate.kt`, `Links.kt` (`openLink`, `openSystemPage`), `Logs.kt` (writes and rotates `files/logs/*.log`), `LowMemory.kt`, `Owners.kt` (fastroot file owners), `Perf.kt` (redraw counts in Dev build), `Voice.kt` (`Dictation` and `Speaker`).
 
 ## mttyd (`mttyd/`)
 

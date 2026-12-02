@@ -13,14 +13,15 @@ const repo = join(here, '..');
 const appDir = join(repo, 'app/src/main/kotlin/com/spizganed/mtty');
 const files = {
   server: join(here, 'server.js'),
-  app: join(appDir, 'Mttyd.kt'),
+  app: join(appDir, 'daemon/Mttyd.kt'),
   doc: join(repo, 'docs/PROTOCOL.md'),
   more: join(repo, 'docs/PROTOCOL-SETTINGS.md'),
   chat: join(repo, 'docs/PROTOCOL-CHAT.md'),
 };
 const inRepo = Object.values(files).every(existsSync);
+const ktFiles = () => readdirSync(appDir, { recursive: true }).filter(f => String(f).endsWith('.kt')).map(f => join(appDir, String(f)));
 // Mttyd.kt, ChatMerge.kt (the kinds of chat rows) and the feature clients (StorageClient.kt, ...) read the messages.
-const appFiles = () => [files.app, join(appDir, 'ChatMerge.kt'), ...readdirSync(appDir).filter(f => /Client\.kt$/.test(f)).map(f => join(appDir, f))];
+const appFiles = () => [files.app, join(appDir, 'ui/glass/ChatMerge.kt'), ...ktFiles().filter(f => /Client\.kt$/.test(f))];
 
 // Messages that mttyd sends to its command line tools, not to the app.
 const FOR_TOOLS = ['api', 'api-res', 'capture', 'cpu-profile', 'detached', 'run', 'run-res', 'screen', 'shell-commands', 'svc', 'svc-res'];
@@ -37,7 +38,7 @@ function read() {
   const from = server.indexOf('const handlers = {');
   const handlers = [...new Set([...server.slice(from, from + 60000).matchAll(/^ {6}'?([a-z][a-z0-9-]*)'?: /gm)].map(m => m[1]))];
   // Every send of the app, in all its Kotlin files: mttyd.send("type", ...).
-  const appAll = readdirSync(appDir).filter(f => f.endsWith('.kt')).map(f => readFileSync(join(appDir, f), 'utf8')).join('\n');
+  const appAll = ktFiles().map(f => readFileSync(f, 'utf8')).join('\n');
   const asked = [...new Set([...appAll.matchAll(/\bsend\("([a-z][a-z0-9-]*)"/g)].map(m => m[1]))];
   return { sent, handled, handlers, doc, asked };
 }

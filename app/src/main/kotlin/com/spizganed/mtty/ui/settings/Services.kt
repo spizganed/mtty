@@ -1,0 +1,594 @@
+package com.spizganed.mtty.ui.settings
+import com.spizganed.mtty.*
+import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.viewer.*
+import com.spizganed.mtty.ui.desktop.*
+import com.spizganed.mtty.daemon.*
+import com.spizganed.mtty.userland.*
+import com.spizganed.mtty.backup.*
+import com.spizganed.mtty.sync.*
+import com.spizganed.mtty.platform.*
+
+import android.content.Context
+import android.os.PowerManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/** One background service from services.toml. [error] says why the entry cannot run. */
+data class SvcEntry(
+    val id: String,
+    val label: String,
+    val command: String,
+    val cwd: String,
+    val port: Int?,
+    val autostart: Boolean,
+    val restart: Boolean,
+    val env: Map<String, String>,
+    val error: String? = null,
+    /** A feature of the app (Tailscale): the app defines it, its own page drives it, the Services screen hides it. */
+    val feature: Boolean = false,
+)
+
+enum class SvcState { Stopped, Starting, Running, Failed }
+
+/**
+ * Reads and edits `~/.config/mtty/services.toml`. A change touches only its own lines: comments and keys that
+ * the app does not know stay as they are. Agents edit the same file.
+ */
+object ServicesToml {
+    private val SECTION = Regex("""^\[service\.([A-Za-z0-9_-]{1,40})]\s*$""")
+    private val KEY = Regex("""^([A-Za-z0-9_-]+)\s*=\s*(.*)$""")
+    private val ENV_NAME = Regex("[A-Za-z_][A-Za-z0-9_]*")
+    private val OTHER_SECTION = Regex("""^\s*\[[^\]]+]\s*$""")
+
+    /** The service entries of [text], in file order. A bad entry gets an error and does not stop the others. */
+    fun parse(text: String): List<SvcEntry> {
+        val out = mutableListOf<SvcEntry>()
+        var id: String? = null
+        var fields = mutableMapOf<String, String>()
+        fun close() {
+            id?.let { out += build(it, fields) }
+            id = null
+            fields = mutableMapOf()
+        }
+        for (line in text.lines()) {
+            val section = SECTION.matchEntire(line)
+            if (section != null) { close(); id = section.groupValues[1]; continue }
+            if (OTHER_SECTION.matches(line)) { close(); continue }
+            if (id == null) continue
+            val m = KEY.matchEntire(line) ?: continue
+            fields[m.groupValues[1]] = m.groupValues[2].trim()
+        }
+        close()
+        val seen = mutableSetOf<String>()
+        return out.map { if (!seen.add(it.id)) it.copy(error = "Two entries have this name") else it }
+    }
+
+    private fun build(id: String, f: Map<String, String>): SvcEntry {
+        val command = string(f["command"]) ?: ""
+        val cwd = string(f["cwd"]) ?: "/root"
+        val port = f["port"]?.toIntOrNull()?.takeIf { it in 1..65535 }
+        val badPort = f["port"] != null && port == null
+        val env = env(f["env"])
+        val error = when {
+            command.isBlank() -> "No command"
+            badPort -> "The port is not a number from 1 to 65535"
+            env == null -> "The environment line is not valid"
+            else -> null
+        }
+        return SvcEntry(
+            id = id,
+            label = string(f["label"]) ?: id,
+            command = command,
+            cwd = cwd,
+            port = port,
+            autostart = f["autostart"]?.let { it == "true" } ?: false,
+            restart = f["restart"]?.let { it == "true" } ?: false,
+            env = env ?: emptyMap(),
+            error = error,
+        )
+    }
+
+    /** A quoted string, or a bare word. */
+    private fun string(raw: String?): String? {
+        if (raw == null) return null
+        val s = raw.trim()
+        if (!s.startsWith("\"")) return s.ifBlank { null }
+        val body = s.removePrefix("\"").let { if (it.endsWith("\"")) it.dropLast(1) else it }
+        return body.replace("\\\"", "\"").replace("\\n", "\n").replace("\\\\", "\\")
+    }
+
+    /** An inline table: { A = "1", B = "2" }. Null when the line is not one. */
+    private fun env(raw: String?): Map<String, String>? {
+        if (raw == null) return emptyMap()
+        val s = raw.trim()
+        if (!s.startsWith("{")) return null
+        if (!s.endsWith("}")) return null
+        val inner = s.removePrefix("{").dropLast(1).trim()
+        if (inner.isEmpty()) return emptyMap()
+        val out = mutableMapOf<String, String>()
+        for (part in splitTop(inner)) {
+            val eq = part.indexOf('=')
+            if (eq <= 0) return null
+            val key = part.substring(0, eq).trim()
+            // The key goes into a shell line as NAME=value: only a plain variable name is safe.
+            if (!ENV_NAME.matches(key)) return null
+            val value = string(part.substring(eq + 1)) ?: return null
+            out[key] = value
+        }
+        return out
+    }
+
+    private fun splitTop(s: String): List<String> {
+        val out = mutableListOf<String>()
+        var depth = 0
+        var quoted = false
+        var start = 0
+        for (i in s.indices) {
+            val c = s[i]
+            when {
+                c == '"' && (i == 0 || s[i - 1] != '\\') -> quoted = !quoted
+                quoted -> {}
+                c == '{' -> depth++
+                c == '}' -> depth--
+                c == ',' && depth == 0 -> { out += s.substring(start, i); start = i + 1 }
+            }
+        }
+        out += s.substring(start)
+        return out.map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    fun quote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+
+    /** The line of one key of [service]. */
+    fun line(key: String, s: SvcEntry): String = when (key) {
+        "label" -> "label = ${quote(s.label)}"
+        "command" -> "command = ${quote(s.command)}"
+        "cwd" -> "cwd = ${quote(s.cwd)}"
+        "port" -> "port = ${s.port}"
+        "autostart" -> "autostart = ${s.autostart}"
+        "restart" -> "restart = ${s.restart}"
+        "env" -> "env = { " + s.env.entries.joinToString(", ") { "${it.key} = ${quote(it.value)}" } + " }"
+        else -> ""
+    }
+
+    private fun section(s: SvcEntry): String = buildString {
+        appendLine("[service.${s.id}]")
+        for (key in listOf("label", "command", "cwd", "port", "autostart", "restart", "env")) {
+            if (key == "port" && s.port == null) continue
+            if (key == "env" && s.env.isEmpty()) continue
+            appendLine(line(key, s))
+        }
+    }
+
+    /** [text] with one field of [id] changed, added (a value) or taken out (null). Comments and unknown keys stay. */
+    fun set(text: String, id: String, key: String, value: String?): String {
+        val lines = text.lines().toMutableList()
+        val head = lines.indexOfFirst { SECTION.matchEntire(it)?.groupValues?.get(1) == id }
+        if (head < 0) return text
+        var end = lines.size
+        for (i in head + 1 until lines.size) if (SECTION.matches(lines[i]) || OTHER_SECTION.matches(lines[i])) { end = i; break }
+        // The blank lines under the entry stay under it.
+        while (end > head + 1 && lines[end - 1].isBlank()) end--
+        val at = (head + 1 until end).firstOrNull { KEY.matchEntire(lines[it])?.groupValues?.get(1) == key }
+        when {
+            at == null && value != null -> lines.add(end, "$key = $value")
+            at == null -> {}
+            value == null -> lines.removeAt(at)
+            else -> lines[at] = "$key = $value"
+        }
+        return lines.joinToString("\n")
+    }
+
+    /** The value of the env key: { A = "1", B = "2" }. */
+    fun envLine(env: Map<String, String>) = "{ " + env.entries.joinToString(", ") { "${it.key} = ${quote(it.value)}" } + " }"
+
+    /** [text] with the entry [s] added at the end. */
+    fun add(text: String, s: SvcEntry): String {
+        val base = text.trimEnd()
+        return (if (base.isEmpty()) "" else base + "\n\n") + section(s)
+    }
+
+    /** [text] without the entry [id]. */
+    fun remove(text: String, id: String): String {
+        val lines = text.lines().toMutableList()
+        val head = lines.indexOfFirst { SECTION.matchEntire(it)?.groupValues?.get(1) == id }
+        if (head < 0) return text
+        var end = lines.size
+        for (i in head + 1 until lines.size) if (SECTION.matches(lines[i]) || OTHER_SECTION.matches(lines[i])) { end = i; break }
+        // The blank lines just above the entry go with it.
+        var from = head
+        while (from > 0 && lines[from - 1].isBlank()) from--
+        repeat(end - from) { lines.removeAt(from) }
+        return lines.joinToString("\n").trimEnd() + "\n"
+    }
+}
+
+/**
+ * The services of services.toml and their processes. The app starts each one in the Linux system with fastroot, the
+ * same way it starts Tailscale. The file is the list: a change there reloads this screen at once.
+ */
+class Services(private val context: Context, private val userland: Userland) {
+    val list = MutableStateFlow<List<SvcEntry>>(emptyList())
+    val states = MutableStateFlow<Map<String, SvcState>>(emptyMap())
+    /** Why a service failed or waits to start again, in words for the row. Empty for a service that runs. */
+    val reasons = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /** Crashes in a row of each service that lived less than QUICK_MS: the restart waits longer each time. */
+    private val quickFails = mutableMapOf<String, Int>()
+
+    /** The last lines of each log, for the Logs page. */
+    val logs = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+
+    private val procs = java.util.concurrent.ConcurrentHashMap<String, Process>()
+    private val stopped = java.util.concurrent.ConcurrentHashMap.newKeySet<String>() // stopped by the user: no restart
+    private var mtime = -1L
+    private var lock: PowerManager.WakeLock? = null
+
+    fun dir(): File = File(userland.installed.value?.let { userland.root(it) } ?: context.filesDir, "root/.config/mtty")
+    fun file(): File = File(dir(), "services.toml")
+    private fun logFile(id: String) = File(dir(), "logs/$id.log").apply { parentFile?.mkdirs() }
+
+    fun state(id: String) = states.value[id] ?: SvcState.Stopped
+
+    /** Reads the file and starts the services that ask for it. The features of the app join the list. */
+    @Synchronized
+    fun reload() {
+        // A file that cannot be read keeps the list as it is: an empty list would stop every service.
+        val raw = read() ?: return
+        val text = moveFeatures(raw)
+        if (text != raw) write(text)
+        val parsed = ServicesToml.parse(text).filter { it.id !in FEATURES } + features()
+        list.value = parsed
+        // An entry that left the file stops, unless its process is already gone.
+        for ((id, p) in procs.toList()) {
+            if (parsed.none { it.id == id }) { stop(id); procs.remove(id) }
+            else if (!p.isAlive) procs.remove(id)
+        }
+        // A start or a crash wait in progress keeps its state: a new read of the file must not reset it.
+        states.update { old ->
+            parsed.associate { it.id to (procs[it.id]?.let { p -> if (p.isAlive) SvcState.Running else SvcState.Stopped }
+                ?: old[it.id]?.takeIf { st -> st == SvcState.Starting || st == SvcState.Failed } ?: SvcState.Stopped) }
+        }
+        for (s in parsed) if (s.autostart && s.error == null && s.id !in stopped && procs[s.id]?.isAlive != true) start(s.id)
+        loaded = true
+        notifyState()
+    }
+
+    /** True after the first read of the file. A start before it (a widget tap in a new process) reads the file first. */
+    @Volatile var loaded = false
+        private set
+
+    /** Looks at the file every second while the app lives. */
+    suspend fun watch() = withContext(Dispatchers.IO) {
+        while (true) {
+            val m = runCatching { file().lastModified() }.getOrDefault(0L)
+            if (m != mtime) { mtime = m; reload() }
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+
+    /**
+     * One queue for each service: start, stop and restart of one service run one after the other, never at the same
+     * time. So a quick off and on cannot start a second copy while the first one still runs.
+     */
+    private val lanes = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ExecutorService>()
+    private fun lane(id: String) = lanes.getOrPut(id) { java.util.concurrent.Executors.newSingleThreadExecutor() }
+
+    /** Processes that a stop ended on purpose: their end is no crash, and starts no restart. */
+    private val ended = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Process, Boolean>())
+
+    /** Starts the service. A start by the user (or the app) clears the crash count; a restart after a crash does not. */
+    fun start(id: String) { lane(id).execute { startNow(id, afterCrash = false) } }
+
+    fun stop(id: String) {
+        stopped += id
+        lane(id).execute { stopNow(id) }
+    }
+
+    fun restart(id: String) {
+        lane(id).execute {
+            stopNow(id)
+            startNow(id, afterCrash = false)
+        }
+    }
+
+    /** Stops every service and waits until each is gone: the app exits or switches the Linux system next. */
+    fun stopAll() {
+        val ids = (procs.keys + list.value.map { it.id }).toSet()
+        stopped += ids
+        for (id in ids) stopNow(id)
+    }
+
+    private fun startNow(id: String, afterCrash: Boolean) {
+        if (!loaded) reload()
+        val s = list.value.firstOrNull { it.id == id } ?: return
+        if (s.error != null) return
+        if (procs[id]?.isAlive == true) return
+        // A copy that this app process does not know (a start before an app restart, or a stop that failed) goes first.
+        if (userland.serviceRunning(id)) {
+            userland.killService(id)
+            if (!userland.awaitServiceGone(id, GONE_MS)) {
+                setState(id, SvcState.Failed); setReason(id, "An old copy does not stop. Restart the app."); notifyState(); return
+            }
+        }
+        stopped.remove(id)
+        if (!afterCrash) quickFails.remove(id)
+        setReason(id, null)
+        val startedAt = System.currentTimeMillis()
+        setState(id, SvcState.Starting)
+        val p = runCatching { userland.serviceProcess(s) }.getOrElse {
+            Logs.e("Services", "$id did not start", it)
+            append(id, "— did not start: ${it.message ?: it} —")
+            null
+        }
+        if (p == null) { setState(id, SvcState.Failed); notifyState(); return }
+        procs[id] = p
+        setState(id, SvcState.Running)
+        keepAwake()
+        notifyState()
+        Thread {
+            val tail = ArrayDeque<String>()
+            runCatching {
+                p.inputStream.bufferedReader().forEachLine { line ->
+                    val l = line.substringAfterLast('\r')
+                    synchronized(tail) { tail.addLast(l); if (tail.size > 200) tail.removeFirst() }
+                    append(id, l)
+                    val snap = synchronized(tail) { tail.toList() }
+                    logs.update { it + (id to snap) }
+                }
+            }
+            val code = runCatching { p.waitFor() }.getOrDefault(-1)
+            val lastLine = synchronized(tail) { tail.lastOrNull { it.isNotBlank() } }?.substringAfter(": line 1: ")?.trim()
+            synchronized(tail) { tail.addLast("— stopped (exit $code) —") }
+            val last = synchronized(tail) { tail.toList() }
+            logs.update { it + (id to last) }
+            // A newer process of this service runs already: this end changes nothing.
+            if (procs[id] !== p && procs[id] != null) return@Thread
+            procs.remove(id)
+            if (ended.remove(p)) { notifyState(); return@Thread }
+            val wantsRestart = list.value.firstOrNull { it.id == id }?.restart == true && id !in stopped
+            val quick = System.currentTimeMillis() - startedAt < QUICK_MS
+            val fails = if (quick) (quickFails[id] ?: 0) + 1 else 0
+            quickFails[id] = fails
+            when {
+                id in stopped || code == 0 -> setState(id, SvcState.Stopped)
+                // 126 and 127: the shell cannot run the command. Starting it again does not help.
+                code == 126 || code == 127 -> {
+                    setState(id, SvcState.Failed)
+                    setReason(id, lastLine ?: "The command is not installed")
+                }
+                !wantsRestart -> {
+                    setState(id, SvcState.Failed)
+                    setReason(id, "Stopped with exit $code" + (lastLine?.let { ": $it" } ?: ""))
+                }
+                fails >= MAX_QUICK_FAILS -> {
+                    setState(id, SvcState.Failed)
+                    setReason(id, "Crashed $fails times at once, so it stays off. Open Logs." )
+                }
+                else -> {
+                    // Wait 2, 4, 8 or 16 s after quick crashes. The state stays Starting: the switch does not jump.
+                    val wait = if (fails == 0) RESTART_MS else RESTART_MS shl (fails - 1)
+                    setState(id, SvcState.Starting)
+                    setReason(id, "Crashed (exit $code). Starts again in ${wait / 1000} s.")
+                    notifyState()
+                    Thread.sleep(wait)
+                    if (id !in stopped) lane(id).execute { startNow(id, afterCrash = true) }
+                    return@Thread
+                }
+            }
+            notifyState()
+        }.start()
+    }
+
+    /** Ends every process of the service and waits until they are gone (at most GONE_MS). */
+    private fun stopNow(id: String) {
+        setReason(id, null)
+        val p = procs[id]
+        if (p != null) ended += p
+        Logs.tryLog("Services", "kill of $id") { userland.killService(id) }
+        Logs.tryLog("Services", "destroy of the process of $id") { p?.destroyForcibly() }
+        val gone = userland.awaitServiceGone(id, GONE_MS)
+        if (p != null && procs[id] === p) procs.remove(id)
+        if (gone) setState(id, SvcState.Stopped)
+        else { setState(id, SvcState.Failed); setReason(id, "Does not stop. Restart the app.") }
+        notifyState()
+    }
+
+
+
+
+    private val prefs get() = context.getSharedPreferences("mtty", Context.MODE_PRIVATE)
+
+    /**
+     * The features of the app that run as services: Tailscale, once installed. Their own pages start,
+     * stop and set them up; "start with the app" is a choice of the app ("ts"), not a line of services.toml.
+     */
+    private fun features(): List<SvcEntry> = buildList {
+        if (userland.tailscaleInstalled()) add(SvcEntry(
+            id = "tailscale", label = "Tailscale", command = userland.tailscaledCommand, cwd = "/root", port = null,
+            autostart = prefs.getBoolean("ts", false), restart = true, env = emptyMap(), feature = true,
+        ))
+    }
+
+    /**
+     * Older versions kept Tailscale in services.toml, and a user can have an own entry that runs it. Such an entry leaves the file: its autostart becomes the choice of the app, and its process ends, so the
+     * feature starts the only copy. Returns the new text of the file.
+     */
+    private fun moveFeatures(text: String): String {
+        var t = text
+        for (e in ServicesToml.parse(text)) {
+            val key = when {
+                e.id == "tailscale" || "tailscaled" in e.command -> "ts"
+                else -> continue
+            }
+            if (e.autostart) prefs.edit().putBoolean(key, true).apply()
+            t = ServicesToml.remove(t, e.id)
+            if (e.id !in FEATURES) { stopped += e.id; userland.killService(e.id) }
+        }
+        return t
+    }
+
+    /** Updates the features in the list after an install or a change of "start with the app". Starts nothing. */
+    fun refreshFeatures() {
+        list.value = list.value.filter { !it.feature } + features()
+    }
+
+    /** The CLI: list, status, start, stop, restart or logs. The answer is the JSON that `mtty-svc --json` prints. */
+    fun handle(cmd: String, id: String?, lines: Int): JSONObject {
+        fun one(s: SvcEntry) = JSONObject()
+            .put("id", s.id).put("label", s.label).put("state", state(s.id).name.lowercase())
+            .put("port", s.port ?: JSONObject.NULL).put("error", s.error ?: JSONObject.NULL)
+        val known = id != null && list.value.any { it.id == id }
+        return when (cmd) {
+            "list" -> JSONObject().put("ok", true).put("services", JSONArray(list.value.map { one(it) }))
+            "status" -> if (!known) JSONObject().put("ok", false).put("error", "No service $id")
+            else JSONObject().put("ok", true).put("service", one(list.value.first { it.id == id }))
+            "start", "stop", "restart" -> {
+                if (!known) JSONObject().put("ok", false).put("error", "No service $id")
+                else {
+                    // The answer comes when the queue of the service has done the command: the state is the real one.
+                    if (cmd == "stop") stopped += id!!
+                    val job = lane(id!!).submit {
+                        when (cmd) { "start" -> startNow(id, afterCrash = false); "stop" -> stopNow(id); else -> { stopNow(id); startNow(id, afterCrash = false) } }
+                    }
+                    runCatching { job.get(2 * GONE_MS + 5_000, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                    JSONObject().put("ok", true).put("state", state(id).name.lowercase())
+                }
+            }
+            // Only a known id: the id makes a file name, so "../x" must not reach logNow.
+            "logs" -> if (!known) JSONObject().put("ok", false).put("error", "No service $id")
+            else JSONObject().put("ok", true).put("lines", JSONArray(logNow(id!!, lines)))
+            else -> JSONObject().put("ok", false).put("error", "Unknown command: $cmd")
+        }
+    }
+
+    private fun logNow(id: String, n: Int): List<String> =
+        runCatching { logFile(id).readLines().takeLast(n) }.getOrDefault(emptyList())
+
+    /** The last [n] lines of the log file. */
+    suspend fun readLog(id: String, n: Int = 200): List<String> = withContext(Dispatchers.IO) {
+        val f = logFile(id)
+        if (!f.exists()) return@withContext emptyList()
+        runCatching { f.readLines().takeLast(n) }.getOrDefault(emptyList())
+    }
+
+    // The file stays small: the app keeps the last part only.
+    private fun append(id: String, line: String) {
+        val f = logFile(id)
+        Logs.tryLog("Services", "log write of $id") {
+            if (f.length() > 512 * 1024) {
+                val keep = f.readLines().takeLast(1000)
+                f.writeText(keep.joinToString("\n") + "\n")
+            }
+            f.appendText(line + "\n")
+        }
+    }
+
+    fun save(s: SvcEntry) {
+        if (s.feature) {
+            prefs.edit().putBoolean("ts", s.autostart).apply()
+            refreshFeatures()
+            return
+        }
+        val text = read() ?: return
+        if (list.value.none { it.id == s.id }) { write(ServicesToml.add(text, s)); reload(); return }
+        var t = text
+        t = ServicesToml.set(t, s.id, "label", ServicesToml.quote(s.label))
+        t = ServicesToml.set(t, s.id, "command", ServicesToml.quote(s.command))
+        t = ServicesToml.set(t, s.id, "cwd", ServicesToml.quote(s.cwd))
+        t = ServicesToml.set(t, s.id, "port", s.port?.toString())
+        t = ServicesToml.set(t, s.id, "autostart", s.autostart.toString())
+        t = ServicesToml.set(t, s.id, "restart", s.restart.toString())
+        t = ServicesToml.set(t, s.id, "env", if (s.env.isEmpty()) null else ServicesToml.envLine(s.env))
+        write(t)
+        reload()
+    }
+
+    fun add(s: SvcEntry) {
+        val text = read() ?: return
+        write(ServicesToml.add(text, s))
+        reload()
+    }
+
+    fun rename(id: String, label: String) {
+        val text = read() ?: return
+        write(ServicesToml.set(text, id, "label", ServicesToml.quote(label)))
+        reload()
+    }
+
+    fun remove(id: String) {
+        stop(id)
+        val text = read() ?: return
+        write(ServicesToml.remove(text, id))
+        logFile(id).delete()
+        reload()
+    }
+
+    /**
+     * The text of services.toml: empty when the file does not exist, null when it cannot be read. A change must not write
+     * over a file that it could not read, or the other entries are lost.
+     */
+    private fun read(): String? {
+        val f = file()
+        if (!f.exists()) return ""
+        return Logs.tryLog("Services", "read of ${f.path}") { f.readText() }
+    }
+
+    private fun write(text: String) {
+        val f = file()
+        f.parentFile?.mkdirs()
+        f.writeText(if (text.endsWith("\n")) text else "$text\n")
+        mtime = f.lastModified()
+    }
+
+    /** When each running service started to run, for its uptime on the screen. */
+    val since = MutableStateFlow<Map<String, Long>>(emptyMap())
+
+    private fun setState(id: String, s: SvcState) {
+        val was = states.value[id]
+        states.update { it + (id to s) }
+        if (s == SvcState.Running && was != SvcState.Running) since.update { it + (id to System.currentTimeMillis()) }
+        else if (s != SvcState.Running) since.update { it - id }
+    }
+
+    private fun setReason(id: String, text: String?) {
+        reasons.update { if (text == null) it - id else it + (id to text) }
+    }
+
+    private companion object {
+        /** A run shorter than this counts as a quick crash. */
+        const val QUICK_MS = 10_000L
+        const val RESTART_MS = 2_000L
+        const val MAX_QUICK_FAILS = 5
+        /** The ids of the features of the app: services.toml cannot hold an entry with one of them. */
+        val FEATURES = setOf("tailscale")
+
+        /** How long a stop waits for the processes of a service to end. */
+        const val GONE_MS = 5_000L
+    }
+
+    @Synchronized
+    private fun keepAwake() {
+        val running = procs.values.any { it.isAlive }
+        if (running && lock == null) {
+            lock = context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mtty:services").apply {
+                setReferenceCounted(false); acquire()
+            }
+        } else if (!running && lock != null) {
+            lock?.release(); lock = null
+        }
+    }
+
+    /** One notification while a service runs: "N services running". A tap opens the Services screen. */
+    private fun notifyState() {
+        keepAwake()
+        val n = procs.values.count { it.isAlive }
+        Notify.services(context, n)
+    }
+}

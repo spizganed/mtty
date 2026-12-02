@@ -1,0 +1,1167 @@
+package com.spizganed.mtty.ui.glass
+import com.spizganed.mtty.*
+import com.spizganed.mtty.ui.viewer.*
+import com.spizganed.mtty.ui.desktop.*
+import com.spizganed.mtty.ui.settings.*
+import com.spizganed.mtty.daemon.*
+import com.spizganed.mtty.userland.*
+import com.spizganed.mtty.backup.*
+import com.spizganed.mtty.sync.*
+import com.spizganed.mtty.platform.*
+
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.composed
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.selection.selectable
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.animation.core.VisibilityThreshold
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+
+/**
+ * The Glass style, the look of the app, built from `docs/APPLE-HIG.md` and `docs/LIQUID-GLASS.md`. Values that Apple gives are
+ * marked "Apple"; the rest is ours and says so. Glass only. An old `app_style`
+ * pref ("classic") is not read: the app opens Glass.
+ */
+object GlassTokens {
+    /** Ours: the alpha of the accent behind selected text. Light enough that the text stays legible. */
+    const val SELECTION_ALPHA = 0.35f
+    /** Ours: the alpha of the glass edge below its bright top, and at its foot ([glassEdgeBrush]). */
+    const val EDGE_LOW = 0.06f
+    const val EDGE_FOOT = 0.18f
+    /** Ours: the accent tint of a prominent glass button (New Chat, Start Chat, Create), and while it is disabled. */
+    const val TINT = 0.16f
+    const val TINT_OFF = 0.06f
+    /** Ours: the accent fill of a prominent button, and the neutral fill of a secondary button or an alert button. Both are crisp with the blur off. */
+    const val BUTTON_ACCENT = 0.32f
+    const val BUTTON_ACCENT_OFF = 0.10f
+    const val BUTTON_NEUTRAL = 0.14f
+    const val BUTTON_NEUTRAL_OFF = 0.07f
+    /** Ours: the alpha of the 1 dp rim of a button: its top is the specular edge, its foot is faint. */
+    const val RIM_TOP = 0.45f
+    const val RIM_FOOT = 0.10f
+    /** Ours: the fill of the badge behind a row icon or a brand mark. */
+    const val BADGE = 0.12f
+    /**
+     * Ours: the see-through fill of a small coloured control and of your chat bubble (Send, Stop, a chosen option, a key held
+     * down): the colour as a tint, its icon or text in the colour. The user asked for no solid orange or red fills.
+     */
+    const val FILL = 0.26f
+    /** Ours: the size of the copy that the glass blur works on, as a part of the screen size. */
+    const val BLUR_SCALE = 0.5f
+    /** Ours: the content colour over a tool call capsule behind its arguments and result (an inset box). */
+    const val INSET = 0.45f
+    /** Ours: the round badge of a tool call and the icons in its capsule (tool, state, chevron). */
+    val toolBadge: Dp = 24.dp
+    val toolIcon: Dp = 16.dp
+    /** A picture that a tool call read, in its closed capsule. */
+    val toolThumb: Dp = 28.dp
+    /** Ours: the wash of the label colour over a row or a menu item while it is touched ([GlassPressIndication]). */
+    const val PRESS_ALPHA = 0.10f
+    /** Ours: the height of a small button under a row ([GlassButton] small): lower than [hit]; the touch area stays 48 dp. */
+    val smallButton: Dp = 32.dp
+    /** Ours: the alpha of a popup menu and an alert: see-through, and the text still reads over a busy chat. */
+    const val POPUP_ALPHA = 0.86f
+    /** Ours: the fill over the blurred picture of the screens (`OverlayHost.blurred`): the glass shows the app behind it. */
+    const val DRAWER_FILL_BLUR = 0.72f
+    /** Ours: the wash of the label colour under a selected flat row (the session on screen in the drawer). */
+    const val SELECTED = 0.12f
+    /** Apple, HIG Typography: iOS text styles at the default size, in points (size, leading). Weights are Apple's. */
+    val largeTitle = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold)
+    val title2 = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+    val headline = TextStyle(fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+    val body = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal)
+    val subhead = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal)
+    val footnote = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal)
+    val caption1 = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal)
+    val caption2 = TextStyle(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Normal)
+
+    /** Apple, HIG Accessibility: a hit region is at least 44 x 44 pt. */
+    val hit: Dp = 44.dp
+
+    /** Ours: the height of a chip (the chat tabs). Lower than [hit] so a row of tabs takes less room; the chips are wide. */
+    val chip: Dp = 34.dp
+
+    /** Ours: Apple gives no spacing values on these pages. One scale, used everywhere in Glass. */
+    val margin: Dp = 12.dp
+    val gap: Dp = 8.dp
+    val rowHeight: Dp = 48.dp
+    /** The vertical padding of a row, and the mark sizes of a row: every row of the app uses them. */
+    val rowPad: Dp = 8.dp
+    val rowIcon: Dp = 24.dp
+    val rowChevron: Dp = 22.dp
+    /** The icon in a pill ([GlassPill], [GlassPickPill]) and in a small button. */
+    val pillIcon: Dp = 16.dp
+    /** A compact row ([GlassRow] compact): the sessions of the menu drawer. Still above the 44 dp hit region. */
+    val compactRow: Dp = 46.dp
+    /** The mark at the start of a compact row. */
+    val compactMark: Dp = 20.dp
+    /** The width of a glass edge on a small part (a key of the keys row). */
+    val hairline: Dp = 0.5.dp
+    /** Ours: the border of the bubble window, drawn over its content along the rounded corners of the screen. */
+    val windowBorder: Dp = 1.dp
+    val groupRadius: Dp = 20.dp
+    /** The space between rows that stand apart as their own cards (chats, sessions). */
+    val cardGap: Dp = 6.dp
+    /** The top corners of a sheet: rounder than a group, as the sheets of iOS. */
+    val sheetRadius: Dp = 36.dp
+    /** The dot of a session with a reply not seen yet (menu drawer). */
+    val unreadDot: Dp = 10.dp
+    /** The dim over the screen behind a sheet: the same in light and dark. */
+    val scrim = Color.Black.copy(alpha = 0.45f)
+    /** Text on [scrim] (the "+3" on the last picture of a row): the same in light and dark. */
+    val onScrim = Color.White
+    val fieldRadius: Dp = 14.dp
+    /** The squircle behind a row icon and a brand mark ([GlassBadge]). */
+    val badge: Dp = 30.dp
+    val badgeRadius: Dp = 9.dp
+    /** The height of a compact text field ([GlassField]). */
+    val field: Dp = 44.dp
+
+    /** Ours, from the look of iOS (Apple gives no numbers): the switch, and the width of an alert. */
+    val switchWidth: Dp = 51.dp
+    val switchHeight: Dp = 31.dp
+    val alertWidth: Dp = 300.dp
+
+    /** Ours: the colors. The content layer is solid. The glass layer is translucent over it. */
+    /** OLED: pure black ground. */
+    val dark = Palette(
+        content = Color(0xFF000000), group = Color(0xFF131315), label = Color(0xFFFFFFFF), secondary = Color(0x99EBEBF5),
+        separator = Color(0x26FFFFFF), glass = Color(0x26FFFFFF), glassEdge = Color(0x66FFFFFF), accent = Color(0xFFFF9F0A), onAccent = Color(0xFF000000),
+        green = Color(0xFF30D158),
+    )
+    /** Dark: the grey ground of iOS dark mode, elevated (system background 1C1C1E, secondary 2C2C2E). */
+    val grey = Palette(
+        content = Color(0xFF1C1C1E), group = Color(0xFF2C2C2E), label = Color(0xFFFFFFFF), secondary = Color(0x99EBEBF5),
+        separator = Color(0x33FFFFFF), glass = Color(0x26FFFFFF), glassEdge = Color(0x66FFFFFF), accent = Color(0xFFFF9F0A), onAccent = Color(0xFF000000),
+        green = Color(0xFF30D158),
+    )
+    val light = Palette(
+        content = Color(0xFFF2F2F7), group = Color(0xFFFFFFFF), label = Color(0xFF000000), secondary = Color(0x993C3C43),
+        separator = Color(0x4A3C3C43), glass = Color(0x99FFFFFF), glassEdge = Color(0xCCFFFFFF), accent = Color(0xFFC77700), onAccent = Color(0xFF000000),
+        green = Color(0xFF34C759), accentText = Color(0xFF9A5C00),
+    )
+
+    class Palette(
+        val content: Color, val group: Color, val label: Color, val secondary: Color, val separator: Color,
+        val glass: Color, val glassEdge: Color, val accent: Color, val onAccent: Color,
+        /** Apple system green: the color of a switch that is on. */
+        val green: Color,
+        /** The accent for text (inline code, file names, links): 4.5:1 on the ground. The plain accent is enough on dark. */
+        val accentText: Color = accent,
+    )
+}
+
+/** Glass motion. Springs for touch, tweens for fades. With the system animations off (Reduce Motion) nothing moves: every spec snaps. */
+object GlassMotion {
+    /** Ours: the size a part sinks to while it is pressed ([pressScale]): a small button, a pill, a wide card. */
+    const val PRESS_BUTTON = 0.9f
+    const val PRESS_PILL = 0.96f
+    const val PRESS_CARD = 0.98f
+
+    @Composable
+    fun <T> press(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
+        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 700f)
+    @Composable
+    fun <T> fade(ms: Int = Motion.SMALL): androidx.compose.animation.core.FiniteAnimationSpec<T> =
+        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(ms)
+    @Composable
+    fun <T> settle(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
+        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 380f)
+    /** A close: shorter than [settle], no overshoot, and it speeds up as it goes (an exit leaves fast). */
+    @Composable
+    fun <T> collapse(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
+        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(Motion.SMALL, easing = androidx.compose.animation.core.FastOutLinearInEasing)
+
+    /**
+     * The close of the menu drawer: the push spring with no overshoot. It takes the speed of a fling as its start speed, so the
+     * panel leaves at the speed of the finger; from rest it slides the whole way in about 300 ms.
+     */
+    @Composable
+    fun <T> drawerClose(): androidx.compose.animation.core.AnimationSpec<T> =
+        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = DRAWER_STIFFNESS)
+    private const val DRAWER_STIFFNESS = 500f
+
+    /** Ours: the spring of a push and of a tab change. No overshoot, so a screen stops at its edge; it keeps the speed of the finger. */
+    private const val PUSH_STIFFNESS = 300f
+
+
+    /** The spring of the switch between a chat and its terminal ([switchReveal]): the push spring, on a 0..1 value. */
+    fun reveal(): androidx.compose.animation.core.FiniteAnimationSpec<Float> =
+        androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = PUSH_STIFFNESS, visibilityThreshold = 0.001f)
+
+    /** The shake of a key in the edit mode of the keys row: a short back and forth, repeated. The caller skips it with Reduce Motion. */
+    fun wiggle(): androidx.compose.animation.core.DurationBasedAnimationSpec<Float> = androidx.compose.animation.core.tween(WIGGLE_MS)
+    private const val WIGGLE_MS = 140
+
+    /** The spring that moves the tab pages when a tab is tapped. */
+    fun <T> tab(): androidx.compose.animation.core.AnimationSpec<T> = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = PUSH_STIFFNESS)
+
+    /** The slide of a switch between two open chats: the content moves a full page, as a pager. [switchSlide] is shared, so the bar can cancel it. */
+    val switchSlide = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = PUSH_STIFFNESS, visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold)
+    fun switch(forward: Boolean, reduced: Boolean): androidx.compose.animation.ContentTransform {
+        if (reduced) return push(forward, true)
+        val enter = androidx.compose.animation.slideInHorizontally(switchSlide) { w -> if (forward) w else -w }
+        val exit = androidx.compose.animation.slideOutHorizontally(switchSlide) { w -> if (forward) -w else w }
+        return (enter togetherWith exit).apply { targetContentZIndex = 1f }
+    }
+
+    /** One screen that turns into the next in place (New Chat into its chat): a cross fade on the push spring. Role: morph. */
+    fun morph(): androidx.compose.animation.ContentTransform {
+        val fade = androidx.compose.animation.core.spring<Float>(dampingRatio = 1f, stiffness = PUSH_STIFFNESS)
+        return androidx.compose.animation.fadeIn(fade) togetherWith androidx.compose.animation.fadeOut(fade)
+    }
+
+    /**
+     * A push (a chat, a Settings page): the new screen slides in over the old one, which moves 30 % to the side and dims a little.
+     * A spring, not a fixed curve, so the motion stays smooth when it is cut short. [reduced]: a cross fade instead of a slide.
+     */
+    fun push(forward: Boolean, reduced: Boolean): androidx.compose.animation.ContentTransform {
+        if (reduced) return androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(Motion.SMALL)) togetherWith
+            androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(Motion.SMALL))
+        val slide = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = PUSH_STIFFNESS, visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold)
+        val dim = androidx.compose.animation.core.spring<Float>(dampingRatio = 1f, stiffness = PUSH_STIFFNESS)
+        val enter = androidx.compose.animation.slideInHorizontally(slide) { w -> if (forward) w else -w * 3 / 10 } +
+            (if (forward) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn(dim, initialAlpha = 0.6f))
+        val exit = androidx.compose.animation.slideOutHorizontally(slide) { w -> if (forward) -w * 3 / 10 else w } +
+            (if (forward) androidx.compose.animation.fadeOut(dim, targetAlpha = 0.6f) else androidx.compose.animation.ExitTransition.None)
+        return (enter togetherWith exit).apply { targetContentZIndex = if (forward) 1f else -1f }
+    }
+
+    /**
+     * A push to or from the terminal of a session. The terminal draws under every screen, so it cannot slide: the screen over it
+     * slides all the way out to the left (to the terminal) and comes back from the left (from the terminal). Was: the push dimmed
+     * the old screen to 60 % and left it over the terminal until the end.
+     */
+    fun pushTerminal(toTerminal: Boolean, reduced: Boolean): androidx.compose.animation.ContentTransform {
+        if (reduced) return push(toTerminal, true)
+        val slide = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = PUSH_STIFFNESS, visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold)
+        val dim = androidx.compose.animation.core.spring<Float>(dampingRatio = 1f, stiffness = PUSH_STIFFNESS)
+        return if (toTerminal) (androidx.compose.animation.EnterTransition.None togetherWith
+            (androidx.compose.animation.slideOutHorizontally(slide) { w -> -w } + androidx.compose.animation.fadeOut(dim, targetAlpha = 0.6f)))
+            .apply { targetContentZIndex = -1f }
+        else ((androidx.compose.animation.slideInHorizontally(slide) { w -> -w } + androidx.compose.animation.fadeIn(dim, initialAlpha = 0.6f)) togetherWith
+            androidx.compose.animation.ExitTransition.None).apply { targetContentZIndex = 1f }
+    }
+}
+
+/**
+ * Gives the Material controls the Glass look: the Glass palette as the color scheme, Glass type and shapes. [MeowTheme] wraps
+ * every screen in it.
+ */
+@Composable
+fun GlassTheme(keepAccent: Boolean = false, content: @Composable () -> Unit) {
+    val p = glassPaletteOf()
+    // Remember the scheme: ColorScheme compares by identity, so a new copy on each recomposition redraws every reader below.
+    // One scheme while the base, palette and accent stay.
+    val base = MaterialTheme.colorScheme
+    val cs = remember(base, p, keepAccent) { base.copy(
+        background = p.content, onBackground = p.label, surface = p.group, onSurface = p.label, onSurfaceVariant = p.secondary,
+        surfaceVariant = p.group, surfaceContainerLowest = p.group, surfaceContainerLow = p.group, surfaceContainer = p.group,
+        surfaceContainerHigh = p.group, surfaceContainerHighest = p.group,
+        // Apple keeps the accent for the one prominent action: the shared controls (switches, sliders, filled buttons) are neutral.
+        // [keepAccent]: the terminal screen keeps the accent on its buttons, links and ring.
+        primary = if (keepAccent) p.accent else p.label, onPrimary = if (keepAccent) Color.Black else p.content, secondaryContainer = p.label.copy(alpha = 0.16f), onSecondaryContainer = p.label,
+        outline = p.separator, outlineVariant = p.separator,
+    ) }
+    val t = MaterialTheme.typography
+    val type = t.copy(
+        bodyLarge = GlassTokens.body, bodyMedium = GlassTokens.subhead, bodySmall = GlassTokens.footnote,
+        titleLarge = GlassTokens.title2, titleMedium = GlassTokens.headline, titleSmall = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold),
+        labelLarge = GlassTokens.headline, labelMedium = GlassTokens.footnote, labelSmall = GlassTokens.caption1,
+    )
+    val shapes = MaterialTheme.shapes.copy(
+        extraLarge = RoundedCornerShape(GlassTokens.groupRadius), large = RoundedCornerShape(GlassTokens.groupRadius),
+        extraSmall = RoundedCornerShape(GlassTokens.fieldRadius), small = RoundedCornerShape(GlassTokens.fieldRadius),
+    )
+    MaterialTheme(colorScheme = cs, typography = type, shapes = shapes) {
+        // The cursor handles and the selected text are in the accent everywhere in Glass (Apple: the tint color).
+        // Every tappable row and menu item shows the same press highlight (the Material ripple came late in a scroll and was faint).
+        val press = remember(p) { GlassPressIndication(p.label.copy(alpha = GlassTokens.PRESS_ALPHA)) }
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.foundation.text.selection.LocalTextSelectionColors provides androidx.compose.foundation.text.selection.TextSelectionColors(p.accent, p.accent.copy(alpha = GlassTokens.SELECTION_ALPHA)),
+            androidx.compose.foundation.LocalIndication provides press,
+            // An uncoloured Text falls back to this, never to black on the dark glass.
+            androidx.compose.material3.LocalContentColor provides p.label,
+            content = content,
+        )
+    }
+}
+
+/**
+ * The press highlight of Glass (role: press, for rows and menu items; buttons scale instead). It shows at once on a touch, stays
+ * at least [PRESS_HOLD_MS] so a quick tap is seen, then fades out in [Motion.SMALL]. [GlassTheme] makes it the [LocalIndication].
+ */
+internal class GlassPressIndication(private val color: Color) : androidx.compose.foundation.IndicationNodeFactory {
+    override fun create(interactionSource: androidx.compose.foundation.interaction.InteractionSource): androidx.compose.ui.node.DelegatableNode =
+        Node(interactionSource, color)
+    override fun equals(other: Any?) = other is GlassPressIndication && other.color == color
+    override fun hashCode() = color.hashCode()
+
+    private class Node(val source: androidx.compose.foundation.interaction.InteractionSource, val color: Color) :
+        Modifier.Node(), androidx.compose.ui.node.DrawModifierNode {
+        val shown = androidx.compose.animation.core.Animatable(0f)
+        override fun onAttach() {
+            coroutineScope.launch {
+                var pressedAt = 0L
+                var out: kotlinx.coroutines.Job? = null
+                source.interactions.collect { i ->
+                    when (i) {
+                        is androidx.compose.foundation.interaction.PressInteraction.Press -> {
+                            out?.cancel(); pressedAt = android.os.SystemClock.uptimeMillis()
+                            launch { shown.snapTo(1f) }
+                        }
+                        is androidx.compose.foundation.interaction.PressInteraction.Release, is androidx.compose.foundation.interaction.PressInteraction.Cancel -> {
+                            out = launch {
+                                kotlinx.coroutines.delay((PRESS_HOLD_MS - (android.os.SystemClock.uptimeMillis() - pressedAt)).coerceAtLeast(0))
+                                shown.animateTo(0f, androidx.compose.animation.core.tween(Motion.SMALL))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        override fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.draw() {
+            drawContent()
+            val a = shown.value
+            if (a > 0f) drawRect(color.copy(alpha = color.alpha * a))
+        }
+    }
+
+    private companion object { const val PRESS_HOLD_MS = 120L }
+}
+
+/** The blur source of the screen: a glass element blurs what the content layer draws behind it. Null: a flat translucent fill. */
+val LocalGlassHaze = compositionLocalOf<HazeState?> { null }
+
+/** The fill of a key cap. Glass paints a tray and its caps in one colour, so a cap gets a wash of the label colour. */
+@Composable
+internal fun capColor(): Color = glassPaletteOf().label.copy(alpha = 0.14f)
+
+@Composable
+internal fun glassPaletteOf(): GlassTokens.Palette {
+    // The app theme sets the Material background: OLED is pure black, Dark is grey, Light is light. System follows the phone.
+    val bg = MaterialTheme.colorScheme.background
+    return when {
+        bg.red + bg.green + bg.blue >= 1.5f -> GlassTokens.light
+        bg == GlassTokens.dark.content || bg == Color.Black -> GlassTokens.dark
+        bg == GlassTokens.grey.content -> GlassTokens.grey
+        else -> GlassTokens.grey
+    }
+}
+
+/**
+ * A glass element: a translucent fill, a thin light edge (brighter at the top left, as light on a curved edge) and a soft shadow.
+ * Apple: glass is for the functional layer only (bars, controls, sheets), never for content. Use it on few elements.
+ * [pressed] makes the fill a little stronger: the glass reacts to touch (Apple: interactive glass).
+ */
+@OptIn(dev.chrisbanes.haze.ExperimentalHazeApi::class)
+@Composable
+fun Modifier.glass(shape: Shape, pressed: Boolean = false): Modifier {
+    val p = glassPaletteOf()
+    val haze = LocalGlassHaze.current
+    val press = if (pressed) 0.12f else 0f
+    // With a blur source the fill is a light tint over the blurred content (the glass shows what is behind it); without, a flat fill.
+    val fill = p.glass.copy(alpha = (p.glass.alpha + press).coerceAtMost(1f))
+    val base = this
+        .shadow(8.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
+        .clip(shape)
+    return (if (haze != null) base.hazeEffect(haze) {
+        blurRadius = 32.dp
+        // A copy at half size, no noise. Noise on a smaller copy turns into square blocks when the GPU scales it up.
+        inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(GlassTokens.BLUR_SCALE)
+        backgroundColor = p.content
+        tints = listOf(HazeTint(p.glass.copy(alpha = p.glass.alpha * 0.5f + 0.04f + press)))
+        noiseFactor = 0f
+    } else base.background(fill))
+        .border(BorderStroke(1.dp, glassEdgeBrush(p)), shape)
+}
+
+/**
+ * The edge of a glass shape: light from above (Apple, Liquid Glass: a bright rim on the top, a faint one on the bottom). The
+ * gradient runs over the height only, so a wide pill (the message box, a chip) has the same rim as a round button: a gradient
+ * across the width made the long edges one flat grey ring.
+ */
+internal fun glassEdgeBrush(p: GlassTokens.Palette): Brush = Brush.verticalGradient(
+    0f to p.glassEdge, 0.45f to p.glassEdge.copy(alpha = GlassTokens.EDGE_LOW), 1f to p.glassEdge.copy(alpha = GlassTokens.EDGE_FOOT),
+)
+
+/**
+ * A prominent glass button ground (Apple, Liquid Glass: a tinted glass button for the main action): [glass] with an accent tint
+ * over it. The label is [GlassTokens.Palette.accentText]. One look for New Chat, Start Chat and the main button of a card; a solid
+ * orange slab did not fit the glass (the user asked).
+ */
+@Composable
+fun Modifier.glassTint(shape: Shape, enabled: Boolean = true, pressed: Boolean = false): Modifier {
+    val p = glassPaletteOf()
+    val tint by androidx.compose.animation.animateColorAsState(
+        p.accent.copy(alpha = if (enabled) GlassTokens.TINT else GlassTokens.TINT_OFF), GlassMotion.fade(), label = "glassTint",
+    )
+    return glass(shape, pressed).background(tint, shape)
+}
+
+/**
+ * The press of a button, pill or card (role: press): the part sinks to [amount] of its size while a finger is down and springs back
+ * on release. Put it first in the chain, before the clip and the ground, so the whole part sinks. It watches the touch and takes
+ * nothing, so the clickable after it works as before; a scroll that takes the drag lets the part rise again. Reduce Motion: no sink.
+ */
+internal fun Modifier.pressScale(amount: Float = GlassMotion.PRESS_BUTTON): Modifier = composed {
+    var down by remember { mutableStateOf(false) }
+    val still = Motion.reduced()
+    val s by androidx.compose.animation.core.animateFloatAsState(if (down && !still) amount else 1f, GlassMotion.press(), label = "pressScale")
+    graphicsLayer { scaleX = s; scaleY = s }.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            down = true
+            while (true) {
+                val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+                if (e.changes.none { it.pressed } || e.changes.any { it.isConsumed && it.positionChanged() }) break
+            }
+            down = false
+        }
+    }
+}
+
+/** A round glass button with an icon. 44 dp: the smallest hit region of Apple. [label] is the accessibility label. */
+@Composable
+fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color? = null) {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    Box(
+        modifier.pressScale().size(GlassTokens.hit).glass(CircleShape, pressed)
+            .clickable(src, null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, null, Modifier.size(22.dp), tint = tint ?: glassPaletteOf().label) }
+}
+
+/** A [GlassIconButton] that switches between a chat and its terminal: a tap records its center in the [SwitchMemory] of the window. */
+@Composable
+fun GlassSwitchButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+    var center by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val memory = LocalSwitchMemory.current
+    GlassIconButton(
+        icon, label, { memory.tapped = center; onClick() },
+        Modifier.onGloballyPositioned { center = it.boundsInRoot().center },
+    )
+}
+
+/**
+ * The Glass screen during a switch from [SwitchMemory.tapped]: a hole that grows from the tapped button shows the terminal under it.
+ * [hole] goes from 0 (no hole) to 1 (the circle covers the screen).
+ */
+fun Modifier.switchReveal(origin: androidx.compose.ui.geometry.Offset, memory: SwitchMemory, hole: () -> Float): Modifier {
+    var at = androidx.compose.ui.geometry.Offset.Zero
+    return onGloballyPositioned { at = it.positionInRoot() }.drawWithContent {
+        val h = hole()
+        if (h <= 0f) { drawContent(); return@drawWithContent }
+        val c = origin - at
+        // The far corner sets the radius that covers the whole screen.
+        val far = listOf(androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset(size.width, 0f),
+            androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height)).maxOf { (it - c).getDistance() }
+        val path = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, far * h)) }
+        // The top bar is the same on both screens: the hole opens only below it, and the bar cross-fades into the other
+        // screen's bar (a new button icon, other words).
+        val top = (memory.keepTop - at.y).coerceIn(0f, size.height)
+        clipRect(top = top) { clipPath(path, androidx.compose.ui.graphics.ClipOp.Difference) { this@drawWithContent.drawContent() } }
+        if (top > 0f) drawIntoCanvas { canvas ->
+            canvas.saveLayer(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, top), androidx.compose.ui.graphics.Paint().apply { alpha = 1f - h })
+            clipRect(bottom = top) { this@drawWithContent.drawContent() }
+            canvas.restore()
+        }
+    }
+}
+
+/** One top page of the home: its id, its name and its icon in the menu drawer. */
+data class GlassTab(val id: String, val label: String, val icon: ImageVector)
+
+/** The top pages of the home, in the order of the menu drawer. Chats is the first page: Back from another page goes there. */
+internal val GLASS_TABS = listOf(
+    GlassTab("chats", "Chats", Icons.Rounded.Forum), GlassTab("storage", "Storage", Icons.Rounded.Storage),
+    GlassTab("tools", "Tools", Icons.Rounded.Extension), GlassTab("settings", "Settings", Icons.Rounded.Settings),
+)
+
+/** The pref of Settings, Appearance: true adds a Desktop row to the menu drawer. */
+const val TABBAR_DESKTOP = "tabbar_desktop"
+
+/** A saved chat of this many tokens or more asks before a resume: the next message sends them all again. */
+const val BIG_CHAT_TOKENS = 100_000L
+
+/** The index of the Settings tab, for callers that open Settings. */
+val GLASS_SETTINGS_TAB = GLASS_TABS.indexOfFirst { it.id == "settings" }
+
+
+/** The free space at the end of a home page: the system navigation bar and a margin. */
+@Composable
+internal fun glassFoot(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + GlassTokens.margin * 2
+
+/**
+ * A search field (Apple, Search fields): a glass capsule with a magnifier, a placeholder and a clear button.
+ */
+@Composable
+internal fun GlassSearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "Search") {
+    val p = glassPaletteOf()
+    Row(modifier.fillMaxWidth().glass(RoundedCornerShape(50)).padding(horizontal = GlassTokens.margin, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = p.secondary)
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f)) {
+            if (query.isEmpty()) Text(placeholder, style = GlassTokens.body, color = p.secondary)
+            androidx.compose.foundation.text.BasicTextField(
+                query, onQuery, Modifier.fillMaxWidth().semantics { contentDescription = placeholder }, singleLine = true,
+                textStyle = GlassTokens.body.copy(color = p.label), cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent),
+            )
+        }
+        if (query.isNotEmpty()) GlassClear { onQuery("") }
+    }
+}
+
+/** What a row of the Chats list shows. */
+private fun statusOf(s: Session): String = when {
+    s.external -> OUTSIDE_LABEL
+    s.prompt != null -> "Waiting for you"
+    s.busy -> "Working"
+    else -> "Ready"
+}
+
+/** The agent of a window for a Glass row: "Claude Code" also for a second account ("claude_b"). Notifications use [agentName]. */
+internal fun agentLabel(window: String) = when (brandOfHarness(window) ?: window) {
+    "claudecode" -> "Claude Code"; "codex" -> "Codex"; "opencode" -> "OpenCode"; "omp" -> "Oh My Pi"; "pimono" -> "pi"
+    "hermes" -> "Hermes"; "antigravity" -> "Antigravity"; "cursor" -> "Cursor"; "grok" -> "Grok"; "deepseek" -> "DeepSeek"; "shell" -> "Shell"; else -> window
+}
+
+/** The top page of the home with the id [id] ("chats", "storage", "tools", "settings"). */
+internal fun glassTabIndex(id: String) = GLASS_TABS.indexOfFirst { it.id == id }.coerceAtLeast(0)
+
+/** Ours: a second Back on Chats within this time closes the app. */
+private const val EXIT_WINDOW_MS = 2000L
+
+/**
+ * The Glass home. One top page shows at a time ([GLASS_TABS]); the menu drawer ([SessionsDrawer]) moves between them and opens the
+ * sessions, the same drawer as in a chat. A page change cross-fades. A chat opens as a push over the page. The system Back goes
+ * to the place before ([GlassNav]); on Chats, a second Back closes the app.
+ * [tab] and [chat] live in the caller, so the page stays when a shared screen (About, Servers) covers Glass. [storage] and [settings]
+ * draw their pages; each gets the action that opens the menu drawer.
+ */
+@Composable
+internal fun GlassShell(
+    mttyd: Mttyd, launch: LaunchPrefs, tab: Int, onTab: (Int) -> Unit, chat: String?, onChat: (String?) -> Unit, nav: GlassNav,
+    onTerminal: (String) -> Unit, onDesktop: () -> Unit,
+    onSettings: (String) -> Unit,
+    window: SessionWindow, snackbar: androidx.compose.material3.SnackbarHostState,
+    newChatState: androidx.compose.runtime.MutableState<Boolean>, opening: androidx.compose.runtime.MutableState<Set<String>?>,
+    resuming: androidx.compose.runtime.MutableState<HistoryEntry?>,
+    storage: @Composable (active: Boolean, onBack: () -> Unit, menu: () -> Unit) -> Unit,
+    settings: @Composable (menu: () -> Unit) -> Unit,
+) {
+    val p = glassPaletteOf()
+    val hazeState = remember { HazeState() }
+    val sessions by mttyd.sessions.collectAsState()
+    // The open chat lives in the caller: it stays open while the terminal screen covers Glass. The new chat page and the
+    // sessions that wait to open live there too: the sessions drawer starts them from any screen (SessionNav).
+    var newChat by newChatState
+    // A resume that waits for the size of its chat, and a big chat that asks first.
+    var sizing by remember { mutableStateOf<HistoryEntry?>(null) }
+    var bigChat by remember { mutableStateOf<Pair<HistoryEntry, ChatSize>?>(null) }
+    // The menu drawer of the home pages: the same drawer as the session bar of a chat.
+    var drawer by remember { mutableStateOf(false) }
+    val openMenu = remember { { drawer = true } }
+    val reduced = Motion.reduced()
+    // A change of the top page cross-fades.
+    val pageIn = GlassMotion.fade<Float>()
+    val pageOut = GlassMotion.fade<Float>()
+    // The Chats page: the earlier chats, and the projects for their icons in the section headers.
+    LaunchedEffect(tab) { if (GLASS_TABS[tab].id == "chats") { mttyd.send("history"); mttyd.send("projects") } }
+    // Back goes to the place before (GlassNav). On Chats, the root, the first Back says so and a second one closes the app.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = androidx.activity.compose.LocalActivity.current
+    var exitArmed by remember { mutableStateOf(0L) }
+    androidx.activity.compose.BackHandler {
+        if (nav.back(sessions.map { it.name }.toSet())) return@BackHandler
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - exitArmed < EXIT_WINDOW_MS) activity?.moveTaskToBack(true)
+        else { exitArmed = now; android.widget.Toast.makeText(context, "Press Back again to close mtty", android.widget.Toast.LENGTH_SHORT).show() }
+    }
+    // A chat that closed (Close Chat, or the agent exited) leaves the screen.
+    val known by mttyd.sessionsKnown.collectAsState()
+    SessionGoneEffect(mttyd, chat) { chat?.let(nav::closed) }
+    // After "Start" or a resume the new session shows up in the list: open its chat as soon as it does.
+    var before by opening
+    // A shell and an agent in a terminal window have no chat: they open in the terminal (the terminal screen). A chat-only agent
+    // opens its chat.
+    val noChat = { s: Session? -> s != null && !s.headless }
+    // New Chat stays on screen until its session opens: then it turns into the chat ([GlassNewChat], StartingChat).
+    fun open(s: Session) { if (noChat(s)) onTerminal(s.name) else { mttyd.attach(s.name); onChat(s.name) }; newChat = false }
+    LaunchedEffect(sessions, before) {
+        val old = before ?: return@LaunchedEffect
+        sessions.firstOrNull { it.name !in old }?.let { before = null; open(it) }
+    }
+    // A run that never ran a turn opens read only with its error (T-29).
+    var failedRun by remember { mutableStateOf<HistoryEntry?>(null) }
+    val resume: (HistoryEntry) -> Unit = resume@{ e ->
+        if (e.failed != null) { failedRun = e; return@resume }
+        // A chat that runs already opens its session.
+        sessions.firstOrNull { it.chat == e.id }?.let { open(it); return@resume }
+        // First the size of the chat: a big one asks before it resumes (bigChat). mttyd answers at once; no answer in 2 s resumes.
+        sizing = e
+        mttyd.chatSize.value = null
+        mttyd.send("chat-size", "harness" to e.harness, "id" to e.id)
+    }
+    // An earlier chat that the menu drawer resumes (SessionNav.resume), from any screen.
+    LaunchedEffect(resuming.value) { resuming.value?.let { resuming.value = null; resume(it) } }
+    fun resumeNow(e: HistoryEntry) {
+        before = sessions.map { it.name }.toSet()
+        mttyd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray()))
+    }
+    val sizeAnswer by mttyd.chatSize.collectAsState()
+    LaunchedEffect(sizing, sizeAnswer) {
+        val e = sizing ?: return@LaunchedEffect
+        val s = sizeAnswer?.takeIf { it.id == e.id }
+        if (s == null) { kotlinx.coroutines.delay(2000); if (sizing == e && mttyd.chatSize.value?.id != e.id) { sizing = null; resumeNow(e) }; return@LaunchedEffect }
+        sizing = null
+        if ((s.tokens ?: 0) >= BIG_CHAT_TOKENS) bigChat = e to s else resumeNow(e)
+    }
+    bigChat?.let { (e, s) ->
+        val k = "%,d".format(s.tokens ?: 0)
+        AlertDialog(
+            onDismissRequest = { bigChat = null },
+            title = { Text("Resume a Big Chat?") },
+            text = {
+                Text(
+                    (if (s.exact) "This chat holds $k tokens" else "This chat holds about $k tokens") +
+                        (s.window?.let { w -> ", ${(s.tokens ?: 0) * 100 / w} % of the context window" } ?: "") +
+                        ". Your next message sends all of them again: on a plan it uses a large part of your limit, on an API key it costs more. A new chat is cheaper.",
+                )
+            },
+            confirmButton = { GlassAlertButton("Resume Anyway", main = true) { bigChat = null; resumeNow(e) } },
+            dismissButton = { GlassAlertButton("Cancel") { bigChat = null } },
+        )
+    }
+    // Settings, Appearance: "Glass blur" off gives the flat translucent fill (also the answer for a slow phone).
+    val blurContext = androidx.compose.ui.platform.LocalContext.current
+    val blurOn = rememberPref(remember { blurContext.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, "glass_blur") { it.getBoolean("glass_blur", true) }
+    val hot = rememberPhoneHot()
+    androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blurOn && !hot) hazeState else null)) {
+        // A swipe to the right on a top page opens the menu drawer, as on a chat (drawerSwipe). A chat has its own.
+        Box(Modifier.fillMaxSize().background(p.content).drawerSwipe(enabled = chat == null && !newChat) { drawer = true }) {
+            // A switch between two open chats keeps the same GlassChat (one content key for every chat): only its list slides,
+            // the bar stays, its labels fade and its tab pill slides.
+            fun isChat(n: String?) = n != null && n != NEW_CHAT
+            val shown = if (newChat && chat == null) NEW_CHAT else chat
+            androidx.compose.animation.AnimatedContent(
+                shown, Modifier.fillMaxSize(),
+                // A step back slides back, every other change slides forward (Tools from a chat is a step forward).
+                // New Chat is one place with the home pages and with its chat: it turns into them in place, with no slide (the user
+                // asked: one adaptable screen, not a jump to another screen).
+                transitionSpec = {
+                    val morph = (initialState == NEW_CHAT && (targetState == null || isChat(targetState))) || (initialState == null && targetState == NEW_CHAT)
+                    if (morph) GlassMotion.morph() else GlassMotion.push(forward = !nav.lastBack, reduced)
+                }, label = "glassPush",
+                contentKey = { if (isChat(it)) CHAT_PAGE else it },
+            ) { name ->
+                if (name == NEW_CHAT) GlassNewChat(mttyd, launch, sessions.map { it.path }.toSet(), onCancel = { newChat = false }) { before = sessions.map { it.name }.toSet() }
+                else if (name != null) GlassChat(mttyd, window.of(name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, onSwitch = { other, _ ->
+                    // A shell has no chat: its tab opens its terminal.
+                    if (noChat(sessions.firstOrNull { it.name == other })) onTerminal(other)
+                    else { Timing.start("switch:$other"); mttyd.attach(other); onChat(other) }
+                })
+                else androidx.compose.animation.AnimatedContent(
+                    tab, Modifier.fillMaxSize(), label = "homePage",
+                    transitionSpec = { androidx.compose.animation.fadeIn(pageIn) togetherWith androidx.compose.animation.fadeOut(pageOut) },
+                ) { i ->
+                    when (GLASS_TABS[i].id) {
+                        "chats" -> GlassChatList(mttyd, onMenu = openMenu, onSettings = onSettings, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onStarted = { before = sessions.map { it.name }.toSet() }, snackbar = snackbar)
+                        "storage" -> storage(tab == i, { nav.back(sessions.map { it.name }.toSet()) }, openMenu)
+                        "tools" -> GlassTools(mttyd, onMenu = openMenu, onAdb = { onSettings("Adb") }, onOpenAgent = { onSettings("agents") }, onSchedules = { onSettings("Schedules") })
+                        else -> settings(openMenu)
+                    }
+                }
+            }
+            // The messages of the home pages (Undo of a close, a trash, a clone). A chat shows them in its own host, over its composer.
+            if (shown == null) GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = GlassTokens.margin))
+            if (drawer) SessionsDrawer(sessions, chat, { s -> if (s.name != chat) open(s) }, page = if (shown == null) GLASS_TABS[tab].id else null) { drawer = false }
+            GlassSheet(failedRun != null, onDismiss = { failedRun = null }) { _ -> failedRun?.let { GlassFailedRun(it) } }
+        }
+    }
+}
+
+/** A run that never ran a turn, read only: its first message, its folder and the error of the agent. */
+@Composable
+private fun GlassFailedRun(e: HistoryEntry) {
+    val p = glassPaletteOf()
+    Column(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin).padding(bottom = Space.lg).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+        Text("Failed", Modifier.padding(bottom = GlassTokens.gap), style = GlassTokens.headline, color = MaterialTheme.colorScheme.error)
+        GlassGroup(footer = "The agent stopped before its first turn. Fix the cause, then start a new chat.") {
+            row { GlassRow(e.title.ifBlank { "Chat" }, detail = "${agentLabel(e.harness)} · ${e.cwd} · ${ago(e.modified)}", copy = false) }
+            row { GlassRow(e.failed.orEmpty(), destructive = true, copy = false) }
+        }
+    }
+}
+
+/** The key of the New chat screen in the push of [GlassShell]. No session has this name. */
+private const val NEW_CHAT = "\u0000new"
+/** The content key of every chat in the Glass shell: a switch between chats keeps one GlassChat. */
+private const val CHAT_PAGE = "\u0000chat"
+
+/**
+ * One chat in a list of chats: a flat row on the ground, as the Claude app lists its chats (the user asked: glass only on the
+ * floating parts, flat rows), with the brand mark, a title, one detail line and a short note at the end. A touch shows a
+ * rounded wash.
+ */
+@Composable
+internal fun GlassGroupRow(
+    brand: String, title: String, detail: String, trailing: String, trailingColor: Color,
+    onClick: () -> Unit, onLongClick: (() -> Unit)? = null, modifier: Modifier = Modifier, quote: String? = null, mark: Boolean = false,
+    pinned: Boolean = false, busy: Boolean = false,
+) {
+    traceBegin("Chats:groupRow")
+    val p = glassPaletteOf()
+    Column(modifier.pressScale(GlassMotion.PRESS_CARD).fillMaxWidth().clip(RoundedCornerShape(GlassTokens.fieldRadius))) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.rowPad),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            brandOfHarness(brand)?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.label, GlassTokens.rowIcon); Spacer(Modifier.width(GlassTokens.gap)) }
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (pinned) Icon(androidx.compose.material.icons.Icons.Rounded.PushPin, "Pinned", Modifier.size(14.dp), tint = p.secondary)
+                    Text(title, Modifier.weight(1f, fill = false), style = GlassTokens.body, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // The first part of the last reply: what the chat said, without opening it.
+                quote?.takeIf { it.isNotBlank() }?.let { Text(it.replace(Regex("\\s+"), " "), style = GlassTokens.footnote, color = p.label.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(trailing, style = GlassTokens.footnote, color = trailingColor)
+                if (busy) GlassSpinner(16.dp)
+                else if (mark) Box(Modifier.size(GlassTokens.unreadDot).clip(CircleShape).background(p.accent).semantics { contentDescription = "New reply" })
+            }
+        }
+    }
+    traceEnd()
+}
+
+
+/**
+ * A segmented control (Apple, HIG Segmented controls): a few exclusive choices in one capsule. One thumb marks the choice and slides to a
+ * new one. The tap shows at once; [selected] confirms it when the agent reports it.
+ */
+@Composable
+fun GlassSegmented(options: List<String>, selected: String?, copy: Boolean = true, onPick: (String) -> Unit) {
+    val p = glassPaletteOf()
+    var picked by remember(selected) { mutableStateOf(selected) }
+    val index = options.indexOf(picked).coerceAtLeast(0)
+    val at by androidx.compose.animation.core.animateFloatAsState(index.toFloat(), GlassMotion.settle(), label = "segment")
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f)).padding(3.dp)) {
+        val w = maxWidth / options.size
+        if (picked in options) Box(
+            Modifier.matchParentSize().wrapContentWidth(Alignment.Start).offset { IntOffset((w.toPx() * at).roundToInt(), 0) }
+                .width(w).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.22f)),
+        )
+        Row(Modifier.fillMaxWidth()) {
+            options.forEach { o ->
+                Box(
+                    Modifier.weight(1f).heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50))
+                        .selectable(o == picked, role = Role.RadioButton) { picked = o; onPick(o) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(if (copy) glassTitle(o) else o, style = GlassTokens.footnote.copy(fontWeight = if (o == picked) FontWeight.SemiBold else FontWeight.Normal), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/*
+ * The shared controls of the Settings pages, Storage and the other shared screens: the control of Apple's spec (a filled capsule,
+ * a filled field with no outline). The callers name these without an import.
+ */
+
+/**
+ * The ground of a button: a crisp fill with a 1 dp rim (a bright specular top, a faint foot). It needs no blur and no shadow, so it
+ * looks the same in a dialog, over a busy chat and while the phone is hot. [accent] true: the accent at [GlassTokens.BUTTON_ACCENT]
+ * (the main action); false: the label colour at [GlassTokens.BUTTON_NEUTRAL] (every other button, never invisible at rest).
+ */
+@Composable
+internal fun Modifier.glassButtonSurface(shape: Shape, accent: Boolean, enabled: Boolean = true, tint: Color? = null): Modifier {
+    val p = glassPaletteOf()
+    val base = tint ?: if (accent) p.accent else p.label
+    val fill by androidx.compose.animation.animateColorAsState(
+        base.copy(alpha = when { accent && enabled -> GlassTokens.BUTTON_ACCENT; accent -> GlassTokens.BUTTON_ACCENT_OFF; enabled -> GlassTokens.BUTTON_NEUTRAL; else -> GlassTokens.BUTTON_NEUTRAL_OFF }),
+        GlassMotion.fade(), label = "buttonFill",
+    )
+    val rimColor = if (accent) Color.White else base
+    val rim = Brush.verticalGradient(0f to rimColor.copy(alpha = if (enabled) GlassTokens.RIM_TOP else GlassTokens.RIM_FOOT), 1f to base.copy(alpha = GlassTokens.RIM_FOOT))
+    return clip(shape).background(fill, shape).border(BorderStroke(1.dp, rim), shape)
+}
+
+/**
+ * The squircle behind a row icon or a brand mark: a tint of [tint] with a 1 dp specular top edge and a soft shadow, so the mark
+ * sits a little above the row. [content] is drawn centred on it.
+ */
+@Composable
+fun GlassBadge(tint: Color? = null, size: Dp = GlassTokens.badge, content: @Composable () -> Unit) {
+    val p = glassPaletteOf()
+    val c = tint ?: p.label
+    val shape = RoundedCornerShape(GlassTokens.badgeRadius)
+    Box(
+        Modifier.size(size).shadow(2.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.2f), spotColor = Color.Black.copy(alpha = 0.2f))
+            .clip(shape).background(c.copy(alpha = GlassTokens.BADGE), shape)
+            .border(BorderStroke(1.dp, Brush.verticalGradient(0f to p.label.copy(alpha = 0.30f), 0.5f to p.label.copy(alpha = 0.05f), 1f to p.label.copy(alpha = 0.02f))), shape),
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+/**
+ * A compact text field: a glass fill, a hairline border and a focus ring in the accent. A placeholder says the purpose, a Clear
+ * button sits at the trailing end (Apple, Text fields). The parameters follow the Material field that it replaces, so a caller
+ * keeps its call. [label] shows as the placeholder.
+ */
+@Composable
+fun GlassField(
+    value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, readOnly: Boolean = false,
+    textStyle: TextStyle = GlassTokens.body,
+    label: @Composable (() -> Unit)? = null, placeholder: @Composable (() -> Unit)? = null,
+    leadingIcon: @Composable (() -> Unit)? = null, trailingIcon: @Composable (() -> Unit)? = null,
+    prefix: @Composable (() -> Unit)? = null, suffix: @Composable (() -> Unit)? = null,
+    supportingText: @Composable (() -> Unit)? = null, isError: Boolean = false,
+    visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
+    keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
+    keyboardActions: androidx.compose.foundation.text.KeyboardActions = androidx.compose.foundation.text.KeyboardActions.Default,
+    singleLine: Boolean = false, maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE, minLines: Int = 1,
+) {
+    val p = glassPaletteOf()
+    val red = MaterialTheme.colorScheme.error
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(GlassTokens.fieldRadius)
+    val ring by androidx.compose.animation.animateColorAsState(
+        when { isError -> red; focused -> p.accent; else -> p.label.copy(alpha = 0.16f) }, GlassMotion.fade(), label = "fieldRing",
+    )
+    val fill by androidx.compose.animation.animateColorAsState(p.label.copy(alpha = if (!enabled) 0.04f else if (focused) 0.10f else 0.07f), GlassMotion.fade(), label = "fieldFill")
+    val ink = if (enabled) p.label else p.secondary
+    Column(modifier) {
+        androidx.compose.foundation.text.BasicTextField(
+            value, onValueChange, Modifier.fillMaxWidth(), enabled, readOnly,
+            textStyle = textStyle.copy(color = ink),
+            keyboardOptions = keyboardOptions, keyboardActions = keyboardActions, singleLine = singleLine, maxLines = maxLines, minLines = minLines,
+            visualTransformation = visualTransformation, interactionSource = src,
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent),
+            decorationBox = { inner ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = GlassTokens.field).clip(shape).background(fill, shape)
+                        .border(BorderStroke(if (focused || isError) 1.5.dp else 1.dp, ring), shape).padding(start = GlassTokens.margin, end = if (value.isNotEmpty() && enabled && !readOnly || trailingIcon != null) 0.dp else GlassTokens.margin, top = Space.xs, bottom = Space.xs),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
+                ) {
+                    leadingIcon?.let { Box(Modifier.size(GlassTokens.rowIcon), contentAlignment = Alignment.Center) { it() } }
+                    prefix?.let { it() }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (value.isEmpty()) (placeholder ?: label)?.let {
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                androidx.compose.material3.LocalTextStyle provides textStyle.copy(color = p.secondary),
+                                androidx.compose.material3.LocalContentColor provides p.secondary,
+                            ) { it() }
+                        }
+                        inner()
+                    }
+                    suffix?.let { it() }
+                    if (trailingIcon != null) trailingIcon()
+                    else if (value.isNotEmpty() && enabled && !readOnly) GlassClear { onValueChange("") }
+                }
+            },
+        )
+        if (supportingText != null) Box(Modifier.padding(start = GlassTokens.margin, top = Space.xs)) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.material3.LocalTextStyle provides GlassTokens.footnote.copy(color = if (isError) red else p.secondary),
+                androidx.compose.material3.LocalContentColor provides if (isError) red else p.secondary,
+            ) { supportingText() }
+        }
+    }
+}
+
+/**
+ * A choice chip in the Glass style: a grey capsule; the picked one is an accent wash. A chip names a thing (a chat tab, a folder and
+ * its agent), so [label] keeps its spelling and goes through no title-style capitals. A pill that acts or opens a choice is a [GlassPickPill].
+ */
+@Composable
+internal fun GlassChip(label: String, selected: Boolean, brand: String?, icon: ImageVector?, fill: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val p = glassPaletteOf()
+    // Selected: an accent wash and accent text (the choice in use). Else grey.
+    // Opaque: text that scrolls under a chip does not show through it.
+    val bg by androidx.compose.animation.animateColorAsState(
+        (if (selected) p.accent.copy(alpha = 0.22f) else p.label.copy(alpha = 0.12f)).compositeOver(p.content), GlassMotion.fade(), label = "glassChip",
+    )
+    val ink by androidx.compose.animation.animateColorAsState(if (selected) p.accentText else p.label, GlassMotion.fade(), label = "glassChipInk")
+    Row(
+        // [fill] false: the caller draws the ground (the session tabs slide one pill under them).
+        modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.chip).clip(RoundedCornerShape(50)).then(if (fill) Modifier.background(bg) else Modifier)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = GlassTokens.margin),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (hasBrandIcon(brand)) BrandIcon(brand!!, ink, 16.dp) else if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = ink)
+        Text(label, style = GlassTokens.subhead.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal), color = ink, maxLines = 1)
+    }
+}
+
+/** An alert: the alert of Apple ([GlassAlert]). The callers name it without an import. */
+@Composable
+internal fun AlertDialog(
+    onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit, modifier: Modifier = Modifier,
+    dismissButton: (@Composable () -> Unit)? = null, icon: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null, text: (@Composable () -> Unit)? = null,
+) {
+    GlassAlert(onDismissRequest, title, text, confirmButton, dismissButton)
+}
+
+/**
+ * A button of an alert (Apple): a full-width label in a [GlassAlert] slot. Colors follow the color rule: [destructive] is red,
+ * [main] (the one action the alert asks for) is the accent and bold, else the label color. A press tints the button.
+ */
+@Composable
+fun GlassAlertButton(label: String, destructive: Boolean = false, main: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val p = glassPaletteOf()
+    val src = remember { MutableInteractionSource() }
+    val ink by androidx.compose.animation.animateColorAsState(
+        when { !enabled -> p.secondary; destructive -> MaterialTheme.colorScheme.error; main -> p.accentText; else -> p.label },
+        GlassMotion.fade(), label = "alertInk",
+    )
+    Box(
+        Modifier.fillMaxWidth().pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.hit)
+            .glassButtonSurface(RoundedCornerShape(50), accent = main && enabled && !destructive, enabled = enabled, tint = if (destructive && enabled) MaterialTheme.colorScheme.error else null)
+            .clickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = GlassTokens.gap),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            glassTitle(label), style = GlassTokens.body.copy(fontWeight = if (main || destructive) FontWeight.SemiBold else FontWeight.Normal),
+            color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+    }
+}
+
+/** The ground of a tray that holds keys or chips inside a group: a faint wash of the label color. */
+@Composable
+internal fun trayColor(): Color = glassPaletteOf().label.copy(alpha = 0.06f)
+
+/**
+ * The "more" button of a page bar: a round glass button that opens a popup menu. [content] gets `close`. Items are [GlassMenuItem].
+ * [label] is the accessibility label.
+ */
+@Composable
+fun GlassMenuButton(label: String = "More", icon: ImageVector = Icons.Rounded.MoreVert, content: @Composable androidx.compose.foundation.layout.ColumnScope.(close: () -> Unit) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        GlassIconButton(icon, label, { open = true })
+        GlassDropdownMenu(open, { open = false }) { content { open = false } }
+    }
+}
+
+/**
+ * The popup menu of Glass: every popup menu of the app uses it (Apple: a menu is a glass panel). A popup is its own window, so
+ * the blur of [LocalGlassHaze] cannot reach it: the panel is the glass tint over the group fill, with the glass edge, the shadow
+ * and the group radius of [Modifier.glass]. Items are [GlassMenuItem].
+ */
+@Composable
+fun GlassDropdownMenu(
+    expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = Modifier,
+    offset: androidx.compose.ui.unit.DpOffset = androidx.compose.ui.unit.DpOffset(0.dp, 0.dp),
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val p = glassPaletteOf()
+    // See-through (the user asked): the glass tint over the group fill, at POPUP_ALPHA. A popup window has no blur source.
+    val fill = remember(p) { p.glass.compositeOver(p.group).copy(alpha = GlassTokens.POPUP_ALPHA) }
+    // A native popup: it opens under the button that holds it, flips above it when the room below is short, and stays inside the window.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val gap = with(density) { offset.y.roundToPx() }
+    val provider = remember(gap) {
+        object : androidx.compose.ui.window.PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize, layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize): IntOffset {
+                // Start-aligned under the anchor; a menu at the end of the screen aligns its end to the anchor's end.
+                var x = anchorBounds.left
+                if (x + popupContentSize.width > windowSize.width) x = anchorBounds.right - popupContentSize.width
+                x = x.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+                var y = anchorBounds.bottom + gap
+                if (y + popupContentSize.height > windowSize.height) y = anchorBounds.top - gap - popupContentSize.height
+                y = y.coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0))
+                return IntOffset(x, y)
+            }
+        }
+    }
+    val state = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+    state.targetState = expanded
+    if (state.currentState || state.targetState) androidx.compose.ui.window.Popup(
+        popupPositionProvider = provider, onDismissRequest = onDismissRequest,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+    ) {
+        androidx.compose.animation.AnimatedVisibility(
+            state,
+            enter = androidx.compose.animation.fadeIn(GlassMotion.fade()) + androidx.compose.animation.scaleIn(GlassMotion.settle(), initialScale = 0.92f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)),
+            exit = androidx.compose.animation.fadeOut(GlassMotion.fade()),
+        ) {
+            val shape = RoundedCornerShape(GlassTokens.groupRadius)
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides p.label) {
+                Column(
+                    modifier.padding(Space.sm).shadow(8.dp, shape, clip = false).clip(shape).background(fill).border(BorderStroke(1.dp, glassEdgeBrush(p)), shape)
+                        .width(androidx.compose.foundation.layout.IntrinsicSize.Max).verticalScroll(rememberScrollState()).padding(vertical = Space.xs),
+                    content = content,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * A count on the top end of a round button ([GlassIconButton] in a Box): white for a plain count, the accent for something new
+ * that waits for you ([accent]). Over 99 it shows "99+".
+ */
+@Composable
+fun androidx.compose.foundation.layout.BoxScope.GlassCountBadge(n: Int, accent: Boolean = false) {
+    val p = glassPaletteOf()
+    Text(
+        if (n > 99) "99+" else "$n",
+        Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(50)).background(if (accent) p.accent else p.label).padding(horizontal = 5.dp),
+        style = GlassTokens.caption1.copy(fontWeight = FontWeight.SemiBold), color = if (accent) p.onAccent else p.content,
+    )
+}
+
+/** The top of the menu button under the status bar: every bar places it at the same height, so it does not jump between screens. */
+internal val MENU_TOP = 8.dp
+
+/**
+ * The menu button of a page bar or a session bar: part of the bar, so it moves with it (the user asked). [unread]: the
+ * sessions with a reply not seen yet, as an accent count.
+ */
+@Composable
+fun GlassMenuIconButton(label: String, unread: Int, onClick: () -> Unit) {
+    Box {
+        GlassIconButton(Icons.Rounded.Menu, if (unread == 0) label else "$label, $unread new", onClick)
+        if (unread > 0) GlassCountBadge(unread, accent = true)
+    }
+}
+
+/** The motion of a list item that comes, goes or moves in a lazy list: fade in, settle to its new place, fade out. Role: list item. */
+@Composable
+fun androidx.compose.foundation.lazy.LazyItemScope.glassItem(): Modifier =
+    Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade())
+
+/**
+ * True while the phone is hot (thermal status MODERATE or worse): the blur of the glass turns off and the flat translucent fill
+ * shows, so the GPU does less while the phone cools. Android throttles the CPU at these levels; the blur was the largest GPU
+ * cost of a frame (local/OPTIMIZATION-REPORT.md). It comes back when the status drops.
+ */
+@Composable
+internal fun rememberPhoneHot(): Boolean {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val power = remember { context.getSystemService(android.os.PowerManager::class.java) }
+    if (android.os.Build.VERSION.SDK_INT < 29) return false // the thermal status came in Android 10
+    var hot by remember { mutableStateOf((power?.currentThermalStatus ?: 0) >= android.os.PowerManager.THERMAL_STATUS_MODERATE) }
+    androidx.compose.runtime.DisposableEffect(power) {
+        val listener = android.os.PowerManager.OnThermalStatusChangedListener { hot = it >= android.os.PowerManager.THERMAL_STATUS_MODERATE }
+        power?.addThermalStatusListener(context.mainExecutor, listener)
+        onDispose { power?.removeThermalStatusListener(listener) }
+    }
+    return hot
+}
