@@ -121,12 +121,13 @@ function agySchedule(call, raw) {
   return { name: 'CronCreate', input: { prompt: String(raw.Prompt || ''), recurring: false, after: spanText(s), ...(next && { next: String(next) }) } };
 }
 
-/** Pure: the scheduled one-shot job of a `schedule` call, { id, next }, or null for any other call. */
+/** Pure: the scheduled one-shot job of a `schedule` call, { id, next }, or null for any other call. The id is the number of the task
+    without the conversation part: "c1/task-263" gives "task263". */
 export function agyJob(call) {
   if (!isAgyTool(call, 'schedule')) return null;
   const use = agySchedule(call, call.rawInput || call.args || {});
   const id = BG_TASK.exec(rawText(call))?.[1] || call.toolCallId;
-  return { id: `task${String(id).replace(/\D/g, '') || '0'}`, next: Number(use.input.next) || 0, after: use.input.after };
+  return { id: `task${String(id).split('/').pop().replace(/\D/g, '') || '0'}`, next: Number(use.input.next) || 0, after: use.input.after };
 }
 
 /** Pure: the ACP tool call starts an Antigravity subagent. */
