@@ -6,6 +6,8 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+- Fix the start of Antigravity (agy) 1.5.22 and newer: it stopped with "mkdir /root: read-only file system". fastroot now handles every system call of a very large program.
+
 ## 1.4.1
 
 - Fix the model sheet of a chat: it asks for the current model list each time it opens, so the model name, the effort row and the model choices work again in the full screen app. The pill shows the model name, not its id.
