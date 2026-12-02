@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TOOLS, knownTool, toolInput, toolName, withSubagentMarks } from './tools.js';
-import { codexItems } from './parsers.js';
-import { opencodeItems } from './parsers.js';
+import { codexItems } from './codex-store.js';
+import { opencodeItems } from './opencode-store.js';
 import { toolOf } from './acp-bridge.mjs';
 
 test('a known tool gets the app name, in any case', () => {
@@ -33,7 +33,7 @@ test('an unknown tool keeps its real name in every table and every parser', () =
 
 test('no parser or bridge keeps a tool table of its own', () => {
   const here = dirname(fileURLToPath(import.meta.url));
-  for (const f of ['parsers.js', 'server.js', 'opencode-bridge.mjs', 'acp-bridge.mjs', 'codex-bridge.mjs']) {
+  for (const f of ['codex-store.js', 'opencode-store.js', 'agy.js', 'server.js', 'acp-bridge.mjs', 'pi-rpc-bridge.mjs']) {
     const src = readFileSync(join(here, f), 'utf8');
     assert.doesNotMatch(src, /\{ (?:write|bash|terminal|execute): '(?:Write|Bash)'/, `${f} has its own tool table`);
   }

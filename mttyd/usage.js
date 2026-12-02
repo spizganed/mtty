@@ -55,7 +55,7 @@ export const STALL_MS = 20_000;
 
 /**
  * The working row of a chat-only session: the message and a signature that changes when the message changes. [now] is in ms.
- * [retries]: the agent reports its own failed requests (Claude Code, Codex and pi send api_retry). Its silence is a long think
+ * [retries]: the agent reports its own failed requests (Claude Code and pi send api_retry). Its silence is a long think
  * (Claude Code streams no line while it thinks), so "No answer from the service" is only for the agents that report none.
  */
 export function headlessWorking(st, now, { retries = false } = {}) {
@@ -75,46 +75,6 @@ export function headlessWorking(st, now, { retries = false } = {}) {
   const working = st.busy ? { detail } : null;
   return { working, sig: working ? `busy|${detail}` : 'null' };
 }
-
-/** The usage of a Claude Code window, from the JSON that its status line writes. */
-export const claudeStatusUsage = status => ({
-  fiveHour: status.rate_limits?.five_hour || null,
-  sevenDay: status.rate_limits?.seven_day || null,
-  context: status.context_window || null,
-  // A Claude id gets the short name ("Sonnet 5.5"): Claude Code shows a new id as it is ("Claude-sonnet-5-5").
-  model: (/^claude-/.test(status.model?.id || '') ? prettyModel(status.model.id) : status.model?.display_name) || null,
-  modelId: status.model?.id || null,
-  effort: status.model?.id?.startsWith('claude-') ? status.effort?.level || null : null, // other models ignore it
-  // The warm cache of Claude Code: it holds the context cheap until expires_at (s since 1970). The usage sheet shows the clock.
-  cache: status.prompt_cache?.expires_at ? {
-    ttl: status.prompt_cache.ttl, expiresAt: status.prompt_cache.expires_at, hitRatio: status.prompt_cache.hit_ratio ?? null,
-    coldTokens: status.prompt_cache.recache_tokens_if_cold ?? null,
-  } : null,
-});
-
-/**
- * The usage of a Codex window. [usage] comes from the rollout file. The pill shows the name of the model ("Luna 6.0"), not its id.
- * [chosen] is the model and effort that the user picked in the app: it shows until a new turn reports its own, and then [dropChosen] is true.
- * It sets [chosen].base to the first report (the model of the window before the pick).
- */
-export function codexShownUsage(usage, chosen, ownModels) {
-  if (!usage) return { usage, dropChosen: false };
-  const nameOf = id => ownModels.find(m => m.id === id)?.name;
-  let shown = { ...usage, model: nameOf(usage.modelId) || usage.model };
-  if (!chosen) return { usage: shown, dropChosen: false };
-  const reported = `${usage.modelId}|${usage.effort}`;
-  chosen.base ??= reported;
-  if (reported !== chosen.base) return { usage: shown, dropChosen: true };
-  shown = {
-    ...shown,
-    ...(chosen.modelId ? { modelId: chosen.modelId, model: nameOf(chosen.modelId) || chosen.modelId } : {}),
-    effort: chosen.effort ?? usage.effort,
-  };
-  return { usage: shown, dropChosen: false };
-}
-
-/** The usage of a pi window: the base from the extension plus the cost of the chat file. */
-export const piShownUsage = (base, spent) => (base && spent ? { ...base, cost: spent.cost, tokens: spent.tokens } : base);
 
 /**
  * The plan limits of the account are the same in every chat. A new chat reports its own only after its first request:

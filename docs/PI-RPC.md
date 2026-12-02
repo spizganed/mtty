@@ -4,9 +4,9 @@ How mtty runs pi (`pimono`) and Oh My Pi (`omp`) with no terminal screen. Source
 
 ## The parts
 
-- `mttyd/pi-rpc-bridge.mjs` runs `<omp.sh|pimono.sh> --mode rpc --session-dir "$MTTY_STATUS.pi"` (plus `--model`, `--thinking`, `-c`). It speaks the Claude stream to mttyd, as `codex-bridge.mjs` does (`piHeadlessCommand` in `server.js`).
-- The chat is the session file that pi writes to the session folder of the window. The terminal mode writes the same folder, so `readPi` reads one store in both modes.
-- The terminal gets the live text and the usage from the socket of the extension `pi-bridge.ts`. Chat only gets them from the stream of the bridge (`headlessState`); it loads no extension.
+- `mttyd/pi-rpc-bridge.mjs` runs `<omp.sh|pimono.sh> --mode rpc --session-dir "$MTTY_STATUS.pi"` (plus `--model`, `--thinking`, `-c`). It emits the Claude `stream-json` shape to mttyd (`piHeadlessCommand` in `server.js`).
+- The chat is the session file that pi writes to the session folder of the window. History and chat only read the same store (`piItems`).
+- Live text and usage come from the bridge stdout stream (`headlessState`). Terminal mode runs as a plain terminal with no extension.
 
 ## The stream
 
@@ -33,7 +33,7 @@ An `agent_start` while busy (a retry) starts no new turn. `agent_end` is not the
 
 ## The conversation id
 
-The id is the name of the session file (`get_state` `sessionFile`). History lists pi chats by the same name. A switch between the modes passes it as `restore`: `freshStatus` copies that file into the new session folder, and the other mode starts with `-c`.
+The id is the name of the session file (`get_state` `sessionFile`). History lists pi chats by the same name. A resume copies that file into the new session folder and starts with `-c`.
 
 ## Start and failures
 

@@ -1,7 +1,7 @@
 // Run: node --test mttyd/usage.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { claudeStatusUsage, codexShownUsage, headlessCache, headlessContext, headlessUsage, headlessWorking, piShownUsage, prettyModel, claudeSeedUsage, scopedWindows, seedLimits } from './usage.js';
+import { headlessCache, headlessContext, headlessUsage, headlessWorking, prettyModel, claudeSeedUsage, scopedWindows, seedLimits } from './usage.js';
 
 test('prettyModel', () => {
   assert.equal(prettyModel('claude-opus-4-1-20250805'), 'Opus 4.1');
@@ -67,50 +67,6 @@ test('headlessWorking: a row while busy, whose signature does not change with ti
   const w = headlessWorking({ busy: true, since: 1000, tokens: 7 }, 6500);
   assert.deepEqual(w.working, { detail: null });
   assert.equal(headlessWorking({ busy: true, since: 1000, tokens: 9 }, 9500).sig, w.sig);
-});
-
-test('claudeStatusUsage: limits, model, effort for Claude models only, and the cache', () => {
-  const u = claudeStatusUsage({
-    rate_limits: { five_hour: { used_percentage: 12 }, seven_day: { used_percentage: 40 } },
-    context_window: { used_percentage: 25 },
-    model: { id: 'claude-opus-4-1', display_name: 'Opus 4.1' },
-    effort: { level: 'high' },
-    prompt_cache: { ttl: '1h', expires_at: 500, hit_ratio: 0.9, recache_tokens_if_cold: 1234 },
-  });
-  assert.deepEqual(u.fiveHour, { used_percentage: 12 });
-  assert.equal(u.model, 'Opus 4.1');
-  assert.equal(u.effort, 'high');
-  assert.deepEqual(u.cache, { ttl: '1h', expiresAt: 500, hitRatio: 0.9, coldTokens: 1234 });
-  const other = claudeStatusUsage({ model: { id: 'glm-5', display_name: 'GLM' }, effort: { level: 'high' } });
-  assert.equal(other.effort, null);
-  assert.equal(other.cache, null);
-  assert.equal(other.fiveHour, null);
-});
-
-test('codexShownUsage: the name of the model, not its id', () => {
-  const r = codexShownUsage({ modelId: 'luna-6', model: 'luna-6', effort: 'low' }, undefined, [{ id: 'luna-6', name: 'Luna 6.0' }]);
-  assert.equal(r.usage.model, 'Luna 6.0');
-  assert.equal(r.dropChosen, false);
-  assert.deepEqual(codexShownUsage(null, undefined, []), { usage: null, dropChosen: false });
-});
-
-test('codexShownUsage: the pick of the app shows until a turn reports another model', () => {
-  const models = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }];
-  const chosen = { modelId: 'b', effort: 'high' };
-  const first = codexShownUsage({ modelId: 'a', model: 'a', effort: 'low' }, chosen, models);
-  assert.equal(chosen.base, 'a|low');
-  assert.equal(first.usage.model, 'B');
-  assert.equal(first.usage.effort, 'high');
-  assert.equal(first.dropChosen, false);
-  const next = codexShownUsage({ modelId: 'b', model: 'b', effort: 'high' }, chosen, models);
-  assert.equal(next.dropChosen, true);
-  assert.equal(next.usage.model, 'B');
-});
-
-test('piShownUsage adds the cost of the chat file', () => {
-  assert.deepEqual(piShownUsage({ model: 'm' }, { cost: 1.5, tokens: 20 }), { model: 'm', cost: 1.5, tokens: 20 });
-  assert.deepEqual(piShownUsage({ model: 'm' }, undefined), { model: 'm' });
-  assert.equal(piShownUsage(undefined, { cost: 1 }), undefined);
 });
 
 test('a new chat shows the plan limits of an earlier chat until its own come', () => {

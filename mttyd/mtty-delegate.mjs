@@ -3,15 +3,10 @@
 // tracked subagent of the current mtty session ($MTTY_SESSION). mtty shows it live in the Subagents UI with its
 // harness icon, model, effort and streaming steps.
 // Usage: mtty-delegate <harness> [--role "Title"] [--model M] [--effort E] [--cwd DIR] [--bg] [prompt...]
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { createInterface } from 'node:readline';
-import { randomUUID } from 'node:crypto';
-import {
-  DELEGATES_DIR, DELEGATE_HARNESSES, delegateCommand, newDelegateId, normalizeDelegateLine,
-  promptHash, promptHead, saveDelegateMeta,
-} from './delegates.js';
+import { DELEGATE_HARNESSES, newDelegateId, runDelegate } from './delegates.js';
 
 function usage() {
   process.stderr.write(
@@ -63,7 +58,7 @@ async function main() {
     args.push(opts.prompt);
     const child = spawn(process.execPath, args, {
       cwd: opts.cwd,
-      env: { ...process.env, MTTY_DELEGATE_ID: id, MTTY_SESSION: session },
+      env: { ...process.env, MTTY_DELEGATE_ID: id, MTTY_SESSION: session, MTTY_DELEGATE_BG: '1' },
       detached: true,
       stdio: 'ignore',
     });
@@ -74,79 +69,30 @@ async function main() {
 
   const session = process.env.MTTY_SESSION || 'standalone';
   const id = process.env.MTTY_DELEGATE_ID || newDelegateId();
-  const dir = join(DELEGATES_DIR, session);
-  mkdirSync(dir, { recursive: true });
-  const logFile = join(dir, `${id}.jsonl`);
-
-  const cmd = delegateCommand(opts.harness, { prompt: opts.prompt, model: opts.model, effort: opts.effort });
-  const role = opts.role || opts.prompt.split('\n')[0].slice(0, 60);
-  const meta = {
-    id, session, harness: opts.harness, role,
-    // Start of normalized prompt + sha1 prefix: matches parent tool_use while running or after MCP timeout.
-    head: promptHead(opts.prompt),
-    promptHash: promptHash(opts.prompt),
-    model: opts.model || null, effort: opts.effort || null, cwd: opts.cwd,
-    done: false, error: null, startedAt: Date.now(), endedAt: null, pid: process.pid, result: '',
-  };
-  saveDelegateMeta(session, meta);
-  // First bubble in SubagentScreen is the delegated task prompt.
-  appendFileSync(logFile, JSON.stringify({
-    timestamp: new Date().toISOString(), isSidechain: false, type: 'user', uuid: randomUUID(), cwd: opts.cwd,
-    message: { role: 'user', content: opts.prompt },
-  }) + '\n');
-
-  const child = spawn(cmd.bin, cmd.args, { cwd: opts.cwd, env: cmd.env, stdio: ['pipe', 'pipe', 'pipe'] });
-  meta.pid = child.pid || process.pid;
-  saveDelegateMeta(session, meta);
-  if (cmd.stdin != null) {
-    child.stdin.write(cmd.stdin);
-    child.stdin.end();
-  } else {
-    child.stdin.end();
-  }
-
-  let lastReply = '';
-  let stderr = '';
-  child.stderr.on('data', d => { stderr = (stderr + d).slice(-4000); });
-  createInterface({ input: child.stdout }).on('line', line => {
-    const parsed = normalizeDelegateLine(opts.harness, line, opts.cwd);
-    if (parsed.model && parsed.model !== meta.model) {
-      meta.model = parsed.model;
-      saveDelegateMeta(session, meta);
-    }
-    if (parsed.reply) lastReply = parsed.reply;
-    for (const l of parsed.lines) appendFileSync(logFile, JSON.stringify(l) + '\n');
-  });
-
-  const finish = (code, signal) => {
-    if (meta.done) return;
-    meta.done = true;
-    meta.endedAt = Date.now();
-    meta.result = lastReply.slice(0, 4000);
-    if (code !== 0) meta.error = signal ? `Killed (${signal})` : (stderr.trim().split('\n').pop() || `Exit ${code}`);
-    saveDelegateMeta(session, meta);
-    const marker = `[mtty-delegate:${id}:${opts.harness}]`;
-    if (lastReply) process.stdout.write(`${marker}\n${lastReply}\n`);
-    else if (meta.error) process.stdout.write(`${marker}\nError: ${meta.error}\n`);
-    else process.stdout.write(`${marker}\nDone\n`);
-    process.exit(code ?? 0);
-  };
-
-  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
-    process.once(sig, () => {
-      try { child.kill('SIGTERM'); } catch {}
-      finish(143, sig);
-    });
-  }
-  child.on('error', e => {
-    meta.done = true;
-    meta.endedAt = Date.now();
-    meta.error = e.message;
-    saveDelegateMeta(session, meta);
+  let run;
+  try {
+    run = runDelegate({ session, id, harness: opts.harness, prompt: opts.prompt, role: opts.role, model: opts.model, effort: opts.effort, cwd: opts.cwd });
+  } catch (e) {
     process.stderr.write(`mtty-delegate: ${e.message}\n`);
     process.exit(1);
-  });
-  child.on('close', (code, signal) => finish(code, signal));
+  }
+
+  // The agent runs in its own process group, so a signal to this process does not reach it: pass it on to the group.
+  let stopped = null;
+  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(sig, () => { stopped ||= sig; run.stop(); });
+  // A foreground run belongs to its caller (mttyd, or the Bash tool of an agent). When the caller is gone (this process got a
+  // new parent), the agent ends too. A --bg run is meant to go on alone.
+  if (process.env.MTTY_DELEGATE_BG !== '1') {
+    const parent = process.ppid;
+    setInterval(() => { if (process.ppid !== parent) { stopped ||= 'parent'; run.stop(); } }, 2000).unref();
+  }
+
+  const { code, reply, error } = await run.done;
+  const marker = `[mtty-delegate:${id}:${opts.harness}]`;
+  if (reply) process.stdout.write(`${marker}\n${reply}\n`);
+  else if (error) process.stdout.write(`${marker}\nError: ${error}\n`);
+  else process.stdout.write(`${marker}\nDone\n`);
+  process.exit(stopped && !error ? 143 : code);
 }
 
 main();

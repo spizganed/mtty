@@ -25,7 +25,7 @@ import okio.ByteString.Companion.toByteString
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** [mode] is the Claude Code permission mode. [prompt] is the choice on the screen, if any. */
+/** [mode] is the permission mode of a chat-only window. [prompt] is its open permission card or question form, if any. */
 data class Session(
     val name: String,
     val path: String,
@@ -38,10 +38,6 @@ data class Session(
     val login: Login?,
     /** The shells that run in the background now, as the footer of Claude Code counts them. */
     val shells: Int = 0,
-    /** The suggestion of Claude Code for the next message (dim text in its empty input box), or null. */
-    val suggestion: String? = null,
-    /** Claude Code waits for something the app has no card for: the app offers the terminal. */
-    val waiting: Waiting? = null,
     /** Chat only: Claude Code runs headless, with no terminal screen (`claude -p` with stream-json). */
     val headless: Boolean = false,
     /** Chat only: the tool call ids of the shells that still run, so the chip lists those and no finished one. */
@@ -90,7 +86,7 @@ data class Waiting(val type: String, val message: String)
 
 /** The Claude Code sign-in on the screen: the OAuth [url], and [code] when it waits for the pasted code. */
 data class Login(
-    val url: String?, val code: Boolean, val title: String? = null, val hint: String? = null, val shown: String? = null, val key: Boolean = false, val back: Boolean = false,
+    val url: String?, val code: Boolean, val title: String? = null, val hint: String? = null, val shown: String? = null, val key: Boolean = false,
 )
 
 /** A choice on the agent screen: a permission, the folder trust, a question. [selected] is the highlighted option. */
@@ -775,6 +771,7 @@ class Mttyd(private val url: String) {
                 attach(m.getString("session"))
             }
             "reported" -> events.tryEmit(Event.Reported(m.getString("path")))
+            // The account of a chat switched (the limit card): the session list has the new window.
             "interface" -> send("list")
             "killed" -> { Timing.mark("close:${m.optString("session")}", "mttyd answered killed"); send("list") }
             // The terminal of the shown session ended (the user typed exit, or the agent quit): drop its row at once, then ask for the truth.
@@ -1025,11 +1022,9 @@ class Mttyd(private val url: String) {
             )
         },
         o.optJSONObject("login")?.let {
-            Login(it.optString("url").ifBlank { null }, it.optBoolean("code"), it.optString("title").ifBlank { null }, it.optString("hint").ifBlank { null }, it.optString("shown").ifBlank { null }, it.optBoolean("key"), it.optBoolean("back"))
+            Login(it.optString("url").ifBlank { null }, it.optBoolean("code"), it.optString("title").ifBlank { null }, it.optString("shown").ifBlank { null })
         },
         o.optInt("shells"),
-        o.text("suggestion"),
-        o.optJSONObject("waiting")?.let { Waiting(it.optString("type"), it.optString("message")) },
         o.optBoolean("headless"),
         o.optJSONArray("shellTools")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),
         o.optJSONArray("cronTools")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(),

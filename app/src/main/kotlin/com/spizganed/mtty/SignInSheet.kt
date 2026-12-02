@@ -28,7 +28,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -39,7 +38,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -96,7 +94,7 @@ internal fun signInStepOf(login: AgentLogin?, signingOut: Boolean): SignInStep? 
 internal fun SignInSheet(
     visible: Boolean, agent: String, title: String, step: SignInStep,
     onOpen: (SignInStep.Link) -> Unit, onChoose: (Int) -> Unit, onSend: (String) -> Unit, onRetry: () -> Unit, onDismiss: () -> Unit,
-    onBack: (() -> Unit)? = null, extra: (@Composable () -> Unit)? = null,
+    extra: (@Composable () -> Unit)? = null,
 ) {
     val p = glassPaletteOf()
     // Its own window: the sheet shows over any screen, also from inside a scrolling page. The window stays until the exit
@@ -131,7 +129,6 @@ internal fun SignInSheet(
             }
             extra?.invoke()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap, androidx.compose.ui.Alignment.End)) {
-                if (onBack != null) GlassButton("Back", icon = Icons.AutoMirrored.Rounded.ArrowBack, onClick = onBack)
                 GlassButton(if (step is SignInStep.Done) "Close" else "Cancel", onClick = onDismiss)
             }
         }
@@ -212,9 +209,8 @@ private fun StepBody(s: SignInStep, p: GlassTokens.Palette, onOpen: (SignInStep.
 }
 
 /**
- * The sign-in of an agent in the sheet: mttyd runs its login command in a hidden window and reads its screen (`agent-login-*`).
- * An agent with no sign-in ([Agent.key]) asks for its API key instead. [target] and [action]: an OpenCode service, and
- * "login" or "logout". The sheet closes by itself 1 s after the end (3.5 s when it names what the agent uses now).
+ * The sign-in of an agent: an API key uses this sheet, while a browser or CLI login opens a terminal window (`agent-login-start`).
+ * [target] and [action]: an OpenCode service, and "login" or "logout".
  */
 @Composable
 internal fun AgentSignInSheet(
@@ -222,15 +218,25 @@ internal fun AgentSignInSheet(
     target: String? = null, action: String? = null, onDone: () -> Unit = {}, onDismiss: () -> Unit, extra: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val nav = LocalSessionNav.current
     val out = action == "logout"
-    var running by remember(visible, id, target) { mutableStateOf(false) }
+    var started by remember(visible, id, target) { mutableStateOf(false) }
     val all by mttyd.agentSetup.login.collectAsState()
     val keyResult by mttyd.agentSetup.keyResult.collectAsState()
     var keySent by remember(visible, id) { mutableStateOf(false) }
-    fun start() { running = true; mttyd.agentSetup.startLogin(id, target, action) }
-    // Start when the sheet opens; ask for the step each second while the window runs. The browser page ends it by itself.
+    fun start() {
+        started = false
+        if (nav != null) nav.openNew { mttyd.agentSetup.startLogin(id, target, action) }
+        else mttyd.agentSetup.startLogin(id, target, action)
+        started = true
+    }
     LaunchedEffect(visible, id, target) { if (visible && keyName == null) start() }
-    LaunchedEffect(running) { while (running) { delay(1000); mttyd.agentSetup.refreshLogin(id) } }
+    LaunchedEffect(visible, all, started) {
+        if (visible && started && keyName == null && all?.id == id && all?.kind == "terminal") {
+            onDone()
+            onDismiss()
+        }
+    }
     val step: SignInStep = when {
         keyName != null -> when {
             keySent && keyResult == null -> SignInStep.Key(keyName, saving = true)
@@ -240,18 +246,15 @@ internal fun AgentSignInSheet(
         else -> signInStepOf(all?.takeIf { it.id == id }, out) ?: SignInStep.Starting
     }
     LaunchedEffect(step) {
-        if (step is SignInStep.Done) { running = false; onDone(); delay(if (step.text != null) Motion.SIGNED_IN_READ_MS else Motion.SIGNED_IN_MS); onDismiss() }
-        if (step is SignInStep.Failed) running = false
+        if (step is SignInStep.Done) { onDone(); delay(if (step.text != null) Motion.SIGNED_IN_READ_MS else Motion.SIGNED_IN_MS); onDismiss() }
     }
-    // A sheet that closes while the sign-in waits ends its window: no login command stays behind.
-    DisposableEffect(visible, id, target) { onDispose { if (running) mttyd.agentSetup.cancelLogin() } }
     SignInSheet(
         visible, id, if (out) "Sign Out of $name" else title, step,
         onOpen = { l -> l.code?.let { copyText(context, it) }; openLink(context, l.url) },
-        onChoose = { mttyd.agentSetup.chooseLogin(it) },
-        onSend = { if (keyName != null) { keySent = true; mttyd.agentSetup.saveKey(id, it) } else mttyd.agentSetup.sendLoginText(it) },
+        onChoose = {},
+        onSend = { if (keyName != null) { keySent = true; mttyd.agentSetup.saveKey(id, it) } },
         onRetry = { keySent = false; start() },
-        onDismiss = { if (running) mttyd.agentSetup.cancelLogin(); running = false; onDismiss() },
+        onDismiss = onDismiss,
         extra = extra,
     )
 }
@@ -271,7 +274,6 @@ internal fun ChatSignInSheet(mttyd: Mttyd, session: Session?) {
         onOpen = { l -> l.code?.let { copyText(context, it) }; openLink(context, l.url) },
         onChoose = {}, onSend = { mttyd.send("send", "text" to it) }, onRetry = {},
         onDismiss = { dismissed = true },
-        onBack = if (login?.back == true) ({ mttyd.send("back") }) else null,
     )
 }
 

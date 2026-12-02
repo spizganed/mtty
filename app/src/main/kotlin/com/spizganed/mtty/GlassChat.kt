@@ -408,16 +408,6 @@ fun GlassChat(
                     GlassButton("Not Now", Modifier.weight(1f)) { updateHidden = true }
                 }
             } } }
-            // The agent waits for something this screen has no card for (a sign-in, a dialog of Claude Code): the terminal has it.
-            AnimatedVisibility(session?.waiting != null && session.prompt == null, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) {
-                Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This Needs the Terminal", style = GlassTokens.headline, color = p.label)
-                    Text(session?.waiting?.message.orEmpty(), style = GlassTokens.footnote, color = p.secondary, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                    GlassButton("Switch to Terminal", Modifier.fillMaxWidth(), prominent = true, onClick = onTerminal)
-                    // A report of the screen for a bug: mttyd saves the pane and the state.
-                    GlassButton("Save Report", Modifier.fillMaxWidth()) { mttyd.send("report", "session" to name) }
-                }
-            }
             // The card keeps its last content while it slides out.
             var lastPrompt by remember { mutableStateOf<Prompt?>(null) }
             if (session?.prompt != null) lastPrompt = session.prompt
@@ -473,11 +463,6 @@ fun GlassChat(
                         }
                     }
                 }
-            }
-            // The suggestion of Claude Code for the next message: one tap fills the box.
-            val suggestion = session?.suggestion
-            AnimatedVisibility(draft.isEmpty() && !suggestion.isNullOrBlank() && !(working != null || session?.busy == true), enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) {
-                GlassPickPill(suggestion.orEmpty(), trailing = null, maxWidth = Dp.Infinity) { draft = suggestion.orEmpty() }
             }
             // The message box, after the Claude app: one glass card, always two rows: the field on top, and a row under it with +, the
             // model pill (model, effort, permission mode) and the buttons.

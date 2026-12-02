@@ -184,18 +184,6 @@ private fun NotificationSettings(launch: LaunchPrefs) {
     }
 }
 
-/** How a chat runs: chat only (the default), or the old way, a terminal that the app reads into a chat view. */
-@Composable
-private fun InterfaceSettings(launch: LaunchPrefs) {
-    val on by launch.terminalView.collectAsState()
-    GlassToggleRow(
-        "Chat View of Terminals (Old Way)",
-        if (on) "On: a chat runs in a terminal, and the app reads the screen into the chat. A switch to the terminal is instant, but the chat can miss or mix up parts."
-        else "Off: a chat runs in chat only, and the Terminal button restarts the agent in a real terminal. Robust, but a switch takes 5 to 10 s. On a subscription, Anthropic counts chat only faster against the 5-hour limit.",
-        on, icon = androidx.compose.material.icons.Icons.Rounded.Forum,
-    ) { launch.setTerminalView(it) }
-}
-
 /** The way to the Voice page: voice mode, dictation and the voice that reads aloud. */
 private fun GlassGroupScope.voiceRows(launch: LaunchPrefs, onOpen: () -> Unit) {
     row { GlassRow("Voice", detail = "Voice mode, dictation and the Doosha voice.", icon = Icons.Rounded.RecordVoiceOver, chevron = true, onClick = onOpen) }
@@ -359,7 +347,7 @@ fun SettingsScreen(
                     }
                 }
                 SettingsPage.Appearance -> {
-                    AppearancePanel { row { InterfaceSettings(launch) } }
+                    AppearancePanel()
                 }
                 SettingsPage.AllAccounts -> {
                     // Every login in one place. A section shows only when its tool is installed.
@@ -441,7 +429,7 @@ fun SettingsScreen(
                 SettingsPage.Notifications -> NotificationSettings(launch)
                 SettingsPage.Schedules -> SchedulesSettings(mttyd)
                 SettingsPage.Voice -> VoiceSettingsPage(mttyd)
-                SettingsPage.Chat -> GlassGroup { row { InterfaceSettings(launch) }; voiceRows(launch) { page = SettingsPage.Voice } }
+                SettingsPage.Chat -> GlassGroup { voiceRows(launch) { page = SettingsPage.Voice } }
                 SettingsPage.Linux -> LinuxSystemsPanel()
                 SettingsPage.Permissions -> {
                     // The same items as the setup guide.

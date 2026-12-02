@@ -1,14 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
-  delegateCommand, delegateIdsIn, delegateSteps, extractDelegateMarker, findDelegate, listDelegates,
-  normalizeDelegateLine, parseDelegateBash, promptHash, promptHead, saveDelegateMeta, stopDelegate,
+  claudeStreamLine, delegateCommand, delegateIdsIn, delegateSteps, envFile, extractDelegateMarker, findDelegate, killGroup,
+  listDelegates, parseDelegateBash, piSessionLines, promptHash, promptHead, runDelegate, saveDelegateMeta, stopDelegate,
 } from './delegates.js';
 import { acpModelCatalog, splitModelEffort } from './acp-bridge.mjs';
-import { agyUsageJson } from './parsers.js';
 import { agyLast } from './stores.js';
 import { withSubagentMarks } from './tools.js';
 
@@ -26,30 +28,153 @@ test('extractDelegateMarker finds id and harness', () => {
   assert.equal(extractDelegateMarker('nothing'), null);
 });
 
-test('delegateCommand builds real CLI invocations and rejects invalid inputs', () => {
-  const c = delegateCommand('claude', { prompt: 'hello', model: 'claude-sonnet-5-5', effort: 'medium' });
-  assert.equal(c.bin, 'claude');
-  assert.ok(c.args.includes('--output-format') && c.args.includes('stream-json') && c.args.includes('--model') && c.args.includes('--effort'));
-  assert.equal(c.stdin, 'hello');
-  const cx = delegateCommand('codex', { prompt: 'fix', effort: 'low' });
-  assert.equal(cx.bin, 'codex');
-  assert.ok(cx.args.includes('exec') && cx.args.includes('--json'));
-  assert.throws(() => delegateCommand('bad', { prompt: 'hi' }));
-  assert.throws(() => delegateCommand('claude', { prompt: '' }));
+const here = dirname(fileURLToPath(import.meta.url));
+
+test('delegateCommand: claude -p stream-json, ACP agents over acp-bridge.mjs, pi over pi-rpc-bridge.mjs', () => {
+  const home = mkdtempSync(join(tmpdir(), 'mtty-del-home-'));
+  try {
+    const c = delegateCommand('claude', { prompt: 'hello', model: 'claude-sonnet-5-5', effort: 'medium', home });
+    assert.equal(c.kind, 'claude');
+    assert.equal(c.bin, 'claude');
+    assert.ok(c.args.includes('-p') && c.args.includes('stream-json') && c.args.includes('--model') && c.args.includes('--effort'));
+    assert.equal(c.stdin, 'hello');
+
+    const prev = { ...process.env };
+    // A delegate started inside a chat-only window must not take over the env of that window's bridge.
+    Object.assign(process.env, { MTTY_AGY_RESUME: 'old', MTTY_AGY_NOTES_ONLY: '1', MTTY_DELEGATE_ID: 'del-parent' });
+    let cx;
+    try { cx = delegateCommand('codex', { prompt: 'fix', effort: 'low', home, work: '/w' }); } finally {
+      for (const k of ['MTTY_AGY_RESUME', 'MTTY_AGY_NOTES_ONLY', 'MTTY_DELEGATE_ID']) if (prev[k] === undefined) delete process.env[k]; else process.env[k] = prev[k];
+    }
+    assert.equal(cx.kind, 'acp');
+    assert.equal(cx.bin, process.execPath);
+    assert.match(cx.args[0], /acp-bridge\.mjs$/);
+    assert.equal(cx.env.MTTY_ACP_AGENT, 'codex', 'the bridge takes the program of Codex from ACP_AGENTS');
+    assert.equal(cx.env.MTTY_AGY_COMMAND, undefined);
+    assert.equal(cx.env.MTTY_AGY_MODE, 'bypass');
+    assert.equal(cx.env.MTTY_AGY_EFFORT, 'low');
+    assert.equal(cx.env.MTTY_TRANSCRIPT_DIR, '/w');
+    assert.equal(cx.env.MTTY_AGY_RESUME, undefined);
+    assert.equal(cx.env.MTTY_AGY_NOTES_ONLY, undefined);
+    assert.equal(cx.env.MTTY_DELEGATE_ID, undefined);
+    assert.equal(cx.source, '/w');
+    assert.equal(JSON.parse(cx.stdin).message.content[0].text, 'fix');
+    assert.equal(delegateCommand('opencode', { prompt: 'x', home, work: '/w' }).env.MTTY_ACP_AGENT, 'opencode');
+    assert.equal(delegateCommand('hermes', { prompt: 'x', model: 'p:m', home, work: '/w' }).env.MTTY_AGY_MODEL, 'p:m');
+    assert.equal(delegateCommand('antigravity', { prompt: 'x', home, work: '/w' }).env.MTTY_ACP_AGENT, 'antigravity');
+
+    assert.throws(() => delegateCommand('pi', { prompt: 'x', home, work: '/w' }), /not set up/);
+    const pi = delegateCommand('pi', { prompt: 'x', effort: 'high', home, work: '/w', program: join(here, 'fixtures', 'fake-pi.mjs') });
+    assert.equal(pi.kind, 'pi');
+    assert.match(pi.args[0], /pi-rpc-bridge\.mjs$/);
+    assert.equal(pi.env.MTTY_PI_SESSIONS, '/w/pi');
+    assert.equal(pi.env.MTTY_PI_THINKING, 'high');
+
+    assert.throws(() => delegateCommand('bad', { prompt: 'hi' }));
+    assert.throws(() => delegateCommand('claude', { prompt: '' }));
+    assert.throws(() => delegateCommand('hermes', { prompt: 'x', home }), /work folder/);
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-test('normalizeDelegateLine handles claude, codex, opencode and plain text', () => {
-  const cl = normalizeDelegateLine('claude', JSON.stringify({ type: 'assistant', message: { role: 'assistant', model: 'claude-sonnet-5-5', content: [{ type: 'text', text: 'hi' }] } }));
+test('envFile reads KEY=VALUE lines', () => {
+  assert.deepEqual(envFile('# c\nexport A=1\nB="two words"\nC=\'3\'\nbad line\n'), { A: '1', B: 'two words', C: '3' });
+});
+
+test('claudeStreamLine keeps transcript records, model and reply', () => {
+  const cl = claudeStreamLine(JSON.stringify({ type: 'assistant', message: { role: 'assistant', model: 'claude-sonnet-5-5', content: [{ type: 'text', text: 'hi' }] } }));
   assert.equal(cl.reply, 'hi');
   assert.equal(cl.model, 'claude-sonnet-5-5');
   assert.equal(cl.lines.length, 1);
+  assert.equal(claudeStreamLine(JSON.stringify({ type: 'system', subtype: 'init', model: 'm' })).model, 'm');
+  assert.deepEqual(claudeStreamLine('not json'), { lines: [] });
+});
 
-  const cx = normalizeDelegateLine('codex', JSON.stringify({ type: 'item.completed', item: { id: 'c1', type: 'command_execution', command: 'ls', aggregated_output: 'ok', exit_code: 0 } }));
-  assert.equal(cx.lines.length, 2);
-  assert.equal(cx.lines[0].message.content[0].name, 'Bash');
+test('piSessionLines turns pi session records into Claude transcript lines', () => {
+  const [a] = piSessionLines(JSON.stringify({ type: 'message', id: 'e1', timestamp: '2026-12-02T10:00:00Z', message: { role: 'assistant', model: 'm1',
+    content: [{ type: 'thinking', thinking: 'hm' }, { type: 'text', text: 'ok' }, { type: 'toolCall', id: 'c1', name: 'read', arguments: { path: '/a' } }],
+    usage: { input: 10, output: 2, cacheRead: 1, cacheWrite: 0 } } }), '/cwd');
+  assert.equal(a.type, 'assistant');
+  assert.equal(a.cwd, '/cwd');
+  assert.equal(a.message.model, 'm1');
+  assert.deepEqual(a.message.content[2], { type: 'tool_use', id: 'c1', name: 'Read', input: { file_path: '/a' } });
+  assert.equal(a.message.usage.input_tokens, 10);
+  const [r] = piSessionLines(JSON.stringify({ type: 'message', message: { role: 'toolResult', toolCallId: 'c1', content: [{ type: 'text', text: 'body' }], isError: false } }));
+  assert.deepEqual(r.message.content[0], { type: 'tool_result', tool_use_id: 'c1', content: 'body', is_error: false });
+  assert.equal(piSessionLines(JSON.stringify({ type: 'message', message: { role: 'user', content: 'hi' } }))[0].message.content, 'hi');
+  assert.deepEqual(piSessionLines(JSON.stringify({ type: 'session', id: 'x' })), []);
+});
 
-  const plain = normalizeDelegateLine('hermes', 'Final answer');
-  assert.equal(plain.reply, 'Final answer');
+// A zombie still answers kill(pid, 0): only a live process counts.
+const alive = pid => { try { return !/^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, 'utf8')); } catch { return false; } };
+const waitFor = async (fn, ms = 4000) => { const t0 = Date.now(); while (!fn() && Date.now() - t0 < ms) await new Promise(r => setTimeout(r, 50)); return fn(); };
+
+test('stopDelegate ends the whole process group of a delegate, grandchildren too', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'mtty-del-'));
+  // The fake delegate: a shell that starts a grandchild and waits for it, in its own group as runDelegate starts it.
+  const child = spawn('sh', ['-c', 'sleep 30 & echo $!; wait'], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    const grandchild = Number(await new Promise(res => createInterface({ input: child.stdout }).once('line', res)));
+    assert.ok(alive(grandchild));
+    saveDelegateMeta('s1', { id: 'del-g', session: 's1', harness: 'claude', done: false, pid: child.pid, startedAt: Date.now() }, root);
+    assert.equal(stopDelegate('s1', 'del-g', root, 300), true);
+    assert.ok(await waitFor(() => !alive(grandchild)), 'the grandchild is gone');
+    assert.ok(await waitFor(() => !alive(child.pid)), 'the delegate is gone');
+    const meta = JSON.parse(readFileSync(join(root, 's1', 'del-g.meta.json'), 'utf8'));
+    assert.equal(meta.done, true);
+    assert.equal(meta.error, 'Stopped by user');
+  } finally { try { process.kill(-child.pid, 'SIGKILL'); } catch {} rmSync(root, { recursive: true, force: true }); }
+});
+
+test('killGroup sends SIGKILL after the grace time to a process that ignores SIGTERM', async () => {
+  const child = spawn('sh', ['-c', 'trap "" TERM; sleep 30 & echo $!; wait; wait'], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    const grandchild = Number(await new Promise(res => createInterface({ input: child.stdout }).once('line', res)));
+    assert.equal(await killGroup(child.pid, 200), true);
+    assert.ok(await waitFor(() => !alive(child.pid) && !alive(grandchild)));
+  } finally { try { process.kill(-child.pid, 'SIGKILL'); } catch {} }
+});
+
+test('runDelegate drives an ACP agent through acp-bridge.mjs: steps go to the log, the reply comes back', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'mtty-del-'));
+  try {
+    const run = runDelegate({ session: 's1', id: 'del-acp', harness: 'antigravity', prompt: 'list the files', cwd: root, root, program: join(here, 'fixtures', 'fake-acp.mjs'), graceMs: 500 });
+    const res = await run.done;
+    assert.equal(res.error, null);
+    assert.equal(res.reply, 'Done.');
+    const lines = readFileSync(join(root, 's1', 'del-acp.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    assert.equal(lines.filter(l => l.type === 'user' && l.message.content === 'list the files').length, 1, 'the prompt once');
+    const blocks = lines.flatMap(l => (Array.isArray(l.message?.content) ? l.message.content : []));
+    assert.ok(blocks.some(b => b.type === 'tool_use' && b.name === 'Bash' && b.input.command === 'ls'));
+    assert.ok(blocks.some(b => b.type === 'tool_result' && b.tool_use_id === 't1'));
+    assert.ok(blocks.some(b => b.type === 'thinking'));
+    const meta = listDelegates('s1', root)[0];
+    assert.equal(meta.done, true);
+    assert.equal(meta.model, 'm-low');
+    assert.equal(meta.result, 'Done.');
+    assert.ok(await waitFor(() => !alive(run.pid)), 'the bridge ended after the result');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runDelegate drives pi through pi-rpc-bridge.mjs', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'mtty-del-'));
+  try {
+    const run = runDelegate({ session: 's1', id: 'del-pi', harness: 'pi', prompt: 'hello', cwd: root, root, program: join(here, 'fixtures', 'fake-pi.mjs'), graceMs: 500 });
+    const res = await run.done;
+    assert.equal(res.error, null);
+    assert.match(res.reply, /^echo hello/);
+    const meta = listDelegates('s1', root)[0];
+    assert.equal(meta.model, 'prov/m1');
+    assert.equal(meta.done, true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runDelegate reports an error result of the agent', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'mtty-del-'));
+  try {
+    const res = await runDelegate({ session: 's1', id: 'del-pf', harness: 'pimono', prompt: 'fail now', cwd: root, root, program: join(here, 'fixtures', 'fake-pi.mjs'), graceMs: 500 }).done;
+    assert.match(res.error, /429/);
+    assert.equal(res.code, 1);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('delegate store list, find, steps and stop', () => {
@@ -112,40 +237,6 @@ test('acpModelCatalog derives per-model efforts and hides effort for Orchestrato
   assert.deepEqual(cat.models.find(m => m.modelId === 'gemini-4-carbon').efforts, ['low', 'medium', 'high']);
   assert.deepEqual(cat.models.find(m => m.modelId === 'gemini-pro-orchestrator-neon').efforts, []);
   assert.deepEqual(splitModelEffort('gemini-4-neon-high', cat.models), { base: 'gemini-4-neon', effort: 'high' });
-});
-
-test('agyUsageJson parses structured agy /usage JSON into card and plan windows', () => {
-  const sample = JSON.stringify({
-    status: 'SUCCESS',
-    command: {
-      name: 'usage',
-      data: {
-        groups: [
-          {
-            name: 'Gemini Models',
-            buckets: [
-              { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.9, reset_time: '2026-12-08T16:15:51Z' },
-              { id: 'gemini-5h', window: '5h', remaining_fraction: 0.75, reset_time: '2026-12-01T21:15:51Z' },
-            ],
-          },
-          {
-            name: 'Claude and GPT models',
-            buckets: [
-              { id: '3p-5h', window: '5h', remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z' },
-            ],
-          },
-        ],
-      },
-    },
-  });
-  const u = agyUsageJson(sample);
-  assert.equal(u.ok, true);
-  assert.equal(u.groups.length, 2);
-  assert.equal(u.fiveHour.used_percentage, 25);
-  assert.equal(u.sevenDay.used_percentage, 10);
-  assert.equal(u.windows.length, 1);
-  assert.equal(u.windows[0].label, 'Claude/GPT 5h');
-  assert.equal(u.windows[0].used_percentage, 0);
 });
 
 test('agyLast reads latest mtty-meta line', () => {

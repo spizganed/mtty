@@ -223,13 +223,6 @@ test('a chat-only retry shows its cause and the wait in the working line', async
   assert.equal(headlessWorking({ busy: true, since: now }, now).working.detail, null);
 });
 
-test('the retry line of a Claude Code screen becomes one short line', async () => {
-  const { retryLine } = await import('./parsers.js');
-  const screen = '✻ Cascading… (12s · ↓ 1.0k tokens)\n  ⎿  API Error (Connection error.) · Retrying in 5 seconds… (attempt 3/10)\n';
-  assert.equal(retryLine(screen), 'Retrying 3/10: Connection error · next try in 5 s');
-  assert.equal(retryLine('✻ Cascading… (12s)'), null);
-});
-
 test('a silent chat-only turn says how long the service gives no answer, but not while a tool runs', async () => {
   const { headlessWorking, STALL_MS } = await import('./usage.js');
   const now = 5_000_000;

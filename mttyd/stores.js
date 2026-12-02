@@ -1,8 +1,7 @@
 // The model and the effort that a chat used last, read from the store of its agent. A resume passes them to the new
 // process: a resume with no --model starts on the default model of the account (Sonnet), not on the model of the chat.
 // Each function returns { model, effort }; a value that the store does not hold is null.
-import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { closeSync, openSync, readSync, statSync } from 'node:fs';
 
 const CHUNK = 256 * 1024;
 const MAX_BACK = 32 * 1024 * 1024; // a resume reads at most this much from the end of a big chat file
@@ -121,41 +120,6 @@ export function hermesFollow(db, id, cwd, taken = new Set()) {
   }
   return id;
 }
-/** The first OpenCode 2.x chat of [cwd] (all folders when empty) that began at or after [since] (ms) and is not in [taken]. */
-export function firstOpencodeChat(db, cwd, since, taken = new Set()) {
-  return db.prepare('SELECT * FROM session_v2 WHERE parent_id IS NULL AND time_created >= ? AND (? = \'\' OR directory = ?) ORDER BY time_created')
-    .all(since, cwd || '', cwd || '').find(r => !taken.has(r.id));
-}
-
-const ROLLOUT_ID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/;
-/**
- * The rollout of one Codex terminal window, below [root] (~/.codex/sessions): the first rollout of [cwd] that began at or
- * after [since] (ms) and whose chat id is not in [taken] (the chats of the other windows). The window's own Codex writes
- * its rollout before a program that it starts can.
- */
-export function firstCodexRollout(root, cwd, since, taken = new Set()) {
-  let best = null;
-  const walk = (d, depth) => {
-    let names = [];
-    try { names = readdirSync(d); } catch { return; }
-    for (const f of names) {
-      const path = join(d, f);
-      let st;
-      try { st = statSync(path); } catch { continue; }
-      if (st.isDirectory() && depth < 3) walk(path, depth + 1);
-      else if (f.startsWith('rollout-') && f.endsWith('.jsonl') && st.mtimeMs >= since && !taken.has(path.match(ROLLOUT_ID)?.[1])) {
-        try {
-          const first = JSON.parse(readFileSync(path, 'utf8').split('\n', 1)[0]);
-          const began = Date.parse(first.payload?.timestamp || first.timestamp) || st.mtimeMs;
-          if (first.payload?.cwd === cwd && began >= since && (!best || began < best.began)) best = { path, began };
-        } catch {}
-      }
-    }
-  };
-  walk(root, 0);
-  return best?.path || null;
-}
-
 /**
  * One row for each chat, the newest copy first. [list] is sorted newest first; [family] names the store of a row, so
  * that two copies of one chat get one key. An account switch copies a Claude Code transcript to the other config folder:
@@ -240,20 +204,6 @@ export function agyTime(t) {
   if (!m) return 0;
   const ms = Date.parse(`${m[1]}T${m[2]}${m[3] ? m[3].slice(0, 4) : ''}${m[4] || 'Z'}`);
   return Number.isNaN(ms) ? 0 : ms;
-}
-
-/** The last reply of a Codex rollout: last_agent_message of its last task_complete, or null. */
-export function codexLastReply(file) {
-  if (!file) return null;
-  let text = null;
-  eachLineBack(file, line => {
-    if (!line.includes('"task_complete"')) return false;
-    const e = parse(line);
-    if (e?.payload?.type !== 'task_complete') return false;
-    text = typeof e.payload.last_agent_message === 'string' && e.payload.last_agent_message.trim() ? e.payload.last_agent_message.trim() : null;
-    return true;
-  });
-  return text;
 }
 
 /**

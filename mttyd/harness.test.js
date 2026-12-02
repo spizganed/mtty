@@ -24,13 +24,6 @@ test('the chat-only mode: every agent but the shell (pi over the pi bridge)', ()
   for (const n of ['shell', 'unknown']) assert.equal(h.headlessCapable(n), false, n);
 });
 
-test('the chat of a window: every agent but the shell and an unknown harness', () => {
-  for (const n of ['claude', 'pi', 'codex', 'opencode']) assert.equal(h.hasChat(n), true, n);
-  assert.equal(h.hasChat('shell'), false);
-  assert.equal(h.hasChat('unknown'), false);
-  assert.equal(h.hasChat(undefined), false);
-});
-
 test('the kind: by name, then by command; an unknown harness is custom, never Claude Code', () => {
   assert.equal(h.kindOf('codex'), 'codex');
   assert.equal(h.kindOf('claude_2'), 'claude');

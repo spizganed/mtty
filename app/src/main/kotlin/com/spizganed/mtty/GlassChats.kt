@@ -231,7 +231,7 @@ private fun SessionRow(
             else -> {}
         }
     }
-    val waiting = s.prompt != null || s.waiting != null
+    val waiting = s.prompt != null
     val state = when {
         s.external -> OUTSIDE_LABEL
         waiting -> "Waiting for you"

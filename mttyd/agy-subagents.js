@@ -7,10 +7,10 @@
 //   parent a system message: "Subagent <sub id> has gone idle. This was the subagent's most recent response: <text>".
 // - logs/transcript.jsonl: the steps (SYSTEM_MESSAGE, PLANNER_RESPONSE with content, thinking and tool_calls, ERROR_MESSAGE).
 // A subagent can also wait for a permission between turns: agy asks for it only in the next turn of the parent.
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { agyTranscript } from './parsers.js';
+import { agyTranscript } from './agy.js';
 
 export const AGY_BRAIN = join(homedir(), '.gemini', 'antigravity-cli', 'brain');
 const ID = /^[\w-]{1,100}$/;
@@ -18,7 +18,27 @@ const IDLE = /^Subagent ([\w-]+) has gone idle\.(?: This was the subagent's most
 
 const gen = (brain, id) => join(brain, id, '.system_generated');
 const list = dir => { try { return readdirSync(dir).filter(f => f.endsWith('.json') && f !== 'read.json'); } catch { return []; } };
-const json = file => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; } };
+// File access, replaceable in tests (they count the reads).
+export const io = { stat: statSync, read: readFileSync };
+const json = file => { try { return JSON.parse(io.read(file, 'utf8')); } catch { return null; } };
+
+// The message and subagent files of agy never change once written, so each is read and parsed once. One cache per scope (a
+// parent conversation and a call kind): each call keeps only the files it used, so a deleted file or folder leaves the cache.
+// Size and mtime guard against a rewrite. A file that does not parse (maybe half written) is not cached.
+const cache = new Map();
+function scoped(key, fn) {
+  const prev = cache.get(key), next = new Map();
+  const read = file => {
+    let st;
+    try { st = io.stat(file); } catch { return null; }
+    const e = prev?.get(file);
+    if (e && e.size === st.size && e.mtimeMs === st.mtimeMs) { next.set(file, e); return e.value; }
+    const value = json(file);
+    if (value) next.set(file, { size: st.size, mtimeMs: st.mtimeMs, value });
+    return value;
+  };
+  try { return fn(read); } finally { if (next.size) cache.set(key, next); else cache.delete(key); }
+}
 
 /**
  * The subagents of the agy conversation [parent]: [{ id, role, tool, done, result }]. [tool] is the ACP tool call id that
@@ -26,6 +46,10 @@ const json = file => { try { return JSON.parse(readFileSync(file, 'utf8')); } ca
  */
 export function agySubagents(parent, brain = AGY_BRAIN) {
   if (!ID.test(parent || '')) return [];
+  return scoped(`subs\0${brain}\0${parent}`, json => subagentsOf(parent, brain, json));
+}
+
+function subagentsOf(parent, brain, json) {
   const idle = new Map();
   let stoppedAt = 0;
   for (const f of list(join(gen(brain, parent), 'messages'))) {
@@ -121,6 +145,10 @@ const TASK_FORCE_STOP = /All your subagents and background tasks have been stopp
  */
 export function agyTaskEnds(chat, brain = AGY_BRAIN) {
   if (!ID.test(chat || '')) return [];
+  return scoped(`ends\0${brain}\0${chat}`, json => taskEndsOf(chat, brain, json));
+}
+
+function taskEndsOf(chat, brain, json) {
   const out = [];
   let stoppedAt = -1;
   for (const f of list(join(gen(brain, chat), 'messages'))) {

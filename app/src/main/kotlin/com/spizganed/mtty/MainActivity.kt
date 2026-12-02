@@ -275,6 +275,7 @@ class MainActivity : ComponentActivity() {
                             Main(
                                 mttyd, term, hidden, launch, app.mainWindow, wantServices = wantServices, servicesOpened = { wantServices = false },
                                 wantSettings = wantSettings, settingsOpened = { wantSettings = null }, wantPath = wantPath, pathOpened = { wantPath = null },
+                                wantShell = wantShell, shellOpened = { wantShell = null },
                             )
                         }
                         else -> SetupScreen(
@@ -315,6 +316,8 @@ class MainActivity : ComponentActivity() {
         // MainActivity is exported: any app can send these extras, so each one is checked.
         intent?.getStringExtra(Notify.EXTRA_SESSION)?.takeIf { SESSION_NAME.matches(it) }?.let { mttyd.attach(it) }
         if (intent?.getBooleanExtra(Notify.EXTRA_SERVICES, false) == true) wantServices = true
+        // A bubble asks the app to open a shell window in the folder of its chat (EXTRA_OPEN_SHELL).
+        if (intent?.getBooleanExtra(EXTRA_OPEN_SHELL, false) == true) intent.getStringExtra(Notify.EXTRA_SESSION)?.takeIf { SESSION_NAME.matches(it) }?.let { wantShell = it }
         // A bubble asks the app to open a page of Settings (BubbleHost).
         intent?.getStringExtra(EXTRA_SETTINGS_PAGE)?.takeIf { it.length <= 64 }?.let { wantSettings = it }
         // A bubble asks the app to open a path of a chat link (BubbleActivity).
@@ -327,6 +330,9 @@ class MainActivity : ComponentActivity() {
 
     /** Set by a bubble: the next frame opens Settings on this page. */
     private var wantSettings by mutableStateOf<String?>(null)
+
+    /** Set by a bubble: the shell window of this chat opens (EXTRA_OPEN_SHELL). */
+    private var wantShell by mutableStateOf<String?>(null)
 
     /** Set by a bubble: the next frame opens this path. */
     private var wantPath by mutableStateOf<Event.Opened?>(null)
@@ -383,6 +389,7 @@ private fun Main(
     mttyd: Mttyd, term: Term, hiddenModels: HiddenModels, launch: LaunchPrefs, window: SessionWindow,
     wantServices: Boolean = false, servicesOpened: () -> Unit = {},
     wantSettings: String? = null, settingsOpened: () -> Unit = {},
+    wantShell: String? = null, shellOpened: () -> Unit = {},
     wantPath: Event.Opened? = null, pathOpened: () -> Unit = {},
 ) {
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -451,8 +458,7 @@ private fun Main(
     // The services notification opens this screen.
     LaunchedEffect(wantServices) { if (wantServices) { screen = Screen.Services; servicesOpened() } }
     // The rule of the terminal is shared with the bubble (terminalShown).
-    val terminalView by launch.terminalView.collectAsState()
-    val terminal = terminalShown(terminalWanted, current, chatAvailable, terminalView)
+    val terminal = terminalShown(current, chatAvailable)
     val snackbar = remember { SnackbarHostState() }
 
     // First connect: open the first session, or ask for a new one.
@@ -516,6 +522,7 @@ private fun Main(
                 mttyd.send("new", "harness" to "shell", *launch.fields())
                 glassChat = null; screen = Screen.Glass
             },
+            openNew = { start -> glassOpening.value = mttyd.sessions.value.map { it.name }.toSet(); start(); screen = Screen.Glass },
             page = { id -> glassChat = null; glassNewChat.value = false; glassTab = glassTabIndex(id); screen = Screen.Glass },
             // The Desktop row (Settings, Appearance): Settings, Desktop starts it.
             desktop = {
@@ -542,14 +549,12 @@ private fun Main(
     Column(Modifier.fillMaxSize().then(if (screen != Screen.Main) Modifier.clearAndSetSemantics { } else Modifier).background(MaterialTheme.colorScheme.background).sessionInsets(terminalOnScreen)) {
         SessionColumnContent(
             mttyd, term, launch, window, wanted, terminal, snackbar, host,
-            onView = { screen = Screen.Glass },
-            // A tab shows that session here. An agent tab also becomes the chat that Back and Show chat open.
-            // A chat-only session has no terminal: its tab goes to its Glass chat.
+            // A tab shows that session here. A chat-only session has no terminal: its tab goes to its Glass chat.
             // A terminal to a terminal slides as a chat switch does (SwitchMemory.shot); the tab order gives the side.
             onTab = { s ->
                 if (!s.headless && terminalOnScreen && s.name != current?.name) window.switch.startTermSwitch(term.view, sessions.indexOf(s) > sessions.indexOfFirst { it.name == current?.name })
-                // With no chat view of terminals (the default), only a chat-only tab becomes the Glass chat.
-                if (s.window != "shell" && (terminalView || s.headless)) glassChat = s.name; mttyd.attach(s.name); if (s.headless) screen = Screen.Glass
+                // Only a chat-only tab becomes the Glass chat.
+                if (s.headless) glassChat = s.name; mttyd.attach(s.name); if (s.headless) screen = Screen.Glass
             },
             covered = covered,
         )
@@ -560,9 +565,9 @@ private fun Main(
     SessionSheets(mttyd, window, wanted)
 
     val screenBack = rememberBackPreview(screen != home, screen) { screen = home }
-    // The terminal screen (opened from a Glass chat or a shell row) goes back to Glass.
-    // With no chat view of terminals (the default), Back leaves the chat too: a terminal agent has no Glass chat.
-    androidx.activity.compose.BackHandler(enabled = screen == Screen.Main) { if (!terminalView) nav.leaveChat(); screen = Screen.Glass }
+    // The terminal screen (opened from a Glass chat or a shell row) goes back to Glass. A terminal window has no Glass chat,
+    // so Back leaves the chat too.
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.Main) { nav.leaveChat(); screen = Screen.Glass }
     // The terminal screen shows a terminal only. With no session, or when the user goes back to the chat (Continue in chat only,
     // Show chat), Glass shows again.
     // Both rules read the session list: "status" (current) comes in its own message, and a late one undid the switch.
@@ -571,14 +576,10 @@ private fun Main(
         if (screen == Screen.Main && (wanted == null || !terminalWanted)) screen = Screen.Glass
         else if (screen == Screen.Main && wantedHeadless) { glassChat = wanted; screen = Screen.Glass }
     }
-    // A chat-only chat asked for its terminal: mttyd moves it to a terminal window first. The terminal screen opens when the
-    // session is a terminal window; until then the Glass chat stays.
-    var terminalFor by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(terminalFor, sessions) {
-        val n = terminalFor ?: return@LaunchedEffect
-        val s = sessions.firstOrNull { it.name == n }
-        if (s == null || !terminalWanted) terminalFor = null
-        else if (!s.headless) { terminalFor = null; screen = Screen.Main }
+    // A bubble asked for the terminal of its chat: the shell window of that chat opens here.
+    LaunchedEffect(wantShell, sessions) {
+        val s = sessions.firstOrNull { it.name == wantShell } ?: return@LaunchedEffect
+        shellOpened(); sessionNav.openNew { openShellOf(mttyd, s) }
     }
     AccessReminder { host.openSettings("Guide") }
     val order = mttyd.harness.collectAsState().value
@@ -646,12 +647,11 @@ private fun Main(
             Screen.Glass -> glassState.SaveableStateProvider("glass") { GlassShell(
                 mttyd, launch, glassTab, onTab = { glassTab = it }, chat = glassChat, onChat = { glassChat = it }, nav = nav,
                 onTerminal = { name ->
-                    // A chat-only window has no terminal: it switches to one. During a turn mttyd refuses the switch and says
-                    // why: the Glass chat stays. The terminal screen opens when the session is a terminal window (terminalFor).
+                    // A chat-only window has no terminal: a new shell window in its folder opens (openShellOf), and the chat
+                    // stays. A terminal window shows its own terminal.
                     val s = sessions.firstOrNull { it.name == name }
-                    if (!openTerminal(mttyd, name, s)) return@GlassShell
-                    mttyd.attach(name); terminalWanted = true
-                    if (s?.headless == true) terminalFor = name else screen = Screen.Main
+                    if (s?.headless == true) sessionNav.openNew { openShellOf(mttyd, s) }
+                    else { mttyd.attach(name); terminalWanted = true; screen = Screen.Main }
                 },
                 onDesktop = { settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB },
                 onSettings = { settingsStart = it; glassTab = GLASS_SETTINGS_TAB },
@@ -683,12 +683,10 @@ internal fun Modifier.sessionMenu(label: String, onOpen: () -> Unit) = clickable
  * The same action as the long press (or the swipe) in the session list.
  */
 @Composable
-internal fun SessionMenu(open: Boolean, onDismiss: () -> Unit, closeLabel: String, onClose: () -> Unit, onSearch: (() -> Unit)? = null, onChatOnly: (() -> Unit)? = null) {
+internal fun SessionMenu(open: Boolean, onDismiss: () -> Unit, closeLabel: String, onClose: () -> Unit, onSearch: (() -> Unit)? = null) {
     GlassDropdownMenu(open, onDismiss) {
         // Only while the terminal shows: the search finds text in its history.
         if (onSearch != null) GlassMenuItem("Find", androidx.compose.material.icons.Icons.Rounded.Search) { onDismiss(); onSearch() }
-        // The agent goes on with the same conversation in chat only (no terminal screen).
-        if (onChatOnly != null) GlassMenuItem("Continue in Chat Only", androidx.compose.material.icons.Icons.Rounded.ChatBubbleOutline) { onDismiss(); onChatOnly() }
         GlassMenuItem(closeLabel, androidx.compose.material.icons.Icons.Rounded.Close, destructive = true) { onDismiss(); onClose() }
     }
 }

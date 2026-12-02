@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { agyEndNotice, agySubagentSteps, agySubagents } from './agy-subagents.js';
-import { agyTranscript } from './parsers.js';
+import { agyEndNotice, agySubagentSteps, agySubagents, io } from './agy-subagents.js';
+import { agyTranscript } from './agy.js';
 
 const brain = mkdtempSync(join(tmpdir(), 'agy-brain-'));
 const put = (id, path, o) => { const f = join(brain, id, '.system_generated', path); mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, typeof o === 'string' ? o : JSON.stringify(o)); };
@@ -103,4 +103,27 @@ test('agyTaskEnds reads the end messages of background tasks, agyTaskNotice name
   writeFileSync(join(dir, 'd.json'), JSON.stringify({ id: 'd', sender: 'system', timestamp: '2026-12-02T14:00:00Z', content: '[Notice] All your subagents and background tasks have been stopped due to user force cancellation.' }));
   assert.equal(agyTaskEnds('chat1', b).find(e => e.id === '*')?.at, Date.parse('2026-12-02T14:00:00Z'));
   assert.deepEqual(agyTaskEnds('../x', b), []);
+});
+
+test('agySubagents reads each message file once; a new file is the only new read', () => {
+  const b = mkdtempSync(join(tmpdir(), 'agy-brain4-'));
+  const w = (id, path, o) => { const f = join(b, id, '.system_generated', path); mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, JSON.stringify(o)); };
+  w('p', 'subagents/s1.json', { conversationId: 's1', subagentDescriptor: { role: 'R' } });
+  w('s1', 'messages/m1.json', { sender: 'p', sourceMetadata: { tool: { toolCall: { id: 'c1' } } } });
+  w('p', 'messages/a.json', { sender: 'system', content: 'hello' });
+  const reads = [];
+  const orig = io.read;
+  io.read = (f, ...r) => { reads.push(f); return orig(f, ...r); };
+  try {
+    const first = agySubagents('p', b);
+    assert.equal(reads.length, 3);
+    reads.length = 0;
+    assert.deepEqual(agySubagents('p', b), first);
+    assert.equal(reads.length, 0);
+    w('p', 'messages/z.json', { sender: 'system', content: "Subagent s1 has gone idle. This was the subagent's most recent response: ok" });
+    const third = agySubagents('p', b);
+    assert.equal(reads.length, 1);
+    assert.match(reads[0], /z\.json$/);
+    assert.deepEqual([third[0].done, third[0].result], [true, 'ok']);
+  } finally { io.read = orig; }
 });

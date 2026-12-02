@@ -10,7 +10,7 @@ export const HEADLESS_NOTE = `Only ${Object.entries(CHAT_NAMES).filter(([k]) => 
 /** [commands] is a function that returns the table of harness name to command. It can change at run time. */
 export function createHarnesses(commands) {
   const command = name => commands()[name] || '';
-  // pi and Oh My Pi (a fork of pi) share the bridge extension, the session files and the chat reader.
+  // pi and Oh My Pi (a fork of pi) share the RPC bridge, the session files and the chat reader.
   const isPi = name => /\b(omp|pimono)\.sh\b/.test(command(name));
   const isClaude = name => /\bclaude\b/.test(command(name));
   /** The kind of a harness: a key of AGENT_PARTS. A name that mttyd does not know is "custom", never Claude Code. */
@@ -20,10 +20,8 @@ export function createHarnesses(commands) {
     isPi,
     isClaude,
     kindOf,
-    /** Chat only (headless): Claude Code runs `claude -p`, the others run through their bridges. */
+    /** Chat only (headless): Claude Code runs `claude -p`, pi and Oh My Pi run pi-rpc-bridge.mjs, the others acp-bridge.mjs. */
     headlessCapable: name => can(name, 'chat'),
-    /** The app can show the chat of the window: the agent has a store or a stream that mttyd reads. */
-    hasChat: name => !!name && can(name, 'conversation'),
   };
 }
 

@@ -150,6 +150,8 @@ internal fun GlassSessionTop(
  */
 internal class SessionNav(
     val newChat: () -> Unit, val newShell: () -> Unit, val page: (String) -> Unit, val desktop: () -> Unit, val services: () -> Unit,
+    /** [start] makes a new session (a shell, a sign-in window); the app opens it as soon as the session list has it. */
+    val openNew: (start: () -> Unit) -> Unit,
     val close: (Session) -> Unit,
     val history: kotlinx.coroutines.flow.StateFlow<List<HistoryEntry>?>, val resume: (HistoryEntry) -> Unit,
 )
@@ -164,7 +166,7 @@ internal const val DRAWER_RECENT = 5
  * ones with a reply not seen yet ([unread]), then the rest. Inside a rank the order of mttyd stays (the order they opened).
  */
 internal fun activeOrder(sessions: List<Session>, unread: Set<String>): List<Session> = sessions.sortedBy { s ->
-    when { s.prompt != null || s.waiting != null -> 0; s.busy -> 1; s.name in unread -> 2; else -> 3 }
+    when { s.prompt != null -> 0; s.busy -> 1; s.name in unread -> 2; else -> 3 }
 }
 
 /**
@@ -261,7 +263,7 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                         activeOrder(tabs, unread).forEach { s ->
                             val harness = s.window.takeIf { it != "shell" }
                             val new = s.name in unread && s.name != current
-                            val waiting = s.prompt != null || s.waiting != null
+                            val waiting = s.prompt != null
                             val state = when { waiting -> "Waiting for you"; s.busy -> "Working"; new -> "New reply"; harness == null -> "Shell"; else -> "Ready" }
                             val title = if (harness == null) s.title.ifBlank { s.name } else s.title.ifBlank { "New chat" }
                             DrawerRow(s.name == current) {
@@ -417,15 +419,14 @@ internal const val SESSION_TAB_MAX = 24
 
 /**
  * The top of the terminal screen in the Glass style: the same bar as the chat ([GlassSessionTop]). The title opens
- * the session menu (Close Chat, search). A session of the drawer shows in the terminal. No back button: system Back returns to Glass.
+ * the session menu (Close Chat, search). A terminal window is a plain terminal: the bar has no way to a chat view.
+ * No back button: system Back returns to Glass.
  */
 @Composable
 internal fun GlassTerminalBar(
-    session: Session?, sessions: List<Session>, connected: Boolean, canChat: Boolean, usage: Usage?, headless: Boolean,
-    onView: () -> Unit, onTerminal: () -> Unit, onUsage: () -> Unit, onClose: () -> Unit, onSearch: (() -> Unit)?, onTab: (Session) -> Unit,
+    session: Session?, sessions: List<Session>, connected: Boolean, usage: Usage?, headless: Boolean,
+    onUsage: () -> Unit, onClose: () -> Unit, onSearch: (() -> Unit)?, onTab: (Session) -> Unit,
     onOpenApp: (() -> Unit)? = null,
-    onChatOnly: (() -> Unit)? = null,
-    switchButton: Boolean = false,
 ) {
     val p = glassPaletteOf()
     var menu by remember { mutableStateOf(false) }
@@ -445,27 +446,11 @@ internal fun GlassTerminalBar(
         sub = sub, subColor = if (!connected) MaterialTheme.colorScheme.error else if (waiting) p.accent else p.secondary,
         brand = harness?.let(::brandOfHarness), titleLabel = "Chat options", onTitle = { menu = true },
         tabs = sessions, current = session?.name, onTab = onTab,
-        menu = { SessionMenu(menu, { menu = false }, if (harness != null) "Close Chat" else "Close Shell", onClose, onSearch, onChatOnly.takeUnless { switchButton }) },
+        menu = { SessionMenu(menu, { menu = false }, if (harness != null) "Close Chat" else "Close Shell", onClose, onSearch) },
     ) {
         // A bubble: the cat opens the app on this session (as in the bubble chat), before the usage ring.
         if (onOpenApp != null) GlassOpenAppButton(onOpenApp)
         // A shell window has no chat and no usage: no usage button.
-        if (harness != null && (canChat || headless || usage != null)) GlassUsageButton(usage, onUsage)
-        val terminal = headless && canOpenTerminal(session)
-        val chatOnly = switchButton && onChatOnly != null
-        // One action alone is its own button: a menu with one item is one tap too many (as in the chat bar).
-        val count = listOf(terminal, canChat, chatOnly).count { it }
-        if (count == 1) when {
-            terminal -> GlassIconButton(Icons.Rounded.Terminal, "Switch to Terminal", onTerminal)
-            canChat -> GlassSwitchButton(Icons.AutoMirrored.Rounded.Chat, "Switch to Chat", onView)
-            else -> GlassSwitchButton(Icons.AutoMirrored.Rounded.Chat, "Continue in Chat") { onChatOnly!!() }
-        }
-        else if (count > 1) GlassMoreButton { close, fromHere ->
-            // A chat-only window has no terminal view of its own: this item starts the terminal in the same session.
-            if (terminal) GlassMenuItem("Switch to Terminal", Icons.Rounded.Terminal) { close(); onTerminal() }
-            if (canChat) GlassMenuItem("Switch to Chat", Icons.AutoMirrored.Rounded.Chat) { close(); fromHere(); onView() }
-            // No chat view (the default): this item resumes the conversation in chat only.
-            if (chatOnly) GlassMenuItem("Continue in Chat", Icons.AutoMirrored.Rounded.Chat) { close(); fromHere(); onChatOnly!!() }
-        }
+        if (harness != null && (headless || usage != null)) GlassUsageButton(usage, onUsage)
     }
 }

@@ -9,11 +9,7 @@ decoders in `Mttyd.kt` and `StorageClient.kt`. `mttyd/protocol.test.js` fails wh
 | --- | --- | --- |
 | `system-update` | | Runs the update of the Linux system, then of each installed agent. Progress comes as `system` (running, line, step, steps, log). |
 | `agent-install`, `agent-remove` | `id` | Installs or removes one agent. Progress comes as `agents`. |
-| `agent-login-start` | `id`, `target`, `action` | Starts the sign-in of an agent (`AGENT_LOGIN`: Codex, Grok, Cursor, Antigravity, Hermes, Oh My Pi `pi`, pi `pimono`, OpenCode) or of a Claude Code account (its harness: `claude`, `claude_<id>`) in a hidden window, then sends `agent-login`. OpenCode takes the service as `target` and `login` or `logout` as `action`. |
-| `agent-login-choose` | `index` | Picks a row of the list on the screen: arrow keys, then Enter. A list with `keys` (a line prompt) types the key of the row, then Enter. |
-| `agent-login-state` | `id` | Sends `agent-login`. |
-| `agent-login-cancel` | | Ends the sign-in window. |
-| `agent-login-text` | `text` | Types a text into the sign-in window and presses Enter: a key, an answer, or the code of a page. An empty text presses only Enter (it keeps the default of an `optional` prompt). |
+| `agent-login-start` | `id`, `target`, `action` | Starts the sign-in of an agent (`AGENT_LOGIN`: Codex, Grok, Cursor, Antigravity, Hermes, Oh My Pi `pi`, pi `pimono`, OpenCode) or of a Claude Code account (`claude`, `claude_<id>`) in a terminal window, then sends `created` and `agent-login`. OpenCode takes the service as `target` and `login` or `logout` as `action`. |
 | `account-login` | `id` | GitHub only: starts the browser code flow. Other ids give an error. |
 | `account-token` | `id`, `token` | Signs in with a token for a host. |
 | `account-logout` | `id` | Signs out of one host. |
@@ -49,7 +45,7 @@ decoders in `Mttyd.kt` and `StorageClient.kt`. `mttyd/protocol.test.js` fails wh
 | `pi-providers` | `installed`, `installing`, `line`, `list`: `{ id, name, hasKey }` for each provider |
 | `agy-usage` | `ok`, `error`, `account`, `groups`: `{ name, limits: [{ label, pct, note }] }` for each model group |
 | `agy-orchestrator` | `planner`, `executor`, `planners` (list of planner strings), `executors` (list of executor strings) |
-| `agent-login` | `id`, `kind` (`wait`, `choice`, `text`, `link`, `done`, `error`, `none`), `title`, `options` and `selected` (a choice), `keys` (a choice that a typed key picks: the key of each row), `secret` (a text that is a key), `optional` (a text with a default: an empty answer keeps it), `url`, `code` (null when the agent shows only a link), `input` (`code`: the window waits for a code from the page), `text` (done or error; Hermes done: "Hermes uses <model> through <provider>") |
+| `agent-login` | `id`, `kind` (`terminal`), `session` | Opens the sign-in terminal session in the app |
 | `ocauth-list` | `lines`: the text lines of the OpenCode accounts list |
 | `local-gone` | `model`: a custom model that was removed |
 | `storage` | `path`, `parent`, `entries`: `{ name, path, bytes, dir }`, `done`, `total`, `free`, `error`, `at` (ms of the oldest size) |

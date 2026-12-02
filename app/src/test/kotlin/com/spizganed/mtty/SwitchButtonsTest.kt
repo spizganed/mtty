@@ -7,21 +7,14 @@ import org.junit.Test
 class SwitchButtonsTest {
     private fun s(window: String, headless: Boolean, caps: Caps?) = Session("a", "/", window, "", false, mode = null, prompt = null, login = null, headless = headless, caps = caps)
 
-    @Test fun chatOnlyOpensTheTerminalOnlyWhenTheAgentCanSwitch() {
-        assertEquals(true, canOpenTerminal(s("codex", true, Caps(setOf("chat", "terminal", "switch")))))
-        assertEquals(false, canOpenTerminal(s("antigravity", true, Caps(setOf("chat", "terminal")))))
+    @Test fun chatOnlyOpensTheTerminalWhenTerminalCapPresent() {
+        assertEquals(true, canOpenTerminal(s("codex", true, Caps(setOf("chat", "terminal")))))
+        assertEquals(false, canOpenTerminal(s("antigravity", true, Caps(setOf("chat")))))
         assertEquals(true, canOpenTerminal(s("antigravity", false, Caps(setOf("chat", "terminal")))))
     }
 
     @Test fun anOldMttydKeepsTheOldRule() {
         assertEquals(false, canOpenTerminal(s("deepseek", true, null)))
         assertEquals(true, canOpenTerminal(s("codex", true, null)))
-        assertEquals(false, canSwitchToChat(s("codex", false, null)))
-    }
-
-    @Test fun aTerminalGoesOnInChatOnlyWhenTheAgentCanSwitch() {
-        assertEquals(true, canSwitchToChat(s("opencode", false, Caps(setOf("chat", "terminal", "switch")))))
-        assertEquals(false, canSwitchToChat(s("opencode", true, Caps(setOf("chat", "terminal", "switch")))))
-        assertEquals(false, canSwitchToChat(s("pi", false, Caps(setOf("terminal")))))
     }
 }

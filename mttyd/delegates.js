@@ -1,14 +1,20 @@
 // Cross-harness delegated subagents: run another installed CLI agent (Claude Code, Codex, OpenCode, Antigravity, pi,
 // Oh My Pi, Hermes) as a tracked subagent of the current mtty session. Each run writes metadata and a normalized
 // Claude-format JSONL transcript to ~/.local/share/mtty/delegates/<session>/<id>.{meta.json,jsonl}, so SubagentScreen
-// shows live steps, harness icon, model, effort and stats regardless of which harness started it.
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
+// shows live steps, harness icon, model, effort and stats regardless of which harness started it. Each agent runs over a
+// structured protocol (claude -p stream-json, ACP through acp-bridge.mjs, pi RPC through pi-rpc-bridge.mjs) in its own
+// process group.
+import { spawn } from 'node:child_process';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { writeAtomic } from './atomic.js';
 import { subagentStats } from './subagent-stats.js';
 import { toolInput, toolName } from './tools.js';
+import { ACP_AGENTS } from './agents.js';
 
 export const DELEGATES_DIR = join(homedir(), '.local', 'share', 'mtty', 'delegates');
 export const DELEGATE_HARNESSES = new Set(['claude', 'codex', 'opencode', 'antigravity', 'pi', 'pimono', 'hermes']);
@@ -62,11 +68,28 @@ export function parseDelegateBash(command) {
 /** Pure: generate a new safe delegate id. */
 export const newDelegateId = () => `del-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
 
+const HERE = dirname(fileURLToPath(import.meta.url));
+// The ACP agents: acp-bridge.mjs runs the agent of its row in ACP_AGENTS (agents.js), as for a chat-only window: the program,
+// its arguments, its script (agy.sh), its key files and its env all come from that one table.
+// pi and Oh My Pi: pi-rpc-bridge.mjs runs the script in RPC mode.
+const DELEGATE_PI = { pi: 'omp.sh', pimono: 'pimono.sh' };
+// The env of a chat-only window that a delegate must not take over from its parent (a delegate started inside such a chat).
+const BRIDGE_ENV = /^(MTTY_DELEGATE_|MTTY_AGY_|MTTY_ACP_|MTTY_PI_|MTTY_CODEX_|MTTY_TRANSCRIPT_DIR$|CLAUDECODE$|CLAUDE_CODE_ENTRYPOINT$)/;
+
+// The key file parser lives in text.js; delegates.test.js and older callers import it from here.
+export { envFile } from './text.js';
+
 /**
- * Pure: build the real CLI command `{ bin, args, stdin, env }` for delegating to [harness].
- * Always invokes the real installed CLI binary (never a third-party Agent SDK).
+ * Build the command `{ kind, bin, args, stdin, env, source? }` for delegating to [harness]. Each delegate talks a structured
+ * protocol, never the text of a TUI:
+ * - claude: the real `claude -p --output-format stream-json`; its stdout lines are the transcript.
+ * - acp (Antigravity, Hermes, OpenCode, Codex): acp-bridge.mjs, the bridge of a chat-only window. It writes a Claude-format
+ *   transcript to [source].
+ * - pi (pi, Oh My Pi): pi-rpc-bridge.mjs. pi writes its session file to [source].
+ * Both bridges take stream-json user messages on stdin and send stream events on stdout, as `claude -p` does.
+ * [work]: the folder of this run for the files of the bridge. [program]: the program instead of the default (tests).
  */
-export function delegateCommand(harness, { prompt, model, effort, home = homedir() }) {
+export function delegateCommand(harness, { prompt, model, effort, home = homedir(), work, program }) {
   const h = String(harness || '').toLowerCase();
   if (!DELEGATE_HARNESSES.has(h)) throw new Error(`Unsupported delegate harness: ${harness}`);
   if (model && !SAFE_MODEL.test(model)) throw new Error(`Invalid model: ${model}`);
@@ -74,186 +97,275 @@ export function delegateCommand(harness, { prompt, model, effort, home = homedir
   const text = String(prompt || '').trim();
   if (!text) throw new Error('Prompt is empty');
   const conf = join(home, '.config', 'mtty');
-  const env = { ...process.env, PATH: `${join(home, '.local', 'bin')}:${join(home, '.opencode', 'bin')}:${process.env.PATH || ''}` };
-  // Never pass parent Claude Code internal entrypoint vars into child agents.
-  delete env.CLAUDECODE;
-  delete env.CLAUDE_CODE_ENTRYPOINT;
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !BRIDGE_ENV.test(k)));
+  env.PATH = `${join(home, '.local', 'bin')}:${join(home, '.opencode', 'bin')}:${process.env.PATH || ''}`;
+  const level = effort && effort !== 'default' ? effort : null;
+  const userLine = JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }) + '\n';
 
-  switch (h) {
-    case 'claude': {
-      const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'bypassPermissions'];
-      if (model) args.push('--model', model);
-      if (effort && effort !== 'default') args.push('--effort', effort);
-      env.IS_SANDBOX = '1';
-      env.DISABLE_AUTOUPDATER = '1';
-      return { bin: 'claude', args, stdin: text, env };
-    }
-    case 'codex': {
-      const args = ['exec', '--json', '--dangerously-bypass-approvals-and-sandbox'];
-      if (model) args.push('--model', model);
-      if (effort && effort !== 'default') args.push('-c', `model_reasoning_effort="${effort}"`);
-      args.push('-');
-      return { bin: 'codex', args, stdin: text, env };
-    }
-    case 'opencode': {
-      const args = ['run', '--format', 'json'];
-      if (model) args.push('--model', model);
-      if (effort && effort !== 'default') args.push('--variant', effort);
-      args.push(text);
-      return { bin: 'opencode', args, stdin: null, env };
-    }
-    case 'antigravity': {
-      const agySh = join(conf, 'agy.sh');
-      const args = existsSync(agySh) ? [agySh] : [];
-      args.push('-p', text, '--output-format', 'stream-json', '--dangerously-skip-permissions');
-      if (model) args.push('--model', model);
-      if (effort && effort !== 'default') args.push('--effort', effort);
-      env.MTTY_AGY_TRUST = '1';
-      return { bin: existsSync(agySh) ? 'sh' : 'agy', args, stdin: null, env };
-    }
-    case 'pi':
-    case 'pimono': {
-      const script = join(conf, h === 'pi' ? 'omp.sh' : 'pimono.sh');
-      const args = existsSync(script) ? [script] : [];
-      args.push('-p', '--mode', 'json');
-      if (model) args.push('--model', model);
-      if (effort && effort !== 'default') args.push('--thinking', effort);
-      args.push(text);
-      return { bin: existsSync(script) ? 'sh' : (h === 'pi' ? 'omp' : 'pi'), args, stdin: null, env };
-    }
-    case 'hermes': {
-      const args = ['chat', '-q', text];
-      if (model) args.push('--model', model);
-      return { bin: 'hermes', args, stdin: null, env };
-    }
-    default:
-      throw new Error(`Unsupported delegate harness: ${harness}`);
+  if (h === 'claude') {
+    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'bypassPermissions'];
+    if (model) args.push('--model', model);
+    if (level) args.push('--effort', level);
+    env.IS_SANDBOX = '1';
+    env.DISABLE_AUTOUPDATER = '1';
+    return { kind: 'claude', bin: program || 'claude', args, stdin: text, env };
   }
+  if (!work) throw new Error('No work folder for the delegate');
+
+  if (DELEGATE_PI[h]) {
+    const script = program || join(conf, DELEGATE_PI[h]);
+    if (!existsSync(script)) throw new Error(`${h === 'pi' ? 'Oh My Pi' : 'pi'} is not set up: ${script} is missing. Open it once in mtty.`);
+    const source = join(work, 'pi');
+    Object.assign(env, { MTTY_PI_SCRIPT: script, MTTY_PI_SESSIONS: source, MTTY_TRANSCRIPT_DIR: join(work, 'notes') });
+    if (model) env.MTTY_PI_MODEL = model;
+    if (level) env.MTTY_PI_THINKING = level;
+    return { kind: 'pi', bin: process.execPath, args: [join(HERE, 'pi-rpc-bridge.mjs')], stdin: userLine, env, source };
+  }
+
+  if (!ACP_AGENTS[h]) throw new Error(`Unsupported delegate harness: ${harness}`);
+  Object.assign(env, {
+    MTTY_ACP_AGENT: h,
+    MTTY_TRANSCRIPT_DIR: work,
+    MTTY_AGY_MODELS: join(work, 'models.json'),
+    // No one answers a permission question of a delegate: the bridge allows each action.
+    MTTY_AGY_MODE: 'bypass',
+    ...(program && { MTTY_AGY_COMMAND: program }),
+  });
+  if (model) env.MTTY_AGY_MODEL = model;
+  if (level) env.MTTY_AGY_EFFORT = level;
+  return { kind: 'acp', bin: process.execPath, args: [join(HERE, 'acp-bridge.mjs')], stdin: userLine, env, source: work };
+}
+
+const mkLine = (cwd, type, message, timestamp = new Date().toISOString()) => ({ timestamp, isSidechain: false, type, uuid: randomUUID(), cwd, message });
+const textOfBlocks = c => (Array.isArray(c) ? c.filter(b => b?.type === 'text').map(b => b.text).join('\n') : typeof c === 'string' ? c : '').trim();
+
+/**
+ * Pure: one stdout line of `claude -p --output-format stream-json` as `{ lines, reply?, model? }`. The assistant and user
+ * records are already transcript lines (the schema of `chatItems` and `subagentStats`).
+ */
+export function claudeStreamLine(rawLine) {
+  let obj;
+  try { obj = JSON.parse(String(rawLine || '').trim()); } catch { return { lines: [] }; }
+  if (!obj || typeof obj !== 'object') return { lines: [] };
+  if (obj.type === 'assistant' || obj.type === 'user') {
+    const reply = obj.type === 'assistant' ? textOfBlocks(obj.message?.content) : '';
+    return { lines: [obj], ...(reply && { reply }), ...(obj.message?.model && { model: obj.message.model }) };
+  }
+  if (obj.type === 'system' && obj.subtype === 'init' && obj.model) return { lines: [], model: obj.model };
+  if (obj.type === 'result' && typeof obj.result === 'string' && obj.result.trim()) return { lines: [], reply: obj.result.trim() };
+  return { lines: [] };
 }
 
 /**
- * Pure: normalize one stdout line from a delegated child CLI into `{ lines: object[], reply?: string, model?: string }`,
- * where `lines` are Claude-format JSONL records compatible with `chatItems` and `subagentStats`.
+ * Pure: one line of a pi session file as Claude-format transcript lines: a user message, an assistant message (text, thinking,
+ * tool calls; the usage in Claude names) or a tool result.
  */
-export function normalizeDelegateLine(harness, rawLine, cwd = '') {
-  const trimmed = String(rawLine || '').trim();
-  if (!trimmed) return { lines: [] };
-  const h = String(harness || '').toLowerCase();
-  const ts = new Date().toISOString();
-  const mk = (type, message, extra = {}) => ({ timestamp: ts, isSidechain: false, type, uuid: randomUUID(), cwd, message, ...extra });
-
-  let obj = null;
-  if (trimmed.startsWith('{')) {
-    try { obj = JSON.parse(trimmed); } catch {}
+export function piSessionLines(rawLine, cwd = '') {
+  let e;
+  try { e = JSON.parse(String(rawLine || '').trim()); } catch { return []; }
+  const m = e?.type === 'message' ? e.message : null;
+  if (!m) return [];
+  const ts = e.timestamp || (m.timestamp ? new Date(m.timestamp).toISOString() : undefined);
+  const blocks = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : (Array.isArray(m.content) ? m.content : []);
+  if (m.role === 'user') {
+    const text = blocks.filter(b => b?.type === 'text').map(b => b.text).join('\n');
+    return text.trim() ? [mkLine(cwd, 'user', { role: 'user', content: text }, ts)] : [];
   }
-
-  // Claude stream-json already matches the exact transcript schema.
-  if (h === 'claude' && obj) {
-    if (obj.type === 'assistant' || obj.type === 'user') {
-      let reply;
-      if (obj.type === 'assistant') {
-        const c = obj.message?.content;
-        const t = (Array.isArray(c) ? c.filter(b => b?.type === 'text').map(b => b.text).join('\n') : typeof c === 'string' ? c : '').trim();
-        if (t) reply = t;
-      }
-      return { lines: [obj], ...(reply && { reply }), ...(obj.message?.model && { model: obj.message.model }) };
-    }
-    if (obj.type === 'system' && obj.subtype === 'init' && obj.model) return { lines: [], model: obj.model };
-    if (obj.type === 'result' && typeof obj.result === 'string' && obj.result.trim()) return { lines: [], reply: obj.result.trim() };
-    return { lines: [] };
+  if (m.role === 'toolResult') {
+    const text = blocks.map(b => (b?.type === 'text' ? b.text : `[${b?.type}]`)).join('\n');
+    return [mkLine(cwd, 'user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: m.toolCallId, content: text.slice(0, 8000), is_error: !!m.isError }] }, ts)];
   }
-
-  // Codex `codex exec --json` events.
-  if (h === 'codex' && obj) {
-    if (obj.type === 'item.completed' && obj.item) {
-      const it = obj.item;
-      if (it.type === 'agent_message' && it.text) return { lines: [mk('assistant', { role: 'assistant', content: [{ type: 'text', text: it.text }] })], reply: it.text.trim() };
-      if (it.type === 'reasoning' && it.text) return { lines: [mk('assistant', { role: 'assistant', content: [{ type: 'thinking', thinking: it.text }] })] };
-      if (it.type === 'command_execution') {
-        const id = it.id || randomUUID();
-        return {
-          lines: [
-            mk('assistant', { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Bash', input: { command: it.command || '' } }] }),
-            mk('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: String(it.aggregated_output || '').slice(0, 8000), is_error: (it.exit_code || 0) !== 0 }] }),
-          ],
-        };
-      }
-      if (it.type === 'file_change') {
-        const id = it.id || randomUUID();
-        const paths = (it.changes || []).map(c => c.path).filter(Boolean).join(', ');
-        return {
-          lines: [
-            mk('assistant', { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Edit', input: { file_path: paths || 'files' } }] }),
-            mk('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: it.status || 'Applied', is_error: it.status === 'failed' }] }),
-          ],
-        };
-      }
+  if (m.role !== 'assistant') return [];
+  const content = [];
+  for (const b of blocks) {
+    if (b?.type === 'text' && b.text?.trim()) content.push({ type: 'text', text: b.text });
+    else if (b?.type === 'thinking' && b.thinking?.trim()) content.push({ type: 'thinking', thinking: b.thinking });
+    else if (b?.type === 'toolCall') {
+      const name = toolName('pi', b.name || 'Tool');
+      content.push({ type: 'tool_use', id: b.id, name, input: toolInput(name, b.arguments || {}) });
     }
-    return { lines: [] };
   }
+  if (m.stopReason === 'error' && m.errorMessage) content.push({ type: 'text', text: `Error: ${m.errorMessage}` });
+  if (!content.length) return [];
+  const u = m.usage;
+  const usage = u && { input_tokens: u.input || 0, cache_read_input_tokens: u.cacheRead || 0, cache_creation_input_tokens: u.cacheWrite || 0, output_tokens: u.output || 0 };
+  return [mkLine(cwd, 'assistant', { role: 'assistant', ...(m.model && { model: m.model }), content, ...(usage && { usage }) }, ts)];
+}
 
-  // OpenCode `opencode run --format json` events.
-  if (h === 'opencode' && obj) {
-    const part = obj.part || obj;
-    if (obj.type === 'text' && part.text) return { lines: [mk('assistant', { role: 'assistant', content: [{ type: 'text', text: part.text }] })], reply: String(part.text).trim() };
-    if (obj.type === 'tool_use' && part.tool) {
-      const id = part.callID || part.id || randomUUID();
-      const name = toolName('opencode', part.tool);
-      const input = toolInput(name, part.state?.input || {});
-      const lines = [mk('assistant', { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] })];
-      if (part.state?.output !== undefined || part.state?.error) {
-        lines.push(mk('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: String(part.state.error || part.state.output || '').slice(0, 8000), is_error: !!part.state.error }] }));
-      }
-      return { lines };
+/** The newest .jsonl file in [dir] and its subfolders (not a pi subagent file: <chat>/<agent>.jsonl next to <chat>.jsonl). */
+function newestJsonl(dir) {
+  let best = null;
+  const walk = (d, depth) => {
+    let names = [];
+    try { names = readdirSync(d); } catch { return; }
+    for (const f of names) {
+      const path = join(d, f);
+      let st;
+      try { st = statSync(path); } catch { continue; }
+      if (st.isDirectory() && depth < 1) walk(path, depth + 1);
+      else if (f.endsWith('.jsonl') && !existsSync(`${dirname(path)}.jsonl`) && (!best || st.mtimeMs > best.m)) best = { path, m: st.mtimeMs };
     }
-    return { lines: [] };
-  }
+  };
+  walk(dir, 0);
+  return best?.path || null;
+}
 
-  // Antigravity `agy -p --output-format stream-json` events.
-  if (h === 'antigravity' && obj) {
-    if (obj.type === 'assistant' || obj.type === 'message') {
-      const text = obj.content || obj.text || obj.response || '';
-      if (text) return { lines: [mk('assistant', { role: 'assistant', content: [{ type: 'text', text: String(text) }] })], reply: String(text).trim(), ...(obj.model && { model: obj.model }) };
-    }
-    if (obj.type === 'tool_use' || obj.type === 'tool_call') {
-      const id = obj.id || obj.tool_use_id || randomUUID();
-      const name = toolName('agy', obj.name || obj.tool || 'Tool');
-      return { lines: [mk('assistant', { role: 'assistant', content: [{ type: 'tool_use', id, name, input: toolInput(name, obj.input || obj.args || {}) }] })] };
-    }
-    if (obj.type === 'tool_result') {
-      return { lines: [mk('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: obj.tool_use_id || obj.id || '', content: String(obj.output ?? obj.content ?? '').slice(0, 8000), is_error: !!obj.is_error }] })] };
-    }
-    if (obj.response && obj.status) {
-      const text = String(obj.response).trim();
-      return { lines: text ? [mk('assistant', { role: 'assistant', content: [{ type: 'text', text }] })] : [], ...(text && { reply: text }) };
-    }
-    return { lines: [] };
-  }
+/** Reads the complete lines that the newest .jsonl file in [dir] got since the last call. */
+function jsonlTail(dir) {
+  const t = { file: null, off: 0, rest: '' };
+  return () => {
+    const file = newestJsonl(dir);
+    if (!file) return [];
+    if (file !== t.file) Object.assign(t, { file, off: 0, rest: '' });
+    let size = 0;
+    try { size = statSync(file).size; } catch { return []; }
+    if (size <= t.off) return [];
+    const buf = Buffer.alloc(size - t.off);
+    let fd;
+    try { fd = openSync(file, 'r'); readSync(fd, buf, 0, buf.length, t.off); } catch { return []; } finally { if (fd !== undefined) closeSync(fd); }
+    t.off = size;
+    const lines = (t.rest + buf.toString('utf8')).split('\n');
+    t.rest = lines.pop();
+    return lines.filter(Boolean);
+  };
+}
 
-  // pi / Oh My Pi `--mode json` events.
-  if ((h === 'pi' || h === 'pimono') && obj) {
-    if (obj.type === 'message_end' && obj.message?.role === 'assistant') {
-      const blocks = Array.isArray(obj.message.content) ? obj.message.content : [];
-      const text = blocks.filter(b => b?.type === 'text').map(b => b.text).join('\n').trim();
-      if (text) return { lines: [mk('assistant', { role: 'assistant', model: obj.message.model, content: [{ type: 'text', text }] })], reply: text, ...(obj.message.model && { model: obj.message.model }) };
-    }
-    if (obj.type === 'tool_execution_end' && obj.toolCallId) {
-      const name = toolName('pi', obj.toolName || 'Tool');
-      return {
-        lines: [
-          mk('assistant', { role: 'assistant', content: [{ type: 'tool_use', id: obj.toolCallId, name, input: toolInput(name, obj.args || {}) }] }),
-          mk('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: obj.toolCallId, content: String(obj.result?.content?.[0]?.text || obj.result || '').slice(0, 8000), is_error: !!obj.isError }] }),
-        ],
-      };
-    }
-    return { lines: [] };
-  }
+const groupAlive = pid => { try { process.kill(-pid, 0); return true; } catch (e) { return e?.code === 'EPERM'; } };
 
-  // Fallback plain text (e.g. hermes or unstructured output).
-  if (!obj) {
-    return { lines: [mk('assistant', { role: 'assistant', content: [{ type: 'text', text: trimmed }] })], reply: trimmed };
+/**
+ * Stop the process group [pid] (a delegate runs as the leader of its own group): SIGTERM to the group, then SIGKILL to what
+ * is left after [graceMs]. So the tool commands and MCP servers of the agent end too. A pid that leads no group (a run of an
+ * older mttyd) gets the signals alone. Resolves when the group is gone or got SIGKILL.
+ */
+export function killGroup(pid, graceMs = 2000) {
+  if (!Number.isInteger(pid) || pid <= 1) return Promise.resolve(false);
+  let target = -pid;
+  try { process.kill(target, 'SIGTERM'); } catch {
+    target = pid;
+    try { process.kill(pid, 'SIGTERM'); } catch { return Promise.resolve(false); }
   }
-  return { lines: [] };
+  const alive = () => (target < 0 ? groupAlive(pid) : pidAlive(pid));
+  const t0 = Date.now();
+  return new Promise(done => {
+    const tick = () => {
+      if (!alive()) return done(true);
+      if (Date.now() - t0 >= graceMs) { try { process.kill(target, 'SIGKILL'); } catch {} return done(true); }
+      setTimeout(tick, 50);
+    };
+    tick();
+  });
+}
+
+/**
+ * Run one delegate: write its metadata and transcript to [root]/<session>/<id>.{meta.json,jsonl} while it works.
+ * The agent runs in its own process group: [stop] (and stopDelegate) end it with its children.
+ * Returns { pid, stop(), done: Promise<{ code, reply, error }> }.
+ */
+export function runDelegate({ session, id, harness, prompt, role = '', model = null, effort = null, cwd = process.cwd(), root = DELEGATES_DIR, program, graceMs = 2000 }) {
+  const dir = join(root, session);
+  mkdirSync(dir, { recursive: true });
+  const logFile = join(dir, `${id}.jsonl`);
+  const work = join(dir, `${id}.run`);
+  const cmd = delegateCommand(harness, { prompt, model, effort, work, program });
+  if (cmd.source) mkdirSync(cmd.source, { recursive: true });
+  const meta = {
+    id, session, harness, role: role || prompt.split('\n')[0].slice(0, 60),
+    // Start of normalized prompt + sha1 prefix: matches parent tool_use while running or after MCP timeout.
+    head: promptHead(prompt), promptHash: promptHash(prompt),
+    model: model || null, effort: effort || null, cwd,
+    done: false, error: null, startedAt: Date.now(), endedAt: null, pid: process.pid, result: '',
+  };
+  saveDelegateMeta(session, meta, root);
+  const append = lines => { if (lines.length) appendFileSync(logFile, lines.map(l => JSON.stringify(l) + '\n').join('')); };
+  // First bubble in SubagentScreen is the delegated task prompt.
+  append([mkLine(cwd, 'user', { role: 'user', content: prompt })]);
+  const setModel = m => { if (m && m !== meta.model) { meta.model = m; saveDelegateMeta(session, meta, root); } };
+
+  let reply = '', live = '', liveLast = '', stderr = '', outcome = null, promptSeen = false;
+  const keep = l => {
+    // The bridge writes the prompt into its transcript as well: the log has it already.
+    if (!promptSeen && l?.type === 'user' && typeof l.message?.content === 'string' && l.message.content.trim() === prompt.trim()) { promptSeen = true; return false; }
+    return l?.type === 'user' || l?.type === 'assistant';
+  };
+  const tail = cmd.source ? jsonlTail(cmd.source) : null;
+  const pull = () => {
+    if (!tail) return;
+    const lines = [];
+    for (const raw of tail()) {
+      if (cmd.kind === 'pi') lines.push(...piSessionLines(raw, cwd));
+      else { try { lines.push(JSON.parse(raw)); } catch {} }
+    }
+    const kept = lines.filter(keep);
+    for (const l of kept) {
+      if (l.type !== 'assistant') continue;
+      const t = textOfBlocks(l.message?.content);
+      if (t) reply = t;
+      if (l.message?.model) setModel(l.message.model);
+    }
+    append(kept);
+  };
+
+  const child = spawn(cmd.bin, cmd.args, { cwd, env: cmd.env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+  meta.pid = child.pid || process.pid;
+  saveDelegateMeta(session, meta, root);
+  child.stdin.on('error', () => {});
+  child.stdin.write(cmd.stdin);
+  if (cmd.kind === 'claude') child.stdin.end();
+  const poll = tail ? setInterval(pull, 700) : null;
+  let stopping = null;
+  const stop = () => (stopping ||= killGroup(child.pid, graceMs));
+
+  child.stderr.on('data', d => { stderr = (stderr + d).slice(-4000); });
+  createInterface({ input: child.stdout }).on('line', line => {
+    if (cmd.kind === 'claude') {
+      const p = claudeStreamLine(line);
+      setModel(p.model);
+      if (p.reply) reply = p.reply;
+      append(p.lines);
+      return;
+    }
+    let o;
+    try { o = JSON.parse(line); } catch { return; }
+    if (!o || typeof o !== 'object') return;
+    if (o.type === 'system' && o.model) setModel(o.model);
+    // The live text: the reply when the transcript has none (pi writes its session file on its own schedule).
+    if (o.type === 'stream_event' && o.event?.type === 'content_block_start') { if (live.trim()) liveLast = live; live = ''; }
+    if (o.type === 'stream_event' && o.event?.delta?.type === 'text_delta') live += o.event.delta.text || '';
+    // A question of the agent (a pi extension dialog, a permission): no one is there to answer it.
+    if (o.type === 'control_request' && o.request_id != null) {
+      child.stdin.write(JSON.stringify({ type: 'control_response', response: { request_id: o.request_id, response: { behavior: 'deny', message: 'A delegate cannot ask the user.' } } }) + '\n');
+    }
+    if (o.type === 'result' && !outcome) {
+      outcome = { error: o.is_error ? (String(o.result || '').trim() || 'Error') : null };
+      pull();
+      stop(); // one task, one turn: the bridge and the agent end with their group
+    }
+  });
+
+  const done = new Promise(resolve => {
+    let ended = false;
+    const finish = (code, signal, spawnError) => {
+      if (ended) return;
+      ended = true;
+      if (poll) clearInterval(poll);
+      pull();
+      if (!reply) reply = (live.trim() || liveLast).trim();
+      let error = spawnError || null;
+      if (!error && outcome) error = outcome.error;
+      else if (!error && cmd.kind === 'claude' && code !== 0) error = signal ? `Killed (${signal})` : (stderr.trim().split('\n').pop() || `Exit ${code}`);
+      else if (!error && !outcome && cmd.kind !== 'claude') error = signal ? `Killed (${signal})` : (stderr.trim().split('\n').pop() || `Exit ${code}`);
+      // stopDelegate wrote its own reason first: keep it.
+      let disk = null;
+      try { disk = JSON.parse(readFileSync(join(dir, `${id}.meta.json`), 'utf8')); } catch {}
+      if (disk?.done && disk.error) error = disk.error;
+      Object.assign(meta, { done: true, endedAt: disk?.done && disk.endedAt ? disk.endedAt : Date.now(), result: reply.slice(0, 4000), error, model: meta.model || disk?.model || null });
+      saveDelegateMeta(session, meta, root);
+      resolve({ code: error ? (cmd.kind === 'claude' && code ? code : 1) : 0, reply, error });
+    };
+    child.on('error', e => finish(1, null, e.message));
+    child.on('close', (code, signal) => finish(code, signal));
+  });
+  return { pid: child.pid, stop, done };
 }
 
 function pidAlive(pid) {
@@ -410,15 +522,14 @@ function findToolCallInTranscript(text, toolId) {
 }
 
 /** Stop a running delegate [id] of [session]. Returns true if found. */
-export function stopDelegate(session, id, root = DELEGATES_DIR) {
+export function stopDelegate(session, id, root = DELEGATES_DIR, graceMs = 2000) {
   if (!SAFE_ID.test(session || '') || !SAFE_ID.test(id || '')) return false;
   const metaPath = join(root, session, `${id}.meta.json`);
   if (!existsSync(metaPath)) return false;
   let meta;
   try { meta = JSON.parse(readFileSync(metaPath, 'utf8')); } catch { return false; }
-  if (meta.pid && pidAlive(meta.pid)) {
-    try { process.kill(meta.pid, 'SIGTERM'); } catch {}
-  }
+  // The agent leads its own process group: its tool commands and MCP servers end with it.
+  if (meta.pid && !meta.done) killGroup(meta.pid, graceMs);
   meta.done = true;
   meta.error = 'Stopped by user';
   meta.endedAt = Date.now();

@@ -1,10 +1,10 @@
 // The feature table of each kind of agent (docs/HARNESSES.md). Pure data, no I/O.
 // Each part is a value that says how mttyd does it for that agent, or unsupported(reason). A part that differs between the
-// terminal (TUI) and chat only is { terminal, chat }. There is no default: a kind must name every part (agents.test.js checks it).
+// terminal (TUI) and chat only is { terminal, chat }. A terminal window is a plain terminal: its chat parts are unsupported. There is no default: a kind must name every part (agents.test.js checks it).
 // server.js dispatches on these values (adapterOf), and the app gets the `caps` booleans from them.
 
 /** The parts of an adapter. */
-export const PARTS = ['terminal', 'chat', 'conversation', 'live', 'switchTo', 'subagents', 'attach', 'stop', 'setModel', 'setEffort', 'slash', 'history', 'resume'];
+export const PARTS = ['terminal', 'chat', 'conversation', 'live', 'subagents', 'attach', 'stop', 'setModel', 'setEffort', 'slash', 'history', 'resume'];
 
 /** A part that the agent does not have, with the reason (the error text of a request for it). */
 export const unsupported = reason => Object.freeze({ unsupported: String(reason) });
@@ -13,40 +13,84 @@ export const isUnsupported = v => !!v && typeof v === 'object' && typeof v.unsup
 const both = (terminal, chat) => ({ terminal, chat });
 const NO_CHAT = unsupported('This agent has no chat-only mode');
 const NO_TUI = unsupported('DeepSeek Harness has no terminal');
-const ACP_TUI_STORE = unsupported('This agent writes no chat that mttyd can read in its terminal');
-const ACP_STOP = both('Escape', 'interrupt');
+// A terminal window is a plain terminal: mttyd reads no chat from it and drives no screen of it.
+const TUI_PLAIN = unsupported('A terminal window shows only its terminal: use the agent in it');
+const TUI_MODEL = unsupported('Change the model in the terminal of the agent');
+const TUI_EFFORT = unsupported('Change the effort in the terminal of the agent');
 
-// An ACP agent in chat only: acp-bridge.mjs. Its terminal (if it has one) is a plain TUI. [store]: the store of the chat in chat
-// only: 'bridge' is the transcript that the bridge writes (the agent has no store that mttyd can read).
-// [effort]: the agent has an ACP thinking level (configOptions category thought_level) in chat only. Checked live for Antigravity only.
-const acp = (name, { tui = true, store = 'bridge', subagents, tuiStore = ACP_TUI_STORE, switchTo, tuiResume, effort = false } = {}) => ({
-  terminal: tui ? true : NO_TUI,
-  chat: true,
-  conversation: both(tui ? tuiStore : NO_TUI, store),
-  live: both(unsupported(`${name} shows no live text in its terminal`), 'stream'),
-  switchTo: switchTo || both(unsupported(`${name} has no shared chat between chat only and the terminal`), unsupported(`${name} has no shared chat between the terminal and chat only`)),
-  subagents: subagents || unsupported(`${name} has no subagents that mttyd can read`),
-  attach: { terminal: tui ? 'mention' : NO_TUI, chat: 'path' },
-  stop: tui ? ACP_STOP : both(NO_TUI, 'interrupt'),
-  setModel: both(tui ? 'slash' : NO_TUI, 'control'),
-  setEffort: effort ? both(unsupported(`Set the thinking level of ${name} in its terminal`), 'control') : unsupported(`${name} has no effort level`),
-  slash: true,
-  history: true,
-  resume: both(tuiResume || (tui ? unsupported(`${name} resumes a chat only in chat only mode`) : NO_TUI), 'acp'),
-});
+/**
+ * The ACP agents of chat only (acp-bridge.mjs), one row each. mttyd builds the command of the bridge from the row
+ * (acpHeadlessCommand in server.js), and the bridge reads the row of MTTY_ACP_AGENT for its name and its rules.
+ * - program, args: the ACP server. npm: a package in the npm prefix ~/.local whose main file runs through node (codex-acp).
+ * - script: a script of mttyd in ~/.config/mtty that runs the program (agy.sh: the Google key of mtty).
+ * - path: folders that go before PATH. envFiles: the key files of mtty (~/.config/mtty/<name>.env) that the command loads.
+ * - env: more variables for the agent.
+ * - store: where mttyd reads the chat. 'bridge': the transcript of the bridge (the agent keeps no store that mttyd reads).
+ *   Any other value names the store of the agent; the bridge then writes only its notes (MTTY_AGY_NOTES_ONLY).
+ * - slug: the name of the folder of the bridge transcripts (~/.local/share/mtty/<slug>-chat) and of the model list file
+ *   (~/.cache/mtty/<slug>-models.json).
+ * - auth: 'acp' (the agent signs in over ACP `authenticate`; else the Sign In button opens its login command in a terminal
+ *   window), or 'key' (a key in an env file: AGENT_KEYS in server.js).
+ * - models: 'bridge' (the list that the bridge saved at the last start), 'codex' (the model cache of Codex), 'opencode' (the
+ *   model list of OpenCode).
+ * - list: History asks the agent for its sessions (session/list), because mttyd reads no store of it.
+ * - steer: a prompt during a turn goes in at once (the agent steers the turn), else the bridge queues it.
+ * - modeAlias: an app permission mode as the mode id of the agent (OpenCode names its default mode "build").
+ * - planOption: the configOptions category that holds plan mode (Codex: collaboration_mode), for an agent with no "plan" mode.
+ * - signIn: the error text of a chat that did not start for want of a sign-in. The app shows Sign In under it.
+ */
+export const ACP_AGENTS = {
+  // agy.sh (written by mttyd) runs agy with the Google key of mtty; MTTY_AGY_TRUST: the folder of the chat is trusted.
+  antigravity: { name: 'Antigravity', slug: 'agy', program: 'agy', args: ['acp'], script: 'agy.sh', envFiles: ['omp', 'opencode'], env: { MTTY_AGY_TRUST: '1' }, store: 'bridge', auth: 'acp', models: 'bridge', steer: true },
+  hermes: { name: 'Hermes', slug: 'hermes', program: 'hermes', args: ['acp'], envFiles: ['omp', 'opencode'], store: 'hermes', auth: 'acp', models: 'bridge' },
+  cursor: { name: 'Cursor', slug: 'cursor', program: 'cursor-agent', args: ['acp'], envFiles: ['omp', 'opencode'], store: 'bridge', auth: 'acp', models: 'bridge', list: true },
+  grok: { name: 'Grok', slug: 'grok', program: 'grok', args: ['agent', 'stdio'], envFiles: ['omp', 'opencode'], store: 'bridge', auth: 'acp', models: 'bridge', list: true },
+  // bwrap and Landlock cannot run under fastroot: the dsh sandbox refuses every command. Full access runs them, and dsh then asks
+  // no permission (no session/request_permission).
+  deepseek: { name: 'DeepSeek', slug: 'deepseek', program: 'dsh', args: ['--profile', 'acp'], envFiles: ['omp', 'opencode'], env: { DSH_PERMISSION_MODE: 'danger-full-access' }, store: 'bridge', auth: 'key', models: 'bridge', list: true,
+    signIn: 'DeepSeek Harness has no key. Put DEEPSEEK_API_KEY in ~/.dsh/.env, or a provider in ~/.dsh/cordis.patch.yml.' },
+  opencode: { name: 'OpenCode', slug: 'opencode', program: 'opencode', args: ['acp'], path: ['$HOME/.opencode/bin'], envFiles: ['opencode'], store: 'opencode', auth: 'acp', models: 'opencode', modeAlias: { default: 'build', manual: 'build' } },
+  // codex-acp (npm @agentclientprotocol/codex-acp) runs `codex app-server` of CODEX_PATH: the Codex of Settings, Agents. The
+  // Codex sandbox (bubblewrap) does not run under fastroot, so the session starts in full access (danger-full-access).
+  codex: { name: 'Codex', slug: 'codex', program: 'codex-acp', npm: { pkg: '@agentclientprotocol/codex-acp', main: 'dist/index.js' }, args: [],
+    env: { INITIAL_AGENT_MODE: 'agent-full-access', CODEX_PATH: '$HOME/.local/bin/codex' }, store: 'codex', auth: 'acp', models: 'codex', planOption: 'collaboration_mode' },
+};
+const signInText = name => `${name} is not signed in. Tap Sign In.`;
+/** The error text of a chat of [kind] that did not start for want of a sign-in. */
+export const acpSignIn = kind => ACP_AGENTS[kind]?.signIn || signInText(ACP_AGENTS[kind]?.name || 'The agent');
 
-// pi and Oh My Pi. Chat only runs `--mode rpc` through pi-rpc-bridge.mjs on the same session folder: one store for both modes.
+// An ACP agent in chat only: acp-bridge.mjs, with the row of ACP_AGENTS. Its terminal (if it has one) is a plain TUI.
+// [effort]: the agent has an ACP thinking level (configOptions category thought_level) in chat only.
+// [subagents]: how mttyd reads the subagents of a chat. [tuiResume]: the terminal resumes a chat of the same store.
+const acp = (kind, { tui = true, subagents, tuiResume, effort = false } = {}) => {
+  const name = ACP_AGENTS[kind].name;
+  return {
+    terminal: tui ? true : NO_TUI,
+    chat: true,
+    conversation: both(tui ? TUI_PLAIN : NO_TUI, ACP_AGENTS[kind].store),
+    live: both(tui ? TUI_PLAIN : NO_TUI, 'stream'),
+    subagents: subagents || unsupported(`${name} has no subagents that mttyd can read`),
+    attach: { terminal: tui ? 'mention' : NO_TUI, chat: 'path' },
+    stop: both(tui ? 'Escape' : NO_TUI, 'interrupt'),
+    setModel: both(tui ? TUI_MODEL : NO_TUI, 'control'),
+    setEffort: effort ? both(tui ? TUI_EFFORT : NO_TUI, 'control') : unsupported(`${name} has no effort level`),
+    slash: true,
+    history: true,
+    resume: both(tuiResume || (tui ? unsupported(`${name} resumes a chat only in chat only mode`) : NO_TUI), 'acp'),
+  };
+};
+
+// pi and Oh My Pi. Chat only runs `--mode rpc` through pi-rpc-bridge.mjs on the session folder of the window.
 const PI = {
   terminal: true,
   chat: true,
-  conversation: both('pi', 'pi'),
-  live: both('pi-socket', 'stream'),
-  switchTo: both('resume', 'resume'),
+  conversation: both(TUI_PLAIN, 'pi'),
+  live: both(TUI_PLAIN, 'stream'),
   subagents: 'pi',
   attach: both('mention', 'path'),
   stop: both('Escape', 'interrupt'),
-  setModel: both('slash', 'control'),
-  setEffort: both('pi', 'control'),
+  setModel: both(TUI_MODEL, 'control'),
+  setEffort: both(TUI_EFFORT, 'control'),
   slash: true,
   history: true,
   resume: both('pi', 'pi'),
@@ -57,7 +101,6 @@ const PLAIN = reason => ({
   chat: NO_CHAT,
   conversation: unsupported(reason),
   live: unsupported(reason),
-  switchTo: unsupported(reason),
   subagents: unsupported(reason),
   attach: both('mention', NO_CHAT),
   stop: unsupported(reason),
@@ -69,61 +112,31 @@ const PLAIN = reason => ({
 });
 
 export const AGENT_PARTS = {
+  // Chat only runs the real `claude -p` with stream-json in and out (headless.js).
   claude: {
     terminal: true,
     chat: true,
-    conversation: both('claude', 'claude'),
-    live: both('screen', 'stream'),
-    switchTo: both('resume', 'resume'),
+    conversation: both(TUI_PLAIN, 'claude'),
+    live: both(TUI_PLAIN, 'stream'),
     subagents: 'claude',
     attach: both('paste', 'base64'),
     stop: both('Escape', 'interrupt'),
-    setModel: both('slash', 'control'),
-    setEffort: both('slash', 'slash'),
+    setModel: both(TUI_MODEL, 'control'),
+    setEffort: both(TUI_EFFORT, 'slash'),
     slash: true,
     history: true,
     resume: both('claude', 'claude'),
   },
-  codex: {
-    terminal: true,
-    chat: true,
-    conversation: both('codex', 'codex'),
-    live: both(unsupported('Codex shows no live text in its terminal'), 'stream'),
-    // switchTo is { terminal: the way to the terminal, chat: the way to chat only }. 'resume': the other mode resumes the
-    // conversation id (switchInterface in server.js).
-    switchTo: both('resume', 'resume'),
-    // spawn_agent: the output names the thread of the child, which has its own rollout (codexSubagent in server.js).
-    subagents: 'codex',
-    attach: both('paste', 'path'),
-    stop: both('Escape', 'interrupt'),
-    setModel: both('codex-tui', 'control'),
-    setEffort: both('codex-tui', 'control'),
-    slash: true,
-    history: true,
-    resume: both('codex', 'codex'),
-  },
-  opencode: {
-    terminal: true,
-    chat: true,
-    conversation: both('opencode', 'opencode'),
-    live: both('db', 'stream'),
-    switchTo: both('resume', 'resume'),
-    subagents: 'opencode',
-    attach: both('paste', 'path'),
-    stop: both('Escape', 'interrupt'),
-    setModel: both('opencode-tui', 'control'),
-    setEffort: both('opencode-tui', 'control'),
-    slash: true,
-    history: true,
-    resume: both('opencode', 'opencode'),
-  },
+  // spawn_agent: the output names the thread of the child, which has its own rollout (codexSubagent in server.js).
+  codex: acp('codex', { subagents: 'codex', tuiResume: 'codex', effort: true }),
+  opencode: acp('opencode', { subagents: 'opencode', tuiResume: 'opencode', effort: true }),
   pi: PI,
-  hermes: acp('Hermes', { tuiStore: 'hermes', store: 'hermes', subagents: 'hermes', switchTo: both('resume', 'resume'), tuiResume: 'hermes' }),
-  // agy --conversation resumes an ACP session in the terminal; the conversation of a terminal window comes from its index.
-  antigravity: acp('Antigravity', { subagents: 'agy', effort: true, switchTo: both('resume', 'resume'), tuiResume: 'agy', tuiStore: 'agy' }),
-  cursor: acp('Cursor'),
-  grok: acp('Grok', { effort: true }),
-  deepseek: acp('DeepSeek', { tui: false }),
+  hermes: acp('hermes', { subagents: 'hermes', tuiResume: 'hermes' }),
+  // agy --conversation resumes an ACP session in the terminal.
+  antigravity: acp('antigravity', { subagents: 'agy', effort: true, tuiResume: 'agy' }),
+  cursor: acp('cursor'),
+  grok: acp('grok', { effort: true }),
+  deepseek: acp('deepseek', { tui: false }),
   shell: PLAIN('A shell is not an agent'),
   custom: PLAIN('mttyd does not know this harness: it runs as harness.json says'),
 };
@@ -156,16 +169,12 @@ const has = (kind, part, mode) => {
 
 /**
  * The capability booleans of the protocol (`caps` of a session and of an agent). [mode]: 'terminal' or 'chat' for a running
- * session (a switch then means: to the other mode), null for the agent as a whole. A missing key means false in the app.
+ * session, null for the agent as a whole. A missing key means false in the app.
  */
 export function capsOf(kind, mode = null) {
-  const other = mode === 'chat' ? 'terminal' : 'chat';
   return {
     chat: has(kind, 'chat'),
     terminal: has(kind, 'terminal'),
-    // mttyd reads the chat of a terminal window (the chat view of the old way in the app).
-    terminalChat: has(kind, 'conversation', 'terminal'),
-    switch: mode ? has(kind, 'switchTo', other) && has(kind, other) : has(kind, 'switchTo'),
     attach: has(kind, 'attach', mode),
     model: has(kind, 'setModel', mode),
     effort: has(kind, 'setEffort', mode),

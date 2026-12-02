@@ -1,12 +1,15 @@
-// Chat-only Antigravity, Hermes, Cursor, Grok and DeepSeek: a bridge between `agy acp`, `hermes acp`, `cursor-agent acp`, `grok agent stdio` or `dsh --profile acp` (ACP: JSON-RPC lines on stdio, protocol 1) and mttyd.
+// Chat-only Antigravity, Hermes, Cursor, Grok, DeepSeek, OpenCode and Codex: a bridge between an ACP agent (JSON-RPC lines on
+// stdio, protocol 1) and mttyd. The row of the agent in ACP_AGENTS (agents.js) names its program, its arguments and its rules.
 // mttyd talks to it as it talks to `claude -p --input-format stream-json --output-format stream-json`: user messages and control
 // requests in on stdin, stream events out on stdout. The bridge also writes the chat as a Claude-format transcript
 // (MTTY_TRANSCRIPT_DIR/<session id>.jsonl) that mttyd follows. Facts: docs/ANTIGRAVITY.md.
 // An agent with its own store that mttyd reads (Hermes: ~/.hermes/state.db) gets MTTY_AGY_NOTES_ONLY=1: the transcript
 // then has only the replies to the slash commands of the bridge.
-// Env: MTTY_AGY_MODEL (a model id such as gemini-3.8-flash), MTTY_AGY_MODE (bypass: allow every action; acceptEdits, plan, auto: that
-// mode of the agent, if it has it; else the app asks), MTTY_AGY_EFFORT (a thinking level: low, medium, high),
-// MTTY_AGY_COMMAND (the program, default agy; the tests use a fake one), MTTY_AGY_ARGS (its arguments, default acp), MTTY_AGY_RESUME (a session id: session/load continues it),
+// Env: MTTY_ACP_AGENT (the kind: a key of ACP_AGENTS, default antigravity), MTTY_AGY_MODEL (a model id such as gemini-3.8-flash),
+// MTTY_AGY_MODE (bypass: allow every action; acceptEdits, plan, auto: that mode of the agent, if it has it; else the app asks),
+// MTTY_AGY_EFFORT (a thinking level: low, medium, high), MTTY_AGY_COMMAND (the program instead of the one of the row; the tests
+// use a fake one), MTTY_AGY_ARGS (its arguments instead of the ones of the row, split as a shell splits words, with no shell),
+// MTTY_AGY_RESUME (a session id: session/load continues it),
 // MTTY_AGY_MODELS (a file: the bridge writes the model list there, for the model list of the app),
 // MTTY_AGY_MCP (an MCP config file: its servers go to each session).
 import { spawn } from 'node:child_process';
@@ -18,6 +21,8 @@ import { homedir, tmpdir } from 'node:os';
 import { agyScheduleInput, knownTool, toolName } from './tools.js';
 import { agyEndNotice, agySubagents, agyTaskEnds, agyTaskNotice } from './agy-subagents.js';
 import { userAcpConfig } from './mcp.mjs';
+import { ACP_AGENTS, acpSignIn } from './agents.js';
+import { envFile, shellWords } from './text.js';
 
 
 /** Pure: the Claude tool name and input of an ACP tool call. */
@@ -236,9 +241,72 @@ export const planTodos = entries => (Array.isArray(entries) ? entries : []).filt
 export function keepTail(text, limit) {
   const b = Buffer.from(text);
   if (b.length <= limit) return text;
-  let i = b.length - limit;
+  return tailText(b, limit);
+}
+// The last [limit] bytes of [b] as text, cut at a character boundary.
+const tailText = (b, limit) => {
+  let i = Math.max(0, b.length - limit);
   while (i < b.length && (b[i] & 0xc0) === 0x80) i++;
   return b.subarray(i).toString();
+};
+
+/**
+ * The output of a client terminal: the newest [limit] bytes. A chunk is kept as it came (no copy of the whole output for each
+ * chunk), and old chunks go once the newer ones hold [limit] bytes. text(max) joins only the chunks that the newest [max] bytes
+ * need, so the live view of a long command costs the size of the view, not of the output. Bytes go in as they came, so a
+ * character that two chunks split is whole in the text.
+ */
+export function tailBuffer(limit) {
+  const parts = [];
+  let bytes = 0, dropped = false;
+  return {
+    push(d) {
+      let b = Buffer.isBuffer(d) ? d : Buffer.from(String(d));
+      if (!b.length) return;
+      if (b.length > limit) { b = Buffer.from(b.subarray(b.length - limit)); dropped = true; }
+      parts.push(b);
+      bytes += b.length;
+      while (parts.length > 1 && bytes - parts[0].length >= limit) { bytes -= parts.shift().length; dropped = true; }
+    },
+    text(max = limit) {
+      const want = Math.min(max, limit);
+      const take = [];
+      let n = 0;
+      for (let i = parts.length - 1; i >= 0 && n < want; i--) { take.unshift(parts[i]); n += parts[i].length; }
+      const b = take.length === 1 ? take[0] : Buffer.concat(take);
+      return b.length > want ? tailText(b, want) : b.toString();
+    },
+    /** Output went: more came than [limit] bytes. */
+    get truncated() { return dropped || bytes > limit; },
+    get bytes() { return Math.min(bytes, limit); },
+  };
+}
+
+/** The script that an agent runs as $BROWSER or xdg-open: it adds the link to the file of $MTTY_AUTH_URL_FILE. No path is in the text. */
+export const OPENER_SCRIPT = '#!/bin/sh\nprintf \'%s\\n\' "$1" >> "$MTTY_AUTH_URL_FILE"\n';
+
+/**
+ * The program, the arguments and the env of the ACP agent [kind] (a key of ACP_AGENTS; unknown: antigravity). MTTY_AGY_COMMAND
+ * and MTTY_AGY_ARGS of [env] override the row. A script of mttyd (agy.sh) runs through sh when it exists. A program from npm
+ * (codex-acp) runs as `node <main file>` from the npm prefix ~/.local, so no PATH lookup and no npx. A program that ends in .js
+ * or .mjs runs through node. The key files of the row (~/.config/mtty/<name>.env) and the env of the row come on top of [env];
+ * $HOME in a value of the row is the home folder.
+ */
+export function agentSpawn(kind, env = process.env, { exists = existsSync, read = f => readFileSync(f, 'utf8'), node = process.execPath } = {}) {
+  const row = ACP_AGENTS[kind] || ACP_AGENTS.antigravity;
+  const home = env.HOME || homedir();
+  const conf = join(home, '.config', 'mtty');
+  const expand = v => String(v).replace(/\$HOME\b/g, home);
+  const script = row.script && exists(join(conf, row.script)) ? join(conf, row.script) : null;
+  const npmMain = row.npm ? join(home, '.local', 'lib', 'node_modules', row.npm.pkg, row.npm.main) : null;
+  let command = env.MTTY_AGY_COMMAND || (script ? 'sh' : npmMain && exists(npmMain) ? npmMain : row.program);
+  let args = env.MTTY_AGY_ARGS !== undefined ? shellWords(env.MTTY_AGY_ARGS) : [...(script && !env.MTTY_AGY_COMMAND ? [script] : []), ...row.args];
+  if (/\.m?js$/.test(command)) { args = [command, ...args]; command = node; }
+  const keys = {};
+  for (const f of row.envFiles || []) { try { Object.assign(keys, envFile(read(join(conf, `${f}.env`)))); } catch {} }
+  const extra = Object.fromEntries(Object.entries(row.env || {}).map(([k, v]) => [k, expand(v)]));
+  const path = [...(row.path || []).map(expand), join(home, '.local', 'bin'), env.PATH || ''].filter(Boolean).join(':');
+  return { command, args, env: { ...env, ...keys, ...extra, PATH: path } };
 }
 
 /**
@@ -277,6 +345,20 @@ export function acpMode(mode, modes) {
   const want = norm(mode === 'manual' ? 'default' : mode);
   return modes.ids.find(id => norm(id) === want) ?? null;
 }
+
+/**
+ * Pure: the plan switch of an agent that keeps plan mode in a configOptions select of [category] (Codex: collaboration_mode,
+ * values default and plan), or null.
+ */
+export function planOptionOf(options, category) {
+  const o = category && (options || []).find(x => x.category === category && x.type === 'select');
+  if (!o || !Array.isArray(o.options)) return null;
+  const values = o.options.map(x => String(x.value));
+  return values.includes('plan') ? { id: o.id, current: o.currentValue ?? null, values } : null;
+}
+
+/** Pure: the ACP mode id for an app permission mode, through the mode names of the row of the agent ([alias]: OpenCode build). */
+export const rowMode = (mode, modes, alias) => acpMode(alias?.[mode] || mode, modes);
 
 /** Pure: the permission mode of the app for an ACP mode id (the reverse of acpMode). An unknown id is 'default'. */
 export function appMode(id) {
@@ -475,10 +557,10 @@ function main() {
     state.thought = ''; state.text = ''; state.liveBlock = false;
   };
 
-  const cmd = process.env.MTTY_AGY_COMMAND || 'agy';
-  const agentName = () => (/hermes/.test(cmd) ? 'Hermes' : /cursor/.test(cmd) ? 'Cursor' : /grok/.test(cmd) ? 'Grok' : /dsh/.test(cmd) ? 'DeepSeek' : 'Antigravity');
-  // A .mjs command (the fake agent of the tests) runs through node: it needs no exec bit.
-  const args = (process.env.MTTY_AGY_ARGS || 'acp').split(' ');
+  const kind = ACP_AGENTS[process.env.MTTY_ACP_AGENT] ? process.env.MTTY_ACP_AGENT : 'antigravity';
+  const row = ACP_AGENTS[kind];
+  const agentName = () => row.name;
+  const spawned = agentSpawn(kind);
   // Sign-in over ACP (authenticate): an agent opens its sign-in page with $BROWSER or xdg-open. Both are a script here that
   // saves the link to a file, and the chat shows the link (signIn). The link can also come on stderr.
   const authDir = mkdtempSync(join(tmpdir(), 'mtty-acp-auth-'));
@@ -487,9 +569,10 @@ function main() {
   process.on('exit', () => { try { rmSync(authDir, { recursive: true, force: true }); } catch {} });
   // A signal ends the bridge as before, through exit, so the folder goes then too.
   for (const sig of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.once(sig, () => process.exit(128 + ({ SIGHUP: 1, SIGINT: 2, SIGTERM: 15 })[sig]));
-  writeFileSync(join(authDir, 'xdg-open'), `#!/bin/sh\nprintf '%s\\n' "$1" >> '${authUrlFile}'\n`, { mode: 0o755 });
-  const agentEnv = { ...process.env, BROWSER: join(authDir, 'xdg-open'), PATH: `${authDir}:${process.env.PATH}` };
-  const agy = cmd.endsWith('.mjs') ? spawn(process.execPath, [cmd, ...args], { cwd, env: agentEnv, stdio: ['pipe', 'pipe', 'pipe'] }) : spawn(cmd, args, { cwd, env: agentEnv, stdio: ['pipe', 'pipe', 'pipe'] });
+  // The file goes to the script in an env var: a path in the text of a shell script would need quoting.
+  writeFileSync(join(authDir, 'xdg-open'), OPENER_SCRIPT, { mode: 0o755 });
+  const agentEnv = { ...spawned.env, MTTY_AUTH_URL_FILE: authUrlFile, BROWSER: join(authDir, 'xdg-open'), PATH: `${authDir}:${spawned.env.PATH}` };
+  const agy = spawn(spawned.command, spawned.args, { cwd, env: agentEnv, stdio: ['pipe', 'pipe', 'pipe'] });
   let authErr = '';
   agy.stderr.on('data', d => { process.stderr.write(d); if (state.authing) authErr = (authErr + d).slice(-4000); });
   agy.on('exit', code => process.exit(code ?? 1));
@@ -541,7 +624,9 @@ function main() {
     if (mOpt?.current) state.model = mOpt.current;
     state.effortOpt = eOpt;
     if (md && state.modes?.config) state.modes.current = md.current;
-    return !!(mOpt || eOpt !== undefined || md);
+    const plan = planOptionOf(opts, row.planOption);
+    if (plan) state.planOpt = plan;
+    return !!(mOpt || eOpt !== undefined || md || plan);
   };
   // [resume]: session/load continues an earlier chat. The agent replays the old messages as updates first. A transcript that
   // has the chat skips them; a missing or empty one gets them (a chat begun in another client, or a lost file).
@@ -557,7 +642,7 @@ function main() {
     return res;
   };
   // The permission mode that the app shows: bypass is the bridge's own (it allows every request), the others are modes of the agent.
-  const shownMode = () => (state.bypass ? 'bypassPermissions' : state.modes ? appMode(state.modes.current) : 'default');
+  const shownMode = () => (state.bypass ? 'bypassPermissions' : state.planOpt?.current === 'plan' ? 'plan' : state.modes ? appMode(state.modes.current) : 'default');
   const writeMeta = () => {
     if (!notesOnly && state.transcript && state.model) {
       try { appendFileSync(state.transcript, JSON.stringify({ type: 'mtty-meta', model: state.model, effort: state.effortOpt?.current ?? null }) + '\n'); } catch {}
@@ -572,7 +657,14 @@ function main() {
   const setMode = async mode => {
     state.wantMode = mode;
     state.bypass = mode === 'bypassPermissions';
-    const id = state.bypass ? acpMode('default', state.modes) : acpMode(mode, state.modes);
+    // Plan mode as a config option (Codex): on for plan, off for every other mode.
+    const plan = state.planOpt;
+    const planValue = mode === 'plan' ? 'plan' : 'default';
+    if (plan && plan.current !== planValue && plan.values.includes(planValue)) {
+      await call('session/set_config_option', { sessionId: state.session, configId: plan.id, value: planValue });
+      plan.current = planValue;
+    }
+    const id = rowMode(state.bypass ? 'default' : mode === 'plan' && plan ? 'default' : mode, state.modes, row.modeAlias);
     if (id == null || id === state.modes.current) return;
     if (state.modes.config) await call('session/set_config_option', { sessionId: state.session, configId: state.modes.config, value: id });
     else await call('session/set_mode', { sessionId: state.session, modeId: id });
@@ -612,6 +704,7 @@ function main() {
       state.session = r.sessionId;
     }
     state.modes = modesOf(r);
+    state.planOpt = planOptionOf(r?.configOptions, row.planOption);
     const cat = acpModelCatalog(r);
     state.effortOpt = cat.effortOpt;
     state.modelConfig = cat.modelConfig;
@@ -638,7 +731,7 @@ function main() {
 
   // Antigravity ACP supports mid-turn steering: sending session/prompt while a turn runs injects the message after the
   // active step instead of holding until turn end. Other ACP agents queue locally until the turn finishes.
-  const canSteer = () => agentName() === 'Antigravity';
+  const canSteer = () => !!row.steer;
   const send = async message => {
     const prompt = promptOf(message.content, state.caps?.prompt);
     if (!prompt.length) { out({ type: 'result', subtype: 'success', is_error: false, result: '', session_id: state.session }); return; }
@@ -689,8 +782,9 @@ function main() {
       if (name === 'new') { askClose(); await startSession(); say(echo, 'A new conversation started.'); }
       else if (name === 'model' && args) {
         const id = state.models.find(m => m.modelId === args.trim() || m.name === args.trim())?.modelId || args.trim();
+        // setModel keeps the base model of a flattened id ("gemini-4-neon-high" sets gemini-4-neon and the level high).
         await setModel(id);
-        state.model = id; say(echo, `Model: ${id}`);
+        status(); say(echo, `Model: ${state.model}`);
       } else if (name === 'model') say(echo, `**Models** (now ${state.model})\n\n${state.models.map(m => `- \`${m.modelId}\`: ${m.name}`).join('\n')}`);
       else if (name === 'status') say(echo, ['**Status**', '', `- Model: ${state.model}`, `- Session: \`${state.session}\``, `- Folder: \`${cwd}\``].join('\n'));
       else if (name === 'add-dir') {
@@ -950,19 +1044,19 @@ function main() {
   // Client terminals (ACP terminal/*): the agent asks the bridge to run a command (Grok does; Antigravity and Cursor run their
   // own). The bridge runs it in the folder of the chat, keeps the newest output up to outputByteLimit, and sends the output
   // live to the tool card of the call that shows the terminal (tool_progress; mttyd makes it a running result item).
-  const terms = new Map(); // terminalId -> { proc, out, truncated, exit, waits, tool, limit, timer }
+  const terms = new Map(); // terminalId -> { proc, out (tailBuffer), exit, waits, tool, timer }
   let termSeq = 0;
   const liveTools = new Set(); // the tool cards that got live output: their end clears it (Grok releases the terminal first)
   const termLive = t => {
     if (!t.tool || t.timer) return;
-    t.timer = setTimeout(() => { t.timer = null; if (!t.tool) return; liveTools.add(t.tool); out({ type: 'tool_progress', tool_use_id: t.tool, output: keepTail(t.out, 4000) }); }, 250);
+    t.timer = setTimeout(() => { t.timer = null; if (!t.tool) return; liveTools.add(t.tool); out({ type: 'tool_progress', tool_use_id: t.tool, output: t.out.text(4000) }); }, 250);
   };
   const termCreate = p => {
     const env = { ...process.env, ...Object.fromEntries((p.env || []).map(e => [e.name, e.value])) };
     const where = { cwd: p.cwd || cwd, env };
     const proc = p.args?.length ? spawn(p.command, p.args, where) : spawn(p.command, { ...where, shell: true });
-    const t = { proc, out: '', truncated: false, exit: null, waits: [], tool: null, limit: p.outputByteLimit || 1_000_000, timer: null };
-    const add = d => { t.out += d; const kept = keepTail(t.out, t.limit); if (kept !== t.out) { t.out = kept; t.truncated = true; } termLive(t); };
+    const t = { proc, out: tailBuffer(p.outputByteLimit || 1_000_000), exit: null, waits: [], tool: null, timer: null };
+    const add = d => { t.out.push(d); termLive(t); };
     const end = exit => { if (t.exit) return; t.exit = exit; termLive(t); for (const w of t.waits.splice(0)) w(exit); };
     proc.stdout.on('data', add); proc.stderr.on('data', add);
     proc.on('error', e => { add(`${e.message}\n`); end({ exitCode: 127, signal: null }); });
@@ -984,14 +1078,14 @@ function main() {
     if (method === 'terminal/create') return write({ id, result: termCreate(p) });
     const t = terms.get(p.terminalId);
     if (!t) return write({ id, error: { code: -32602, message: `unknown terminal: ${p.terminalId}` } });
-    if (method === 'terminal/output') return write({ id, result: { output: t.out, truncated: t.truncated, ...(t.exit && { exitStatus: t.exit }) } });
+    if (method === 'terminal/output') return write({ id, result: { output: t.out.text(), truncated: t.out.truncated, ...(t.exit && { exitStatus: t.exit }) } });
     if (method === 'terminal/wait_for_exit') return t.exit ? write({ id, result: t.exit }) : t.waits.push(exit => write({ id, result: exit }));
     if (method === 'terminal/kill') { termKill(t); return write({ id, result: {} }); }
     if (method === 'terminal/release') { termKill(t); clearTimeout(t.timer); terms.delete(p.terminalId); return write({ id, result: {} }); }
     write({ id, error: { code: -32601, message: `unsupported: ${method}` } });
   };
   // The output of the terminal that a tool call shows: its result when the agent sends no text of its own.
-  const termText = call => (call.content || []).filter(c => c.type === 'terminal').map(c => terms.get(c.terminalId)?.out || '').join('').trim();
+  const termText = call => (call.content || []).filter(c => c.type === 'terminal').map(c => terms.get(c.terminalId)?.out.text() || '').join('').trim();
 
   const onRequest = (id, method, p) => {
     if (method.startsWith('terminal/')) return terminal(id, method, p);
@@ -1054,9 +1148,7 @@ function main() {
       const name = agentName();
       const signin = /auth|sign|login|log in|provider|api key/i.test(String(e.message));
       // The next step of each agent: the Sign In button under this error opens its sign-in page (AgentSignIn).
-      const step = { Hermes: 'Hermes is not signed in. Tap Sign In.', Cursor: 'Cursor is not signed in. Tap Sign In.', Grok: 'Grok is not signed in. Tap Sign In.',
-        Antigravity: 'Antigravity is not signed in. Tap Sign In.',
-        DeepSeek: 'DeepSeek Harness has no key. Put DEEPSEEK_API_KEY in ~/.dsh/.env, or a provider in ~/.dsh/cordis.patch.yml.' }[name];
+      const step = acpSignIn(kind);
       out({ type: 'result', subtype: 'error', is_error: true, result: signin ? step : `${name} did not start: ${e.message}` });
       setTimeout(() => process.exit(1), 300);
     });

@@ -7,11 +7,12 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
-import { toolOf, resultText, toolStep, permissionPick, commandHints, replayLines, keepTail, acpMcpServers, isPlanToggle, acpErrorText } from './acp-bridge.mjs';
+import { toolOf, resultText, toolStep, permissionPick, commandHints, replayLines, keepTail, tailBuffer, acpMcpServers, isPlanToggle, acpErrorText, agentSpawn, OPENER_SCRIPT, planOptionOf, rowMode, modesOf } from './acp-bridge.mjs';
+import { execFileSync } from 'node:child_process';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // Tests run inside mtty Antigravity sessions too: drop inherited MTTY_AGY_* overrides so each test controls bridge mode/args.
-for (const k of Object.keys(process.env)) if (k.startsWith('MTTY_AGY_')) delete process.env[k];
+for (const k of Object.keys(process.env)) if (k.startsWith('MTTY_AGY_') || k.startsWith('MTTY_ACP_')) delete process.env[k];
 
 test('toolOf and resultText map ACP tool calls to Claude tools', () => {
   assert.deepEqual(toolOf({ kind: 'execute', rawInput: { CommandLine: 'ls' } }), { name: 'Bash', input: { command: 'ls' } });
@@ -540,4 +541,87 @@ test('Antigravity mid-turn steering flushes buffered text, logs second user mess
   const lines = readFileSync(join(dir, 's1.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
   const summary = lines.map(l => (typeof l.message.content === 'string' ? l.message.content : l.message.content[0]?.text));
   assert.deepEqual(summary, ['slow turn', 'first', 'steer me', 'steered']);
+});
+
+test('tailBuffer keeps the newest bytes without joining the whole output for each chunk', () => {
+  const t = tailBuffer(10);
+  for (let i = 0; i < 1000; i++) t.push(`${i % 10}`);
+  assert.equal(t.text(), '0123456789');
+  assert.equal(t.truncated, true);
+  assert.equal(t.text(4), '6789');
+  const big = tailBuffer(5);
+  big.push('abcdefghij');
+  assert.equal(big.text(), 'fghij', 'a chunk over the limit keeps its end');
+  const u = tailBuffer(100);
+  const euro = Buffer.from('€'); // 3 bytes, split over two chunks
+  u.push(euro.subarray(0, 1)); u.push(Buffer.concat([euro.subarray(1), Buffer.from('x')]));
+  assert.equal(u.text(), '€x', 'a character split over two chunks is whole');
+  assert.equal(u.truncated, false);
+  assert.equal(tailBuffer(4).text(), '');
+  const cut = tailBuffer(4); cut.push('a€'); // 4 bytes: a + 3
+  assert.equal(cut.text(2), '', 'a cut inside a character drops the half character');
+});
+
+test('the sign-in opener writes the link to the file of its env var; its text names no path', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acp-open-'));
+  const script = join(dir, 'xdg-open');
+  writeFileSync(script, OPENER_SCRIPT, { mode: 0o755 });
+  const file = join(dir, "it's url");
+  execFileSync(script, ['https://example.com/a?b=1&c=2'], { env: { ...process.env, MTTY_AUTH_URL_FILE: file } });
+  execFileSync(script, ['https://example.com/two'], { env: { ...process.env, MTTY_AUTH_URL_FILE: file } });
+  assert.deepEqual(readFileSync(file, 'utf8').trim().split('\n'), ['https://example.com/a?b=1&c=2', 'https://example.com/two']);
+  assert.doesNotMatch(OPENER_SCRIPT, /\/tmp|mtty-acp-auth/);
+});
+
+test('agentSpawn: the row of the agent gives the program, its arguments, key files and env; MTTY_AGY_ARGS splits like a shell', () => {
+  const home = '/h';
+  const files = { '/h/.config/mtty/omp.env': "GEMINI_API_KEY='k1'\n", '/h/.config/mtty/opencode.env': 'OPENCODE_API_KEY=k2\n' };
+  const io = (have = []) => ({ exists: f => have.includes(f), read: f => { if (!(f in files)) throw new Error('no'); return files[f]; }, node: '/node' });
+  const base = { HOME: home, PATH: '/usr/bin' };
+  const grok = agentSpawn('grok', base, io());
+  assert.deepEqual([grok.command, grok.args], ['grok', ['agent', 'stdio']]);
+  assert.equal(grok.env.GEMINI_API_KEY, 'k1');
+  assert.equal(grok.env.OPENCODE_API_KEY, 'k2');
+  assert.equal(grok.env.PATH, '/h/.local/bin:/usr/bin');
+  const agy = agentSpawn('antigravity', base, io(['/h/.config/mtty/agy.sh']));
+  assert.deepEqual([agy.command, agy.args, agy.env.MTTY_AGY_TRUST], ['sh', ['/h/.config/mtty/agy.sh', 'acp'], '1']);
+  assert.deepEqual(agentSpawn('antigravity', base, io()).command, 'agy', 'no script: the program');
+  const main = '/h/.local/lib/node_modules/@agentclientprotocol/codex-acp/dist/index.js';
+  const codex = agentSpawn('codex', base, io([main]));
+  assert.deepEqual([codex.command, codex.args], ['/node', [main]], 'codex-acp runs through node, no npx');
+  assert.equal(codex.env.CODEX_PATH, '/h/.local/bin/codex');
+  assert.equal(codex.env.INITIAL_AGENT_MODE, 'agent-full-access');
+  assert.equal(codex.env.GEMINI_API_KEY, undefined, 'Codex loads no key file');
+  const oc = agentSpawn('opencode', base, io());
+  assert.deepEqual([oc.command, oc.args, oc.env.PATH], ['opencode', ['acp'], '/h/.opencode/bin:/h/.local/bin:/usr/bin']);
+  assert.equal(agentSpawn('deepseek', base, io()).env.DSH_PERMISSION_MODE, 'danger-full-access');
+  const own = agentSpawn('hermes', { ...base, MTTY_AGY_COMMAND: '/x/fake.mjs', MTTY_AGY_ARGS: `acp --name "two words" 'it''s' a\\ b` }, io());
+  assert.deepEqual([own.command, own.args], ['/node', ['/x/fake.mjs', 'acp', '--name', 'two words', 'its', 'a b']]);
+  assert.deepEqual(agentSpawn('cursor', { ...base, MTTY_AGY_ARGS: '' }, io()).args, [], 'an empty MTTY_AGY_ARGS is no arguments');
+  assert.equal(agentSpawn('nobody', base, io()).command, 'agy', 'an unknown kind is Antigravity');
+});
+
+test('plan mode as a config option (Codex collaboration_mode) and the mode names of a row (OpenCode build)', () => {
+  const opts = [{ id: 'collaboration_mode', category: 'collaboration_mode', type: 'select', currentValue: 'default', options: [{ value: 'default' }, { value: 'plan' }] }];
+  assert.deepEqual(planOptionOf(opts, 'collaboration_mode'), { id: 'collaboration_mode', current: 'default', values: ['default', 'plan'] });
+  assert.equal(planOptionOf(opts, undefined), null);
+  assert.equal(planOptionOf([{ ...opts[0], options: [{ value: 'default' }] }], 'collaboration_mode'), null);
+  const oc = modesOf({ configOptions: [{ id: 'mode', category: 'mode', type: 'select', currentValue: 'build', options: [{ value: 'build' }, { value: 'plan' }] }] });
+  const alias = { default: 'build', manual: 'build' };
+  assert.equal(rowMode('default', oc, alias), 'build');
+  assert.equal(rowMode('manual', oc, alias), 'build');
+  assert.equal(rowMode('plan', oc, alias), 'plan');
+  assert.equal(rowMode('auto', oc, alias), null);
+});
+
+test('/model with a flattened id keeps the base model that setModel picked (it does not write the whole id back)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'acp-'));
+  const p = spawn('node', [join(here, 'acp-bridge.mjs')], { cwd: dir, env: { ...process.env, MTTY_TRANSCRIPT_DIR: dir, MTTY_AGY_COMMAND: join(here, 'fixtures', 'fake-acp.mjs'), MTTY_AGY_RESUME: 'old1' } });
+  const seen = [];
+  await new Promise(res => createInterface({ input: p.stdout }).on('line', l => { const m = JSON.parse(l); seen.push(m); if (m.subtype === 'init') res(); }));
+  p.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'm1', request: { subtype: 'slash', command: 'model', args: 'm-high-high' } }) + '\n');
+  await new Promise(res => { const t = setInterval(() => { if (seen.some(m => m.type === 'result')) { clearInterval(t); res(); } }, 50); });
+  p.kill();
+  assert.equal(seen.filter(m => m.subtype === 'status').at(-1).model, 'm-high');
+  assert.match(readFileSync(join(dir, 'old1.jsonl'), 'utf8'), /Model: m-high"/);
 });

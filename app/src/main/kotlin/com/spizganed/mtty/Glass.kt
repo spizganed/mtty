@@ -612,7 +612,7 @@ internal fun GlassSearchField(query: String, onQuery: (String) -> Unit, modifier
 /** What a row of the Chats list shows. */
 private fun statusOf(s: Session): String = when {
     s.external -> OUTSIDE_LABEL
-    s.prompt != null || s.waiting != null -> "Waiting for you"
+    s.prompt != null -> "Waiting for you"
     s.busy -> "Working"
     else -> "Ready"
 }
@@ -680,10 +680,9 @@ internal fun GlassShell(
     SessionGoneEffect(mttyd, chat) { chat?.let(nav::closed) }
     // After "Start" or a resume the new session shows up in the list: open its chat as soon as it does.
     var before by opening
-    // A shell has no chat: it opens in the terminal (the terminal screen). With no chat view of terminals (the default), an
-    // agent in a terminal window does too. A chat-only agent opens its chat.
-    val terminalView by launch.terminalView.collectAsState()
-    val noChat = { s: Session? -> s != null && (s.window == "shell" || !terminalView && !s.headless) }
+    // A shell and an agent in a terminal window have no chat: they open in the terminal (the terminal screen). A chat-only agent
+    // opens its chat.
+    val noChat = { s: Session? -> s != null && !s.headless }
     // New Chat stays on screen until its session opens: then it turns into the chat ([GlassNewChat], StartingChat).
     fun open(s: Session) { if (noChat(s)) onTerminal(s.name) else { mttyd.attach(s.name); onChat(s.name) }; newChat = false }
     LaunchedEffect(sessions, before) {

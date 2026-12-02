@@ -1,4 +1,4 @@
-// The card of a permission request that Claude Code sends to the hook bridge (hook.mjs). Pure functions: tests run them on recorded payloads.
+// The card of a permission request of a chat-only agent (`can_use_tool` of claude -p and of the bridges). Pure functions: tests run them on recorded payloads.
 
 const suggestionLabel = u => {
   if (u.type === 'addRules') return `always allow ${(u.rules || []).map(r => r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName).join(', ')}`;

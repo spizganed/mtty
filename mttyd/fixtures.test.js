@@ -4,7 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { codexItems, opencodeItems } from './parsers.js';
+import { codexItems } from './codex-store.js';
+import { opencodeItems } from './opencode-store.js';
 
 const fixture = (path) => readFileSync(fileURLToPath(new URL(`./fixtures/${path}`, import.meta.url)), 'utf8');
 
@@ -37,26 +38,9 @@ test('codex: a rollout with a greeting and one shell command', () => {
   assert.equal(items[5].error, false);
 });
 
-// Claude Code: recorded screens and hook payloads (mttyd/fixtures/claude/, Claude Code 2.1.319). A new version that breaks one is found here.
-import { parsePrompt } from './parsers.js';
+// Claude Code: recorded hook payloads (mttyd/fixtures/claude/, Claude Code 2.1.319). The permission requests of chat only
+// (can_use_tool) have the same shape. A new version that breaks one is found here.
 import { permissionCard } from './permission.js';
-
-test('claude: the permission screen reads as a prompt with four options', () => {
-  const p = parsePrompt(fixture('claude/screen-permission-bash.txt'));
-  assert.equal(p.options.length, 4);
-  assert.equal(p.options[0], 'Yes');
-  assert.equal(p.options[3], 'No');
-});
-
-test('claude: the question screen has a "Type something" option', () => {
-  const p = parsePrompt(fixture('claude/screen-question-single.txt'));
-  assert.ok(p.options.some(o => /^Type something/.test(o)), p.options.join('|'));
-});
-
-test('claude: the multi-select screen keeps its check boxes in the option text', () => {
-  const p = parsePrompt(fixture('claude/screen-question-multi.txt'));
-  assert.ok(p.options.some(o => /^\[ \] Cats/.test(o)), p.options.join('|'));
-});
 
 test('claude: a Bash permission request makes a permission card with an always-allow choice', () => {
   const card = permissionCard(JSON.parse(fixture('claude/hook-permission-bash.json')));

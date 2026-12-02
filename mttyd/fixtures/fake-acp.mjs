@@ -64,6 +64,7 @@ createInterface({ input: process.stdin }).on('line', l => {
     w({ id: m.id, result: { models: { currentModelId: 'm-low', availableModels: [{ modelId: 'm-low', name: 'M Low' }, { modelId: 'm-high', name: 'M High' }] } } });
   } else if (m.method === 'session/new') { process.stderr.write(`NEW ${JSON.stringify(m.params.additionalDirectories || [])}\n`); w({ id: m.id, result: { sessionId: 's1', models: { currentModelId: 'm-low', availableModels: [{ modelId: 'm-low', name: 'M Low' }] }, ...(process.env.FAKE_ACP_MODES && MODES) } }); }
   // The modes and the thinking level of agy 1.5.13 (FAKE_ACP_MODES=1). Each change is answered and written to stderr for the test.
+  else if (m.method === 'session/set_model') { process.stderr.write(`MODEL ${m.params.modelId}\n`); w({ id: m.id, result: {} }); }
   else if (m.method === 'session/set_mode' || m.method === 'session/set_config_option') { process.stderr.write(`SET ${JSON.stringify(m.params)}\n`); w({ id: m.id, result: {} }); }
   // agy 1.5.13: ask_question stays pending, the question comes again as text, and the turn ends.
   else if (m.method === 'session/prompt' && JSON.stringify(m.params.prompt).includes('ask me')) {

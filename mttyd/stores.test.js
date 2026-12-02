@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { claudeLast, codexLast, eachLineBack, firstCodexRollout, firstOpencodeChat, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, claudeTurnOrigin, acpListedChats } from './stores.js';
+import { claudeLast, codexLast, eachLineBack, hermesFollow, opencodeLast, piLast, uniqueChats, claudeLastReply, claudeTurnOrigin, acpListedChats } from './stores.js';
 
 const setup = () => {
   const dir = mkdtempSync(join(tmpdir(), 'stores-test-'));
@@ -96,24 +96,6 @@ test('opencodeLast: 2.x session_message with a variant, and the old message tabl
 });
 
 
-test('firstCodexRollout: the first rollout of the folder after the window start, not one of another window', () => {
-  const root = mkdtempSync(join(tmpdir(), 'codex-sessions-'));
-  const day = join(root, '2026', '11', '16');
-  mkdirSync(day, { recursive: true });
-  const id = n => `0000000${n}-aaaa-bbbb-cccc-dddddddddddd`;
-  const add = (n, cwd, at) => writeFileSync(join(day, `rollout-2026-11-16T10-00-0${n}-${id(n)}.jsonl`), JSON.stringify({ type: 'session_meta', payload: { id: id(n), cwd, timestamp: new Date(at).toISOString() } }) + '\n');
-  const start = Date.parse('2026-11-16T10:00:00Z');
-  add(1, '/p', start - 60000); // an old chat of the folder
-  add(2, '/p', start + 1000); // the window's own chat
-  add(3, '/p', start + 9000); // a `codex exec` that the agent ran later in the folder
-  add(4, '/q', start + 500); // another folder
-  assert.equal(firstCodexRollout(root, '/p', start - 5000), join(day, `rollout-2026-11-16T10-00-02-${id(2)}.jsonl`));
-  // A second window in the same folder: the first chat belongs to the first window.
-  assert.equal(firstCodexRollout(root, '/p', start - 5000, new Set([id(2)])), join(day, `rollout-2026-11-16T10-00-03-${id(3)}.jsonl`));
-  assert.equal(firstCodexRollout(root, '/none', start), null);
-  rmSync(root, { recursive: true, force: true });
-});
-
 test('hermesFollow: a terminal goes on after /new and after a compression, not into another window', () => {
   const db = new DatabaseSync(':memory:');
   db.exec('CREATE TABLE sessions (id TEXT, created_source TEXT, cwd TEXT, started_at REAL, ended_at REAL, end_reason TEXT, parent_session_id TEXT)');
@@ -126,17 +108,6 @@ test('hermesFollow: a terminal goes on after /new and after a compression, not i
   assert.equal(hermesFollow(db, 'a', '/p', new Set(['x'])), 'b2');
   assert.equal(hermesFollow(db, 'o', '/p'), 'o');
   assert.equal(hermesFollow(db, 'a', '/other'), 'a'); // another folder: no follow
-});
-
-test('firstOpencodeChat: no chat before the window start, none while the start is unknown', () => {
-  const db = new DatabaseSync(':memory:');
-  db.exec('CREATE TABLE session_v2 (id TEXT, parent_id TEXT, directory TEXT, time_created INTEGER)');
-  const add = (...v) => db.prepare('INSERT INTO session_v2 VALUES (?, ?, ?, ?)').run(...v);
-  add('old', null, '/p', 100); add('mine', null, '/p', 1000); add('sub', 'mine', '/p', 1001); add('other', null, '/p', 1002);
-  assert.equal(firstOpencodeChat(db, '/p', 900)?.id, 'mine');
-  assert.equal(firstOpencodeChat(db, '/p', 900, new Set(['mine']))?.id, 'other');
-  assert.equal(firstOpencodeChat(db, '/p', Infinity), undefined);
-  assert.equal(firstOpencodeChat(db, '/q', 0), undefined);
 });
 
 test('uniqueChats keeps the newest copy of a chat that two Claude Code accounts hold', () => {
@@ -173,19 +144,6 @@ test('agyFolders and agyTime read the conversation index of Antigravity', async 
   assert.equal(agyTime('2026-11-20 21:50:34+01:00'), Date.parse('2026-11-20T20:50:34Z'));
   assert.equal(agyTime(''), 0);
   assert.equal(agyTime(null), 0);
-});
-
-test('codexLastReply: the last_agent_message of the last task_complete', async () => {
-  const { codexLastReply } = await import('./stores.js');
-  const dir = mkdtempSync(join(tmpdir(), 'cxr-'));
-  const f = join(dir, 'r.jsonl');
-  const ev = (type, extra = {}) => JSON.stringify({ type: 'event_msg', payload: { type, ...extra } });
-  writeFileSync(f, [ev('task_complete', { last_agent_message: 'first' }), ev('task_started'), ev('task_complete', { last_agent_message: ' second ' })].join('\n') + '\n');
-  assert.equal(codexLastReply(f), 'second');
-  writeFileSync(f, ev('task_started') + '\n');
-  assert.equal(codexLastReply(f), null);
-  assert.equal(codexLastReply(null), null);
-  rmSync(dir, { recursive: true, force: true });
 });
 
 test('acpListedChats: History entries of an agent session list, without the chats that have a bridge transcript', () => {

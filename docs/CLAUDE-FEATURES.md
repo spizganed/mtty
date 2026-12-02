@@ -20,7 +20,7 @@ What the chat view does for each Claude Code feature, checked against Claude Cod
 
 ## Chat only mode
 
-The same cards, with no terminal screen (`claude -p`, stream-json; flow in `docs/ARCHITECTURE.md`). Approvals and questions come from its own protocol, not a hook. New chats start in this mode by default (Settings, Appearance, "Chat View of Terminals (Old Way)" off). Slash commands: `claude -p` runs some itself (`/context`, `/cost`, `/usage`, `/model`, `/compact`, `/clear` and others). For the rest it says "isn't available in this environment" (checked on 2.1.319), so `mttyd/local-commands.js` answers them from files and its own state, or with a one-line pointer to the terminal. A local answer is not in the transcript: a reload drops it.
+Chat-only Claude Code runs `claude -p --input-format stream-json --output-format stream-json --include-partial-messages --permission-prompt-tool stdio` (`headless.js`, flow in `docs/ARCHITECTURE.md`). Approvals and questions use `can_use_tool` over the protocol. Terminal mode runs `claude` as a plain terminal (no screen scraping). Slash commands: `claude -p` runs some itself (`/context`, `/cost`, `/usage`, `/model`, `/compact`, `/clear`). `mttyd/local-commands.js` answers the rest locally. A local answer is not in the transcript: a reload drops it.
 
 ## Terminal only
 
@@ -42,7 +42,7 @@ Remote Control, Channels, the IDE protocol, agent teams, the desktop and web ses
 
 ## Chat only for Codex
 
-`codex-bridge.mjs` (`docs/ARCHITECTURE.md`). Checked on Codex 0.166 in the Dev app, with the bridge alone and through mttyd (`pt`).
+Runs `@agentclientprotocol/codex-acp` through `mttyd/acp-bridge.mjs` (`ACP_AGENTS.codex` in `mttyd/agents.js`). History and chat view read the Codex rollout (`mttyd/codex-store.js`).
 
 | Feature | State |
 |---|---|

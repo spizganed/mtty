@@ -63,15 +63,10 @@ class AgentSetupClient(private val mttyd: Mttyd) {
         login.value = null
         mttyd.send("agent-login-start", "id" to id, *listOfNotNull(target?.let { "target" to it }, action?.let { "action" to it }).toTypedArray())
     }
-    fun chooseLogin(index: Int) = mttyd.send("agent-login-choose", "index" to index)
-    fun refreshLogin(id: String) = mttyd.send("agent-login-state", "id" to id)
-    fun cancelLogin() = mttyd.send("agent-login-cancel")
     /** The answer to [saveKey]: null while it waits, else (ok, error). */
     val keyResult = MutableStateFlow<Pair<Boolean, String?>?>(null)
     /** Saves the API key of an agent with no sign-in (mttyd `agent-key`). */
     fun saveKey(id: String, key: String) { keyResult.value = null; mttyd.send("agent-key", "id" to id, "key" to key) }
-    /** Types a key, an answer or the code of a page into the sign-in window. */
-    fun sendLoginText(text: String) = mttyd.send("agent-login-text", "text" to text)
 
     /** Asks mttyd to read the quotas of Antigravity via `agy -p /usage`. [agyLoading] is true until the answer. */
     fun checkAgyUsage() { agyLoading.value = true; mttyd.send("agy-usage") }

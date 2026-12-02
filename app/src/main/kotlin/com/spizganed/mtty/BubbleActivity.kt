@@ -71,29 +71,25 @@ class BubbleActivity : ComponentActivity() {
                 SessionGoneEffect(mttyd, session, host::onGone)
                 // The chat follows the session at once ("follow": no wait for the terminal view to get its size). A Glass bubble
                 // has no terminal view at all. The terminal view attaches the session when it shows.
-                val terminalView by launch.terminalView.collectAsState()
-                val terminal = terminalShown(sessionWindow.terminalWanted, current, chatAvailable, terminalView)
-                // The bubble shows the Glass chat. Its terminal button shows the terminal here; Back returns to the chat.
+                val terminal = terminalShown(current, chatAvailable)
+                // The bubble shows the Glass chat. Its terminal button opens a shell window of the chat in the app (one
+                // session per bubble).
                 // A change in Settings, Appearance reaches an open bubble (B11).
                 val blur = rememberPref(prefs, "glass_blur") { it.getBoolean("glass_blur", true) }
                 // The Glass chat has no terminal view: the session attaches only when the terminal shows (B9).
                 SessionLinkEffects(mttyd, term, session, follow = true, termView = terminal)
                 TermLookEffects(term)
-                androidx.activity.compose.BackHandler(enabled = terminalView && sessionWindow.terminalWanted) { sessionWindow.terminalWanted = false }
                 if (!terminal) {
                     val haze = remember { dev.chrisbanes.haze.HazeState() }
                     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blur && !rememberPhoneHot()) haze else null)) {
                         GlassChat(mttyd, sessionWindow.of(session), snackbar, onClosed = host::onClosed, onTerminal = {
-                            if (openTerminal(mttyd, session, current)) sessionWindow.terminalWanted = true
+                            openApp { it.putExtra(EXTRA_OPEN_SHELL, true) }
                         }, onOpenApp = host.onOpenApp, onAccounts = { host.openSettings("opencode") })
                     }
                 } else GlassTheme(keepAccent = true) {
                     Box(Modifier.fillMaxSize().fastVote().background(MaterialTheme.colorScheme.background)) {
                         Column(Modifier.fillMaxSize().sessionInsets(terminal)) {
-                            SessionColumnContent(
-                                mttyd, term, launch, sessionWindow, session, terminal, snackbar, host,
-                                onView = { sessionWindow.terminalWanted = !sessionWindow.terminalWanted },
-                            )
+                            SessionColumnContent(mttyd, term, launch, sessionWindow, session, terminal, snackbar, host)
                         }
                         SessionSheets(mttyd, sessionWindow, session)
                     }

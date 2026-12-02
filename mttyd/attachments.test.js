@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSentStore, plainText, withSentImages } from './attachments.js';
 import { promptOf } from './acp-bridge.mjs';
-import { filesOf } from './opencode-bridge.mjs';
 import { userMessage } from './headless.js';
 
 const st = () => ({ used: new Set(), prevImage: false });
@@ -73,6 +72,4 @@ test('each agent gets its native image input from the path', () => {
   assert.equal(promptOf(m, { image: true }, () => 'AA')[0].type, 'image');
   assert.equal(promptOf(m, {}, () => 'AA')[0].type, 'resource_link');
   assert.equal(promptOf(m, {}, () => 'AA')[0].uri, 'file:///k/a.png');
-  // OpenCode: a file part in the shape that it stores.
-  assert.deepEqual(filesOf(m), [{ mime: 'image/png', name: 'a.png', source: { type: 'uri', uri: 'file:///k/a.png' } }]);
 });
