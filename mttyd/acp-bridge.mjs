@@ -65,7 +65,10 @@ function editOf(call, raw, path) {
   }
   const d = diffs[0];
   const old = d ? d.oldText : [raw.TargetContent, raw.old_string, raw.OldString, raw.oldString].find(x => typeof x === 'string');
-  const next = str(d?.newText, raw.ReplacementContent, raw.new_string, raw.NewString, raw.newString, raw.Content, raw.content);
+  const nextRaw = [d?.newText, raw.ReplacementContent, raw.new_string, raw.NewString, raw.newString, raw.Content, raw.content].find(x => typeof x === 'string');
+  // The first event of an edit call can carry only the path: the diff comes in a later update with the same id.
+  if (nextRaw === undefined && typeof old !== 'string') return { name: 'Edit', input: { file_path } };
+  const next = str(nextRaw);
   if (typeof old !== 'string' || old === '') return { name: 'Write', input: { file_path, content: next } };
   return { name: 'Edit', input: { file_path, old_string: old, new_string: next } };
 }

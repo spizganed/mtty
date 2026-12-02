@@ -16,6 +16,8 @@ for (const k of Object.keys(process.env)) if (k.startsWith('MTTY_AGY_')) delete 
 test('toolOf and resultText map ACP tool calls to Claude tools', () => {
   assert.deepEqual(toolOf({ kind: 'execute', rawInput: { CommandLine: 'ls' } }), { name: 'Bash', input: { command: 'ls' } });
   assert.deepEqual(toolOf({ kind: 'edit', locations: [{ path: '/a' }], rawInput: { Content: 'x' } }), { name: 'Write', input: { file_path: '/a', content: 'x' } });
+  // The first event of an Antigravity edit has only the path: no empty Write before the diff arrives.
+  assert.deepEqual(toolOf({ kind: 'edit', locations: [{ path: '/a' }], rawInput: {} }), { name: 'Edit', input: { file_path: '/a' } });
   assert.equal(resultText({ rawOutput: { output: 'Command exited with code 0.\n\nCommand output:\nhi' } }), 'hi');
 });
 
