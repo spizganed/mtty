@@ -6,7 +6,17 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 1.5.1
+
 - Fix the start of Antigravity (agy) 1.5.22 and newer: it stopped with "mkdir /root: read-only file system". fastroot now handles every system call of a very large program.
+- Antigravity chat: a scheduled job shows the right task number.
+- Glass UI redesign with a compact scale.
+- New Logs screen.
+- CloudBackup and Tunnel.
+- The documents provider (Android file picker) works better.
+- ACP agents: fixes of the message queue, background tasks and delegate.
+- Fix ghosting on the screen.
+- Includes 1.4.1 (below), which had no GitHub release.
 
 ## 1.4.1
 
