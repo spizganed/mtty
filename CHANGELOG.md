@@ -6,6 +6,8 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 1.5.2
+
 - The Subagents list of a chat shows only the subagents of that chat, not those of older chats in the same session.
 
 ## 1.5.1
