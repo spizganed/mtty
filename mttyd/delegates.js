@@ -2,7 +2,7 @@
 // Oh My Pi, Hermes) as a tracked subagent of the current mtty session. Each run writes metadata and a normalized
 // Claude-format JSONL transcript to ~/.local/share/mtty/delegates/<session>/<id>.{meta.json,jsonl}, so SubagentScreen
 // shows live steps, harness icon, model, effort and stats regardless of which harness started it.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -20,6 +20,28 @@ const SAFE_EFFORT = /^[a-z]{1,12}$/;
 export function extractDelegateMarker(text) {
   const m = /\[mtty-delegate:(del-[\w-]+):([a-z_]+)\]/.exec(String(text || ''));
   return m ? { id: m[1], harness: m[2] } : null;
+}
+
+/**
+ * The ids of the delegates that the chat [file] started: each start writes its marker into a tool result of the chat.
+ * The session folder holds the delegates of every chat of the session, so the chat shows only these. [scan] keeps the
+ * state between calls ({ file, off, rest, ids }): a call reads only the bytes that the file got since the last call.
+ */
+export function delegateIdsIn(file, scan = {}) {
+  if (scan.file !== file) Object.assign(scan, { file, off: 0, rest: '', ids: new Set() });
+  if (!file) return scan.ids;
+  let size = 0;
+  try { size = statSync(file).size; } catch { return scan.ids; }
+  if (size < scan.off) Object.assign(scan, { off: 0, rest: '', ids: new Set() }); // the file was written again
+  if (size === scan.off) return scan.ids;
+  const buf = Buffer.alloc(size - scan.off);
+  let fd;
+  try { fd = openSync(file, 'r'); readSync(fd, buf, 0, buf.length, scan.off); } catch { return scan.ids; } finally { if (fd !== undefined) closeSync(fd); }
+  scan.off = size;
+  const text = scan.rest + buf.toString('utf8');
+  for (const m of text.matchAll(/\[mtty-delegate:(del-[\w-]+):[a-z_]+\]/g)) scan.ids.add(m[1]);
+  scan.rest = text.slice(-120); // a marker cut at the end of this read is found in the next one
+  return scan.ids;
 }
 
 /** Pure: parse `mtty-delegate <harness> [--role ...] [--model ...] [--effort ...]` from a Bash command line, or null. */

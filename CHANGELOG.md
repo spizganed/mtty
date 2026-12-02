@@ -6,6 +6,8 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+- The Subagents list of a chat shows only the subagents of that chat, not those of older chats in the same session.
+
 ## 1.5.1
 
 - Fix the start of Antigravity (agy) 1.5.22 and newer: it stopped with "mkdir /root: read-only file system". fastroot now handles every system call of a very large program.

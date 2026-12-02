@@ -20,7 +20,7 @@ import { SLASH as CODEX_SLASH } from './codex-bridge.mjs';
 import { SLASH as OPENCODE_SLASH } from './opencode-bridge.mjs';
 import { SLASH as AGY_SLASH } from './acp-bridge.mjs';
 import { agySubagentSteps } from './agy-subagents.js';
-import { delegateSteps, findDelegate, listDelegates, stopDelegate } from './delegates.js';
+import { delegateIdsIn, delegateSteps, findDelegate, listDelegates, stopDelegate } from './delegates.js';
 import { controlRequest, jsonLine, permissionAnswer, cronTools, plainError, streamParser, userMessage } from './headless.js';
 import { limitInfo, outputLog, loginScreenState, agyQuotaState, agyUsageJson, agyTranscript, ART, hermesGatewayNote, plainTitle, queuedNotice, queuedPrompt, subagentResult, taskNotice, CODEX_HIDDEN, ghostSuggestion, OC_PROVIDER_LABEL, SELECTOR, codexDone, codexItems, codexSpawnId, codexUsage, cut, indent, inputBox, ocAuthState, ocFooterModel, opencodeItems, opencodeNews, acpModelLabel, parsePiModelTable, parsePrompt, retryLine } from './parsers.js';
 import { HEADLESS_NOTE, agyTerminalCommand, createHarnesses } from './harness.js';
@@ -5292,8 +5292,11 @@ function reader(out, images) {
 
   let headless = false; // the window that this reader shows runs chat only
   let delegatesOut = '';
+  const delegateScan = {};
+  // Only the delegates that the chat on screen started: a new chat in the same session shows none of the old ones.
   const checkDelegates = session => {
-    const list = session ? listDelegates(session).map(({ id, harness, role, model, effort, done, error, startedAt, endedAt }) => ({ id, harness, role, model, effort, done: !!done, error: error || null, startedAt, endedAt })) : [];
+    const mine = delegateIdsIn(tail.file || null, delegateScan);
+    const list = session ? listDelegates(session).filter(d => mine.has(d.id)).map(({ id, harness, role, model, effort, done, error, startedAt, endedAt }) => ({ id, harness, role, model, effort, done: !!done, error: error || null, startedAt, endedAt })) : [];
     const sig = JSON.stringify(list);
     if (sig !== delegatesOut) { delegatesOut = sig; emit({ t: 'delegates', list }); }
   };

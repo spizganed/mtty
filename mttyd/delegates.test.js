@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  delegateCommand, delegateSteps, extractDelegateMarker, findDelegate, listDelegates,
+  delegateCommand, delegateIdsIn, delegateSteps, extractDelegateMarker, findDelegate, listDelegates,
   normalizeDelegateLine, parseDelegateBash, saveDelegateMeta, stopDelegate,
 } from './delegates.js';
 import { acpModelCatalog, splitModelEffort } from './acp-bridge.mjs';
@@ -174,4 +174,23 @@ test('withSubagentMarks tags native, Bash mtty-delegate and MCP delegate items',
   assert.equal(out[2].harness, 'codex');
   assert.equal(out[2].model, 'gpt-5.4');
   assert.equal(out[2].effort, 'high');
+});
+
+test('delegateIdsIn finds only the delegates that this chat file started, and reads only new bytes', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deleg-ids-'));
+  try {
+    const a = join(dir, 'a.jsonl'), b = join(dir, 'b.jsonl');
+    writeFileSync(a, JSON.stringify({ type: 'user', content: '[mtty-delegate:del-aaa:claude] Started in background (pid 1)' }) + '\n');
+    writeFileSync(b, JSON.stringify({ type: 'user', content: 'no delegate here' }) + '\n');
+    const scan = {};
+    assert.deepEqual([...delegateIdsIn(a, scan)], ['del-aaa']);
+    // A marker cut over two writes is found.
+    appendFileSync(a, '{"content":"[mtty-delegate:del-b');
+    delegateIdsIn(a, scan);
+    appendFileSync(a, 'bb:codex] done"}\n');
+    assert.deepEqual([...delegateIdsIn(a, scan)].sort(), ['del-aaa', 'del-bbb']);
+    // Another chat of the same session: none of them.
+    assert.deepEqual([...delegateIdsIn(b, scan)], []);
+    assert.deepEqual([...delegateIdsIn(null, scan)], []);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
