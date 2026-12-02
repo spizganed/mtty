@@ -293,3 +293,15 @@ test('headless: a bridge that only streams its text still gives the last reply',
   p.feed(line({ type: 'result', result: '' }));
   assert.equal(p.state.reply, 'pear');
 });
+
+test('a bridge frame names a background shell and a timer: both show as background tasks (Antigravity)', async () => {
+  const { streamParser, cronTools } = await import('./headless.js');
+  const p = streamParser(() => []);
+  p.feed(JSON.stringify({ type: 'system', subtype: 'task_started', task_id: 'c/task-1', tool_use_id: 't1', task_type: 'local_bash', is_backgrounded: true }));
+  p.feed(JSON.stringify({ type: 'system', subtype: 'cron_scheduled', id: 'task2', tool_use_id: 't2', once: true, next: Date.now() + 60_000 }));
+  assert.deepEqual([...p.state.bg.values()], ['t1']);
+  assert.deepEqual(cronTools(p.state), ['t2']);
+  p.feed(JSON.stringify({ type: 'system', subtype: 'task_notification', task_id: 'c/task-1', status: 'stopped' }));
+  assert.equal(p.state.bg.size, 0);
+  assert.deepEqual(cronTools(p.state, Date.now() + 120_000), []); // a one-shot timer that fired is gone
+});

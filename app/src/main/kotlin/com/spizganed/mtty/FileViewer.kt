@@ -340,7 +340,7 @@ private fun GoToLine(count: Int, onDismiss: () -> Unit, onGo: (Int) -> Unit) {
     GlassAlert(
         onDismiss, title = { Text("Go to Line") },
         text = {
-            OutlinedTextField(
+            GlassField(
                 text, { t -> text = t.filter { it.isDigit() }.take(9) }, singleLine = true, label = { Text("Line, 1 to $count") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 isError = text.isNotEmpty() && n == null,

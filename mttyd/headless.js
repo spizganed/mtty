@@ -111,6 +111,8 @@ export function streamParser(chatItems) {
   // Scheduled jobs (CronCreate). The stream has no frame for them: the result of CronCreate names the job, CronDelete ends it.
   // A job lives only as long as this process; a one-shot job ends when it fired.
   const trackCrons = e => {
+    // An ACP bridge (Antigravity `schedule`) says it with a frame: a timer that fires once at `next` (ms).
+    if (e.type === 'system' && e.subtype === 'cron_scheduled' && e.id) { state.crons.set(String(e.id), { tool: String(e.tool_use_id), once: e.once !== false, next: Number(e.next) || 0 }); return; }
     const c = e.message?.content;
     if (!Array.isArray(c)) return;
     for (const b of c) {

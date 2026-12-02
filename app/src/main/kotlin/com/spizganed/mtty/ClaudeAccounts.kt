@@ -49,7 +49,7 @@ fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
         }
         row {
             Row(Modifier.padding(horizontal = GlassTokens.gap, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), placeholder = { Text("Name of a new account") }, singleLine = true) }
+                Box(Modifier.weight(1f)) { GlassField(name, { name = it }, Modifier.fillMaxWidth(), placeholder = { Text("Name of a new account") }, singleLine = true) }
                 Spacer(Modifier.width(8.dp))
                 GlassButton("Add", enabled = name.isNotBlank()) { mttyd.accountSetup.addClaude(name.trim()); name = "" }
             }

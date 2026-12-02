@@ -85,3 +85,20 @@ test('agySubagents 1.5.21: direct sender message and force-cancel system notice 
   assert.equal(list[0].result, 'Summary ready');
   assert.equal(list[1].done, true);
 });
+
+test('agyTaskEnds reads the end messages of background tasks, agyTaskNotice names the call', async () => {
+  const { agyTaskEnds, agyTaskNotice } = await import('./agy-subagents.js');
+  const b = mkdtempSync(join(tmpdir(), 'agy-brain3-'));
+  const dir = join(b, 'chat1', '.system_generated', 'messages');
+  mkdirSync(dir, { recursive: true });
+  const msg = (n, content) => writeFileSync(join(dir, `${n}.json`), JSON.stringify({ id: n, sender: 'chat1/task-1', content }));
+  msg('a', 'Task id "chat1/task-1" finished with result:\nCommand exited with code 0.\n\nCommand output:\nok\nLog: file:///x/task-1.log');
+  msg('b', 'Task id "chat1/task-2" finished with result:\nCommand exited with code 2.\n\nCommand output:\nboom\nLog: file:///x/task-2.log');
+  msg('c', 'Task id "chat1/task-3" was canceled with result:\nTool execution was canceled\nLog: file:///x/task-3.log');
+  msg('d', '[Notice] All your subagents and background tasks have been stopped due to user force cancellation.');
+  const ends = agyTaskEnds('chat1', b).sort((x, y) => x.id.localeCompare(y.id));
+  assert.deepEqual(ends.map(e => [e.id, e.status, e.code]), [['chat1/task-1', 'completed', 0], ['chat1/task-2', 'failed', 2], ['chat1/task-3', 'stopped', null]]);
+  assert.equal(ends[1].result, 'boom');
+  assert.match(agyTaskNotice({ tool: 't9', command: 'make\n-j2' }, ends[2]), /<tool-use-id>t9<\/tool-use-id><status>stopped<\/status><summary>Background command "make -j2" was stopped<\/summary>/);
+  assert.deepEqual(agyTaskEnds('../x', b), []);
+});

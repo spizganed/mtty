@@ -94,7 +94,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.res.stringResource
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.graphics.graphicsLayer
@@ -878,7 +877,7 @@ internal fun RepoSheet(mttyd: Mttyd, have: Set<String>, onDismiss: () -> Unit) {
     GlassSheet(shown, onDismiss = { closing = true }) { _ ->
         Column(Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.margin).verticalScroll(rememberScrollState())) {
             Text("Clone from GitHub", Modifier.padding(bottom = GlassTokens.gap), style = GlassTokens.headline, color = glassPaletteOf().label)
-            OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth(), label = { Text("Filter") }, singleLine = true)
+            GlassField(filter, { filter = it }, Modifier.fillMaxWidth(), label = { Text("Filter") }, singleLine = true)
             Spacer(Modifier.height(GlassTokens.gap))
             androidx.compose.animation.Crossfade(repos, animationSpec = GlassMotion.fade(), label = "repos") { list ->
                 if (list == null) GlassSkeletonRows()

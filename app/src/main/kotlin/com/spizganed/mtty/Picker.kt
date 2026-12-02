@@ -77,7 +77,7 @@ fun GoKeySheet(onSave: (String) -> Unit, onDismiss: () -> Unit) {
             GlassGroup(footer = "Paste the API key of your OpenCode Go workspace (opencode.ai).") {
                 row {
                     Box(Modifier.padding(GlassTokens.gap)) {
-                        OutlinedTextField(
+                        GlassField(
                             key, { key = it.trim() }, Modifier.fillMaxWidth(),
                             placeholder = { Text("Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                         )

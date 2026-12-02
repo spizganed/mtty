@@ -1,5 +1,9 @@
 package com.spizganed.mtty
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.provider.DocumentsContract
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.os.CancellationSignal
@@ -288,4 +292,17 @@ class MttyDocumentsProvider : DocumentsProvider() {
         val ROOT_COLUMNS = arrayOf(Root.COLUMN_ROOT_ID, Root.COLUMN_FLAGS, Root.COLUMN_ICON, Root.COLUMN_TITLE, Root.COLUMN_SUMMARY, Root.COLUMN_DOCUMENT_ID)
         val DOC_COLUMNS = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_SIZE, Document.COLUMN_MIME_TYPE, Document.COLUMN_LAST_MODIFIED, Document.COLUMN_FLAGS)
     }
+}
+
+/** Tells open Files apps that the roots changed (a Linux system was installed or switched), so they refresh at once. */
+internal fun notifySystemFilesRoots(context: Context) {
+    context.contentResolver.notifyChange(DocumentsContract.buildRootsUri("${context.packageName}.documents"), null)
+}
+
+/** Opens the "mtty Linux" root in the system Files app. False when no Files app takes it. */
+internal fun openInSystemFiles(context: Context): Boolean {
+    val intent = Intent(Intent.ACTION_VIEW).setDataAndType(
+        DocumentsContract.buildRootUri("${context.packageName}.documents", "linux"), DocumentsContract.Root.MIME_TYPE_ITEM,
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    return try { context.startActivity(intent); true } catch (e: ActivityNotFoundException) { false }
 }

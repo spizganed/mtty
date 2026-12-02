@@ -382,13 +382,13 @@ private fun ServiceEditScreen(
     ScreenFrame(if (isNew) "New Service" else "Edit Service", onBack, action = { GlassButton("Save", prominent = true, enabled = why == null, onClick = ::save) }) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
             GlassGroup(header = "Service", footer = "The command runs in bash in the Linux system, in the folder.") {
-                row { OutlinedTextField(label, { label = it }, field, placeholder = { Text("Name") }, singleLine = true) }
-                row { OutlinedTextField(command, { command = it }, field, textStyle = mono, placeholder = { Text("Command, for example python3 -m http.server 8080") }, minLines = 2, isError = command.isBlank() && !isNew) }
-                row { OutlinedTextField(cwd, { cwd = it }, field, textStyle = mono, placeholder = { Text("Folder, /root when empty") }, singleLine = true) }
+                row { GlassField(label, { label = it }, field, placeholder = { Text("Name") }, singleLine = true) }
+                row { GlassField(command, { command = it }, field, textStyle = mono, placeholder = { Text("Command, for example python3 -m http.server 8080") }, minLines = 2, isError = command.isBlank() && !isNew) }
+                row { GlassField(cwd, { cwd = it }, field, textStyle = mono, placeholder = { Text("Folder, /root when empty") }, singleLine = true) }
             }
             GlassGroup(header = "Port", footer = portError ?: "Optional. With a port, the page of the service has an Open button for http://127.0.0.1:<port>/.") {
                 row {
-                    OutlinedTextField(port, { port = it.filter { c -> c.isDigit() }.take(5) }, field, placeholder = { Text("Port, for example 8080") }, singleLine = true,
+                    GlassField(port, { port = it.filter { c -> c.isDigit() }.take(5) }, field, placeholder = { Text("Port, for example 8080") }, singleLine = true,
                         isError = portError != null, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 }
             }
@@ -397,7 +397,7 @@ private fun ServiceEditScreen(
                 row { GlassToggleRow("Start again when it stops", "After a crash it waits longer each time.", restart, icon = Icons.Rounded.Refresh) { restart = it } }
             }
             GlassGroup(header = "Environment", footer = "One NAME=value on each line.") {
-                row { OutlinedTextField(env, { env = it }, field, textStyle = mono, placeholder = { Text("PORT=8080") }, minLines = 3) }
+                row { GlassField(env, { env = it }, field, textStyle = mono, placeholder = { Text("PORT=8080") }, minLines = 3) }
             }
             why?.let { GlassNote(it, error = !(isNew && command.isBlank())) }
             GlassButton("Save", Modifier.fillMaxWidth(), prominent = true, enabled = why == null) { save() }

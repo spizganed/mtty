@@ -114,6 +114,8 @@ class App : Application() {
         // First: a crash from here on leaves a report (Crashes).
         Crashes.install(this)
         Logs.init(this)
+        // Android drops the overnight cloud job at a reboot: set it again.
+        runCatching { CloudBackup.schedule(this) }.onFailure { Logs.w("CloudBackup", "schedule", it) }
         // The Linux system follows the zone of this phone, also when the user changes it or travels.
         registerReceiver(object : android.content.BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) { val id = i.getStringExtra("time-zone"); scope.launch(kotlinx.coroutines.Dispatchers.IO) { userland.syncTimeZoneNow(id) } }

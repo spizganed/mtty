@@ -44,7 +44,7 @@ function call(cmd, text, from) {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/?token=${token}`);
     const end = r => { clearTimeout(timer); try { ws.close(); } catch {} done(r); };
     // location waits up to 8 s for a fix; dialog waits up to 5 minutes for the user.
-    const timer = setTimeout(() => end({ ok: false, code: 3, error: 'the app did not answer' }), cmd === 'dialog' ? 320000 : 20000);
+    const timer = setTimeout(() => end({ ok: false, code: 3, error: 'the app did not answer' }), cmd === 'dialog' ? 320000 : cmd === 'delegate' ? 620000 : 20000);
     ws.on('open', () => ws.send(JSON.stringify({ t: 'api', cmd, text, from, session: process.env.MTTY_SESSION || '' })));
     ws.on('error', e => end({ ok: false, code: 3, error: `cannot reach mttyd on 127.0.0.1:${port}: ${e.message}` }));
     ws.on('message', raw => {

@@ -265,6 +265,8 @@ class Userland(private val context: Context) {
                 prefs.edit().putString("distro", d.name).apply()
                 installed.value = d
             }
+            // Open Files apps list the new Linux system at once.
+            notifySystemFilesRoots(context)
             true
         } finally {
             running.value = false

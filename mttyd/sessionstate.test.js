@@ -151,3 +151,38 @@ test('a chat-only message in the queue of Claude Code stays across a restart of 
   const back = queuesFromFile(JSON.parse(JSON.stringify(queueFileData(queues))));
   assert.deepEqual(back.list, [['mtty', [{ id: 'q7', text: 'change it', claude: true, uuid: 'u1', restored: true }]]]);
 });
+
+test('a queued message goes in when the agent is idle, also when no look saw the turn end (stuck Antigravity queue)', async () => {
+  const { drainDue, DRAIN_QUIET_MS } = await import('./sessionstate.js');
+  const q = [{ id: 'q1', text: 'next' }];
+  const idle = { ready: true, busy: false, prompt: null, login: false, headless: true };
+  // the turn ended between two looks
+  assert.equal(drainDue({ q, s: idle, was: { busy: true } }), true);
+  // a turn shorter than the poll: no look saw it busy
+  assert.equal(drainDue({ q, s: idle, was: { busy: false } }), true);
+  // the turn ended with an open question at that look; the later look sends
+  assert.equal(drainDue({ q, s: { ...idle, prompt: { question: 'ok?' } }, was: { busy: true } }), false);
+  assert.equal(drainDue({ q, s: idle, was: { busy: false } }), true);
+  // still working, not ready, login: no
+  assert.equal(drainDue({ q, s: { ...idle, busy: true }, was: { busy: true } }), false);
+  assert.equal(drainDue({ q, s: { ...idle, ready: false }, was: { busy: false } }), false);
+  assert.equal(drainDue({ q, s: { ...idle, login: true }, was: { busy: false } }), false);
+});
+
+test('only one queued message is in the write; Claude Code messages and an empty queue never drain', async () => {
+  const { drainDue } = await import('./sessionstate.js');
+  const idle = { ready: true, busy: false, prompt: null, headless: true };
+  assert.equal(drainDue({ q: [{ id: 'q1', sending: true }, { id: 'q2' }], s: idle, was: { busy: true } }), false);
+  assert.equal(drainDue({ q: [{ id: 'q1', claude: true }], s: idle, was: { busy: true } }), false);
+  assert.equal(drainDue({ q: undefined, s: idle, was: { busy: true } }), false);
+});
+
+test('a terminal waits for its spinner after a queued send before the next one', async () => {
+  const { drainDue, DRAIN_QUIET_MS } = await import('./sessionstate.js');
+  const q = [{ id: 'q2', text: 'two' }];
+  const term = { ready: true, busy: false, prompt: null, headless: false };
+  assert.equal(drainDue({ q, s: term, was: { busy: false }, now: 1000, sentAt: 1000 - DRAIN_QUIET_MS + 1 }), false);
+  assert.equal(drainDue({ q, s: term, was: { busy: false }, now: 1000, sentAt: 1000 - DRAIN_QUIET_MS }), true);
+  // the end of a seen turn is immediate
+  assert.equal(drainDue({ q, s: term, was: { busy: true }, now: 1000, sentAt: 999 }), true);
+});

@@ -87,6 +87,7 @@ internal fun GlassSessionTop(
     tabs: List<Session>, current: String?, onTab: ((Session) -> Unit)?,
     modifier: Modifier = Modifier,
     active: Boolean = true,
+    modelBrand: String? = null,
     menu: @Composable () -> Unit = {},
     leading: @Composable RowScope.() -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
@@ -130,6 +131,7 @@ internal fun GlassSessionTop(
                 FadeText(title, "title", active, Modifier) { Text(it, style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 if (sub.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     brand?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.secondary, 14.dp) }
+                    modelBrand?.takeIf { it != brand && hasBrandIcon(it) }?.let { BrandIcon(it, p.secondary, 14.dp) }
                     val ink by androidx.compose.animation.animateColorAsState(subColor, GlassMotion.fade(), label = "subInk")
                     FadeText(sub, "sub", active, Modifier.weight(1f, fill = false)) { Text(it, style = GlassTokens.caption1, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }

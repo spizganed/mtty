@@ -64,7 +64,7 @@ fun AccountsPanel(mttyd: Mttyd, accounts: List<Account>) {
                     }
                     GlassButton("Make a token on ${a.host}", Modifier.fillMaxWidth()) { uri.openUri(tokenPage(a.id)) }
                     Spacer(Modifier.height(Space.sm))
-                    OutlinedTextField(
+                    GlassField(
                         token, { token = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Token") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                     )

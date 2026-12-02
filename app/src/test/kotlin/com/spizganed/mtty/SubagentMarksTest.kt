@@ -54,4 +54,14 @@ class SubagentMarksTest {
         assertFalse(all.first { it.tool.id == "t1" }.working)
         assertFalse(all.first { it.tool.id == "d2" }.working)
     }
+
+    @Test fun runningDelegateCallAndItsRunAreOneEntry() {
+        // The result marker (delegateId) comes only when the run ends: a running call has none yet.
+        val call = ChatItem.Tool("t1", "Bash", mapOf("command" to "mtty-delegate claude --model sonnet"), subagent = true, harness = "claude", model = "sonnet", ts = 1000)
+        val run = DelegateRun("del-1", "claude", "role", "Sonnet 5.5", "medium", done = false, error = null, startedAt = 2000, endedAt = null)
+        val all = sessionSubagents(listOf(call), listOf(run))
+        assertEquals(1, all.size)
+        assertEquals("Sonnet 5.5", all[0].tool.model)
+        assertTrue(all[0].working)
+    }
 }

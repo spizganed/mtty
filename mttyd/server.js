@@ -34,7 +34,7 @@ import { claudeSeedUsage, claudeStatusUsage, codexShownUsage, headlessUsage, hea
 import { fetchPlanUsage, overlayUsage, pickLimits, pollStep, statusSampleAt } from './planusage.js';
 import { labelsIn, stepCount, updateScript } from './system-update.js';
 import { createHuggingFace, hfEntry, hfModelId, hfParse } from './huggingface.js';
-import { createLinkGate, createSessionStores, pipeFresh, queueFileData, queuesFromFile, createSendChain, createCidMatcher, createDurableMaps } from './sessionstate.js';
+import { createLinkGate, createSessionStores, drainDue, pipeFresh, queueFileData, queuesFromFile, createSendChain, createCidMatcher, createDurableMaps } from './sessionstate.js';
 import { resolveNamed } from './openpath.js';
 import { closePipe, pipeReady, writePipe } from './fifo.js';
 import * as gitWork from './git.js';
@@ -297,7 +297,7 @@ function ocUsage(send, st, session, mdl, foot, info) {
   }
   const own = ocChosen.get(session);
   const id = own?.modelId || (mdl?.id ? `${mdl.providerID}/${mdl.id}` : foot?.modelId || null);
-  const name = own?.model || (id && ocModelNames.get(id)) || (id && prettyModel(id)) || foot?.model;
+  const name = (own?.model && prettyModel(own.model)) || (id && ocModelNames.get(id)) || (id && prettyModel(id)) || foot?.model;
   if (!name) return;
   const t = info?.tokens;
   const usage = {
@@ -2742,11 +2742,13 @@ async function readySoon(session, ms = 90_000, since = Date.now()) {
 // Sends the next queued message of a session that stopped working.
 // The message stays in the queue file (marked "sending") until the write is done: a kill of mttyd during a long write
 // does not lose it. After a restart it goes again.
+const drainSentAt = sessionStores.store();
 async function drainQueue(session) {
   const q = queues.get(session);
   const next = q?.find(x => !x.claude && !x.sending);
   if (!next) return; // Claude Code sends its own queue
   next.sending = true;
+  drainSentAt.set(session, Date.now());
   tellQueue(session);
   cidMatcher.sent(session, next.cid, next.text);
   // A queued message that cannot go in is not lost in silence: its bubble turns red.
@@ -3555,7 +3557,7 @@ const MAX_HISTORY = 400; // items sent on a reset
 const CLAUDE_FALLBACK = [
   { id: 'claude-opus-5-5', name: 'Opus 5.5' }, { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' },
   { id: 'claude-haiku-5-5', name: 'Haiku 5.5' }, { id: 'claude-fable-5-2', name: 'Fable 5.2' },
-];
+].map(m => ({ ...m, name: prettyModel(m.name) }));
 function claudeModels(harness) {
   const dir = join(CONFIG_DIR(harness), 'cache', 'model-catalog');
   let best = null;
@@ -3580,7 +3582,7 @@ const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const GO_MODELS = [
   { id: 'qwen3.8-max', name: 'Qwen3.8 Max' }, { id: 'qwen3.8-flash', name: 'Qwen3.8 Flash' },
   { id: 'minimax-m3', name: 'MiniMax-M3' }, { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' },
-].map(m => ({ ...m, group: 'Go plan', note: '', usable: true, route: 'anthropic' }));
+].map(m => ({ ...m, name: prettyModel(m.name), group: 'Go plan', note: '', usable: true, route: 'anthropic' }));
 const OPENCODE_INFO = 'OpenCode installs on the first start. Free models need no account. Connect an account in Settings, OpenCode accounts, to use more models.';
 // The catalog stays on disk too: a new window needs the context window of its model before the first fetch.
 const GO_CACHE_FILE = join(HOME, '.cache', 'mtty', 'go-models.json');
@@ -5862,10 +5864,10 @@ function watchSessions() {
       if (prompt && prompt !== was.prompt) {
         alert({ session: s.name, kind: 'waiting', title: s.prompt.question || 'Needs your answer', text: `${s.window} waits in ${basename(s.path)}` });
       }
-      // The turn is over: the messages that the user sent meanwhile go in now.
-      if (was.busy && !s.busy && !s.prompt) drainQueue(s.name).catch(() => {});
-      // A queue from the file (mttyd started again): its first message goes in when the agent is idle; the rest follow its turns.
-      else if (restoredQueues.has(s.name) && s.ready && !s.busy && !s.prompt) { restoredQueues.delete(s.name); drainQueue(s.name).catch(() => {}); }
+      // The messages that the user sent during a turn go in when the agent is idle (drainDue): at the end of the turn, and at any
+      // later look if one is still there (a short turn, or a turn that ended with a question, left it).
+      if (restoredQueues.has(s.name) && s.ready && !s.busy && !s.prompt) restoredQueues.delete(s.name);
+      if (drainDue({ q: queues.get(s.name), s, was, sentAt: drainSentAt.get(s.name) || 0 })) drainQueue(s.name).catch(() => {});
       claudeQueueCheck(s.name).catch(() => {});
       last.set(s.name, { events, prompt, busy: s.busy, turns });
     }
@@ -6853,6 +6855,12 @@ function serve(key) {
         if (m.req != null) {
           const w = apiWait.get(m.req);
           if (w) { apiWait.delete(m.req); clearTimeout(w.timer); w.reply({ ...m, t: 'api-res' }); }
+          return;
+        }
+        // delegate runs inside mttyd, not in the app: `mtty-api mcp` (stdio) needs the same route as the HTTP MCP server.
+        if (m.cmd === 'delegate') {
+          const sess = /^[\w.-]{1,80}$/.test(m.session || '') ? m.session : '';
+          runDelegateMcp(m.text, sess).then(r => reply({ ...r, t: 'api-res' }));
           return;
         }
         const req = ++apiSeq;

@@ -93,7 +93,7 @@ fun OpenCodeAccounts(mttyd: Mttyd) {
         GlassGroup(header = "Another service", footer = "OpenCode knows about 300 services. Type the name, for example Groq or Mistral.") {
             row {
                 Row(Modifier.padding(horizontal = GlassTokens.gap, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { OutlinedTextField(other, { other = it }, Modifier.fillMaxWidth(), placeholder = { Text("Service name") }, singleLine = true) }
+                    Box(Modifier.weight(1f)) { GlassField(other, { other = it }, Modifier.fillMaxWidth(), placeholder = { Text("Service name") }, singleLine = true) }
                     Spacer(Modifier.width(8.dp))
                     GlassButton("Connect", enabled = other.isNotBlank()) { start(other.trim()) }
                 }

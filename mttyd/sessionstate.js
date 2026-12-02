@@ -51,6 +51,24 @@ export function queueFileData(queues) {
   return out;
 }
 
+/** A terminal shows its spinner a moment after a send: no second queued message goes in sooner than this after one. */
+export const DRAIN_QUIET_MS = 8000;
+
+/**
+ * True when the next message of the mttyd queue of a session must go in now. [q] is the queue, [s] the session as the watcher
+ * sees it, [was] its state at the last look, [sentAt] when the last queued message went in.
+ * A turn that ends is one cause. It is not the only one: a poll misses a turn that is shorter than its interval, and a turn that
+ * ends with an open question (s.prompt) ends at a look that must not send. So an idle agent with a message in its queue sends
+ * it, whatever the last look saw. Only one queued message is in the write at a time.
+ */
+export function drainDue({ q, s, was, now = Date.now(), sentAt = 0 }) {
+  if (!q?.some(x => !x.claude && !x.sending) || q.some(x => x.sending)) return false;
+  if (was?.busy && !s.busy && !s.prompt) return true;
+  if (!s.ready || s.busy || s.prompt || s.login) return false;
+  // Chat only: busy is set by the write itself and cleared by the result, so idle is exact. A terminal needs a moment.
+  return !!s.headless || now - sentAt >= DRAIN_QUIET_MS;
+}
+
 /** The queues from the queue file (any JSON): the sessions with their messages, and the highest number of a queue id (q<n>). */
 export function queuesFromFile(data) {
   const list = [];

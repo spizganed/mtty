@@ -16,7 +16,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
 import { knownTool, toolName } from './tools.js';
-import { agyEndNotice, agySubagents } from './agy-subagents.js';
+import { agyEndNotice, agySubagents, agyTaskEnds, agyTaskNotice } from './agy-subagents.js';
 
 
 /** Pure: the Claude tool name and input of an ACP tool call. */
@@ -34,7 +34,16 @@ export function toolOf(call) {
   // DeepSeek Harness sends kind "other" and the tool name as the title ("bash").
   const named = kind === 'other' && knownTool('acpTitle', title) && toolName('acpTitle', title);
   if (named) return { name: named, input: raw.path && !raw.file_path ? { ...raw, file_path: raw.path } : raw };
-  if (kind === 'execute') return { name: 'Bash', input: { command: raw.CommandLine || raw.command || call.title || '' } };
+  // Antigravity: a command that runs past WaitMsBeforeAsync goes on as a background task. Its result names the task.
+  if (isAgyTool(call, 'schedule')) return agySchedule(call, raw);
+  if (isAgyTool(call, 'manage_task')) {
+    const id = String(raw.TaskId || '');
+    return String(raw.Action).toLowerCase() === 'kill' ? { name: 'KillShell', input: { shell_id: id } } : { name: 'BashOutput', input: { bash_id: id || 'all' } };
+  }
+  if (kind === 'execute') {
+    const background = !!bgTask(call);
+    return { name: 'Bash', input: { command: raw.CommandLine || raw.command || call.title || '', ...(raw.toolSummary && { description: String(raw.toolSummary) }), ...(background && { run_in_background: true }) } };
+  }
   if (kind === 'edit') return { name: 'Edit', input: { file_path: path, new_string: raw.Content || call.content?.find(c => c.type === 'diff')?.newText || '' } };
   if (kind === 'read') return { name: 'Read', input: { file_path: path } };
   return { name: knownTool('acp', kind) ? toolName('acp', kind) : String(call.name || call.title || kind), input: raw };
@@ -75,6 +84,51 @@ export function answerText(questions, answers) {
   }).join('\n');
 }
 
+/** Pure: the ACP call is the Antigravity tool [name] (the name of its own transcript, or the title "Run <name>"). */
+export const isAgyTool = (call, name) => call.name === name || new RegExp(`^Run ${name}\\b`).test(String(call.title || ''));
+
+const BG_TASK = /running as a background task with task id: (\S+)/;
+
+/**
+ * Pure: the background task of a finished Antigravity command, { id, log } (log: the file of its output), or null. agy answers a
+ * command that is still running after WaitMsBeforeAsync with "Tool is running as a background task with task id: <id>" and
+ * "Task logs are available at: file://<path>". The same text starts the result of `schedule`.
+ */
+export function bgTask(call) {
+  if (isAgyTool(call, 'schedule')) return null;
+  const text = rawText(call);
+  const id = BG_TASK.exec(text)?.[1];
+  if (!id) return null;
+  const log = /Task logs are available at: file:\/\/(\S+)/.exec(text)?.[1];
+  return { id, log: log ? decodeURI(log) : null };
+}
+
+const rawText = call => {
+  const out = call.rawOutput?.output;
+  if (typeof out === 'string') return out;
+  return (call.content || []).filter(c => c.type === 'content' && c.content?.type === 'text').map(c => c.content.text).join('');
+};
+
+const spanText = s => (s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${String(Math.round((s % 3600) / 60)).padStart(2, '0')} min`);
+
+/**
+ * Pure: the Antigravity `schedule` tool ({ DurationSeconds, Prompt }: a one-shot timer that sends the prompt back to the agent)
+ * as CronCreate, the card of a scheduled job. `next` is the time of the run (ms): the call time (call.at) plus the duration.
+ */
+function agySchedule(call, raw) {
+  const s = Math.max(0, Number(raw.DurationSeconds) || 0);
+  const next = call.at ? call.at + s * 1000 : 0;
+  return { name: 'CronCreate', input: { prompt: String(raw.Prompt || ''), recurring: false, after: spanText(s), ...(next && { next: String(next) }) } };
+}
+
+/** Pure: the scheduled one-shot job of a `schedule` call, { id, next }, or null for any other call. */
+export function agyJob(call) {
+  if (!isAgyTool(call, 'schedule')) return null;
+  const use = agySchedule(call, call.rawInput || call.args || {});
+  const id = BG_TASK.exec(rawText(call))?.[1] || call.toolCallId;
+  return { id: `task${String(id).replace(/\D/g, '') || '0'}`, next: Number(use.input.next) || 0, after: use.input.after };
+}
+
 /** Pure: the ACP tool call starts an Antigravity subagent. */
 export const isAgySubagent = call => call.name === 'invoke_subagent' || /^Run invoke_subagent\b/.test(String(call.title || ''));
 
@@ -82,8 +136,9 @@ export const isAgySubagent = call => call.name === 'invoke_subagent' || /^Run in
  * Pure: one tool_call or tool_call_update [u] on the call [prev] that the bridge has (undefined: none yet). Returns the merged
  * call, the tool_use to write (when the name or input changed, else null) and done (the call ended).
  */
-export function toolStep(prev, u) {
+export function toolStep(prev, u, now = 0) {
   const call = { ...(prev || {}), ...Object.fromEntries(Object.entries(u).filter(([, v]) => v !== undefined && v !== null)) };
+  if (!call.at && now) call.at = now; // the time of the first update: a timer (schedule) counts from it
   const use = toolOf(call);
   const before = prev && toolOf(prev);
   const changed = !before || before.name !== use.name || JSON.stringify(before.input) !== JSON.stringify(use.input);
@@ -118,6 +173,10 @@ export function acpErrorText(err) {
 
 /** Pure: the text of the result of a finished ACP tool call. */
 export function resultText(call) {
+  const job = agyJob(call);
+  if (job) return `Scheduled one-shot job ${job.id} (After ${job.after})`;
+  const bg = bgTask(call);
+  if (bg) return `Command running in background with ID: ${bg.id}.${bg.log ? ` Output is being written to: ${bg.log}` : ''}`;
   const out = call.rawOutput?.output;
   if (typeof out === 'string') return out.replace(/^Command exited with code \d+\.\s*(?:Command output:\s*)?/, '').trim();
   const diff = call.content?.find(c => c.type === 'diff');
@@ -376,7 +435,7 @@ function main() {
   const dir = process.env.MTTY_TRANSCRIPT_DIR || join(tmpdir(), 'agy-chat');
   mkdirSync(dir, { recursive: true });
   const cwd = process.cwd();
-  const state = { quiet: new Set(), session: null, transcript: null, model: process.env.MTTY_AGY_MODEL || null, models: [], bypass: process.env.MTTY_AGY_MODE === 'bypass', wantMode: process.env.MTTY_AGY_MODE === 'bypass' ? 'bypassPermissions' : process.env.MTTY_AGY_MODE || null, wantEffort: process.env.MTTY_AGY_EFFORT || null, busy: false, inFlight: 0, text: '', thought: '', waiting: new Map(), tools: new Map(), running: new Set(), queue: [], open: new Set(), watch: null, asks: new Map(), answered: new Set(), planId: `plan-${Date.now()}`, planShown: new Set() };
+  const state = { quiet: new Set(), session: null, transcript: null, model: process.env.MTTY_AGY_MODEL || null, models: [], bypass: process.env.MTTY_AGY_MODE === 'bypass', wantMode: process.env.MTTY_AGY_MODE === 'bypass' ? 'bypassPermissions' : process.env.MTTY_AGY_MODE || null, wantEffort: process.env.MTTY_AGY_EFFORT || null, busy: false, inFlight: 0, text: '', thought: '', waiting: new Map(), tools: new Map(), running: new Set(), queue: [], open: new Set(), watch: null, bg: new Map(), bgWatch: null, asks: new Map(), answered: new Set(), planId: `plan-${Date.now()}`, planShown: new Set() };
   // Each line carries the folder: the History list of mttyd reads it (chatHead).
   const line = (type, message) => ({ timestamp: new Date().toISOString(), isSidechain: false, type, uuid: randomUUID(), cwd, message });
   const note = (type, message) => { if (state.transcript) appendFileSync(state.transcript, JSON.stringify(line(type, message)) + '\n'); };
@@ -672,7 +731,7 @@ function main() {
         // The call keeps all fields it got; a changed input writes the tool_use again with the same id (the chat item updates).
         // agy marks an answered question done at the next turn: its card has the answer already.
         if (state.answered.has(u.toolCallId) || state.quiet.has(u.toolCallId)) break;
-        const step = toolStep(state.tools.get(u.toolCallId), u);
+        const step = toolStep(state.tools.get(u.toolCallId), u, Date.now());
         if (isPlanToggle(step.call)) { state.quiet.add(u.toolCallId); state.tools.delete(u.toolCallId); break; }
         flush();
         state.tools.set(u.toolCallId, step.call);
@@ -697,6 +756,16 @@ function main() {
           if (liveTools.delete(u.toolCallId)) out({ type: 'tool_progress', tool_use_id: u.toolCallId, done: true });
           // A started Antigravity subagent works on after its call: the result says so in the words of Claude Code, so mttyd
           // and the app mark the tab as running. The tab ends with the notice of watchSubagents.
+          // A command that went on as a background task, or a timer: the frames of Claude Code, so mttyd and the app list them
+          // in the background tasks (headless.js, trackShells and trackCrons).
+          const bg = step.call.status !== 'failed' && bgTask(step.call);
+          if (bg && !state.bg.has(bg.id)) {
+            state.bg.set(bg.id, { tool: u.toolCallId, command: String(toolOf(step.call).input.command || '') });
+            out({ type: 'system', subtype: 'task_started', task_id: bg.id, tool_use_id: u.toolCallId, task_type: 'local_bash', is_backgrounded: true });
+            watchTasks();
+          }
+          const job = step.call.status !== 'failed' && agyJob(step.call);
+          if (job) out({ type: 'system', subtype: 'cron_scheduled', id: job.id, tool_use_id: u.toolCallId, once: true, next: job.next });
           const sub = isAgySubagent(step.call) && step.call.status !== 'failed';
           if (sub) { state.open.add(u.toolCallId); watchSubagents(); }
           log('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: u.toolCallId, content: sub ? `Async agent launched: ${toolOf(step.call).input.description}` : resultText(step.call) || termText(step.call), is_error: step.call.status === 'failed' }] });
@@ -755,6 +824,22 @@ function main() {
         note('user', { role: 'user', content: agyEndNotice(s) });
       }
       if (!state.open.size) { clearInterval(state.watch); state.watch = null; }
+    }, SUBAGENT_POLL_MS);
+  };
+  // The background tasks of agy (a command past WaitMsBeforeAsync). agy tells the chat nothing over ACP when one ends: it writes
+  // a message "Task id <id> finished|was canceled with result" to the files of the chat (agyTaskEnds). A Stop ends them all
+  // ("user force cancellation"): agy cancels every task of the chat with its turn.
+  const watchTasks = () => {
+    if (state.bgWatch || !state.bg.size) return;
+    state.bgWatch = setInterval(() => {
+      for (const e of agyTaskEnds(state.session)) {
+        const task = state.bg.get(e.id);
+        if (!task) continue;
+        state.bg.delete(e.id);
+        out({ type: 'system', subtype: 'task_notification', task_id: e.id, tool_use_id: task.tool, status: e.status });
+        note('user', { role: 'user', content: agyTaskNotice(task, e) });
+      }
+      if (!state.bg.size) { clearInterval(state.bgWatch); state.bgWatch = null; }
     }, SUBAGENT_POLL_MS);
   };
   // A resumed chat: the subagents that it started and that have no notice yet are open again.

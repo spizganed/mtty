@@ -1333,8 +1333,11 @@ class Mttyd(private val url: String) {
     }
 }
 
-/** The messages that only follow the view (size, scroll, a picture to show). With no link they go with no error. */
-private val QUIET = setOf("resize", "scrollbar", "scroll-end", "scroll-to", "image", "keys")
+/**
+ * The messages that only follow the view (size, scroll, a picture to show, attach and visible: the link sends them again when it
+ * opens). With no link they go with no error. Only a user action (send, model, mode, effort, account) reports "No link".
+ */
+private val QUIET = setOf("resize", "scrollbar", "scroll-end", "scroll-to", "image", "keys", "attach", "visible")
 
 /** A string field, or null when it is missing, JSON null or blank. */
 internal fun JSONObject.text(key: String) = if (isNull(key)) null else optString(key).ifBlank { null }
@@ -1359,7 +1362,7 @@ internal class PendingRequests {
     @Synchronized fun drain(): List<String> = waiting.values.toList().also { waiting.clear() }
 
     companion object {
-        val KEPT = setOf("commands", "models", "follow", "list", "history", "agents", "git-status")
+        val KEPT = setOf("commands", "models", "follow", "list", "history", "agents", "git-status", "usage-all", "usage-refresh", "usage-history", "schedules")
     }
 }
 

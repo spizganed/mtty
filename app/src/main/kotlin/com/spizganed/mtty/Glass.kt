@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,6 +56,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -125,6 +127,16 @@ object GlassTokens {
     /** Ours: the accent tint of a prominent glass button (New Chat, Start Chat, Create), and while it is disabled. */
     const val TINT = 0.16f
     const val TINT_OFF = 0.06f
+    /** Ours: the accent fill of a prominent button, and the neutral fill of a secondary button or an alert button. Both are crisp with the blur off. */
+    const val BUTTON_ACCENT = 0.32f
+    const val BUTTON_ACCENT_OFF = 0.10f
+    const val BUTTON_NEUTRAL = 0.14f
+    const val BUTTON_NEUTRAL_OFF = 0.07f
+    /** Ours: the alpha of the 1 dp rim of a button: its top is the specular edge, its foot is faint. */
+    const val RIM_TOP = 0.45f
+    const val RIM_FOOT = 0.10f
+    /** Ours: the fill of the badge behind a row icon or a brand mark. */
+    const val BADGE = 0.12f
     /**
      * Ours: the see-through fill of a small coloured control and of your chat bubble (Send, Stop, a chosen option, a key held
      * down): the colour as a tint, its icon or text in the colour. The user asked for no solid orange or red fills.
@@ -152,10 +164,10 @@ object GlassTokens {
     /** Apple, HIG Typography: iOS text styles at the default size, in points (size, leading). Weights are Apple's. */
     val largeTitle = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold)
     val title2 = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
-    val headline = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
-    val body = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal)
-    val subhead = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal)
-    val footnote = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal)
+    val headline = TextStyle(fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+    val body = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal)
+    val subhead = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal)
+    val footnote = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal)
     val caption1 = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal)
     val caption2 = TextStyle(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Normal)
 
@@ -166,22 +178,24 @@ object GlassTokens {
     val chip: Dp = 34.dp
 
     /** Ours: Apple gives no spacing values on these pages. One scale, used everywhere in Glass. */
-    val margin: Dp = 16.dp
-    val gap: Dp = 12.dp
-    val rowHeight: Dp = 56.dp
+    val margin: Dp = 12.dp
+    val gap: Dp = 8.dp
+    val rowHeight: Dp = 48.dp
     /** The vertical padding of a row, and the mark sizes of a row: every row of the app uses them. */
-    val rowPad: Dp = 10.dp
+    val rowPad: Dp = 8.dp
     val rowIcon: Dp = 24.dp
     val rowChevron: Dp = 22.dp
     /** The icon in a pill ([GlassPill], [GlassPickPill]) and in a small button. */
     val pillIcon: Dp = 16.dp
     /** A compact row ([GlassRow] compact): the sessions of the menu drawer. Still above the 44 dp hit region. */
-    val compactRow: Dp = 48.dp
+    val compactRow: Dp = 46.dp
     /** The mark at the start of a compact row. */
     val compactMark: Dp = 20.dp
     /** The width of a glass edge on a small part (a key of the keys row). */
     val hairline: Dp = 0.5.dp
-    val groupRadius: Dp = 26.dp
+    /** Ours: the border of the bubble window, drawn over its content along the rounded corners of the screen. */
+    val windowBorder: Dp = 1.dp
+    val groupRadius: Dp = 20.dp
     /** The space between rows that stand apart as their own cards (chats, sessions). */
     val cardGap: Dp = 6.dp
     /** The top corners of a sheet: rounder than a group, as the sheets of iOS. */
@@ -192,7 +206,12 @@ object GlassTokens {
     val scrim = Color.Black.copy(alpha = 0.45f)
     /** Text on [scrim] (the "+3" on the last picture of a row): the same in light and dark. */
     val onScrim = Color.White
-    val fieldRadius: Dp = 16.dp
+    val fieldRadius: Dp = 14.dp
+    /** The squircle behind a row icon and a brand mark ([GlassBadge]). */
+    val badge: Dp = 30.dp
+    val badgeRadius: Dp = 9.dp
+    /** The height of a compact text field ([GlassField]). */
+    val field: Dp = 44.dp
 
     /** Ours, from the look of iOS (Apple gives no numbers): the switch, and the width of an alert. */
     val switchWidth: Dp = 51.dp
@@ -357,6 +376,8 @@ fun GlassTheme(keepAccent: Boolean = false, content: @Composable () -> Unit) {
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.foundation.text.selection.LocalTextSelectionColors provides androidx.compose.foundation.text.selection.TextSelectionColors(p.accent, p.accent.copy(alpha = GlassTokens.SELECTION_ALPHA)),
             androidx.compose.foundation.LocalIndication provides press,
+            // An uncoloured Text falls back to this, never to black on the dark glass.
+            androidx.compose.material3.LocalContentColor provides p.label,
             content = content,
         )
     }
@@ -852,24 +873,50 @@ fun GlassSegmented(options: List<String>, selected: String?, copy: Boolean = tru
  * a filled field with no outline). The callers name these without an import.
  */
 
-/** A secondary button: a grey filled capsule (Apple: bordered button). */
+/**
+ * The ground of a button: a crisp fill with a 1 dp rim (a bright specular top, a faint foot). It needs no blur and no shadow, so it
+ * looks the same in a dialog, over a busy chat and while the phone is hot. [accent] true: the accent at [GlassTokens.BUTTON_ACCENT]
+ * (the main action); false: the label colour at [GlassTokens.BUTTON_NEUTRAL] (every other button, never invisible at rest).
+ */
 @Composable
-internal fun OutlinedButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+internal fun Modifier.glassButtonSurface(shape: Shape, accent: Boolean, enabled: Boolean = true, tint: Color? = null): Modifier {
     val p = glassPaletteOf()
-    androidx.compose.material3.Button(
-        onClick, modifier, enabled,
-        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-            containerColor = p.label.copy(alpha = 0.12f), contentColor = p.label, disabledContainerColor = p.label.copy(alpha = 0.06f), disabledContentColor = p.secondary,
-        ),
-        content = content,
+    val base = tint ?: if (accent) p.accent else p.label
+    val fill by androidx.compose.animation.animateColorAsState(
+        base.copy(alpha = when { accent && enabled -> GlassTokens.BUTTON_ACCENT; accent -> GlassTokens.BUTTON_ACCENT_OFF; enabled -> GlassTokens.BUTTON_NEUTRAL; else -> GlassTokens.BUTTON_NEUTRAL_OFF }),
+        GlassMotion.fade(), label = "buttonFill",
     )
+    val rimColor = if (accent) Color.White else base
+    val rim = Brush.verticalGradient(0f to rimColor.copy(alpha = if (enabled) GlassTokens.RIM_TOP else GlassTokens.RIM_FOOT), 1f to base.copy(alpha = GlassTokens.RIM_FOOT))
+    return clip(shape).background(fill, shape).border(BorderStroke(1.dp, rim), shape)
 }
 
-/** A text field: a grey filled field with round corners and no outline (Apple). */
+/**
+ * The squircle behind a row icon or a brand mark: a tint of [tint] with a 1 dp specular top edge and a soft shadow, so the mark
+ * sits a little above the row. [content] is drawn centred on it.
+ */
 @Composable
-internal fun OutlinedTextField(
+fun GlassBadge(tint: Color? = null, size: Dp = GlassTokens.badge, content: @Composable () -> Unit) {
+    val p = glassPaletteOf()
+    val c = tint ?: p.label
+    val shape = RoundedCornerShape(GlassTokens.badgeRadius)
+    Box(
+        Modifier.size(size).shadow(2.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.2f), spotColor = Color.Black.copy(alpha = 0.2f))
+            .clip(shape).background(c.copy(alpha = GlassTokens.BADGE), shape)
+            .border(BorderStroke(1.dp, Brush.verticalGradient(0f to p.label.copy(alpha = 0.30f), 0.5f to p.label.copy(alpha = 0.05f), 1f to p.label.copy(alpha = 0.02f))), shape),
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+/**
+ * A compact text field: a glass fill, a hairline border and a focus ring in the accent. A placeholder says the purpose, a Clear
+ * button sits at the trailing end (Apple, Text fields). The parameters follow the Material field that it replaces, so a caller
+ * keeps its call. [label] shows as the placeholder.
+ */
+@Composable
+fun GlassField(
     value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, readOnly: Boolean = false,
-    textStyle: TextStyle = androidx.compose.material3.LocalTextStyle.current,
+    textStyle: TextStyle = GlassTokens.body,
     label: @Composable (() -> Unit)? = null, placeholder: @Composable (() -> Unit)? = null,
     leadingIcon: @Composable (() -> Unit)? = null, trailingIcon: @Composable (() -> Unit)? = null,
     prefix: @Composable (() -> Unit)? = null, suffix: @Composable (() -> Unit)? = null,
@@ -878,25 +925,54 @@ internal fun OutlinedTextField(
     keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
     keyboardActions: androidx.compose.foundation.text.KeyboardActions = androidx.compose.foundation.text.KeyboardActions.Default,
     singleLine: Boolean = false, maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE, minLines: Int = 1,
-    @Suppress("UNUSED_PARAMETER") shape: Shape? = null,
 ) {
     val p = glassPaletteOf()
-    // Glass (Apple, Text fields): a placeholder says the purpose, not a floating label, and a Clear button sits at the trailing end.
-    val clear: (@Composable () -> Unit)? = if (trailingIcon == null && value.isNotEmpty() && enabled && !readOnly) ({
-        GlassClear { onValueChange("") }
-    }) else null
-    androidx.compose.material3.OutlinedTextField(
-        value, onValueChange, modifier, enabled, readOnly, textStyle, null, placeholder ?: label, leadingIcon, clear ?: trailingIcon,
-        prefix = prefix, suffix = suffix, supportingText = supportingText, isError = isError, visualTransformation = visualTransformation, keyboardOptions = keyboardOptions,
-        keyboardActions = keyboardActions, singleLine = singleLine, maxLines = maxLines, minLines = minLines,
-        shape = RoundedCornerShape(GlassTokens.fieldRadius),
-        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = p.label.copy(alpha = 0.10f), unfocusedContainerColor = p.label.copy(alpha = 0.08f), disabledContainerColor = p.label.copy(alpha = 0.04f),
-            focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent, disabledBorderColor = Color.Transparent,
-            errorBorderColor = MaterialTheme.colorScheme.error, cursorColor = p.accent, focusedLabelColor = p.secondary, unfocusedLabelColor = p.secondary,
-            selectionColors = androidx.compose.foundation.text.selection.TextSelectionColors(p.accent, p.accent.copy(alpha = GlassTokens.SELECTION_ALPHA)),
-        ),
+    val red = MaterialTheme.colorScheme.error
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(GlassTokens.fieldRadius)
+    val ring by androidx.compose.animation.animateColorAsState(
+        when { isError -> red; focused -> p.accent; else -> p.label.copy(alpha = 0.16f) }, GlassMotion.fade(), label = "fieldRing",
     )
+    val fill by androidx.compose.animation.animateColorAsState(p.label.copy(alpha = if (!enabled) 0.04f else if (focused) 0.10f else 0.07f), GlassMotion.fade(), label = "fieldFill")
+    val ink = if (enabled) p.label else p.secondary
+    Column(modifier) {
+        androidx.compose.foundation.text.BasicTextField(
+            value, onValueChange, Modifier.fillMaxWidth(), enabled, readOnly,
+            textStyle = textStyle.copy(color = ink),
+            keyboardOptions = keyboardOptions, keyboardActions = keyboardActions, singleLine = singleLine, maxLines = maxLines, minLines = minLines,
+            visualTransformation = visualTransformation, interactionSource = src,
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent),
+            decorationBox = { inner ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = GlassTokens.field).clip(shape).background(fill, shape)
+                        .border(BorderStroke(if (focused || isError) 1.5.dp else 1.dp, ring), shape).padding(start = GlassTokens.margin, end = if (value.isNotEmpty() && enabled && !readOnly || trailingIcon != null) 0.dp else GlassTokens.margin, top = Space.xs, bottom = Space.xs),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
+                ) {
+                    leadingIcon?.let { Box(Modifier.size(GlassTokens.rowIcon), contentAlignment = Alignment.Center) { it() } }
+                    prefix?.let { it() }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (value.isEmpty()) (placeholder ?: label)?.let {
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                androidx.compose.material3.LocalTextStyle provides textStyle.copy(color = p.secondary),
+                                androidx.compose.material3.LocalContentColor provides p.secondary,
+                            ) { it() }
+                        }
+                        inner()
+                    }
+                    suffix?.let { it() }
+                    if (trailingIcon != null) trailingIcon()
+                    else if (value.isNotEmpty() && enabled && !readOnly) GlassClear { onValueChange("") }
+                }
+            },
+        )
+        if (supportingText != null) Box(Modifier.padding(start = GlassTokens.margin, top = Space.xs)) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.material3.LocalTextStyle provides GlassTokens.footnote.copy(color = if (isError) red else p.secondary),
+                androidx.compose.material3.LocalContentColor provides if (isError) red else p.secondary,
+            ) { supportingText() }
+        }
+    }
 }
 
 /**
@@ -941,14 +1017,13 @@ internal fun AlertDialog(
 fun GlassAlertButton(label: String, destructive: Boolean = false, main: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val p = glassPaletteOf()
     val src = remember { MutableInteractionSource() }
-    val pressed by src.collectIsPressedAsState()
     val ink by androidx.compose.animation.animateColorAsState(
         when { !enabled -> p.secondary; destructive -> MaterialTheme.colorScheme.error; main -> p.accentText; else -> p.label },
         GlassMotion.fade(), label = "alertInk",
     )
-    val wash by androidx.compose.animation.animateColorAsState(p.label.copy(alpha = if (pressed) 0.10f else 0f), GlassMotion.press(), label = "alertWash")
     Box(
-        Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).background(wash)
+        Modifier.fillMaxWidth().pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.hit)
+            .glassButtonSurface(RoundedCornerShape(50), accent = main && enabled && !destructive, enabled = enabled, tint = if (destructive && enabled) MaterialTheme.colorScheme.error else null)
             .clickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = GlassTokens.gap),
         contentAlignment = Alignment.Center,
     ) {
@@ -984,18 +1059,50 @@ fun GlassMenuButton(label: String = "More", icon: ImageVector = Icons.Rounded.Mo
 @Composable
 fun GlassDropdownMenu(
     expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = Modifier,
-    offset: androidx.compose.ui.unit.DpOffset = androidx.compose.ui.unit.DpOffset(0.dp, Space.sm),
+    offset: androidx.compose.ui.unit.DpOffset = androidx.compose.ui.unit.DpOffset(0.dp, 0.dp),
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     val p = glassPaletteOf()
     // See-through (the user asked): the glass tint over the group fill, at POPUP_ALPHA. A popup window has no blur source.
     val fill = remember(p) { p.glass.compositeOver(p.group).copy(alpha = GlassTokens.POPUP_ALPHA) }
-    androidx.compose.material3.DropdownMenu(
-        expanded, onDismissRequest, modifier, offset = offset,
-        shape = RoundedCornerShape(GlassTokens.groupRadius), containerColor = fill, tonalElevation = 0.dp, shadowElevation = 8.dp,
-        border = BorderStroke(1.dp, glassEdgeBrush(p)),
-        content = content,
-    )
+    // A native popup: it opens under the button that holds it, flips above it when the room below is short, and stays inside the window.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val gap = with(density) { offset.y.roundToPx() }
+    val provider = remember(gap) {
+        object : androidx.compose.ui.window.PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize, layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize): IntOffset {
+                // Start-aligned under the anchor; a menu at the end of the screen aligns its end to the anchor's end.
+                var x = anchorBounds.left
+                if (x + popupContentSize.width > windowSize.width) x = anchorBounds.right - popupContentSize.width
+                x = x.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+                var y = anchorBounds.bottom + gap
+                if (y + popupContentSize.height > windowSize.height) y = anchorBounds.top - gap - popupContentSize.height
+                y = y.coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0))
+                return IntOffset(x, y)
+            }
+        }
+    }
+    val state = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+    state.targetState = expanded
+    if (state.currentState || state.targetState) androidx.compose.ui.window.Popup(
+        popupPositionProvider = provider, onDismissRequest = onDismissRequest,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+    ) {
+        androidx.compose.animation.AnimatedVisibility(
+            state,
+            enter = androidx.compose.animation.fadeIn(GlassMotion.fade()) + androidx.compose.animation.scaleIn(GlassMotion.settle(), initialScale = 0.92f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)),
+            exit = androidx.compose.animation.fadeOut(GlassMotion.fade()),
+        ) {
+            val shape = RoundedCornerShape(GlassTokens.groupRadius)
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides p.label) {
+                Column(
+                    modifier.padding(Space.sm).shadow(8.dp, shape, clip = false).clip(shape).background(fill).border(BorderStroke(1.dp, glassEdgeBrush(p)), shape)
+                        .width(androidx.compose.foundation.layout.IntrinsicSize.Max).verticalScroll(rememberScrollState()).padding(vertical = Space.xs),
+                    content = content,
+                )
+            }
+        }
+    }
 }
 
 /**

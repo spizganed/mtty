@@ -6,6 +6,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
@@ -74,6 +75,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     var installing by remember { mutableStateOf<Distro?>(null) }
     var fixing by remember { mutableStateOf<Distro?>(null) }
     var fixDone by remember { mutableStateOf<Pair<Distro, String>?>(null) }
+    var filesMissing by remember { mutableStateOf(false) }
     var copyLine by remember { mutableStateOf<String?>(null) }
     var copyBusy by remember { mutableStateOf(false) }
     var copyFiles by remember { mutableIntStateOf(0) }
@@ -84,6 +86,14 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     // A remove or an install changes the state on disk: count to read it again.
     var changes by remember { mutableIntStateOf(0) }
     val installedSet = remember(changes, running) { Distro.entries.filter { userland.isInstalled(it) }.toSet() }
+
+    GlassGroup(footer = if (filesMissing) "No Files app can open it. Install one, or open mtty Linux from the menu of any app that picks files." else null) {
+        row {
+            GlassRow("Open in System Files", icon = Icons.Rounded.FolderOpen, detail = "The Linux system and its home folder in the Files app.", chevron = true, enabled = inUse != null) {
+                filesMissing = !openInSystemFiles(context)
+            }
+        }
+    }
 
     GlassGroup(header = "Systems") {
         Distro.ordered.filter { it.listed || it in installedSet }.forEach { d ->

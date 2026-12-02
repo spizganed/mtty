@@ -10,6 +10,10 @@ class ModelNameTest {
         assertEquals("Opus 4.1", modelName("claude-opus-4-1-20250805"))
         assertEquals("Sonnet 5.5", modelName("claude-sonnet-5-5[1m]"))
     }
+    @Test fun tieredGemini() {
+        assertEquals("Hydrogen 4", modelName("gemini-4-hydrogen-tiered-high"))
+        assertEquals("Hydrogen 4", modelName("google/gemini-4-hydrogen-tiered"))
+    }
     @Test fun otherIds() {
         assertEquals("gpt-5", modelName("openai/gpt-5"))
         assertEquals("qwen3:8b", modelName("qwen3:8b"))

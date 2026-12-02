@@ -102,6 +102,11 @@
         android:noHistory="true"
         android:taskAffinity=""
         android:theme="@android:style/Theme.NoDisplay" />
+    <!-- The overnight cloud backup: a job that runs on Wi-Fi while the phone charges (CloudBackup). -->
+    <service
+        android:name=".CloudBackupJob"
+        android:exported="false"
+        android:permission="android.permission.BIND_JOB_SERVICE" />
     <service
         android:name=".LinkService"
         android:exported="false"

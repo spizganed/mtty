@@ -279,7 +279,7 @@ internal fun ChatSignInSheet(mttyd: Mttyd, session: Session?) {
 @Composable
 internal fun SignInField(placeholder: String, secret: Boolean, onSend: (String) -> Unit, allowEmpty: Boolean = false) {
     var typed by rememberSaveable { mutableStateOf("") }
-    OutlinedTextField(
+    GlassField(
         typed, { typed = it }, Modifier.fillMaxWidth(),
         placeholder = { Text(placeholder) }, singleLine = true,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,

@@ -440,3 +440,27 @@ test('the phone goes over HTTP only to an agent that takes HTTP MCP servers', as
   assert.deepEqual(withHttpPhone(list, true, phone)[0], { type: 'http', name: 'phone', url: phone.url, headers: [{ name: 'X-Mtty-Token', value: 't' }, { name: 'X-Mtty-Session', value: 's' }] });
   assert.equal(withHttpPhone(list, true, phone)[1], list[1]);
 });
+
+test('an Antigravity command that goes on as a background task is a background shell card (Bash run_in_background)', async () => {
+  const { bgTask, toolStep } = await import('./acp-bridge.mjs');
+  const out = 'Tool is running as a background task with task id: c1/task-353\nTask Description: gradle\nTask logs are available at: file:///root/.gemini/x/tasks/task-353.log\nLog output:\nhi';
+  const first = toolStep(undefined, { toolCallId: 't1', name: 'run_command', kind: 'execute', status: 'in_progress', rawInput: { CommandLine: 'gradle build', toolSummary: 'Build', WaitMsBeforeAsync: 10000 } });
+  assert.deepEqual(first.use, { name: 'Bash', input: { command: 'gradle build', description: 'Build' } });
+  const done = toolStep(first.call, { toolCallId: 't1', status: 'completed', rawOutput: { output: out } });
+  assert.deepEqual(bgTask(done.call), { id: 'c1/task-353', log: '/root/.gemini/x/tasks/task-353.log' });
+  assert.equal(done.use.input.run_in_background, true); // the tool_use is written again with the flag
+  assert.equal(resultText(done.call), 'Command running in background with ID: c1/task-353. Output is being written to: /root/.gemini/x/tasks/task-353.log');
+  assert.equal(bgTask({ kind: 'execute', rawOutput: { output: 'Command exited with code 0.\n\nCommand output:\nhi' } }), null);
+});
+
+test('Antigravity schedule is a scheduled job card with its next run; manage_task is BashOutput or KillShell', async () => {
+  const { agyJob, toolStep } = await import('./acp-bridge.mjs');
+  const now = 1_000_000;
+  const s = toolStep(undefined, { toolCallId: 's1', name: 'schedule', kind: 'other', status: 'in_progress', rawInput: { DurationSeconds: 180, Prompt: 'check it' } }, now);
+  assert.deepEqual(s.use, { name: 'CronCreate', input: { prompt: 'check it', recurring: false, after: '3 min', next: String(now + 180_000) } });
+  const done = toolStep(s.call, { toolCallId: 's1', status: 'completed', rawOutput: { output: 'Tool is running as a background task with task id: c1/task-263\nTask Description: Timer: 3m' } }, now + 5);
+  assert.deepEqual(agyJob(done.call), { id: 'task263', next: now + 180_000, after: '3 min' });
+  assert.equal(resultText(done.call), 'Scheduled one-shot job task263 (After 3 min)');
+  assert.deepEqual(toolOf({ name: 'manage_task', kind: 'other', rawInput: { Action: 'status', TaskId: 'c1/task-353' } }), { name: 'BashOutput', input: { bash_id: 'c1/task-353' } });
+  assert.deepEqual(toolOf({ name: 'manage_task', kind: 'other', rawInput: { Action: 'kill', TaskId: 'c1/task-353' } }), { name: 'KillShell', input: { shell_id: 'c1/task-353' } });
+});

@@ -207,11 +207,11 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Claude("Claude Code accounts", Icons.Rounded.Key), OpenCode("OpenCode accounts", Icons.Rounded.Key), Windows("Terminal", Icons.Rounded.Terminal),
     Notifications("Alerts and bubbles", Icons.Rounded.Notifications), Models("Models", Icons.Rounded.AutoAwesome), Local("Local AI", Icons.Rounded.Memory),
     Providers("Cloud providers", Icons.Rounded.Cloud), Backup("Backup and restore", Icons.Rounded.Save), Sync("Syncthing", Icons.Rounded.Sync),
-    Tailscale("Tailscale", Icons.Rounded.VpnLock), Desktop("Desktop", Icons.Rounded.DesktopWindows), Tools("Developer tools", Icons.Rounded.Build),
+    Tunnel("Tunnel", Icons.Rounded.VpnLock), Desktop("Desktop", Icons.Rounded.DesktopWindows), Tools("Developer tools", Icons.Rounded.Build),
     Linux("Linux systems", Icons.Rounded.Layers), Permissions("Permissions", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
     ChildLimit("Child process limit", Icons.Rounded.AccountTree), Schedules("Scheduled chats", Icons.Rounded.Schedule),
     MttySync("mtty sync", Icons.Rounded.Sync), Adb("Always-on ADB", Icons.Rounded.Adb), Pi("Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy), Voice("Voice", Icons.Rounded.RecordVoiceOver),
-    Skills("Skills", Icons.Rounded.AutoAwesome), Skill("Skill", Icons.Rounded.AutoAwesome),
+    Skills("Skills", Icons.Rounded.AutoAwesome), Skill("Skill", Icons.Rounded.AutoAwesome), ErrorLogs("Errors and logs", Icons.Rounded.Warning),
 }
 
 /** Starts a hung mttyd again. The sessions stay: they live in tmux and the PTY host, not in mttyd. */
@@ -264,24 +264,6 @@ fun SettingsScreen(
     /** Back from a page that another tab opened ([startPage]): the caller goes back to that tab. */
     onExternalBack: () -> Unit = {},
 ) {
-    val errorsContext = androidx.compose.ui.platform.LocalContext.current
-    val errors = remember { (errorsContext.applicationContext as App).userland.recentErrors() }
-    var showErrors by remember { mutableStateOf(false) }
-    if (showErrors) AlertDialog(
-        onDismissRequest = { showErrors = false },
-        title = { Text("Errors of mttyd") },
-        text = { Text(errors.takeLast(20).joinToString("\n\n").ifBlank { "No error in the last 24 hours." }, style = GlassTokens.caption1.copy(fontFamily = FontFamily.Monospace)) },
-        confirmButton = { GlassAlertButton("Close", main = true) { showErrors = false } },
-        // All logs of the app, mttyd and fastroot in one text file, keys and tokens removed (Logs.share): for a bug report.
-        dismissButton = {
-            GlassAlertButton("Share Logs") {
-                showErrors = false
-                val app = errorsContext.applicationContext as App
-                val d = app.userland.installed.value
-                Logs.share(errorsContext, d?.label, d?.let { File(app.userland.root(it), "root/.config/mtty/errors.log") })
-            }
-        },
-    )
     fun pageOf(start: String?) = when (start) { "accounts", "opencode" -> SettingsPage.AllAccounts; "agents" -> SettingsPage.Agents; else -> SettingsPage.entries.firstOrNull { it.name == start } }
     var page by rememberSaveable { mutableStateOf(pageOf(startPage)) }
     // A page opened from another page (an agent's accounts from Agents) goes back to that page.
@@ -325,28 +307,28 @@ fun SettingsScreen(
     ) { shown ->
     Box(Modifier.backPreview(pageBack, shown)) {
     val skillName = mttyd.skills.collectAsState().value?.list?.firstOrNull { it.path == skillPath }?.name
-    ScreenFrame(when (shown) {
+    if (shown == SettingsPage.ErrorLogs) LogsScreen(onBack = { back() }) else ScreenFrame(when (shown) {
         SettingsPage.Agent -> agents.firstOrNull { it.id == agentId }?.name ?: "Agent"
         SettingsPage.Skills -> "${agents.firstOrNull { it.id == agentId }?.name ?: "Agent"} Skills"
         SettingsPage.Skill -> skillName ?: "Skill"
         else -> shown?.title ?: "Settings"
     }, { if (shown != null) back() else onBack() }, icon = shown?.icon ?: Icons.Rounded.Settings, menu = onMenu.takeIf { shown == null },
         copy = shown != SettingsPage.Skill) { // a skill name stays as it is written (/name)
-        Column(Modifier.padding(horizontal = Space.lg).scrollFaded(if (shown == null) listScroll else pageScrolls.getOrPut(shown) { androidx.compose.foundation.ScrollState(0) }).padding(bottom = Space.xxl)) {
+        Column(Modifier.padding(horizontal = GlassTokens.margin).scrollFaded(if (shown == null) listScroll else pageScrolls.getOrPut(shown) { androidx.compose.foundation.ScrollState(0) }).padding(bottom = Space.xxl)) {
             when (shown) {
                 null -> {
                     val have = agents.filter { it.installed }.size
-                    GlassGroup(header = "Look and feel") {
+                    GlassGroup {
                         row { GlassRow("Appearance", icon = Icons.Rounded.Palette, value = AppTheme.mode.label, chevron = true) { page = SettingsPage.Appearance } }
                         row { GlassRow("Terminal", icon = Icons.Rounded.Terminal, chevron = true) { page = SettingsPage.Windows } }
                         row { GlassRow("Alerts and bubbles", icon = Icons.Rounded.Notifications, chevron = true) { page = SettingsPage.Notifications } }
                     }
-                    GlassGroup(header = "Agents and models") {
+                    GlassGroup {
                         row { GlassRow("Agents", icon = Icons.Rounded.SmartToy, value = if (have > 0) "$have" else null, chevron = true) { page = SettingsPage.Agents } }
                         row { GlassRow("Accounts", icon = Icons.Rounded.Key, chevron = true) { page = SettingsPage.AllAccounts } }
                         row { GlassRow("Models", icon = Icons.Rounded.AutoAwesome, chevron = true) { modelsOf = null; page = SettingsPage.Models } }
                         row { GlassRow("Scheduled chats", icon = Icons.Rounded.Schedule, chevron = true) { page = SettingsPage.Schedules } }
-                        row { GlassRow("Voice", detail = "Voice mode, dictation and the Doosha voice.", icon = Icons.Rounded.RecordVoiceOver, chevron = true) { page = SettingsPage.Voice } }
+                        row { GlassRow("Voice", icon = Icons.Rounded.RecordVoiceOver, chevron = true) { page = SettingsPage.Voice } }
                     }
                     // Each row shows the state in use, as the Usage page: the theme, the system, the last backup.
                     val ctx = LocalContext.current
@@ -354,23 +336,24 @@ fun SettingsScreen(
                     val lastBackup = remember(page) { ctx.getSharedPreferences("mtty", Context.MODE_PRIVATE).getLong("lastFullBackup", 0L) }
                     // Only with the agentADB module: ADB is for pp, and the module install opens its page.
                     val adbModule = remember(page) { MODULES.firstOrNull { it.id == "agentadb" }?.let { (ctx.applicationContext as App).userland.moduleInstalled(it) } == true }
-                    GlassGroup(header = "System") {
+                    GlassGroup {
                         row { GlassRow("Linux systems", icon = Icons.Rounded.Layers, value = userlandNow?.label?.substringBefore(' '), chevron = true) { page = SettingsPage.Linux } }
                         row { GlassRow("Permissions", icon = Icons.Rounded.Lock, chevron = true) { page = SettingsPage.Permissions } }
                         if (adbModule) row { GlassRow("Always-on ADB", icon = Icons.Rounded.Adb, chevron = true) { page = SettingsPage.Adb } }
                         row { GlassRow("Servers", icon = Icons.Rounded.Dns, chevron = true, onClick = onServices) }
+                        row { GlassRow("Tunnel", icon = Icons.Rounded.VpnLock, chevron = true) { page = SettingsPage.Tunnel } }
                         row { GlassRow("Desktop", icon = Icons.Rounded.DesktopWindows, chevron = true) { page = SettingsPage.Desktop } }
                         row { GlassRow("Developer tools", icon = Icons.Rounded.Build, chevron = true) { page = SettingsPage.Tools } }
                     }
-                    GlassGroup(header = "Your data") {
-                        row { GlassRow("mtty sync", detail = "Repos, folders and agent data, in sync with your PC.", icon = Icons.Rounded.Sync, chevron = true) { page = SettingsPage.MttySync } }
+                    GlassGroup {
+                        row { GlassRow("mtty sync", icon = Icons.Rounded.Sync, chevron = true) { page = SettingsPage.MttySync } }
                         row { GlassRow("Backup and restore", icon = Icons.Rounded.Save, value = if (lastBackup > 0) backupTime(lastBackup) else "Never", chevron = true) { page = SettingsPage.Backup } }
                     }
-                    GlassGroup(header = "Troubleshooting", footer = "Share Logs in Errors makes one file for a bug report. Keys and tokens are removed.") {
-                        row { GlassRow("Errors and logs", icon = Icons.Rounded.Warning, value = if (errors.isEmpty()) "None" else "${errors.size}", chevron = true) { showErrors = true } }
+                    GlassGroup {
+                        row { GlassRow("Errors and logs", icon = Icons.Rounded.Warning, chevron = true) { page = SettingsPage.ErrorLogs } }
                         row { RestartMttydRow() }
                     }
-                    GlassGroup(header = "Help") {
+                    GlassGroup {
                         row { GlassRow("Setup guide", icon = Icons.Rounded.Checklist, chevron = true) { page = SettingsPage.Guide } }
                         row { GlassRow("About mtty", icon = Icons.Rounded.Info, chevron = true, onClick = onAbout) }
                     }
@@ -505,9 +488,10 @@ fun SettingsScreen(
                 SettingsPage.Sync -> SyncSettings()
                 SettingsPage.MttySync -> MttySyncSettings()
                 SettingsPage.Adb -> AdbSettings()
-                SettingsPage.Tailscale -> TailscaleSettings()
+                SettingsPage.Tunnel -> TunnelSettings()
                 SettingsPage.Desktop -> DesktopSettings()
                 SettingsPage.Tools -> ToolsSettings()
+                SettingsPage.ErrorLogs -> Unit // LogsScreen draws its own frame
             }
         }
     }
@@ -597,7 +581,7 @@ private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: 
             onDismissRequest = { keyFor = null },
             title = { Text("${p.name} key") },
             text = {
-                OutlinedTextField(
+                GlassField(
                     key, { key = it.trim() }, Modifier.fillMaxWidth(),
                     label = { Text("Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                 )
@@ -677,7 +661,7 @@ private fun HuggingFaceSearch(mttyd: Mttyd) {
     LaunchedEffect(results, files, error) { searching = false }
     DisposableEffect(Unit) { onDispose { mttyd.hf.clear() } }
     SectionTitle("Add from Hugging Face")
-    OutlinedTextField(
+    GlassField(
         query, { query = it }, Modifier.fillMaxWidth(),
         placeholder = { Text("Search, or paste a link") }, singleLine = true,
         trailingIcon = {
@@ -749,7 +733,7 @@ private fun OpenRouterSettings(hasKey: Boolean, onKey: (String) -> Unit) {
             text = {
                 val clipboard = LocalContext.current.getSystemService(android.content.ClipboardManager::class.java)
                 Column {
-                    OutlinedTextField(
+                    GlassField(
                         key, { key = it.trim() }, Modifier.fillMaxWidth(),
                         label = { Text("Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     )

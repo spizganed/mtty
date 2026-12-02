@@ -171,7 +171,7 @@ private fun ScheduleEditor(start: Schedule, agents: List<Agent>, onSave: (Schedu
     fun pickTime(h: Int, m: Int, set: (Int, Int) -> Unit) = android.app.TimePickerDialog(context, { _, hh, mm -> set(hh, mm) }, h, m, true).show()
     val field = Modifier.fillMaxWidth().padding(horizontal = GlassTokens.gap, vertical = Space.sm)
     GlassGroup(header = "Chat", footer = "The prompt goes to a new chat of the agent, in the folder.") {
-        row { OutlinedTextField(s.name, { s = s.copy(name = it) }, field, placeholder = { Text("Name (optional)") }, singleLine = true) }
+        row { GlassField(s.name, { s = s.copy(name = it) }, field, placeholder = { Text("Name (optional)") }, singleLine = true) }
         row {
             Box {
                 var pick by remember { mutableStateOf(false) }
@@ -181,8 +181,8 @@ private fun ScheduleEditor(start: Schedule, agents: List<Agent>, onSave: (Schedu
                 }
             }
         }
-        row { OutlinedTextField(s.cwd, { s = s.copy(cwd = it.trim()) }, field, placeholder = { Text("Folder, for example /root/projects") }, singleLine = true, isError = s.cwd.isNotEmpty() && !s.cwd.startsWith("/")) }
-        row { OutlinedTextField(s.prompt, { s = s.copy(prompt = it) }, field, placeholder = { Text("Prompt") }, minLines = 3) }
+        row { GlassField(s.cwd, { s = s.copy(cwd = it.trim()) }, field, placeholder = { Text("Folder, for example /root/projects") }, singleLine = true, isError = s.cwd.isNotEmpty() && !s.cwd.startsWith("/")) }
+        row { GlassField(s.prompt, { s = s.copy(prompt = it) }, field, placeholder = { Text("Prompt") }, minLines = 3) }
     }
     GlassGroup(header = "When", footer = "It runs only while mtty runs. A missed run runs once when the app is back.") {
         row {

@@ -2,7 +2,6 @@ package com.spizganed.mtty
 
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CloudOff
@@ -57,6 +56,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -323,7 +323,8 @@ fun GlassChat(
                 subColor = if (waiting) p.accent else p.secondary, brand = brandOfHarness(session?.window ?: ""),
                 titleLabel = "Chat options", onTitle = { modelFocus = null; modelOpen = true },
                 tabs = sessions, current = name, onTab = if (onSwitch != null) ::switchTo else null, active = attached == name,
-                modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
+                // A bubble window floats under the system's own frame: no status bar inset there (onSwitch is null in a bubble).
+                modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.then(if (onSwitch != null) Modifier.statusBarsPadding() else Modifier),
             ) {
                 // A bubble: the cat opens the app on this chat, before the usage ring (the user asked). Then the usage ring, then
                 // More: the actions with no button of their own.
@@ -427,7 +428,7 @@ fun GlassChat(
             // "effort" (the user asked): "Opus 5.5 · medium".
             val effortLabel = usage?.effort
                 ?: if (sessionEfforts(session?.window, session?.caps, usage?.modelId, models).isNotEmpty()) "default" else null
-            val modelLabel = session?.window?.takeIf { it != "shell" }?.let { w -> listOfNotNull(usage?.model ?: agentName(w), effortLabel).joinToString(" · ") }
+            val modelLabel = session?.window?.takeIf { it != "shell" }?.let { w -> listOfNotNull(usage?.model?.let(::modelName) ?: agentName(w), effortLabel).joinToString(" · ") }
             // The model line is a glass pill, so it reads over any bubble (the user asked). The shells pill sits on its right in the
             // same glass.
             val pill = Modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.chip).glass(RoundedCornerShape(50)).clip(RoundedCornerShape(50))
@@ -479,24 +480,17 @@ fun GlassChat(
             AnimatedVisibility(draft.isEmpty() && !suggestion.isNullOrBlank() && !(working != null || session?.busy == true), enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) {
                 GlassPickPill(suggestion.orEmpty(), trailing = null, maxWidth = Dp.Infinity) { draft = suggestion.orEmpty() }
             }
-            // The message box, after the Claude app: one glass card. At rest it is one line: + at the start, the field, the mic and
-            // the send button at the end. A focus or a draft grows it: the field takes the top, and a row under it holds +, the
-            // model pill (model, effort, permission mode) and the buttons. The field never moves in the composition (only its
-            // insets change), so it keeps the focus and the keyboard while the card grows.
+            // The message box, after the Claude app: one glass card, always two rows: the field on top, and a row under it with +, the
+            // model pill (model, effort, permission mode) and the buttons.
             val busy = working != null || session?.busy == true
-            var boxFocus by remember { mutableStateOf(false) }
-            val grown = boxFocus || draft.isNotEmpty() || attachments.isNotEmpty()
             val sendShown = draft.isNotBlank() || attachments.isNotEmpty() || busy
             val waveShown = voiceOn && !sendShown && session?.ready == true
-            val ends = (if (voiceOn) 1 else 0) + (if (sendShown || waveShown) 1 else 0)
-            val insetStart by androidx.compose.animation.core.animateDpAsState(if (grown) GlassTokens.gap else BOX_BUTTON + Space.xs, GlassMotion.settle(), label = "boxStart")
-            val insetEnd by androidx.compose.animation.core.animateDpAsState(if (grown) GlassTokens.gap else (BOX_BUTTON + 2.dp) * ends + Space.xs, GlassMotion.settle(), label = "boxEnd")
-            val insetBottom by androidx.compose.animation.core.animateDpAsState(if (grown) BOX_BUTTON + Space.xs else 10.dp, GlassMotion.settle(), label = "boxBottom")
+            val insetBottom = BOX_BUTTON + Space.xs
             Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(4.dp)) {
-                Box(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = insetStart, end = insetEnd, top = 10.dp, bottom = insetBottom), contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = GlassTokens.gap, end = GlassTokens.gap, top = 10.dp, bottom = insetBottom), contentAlignment = Alignment.CenterStart) {
                     if (draft.isEmpty()) Text(if (session?.external == true) OUTSIDE_LABEL else "Message", style = GlassTokens.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     BasicTextField(
-                        draft, { draft = it }, Modifier.fillMaxWidth().onFocusChanged { boxFocus = it.isFocused }.semantics { contentDescription = "Message" },
+                        draft, { draft = it }, Modifier.fillMaxWidth().semantics { contentDescription = "Message" },
                         textStyle = GlassTokens.body.copy(color = p.label), cursorBrush = SolidColor(p.accent), maxLines = 6,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                     )
@@ -506,10 +500,10 @@ fun GlassChat(
                     Modifier.pressScale().size(BOX_BUTTON).clip(CircleShape).clickable(role = Role.Button) { pick.launch(arrayOf("*/*")) }.semantics { contentDescription = "Attach a file" },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.Add, null, Modifier.size(24.dp), tint = p.secondary) }
-                // The model pill shows in the grown box: the model, the effort, then the permission mode in a colour (bypass red).
+                // The model pill: the model, the effort, then the permission mode in a colour (bypass red).
                 // The rest of the row: the pill sits at its start, so a long model name ends in "…" only when the row is full.
                 Box(Modifier.weight(1f)) { androidx.compose.animation.AnimatedVisibility(
-                    grown && modelLabel != null,
+                    modelLabel != null,
                     enter = fadeIn(GlassMotion.fade()) + scaleIn(GlassMotion.settle(), initialScale = 0.9f), exit = fadeOut(GlassMotion.fade()),
                 ) {
                     val modeName = session?.mode?.let { m -> PERMISSION_MODES.firstOrNull { it.first == m }?.second }
@@ -520,6 +514,8 @@ fun GlassChat(
                             if (modeName != null) { append(" · "); pushStyle(androidx.compose.ui.text.SpanStyle(color = modeInk)); append(modeName); pop() }
                         },
                         "Change the model", trailing = null, maxWidth = Dp.Infinity,
+                        // The mark of the model's maker (Claude, Gemini, ...); the agent badges keep brandOfHarness.
+                        leading = brandOfModel(usage?.modelId ?: usage?.model.orEmpty())?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, GlassTokens.pillIcon) } },
                     ) { modelFocus = "model"; modelOpen = true }
                 } }
                 if (voiceOn) Box(
@@ -726,7 +722,10 @@ private fun GlassChatRows(
     ) {
         items(rows, key = { it.key }, contentType = { it::class }) { item ->
             // A tool call and a run of calls share this slot: the size glides and the content cross-fades, so a pill never jumps.
-            Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = GlassMotion.fade()).animateContentSize(GlassMotion.settle())) {
+            // No fade out (fadeOutSpec = null): a row that leaves the list goes at once. A fading row stays in the layout as a
+            // second layer at its old offset while the rows around it glide (settle), so a reply or thinking row that changed its
+            // key (live to final, a reload) showed twice, shifted, over the step pill. A slow frame (hot or loaded phone) made it last.
+            Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = null).animateContentSize(GlassMotion.settle())) {
                 // The Chat text setting (Appearance) scales the rows,.
                 traceBegin("GlassChat:row")
                 ChatTextScale {
@@ -864,7 +863,7 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                 Text(r!!, Modifier.popIn(popped).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.gap, vertical = 4.dp), style = GlassTokens.body)
             }
-        } ?: Column(Modifier.fillMaxWidth(0.94f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        } ?: Column(Modifier.fillMaxWidth(LocalCardWidth.current), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // A quick reaction before the text sits on your message, not in this bubble.
             val body = splitReaction(item.text).second
             // A streaming reply shows at a steady pace (smoothReveal), for every agent; the final reply finishes it.
@@ -898,7 +897,7 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
             }
         }
         // What the agent writes between tool calls: shown whole, as a response, in the grey of the agent bubble (dimmer text: it is not the answer).
-        is ChatItem.Thinking -> Box(Modifier.fillMaxWidth(0.94f)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
+        is ChatItem.Thinking -> Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
             // Trimmed: the thinking text can end in blank lines.
             SelectionContainer { Text(item.text.trim().ifBlank { "Thinking" }, style = GlassTokens.subhead, color = p.secondary) }
         } }
@@ -911,7 +910,7 @@ internal fun GlassChatItem(item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd,
         is ChatItem.Notice -> Box(Modifier.padding(bottom = if (reaction != null) REACTION_DROP else 0.dp)) {
             if (item.task) GlassTaskNotice(item, Modifier.popIn(popped), p)
             else if (item.text.length <= 110) Text(item.text, Modifier.popIn(popped).padding(horizontal = 4.dp, vertical = if (reaction != null) 4.dp else 0.dp), style = GlassTokens.caption1, color = p.secondary, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            else Box(Modifier.fillMaxWidth(0.94f)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.06f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
+            else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.06f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
                 Text(item.text, style = GlassTokens.subhead, color = p.secondary)
             } }
             if (reaction != null) ReactionMark(reaction, p)
@@ -933,7 +932,7 @@ private fun GlassTaskNotice(item: ChatItem.Notice, modifier: Modifier, p: GlassT
         else -> Triple(Icons.Rounded.Stop, p.secondary, "Stopped")
     }
     Row(
-        modifier.fillMaxWidth(0.94f).clip(RoundedCornerShape(GlassTokens.fieldRadius)).background(p.label.copy(alpha = 0.06f))
+        modifier.fillMaxWidth(LocalCardWidth.current).clip(RoundedCornerShape(GlassTokens.fieldRadius)).background(p.label.copy(alpha = 0.06f))
             .semantics(mergeDescendants = true) {}.padding(horizontal = GlassTokens.gap, vertical = Space.sm),
         horizontalArrangement = Arrangement.spacedBy(Space.sm),
     ) {
@@ -1104,7 +1103,7 @@ private fun PermissionCard(prompt: Prompt, mttyd: Mttyd, onTerminal: () -> Unit)
         }
         typing?.let { i ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(text, { text = it }, Modifier.weight(1f), placeholder = { Text("Your answer") }, singleLine = true)
+                GlassField(text, { text = it }, Modifier.weight(1f), placeholder = { Text("Your answer") }, singleLine = true)
                 GlassButton("Send", prominent = true, enabled = text.isNotBlank()) { mttyd.send("answer", "index" to i, "text" to text.trim()) }
             }
         }
@@ -1151,15 +1150,18 @@ private fun GlassImageRow(srcs: List<String>, mttyd: Mttyd, start: Boolean = fal
         val fit = ((maxWidth + gap) / (Sizes.thumbnail + gap)).toInt().coerceAtLeast(1)
         val shown = if (srcs.size > fit) srcs.take(fit) else srcs
         val rest = srcs.size - shown.size
+        // One picture is as wide as most of the chat, whatever the screen: the loading box has the shape the picture takes,
+        // so the row does not jump when the picture arrives (user, Read of an image, user bubble, reply).
+        val single = maxWidth * SINGLE_IMAGE_FRACTION
         Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
             shown.forEachIndexed { i, src ->
                                 val thumb = srcs.size > 1
                 val more = if (i == shown.lastIndex && rest > 0) rest + 1 else 0
                 val label = when { more > 0 -> "Open the images, $more more"; start -> "Image from the agent"; else -> "Image you sent" }
                 val tap = Modifier.clip(corner).clickable(role = Role.Button, onClickLabel = "Open the image") { open(src) }.semantics { contentDescription = label }
-                Box(if (thumb) Modifier.size(Sizes.thumbnail) else Modifier.sizeIn(maxWidth = Sizes.image, maxHeight = Sizes.image), contentAlignment = Alignment.Center) {
+                Box(if (thumb) Modifier.size(Sizes.thumbnail) else Modifier.sizeIn(maxWidth = single, maxHeight = single), contentAlignment = Alignment.Center) {
                     when (val pic = rememberPic(mttyd, src)) {
-                        Pic.Loading -> Box((if (thumb) Modifier.fillMaxSize() else Modifier.size(Sizes.image)).clip(corner).background(p.label.copy(alpha = 0.08f)))
+                        Pic.Loading -> Box((if (thumb) Modifier.fillMaxSize() else Modifier.width(single).aspectRatio(SINGLE_IMAGE_ASPECT)).clip(corner).background(p.label.copy(alpha = 0.08f)))
                         is Pic.Failed -> Text("Cannot show the image", style = GlassTokens.footnote, color = p.secondary)
                         is Pic.Ready -> androidx.compose.foundation.Image(
                             pic.bitmap, null, (if (thumb) Modifier.fillMaxSize() else Modifier).then(tap),
@@ -1175,11 +1177,16 @@ private fun GlassImageRow(srcs: List<String>, mttyd: Mttyd, start: Boolean = fal
     }
 }
 
+/** Ours: a single picture in the chat is this share of the chat width; its loading box is this shape (width / height). */
+private const val SINGLE_IMAGE_FRACTION = 0.7f
+private const val SINGLE_IMAGE_ASPECT = 4f / 3f
+
 /** An image in the composer: a small square thumbnail. A tap opens it; the X removes it. */
 @Composable
 private fun GlassAttachedImage(path: String, mttyd: Mttyd, onOpen: () -> Unit, onRemove: () -> Unit) {
     val p = glassPalette()
-        val pic = mttyd.images[path]
+    // The picture is asked from mttyd (rememberPic): nothing else loads a draft image, so it stayed Loading (a blank square).
+    val pic = rememberPic(mttyd, path)
     Box(Modifier.padding(top = 6.dp, end = 6.dp)) {
         Box(Modifier.size(56.dp).clip(Corners.medium).background(p.label.copy(alpha = 0.12f)).clickable(role = Role.Button, onClickLabel = "Open the image", onClick = onOpen)) {
             if (pic is Pic.Ready) androidx.compose.foundation.Image(pic.bitmap, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
@@ -1300,14 +1307,14 @@ private fun GlassModels(
         val showMode = mode != null && quick
         if (quick || showAccount || showMode) GlassGroup(header = if (quick) null else "This chat", footer = footer) {
             if (quick) row {
-                GlassExpandRow("Model", choices.firstOrNull { selected(it, usage?.modelId) }?.name ?: usage?.model, part == "model", { toggle("model") }, Icons.Rounded.Psychology) {
+                GlassExpandRow("Model", (choices.firstOrNull { selected(it, usage?.modelId) }?.name ?: usage?.model)?.let(::modelName), part == "model", { toggle("model") }, Icons.Rounded.Psychology) {
                     // A long list (pi lists every OpenRouter model) gets a search field. The model in use stays in the list.
                     if (choices.size > 10) GlassTheme {
-                        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin), label = { Text("Search models") }, singleLine = true)
+                        GlassField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin), label = { Text("Search models") }, singleLine = true)
                     }
                     shown.forEach { m ->
                         val on = selected(m, usage?.modelId)
-                        GlassRow(m.name, detail = m.note.ifBlank { null }, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
+                        GlassRow(modelName(m.name), detail = m.note.ifBlank { null }, copy = false, leading = brandOfModel(m.id + " " + m.name)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 22.dp) } }, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
                             if (!on) { mttyd.send("model", "model" to m.id); onDone() }
                         }
                     }
@@ -1380,11 +1387,14 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
     val error = MaterialTheme.colorScheme.error
     Column(
         Modifier.pressScale(if (open) GlassMotion.PRESS_CARD else GlassMotion.PRESS_PILL).animateContentSize(if (open) GlassMotion.settle() else GlassMotion.collapse()).clip(RoundedCornerShape(if (open) GlassTokens.groupRadius else 50.dp)).background(p.label.copy(alpha = 0.08f))
-            .clickable(role = Role.Button, onClickLabel = if (open) "Close the tool call" else "Open the tool call") { open = !open }
             .heightIn(min = 40.dp).padding(horizontal = GlassTokens.margin, vertical = 8.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Only the header row folds the capsule: the open content below takes a long press to select its text.
+        Row(
+            Modifier.clickable(role = Role.Button, onClickLabel = if (open) "Close the tool call" else "Open the tool call") { open = !open },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             if (item.subagent && item.harness != null) SubagentBadge(item.harness, p)
             else ToolBadge(toolIcon(item.name), p)
             val title = if (item.subagent && item.harness != null) harnessLabel(item.harness) else item.name
@@ -1410,7 +1420,7 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
             val edit = editTexts(item)
             item.input.forEach { (k, v) ->
                 if (edit != null && k in EDIT_FIELDS) return@forEach
-                Text(k, Modifier.padding(top = 8.dp, bottom = 4.dp), style = GlassTokens.caption1, color = p.secondary)
+                ToolLabel(k, v, p)
                 ToolInset(v.take(TOOL_TEXT_MAX), mono, p.label, p)
             }
             if (edit != null) EditDiff(edit.first, edit.second, item.input["file_path"].orEmpty())
@@ -1418,7 +1428,7 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
             // agent looked at is in the chat, not only its path.
             val mttyd = LocalMttyd.current
             if (pic != null && mttyd != null) Box(Modifier.padding(top = 8.dp)) { GlassImageRow(listOf(pic), mttyd, start = true) }
-            Text("Result", Modifier.padding(top = 8.dp, bottom = 4.dp), style = GlassTokens.caption1, color = p.secondary)
+            ToolLabel("Result", item.result, p)
             Box(Modifier.padding(bottom = 4.dp)) {
                 ToolInset(item.result?.take(TOOL_TEXT_MAX)?.ifBlank { "No output" } ?: "Running", mono, if (item.error) error else p.label, p)
             }
@@ -1466,7 +1476,25 @@ private fun ToolState(running: Boolean, error: Boolean, open: Boolean, p: GlassT
 /** An argument or the result of an open tool call: monospace text in an inset box, darker than the capsule. */
 @Composable
 private fun ToolInset(text: String, style: androidx.compose.ui.text.TextStyle, color: Color, p: GlassTokens.Palette) {
-    Text(text, Modifier.fillMaxWidth().clip(Corners.medium).background(p.content.copy(alpha = GlassTokens.INSET)).padding(horizontal = 10.dp, vertical = 8.dp), style = style, color = color)
+    SelectionContainer {
+        Text(text, Modifier.fillMaxWidth().clip(Corners.medium).background(p.content.copy(alpha = GlassTokens.INSET)).padding(horizontal = 10.dp, vertical = 8.dp), style = style, color = color)
+    }
+}
+
+/** The label above an argument or the result of an open tool call, with a small Copy button for its [text] (null: no button). */
+@Composable
+private fun ToolLabel(label: String, text: String?, p: GlassTokens.Palette) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = GlassTokens.caption1, color = p.secondary)
+        if (!text.isNullOrEmpty()) Box(
+            Modifier.pressScale().size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Copy $label") {
+                view.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+            }.semantics { contentDescription = "Copy $label" },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.ContentCopy, null, Modifier.size(GlassTokens.toolIcon), tint = p.secondary) }
+    }
 }
 
 /** The picture that a tool call reads, or null: a Read of an image file (tools.js gives every agent the Read name and file_path). */
@@ -1740,9 +1768,12 @@ private fun GlassShells(shells: List<ChatItem.Tool>) {
 private fun ShellFact(label: String, value: String, style: androidx.compose.ui.text.TextStyle, p: GlassTokens.Palette) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         Text(label, style = GlassTokens.caption1, color = p.secondary)
-        SelectionContainer { ToolInset(value, style, p.label, p) }
+        ToolInset(value, style, p.label, p)
     }
 }
+
+/** The share of the row width that a reply, a thought and a task notice take. The chat leaves a ragged edge on the end side; the subagent screen reads full width. */
+internal val LocalCardWidth = androidx.compose.runtime.compositionLocalOf { 0.94f }
 
 /** A tool call runs: it has no result yet, or its result is the live output of a command that runs now (not a subagent). */
 internal fun toolRunning(t: ChatItem.Tool) = t.result == null || (t.running && !t.subagent)

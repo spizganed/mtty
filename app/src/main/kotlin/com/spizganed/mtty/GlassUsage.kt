@@ -129,7 +129,7 @@ fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> 
         var dragKey by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
         var drag by remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
         val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-        GlassGroup(footer = (if (bars.any { it.pace != null }) "The thin mark on a limit is where an even rate is now. " else "") + "Hold a limit and drag it to move it. The first limit shows on the usage button.") {
+        GlassGroup(footer = "Hold a limit and drag it to move it. The first one shows on the usage button.") {
             bars.forEachIndexed { i, b ->
                 row {
                     val high = b.warm == null && b.key != "memory" && b.percent >= GLASS_USAGE_HIGH
@@ -193,13 +193,13 @@ fun GlassUsage(usage: Usage?, chat: String, localStats: Map<String, LocalStats> 
         }
         // A local model (llama-server): its speed and its RAM, while it runs.
         val stats = usage?.modelId?.let { localStats[it] } ?: localStats.values.firstOrNull()
-        if (stats?.running == true) GlassGroup(header = "Local model") {
+        if (stats?.running == true) GlassGroup {
             row { GlassRow("Speed", icon = Icons.Rounded.Speed, detail = "tokens/s", value = "read ${"%.0f".format(stats.promptTps)} · write ${"%.1f".format(stats.genTps)}") }
             row { GlassRow("RAM", icon = Icons.Rounded.Memory, value = "${stats.rssMb} MB") }
         }
         history?.let { UsageStats(it) }
         usage?.cost?.let { cost ->
-            GlassGroup(header = "This chat") {
+            GlassGroup {
                 row {
                     GlassRow(
                         "Cost", icon = Icons.Rounded.Payments, detail = usage.tokens?.let { "${tokens(it)} tokens" },
@@ -240,7 +240,7 @@ internal fun UsageStats(h: UsageHistory) {
     if (h.days.none { d -> d.agents.values.any { it.fresh > 0 } }) return
     val dayLabel = { day: String -> runCatching { java.time.LocalDate.parse(day).let { "${it.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.US)} ${it.dayOfMonth}" } }.getOrDefault(day) }
     val sum = { list: Collection<UsageTotals> -> UsageTotals(list.sumOf { it.input }, list.sumOf { it.output }, list.sumOf { it.cacheRead }, list.sumOf { it.cacheWrite }, list.sumOf { it.cost }, list.sumOf { it.turns }) }
-    GlassGroup(header = "Last $CHART_DAYS Days", footer = "New tokens: input, output and cache writes. Cache reads cost much less and show apart. A cost shows only where the agent records it.") {
+    GlassGroup(header = "Last $CHART_DAYS Days", footer = "New tokens: input, output and cache writes.") {
         row {
             val fresh = days.map { d -> d.agents.values.sumOf { it.fresh } }
             BarChart(fresh, days.map { dayLabel(it.day) }) { i ->
@@ -251,7 +251,7 @@ internal fun UsageStats(h: UsageHistory) {
     }
     // Weeks of 7 days, the newest last. The first week can be short when the history is.
     val weeks = h.days.reversed().chunked(7) { it.reversed() }.reversed()
-    GlassGroup(header = "Last ${weeks.size} Weeks", footer = "Usage from all chats of the last ${h.days.size} days.") {
+    GlassGroup(header = "Last ${weeks.size} Weeks") {
         row {
             val fresh = weeks.map { w -> w.sumOf { d -> d.agents.values.sumOf { it.fresh } } }
             BarChart(fresh, weeks.map { "from ${dayLabel(it.first().day)}" }) { i ->
@@ -266,7 +266,7 @@ internal fun UsageStats(h: UsageHistory) {
             GlassRow("Cache share", icon = Icons.Rounded.Bolt, detail = "${tokens(all.cacheRead)} of ${tokens(read)} input tokens came from the cache", value = "${(100 * all.cacheRead / read)} %")
         }
     }
-    if (h.hours.isNotEmpty()) GlassGroup(header = "Busiest Hours", footer = "Replies in each hour of the day, local time.") {
+    if (h.hours.isNotEmpty()) GlassGroup(header = "Busiest Hours") {
         row {
             val turns = (0 until 24).map { (h.hours[it.toString()]?.turns ?: 0).toLong() }
             BarChart(turns, (0 until 24).map { "%02d:00".format(it) }, pickFirst = turns.indices.maxBy { turns[it] }) { i ->
@@ -290,7 +290,7 @@ internal fun UsageStats(h: UsageHistory) {
         }
     }
     Totals("By Agent", h.days.flatMap { it.agents.entries }.groupBy({ it.key }, { it.value }).mapValues { sum(it.value) }, { agentLabel(it) }, { null }) { agent ->
-        brandOfHarness(agent)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 24.dp) } }
+        brandOfHarness(agent)?.takeIf { hasBrandIcon(it) }?.let { b -> { GlassBadge { BrandIcon(b, p.label, 18.dp) } } }
     }
     Totals("By Model", h.models, { it }, { null }) { null }
     Totals("By Folder", h.projects, { it.trimEnd('/').substringAfterLast('/').ifEmpty { it } }, { it.replace(Regex("^/root(?=/|$)"), "~") }) { null }

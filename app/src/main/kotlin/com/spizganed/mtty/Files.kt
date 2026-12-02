@@ -7,8 +7,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
@@ -208,11 +206,11 @@ private fun FileDialogs(
             title = { Text("New file") },
             text = {
                 Column {
-                    OutlinedTextField(
+                    GlassField(
                         name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name (notes.md, Main.kt)") },
                         singleLine = true, isError = clash, supportingText = if (clash) ({ Text("A file with this name exists.") }) else null,
                     )
-                    OutlinedTextField(
+                    GlassField(
                         text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 280.dp).padding(top = Space.sm),
                         label = { Text("Text") }, textStyle = GlassTokens.footnote.copy(fontFamily = FontFamily.Monospace),
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),

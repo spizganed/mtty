@@ -7,11 +7,12 @@ import java.time.temporal.ChronoUnit
 /**
  * The time of a background task (the timer of the tasks pill and sheet). A shell or a monitor shows how long it runs: seconds
  * under a minute ("42 s"), minutes and seconds under an hour ("12:05", it ticks each second), then hours and minutes
- * ("1 h 05 min", seconds do not help there). A scheduled job shows its next run: "in 3 min" within the hour, else the hour
+ * ("1 h 05 min", seconds do not help there). A scheduled job shows its next run (`next`, ms, of an agent that names the time, else its cron): "in 3 min" within the hour, else the hour
  * ("at 14:07"), or the day too ("Mon 09:00"). Null when the time is not known (no start time, a cron the app cannot read).
  */
 internal fun taskClock(t: ChatItem.Tool, now: Long, zone: ZoneId = ZoneId.systemDefault()): String? =
-    if (t.name == "CronCreate") t.input["cron"]?.let { cronNext(it, ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(now), zone)) }?.let { nextRun(it, now) }
+    if (t.name == "CronCreate") (t.input["next"]?.toLongOrNull()?.let { ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(it), zone) }
+        ?: t.input["cron"]?.let { cronNext(it, ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(now), zone)) })?.let { nextRun(it, now) }
     else t.ts?.let { taskElapsed(now - it) }
 
 /** How long a task runs, in the form of [taskClock]. */

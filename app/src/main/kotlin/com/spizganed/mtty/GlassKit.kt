@@ -243,7 +243,7 @@ fun GlassGroup(header: String? = null, footer: String? = null, separate: Boolean
     else if (list.isNotEmpty() && separate) Column(Modifier.fillMaxWidth().animateContentSize(GlassMotion.settle()), verticalArrangement = Arrangement.spacedBy(GlassTokens.cardGap)) {
         list.forEach { r -> Box(Modifier.pressScale(GlassMotion.PRESS_CARD).fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group)) { r() } }
     }
-    else if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group).animateContentSize(GlassMotion.settle())) {
+    else if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group).border(GlassTokens.hairline, p.label.copy(alpha = 0.08f), RoundedCornerShape(GlassTokens.groupRadius)).animateContentSize(GlassMotion.settle())) {
         list.forEachIndexed { i, r ->
             r()
             if (i != list.lastIndex) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
@@ -277,7 +277,12 @@ fun GlassRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading?.let { it(); Spacer(Modifier.width(GlassTokens.gap)) }
-        icon?.let { Icon(it, null, Modifier.size(GlassTokens.rowIcon), tint = if (destructive) ink else p.secondary); Spacer(Modifier.width(GlassTokens.gap)) }
+        icon?.let {
+            GlassBadge(if (destructive) ink else null, size = if (compact) GlassTokens.compactMark + Space.sm else GlassTokens.badge) {
+                Icon(it, null, Modifier.size(if (compact) GlassTokens.pillIcon else 18.dp), tint = if (destructive) ink else p.label)
+            }
+            Spacer(Modifier.width(GlassTokens.gap))
+        }
         Column(Modifier.weight(1f)) {
             Text(if (copy) glassTitle(title) else title, style = if (mono) GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) else if (compact) GlassTokens.subhead else GlassTokens.body, color = ink, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
             detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = if (compact) GlassTokens.caption1 else GlassTokens.footnote, color = detailColor ?: p.secondary, maxLines = if (compact) 1 else 3, overflow = TextOverflow.Ellipsis) }
@@ -433,18 +438,13 @@ fun GlassActionRow(label: String, icon: ImageVector? = null, destructive: Boolea
 fun GlassButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null, prominent: Boolean = false, enabled: Boolean = true, destructive: Boolean = false, small: Boolean = false, copy: Boolean = true, onClick: () -> Unit) {
     val p = glassPaletteOf()
     val src = remember { MutableInteractionSource() }
-    val pressed by src.collectIsPressedAsState()
-    // A change of state (Start to Stop, enabled to disabled) fades: the colors move, the label and icon cross fade.
-    val bg by androidx.compose.animation.animateColorAsState(
-        when { prominent -> Color.Transparent; destructive && enabled -> MaterialTheme.colorScheme.error.copy(alpha = 0.16f); else -> p.label.copy(alpha = if (enabled) 0.12f else 0.06f) },
-        GlassMotion.fade(), label = "buttonBg",
-    )
+    // A change of state (Start to Stop, enabled to disabled) fades: the fill and ink move, the label and icon cross fade.
+    // Prominent: the accent at 32 % with a specular rim. Else a neutral elevated glass with a hairline. Both are crisp with the blur off.
     val ink by androidx.compose.animation.animateColorAsState(if (!enabled) p.secondary else if (prominent) p.accentText else if (destructive) MaterialTheme.colorScheme.error else p.label, GlassMotion.fade(), label = "buttonInk")
     Box(
         modifier.then(if (small) Modifier.minimumInteractiveComponentSize() else Modifier).pressScale(GlassMotion.PRESS_PILL)
             .heightIn(min = if (small) GlassTokens.smallButton else GlassTokens.hit)
-            // Prominent: tinted glass (glassTint), not a solid orange capsule.
-            .then(if (prominent) Modifier.glassTint(RoundedCornerShape(50), enabled, pressed) else Modifier).clip(RoundedCornerShape(50)).background(bg)
+            .glassButtonSurface(RoundedCornerShape(50), accent = prominent, enabled = enabled, tint = if (destructive && enabled && !prominent) MaterialTheme.colorScheme.error else null)
             .combinedClickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = if (small) GlassTokens.gap else GlassTokens.margin),
         contentAlignment = Alignment.Center,
     ) {
@@ -494,6 +494,8 @@ fun GlassNote(text: String, error: Boolean = false) {
 fun GlassAlert(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (@Composable () -> Unit)?, confirm: @Composable () -> Unit, dismiss: (@Composable () -> Unit)?) {
     val p = glassPaletteOf()
     FadeDialog(onDismiss) {
+      // A dialog is its own window: it sets the content colour itself.
+      androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides p.label) {
         // See-through glass (the user asked): the group fill at POPUP_ALPHA with the glass edge. A dialog window has no blur source.
         Column(
             Modifier.widthIn(max = GlassTokens.alertWidth).clip(RoundedCornerShape(GlassTokens.groupRadius))
@@ -509,15 +511,13 @@ fun GlassAlert(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (@
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().height(0.5.dp).background(p.separator))
-            Row(Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit), verticalAlignment = Alignment.CenterVertically) {
-                dismiss?.let {
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { it() }
-                    Box(Modifier.width(0.5.dp).height(GlassTokens.hit).background(p.separator))
-                }
+            // The buttons are glass capsules (never invisible at rest), side by side, under the text.
+            Row(Modifier.fillMaxWidth().padding(start = GlassTokens.gap, end = GlassTokens.gap, bottom = GlassTokens.gap), horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap), verticalAlignment = Alignment.CenterVertically) {
+                dismiss?.let { Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { it() } }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { confirm() }
             }
         }
+      }
     }
 }
 

@@ -3,43 +3,22 @@ package com.spizganed.mtty
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import kotlinx.coroutines.launch
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material3.Icon
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.onGloballyPositioned
 
 /**
  * The bubble of one session, floating over any app. It has what the app has: the chat or the terminal, the cards,
@@ -77,6 +56,7 @@ class BubbleActivity : ComponentActivity() {
         this.term = term
         setContent {
             MeowTheme { androidx.compose.runtime.CompositionLocalProvider(LocalSwitchMemory provides sessionWindow.switch) {
+                BubbleBorder {
                 val connected by mttyd.connected.collectAsState()
                 val chatAvailable by mttyd.chatAvailable.collectAsState()
                 val sessions by mttyd.sessions.collectAsState()
@@ -152,6 +132,7 @@ class BubbleActivity : ComponentActivity() {
                         SessionSheets(mttyd, sessionWindow, session)
                     }
                 }
+                }
             } }
         }
     }
@@ -181,4 +162,38 @@ class BubbleActivity : ComponentActivity() {
 private sealed interface BubblePage {
     data class Changes(val path: String, val file: String?) : BubblePage
     data class Files(val opened: Event.Opened) : BubblePage
+}
+
+/**
+ * Draws a hairline over [content] along the rounded corners of the screen (Android 12+ `WindowInsets.getRoundedCorner`; before
+ * that, and on a square screen, no border). It never clips the content, so every maker's bubble frame stays sharp.
+ */
+@androidx.compose.runtime.Composable
+private fun BubbleBorder(content: @androidx.compose.runtime.Composable () -> Unit) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    var radius by remember { mutableStateOf(0f) }
+    val color = glassPaletteOf().label.copy(alpha = 0.16f)
+    val width = GlassTokens.windowBorder
+    androidx.compose.foundation.layout.Box(
+        Modifier.fillMaxSize()
+            .onGloballyPositioned { radius = roundedCornerRadius(view) }
+            .drawWithContent {
+                drawContent()
+                if (radius > 0f) {
+                    val w = width.toPx()
+                    drawRoundRect(color, androidx.compose.ui.geometry.Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
+                        androidx.compose.ui.geometry.CornerRadius((radius - w / 2).coerceAtLeast(0f)), style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+                }
+            },
+    ) { content() }
+}
+
+/** The largest rounded corner of the screen in px; 0 before Android 12 or when the window has no insets yet. */
+private fun roundedCornerRadius(view: android.view.View): Float {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return 0f
+    val insets = view.rootWindowInsets ?: return 0f
+    return listOf(
+        android.view.RoundedCorner.POSITION_TOP_LEFT, android.view.RoundedCorner.POSITION_TOP_RIGHT,
+        android.view.RoundedCorner.POSITION_BOTTOM_LEFT, android.view.RoundedCorner.POSITION_BOTTOM_RIGHT,
+    ).maxOf { insets.getRoundedCorner(it)?.radius ?: 0 }.toFloat()
 }

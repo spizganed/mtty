@@ -296,7 +296,7 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
             row { GlassRow("Combo", value = combo?.let { Combo.pretty(it) } ?: "None") }
             row {
                 Box(Modifier.padding(GlassTokens.gap)) {
-                    OutlinedTextField(comboLabel, { comboLabel = it.take(6) }, Modifier.fillMaxWidth(), singleLine = true, enabled = combo != null, placeholder = { Text(combo?.let { "Label on the key: ${Combo.shortLabel(it)}" } ?: "Label on the key") })
+                    GlassField(comboLabel, { comboLabel = it.take(6) }, Modifier.fillMaxWidth(), singleLine = true, enabled = combo != null, placeholder = { Text(combo?.let { "Label on the key: ${Combo.shortLabel(it)}" } ?: "Label on the key") })
                 }
             }
             row {
@@ -307,8 +307,8 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
             }
         }
         GlassGroup(header = "Your own text key", footer = "\\e Escape, \\t Tab, \\r Enter. Example: git status\\r types the command and runs it.") {
-            row { Box(Modifier.padding(GlassTokens.gap)) { OutlinedTextField(label, { label = it.take(5) }, Modifier.fillMaxWidth(), placeholder = { Text("Label (up to 5 characters)") }, singleLine = true) } }
-            row { Box(Modifier.padding(GlassTokens.gap)) { OutlinedTextField(send, { send = it }, Modifier.fillMaxWidth(), placeholder = { Text("Text to send") }, singleLine = true) } }
+            row { Box(Modifier.padding(GlassTokens.gap)) { GlassField(label, { label = it.take(5) }, Modifier.fillMaxWidth(), placeholder = { Text("Label (up to 5 characters)") }, singleLine = true) } }
+            row { Box(Modifier.padding(GlassTokens.gap)) { GlassField(send, { send = it }, Modifier.fillMaxWidth(), placeholder = { Text("Text to send") }, singleLine = true) } }
             row { GlassActionRow("Add to the row", enabled = label.isNotBlank() && send.isNotEmpty() && room) { add(KeyDef(label.trim(), send)); label = ""; send = "" } }
         }
         GlassGroup { row { GlassActionRow("Reset Keys", icon = androidx.compose.material.icons.Icons.Rounded.RestartAlt, destructive = true, enabled = list != DEFAULT_KEYS) { prefs.reset() } } }

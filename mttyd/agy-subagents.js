@@ -110,3 +110,32 @@ export function agyEndNotice(sub) {
   const esc = s => s.replace(/</g, '‹');
   return `<task-notification><tool-use-id>${sub.tool}</tool-use-id><summary>${esc(`${sub.role} ended${said}`)}</summary></task-notification>`;
 }
+
+const TASK_END = /^Task id "([^"]+)" (finished|was canceled) with result:\n?([\s\S]*?)(?:\nLog: \S+)?$/;
+
+/**
+ * The background tasks of the agy conversation [chat] that ended: [{ id, status, code, result }]. A task id is
+ * "<chat>/task-<n>". agy writes one message to the conversation when a task ends (messages/*.json, sender is the task).
+ * status: completed (exit 0), failed (exit not 0), stopped (canceled).
+ */
+export function agyTaskEnds(chat, brain = AGY_BRAIN) {
+  if (!ID.test(chat || '')) return [];
+  const out = [];
+  for (const f of list(join(gen(brain, chat), 'messages'))) {
+    const m = json(join(gen(brain, chat), 'messages', f));
+    const hit = m && typeof m.content === 'string' && TASK_END.exec(m.content.trim());
+    if (!hit) continue;
+    const result = hit[3].replace(/^Command exited with code \d+\.\s*(?:Command output:\s*)?/, '').trim();
+    const code = /^Command exited with code (\d+)/.exec(hit[3])?.[1];
+    out.push({ id: hit[1], status: hit[2] === 'was canceled' ? 'stopped' : code && code !== '0' ? 'failed' : 'completed', code: code === undefined ? null : Number(code), result });
+  }
+  return out;
+}
+
+/** Pure: the transcript line (Claude format) that ends a background command: a task notification that names its call. */
+export function agyTaskNotice(task, end) {
+  const cmd = String(task.command || '').replace(/\s+/g, ' ').trim();
+  const word = end.status === 'stopped' ? 'was stopped' : end.status === 'failed' ? `failed (exit code ${end.code})` : 'completed';
+  const esc = s => s.replace(/</g, '‹');
+  return `<task-notification><tool-use-id>${task.tool}</tool-use-id><status>${end.status}</status><summary>${esc(`Background command "${cmd}" ${word}`)}</summary></task-notification>`;
+}

@@ -89,26 +89,36 @@ object SmallBackup {
         [ "${'$'}st" -le 1 ]
     """.trimIndent()
 
-    /** Makes one backup now. Returns null when it worked, or a short message. Call it off the main thread. */
-    fun run(c: Context): String? {
+    /**
+     * Packs the small backup into the Linux system (`~/.cache/mtty-small/backup.tar.gz`) and checks it for secrets.
+     * Returns the archive, or a short message. The caller deletes `~/.cache/mtty-small` when it is done.
+     */
+    fun pack(c: Context): Pair<File?, String?> {
         val userland = (c.applicationContext as App).userland
-        val distro = userland.installed.value ?: return "No Linux system yet."
-        val tree = prefs(c).getString("backupDir", null)?.let(android.net.Uri::parse) ?: return "Pick a backup folder first."
-        if (c.contentResolver.persistedUriPermissions.none { it.uri == tree && it.isWritePermission }) return "The backup folder is not writable. Pick it again."
+        val distro = userland.installed.value ?: return null to "No Linux system yet."
         val home = File(userland.root(distro), "root")
         File(home, ".cache/mtty-small").mkdirs()
         File(home, ".cache/mtty-small/run.sh").writeText(SCRIPT + "\n")
         var tail = ""
         val code = userland.runIn(distro, "bash ~/.cache/mtty-small/run.sh") { tail = it }
         val archive = File(home, ".cache/mtty-small/backup.tar.gz")
-        if (code != 0 || !archive.isFile) return "The pack failed" + if (tail.isNotBlank()) ": $tail" else "."
+        if (code != 0 || !archive.isFile) return null to "The pack failed" + if (tail.isNotBlank()) ": $tail" else "."
         // The last check: no secret leaves the phone, also when a new agent puts a key in a new place.
         val leaked = mutableListOf<String>()
         userland.runIn(distro, "tar -tzf ~/.cache/mtty-small/backup.tar.gz") { if (isSecret(it)) leaked += it }
         if (leaked.isNotEmpty()) {
             File(home, ".cache/mtty-small").deleteRecursively()
-            return "Stopped: the backup held a key file (${leaked.first()}). Nothing was saved."
+            return null to "Stopped: the backup held a key file (${leaked.first()}). Nothing was saved."
         }
+        return archive to null
+    }
+
+    /** Makes one backup now. Returns null when it worked, or a short message. Call it off the main thread. */
+    fun run(c: Context): String? {
+        val tree = prefs(c).getString("backupDir", null)?.let(android.net.Uri::parse) ?: return "Pick a backup folder first."
+        if (c.contentResolver.persistedUriPermissions.none { it.uri == tree && it.isWritePermission }) return "The backup folder is not writable. Pick it again."
+        val (archive, error) = pack(c)
+        if (archive == null) return error
         return runCatching {
             val r = c.contentResolver
             val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
@@ -117,7 +127,7 @@ object SmallBackup {
             r.openOutputStream(file)!!.use { out -> archive.inputStream().use { it.copyTo(out) } }
             prune(c, tree)
             prefs(c).edit().putLong(LAST, System.currentTimeMillis()).apply()
-            File(home, ".cache/mtty-small").deleteRecursively()
+            archive.parentFile!!.deleteRecursively()
             null
         }.getOrElse { it.message ?: it.toString() }
     }

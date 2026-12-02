@@ -50,3 +50,8 @@ test('the notes point to mtty-help, and every topic has a summary line', async (
   assert.ok(files.length >= 5);
   for (const f of files) assert.match(readFileSync(new URL(f, dir), 'utf8').split('\n')[0], new RegExp(`^# ${f.slice(0, -3)}: \\S`));
 });
+
+test('Antigravity learns that Stop ends its tasks and how to start a detached job', () => {
+  assert.match(envNotes(base, 'antigravity'), /setsid nohup/);
+  assert.doesNotMatch(envNotes(base, 'claude'), /setsid nohup/);
+});

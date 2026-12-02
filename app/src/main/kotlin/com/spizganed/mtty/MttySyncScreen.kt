@@ -216,7 +216,7 @@ internal fun MttySyncSettings() {
         AlertDialog(
             onDismissRequest = { pairing = false },
             title = { Text("Pair by Address") },
-            text = { OutlinedTextField(addr, { addr = it.trim() }, Modifier.fillMaxWidth(), label = { Text("PC name or IP") }, placeholder = { Text("pc-name or 100.x.y.z") }, singleLine = true) },
+            text = { GlassField(addr, { addr = it.trim() }, Modifier.fillMaxWidth(), label = { Text("PC name or IP") }, placeholder = { Text("pc-name or 100.x.y.z") }, singleLine = true) },
             confirmButton = { GlassAlertButton("Pair", main = true, enabled = addr.isNotEmpty()) { act("pair-addr", "addr" to (if (':' in addr) addr else "$addr:8391")); pairing = false } },
             dismissButton = { GlassAlertButton("Cancel") { pairing = false } },
         )
@@ -226,7 +226,7 @@ internal fun MttySyncSettings() {
         AlertDialog(
             onDismissRequest = { adding = false },
             title = { Text("Add a Folder") },
-            text = { OutlinedTextField(path, { path = it }, Modifier.fillMaxWidth(), label = { Text("Path in the Linux system") }, singleLine = true) },
+            text = { GlassField(path, { path = it }, Modifier.fillMaxWidth(), label = { Text("Path in the Linux system") }, singleLine = true) },
             confirmButton = {
                 GlassAlertButton("Add", main = true, enabled = path.startsWith("/")) {
                     val label = if (path.trimEnd('/') == s.projects.trimEnd('/')) "Projects" else path.trimEnd('/').substringAfterLast('/')

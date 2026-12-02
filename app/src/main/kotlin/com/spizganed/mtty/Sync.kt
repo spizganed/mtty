@@ -263,8 +263,8 @@ fun SyncPanel(api: SyncApi) {
             title = { Text("Add computer") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    OutlinedTextField(id, { id = it.trim().uppercase() }, label = { Text("Device ID") }, enabled = p.id.isEmpty())
-                    OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+                    GlassField(id, { id = it.trim().uppercase() }, label = { Text("Device ID") }, enabled = p.id.isEmpty())
+                    GlassField(name, { name = it }, label = { Text("Name") }, singleLine = true)
                 }
             },
             confirmButton = {
@@ -285,7 +285,7 @@ fun SyncPanel(api: SyncApi) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     Text("The folder syncs with ${p.fromName}. Pick where it lives in the Linux system.", style = GlassTokens.footnote)
-                    OutlinedTextField(path, { path = it }, label = { Text("Folder") }, singleLine = true)
+                    GlassField(path, { path = it }, label = { Text("Folder") }, singleLine = true)
                 }
             },
             confirmButton = {

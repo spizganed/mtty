@@ -1,7 +1,8 @@
 #!/bin/sh
 # ui-lint: Glass screens use the shared parts. Run it from a git repo. It changes nothing. Exit 1 when it finds a problem.
-# Fails when a Kotlin file outside the shared files uses ModalBottomSheet(, the Material TextButton( or OutlinedTextField, or a
-# literal fontSize =. Use GlassSheet, GlassButton, the OutlinedTextField of Glass.kt and the GlassTokens styles.
+# Fails when a Kotlin file outside the shared files uses ModalBottomSheet(, the Material TextButton(, OutlinedTextField, OutlinedButton,
+# DropdownMenu or CircularProgressIndicator, or a literal fontSize =. Use GlassSheet, GlassButton, GlassField, GlassDropdownMenu,
+# GlassSpinner and the GlassTokens styles.
 repo=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "ui-lint: not a git repo" >&2; exit 2; }
 cd "$repo" || exit 2
 src=app/src/main/kotlin/com/spizganed/mtty
@@ -16,7 +17,7 @@ fontok="Theme.kt Chat.kt Keys.kt MainActivity.kt"
 for f in "$src"/*.kt; do
   n=$(basename "$f")
   case " $shared " in *" $n "*) continue ;; esac
-  grep -n -E 'ModalBottomSheet\(|androidx\.compose\.material3\.TextButton\(|import androidx\.compose\.material3\.OutlinedTextField' "$f" | while IFS= read -r l; do
+  grep -n -E 'ModalBottomSheet\(|androidx\.compose\.material3\.TextButton\(|import androidx\.compose\.material3\.(OutlinedTextField|OutlinedButton|DropdownMenu|CircularProgressIndicator)\b' "$f" | while IFS= read -r l; do
     echo "ui-lint: $n:$l"
   done
   case " $fontok " in *" $n "*) continue ;; esac

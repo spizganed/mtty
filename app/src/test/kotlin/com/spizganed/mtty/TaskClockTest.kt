@@ -33,6 +33,8 @@ class TaskClockTest {
         val job = ChatItem.Tool("2", "CronCreate", mapOf("cron" to "*/5 * * * *"))
         assertEquals("in 2 min", taskClock(job, now, zone))
         assertEquals("at 22:00", taskClock(ChatItem.Tool("3", "CronCreate", mapOf("cron" to "0 22 * * *")), now, zone))
+        // An agent that names the time of the run (Antigravity `schedule`): no cron needed.
+        assertEquals("in 3 min", taskClock(ChatItem.Tool("5", "CronCreate", mapOf("next" to (now + 180_000).toString())), now, zone))
         assertNull(taskClock(ChatItem.Tool("4", "Monitor", emptyMap()), now, zone))
     }
 }

@@ -17,6 +17,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Folder
@@ -127,6 +131,22 @@ internal fun BackupSettings() {
     var restorePass by remember { mutableStateOf("") }
     var restoreError by remember { mutableStateOf<String?>(null) }
 
+    // Cloud (rclone in the Linux system): the remotes come from `rclone listremotes`, never from a config file.
+    var rcloneHere by remember { mutableStateOf(CloudBackup.installed(context)) }
+    var remotes by remember { mutableStateOf<List<String>?>(null) }
+    var remote by remember { mutableStateOf(CloudBackup.remote(context)) }
+    var cloudDir by remember { mutableStateOf(CloudBackup.dir(context)) }
+    var cloudRepos by remember { mutableStateOf(CloudBackup.repos(context)) }
+    var cloudAuto by remember { mutableStateOf(CloudBackup.auto(context)) }
+    var lastCloud by remember { mutableStateOf(CloudBackup.last(context)) }
+    var toCloud by remember { mutableStateOf(false) }
+    var remoteMenu by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(rcloneHere, job.busy) {
+        remotes = if (rcloneHere) withContext(Dispatchers.IO) { CloudBackup.listRemotes(context) } else emptyList()
+        lastCloud = CloudBackup.last(context)
+        if (remote !in (remotes ?: emptyList())) remote = remotes?.firstOrNull()?.also { CloudBackup.setRemote(context, it) }
+    }
+
     val folderName = folder?.let { runCatching { DocumentsContract.getTreeDocumentId(it).substringAfter(':').ifEmpty { "Phone storage" } }.getOrNull() }
     val canWrite = folder?.let { f -> context.contentResolver.persistedUriPermissions.any { it.uri == f && it.isWritePermission } } == true
 
@@ -148,6 +168,9 @@ internal fun BackupSettings() {
             lastFull = now
             "Saved $name in $folderName." + (warn?.let { " $it" } ?: "")
         }
+    }
+    fun backUpToCloud(secret: CharArray?) {
+        BackupJob.start(app, "Writing the backup", canCancel = true) { CloudBackup.backUpNow(context, secret, withModels) { BackupJob.progress(it) } }
     }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val after = backUpAfterPick
@@ -229,11 +252,57 @@ internal fun BackupSettings() {
         }
     }
 
+    GlassGroup(
+        header = "Cloud",
+        footer = if (!rcloneHere) "Cloud backup uses rclone in the Linux system. Set up a remote with rclone config in a terminal; mtty never reads its login."
+        else "Any rclone remote works. Back Up Now sends the full backup (encrypted if you chose it). The overnight job sends the small backup: no logins, no keys. The newest ${CloudBackup.KEEP} stay.",
+    ) {
+        if (!rcloneHere) row {
+            GlassActionRow("Install rclone", icon = Icons.Rounded.CloudUpload, enabled = distro != null && !job.busy) {
+                BackupJob.start(app, "Installing rclone") {
+                    CloudBackup.install(context) { BackupJob.progress("Installing rclone · ${it.take(80)}") }?.let { error(it) }
+                    rcloneHere = true
+                    "rclone is installed."
+                }
+            }
+        } else {
+            val list = remotes
+            row {
+                Box {
+                    GlassRow("Remote", icon = Icons.Rounded.Cloud, value = remote ?: if (list == null) "Looking" else "None found", chevron = true, enabled = !list.isNullOrEmpty() && !job.busy) { remoteMenu = true }
+                    GlassDropdownMenu(remoteMenu, { remoteMenu = false }) {
+                        list?.forEach { r -> GlassMenuItem(r, Icons.Rounded.Cloud, trailing = if (r == remote) ({ Icon(Icons.Rounded.Check, null, Modifier.size(GlassTokens.pillIcon), tint = p.accent) }) else null) {
+                            remote = r; CloudBackup.setRemote(context, r); remoteMenu = false
+                        } }
+                    }
+                }
+            }
+            row {
+                GlassField(cloudDir, { cloudDir = it; CloudBackup.setDir(context, it) }, Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
+                    placeholder = { Text("Folder, for example ${CloudBackup.DEFAULT_DIR}") }, singleLine = true, enabled = !job.busy)
+            }
+            row { GlassToggleRow("Sync Repos", "~/projects without .git/objects/tmp, build, node_modules and .venv*.", cloudRepos, icon = Icons.Rounded.Folder, enabled = !job.busy) { cloudRepos = it; CloudBackup.setRepos(context, it) } }
+            row {
+                GlassToggleRow("Auto Backup Overnight", "Wi-Fi and charging.${if (lastCloud > 0) " Last ${backupTime(lastCloud)}." else ""}", cloudAuto, icon = Icons.Rounded.NightsStay, enabled = remote != null) {
+                    cloudAuto = it; CloudBackup.schedule(context, it)
+                }
+            }
+            row {
+                GlassActionRow("Back Up Now", icon = Icons.Rounded.CloudUpload, enabled = remote != null && distro != null && !job.busy) {
+                    if (encrypt) { toCloud = true; asking = true } else backUpToCloud(null)
+                }
+            }
+        }
+    }
+
     GlassGroup(header = "Restore", footer = "A full or a nightly backup. All sessions stop, files with the same name are replaced, and the app starts again.") {
         row { GlassActionRow("Restore From File", icon = Icons.Rounded.SettingsBackupRestore, enabled = !job.busy) { pickFile.launch(arrayOf("*/*")) } }
     }
 
-    if (asking) PassphraseDialog(onCancel = { asking = false }) { secret -> asking = false; folder?.let { backUp(it, secret) } }
+    if (asking) PassphraseDialog(onCancel = { asking = false; toCloud = false }) { secret ->
+        asking = false
+        if (toCloud) { toCloud = false; backUpToCloud(secret) } else folder?.let { backUp(it, secret) }
+    }
 
     restoreUri?.let { uri ->
         val blocked = when {
@@ -251,7 +320,7 @@ internal fun BackupSettings() {
                         blocked != null -> {}
                         restoreKind == RestoreKind.Small -> Text("Settings, agent files and chats go back into the Linux system. The file has no logins and no keys: sign in to the agents again.", Modifier.padding(top = Space.sm))
                         restoreKind == RestoreKind.Plain -> Text("This backup has no passphrase.", Modifier.padding(top = Space.sm))
-                        else -> OutlinedTextField(
+                        else -> GlassField(
                             restorePass, { restorePass = it; restoreError = null }, Modifier.fillMaxWidth().padding(top = Space.lg),
                             placeholder = { Text("Passphrase of the backup") }, singleLine = true, isError = restoreError != null,
                             supportingText = restoreError?.let { e -> { Text(e) } },
@@ -310,13 +379,13 @@ private fun PassphraseDialog(onCancel: () -> Unit, onOk: (CharArray) -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Text("It encrypts the backup. Nobody can recover it.")
-                OutlinedTextField(
+                GlassField(
                     pass, { pass = it }, Modifier.fillMaxWidth(), placeholder = { Text("Passphrase") }, singleLine = true, visualTransformation = look, isError = short,
                     trailingIcon = { GlassIconButton(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide the passphrase" else "Show the passphrase", { show = !show }) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                     supportingText = if (short) { { Text("At least ${Backup.MIN_PASS} characters.") } } else null,
                 )
-                OutlinedTextField(
+                GlassField(
                     again, { again = it }, Modifier.fillMaxWidth(), placeholder = { Text("Passphrase again") }, singleLine = true, visualTransformation = look, isError = differs,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
                     supportingText = if (differs) { { Text("The two differ.") } } else null,

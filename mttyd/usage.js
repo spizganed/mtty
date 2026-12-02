@@ -3,9 +3,13 @@
 
 /** "claude-opus-4-1-20250805" shows as "Opus 4.1". The prefix of the Hermes plugin goes: "claude-subscription-directsdk-experimental:haiku" shows as "Haiku". */
 // A "provider/model" id of an ACP agent (DeepSeek Harness) shows the model only.
+// A display name drops its maker prefix: "Claude Haiku 5.5" shows as "Haiku 5.5".
 // Only a Claude id gets a made name ("Haiku 5.5"). Another id keeps its spelling: the app shows the name of its model list.
 export const prettyModel = id => {
-  const bare = id.replace(/^claude-subscription[\w-]*:/, 'claude-').replace(/^[\w.-]+\//, '').replace(/\[.*\]$/, '');
+  const bare = id.replace(/^claude-subscription[\w-]*:/, 'claude-').replace(/^[\w.-]+\//, '').replace(/\[.*\]$/, '').replace(/^(Claude|Gemini) (?=\S)/, '');
+  // Gemini ids of the tiered, internal line ("gemini-4-hydrogen-tiered-high") show the code name and the version: "Hydrogen 4".
+  const tiered = /^gemini-(\d+(?:\.\d+)?)-([a-z]+)-tiered(?:-[a-z]+)?$/.exec(bare);
+  if (tiered) return `${tiered[2][0].toUpperCase()}${tiered[2].slice(1)} ${tiered[1]}`;
   if (!/^claude-|^(opus|sonnet|haiku|fable)\b/.test(bare)) return bare;
   return bare.replace(/^claude-/, '').replace(/-(\d+)-(\d+)(?:-\d+)?$/, ' $1.$2').replace(/^./, c => c.toUpperCase());
 };

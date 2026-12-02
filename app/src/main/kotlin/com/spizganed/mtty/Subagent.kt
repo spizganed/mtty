@@ -74,7 +74,7 @@ private const val SUBAGENT_POLL_MS = 2000L
 /** Short metadata line naming the agent CLI, model and effort of a subagent ("Claude Code · Sonnet 5.5 · medium"). */
 internal fun subagentMeta(harness: String?, model: String?, effort: String?): String = listOfNotNull(
     harness?.takeIf { it.isNotBlank() }?.let(::harnessLabel),
-    model?.takeIf { it.isNotBlank() }?.let(::subagentModelLabel),
+    model?.takeIf { it.isNotBlank() }?.let(::modelName),
     effort?.takeIf { it.isNotBlank() && it != "default" },
 ).joinToString(" · ")
 
@@ -97,12 +97,24 @@ data class SubagentEntry(val tool: ChatItem.Tool, val working: Boolean, val erro
 internal fun sessionSubagents(items: List<ChatItem>, delegates: List<DelegateRun>): List<SubagentEntry> {
     val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
     val delegateById = delegates.associateBy { it.id }
-    val seen = HashSet<String>()
+    val tools = items.filterIsInstance<ChatItem.Tool>().filter { it.subagent }
+    // A delegate call (Bash "mtty-delegate", MCP "delegate") learns its run id only from the result marker, which comes when the
+    // run ends. While it runs, the call and its run are one subagent: pair each unlinked call with the oldest run of the same
+    // harness that the other calls have not claimed and that started after the call. Else the run shows twice (the call with the
+    // model of its command line, the run with the model that it reports).
+    val seen = tools.mapNotNullTo(HashSet()) { it.delegateId }
+    val paired = HashMap<String, DelegateRun>()
+    for (t in tools) {
+        if (t.delegateId != null || !(t.name == "Bash" || t.name.endsWith("delegate"))) continue
+        val d = delegates.filter { it.id !in seen && it.harness == t.harness && (t.ts == null || it.startedAt >= t.ts - 10_000) }.minByOrNull { it.startedAt } ?: continue
+        seen += d.id
+        paired[t.id] = d
+    }
     val entries = ArrayList<SubagentEntry>()
-    for (t in items.filterIsInstance<ChatItem.Tool>()) {
-        if (!t.subagent) continue
-        val d = t.delegateId?.let { delegateById[it] }
-        if (d != null) seen += d.id
+    for (t0 in tools) {
+        val d = t0.delegateId?.let { delegateById[it] } ?: paired[t0.id]
+        // The run reports the model that it really uses ("Sonnet 5.5"); the call has only what the command line said ("sonnet").
+        val t = if (d == null) t0 else t0.copy(delegateId = d.id, model = d.model ?: t0.model, effort = d.effort ?: t0.effort)
         val working = if (d != null) !d.done else subagentWorking(t, ended)
         val error = if (d != null) d.done && d.error != null else (!working && t.error)
         entries += SubagentEntry(t, working, error)
@@ -208,6 +220,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
         val density = androidx.compose.ui.platform.LocalDensity.current
         var topBar by remember { mutableStateOf(104.dp) }
         var details by remember { mutableStateOf(false) }
+        androidx.compose.runtime.CompositionLocalProvider(LocalCardWidth provides 1f) {
         Box(Modifier.fillMaxSize().background(p.content)) {
             LazyColumn(
                 Modifier.fillMaxSize(), list,
@@ -233,14 +246,14 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                 }
             }
             // The scroll edge effect under the bar, as in the chat.
-            Box(Modifier.fillMaxWidth().height(80.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
+            Box(Modifier.fillMaxWidth().height(topBar + GlassTokens.gap).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
             // The top bar of the chat that started it: the same capsule (GlassSessionTop), back on the leading side.
             // Shows the agent CLI brand mark, model and effort in the subtitle. Tap capsule for full numbers.
             GlassSessionTop(
                 title = steps?.title?.takeIf { steps.found } ?: summary(tool, null).ifBlank { "Subagent" },
                 sub = listOfNotNull(meta.ifEmpty { "Subagent" }, state).joinToString(" · "),
                 subColor = if (steps?.done == true && steps.found) p.green else p.secondary,
-                brand = harness?.let(::brandOfHarness),
+                brand = harness?.let(::brandOfHarness), modelBrand = model?.let(::brandOfModel),
                 titleLabel = "Subagent numbers", onTitle = { details = !details },
                 tabs = emptyList(), current = null, onTab = null,
                 modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
@@ -251,6 +264,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                     GlassIconButton(Icons.Rounded.Stop, "Stop subagent", { mttyd.stopSubagent(stopId) }, tint = MaterialTheme.colorScheme.error)
                 }
             }
+        }
         }
     }
 }
@@ -266,15 +280,9 @@ private fun SubagentStatsLine(s: SubagentStats, done: Boolean, color: androidx.c
     val cache = cacheLeft?.let { if (it > 0) "cache ${it / 60_000}:${"%02d".format(it / 1000 % 60)}" else "cache cold" }
     val run = if (s.startedAt != null && s.endedAt != null) (s.endedAt - s.startedAt) / 1000 else null
     val text = listOfNotNull(
-        s.model?.let(::subagentModelLabel), context, cache,
+        s.model?.let(::modelName), context, cache,
         s.turns.takeIf { it > 0 }?.let { "$it turns" }, s.toolCalls.takeIf { it > 0 }?.let { "$it tools" },
         run?.let { if (it >= 60) "${it / 60} min ${it % 60} s" else "$it s" },
     ).joinToString(" · ")
     if (text.isNotEmpty()) Text(text, style = GlassTokens.caption1, color = color)
-}
-
-/** "claude-haiku-5-5" becomes "Haiku 5.5". An id with another shape stays as mttyd sent it. */
-internal fun subagentModelLabel(id: String): String {
-    val m = Regex("""^claude-([a-z]+)-(\d+)-(\d+)""").find(id) ?: return id
-    return "${m.groupValues[1].replaceFirstChar { it.uppercase() }} ${m.groupValues[2]}.${m.groupValues[3]}"
 }

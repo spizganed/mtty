@@ -32,4 +32,11 @@ class PendingRequestsTest {
         p.keep("git-status", "/a", "a2")
         assertEquals(listOf("b", "a2"), p.drain())
     }
+
+    /** The polls of the usage and schedules pages wait for the link, so "No link" shows only for an action of the user. */
+    @Test fun keepsThePollsAndNotTheActions() {
+        val p = PendingRequests()
+        for (t in listOf("usage-all", "usage-refresh", "usage-history", "schedules")) assertTrue(t, p.keep(t, null, t))
+        for (t in listOf("send", "model", "mode", "effort", "account")) assertFalse(t, p.keep(t, null, t))
+    }
 }

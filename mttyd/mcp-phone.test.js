@@ -31,6 +31,14 @@ test('tools/call maps arguments to the mtty-api call and passes the agent name',
   assert.equal(agentName('codex-mcp-client'), 'Codex');
 });
 
+test('delegate maps to the delegate call that mttyd runs itself', async () => {
+  const calls = [];
+  const api = async (cmd, text) => { calls.push([cmd, text]); return { ok: true, text: 'ok' }; };
+  await handle({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'delegate', arguments: { harness: 'codex', prompt: 'hi', role: 'R' } } }, api, {});
+  assert.equal(calls[0][0], 'delegate');
+  assert.deepEqual(JSON.parse(calls[0][1]), { harness: 'codex', prompt: 'hi', role: 'R' });
+});
+
 test('Codex and OpenCode get the MCP servers of mtty in their own config form', async () => {
   const { codexMcpArgs } = await import('./codex-bridge.mjs');
   const { opencodeMcpEnv } = await import('./opencode-bridge.mjs');
