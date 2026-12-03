@@ -1,8 +1,16 @@
 //! mttyd: runs agent and terminal sessions and serves them to the mtty app over a loopback WebSocket.
 //! Text frames are JSON messages. Binary frames are terminal bytes in both directions. docs/PROTOCOL.md.
 
+mod acp_bridge;
+mod agents;
+mod chat;
+mod cli;
+mod delegates;
 mod harness;
+mod history;
 mod ptyhost;
+mod settings;
+mod util;
 
 use anyhow::{Result, anyhow, bail};
 use axum::Router;
@@ -22,14 +30,14 @@ use tokio::sync::{Mutex, mpsc};
 
 /// The paths and settings of this daemon.
 pub struct Config {
-    home: PathBuf,
-    conf: PathBuf,
-    status: PathBuf,
-    port: u16,
+    pub home: PathBuf,
+    pub conf: PathBuf,
+    pub status: PathBuf,
+    pub port: u16,
     /// The mttyd resource folder: shell hooks, prebuilt helpers.
-    dir: PathBuf,
-    ptyhost_sock: PathBuf,
-    token: String,
+    pub dir: PathBuf,
+    pub ptyhost_sock: PathBuf,
+    pub token: String,
 }
 
 impl Config {
@@ -59,7 +67,7 @@ fn token(conf: &Path) -> Result<String> {
 }
 
 /// The variables that a new window must not get from the shell that started mttyd.
-fn strip_env(k: &str) -> bool {
+pub fn strip_env(k: &str) -> bool {
     k.starts_with("SSH_")
         || k.starts_with("CLAUDE")
         || k.starts_with("TMUX")
@@ -70,34 +78,39 @@ fn strip_env(k: &str) -> bool {
 }
 
 /// What goes out on one WebSocket link.
-enum Out {
+pub enum Out {
     Text(String),
     Binary(Vec<u8>),
 }
 
-type Sender = mpsc::UnboundedSender<Out>;
+pub type Sender = mpsc::UnboundedSender<Out>;
 
-fn send_json(tx: &Sender, v: Value) {
+pub fn send_json(tx: &Sender, v: Value) {
     let _ = tx.send(Out::Text(v.to_string()));
 }
 
 /// The state that all links share.
 pub struct Hub {
-    cfg: Config,
+    pub cfg: Config,
     host: Mutex<Option<Arc<Conn>>>,
     /// The live sessions of the host at the last list, with the last OSC 7501 status of each.
     host_list: Mutex<Vec<Value>>,
-    clients: Mutex<HashMap<u64, Sender>>,
+    pub clients: Mutex<HashMap<u64, Sender>>,
     next_client: AtomicU64,
     /// One start at a time: two starts with one name must not choose the same id.
-    new_lock: Mutex<()>,
+    pub new_lock: Mutex<()>,
     /// A change that the links must see now: each link checks its session at once.
-    poke: tokio::sync::Notify,
+    pub poke: tokio::sync::Notify,
+    pub chat: chat::State,
+    pub agents: agents::State,
+    pub history: history::State,
+    pub settings: settings::State,
+    pub delegates: delegates::State,
 }
 
 impl Hub {
     /// The shared host connection; started or connected again when needed.
-    async fn host(self: &Arc<Self>) -> Result<Arc<Conn>> {
+    pub async fn host(self: &Arc<Self>) -> Result<Arc<Conn>> {
         let mut g = self.host.lock().await;
         if let Some(c) = g.as_ref() {
             if !c.is_closed() {
@@ -132,7 +145,7 @@ impl Hub {
     }
 
     /// The live host sessions. An ended one is forgotten. No host runs: none.
-    async fn host_sessions(self: &Arc<Self>) -> Vec<Value> {
+    pub async fn host_sessions(self: &Arc<Self>) -> Vec<Value> {
         if !self.cfg.ptyhost_sock.exists() {
             self.host_list.lock().await.clear();
             return vec![];
@@ -159,16 +172,17 @@ impl Hub {
         live
     }
 
-    async fn hosted(self: &Arc<Self>, name: &str) -> bool {
+    pub async fn hosted(self: &Arc<Self>, name: &str) -> bool {
         self.host_sessions().await.iter().any(|x| x.get("id").and_then(Value::as_str) == Some(name))
     }
 
     /// The sessions as the app sees them (the `sessions` message).
-    async fn sessions(self: &Arc<Self>) -> Vec<Value> {
+    pub async fn sessions(self: &Arc<Self>) -> Vec<Value> {
         let list = self.host_sessions().await;
         let names = harness::list(&self.cfg.conf);
-        list.iter()
-            .map(|x| {
+        let mut rows = Vec::new();
+        for x in &list {
+            let mut row = {
                 let s = |k: &str| x.get(k).and_then(Value::as_str).unwrap_or("").to_string();
                 let name = s("id");
                 let path = Some(s("cwd")).filter(|p| !p.is_empty()).unwrap_or_else(|| self.cfg.home.display().to_string());
@@ -180,59 +194,26 @@ impl Hub {
                     "chat": null, "limit": null, "external": null, "update": null, "title": s("title"),
                     "busy": busy, "prompt": null, "mode": null, "shells": 0, "ready": true, "login": null,
                     "headless": false, "attached": x.get("clients").and_then(Value::as_u64).unwrap_or(0) > 0, "hosted": true,
+                    "caps": agents::caps(&window, false),
                 })
-            })
-            .collect()
+            };
+            if let Value::Object(m) = &mut row {
+                chat::decorate(self, m, x).await;
+            }
+            rows.push(row);
+        }
+        rows
     }
 
-    async fn broadcast(&self, v: Value) {
+    pub async fn broadcast(&self, v: Value) {
         let text = v.to_string();
         for tx in self.clients.lock().await.values() {
             let _ = tx.send(Out::Text(text.clone()));
         }
     }
 
-    /// Starts a session. Each session runs one program in the PTY host.
-    async fn new_session(self: &Arc<Self>, m: &Value) -> Result<String> {
-        let _g = self.new_lock.lock().await;
-        let harness = m.get("harness").and_then(Value::as_str).unwrap_or("claude");
-        if !harness::is_harness(&self.cfg.conf, harness) {
-            bail!("unknown harness: {harness}");
-        }
-        let dir = m.get("cwd").and_then(Value::as_str).map(PathBuf::from).unwrap_or_else(|| self.cfg.home.clone());
-        if !dir.is_dir() {
-            bail!("No such folder: {}", dir.display());
-        }
-        let name = m.get("name").and_then(Value::as_str).map(str::to_string).or_else(|| dir.file_name().map(|f| f.to_string_lossy().into_owned())).unwrap_or_default();
-        let base = clean_name(&name);
-        let taken: Vec<String> = self.host_sessions().await.iter().filter_map(|x| x.get("id").and_then(Value::as_str).map(str::to_string)).collect();
-        let mut id = base.clone();
-        let mut n = 2;
-        while taken.contains(&id) {
-            id = format!("{base}-{n}");
-            n += 1;
-        }
-        let shell = m.get("shell").and_then(Value::as_str);
-        let command = match harness::custom_command(&self.cfg.conf, harness) {
-            Some(c) if c != "shell" => c,
-            _ if harness == "shell" => harness::user_shell(shell, true, false, &self.cfg.dir.join("shell")),
-            _ => bail!("{harness} is not in the Rust mttyd yet"),
-        };
-        let status = self.fresh_status(&id, harness)?;
-        let mut env: serde_json::Map<String, Value> = std::env::vars().filter(|(k, _)| !strip_env(k)).map(|(k, v)| (k, json!(v))).collect();
-        for (k, v) in [("SHELL", "/bin/bash"), ("COLORTERM", "truecolor"), ("TERM", "xterm-256color")] {
-            env.insert(k.into(), json!(v));
-        }
-        env.insert("MTTY_SESSION".into(), json!(id));
-        env.insert("MTTY_STATUS".into(), json!(status.display().to_string()));
-        let c = self.host().await?;
-        c.request("spawn", json!({ "id": id, "name": harness, "file": "/bin/sh", "args": ["-c", command], "cwd": dir.display().to_string(), "env": env, "cols": 80, "rows": 24 })).await?;
-        self.host_sessions().await;
-        Ok(id)
-    }
-
     /// A new window starts with an empty status file and no side files of an earlier window with its name.
-    fn fresh_status(&self, session: &str, harness: &str) -> Result<PathBuf> {
+    pub fn fresh_status(&self, session: &str, harness: &str) -> Result<PathBuf> {
         std::fs::create_dir_all(&self.cfg.status)?;
         let f = self.cfg.status.join(format!("{session}.{harness}.json"));
         std::fs::write(&f, "{}")?;
@@ -240,20 +221,6 @@ impl Hub {
             let _ = std::fs::remove_file(format!("{}.{x}", f.display()));
         }
         Ok(f)
-    }
-
-    /// Sends a message to a session. A shell has no paste box: the text and a Return go as typed.
-    async fn send(self: &Arc<Self>, session: &str, text: &str) -> Result<()> {
-        let list = self.host_sessions().await;
-        let Some(x) = list.iter().find(|x| x.get("id").and_then(Value::as_str) == Some(session)) else { bail!("can't find session: {session}") };
-        let c = self.host().await?;
-        if x.get("name").and_then(Value::as_str).unwrap_or("shell") == "shell" {
-            return c.write(session, format!("{text}\r").as_bytes()).await;
-        }
-        // An agent in a terminal: a bracketed paste, then Return.
-        c.write(session, format!("\x1b[200~{text}\x1b[201~").as_bytes()).await?;
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        c.write(session, b"\r").await
     }
 
     async fn screen(self: &Arc<Self>, session: &str, history: i64) -> Result<Value> {
@@ -264,7 +231,7 @@ impl Hub {
 }
 
 /// A session name: no leading "_" (a hidden window), only word characters and "-".
-fn clean_name(name: &str) -> String {
+pub fn clean_name(name: &str) -> String {
     let s: String = name.chars().map(|c| if c.is_alphanumeric() || c == '_' || c == '-' { c } else { '-' }).collect();
     let s = s.trim_start_matches('_').to_string();
     if s.is_empty() { "home".into() } else { s }
@@ -288,25 +255,30 @@ struct Term {
 }
 
 /// One WebSocket link: the app, a bubble, or an mtty-* command.
-struct Link {
-    hub: Arc<Hub>,
-    tx: Sender,
-    session: Option<String>,
+pub struct Link {
+    pub hub: Arc<Hub>,
+    pub tx: Sender,
+    pub session: Option<String>,
     term: Option<Term>,
     last_status: String,
-    visible: bool,
+    pub visible: bool,
     attach_gen: u64,
+    /// The window and the folder of the followed session, from the last status.
+    pub window: Option<String>,
+    pub cwd: Option<String>,
 }
 
 impl Link {
-    fn reply(&self, v: Value) {
+    pub fn reply(&self, v: Value) {
         send_json(&self.tx, v);
     }
 
-    async fn status_tick(&mut self) {
+    pub async fn status_tick(&mut self) {
         let Some(s) = self.session.clone() else { return };
         let one = self.hub.sessions().await.into_iter().find(|x| x["name"] == json!(s)).unwrap_or(Value::Null);
         let text = one.to_string();
+        self.window = one.get("window").and_then(Value::as_str).map(str::to_string);
+        self.cwd = one.get("path").and_then(Value::as_str).map(str::to_string);
         if text != self.last_status {
             self.last_status = text;
             self.reply(json!({ "t": "status", "session": one }));
@@ -322,11 +294,18 @@ impl Link {
 
     async fn follow(&mut self, m: &Value) {
         self.detach().await;
-        self.session = m.get("session").and_then(Value::as_str).map(str::to_string);
+        let next = m.get("session").and_then(Value::as_str).map(str::to_string);
+        if next != self.session {
+            if let Some(old) = self.session.clone() {
+                chat::on_leave(self, &old).await;
+            }
+        }
+        self.session = next;
         self.last_status.clear();
+        self.window = None;
         if let Some(s) = self.session.clone() {
-            self.reply(json!({ "t": "queue", "session": s, "list": [] }));
             self.status_tick().await;
+            chat::on_follow(self, &s).await;
         }
     }
 
@@ -380,7 +359,7 @@ impl Link {
                 self.reply(json!({ "t": "sessions", "list": list, "harness": harness::list(&self.hub.cfg.conf) }));
             }
             "new" => {
-                let s = self.hub.new_session(&m).await?;
+                let s = agents::new_session(&self.hub, &m).await?;
                 self.reply(json!({ "t": "created", "session": s }));
                 let text = m.get("text").and_then(Value::as_str).unwrap_or("");
                 if !text.trim().is_empty() {
@@ -389,7 +368,7 @@ impl Link {
                     let text: String = text.chars().take(200_000).collect();
                     tokio::spawn(async move {
                         tokio::time::sleep(Duration::from_millis(500)).await;
-                        let _ = hub.send(&s, &text).await;
+                        let _ = chat::send(&hub, &s, &text).await;
                     });
                 }
             }
@@ -407,21 +386,6 @@ impl Link {
                 if let Some(term) = self.term.as_ref() {
                     let _ = term.conn.request("resize", json!({ "id": term.session, "cols": term.cols, "rows": term.rows })).await;
                 }
-            }
-            "send" => {
-                let s = target();
-                let text = m.get("text").and_then(Value::as_str).unwrap_or("");
-                let cid = m.get("cid").and_then(Value::as_str).map(str::to_string);
-                match (self.hub.send(&s, text).await, cid) {
-                    (Ok(()), Some(cid)) => self.reply(json!({ "t": "sent", "session": s, "cid": cid, "queued": false })),
-                    (Ok(()), None) => {}
-                    (Err(e), Some(cid)) => self.reply(json!({ "t": "send-failed", "session": s, "cid": cid, "error": e.to_string() })),
-                    (Err(e), None) => return Err(e),
-                }
-            }
-            "stop" => {
-                // A terminal window: Esc stops the turn of the agent.
-                self.hub.host().await?.write(&target(), b"\x1b").await?;
             }
             "screen" => {
                 let s = target();
@@ -445,7 +409,16 @@ impl Link {
                 }
                 self.reply(json!({ "t": "killed", "session": s }));
             }
-            _ => self.reply(json!({ "t": "error", "id": m.get("id"), "error": format!("unknown message: {t}") })),
+            _ => {
+                let handled = chat::handle(self, &t, &m).await?
+                    || agents::handle(self, &t, &m).await?
+                    || history::handle(self, &t, &m).await?
+                    || settings::handle(self, &t, &m).await?
+                    || delegates::handle(self, &t, &m).await?;
+                if !handled {
+                    self.reply(json!({ "t": "error", "id": m.get("id"), "error": format!("unknown message: {t}") }));
+                }
+            }
         }
         Ok(())
     }
@@ -473,7 +446,7 @@ async fn link(hub: Arc<Hub>, ws: WebSocket) {
             }
         }
     });
-    let mut l = Link { hub: hub.clone(), tx: tx.clone(), session: None, term: None, last_status: String::new(), visible: true, attach_gen: 0 };
+    let mut l = Link { hub: hub.clone(), tx: tx.clone(), session: None, term: None, last_status: String::new(), visible: true, attach_gen: 0, window: None, cwd: None };
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     let mut skip = 0u64;
     loop {
@@ -508,6 +481,9 @@ async fn link(hub: Arc<Hub>, ws: WebSocket) {
         }
     }
     l.detach().await;
+    if let Some(s) = l.session.clone() {
+        chat::on_leave(&mut l, &s).await;
+    }
     hub.clients.lock().await.remove(&id);
     drop(l);
     drop(tx);
@@ -541,7 +517,7 @@ async fn watch_sessions(hub: Arc<Hub>) {
 }
 
 /// Compares the token in the same time for every wrong token.
-fn good_token(hub: &Hub, t: Option<&String>) -> bool {
+pub fn good_token(hub: &Hub, t: Option<&String>) -> bool {
     use subtle::ConstantTimeEq;
     let a = t.map(String::as_bytes).unwrap_or(b"");
     let b = hub.cfg.token.as_bytes();
@@ -550,16 +526,30 @@ fn good_token(hub: &Hub, t: Option<&String>) -> bool {
 
 /// Any app on the phone and any web page can reach a loopback port: the token is the gate. A browser always sends Origin
 /// and our clients never do, so a request with Origin is refused before the upgrade.
-async fn upgrade(State(hub): State<Arc<Hub>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, ws: Result<WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>) -> Response {
+async fn upgrade(State(hub): State<Arc<Hub>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, req: axum::extract::Request) -> Response {
+    let (mut parts, body) = req.into_parts();
+    use axum::extract::FromRequestParts;
+    let ws = WebSocketUpgrade::from_request_parts(&mut parts, &()).await;
+    let Ok(ws) = ws else {
+        // No upgrade: the phone tools over HTTP (`POST /mcp`). They check their own token header.
+        let Ok(bytes) = axum::body::to_bytes(body, 1 << 20).await else { return StatusCode::PAYLOAD_TOO_LARGE.into_response() };
+        return settings::mcp_http(hub, parts.method.as_str(), parts.uri.path(), &headers, &bytes).await;
+    };
     if headers.contains_key("origin") || !good_token(&hub, q.get("token")) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let Ok(ws) = ws else { return StatusCode::NOT_FOUND.into_response() };
     ws.max_message_size(64 << 20).on_upgrade(move |s| link(hub, s))
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
+    let argv: Vec<String> = std::env::args().collect();
+    if let Some((name, args)) = cli::which(&argv) {
+        std::process::exit(cli::run(&name, &args));
+    }
+    tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(serve())
+}
+
+async fn serve() -> Result<()> {
     let cfg = Config::load()?;
     let port = cfg.port;
     std::fs::write(cfg.conf.join("mttyd.port"), port.to_string())?;
@@ -571,7 +561,15 @@ async fn main() -> Result<()> {
         next_client: AtomicU64::new(1),
         new_lock: Mutex::new(()),
         poke: tokio::sync::Notify::new(),
+        chat: Default::default(),
+        agents: Default::default(),
+        history: Default::default(),
+        settings: Default::default(),
+        delegates: Default::default(),
     });
+    settings::start(hub.clone()).await;
+    tokio::spawn(chat::start(hub.clone()));
+    tokio::spawn(history::start(hub.clone()));
     tokio::spawn(watch_sessions(hub.clone()));
     let app = Router::new().fallback(upgrade).with_state(hub.clone());
     // A second copy finds the port taken: it can never serve, so it stops.
