@@ -1,0 +1,285 @@
+//! Scheduled chats: a prompt that starts a chat with an agent at set times. Times are local.
+//! A schedule: { id, name, cwd, harness, model, prompt, repeat: once | daily | weekdays | hours, at: "HH:MM"
+//! (once: "YYYY-MM-DDTHH:MM"), every: hours (repeat hours), on, last: ms of the last run }.
+//! Port of schedules.js. The file, the tick and the run are in mod.rs.
+
+use super::common::{head, is_word, jstr};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Schedule {
+    pub id: String,
+    pub name: String,
+    pub cwd: String,
+    pub harness: String,
+    pub model: Option<String>,
+    pub prompt: String,
+    pub repeat: String,
+    pub at: String,
+    pub every: Option<i64>,
+    pub on: bool,
+    pub last: i64,
+}
+
+fn word_id(s: &str, max: usize) -> bool {
+    let n = s.chars().count();
+    n >= 1 && n <= max && s.chars().all(|c| is_word(c) || c == '-')
+}
+
+fn hhmm(at: &str) -> Option<(u32, u32)> {
+    let b = at.as_bytes();
+    if b.len() != 5 || b[2] != b':' || !b.iter().enumerate().all(|(i, c)| i == 2 || c.is_ascii_digit()) {
+        return None;
+    }
+    let h: u32 = at[..2].parse().ok()?;
+    let m: u32 = at[3..].parse().ok()?;
+    (h < 24 && m < 60).then_some((h, m))
+}
+
+/// Milliseconds of a local date and time.
+fn local_ms(y: i32, mo: i32, d: i32, h: i32, mi: i32, s: i32) -> i64 {
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    tm.tm_year = y - 1900;
+    tm.tm_mon = mo - 1;
+    tm.tm_mday = d;
+    tm.tm_hour = h;
+    tm.tm_min = mi;
+    tm.tm_sec = s;
+    tm.tm_isdst = -1;
+    unsafe { libc::mktime(&mut tm) as i64 * 1000 }
+}
+
+/// `Date.parse` for the forms that the app and the schedule file hold: `YYYY-MM-DD` (UTC), `YYYY-MM-DDTHH:MM[:SS[.mmm]]`
+/// (local, or with Z or an offset). None: not a date.
+pub fn parse_date(s: &str) -> Option<i64> {
+    let s = s.trim();
+    let num = |a: usize, b: usize| -> Option<i32> { s.get(a..b).filter(|x| x.chars().all(|c| c.is_ascii_digit())).and_then(|x| x.parse().ok()) };
+    if s.len() < 10 || s.as_bytes()[4] != b'-' || s.as_bytes()[7] != b'-' {
+        return None;
+    }
+    let (y, mo, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) {
+        return None;
+    }
+    let days = |y: i32, mo: i32, d: i32| -> i64 {
+        // Days since 1970-01-01 (civil from days).
+        let y = if mo <= 2 { y - 1 } else { y } as i64;
+        let era = y.div_euclid(400);
+        let yoe = y - era * 400;
+        let mp = (mo as i64 + 9) % 12;
+        let doy = (153 * mp + 2) / 5 + d as i64 - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        era * 146097 + doe - 719468
+    };
+    if s.len() == 10 {
+        return Some(days(y, mo, d) * 86_400_000);
+    }
+    if !matches!(s.as_bytes()[10], b'T' | b't' | b' ') || s.as_bytes().get(13) != Some(&b':') {
+        return None;
+    }
+    let (h, mi) = (num(11, 13)?, num(14, 16)?);
+    if h > 24 || mi > 59 {
+        return None;
+    }
+    let mut rest = &s[16..];
+    let mut sec = 0;
+    let mut ms = 0;
+    if let Some(r) = rest.strip_prefix(':') {
+        sec = r.get(..2).filter(|x| x.chars().all(|c| c.is_ascii_digit())).and_then(|x| x.parse().ok())?;
+        rest = &r[2..];
+        if let Some(r) = rest.strip_prefix('.') {
+            let digits: String = r.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if digits.is_empty() {
+                return None;
+            }
+            ms = format!("{:0<3}", &digits[..digits.len().min(3)]).parse().unwrap_or(0);
+            rest = &r[digits.len()..];
+        }
+    }
+    if sec > 59 {
+        return None;
+    }
+    let offset = match rest {
+        "" => None,
+        "Z" | "z" => Some(0i64),
+        o if (o.starts_with('+') || o.starts_with('-')) && o.len() == 6 && o.as_bytes()[3] == b':' => {
+            let oh: i64 = o[1..3].parse().ok()?;
+            let om: i64 = o[4..6].parse().ok()?;
+            let v = oh * 60 + om;
+            Some(if o.starts_with('-') { -v } else { v })
+        }
+        _ => return None,
+    };
+    Some(match offset {
+        None => local_ms(y, mo, d, h, mi, sec) + ms,
+        Some(off) => (days(y, mo, d) * 86_400 + h as i64 * 3600 + mi as i64 * 60 + sec as i64 - off * 60) * 1000 + ms,
+    })
+}
+
+/// The schedule in a safe shape, or None when it cannot run (the app sends it; mttyd keeps it).
+pub fn clean_schedule(s: &Value) -> Option<Schedule> {
+    let o = s.as_object()?;
+    let f = |k: &str| o.get(k).map(jstr).unwrap_or_default();
+    let repeat = o.get("repeat").and_then(Value::as_str)?;
+    if !["once", "daily", "weekdays", "hours"].contains(&repeat) {
+        return None;
+    }
+    let (prompt, cwd, harness) = (f("prompt").trim().to_string(), f("cwd").trim().to_string(), f("harness").trim().to_string());
+    if prompt.is_empty() || !cwd.starts_with('/') || !word_id(&harness, 40) {
+        return None;
+    }
+    let at = f("at");
+    if repeat == "once" {
+        parse_date(&at)?;
+    } else if repeat != "hours" && hhmm(&at).is_none() {
+        return None;
+    }
+    let every = o.get("every").and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|x| x.trim().parse().ok()))).filter(|x| x.is_finite()).map(|x| (x + 0.5).floor() as i64).unwrap_or(0);
+    if repeat == "hours" && !(1..=168).contains(&every) {
+        return None;
+    }
+    let id = o.get("id").and_then(Value::as_str).filter(|x| word_id(x, 40)).map(str::to_string).unwrap_or_else(|| format!("s{}", to_base36(crate::util::now_ms())));
+    let name = { let n = f("name"); head((if n.is_empty() { prompt.as_str() } else { n.as_str() }).trim(), 80) };
+    Some(Schedule {
+        id,
+        name,
+        cwd,
+        harness,
+        model: o.get("model").map(jstr).filter(|m| !m.is_empty()).map(|m| head(&m, 120)),
+        prompt: head(&prompt, 20_000),
+        repeat: repeat.to_string(),
+        at,
+        every: (repeat == "hours").then_some(every),
+        on: o.get("on") != Some(&Value::Bool(false)),
+        last: o.get("last").and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|x| x.trim().parse().ok()))).filter(|x| x.is_finite()).unwrap_or(0.0) as i64,
+    })
+}
+
+fn to_base36(mut n: u64) -> String {
+    if n == 0 {
+        return "0".into();
+    }
+    let mut out = Vec::new();
+    while n > 0 {
+        out.push(b"0123456789abcdefghijklmnopqrstuvwxyz"[(n % 36) as usize]);
+        n /= 36;
+    }
+    out.reverse();
+    String::from_utf8(out).unwrap()
+}
+
+/// The next run of `s` after `from` (ms), or None when it will not run again.
+pub fn next_run(s: &Schedule, from: i64) -> Option<i64> {
+    if !s.on {
+        return None;
+    }
+    match s.repeat.as_str() {
+        "once" => {
+            let t = parse_date(&s.at)?;
+            if s.last != 0 { None } else { Some(t) }
+        }
+        "hours" => Some((if s.last != 0 { s.last } else { from }) + s.every.unwrap_or(0) * 3_600_000),
+        _ => {
+            let (h, m) = hhmm(&s.at)?;
+            let secs = from.div_euclid(1000) as libc::time_t;
+            let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+            unsafe { libc::localtime_r(&secs, &mut tm) };
+            tm.tm_sec = 0;
+            tm.tm_hour = h as i32;
+            tm.tm_min = m as i32;
+            tm.tm_isdst = -1;
+            let mut t = unsafe { libc::mktime(&mut tm) } as i64 * 1000;
+            if t <= from {
+                tm.tm_mday += 1;
+                tm.tm_isdst = -1;
+                t = unsafe { libc::mktime(&mut tm) } as i64 * 1000;
+            }
+            while s.repeat == "weekdays" && (tm.tm_wday == 0 || tm.tm_wday == 6) {
+                tm.tm_mday += 1;
+                tm.tm_isdst = -1;
+                t = unsafe { libc::mktime(&mut tm) } as i64 * 1000;
+            }
+            Some(t)
+        }
+    }
+}
+
+/// True when `s` must run at `now`: its next run after its last run (or after `since`, mttyd's start) is due.
+pub fn is_due(s: &Schedule, now: i64, since: i64) -> bool {
+    if !s.on {
+        return false;
+    }
+    next_run(s, if s.last != 0 { s.last } else { since }).is_some_and(|t| t <= now)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn base() -> serde_json::Map<String, Value> {
+        json!({ "cwd": "/root/projects/x", "harness": "claude", "prompt": "Check the build" }).as_object().unwrap().clone()
+    }
+    fn mk(extra: Value) -> Option<Schedule> {
+        let mut m = base();
+        m.extend(extra.as_object().unwrap().clone());
+        clean_schedule(&Value::Object(m))
+    }
+    fn at(y: i32, mo: i32, d: i32, h: i32, mi: i32) -> i64 {
+        local_ms(y, mo, d, h, mi, 0)
+    }
+
+    #[test]
+    fn clean_schedule_keeps_a_good_schedule_and_refuses_a_bad_one() {
+        let s = mk(json!({ "repeat": "daily", "at": "07:30" })).unwrap();
+        assert!(s.on);
+        assert_eq!(s.name, "Check the build");
+        assert!(mk(json!({ "repeat": "daily", "at": "7:30" })).is_none());
+        assert!(mk(json!({ "repeat": "hours", "every": 0 })).is_none());
+        assert!(mk(json!({ "cwd": "rel", "repeat": "daily", "at": "07:30" })).is_none());
+        assert!(mk(json!({ "repeat": "yearly", "at": "07:30" })).is_none());
+    }
+
+    #[test]
+    fn next_run_daily_weekdays_hours_once() {
+        let daily = mk(json!({ "repeat": "daily", "at": "07:30" })).unwrap();
+        assert_eq!(next_run(&daily, at(2026, 11, 21, 6, 0)), Some(at(2026, 11, 21, 7, 30)));
+        assert_eq!(next_run(&daily, at(2026, 11, 21, 8, 0)), Some(at(2026, 11, 22, 7, 30)));
+        let work = mk(json!({ "repeat": "weekdays", "at": "07:30" })).unwrap();
+        // Saturday: on to Monday.
+        assert_eq!(next_run(&work, at(2026, 11, 21, 8, 0)), Some(at(2026, 11, 23, 7, 30)));
+        let hours = mk(json!({ "repeat": "hours", "every": 3 })).unwrap();
+        assert_eq!(next_run(&Schedule { last: at(2026, 11, 21, 6, 0), ..hours }, at(2026, 11, 21, 7, 0)), Some(at(2026, 11, 21, 9, 0)));
+        let once = mk(json!({ "repeat": "once", "at": "2026-11-22T10:00" })).unwrap();
+        assert_eq!(next_run(&once, at(2026, 11, 21, 0, 0)), Some(at(2026, 11, 22, 10, 0)));
+        assert_eq!(next_run(&Schedule { last: 1, ..once }, at(2026, 11, 21, 0, 0)), None);
+        assert_eq!(next_run(&Schedule { on: false, ..daily }, 0), None);
+    }
+
+    #[test]
+    fn is_due_a_missed_daily_run_catches_up_once_and_a_new_schedule_waits() {
+        let daily = mk(json!({ "repeat": "daily", "at": "07:30" })).unwrap();
+        let start = at(2026, 11, 21, 9, 0);
+        assert!(!is_due(&daily, start, start));
+        assert!(is_due(&Schedule { last: at(2026, 11, 20, 7, 30), ..daily.clone() }, start, start));
+        assert!(!is_due(&Schedule { last: at(2026, 11, 21, 9, 0), ..daily }, start, start));
+    }
+
+    #[test]
+    fn an_alarm_wake_makes_a_never_run_schedule_due_that_mttyd_started_after() {
+        let t = at(2026, 11, 25, 8, 0);
+        let s = mk(json!({ "id": "a", "repeat": "daily", "at": "08:00" })).unwrap();
+        let start = t + 20_000;
+        assert!(!is_due(&s, start + 5_000, start));
+        assert!(is_due(&s, start + 5_000, start.min(t - 60_000)));
+    }
+
+    #[test]
+    fn dates_parse_as_javascript_does() {
+        assert_eq!(parse_date("1970-01-02"), Some(86_400_000));
+        assert_eq!(parse_date("1970-01-01T00:00Z"), Some(0));
+        assert_eq!(parse_date("1970-01-01T01:00+01:00"), Some(0));
+        assert_eq!(parse_date("nope"), None);
+    }
+}

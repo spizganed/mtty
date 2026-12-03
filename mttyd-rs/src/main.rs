@@ -6,9 +6,11 @@ mod agents;
 mod chat;
 mod cli;
 mod delegates;
+mod fastnode;
 mod harness;
 mod history;
 mod ptyhost;
+mod screen;
 mod settings;
 mod util;
 
@@ -223,11 +225,6 @@ impl Hub {
         Ok(f)
     }
 
-    async fn screen(self: &Arc<Self>, session: &str, history: i64) -> Result<Value> {
-        let c = self.host().await?;
-        let r = c.request("screen", json!({ "id": session, "from": -history.max(0) })).await?;
-        Ok(json!({ "session": session, "lines": r.get("lines").cloned().unwrap_or(json!([])), "cursor": r.get("cursor").cloned().unwrap_or(Value::Null) }))
-    }
 }
 
 /// A session name: no leading "_" (a hidden window), only word characters and "-".
@@ -386,15 +383,31 @@ impl Link {
                 if let Some(term) = self.term.as_ref() {
                     let _ = term.conn.request("resize", json!({ "id": term.session, "cols": term.cols, "rows": term.rows })).await;
                 }
+                self.reply(json!({ "t": "scrollbar", "session": target(), "mode": false, "pos": 0, "hist": 0, "rows": 0 }));
             }
             "screen" => {
                 let s = target();
                 let history = m.get("history").and_then(Value::as_i64).unwrap_or(0);
-                match self.hub.screen(&s, history).await {
-                    Ok(v) => self.reply(json!({ "t": "screen" }).as_object().cloned().map(|mut o| { o.extend(v.as_object().cloned().unwrap_or_default()); Value::Object(o) }).unwrap()),
+                match screen::pane_screen(&self.hub, &s, history).await {
+                    Ok(Value::Object(mut o)) => {
+                        o.insert("t".into(), json!("screen"));
+                        self.reply(Value::Object(o));
+                    }
+                    Ok(_) => {}
                     Err(e) => self.reply(json!({ "t": "screen", "session": s, "error": e.to_string() })),
                 }
             }
+            "shell-commands" => {
+                let s = target();
+                let count = m.get("count").and_then(Value::as_i64).unwrap_or(20);
+                let outputs = m.get("outputs").and_then(Value::as_i64).unwrap_or(1);
+                match screen::pane_commands(&self.hub, &s, count, outputs).await {
+                    Ok(list) => self.reply(json!({ "t": "shell-commands", "session": s, "list": list })),
+                    Err(e) => self.reply(json!({ "t": "shell-commands", "session": s, "error": e.to_string() })),
+                }
+            }
+            // The app scrolls its own history of a host session: no copy mode, no position from mttyd.
+            "scrollbar" | "scroll-to" => self.reply(json!({ "t": "scrollbar", "session": target(), "mode": false, "pos": 0, "hist": 0, "rows": 0 })),
             "capture" => {
                 let s = target();
                 let lines = m.get("lines").and_then(Value::as_i64).unwrap_or(2000);
@@ -407,6 +420,7 @@ impl Link {
                 if self.hub.hosted(&s).await {
                     let _ = self.hub.host().await?.request("kill", json!({ "id": s })).await;
                 }
+                agents::forget(&self.hub, &s);
                 self.reply(json!({ "t": "killed", "session": s }));
             }
             _ => {
@@ -570,6 +584,18 @@ async fn serve() -> Result<()> {
     settings::start(hub.clone()).await;
     tokio::spawn(chat::start(hub.clone()));
     tokio::spawn(history::start(hub.clone()));
+    tokio::spawn(agents::start(hub.clone()));
+    // The official node build starts 3-4 times faster than the distribution's (fastnode.rs). Two minutes after the start,
+    // so the download does not slow the first screens.
+    let mark = hub.cfg.conf.join("fastnode");
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(120)).await;
+        match tokio::task::spawn_blocking(move || fastnode::ensure(&mark)).await {
+            Ok(Ok(Some(v))) => println!("fastnode: {v} in /usr/local/lib/mtty-node"),
+            Ok(Err(e)) => println!("fastnode: {e}"),
+            _ => {}
+        }
+    });
     tokio::spawn(watch_sessions(hub.clone()));
     let app = Router::new().fallback(upgrade).with_state(hub.clone());
     // A second copy finds the port taken: it can never serve, so it stops.

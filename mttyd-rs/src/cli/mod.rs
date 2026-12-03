@@ -3,11 +3,26 @@
 //! mtty-run.mjs, mtty-help.mjs, mtty-browser.mjs and mtty-systemctl.mjs.
 //! Owner: the CLI worker.
 
+mod api;
+mod browser;
+mod delegate;
+mod help;
+mod net;
+mod phone_tools;
+mod run;
+mod screen;
+mod svc;
+mod systemctl;
+
 /// The subcommand that `argv` names, if any: `mtty-svc ...` (by the link name) or `mttyd svc ...`.
 pub fn which(argv: &[String]) -> Option<(String, Vec<String>)> {
     let base = argv.first().map(|a| a.rsplit('/').next().unwrap_or(a).to_string()).unwrap_or_default();
     if let Some(name) = base.strip_prefix("mtty-") {
         return Some((name.to_string(), argv[1..].to_vec()));
+    }
+    // The links of the systemd stand-ins: /usr/local/bin/systemctl and /usr/local/bin/journalctl.
+    if matches!(base.as_str(), "systemctl" | "journalctl") {
+        return Some((base, argv[1..].to_vec()));
     }
     let sub = argv.get(1)?;
     if sub.starts_with('-') {
@@ -20,8 +35,16 @@ pub fn which(argv: &[String]) -> Option<(String, Vec<String>)> {
 pub fn run(name: &str, args: &[String]) -> i32 {
     match name {
         "acp-bridge" => crate::acp_bridge::run(args),
+        "api" => api::run(args),
+        "delegate" => delegate::run(args),
+        "svc" => svc::run(args),
+        "screen" => screen::run(args),
+        "run" => run::run(args),
+        "help" => help::run(args),
+        "browser" => browser::run(args),
+        "systemctl" | "journalctl" => systemctl::run(name, args),
         _ => {
-            eprintln!("mttyd: unknown command {name}. Commands: api, delegate, svc, screen, run, help, browser, systemctl, acp-bridge");
+            eprintln!("mttyd: unknown command {name}. Commands: api, delegate, svc, screen, run, help, browser, systemctl, journalctl, acp-bridge");
             let _ = args;
             2
         }

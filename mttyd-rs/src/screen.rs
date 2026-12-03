@@ -1,0 +1,310 @@
+//! The screen of a session as data: the styled lines of the PTY host (SGR escapes only) turned into rows of styled runs,
+//! and the commands of a shell from its command log and the OSC 133 marks of the host.
+
+use crate::Hub;
+use anyhow::Result;
+use serde_json::{Map, Value, json};
+use std::sync::Arc;
+
+/// The longest output of one command that `shell-commands` sends.
+const MAX_OUTPUT: usize = 64 * 1024;
+
+type Style = Map<String, Value>;
+
+fn hex(r: i64, g: i64, b: i64) -> String {
+    format!("#{:02x}{:02x}{:02x}", r.clamp(0, 255), g.clamp(0, 255), b.clamp(0, 255))
+}
+
+/// Applies the SGR parameters to a style. The parameters keep ':' inside one parameter ("38:2::255:0:0", "4:3").
+pub fn apply_sgr(style: &Style, params: &[&str]) -> Style {
+    let mut s = style.clone();
+    let list: Vec<&str> = if params.is_empty() { vec!["0"] } else { params.to_vec() };
+    let num = |x: &str| x.parse::<i64>().unwrap_or(-1);
+    let mut i = 0;
+    while i < list.len() {
+        let sub: Vec<i64> = list[i].split(':').map(|x| if x.is_empty() { -1 } else { num(x) }).collect();
+        let code = sub[0].max(0);
+        // An extended color: 38/48/58 with ';5;n', ';2;r;g;b', ':5:n', ':2:r:g:b' or ':2:cs:r:g:b'.
+        let mut color = |i: &mut usize| -> Option<Value> {
+            if sub.len() > 1 {
+                return match sub[1] {
+                    5 => sub.get(2).map(|n| json!(n)),
+                    2 if sub.len() >= 6 => Some(json!(hex(sub[3], sub[4], sub[5]))),
+                    2 if sub.len() >= 5 => Some(json!(hex(sub[2], sub[3], sub[4]))),
+                    _ => None,
+                };
+            }
+            let at = |k: usize| list.get(*i + k).map(|x| num(x)).unwrap_or(-1);
+            match at(1) {
+                5 => {
+                    let n = at(2);
+                    *i += 2;
+                    Some(json!(n))
+                }
+                2 => {
+                    let c = hex(at(2), at(3), at(4));
+                    *i += 4;
+                    Some(json!(c))
+                }
+                _ => None,
+            }
+        };
+        let set = |s: &mut Style, k: &str, v: Value| {
+            s.insert(k.into(), v);
+        };
+        match code {
+            0 => s.clear(),
+            1 => set(&mut s, "bold", json!(true)),
+            2 => set(&mut s, "dim", json!(true)),
+            3 => set(&mut s, "italic", json!(true)),
+            4 => {
+                let kind = if sub.len() > 1 { sub[1] } else { 1 };
+                let names = ["", "single", "double", "curly", "dotted", "dashed"];
+                if kind == 0 {
+                    s.remove("underline");
+                } else {
+                    set(&mut s, "underline", json!(names.get(kind as usize).filter(|n| !n.is_empty()).copied().unwrap_or("single")));
+                }
+            }
+            5 | 6 => set(&mut s, "blink", json!(true)),
+            7 => set(&mut s, "inverse", json!(true)),
+            8 => set(&mut s, "hidden", json!(true)),
+            9 => set(&mut s, "strike", json!(true)),
+            21 => set(&mut s, "underline", json!("double")),
+            22 => {
+                s.remove("bold");
+                s.remove("dim");
+            }
+            23 => drop(s.remove("italic")),
+            24 => drop(s.remove("underline")),
+            25 => drop(s.remove("blink")),
+            27 => drop(s.remove("inverse")),
+            28 => drop(s.remove("hidden")),
+            29 => drop(s.remove("strike")),
+            30..=37 => set(&mut s, "fg", json!(code - 30)),
+            38 => {
+                if let Some(c) = color(&mut i) {
+                    set(&mut s, "fg", c)
+                }
+            }
+            39 => drop(s.remove("fg")),
+            40..=47 => set(&mut s, "bg", json!(code - 40)),
+            48 => {
+                if let Some(c) = color(&mut i) {
+                    set(&mut s, "bg", c)
+                }
+            }
+            49 => drop(s.remove("bg")),
+            53 => set(&mut s, "overline", json!(true)),
+            55 => drop(s.remove("overline")),
+            58 => {
+                if let Some(c) = color(&mut i) {
+                    set(&mut s, "underlineColor", c)
+                }
+            }
+            59 => drop(s.remove("underlineColor")),
+            90..=97 => set(&mut s, "fg", json!(code - 90 + 8)),
+            100..=107 => set(&mut s, "bg", json!(code - 100 + 8)),
+            _ => {}
+        }
+        i += 1;
+    }
+    s
+}
+
+/// Parses styled text: one row for each line, each row a list of runs `{text, ...style}`. The style holds only what is
+/// not default. It carries over from one line to the next. OSC 8 links become a `link` field.
+pub fn parse_styled(text: &str) -> Vec<Vec<Value>> {
+    let mut rows = Vec::new();
+    let mut style = Style::new();
+    let text = text.strip_suffix('\n').unwrap_or(text);
+    for line in text.split('\n') {
+        let mut runs: Vec<(String, Style)> = Vec::new();
+        let mut buf = String::new();
+        let flush = |buf: &mut String, runs: &mut Vec<(String, Style)>, style: &Style| {
+            if buf.is_empty() {
+                return;
+            }
+            match runs.last_mut() {
+                Some(last) if last.1 == *style => last.0.push_str(buf),
+                _ => runs.push((buf.clone(), style.clone())),
+            }
+            buf.clear();
+        };
+        let ch: Vec<char> = line.chars().collect();
+        let mut i = 0;
+        while i < ch.len() {
+            if ch[i] != '\x1b' {
+                buf.push(ch[i]);
+                i += 1;
+                continue;
+            }
+            match ch.get(i + 1) {
+                Some('[') => {
+                    // CSI: only SGR (final 'm') matters; others are skipped.
+                    let mut j = i + 2;
+                    while j < ch.len() && !('\x40'..='\x7e').contains(&ch[j]) {
+                        j += 1;
+                    }
+                    let body: String = ch[(i + 2).min(ch.len())..j.min(ch.len())].iter().collect();
+                    match ch.get(j) {
+                        Some('m') => {
+                            flush(&mut buf, &mut runs, &style);
+                            let params: Vec<&str> = if body.is_empty() { vec![] } else { body.split(';').collect() };
+                            style = apply_sgr(&style, &params);
+                        }
+                        // Cursor forward: the PTY host writes a gap of empty cells this way, as spaces in the current style.
+                        Some('C') => buf.push_str(&" ".repeat(body.parse::<usize>().unwrap_or(1).clamp(1, 1000))),
+                        _ => {}
+                    }
+                    i = j + 1;
+                }
+                Some(']') => {
+                    // OSC, to BEL or ST. OSC 8 sets or ends a link.
+                    let mut j = i + 2;
+                    while j < ch.len() && ch[j] != '\x07' && !(ch[j] == '\x1b' && ch.get(j + 1) == Some(&'\\')) {
+                        j += 1;
+                    }
+                    let body: String = ch[(i + 2).min(ch.len())..j.min(ch.len())].iter().collect();
+                    if let Some(rest) = body.strip_prefix("8;") {
+                        flush(&mut buf, &mut runs, &style);
+                        let url = rest.split_once(';').map(|x| x.1).unwrap_or("");
+                        if url.is_empty() {
+                            style.remove("link");
+                        } else {
+                            style.insert("link".into(), json!(url));
+                        }
+                    }
+                    i = if ch.get(j) == Some(&'\x07') { j + 1 } else { j + 2 };
+                }
+                _ => {
+                    // Another escape: ESC, any intermediates (0x20 to 0x2F), the final char.
+                    let mut j = i + 1;
+                    while j < ch.len() && (' '..='/').contains(&ch[j]) {
+                        j += 1;
+                    }
+                    i = j + 1;
+                }
+            }
+        }
+        flush(&mut buf, &mut runs, &style);
+        rows.push(
+            runs.into_iter()
+                .map(|(t, st)| {
+                    let mut o = Map::new();
+                    o.insert("text".into(), json!(t));
+                    o.extend(st);
+                    Value::Object(o)
+                })
+                .collect(),
+        );
+    }
+    rows
+}
+
+/// The plain text of a parsed row.
+pub fn row_text(row: &[Value]) -> String {
+    row.iter().filter_map(|r| r.get("text").and_then(Value::as_str)).collect()
+}
+
+/// The `screen` message: size, cursor, title and the styled lines, with up to `history` lines of history.
+pub async fn pane_screen(hub: &Arc<Hub>, session: &str, history: i64) -> Result<Value> {
+    let n = history.clamp(0, 10000);
+    let r = hub.host().await?.request("screen", json!({ "id": session, "from": -n, "styled": true })).await?;
+    let lines: Vec<&str> = r.get("lines").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let rows = parse_styled(&lines.join("\n"));
+    let hist = r.get("history").and_then(Value::as_i64).unwrap_or(0);
+    Ok(json!({
+        "session": session, "cols": r.get("cols"), "rows": r.get("rows"), "history": n.min(hist), "cursor": r.get("cursor"),
+        "alternate": r.get("alternate"), "copyMode": false, "command": "", "title": r.get("title"),
+        "lines": rows.iter().map(|row| json!({ "text": row_text(row).trim_end(), "runs": row })).collect::<Vec<_>>(),
+    }))
+}
+
+/// The commands of a shell session from its command log (mttyd/shell writes it), newest last: cmd, exit, time, seconds,
+/// running, and for the last `outputs` commands the output (cut at 64 KB). The OSC 133 marks of the host give the lines.
+pub async fn pane_commands(hub: &Arc<Hub>, session: &str, count: i64, outputs: i64) -> Result<Value> {
+    let log = std::fs::read_to_string(format!("{}.cmds", hub.cfg.status.join(format!("{session}.shell.json")).display())).unwrap_or_default();
+    let mut list: Vec<Map<String, Value>> = Vec::new();
+    for line in log.lines() {
+        let Ok(Value::Object(e)) = serde_json::from_str::<Value>(line) else { continue };
+        if e.contains_key("start") {
+            let mut c = Map::new();
+            for k in ["cmd", "start", "time"] {
+                c.insert(k.into(), e.get(k).cloned().unwrap_or(Value::Null));
+            }
+            list.push(c);
+        } else if e.contains_key("end") {
+            if let Some(last) = list.last_mut().filter(|l| !l.contains_key("end")) {
+                let secs = e.get("time").and_then(Value::as_f64).unwrap_or(0.0) - last.get("time").and_then(Value::as_f64).unwrap_or(0.0);
+                last.insert("end".into(), e.get("end").cloned().unwrap_or(Value::Null));
+                last.insert("exit".into(), e.get("exit").cloned().unwrap_or(Value::Null));
+                last.insert("seconds".into(), json!(secs));
+            }
+        }
+    }
+    let keep = count.clamp(1, 500) as usize;
+    let last: Vec<_> = list.split_off(list.len().saturating_sub(keep));
+    let c = hub.host().await?;
+    let marks = c.request("commands", json!({ "id": session })).await.ok().and_then(|r| r.get("list").and_then(Value::as_array).cloned()).unwrap_or_default();
+    let with_output = (outputs.max(0) as usize).min(last.len());
+    let mut out = Vec::new();
+    for (i, mut e) in last.iter().cloned().enumerate() {
+        let running = !e.contains_key("end");
+        e.remove("start");
+        e.remove("end");
+        e.insert("running".into(), json!(running));
+        if i >= last.len() - with_output {
+            let m = (marks.len() + i).checked_sub(last.len()).and_then(|k| marks.get(k));
+            match m.and_then(|m| m.get("start").and_then(Value::as_i64).map(|s| (s, m.get("end").and_then(Value::as_i64)))) {
+                None => drop(e.insert("output".into(), Value::Null)),
+                Some((start, end)) => {
+                    let to = end.map(|x| x - 1).unwrap_or(100000);
+                    let r = c.request("screen", json!({ "id": session, "from": start, "to": to, "joined": true })).await?;
+                    let text = r.get("lines").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n")).unwrap_or_default();
+                    let text = text.trim_end();
+                    if text.len() > MAX_OUTPUT {
+                        let mut cut = text.len() - MAX_OUTPUT;
+                        while !text.is_char_boundary(cut) {
+                            cut += 1;
+                        }
+                        e.insert("output".into(), json!(&text[cut..]));
+                        e.insert("cut".into(), json!(true));
+                    } else {
+                        e.insert("output".into(), json!(text));
+                    }
+                }
+            }
+        }
+        out.push(Value::Object(e));
+    }
+    Ok(Value::Array(out))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn styles_colors_and_links() {
+        let rows = parse_styled("\x1b[1;31mred\x1b[0m plain\n\x1b]8;;https://x.y\x07link\x1b]8;;\x07 \x1b[38;2;255;0;0mrgb\x1b[4:3mcurly");
+        assert_eq!(rows[0][0], json!({ "text": "red", "bold": true, "fg": 1 }));
+        assert_eq!(rows[0][1], json!({ "text": " plain" }));
+        assert_eq!(rows[1][0], json!({ "text": "link", "link": "https://x.y" }));
+        assert_eq!(rows[1][2], json!({ "text": "rgb", "fg": "#ff0000" }));
+        assert_eq!(rows[1][3], json!({ "text": "curly", "fg": "#ff0000", "underline": "curly" }));
+    }
+
+    #[test]
+    fn a_gap_becomes_spaces_and_style_carries_over_lines() {
+        let rows = parse_styled("a\x1b[3Cb\x1b[32m\nc");
+        assert_eq!(row_text(&rows[0]), "a   b");
+        assert_eq!(rows[1][0], json!({ "text": "c", "fg": 2 }));
+    }
+
+    #[test]
+    fn colon_colors_and_bright() {
+        let s = apply_sgr(&Style::new(), &["38:5:200", "101"]);
+        assert_eq!(Value::Object(s), json!({ "fg": 200, "bg": 9 }));
+    }
+}
