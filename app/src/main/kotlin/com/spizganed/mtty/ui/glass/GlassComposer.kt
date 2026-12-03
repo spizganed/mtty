@@ -223,7 +223,7 @@ internal fun GlassComposer(
                 exit = scaleOut(GlassMotion.fade(), targetScale = 0.6f) + fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkHorizontally(GlassMotion.settle()),
             ) {
                 Box(
-                    Modifier.padding(2.dp).pressScale().size(36.dp).clip(CircleShape).background(p.accent.copy(alpha = GlassTokens.FILL))
+                    Modifier.padding(2.dp).pressScale().size(36.dp).glassButtonSurface(CircleShape, accent = true)
                         .clickable(role = Role.Button) {
                             when {
                                 !dictation.available -> android.widget.Toast.makeText(context, "No speech service on this phone", android.widget.Toast.LENGTH_SHORT).show()
@@ -242,8 +242,8 @@ internal fun GlassComposer(
                 // While the agent works and the box is empty the button stops the turn (a square); with text it sends.
                 val stop = draft.isBlank() && attachments.isEmpty() && busy
                 Box(
-                    // Send is the accent (act now); Stop is red (it ends the turn). Both are a tint of their colour.
-                    Modifier.padding(2.dp).pressScale().size(36.dp).clip(CircleShape).background((if (stop) MaterialTheme.colorScheme.error else p.accent).copy(alpha = GlassTokens.FILL))
+                    // Send is the accent (act now); Stop is red (it ends the turn). Both use the unified glass button surface.
+                    Modifier.padding(2.dp).pressScale().size(36.dp).glassButtonSurface(CircleShape, accent = true, tint = if (stop) MaterialTheme.colorScheme.error else null)
                         .clickable(role = Role.Button) {
                             if (stop) mttyd.send("stop") else {
                                 // A message for a working agent waits in the queue; otherwise the bubble shows at once, with its

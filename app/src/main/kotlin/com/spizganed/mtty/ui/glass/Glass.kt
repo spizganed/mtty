@@ -137,7 +137,7 @@ object GlassTokens {
     const val TINT = 0.16f
     const val TINT_OFF = 0.06f
     /** Ours: the accent fill of a prominent button, and the neutral fill of a secondary button or an alert button. Both are crisp with the blur off. */
-    const val BUTTON_ACCENT = 0.32f
+    const val BUTTON_ACCENT = 0.22f
     const val BUTTON_ACCENT_OFF = 0.10f
     const val BUTTON_NEUTRAL = 0.14f
     const val BUTTON_NEUTRAL_OFF = 0.07f
@@ -898,9 +898,12 @@ internal fun Modifier.glassButtonSurface(shape: Shape, accent: Boolean, enabled:
         base.copy(alpha = when { accent && enabled -> GlassTokens.BUTTON_ACCENT; accent -> GlassTokens.BUTTON_ACCENT_OFF; enabled -> GlassTokens.BUTTON_NEUTRAL; else -> GlassTokens.BUTTON_NEUTRAL_OFF }),
         GlassMotion.fade(), label = "buttonFill",
     )
-    val rimColor = if (accent) Color.White else base
-    val rim = Brush.verticalGradient(0f to rimColor.copy(alpha = if (enabled) GlassTokens.RIM_TOP else GlassTokens.RIM_FOOT), 1f to base.copy(alpha = GlassTokens.RIM_FOOT))
-    return clip(shape).background(fill, shape).border(BorderStroke(1.dp, rim), shape)
+    val rim = if (accent) {
+        Brush.verticalGradient(0f to base.copy(alpha = if (enabled) 0.65f else 0.20f), 1f to base.copy(alpha = 0.18f))
+    } else {
+        Brush.verticalGradient(0f to base.copy(alpha = if (enabled) GlassTokens.RIM_TOP else GlassTokens.RIM_FOOT), 1f to base.copy(alpha = GlassTokens.RIM_FOOT))
+    }
+    return clip(shape).background(fill, shape).border(BorderStroke(GlassTokens.hairline, rim), shape)
 }
 
 /**
@@ -1000,9 +1003,12 @@ internal fun GlassChip(label: String, selected: Boolean, brand: String?, icon: I
         (if (selected) p.accent.copy(alpha = 0.22f) else p.label.copy(alpha = 0.12f)).compositeOver(p.content), GlassMotion.fade(), label = "glassChip",
     )
     val ink by androidx.compose.animation.animateColorAsState(if (selected) p.accentText else p.label, GlassMotion.fade(), label = "glassChipInk")
+    val chipShape = RoundedCornerShape(50)
+    val chipRim = if (selected) Brush.verticalGradient(0f to p.accent.copy(alpha = 0.55f), 1f to p.accent.copy(alpha = 0.15f)) else glassEdgeBrush(p)
     Row(
         // [fill] false: the caller draws the ground (the session tabs slide one pill under them).
-        modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.chip).clip(RoundedCornerShape(50)).then(if (fill) Modifier.background(bg) else Modifier)
+        modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.chip).clip(chipShape)
+            .then(if (fill) Modifier.background(bg, chipShape).border(GlassTokens.hairline, chipRim, chipShape) else Modifier)
             .selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = GlassTokens.margin),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

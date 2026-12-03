@@ -275,7 +275,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                         HomePill(null, choice.model?.let(::brandOfModel), (choice.model?.let(::modelName) ?: "Default model") + level) { sheet = "model" }
                     }
                     Box(
-                        Modifier.padding(2.dp).pressScale().size(36.dp).clip(CircleShape).background(if (ready) p.accent.copy(alpha = GlassTokens.FILL) else p.label.copy(alpha = 0.06f))
+                        Modifier.padding(2.dp).pressScale().size(36.dp).glassButtonSurface(CircleShape, accent = true, enabled = ready)
                             .clickable(enabled = ready, role = Role.Button) { startChat(cwd) }.semantics { contentDescription = "Start Chat" },
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = if (ready) p.accentText else p.secondary) }

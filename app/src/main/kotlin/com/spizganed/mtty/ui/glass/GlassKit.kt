@@ -706,7 +706,8 @@ fun GlassPickPill(
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            Modifier.heightIn(min = GlassTokens.smallButton).clip(Corners.pill).background(p.label.copy(alpha = GlassTokens.SELECTED)).padding(horizontal = Space.md),
+            Modifier.heightIn(min = GlassTokens.smallButton).clip(Corners.pill).background(p.label.copy(alpha = GlassTokens.SELECTED))
+                .border(GlassTokens.hairline, glassEdgeBrush(p), Corners.pill).padding(horizontal = Space.md),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
             leading?.invoke()
