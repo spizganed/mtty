@@ -323,23 +323,11 @@ internal fun shellOutputFile(result: String?): String? =
 
 /**
  * The background tasks that run now: shells (Bash with run_in_background), monitors (Monitor) and scheduled jobs (CronCreate).
- * Chat only: mttyd names the calls ([Session.shellTools], [Session.cronTools]). A terminal: [Session.shells] is the count of the
- * Claude Code footer; the newest calls that no notice ended are the ones that run. A scheduled job runs until a CronDelete.
+ * mttyd names the calls ([Session.shellTools], [Session.cronTools]). A terminal has no chat, so it has no tasks here.
  */
 internal fun backgroundTasks(items: List<ChatItem>, session: Session?): List<ChatItem.Tool> {
-    val tools = items.filterIsInstance<ChatItem.Tool>()
-    if (session?.headless == true) {
-        val ids = session.shellTools.toSet() + session.cronTools
-        return tools.filter { it.id in ids }
-    }
-    val running = session?.shells ?: 0
-    val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
-    val shells = if (running == 0) emptyList() else tools.filter {
-        it.id !in ended && ((it.name == "Bash" && it.input["run_in_background"] == "true") || (it.name == "Monitor" && it.result != null && !it.error))
-    }.takeLast(running)
-    val deleted = tools.filter { it.name == "CronDelete" }.mapNotNullTo(HashSet()) { it.input["id"] }
-    val crons = tools.filter { t -> t.name == "CronCreate" && !t.error && cronJob(t.result)?.let { it.second && it.first !in deleted } == true }
-    return shells + crons
+    val ids = session?.let { it.shellTools.toSet() + it.cronTools } ?: return emptyList()
+    return items.filterIsInstance<ChatItem.Tool>().filter { it.id in ids }
 }
 
 /** The job id of a CronCreate result and whether it repeats, or null for any other text. */

@@ -29,7 +29,7 @@ Two channels: **Stable** (the default) gets tested releases from the `main` bran
 
 mtty has no account and no telemetry. Your chats, logins and files stay on your phone. The agents talk to their own services with your own login. [docs/PRIVACY.md](docs/PRIVACY.md) lists everything that leaves the phone. Report a security problem as [SECURITY.md](SECURITY.md) says.
 
-Status: version 1.0, used every day on a Nothing Phone 3a. [docs/HARNESSES.md](docs/HARNESSES.md) says what each agent can do.
+Status: version 1.6.0, used every day on a Nothing Phone 3a. [docs/HARNESSES.md](docs/HARNESSES.md) says what each agent can do.
 
 ## Why
 
@@ -48,14 +48,14 @@ A phone is a small ARM computer, and Android runs on the Linux kernel. Only the 
 - **The Linux system** is a real ARM64 distribution in the app folder: `apt`, `git`, `node`, compilers. Nothing is faked.
 - **[fastroot](tools/fastroot/README.md)** makes the programs see that folder as `/`. It needs no root and no unlocked phone.
   It patches the system calls instead of tracing them, so file work is many times faster than proot, the usual no-root tool, which traces each system call (`find` 86x, git 4 to 8x).
-- **mttyd** (the mtty service) runs inside the system. It starts each agent in its own session, follows its chat and questions, and sends them to the app.
+- **mttyd** (the mtty service) runs inside the system. It starts each agent in its own session, follows its chat and questions, and sends them to the app. Chat runs through the agent's own protocol: Claude Code with `claude -p` (stream-json), OpenCode with `opencode acp`, Codex through its ACP adapter, Antigravity, Hermes, Cursor, Grok and DeepSeek through `acp-bridge.mjs`, pi and Oh My Pi through `pi-rpc-bridge.mjs`. The terminal is a plain terminal: mttyd does not read the screen.
 - **The app** draws the chat, the terminal (our own) and the settings.
 
 ## What you can do
 
 - Chat with several agents at once. They keep working with the screen off. A notification says when one finishes or asks you something.
 - Switch any chat to its terminal and back. Reopen old chats from History.
-- Pick the model, effort and permission mode in the chat. Use free models, or small models on the phone with no internet (Settings, Models).
+- Pick the model, effort and permission mode in the chat. Use free models.
 - At a usage limit, continue the same chat on another Claude account with one tap.
 - Let the agent set up its own tools: "install Rust and set up a project" works, because the shell is real.
 - Let the agent use the phone: clipboard, notifications, questions to you, location, share (`mtty-api`, also as an MCP server).

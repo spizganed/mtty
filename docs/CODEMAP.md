@@ -7,7 +7,7 @@ Where things are in the big files. `ARCHITECTURE.md` says how the parts connect 
 - **A chat row** (message, tool capsule, table, image): `GlassChatRows.kt` (`GlassChatRows`, `GlassChatItem`), `GlassToolCards.kt` (`GlassToolCapsule`, `GlassToolRun`); Markdown and images in `Chat.kt` (`Markdown`, `ImageViewer`).
 - **Prompt card, waiting card, background shells, voice**: `GlassSheets.kt` (`PermissionCard`, `promptLayout`), `GlassToolCards.kt` (`GlassShells`, `backgroundTasks`; their timers in `TaskClock.kt`), `GlassComposer.kt` (the mic); the voice settings page is in `Screens.kt`.
 - **Usage screen**: `GlassUsage.kt` (also `usageIcon`); `Chat.kt` has `usageBars` (with the pace of a limit) and `UsageScreen` (the window of the terminal bar). Order: `UsageOrder`.
-- **Usage that mttyd sends**: `server.js`, `reader` (Claude status line), `codexUsage`, `piUsage`; pure parts in `usage.js`.
+- **Usage that mttyd sends**: `server.js`, `reader` (Claude status line), `codexUsage`; pure parts in `usage.js`.
 - **Key tray**: `MainActivity.kt`, `KeysRow`, `KeysTray`. **Session top bar** (chat and terminal) and **the menu drawer**: `GlassTerminal.kt`, `GlassSessionTop`, `SessionsDrawer` (`activeOrder`, `drawerRecent`, `DrawerFoot`), `GlassMoreButton`; the terminal bar is `GlassTerminalBar`, the chat items are in `GlassChatRows.kt`.
 - **The terminal of one session**: `Session.kt`, `SessionPane`; `SessionScreen.kt`, `SessionColumnContent`. The slide between two terminal tabs: `TermSwitchSlide`; `MainActivity.kt` starts it in `onTab`.
 - **New chat screen**: `GlassNewChat.kt` (`AgentChoice`; the home screen with the greeting and the message box, `HomePill`; All Options is the full form); rules (effort, model source) with tests in `NewSessionRules.kt`.

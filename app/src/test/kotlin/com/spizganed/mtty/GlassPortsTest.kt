@@ -36,12 +36,9 @@ class GlassPortsTest {
         val monitor = ChatItem.Tool("m", "Monitor", mapOf("command" to "tail -F x", "description" to "watch log"), result = "Monitor started (task b1)")
         val cron = ChatItem.Tool("c", "CronCreate", mapOf("cron" to "4,19 * * * *", "prompt" to "check"), result = "Scheduled recurring job 3290dce6 (4,19 * * * *). Next run: 6pm.")
         val items = listOf(bash("a"), ChatItem.Tool("x", "Read", emptyMap()), bash("b"), bash("c0"), monitor, cron)
-        assertEquals(listOf("c"), backgroundTasks(items, s(0)).map { it.id }) // a scheduled job runs with no shell
-        assertEquals(listOf("c0", "m", "c"), backgroundTasks(items, s(2)).map { it.id })
+        assertTrue(backgroundTasks(items, null).isEmpty())
         assertEquals(listOf("a", "m", "c"), backgroundTasks(items, s(2, true, listOf("a", "m"), listOf("c"))).map { it.id }) // chat only: mttyd names them
-        assertEquals(listOf("b", "c0"), backgroundTasks(items + ChatItem.Notice("n", "stopped", tool = "m", task = true), s(2)).map { it.id }.filter { it != "c" })
-        val deleted = items + ChatItem.Tool("d", "CronDelete", mapOf("id" to "3290dce6"))
-        assertTrue(backgroundTasks(deleted, s(0)).isEmpty())
+        assertTrue(backgroundTasks(items, s(0, true)).isEmpty()) // mttyd names no running task
         assertEquals("sleep 9", shellName(bash("a")))
         assertEquals("watch log", taskTitle(monitor))
         assertEquals("4,19 * * * *", taskTitle(cron))

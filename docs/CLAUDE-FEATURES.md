@@ -1,66 +1,31 @@
 # Claude Code features in mtty
 
-What the chat view does for each Claude Code feature, checked against Claude Code 2.1.319. The app is native for the daily loop and sends the rest to the terminal. A dialog the app cannot show sets `waiting` in mttyd, and the app shows "This Needs the Terminal" with "Switch to Terminal". `mtty/tests/claude-canary.mjs` in [agentADB](https://github.com/spizganed/agentADB) runs a real Claude Code through the first four rows after each update.
+What mtty does for each Claude Code feature. Chat only runs the real `claude -p` (stream-json in and out). Terminal mode runs `claude` as a plain terminal: mttyd reads no screen of it and drives none. A window shows one or the other. `mtty/tests/claude-canary.mjs` in [agentADB](https://github.com/spizganed/agentADB) runs a real Claude Code through the main chat rows after each update.
 
-## Native in the app
+## Chat only
+
+Command: `claude -p --input-format stream-json --output-format stream-json --include-partial-messages --permission-prompt-tool stdio` (`mttyd/headless.js`, flow in `docs/ARCHITECTURE.md`).
 
 | Feature | Source of the data | Notes |
 |---|---|---|
-| Permission requests (Bash, Edit, Write, MCP tools) | `PermissionRequest` hook (`hook.mjs`) | Yes, No, and the "always allow" choices of Claude Code |
-| Questions (`AskUserQuestion`) | same hook | A form: one choice, many choices, typed answer |
-| A dialog with no card | `Notification` hook, dialog footer on the screen | The card says Claude Code waits and offers the terminal and a report |
-| Slash command hints | `claude -p` init message, cached 12 h | Descriptions come from skill files and a short list |
+| Chat, tool cards, thinking, images | transcript file, stream for the live text | The stream shows the reply until the transcript has it |
+| Permission requests (Bash, Edit, Write, MCP tools) | `can_use_tool` over the protocol | Yes, No, and the "always allow" choices |
+| Questions (`AskUserQuestion`) | `can_use_tool` | A form: one choice, many choices, typed answer |
+| Plan (`ExitPlanMode`) | `can_use_tool` | "Start with this plan?" card with the start of the plan (`permissionCard`) |
+| Slash command hints | init message of `claude -p`, cached 12 h | Names come from skill files and command files |
+| Model, effort, permission mode | control requests (`set_model`, `set_permission_mode`) and `/effort` | |
+| Usage screen and cache bar | `rate_limits`, `context_window`, `prompt_cache` of the status line JSON, and the OAuth usage poll (`planusage.js`) | |
+| Queue and stop | `queue`, `interrupt`, `cancel_async_message` | A message during a turn goes in at once |
+| Done alert | `Stop` hook marker | |
+| Sign-in | `/login` or Sign In opens `claude auth login` in a terminal window | `claude -p` has no sign-in |
 | History and resume | chat files, titles as in `/resume` | |
-| Chat, tool cards, thinking, images | transcript file | The reply streams from the screen until the transcript has it |
-| Model, effort, permission mode | status line JSON, the screen (mode line) | Mode change sends Shift+Tab |
-| Usage screen and cache bar | status line JSON (`rate_limits`, `context_window`, `prompt_cache`) | |
-| Sign-in | the screen | Link, code field |
-| First-run screens (theme, security notes, trust) | the screen | mttyd answers them |
-| Alerts, queue, stop | Stop hook, the screen | |
 
-## Chat only mode
+Slash commands: `claude -p` runs some itself (`/context`, `/cost`, `/usage`, `/model`, `/config`, `/mcp`, `/agents`, `/output-style`, `/effort`). `mttyd/local-commands.js` answers the rest it can (for example `/status`, `/memory`, `/permissions`, `/hooks`, `/skills`, `/diff`, `/export`, `/doctor`) and names the terminal for the others (`/rewind`). A local answer is not in the transcript: a reload drops it.
 
-Chat-only Claude Code runs `claude -p --input-format stream-json --output-format stream-json --include-partial-messages --permission-prompt-tool stdio` (`headless.js`, flow in `docs/ARCHITECTURE.md`). Approvals and questions use `can_use_tool` over the protocol. Terminal mode runs `claude` as a plain terminal (no screen scraping). Slash commands: `claude -p` runs some itself (`/context`, `/cost`, `/usage`, `/model`, `/compact`, `/clear`). `mttyd/local-commands.js` answers the rest locally. A local answer is not in the transcript: a reload drops it.
+## Terminal mode
 
-## Terminal only
-
-Open the terminal for these. The app does not copy them.
-
-- `/config`, `/agents`, `/permissions`, `/hooks`, `/memory`, `/doctor`, `/context`, `/export`, `/rewind`, `/status` (chat only answers some locally)
-- The plan card (`ExitPlanMode`) in the terminal mode: a generic card from the screen shows its options, the plan text is in the terminal. Chat only shows "Start with this plan?" with the start of the plan (`permissionCard`)
-- MCP dialogs and the `/mcp` list (a generic card shows the list)
-- Vim mode, `Ctrl+R` history search, voice input, the background task panel, the subagent view
-- `@` file mentions and `!` shell mode: the text goes in as typed, there is no picker
+A plain terminal in a PTY host session. Permissions, questions, the plan, MCP dialogs, `/config`, `/agents`, `/rewind`, Vim mode, `Ctrl+R`, voice input, `@` mentions and `!` shell mode all run in Claude Code itself. mtty adds only the `SessionStart` and `Stop` hooks, the status line file (`$MTTY_STATUS`, which feeds usage), and an OSC 7501 busy state (`hostList`).
 
 ## Not supported
 
 Remote Control, Channels, the IDE protocol, agent teams, the desktop and web sessions of Claude Code.
-
-## Open
-
-- The `Notification` types are `permission_prompt`, `idle_prompt`, `auth_success` and `elicitation_dialog`. Only the first and the last set `waiting`.
-
-## Chat only for Codex
-
-Runs `@agentclientprotocol/codex-acp` through `mttyd/acp-bridge.mjs` (`ACP_AGENTS.codex` in `mttyd/agents.js`). History and chat view read the Codex rollout (`mttyd/codex-store.js`).
-
-| Feature | State |
-|---|---|
-| Reply, tool cards, thinking, context, 30-day limit | works |
-| Command approval card | works (`untrusted` policy) |
-| Stop (`turn/interrupt`) | ends the turn; a command that already runs (a `sleep`) keeps running |
-| A message during a turn | steers the turn; during a compaction or review it waits and goes in after |
-| Images | work (sent as `localImage`) |
-| `/model`, `/effort`, `/status`, `/diff`, `/mcp`, `/help`, `/new`, `/resume` | answered by the bridge |
-| `/compact`, `/review`, `/init` | run as Codex turns (review needs a git repo with commits) |
-| Model and effort pills | take effect on the next message |
-| History resume | starts chat only unless Settings, Appearance, "Chat View of Terminals (Old Way)" is on |
-| Not signed in | the chat shows "Codex is not signed in. Tap Sign In." with a Sign In button, and the bridge ends |
-| Question form, file-change approval, permissions request | mapped from the schema, never run live |
-| MCP forms (elicitation) | declined |
-| Plan mode | `turn/start` with the experimental `collaborationMode` (plan, Codex 0.171 schema); a plan item opens the plan card, Yes sends "Implement the plan." in default mode. Not run live (no Codex sign-in on the test phone) |
-| Subagents | `spawn_agent` is a Task card; its output names the child thread, whose rollout gives the steps (`codexSubagent`). From the source of Codex, not run live |
-| Retries | an `error` with `willRetry` shows "Retry n" beside the working spinner |
-| 5 h and 7 d windows | mapped, not seen (the free plan has 30 days only) |
-| Terminal and chat only | both ways ("Continue in chat only" in the session menu; `codex resume` to the terminal) |
-| Custom Go-plan models | gone: Codex runs its own models only |

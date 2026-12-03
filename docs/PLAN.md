@@ -16,7 +16,7 @@ The product decisions of mtty: shape, first start, network, screens, plans. Code
 ## First start
 
 One screen shows the steps, with a progress bar for each download and install. The foreground service continues when the user leaves. The app downloads the distro, unpacks it, sets up the package manager, runs a full upgrade and installs bash, tmux, node, git, curl, gh, glab, fastfetch, python3 and agent tools. Then mttyd starts. Nothing else is installed.
-After the first connect, the empty main screen shows two cards: **Choose your agents** (Settings, Agents) and **Connect GitHub and GitLab** (Settings, Accounts).
+With no chat and no agent installed, the Chats page shows two rows: **Choose Your Agents** (Settings, Agents) and **Connect GitHub and GitLab** (Settings, Accounts).
 
 Downloads and images (`Userland.kt`, `Pgp.kt`, `TarExtract.kt`):
 - A download goes to `name.part`. A restart sends `Range: bytes=N-` and appends on a 206 answer.
@@ -24,7 +24,7 @@ Downloads and images (`Userland.kt`, `Pgp.kt`, `TarExtract.kt`):
 - Android's toybox `sha256sum -c` returns 0 for a wrong hash, so the app compares the hash in Kotlin.
 - `TarExtract.kt` reads the gzip tar with plain file calls while the download still writes it: no program of the Linux system runs yet.
 
-Built: the phantom process killer (Android 12 and later). The app reads the setting, records a kill of mttyd, and opens Settings, Permissions, Child process limit with the fix. Planned: ask for the battery exemption with one button; optional package checkmarks (shells, archives, editors, build tools); agent and account cards inside the setup flow.
+Built: the phantom process killer (Android 12 and later). The app reads the setting, records a kill of mttyd, and opens Settings, Permissions, Child process limit with the fix. The setup flow also asks for the battery exemption. Planned: optional package checkmarks (shells, archives, editors, build tools); agent and account cards inside the setup flow.
 
 ## Network
 
@@ -38,7 +38,6 @@ Built: the phantom process killer (Android 12 and later). The app reads the sett
 ## Harnesses
 
 A session runs one harness. New session picks it, and the model picks the real command. Agents install on request (Settings, Agents) and do not ship in the APK. What each agent can do and its account: `docs/HARNESSES.md`.
-Pi is the recommended harness for models on the phone: its prompt is smaller than the prompt of OpenCode (unverified: about 1,300 against 7,900 tokens), so the first word comes sooner.
 Go serves some models on its Anthropic route, so Claude Code uses them with no proxy. Models on the OpenAI chat route of Go need a translating proxy (for example claude-code-router).
 
 ## Screens

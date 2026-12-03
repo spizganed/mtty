@@ -42,7 +42,7 @@ Events to every client: `exit`, `status` (OSC 7501), `progress` (OSC 9;4) and `n
 - The app scrolls its own history. A shell has no mouse mode, so there is no tmux copy mode.
 - One program runs in each host session. A resumed chat gets its own session (a number after the name), not a window in the session of its project. A switch to another agent in the same session is refused.
 - A paste to an agent is a bracketed paste (all agents turn the mode on). A shell gets the text and a Return.
-- Busy comes from the OSC 7501 state (`working`). A session with no state uses the screen check. A notification (OSC 9, 99, 777) of an agent other than Claude Code is an alert (Claude Code has its `Stop` hook).
+- Busy comes from the OSC 7501 state (`working`); a session with no state is idle. A notification (OSC 9, 99, 777) of an agent other than Claude Code is an alert (Claude Code has its `Stop` hook).
 - `MTTY_SESSION` in the environment of a host session lets `mtty-screen` find its session.
 
 ## What it keeps

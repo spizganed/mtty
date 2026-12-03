@@ -698,9 +698,6 @@ function tmuxInput(input, ...args) {
   });
 }
 
-// While Claude Code works, its screen has a spinner line such as "✢ Thinking… (4s · ↓ 253 tokens".
-// The title is no signal: it keeps ✳ while busy.
-
 async function screen(session) {
   try { return await tmux('capture-pane', '-p', '-t', session); } catch { return ''; }
 }
@@ -1042,7 +1039,7 @@ async function glitchReport(session) {
   return path;
 }
 
-// sessions() runs a tmux call and a screen capture for each session. The status tick of each app link and the watcher call it
+// sessions() runs a tmux call for each session. The status tick of each app link and the watcher call it
 // every 1 to 1.5 s: one result serves all callers for SESSIONS_TTL ms. A tmux call that changes sessions drops it (tmux()).
 const SESSIONS_TTL = 500;
 function sessions() {
@@ -2742,14 +2739,8 @@ const NO_STEPS = Object.freeze({ found: false, title: 'Subagent', done: true, it
 // The subagents of a session: checks cross-harness delegates (mtty-delegate / MCP delegate) first, then falls back
 // to the native subagent store of the session's harness. Always attaches harness, model and effort when known.
 function subagentsOf(s, tool, images) {
-  const transcriptPath = () => {
-    const how = partOf(kindOf(s.window), 'subagents');
-    if (how === 'claude') return (!s.headless && readJson(statusFile(s.name, s.window)).transcript_path) || (s.chat && bridgeTranscript(s.window, s.path, s.chat));
-    if (s.chat) return bridgeTranscript(s.window, s.path, s.chat);
-    return null;
-  };
   let parentText = '';
-  const tp = transcriptPath();
+  const tp = s.chat ? bridgeTranscript(s.window, s.path, s.chat) : null;
   if (tp) { try { parentText = readFileSync(tp, 'utf8'); } catch {} }
   const del = findDelegate(s.name, tool, parentText);
   if (del) {

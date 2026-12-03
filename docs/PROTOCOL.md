@@ -142,7 +142,7 @@ Tmux sessions use their own server: `tmux -L mtty attach`. mttyd removes `SSH_*`
 
 ## Hook bridge
 
-The C hook bridge `mttyd/prebuilt/mtty-hook` (`tools/mtty-hook/mtty-hook.c`) and its Node twin `mttyd/hook.mjs` handle Claude Code `Notification` and `PermissionRequest` hook JSON on stdin and write `.log`, `.notify`, `.perm.<id>.json`, and `.perm.<id>.answer` next to `$MTTY_STATUS`. In Phase 3, `claudeSettings()` writes only `SessionStart` (env scrub) and `Stop` (done marker to `$MTTY_STATUS.events`) hooks because terminal mode runs as a plain terminal and chat-only mode uses `can_use_tool`.
+The C hook bridge `mttyd/prebuilt/mtty-hook` (`tools/mtty-hook/mtty-hook.c`) and its Node twin `mttyd/hook.mjs` read Claude Code `Notification` and `PermissionRequest` hook JSON on stdin and write `.log`, `.notify`, `.perm.<id>.json`, and `.perm.<id>.answer` next to `$MTTY_STATUS`. No setting calls them now, and `server.js` does not read those files: `claudeSettings()` writes only `SessionStart` (env scrub) and `Stop` (done marker to `$MTTY_STATUS.events`) hooks, because terminal mode is a plain terminal and chat-only mode uses `can_use_tool`. `setup/pack-mttyd.sh` still packs both.
 
 ## Shell hooks and the command log
 
@@ -171,7 +171,7 @@ mttyd starts bash, zsh and fish with the hooks in `mttyd/shell`, after the user'
 
 ## Frozen WebSocket protocol
 
-The WebSocket protocol on `ws://127.0.0.1:<port>/?token=<token>` is frozen across these ten areas so the Kotlin app and `mttyd` (including the future Rust rewrite) remain wire-compatible:
+The WebSocket protocol on `ws://127.0.0.1:<port>/?token=<token>` is frozen across these ten areas so the Kotlin app and `mttyd` remain wire-compatible:
 
 1. **Sessions**: `list`, `new`, `follow`, `attach`, `resize`, `kill`, `window`, `visible`, `account`, `limit-wait`, `report` -> `sessions`, `created`, `status`, `detached`, `killed`, `interface`, `reported`, `wake`. Each session includes `caps` (`mttyd/agents.js`).
 2. **Chat and ACP stream**: `send`, `unqueue`, `stop`, `answer`, `mode`, `model`, `effort`, `commands`, `upload`, `image`, `subagent`, `subagent-stop` -> `chat`, `working`, `queue`, `usage`, `sent`, `send-failed`, `taken-back`, `commands`, `uploaded`, `image`, `subagent`, `delegates`, `alert`. Item shapes and attachments follow `docs/PROTOCOL-CHAT.md`. `subagent-stop` kills the delegate's process group (`SIGTERM`, then `SIGKILL` after 2 s).

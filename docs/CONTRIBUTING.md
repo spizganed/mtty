@@ -7,7 +7,7 @@ Thanks for helping. Bug reports with logs help the most. Code is welcome too.
 Open an [issue](https://github.com/spizganed/mtty/issues) with the Bug form. Give:
 
 1. The mtty version (Settings, About mtty), the phone and the Android version.
-2. The agent and the mode: chat only (no terminal), or a terminal window (Switch to Terminal in the More menu of the chat).
+2. The agent and the mode: chat only (no terminal), or a terminal window (the Switch to Terminal button of the chat).
 3. What happens, and what you expected.
 4. The log: Settings, Errors and logs, Share Logs. The app removes keys and tokens from the file. Read it before you attach it: it can still hold file names and project names.
 

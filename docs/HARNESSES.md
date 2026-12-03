@@ -9,7 +9,7 @@ What each agent (harness) can do in mtty. The feature table in `mttyd/agents.js`
 - **OpenCode** (`opencode`): chat only runs `opencode acp` through `acp-bridge.mjs` (`ACP_AGENTS.opencode`). Chat only and History read its database (`opencode-store.js`).
 - **Oh My Pi** (`omp`, kind `pi`) and **pi** (`pimono`): chat only runs `--mode rpc` through `pi-rpc-bridge.mjs` (`docs/PI-RPC.md`). pi uses `~/.config/mtty/pi-agent`, and Oh My Pi uses `~/.config/mtty/omp-agent`. mttyd writes AGENTS.md, `models.json`, and `auth.json` into both (`toPiDirs`).
 - **Antigravity, Hermes, Cursor, Grok, DeepSeek**: chat only runs through `acp-bridge.mjs` using one preset table (`ACP_AGENTS` in `mttyd/agents.js`).
-- **Terminal mode**: plain terminal for every harness except DeepSeek (no terminal). mttyd does not scrape screens and has no `terminalChat`.
+- **Terminal mode**: plain terminal for every harness except DeepSeek (no terminal). mttyd reads no screen of it. Busy state comes from OSC 7501.
 - **Shell** and `harness.json` commands: plain terminal only, no chat mode.
 
 ## What each agent can do
@@ -19,7 +19,7 @@ Each cell reflects `AGENT_PARTS` (`mttyd/agents.js`).
 | Feature | Claude Code | Codex | OpenCode | pi, Oh My Pi | Hermes | Antigravity | Cursor, Grok | DeepSeek |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Chat route | `claude -p` `stream-json` | Codex ACP adapter (`acp-bridge.mjs`) | `opencode acp` (`acp-bridge.mjs`) | `pi-rpc-bridge.mjs` (`--mode rpc`) | `acp-bridge.mjs` (`ACP_AGENTS`) | `acp-bridge.mjs` (`ACP_AGENTS`) | `acp-bridge.mjs` (`ACP_AGENTS`) | `acp-bridge.mjs` (`ACP_AGENTS`) |
-| Terminal mode | Plain terminal, no scraping, no `terminalChat` | Plain terminal, no scraping, no `terminalChat` | Plain terminal, no scraping, no `terminalChat` | Plain terminal, no scraping, no `terminalChat` | Plain terminal, no scraping, no `terminalChat` | Plain terminal, no scraping, no `terminalChat` | Plain terminal, no scraping, no `terminalChat` | No terminal |
+| Terminal mode | Plain terminal | Plain terminal | Plain terminal | Plain terminal | Plain terminal | Plain terminal | Plain terminal | No terminal |
 | Chat only | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Skills page (Settings) | Yes, with "only by /name" | List (`~/.codex/skills`, `~/.agents/skills`), Claude skills by `/name` | List (`~/.config/opencode/skills`), Claude skills by `/name` | List (`~/.pi/agent/skills`, `~/.omp/agent/skills`) | List (`~/.hermes/skills`, in categories) | List (`~/.gemini/config/skills`, `~/.agents/skills`) | No | No |
 | Agent MCP and Settings | Yes (`~/.claude.json`, `~/.claude/settings.json`) | No | No | No | No | Yes (`agy-mcp.json`, `~/.gemini`) | No | No |
@@ -55,7 +55,7 @@ Images: see Attachments in `docs/PROTOCOL-CHAT.md`. A terminal session gets a do
 
 **Antigravity** (`agy`): runs as a plain terminal (`agy.sh` / `agy --conversation`) or chat only through `acp-bridge.mjs`. Details: `docs/ANTIGRAVITY.md`.
 
-**Codex** (`codex`): runs as a plain terminal (`codex`) or chat only through `@agentclientprotocol/codex-acp` in `acp-bridge.mjs` (`ACP_AGENTS.codex`). Sets `INITIAL_AGENT_MODE=agent-full-access` because bubblewrap cannot run under fastroot.
+**Codex** (`codex`): runs as a plain terminal (`codex`) or chat only through `@agentclientprotocol/codex-acp` in `acp-bridge.mjs` (`ACP_AGENTS.codex`). Sets `INITIAL_AGENT_MODE=agent-full-access` because bubblewrap cannot run under fastroot, and `CODEX_PATH` to the Codex of Settings, Agents (`codex-acp` runs `codex app-server`). mttyd installs `codex-acp` when it is missing.
 
 **OpenCode** (`opencode`): runs as a plain terminal (`opencode`) or chat only through `opencode acp` in `acp-bridge.mjs` (`ACP_AGENTS.opencode`).
 
