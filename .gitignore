@@ -17,3 +17,6 @@ app/src/main/assets/mtty-sync
 /.claude/
 __pycache__/
 *.pyc
+
+# Rust build output
+mttyd-rs/target/

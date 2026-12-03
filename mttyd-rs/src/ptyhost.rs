@@ -1,0 +1,313 @@
+//! The client side of the PTY host (`tools/ptyhost/host.c`, the binary `mtty-ptyhost`). docs/PTYHOST.md.
+//!
+//! Frames on a Unix socket: `[type: 1 byte][length: 4 bytes, big endian][payload]`.
+//! `J` is a JSON object (`{op, rid?, ...}`); the host answers with the same `rid`.
+//! `D` is terminal bytes: `[id length: 1 byte][id][bytes]`.
+
+use anyhow::{Context, Result, anyhow, bail};
+use serde_json::{Map, Value, json};
+use std::collections::HashMap;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::UnixStream;
+use tokio::net::unix::OwnedWriteHalf;
+use tokio::sync::{Mutex, mpsc, oneshot};
+
+/// The host version this mttyd speaks. An older host keeps running while it has sessions.
+pub const VERSION: u64 = 4;
+
+/// One frame.
+pub fn frame(kind: u8, payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(5 + payload.len());
+    out.push(kind);
+    out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+    out.extend_from_slice(payload);
+    out
+}
+
+/// A `D` frame: the bytes for one session.
+pub fn data_frame(id: &str, bytes: &[u8]) -> Vec<u8> {
+    let name = id.as_bytes();
+    let mut p = Vec::with_capacity(1 + name.len() + bytes.len());
+    p.push(name.len().min(255) as u8);
+    p.extend_from_slice(&name[..name.len().min(255)]);
+    p.extend_from_slice(bytes);
+    frame(b'D', &p)
+}
+
+/// Splits a byte stream into frames. `push` adds a chunk; `next` gives each whole frame.
+#[derive(Default)]
+pub struct Reader {
+    buf: Vec<u8>,
+}
+
+impl Reader {
+    pub fn push(&mut self, chunk: &[u8]) {
+        self.buf.extend_from_slice(chunk);
+    }
+    pub fn next(&mut self) -> Option<(u8, Vec<u8>)> {
+        if self.buf.len() < 5 {
+            return None;
+        }
+        let n = u32::from_be_bytes([self.buf[1], self.buf[2], self.buf[3], self.buf[4]]) as usize;
+        if self.buf.len() < 5 + n {
+            return None;
+        }
+        let kind = self.buf[0];
+        let payload = self.buf[5..5 + n].to_vec();
+        self.buf.drain(..5 + n);
+        Some((kind, payload))
+    }
+}
+
+/// The id and the bytes of a `D` payload.
+pub fn parse_data(p: &[u8]) -> Option<(String, &[u8])> {
+    let n = *p.first()? as usize;
+    if p.len() < 1 + n {
+        return None;
+    }
+    Some((String::from_utf8_lossy(&p[1..1 + n]).into_owned(), &p[1 + n..]))
+}
+
+/// What a connection gets from the host apart from answers.
+pub enum Incoming {
+    Data(String, Vec<u8>),
+    Event(Value),
+    Closed,
+}
+
+type Waiting = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value>>>>>;
+
+/// A connection to the host.
+pub struct Conn {
+    writer: Mutex<OwnedWriteHalf>,
+    waiting: Waiting,
+    rid: AtomicU64,
+    closed: Arc<std::sync::atomic::AtomicBool>,
+    pub hello: Mutex<Value>,
+}
+
+impl Conn {
+    /// Connects to the socket at `path`. Output and events go to `tx`.
+    pub async fn connect(path: &Path, tx: mpsc::UnboundedSender<Incoming>) -> Result<Arc<Conn>> {
+        let sock = UnixStream::connect(path).await.with_context(|| format!("connect {}", path.display()))?;
+        let (mut rd, wr) = sock.into_split();
+        let waiting: Waiting = Arc::default();
+        let closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let conn = Arc::new(Conn { writer: Mutex::new(wr), waiting: waiting.clone(), rid: AtomicU64::new(0), closed: closed.clone(), hello: Mutex::new(Value::Null) });
+        tokio::spawn(async move {
+            let mut reader = Reader::default();
+            let mut buf = vec![0u8; 64 * 1024];
+            loop {
+                let n = match rd.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => n,
+                };
+                reader.push(&buf[..n]);
+                while let Some((kind, p)) = reader.next() {
+                    if kind == b'D' {
+                        if let Some((id, bytes)) = parse_data(&p) {
+                            let _ = tx.send(Incoming::Data(id, bytes.to_vec()));
+                        }
+                        continue;
+                    }
+                    let Ok(m) = serde_json::from_slice::<Value>(&p) else { continue };
+                    let rid = m.get("rid").and_then(Value::as_u64);
+                    let w = match rid {
+                        Some(r) => waiting.lock().await.remove(&r),
+                        None => None,
+                    };
+                    match w {
+                        Some(w) => {
+                            let r = if m.get("op").and_then(Value::as_str) == Some("error") {
+                                Err(anyhow!(m.get("error").and_then(Value::as_str).unwrap_or("PTY host error").to_string()))
+                            } else {
+                                Ok(m)
+                            };
+                            let _ = w.send(r);
+                        }
+                        None => {
+                            let _ = tx.send(Incoming::Event(m));
+                        }
+                    }
+                }
+            }
+            closed.store(true, Ordering::SeqCst);
+            for (_, w) in waiting.lock().await.drain() {
+                let _ = w.send(Err(anyhow!("the PTY host closed the connection")));
+            }
+            let _ = tx.send(Incoming::Closed);
+        });
+        Ok(conn)
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+    }
+
+    /// Sends `{op, rid, ...fields}` and waits for the answer. An `error` answer is an `Err`.
+    pub async fn request(&self, op: &str, fields: Value) -> Result<Value> {
+        let rid = self.rid.fetch_add(1, Ordering::SeqCst) + 1;
+        let mut m = match fields {
+            Value::Object(m) => m,
+            _ => Map::new(),
+        };
+        m.insert("op".into(), json!(op));
+        m.insert("rid".into(), json!(rid));
+        let (tx, rx) = oneshot::channel();
+        self.waiting.lock().await.insert(rid, tx);
+        let bytes = frame(b'J', serde_json::to_vec(&Value::Object(m))?.as_slice());
+        if let Err(e) = self.writer.lock().await.write_all(&bytes).await {
+            self.waiting.lock().await.remove(&rid);
+            bail!("PTY host write: {e}");
+        }
+        rx.await.map_err(|_| anyhow!("the PTY host closed the connection"))?
+    }
+
+    /// Input for session `id`.
+    pub async fn write(&self, id: &str, bytes: &[u8]) -> Result<()> {
+        self.writer.lock().await.write_all(&data_frame(id, bytes)).await?;
+        Ok(())
+    }
+
+    pub async fn close(&self) {
+        let _ = self.writer.lock().await.shutdown().await;
+    }
+}
+
+/// The host binary: `$MTTY_PTYHOST`, else next to this binary, else `prebuilt/` of the mttyd folder.
+pub fn host_binary(mttyd_dir: &Path) -> PathBuf {
+    if let Ok(p) = std::env::var("MTTY_PTYHOST") {
+        return p.into();
+    }
+    let mut c = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(d) = exe.parent() {
+            c.push(d.join("mtty-ptyhost"));
+        }
+    }
+    c.push(mttyd_dir.join("mtty-ptyhost"));
+    c.push(mttyd_dir.join("prebuilt").join("mtty-ptyhost"));
+    c.iter().find(|p| p.exists()).cloned().unwrap_or_else(|| c[0].clone())
+}
+
+async fn hello(c: Arc<Conn>) -> Result<Arc<Conn>> {
+    let h = c.request("hello", json!({})).await?;
+    let v = h.get("version").and_then(Value::as_u64).unwrap_or(0);
+    if v > VERSION {
+        c.close().await;
+        bail!("the PTY host is newer ({v}) than this mttyd ({VERSION})");
+    }
+    *c.hello.lock().await = h;
+    Ok(c)
+}
+
+/// Connects to the host on `path`; starts it first when none answers. The host is a new session leader, so it lives on
+/// when mttyd exits. An older host with no session is asked to quit and replaced.
+pub async fn ensure_host(path: &Path, host: &Path, tx: mpsc::UnboundedSender<Incoming>) -> Result<Arc<Conn>> {
+    if let Ok(c) = Conn::connect(path, tx.clone()).await {
+        if let Ok(c) = hello(c).await {
+            let h = c.hello.lock().await.clone();
+            let live = h.get("live").map(|v| v.as_bool().unwrap_or(false) || v.as_u64().unwrap_or(0) > 0).unwrap_or(false);
+            if h.get("version").and_then(Value::as_u64).unwrap_or(0) >= VERSION || live {
+                return Ok(c);
+            }
+            let _ = c.request("quit", json!({})).await;
+            c.close().await;
+            let end = Instant::now() + Duration::from_secs(2);
+            while Instant::now() < end && path.exists() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+    }
+    let mut cmd = std::process::Command::new(host);
+    cmd.arg(path).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    // SAFETY: setsid is async-signal-safe; it makes the host a session leader that outlives mttyd.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    cmd.spawn().with_context(|| format!("start {}", host.display()))?;
+    let end = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < end {
+        if let Ok(c) = Conn::connect(path, tx.clone()).await {
+            if let Ok(c) = hello(c).await {
+                return Ok(c);
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    bail!("the PTY host did not start")
+}
+
+/// tmux key names to the bytes a terminal sends. A word that is no key name goes as text.
+pub fn key_bytes(words: &[&str]) -> String {
+    let mut out = String::new();
+    for w in words {
+        let k = match *w {
+            "Enter" => "\r",
+            "Escape" => "\x1b",
+            "Tab" => "\t",
+            "BTab" => "\x1b[Z",
+            "Space" => " ",
+            "BSpace" => "\x7f",
+            "DC" => "\x1b[3~",
+            "Up" => "\x1b[A",
+            "Down" => "\x1b[B",
+            "Right" => "\x1b[C",
+            "Left" => "\x1b[D",
+            "Home" => "\x1b[H",
+            "End" => "\x1b[F",
+            "PageUp" | "PPage" => "\x1b[5~",
+            "PageDown" | "NPage" => "\x1b[6~",
+            _ => "",
+        };
+        if !k.is_empty() {
+            out.push_str(k);
+            continue;
+        }
+        let b = w.as_bytes();
+        if b.len() == 3 && b[0] == b'C' && b[1] == b'-' && b[2].is_ascii_alphabetic() {
+            out.push((b[2].to_ascii_lowercase() - 96) as char);
+        } else if w.starts_with("M-") && w.chars().count() == 3 {
+            out.push('\x1b');
+            out.push(w.chars().nth(2).unwrap());
+        } else {
+            out.push_str(w);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frames_round_trip_across_chunks() {
+        let mut bytes = frame(b'J', br#"{"op":"hello"}"#);
+        bytes.extend(data_frame("s1", b"hi"));
+        let mut r = Reader::default();
+        r.push(&bytes[..3]);
+        assert!(r.next().is_none());
+        r.push(&bytes[3..]);
+        let (k, p) = r.next().unwrap();
+        assert_eq!((k, p.as_slice()), (b'J', br#"{"op":"hello"}"#.as_slice()));
+        let (k, p) = r.next().unwrap();
+        assert_eq!(k, b'D');
+        assert_eq!(parse_data(&p).unwrap(), ("s1".to_string(), b"hi".as_slice()));
+        assert!(r.next().is_none());
+    }
+
+    #[test]
+    fn key_names_become_bytes() {
+        assert_eq!(key_bytes(&["Escape"]), "\x1b");
+        assert_eq!(key_bytes(&["C-c", "M-x", "ls", "Enter"]), "\x03\x1bxls\r");
+    }
+}
