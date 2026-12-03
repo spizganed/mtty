@@ -259,7 +259,7 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                     .graphicsLayer { translationX = slide.value * (size.width + GlassTokens.gap.toPx()) }
                     .statusBarsPadding().navigationBarsPadding().padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
                     .clip(shape).background(p.content.copy(alpha = GlassTokens.DRAWER_FILL_BLUR))
-                    .border(androidx.compose.foundation.BorderStroke(1.dp, glassEdgeBrush(p)), shape),
+                    .border(androidx.compose.foundation.BorderStroke(GlassTokens.hairline, glassEdgeBrush(p)), shape),
             ) {
                 Text("Sessions", Modifier.padding(start = 20.dp, end = GlassTokens.margin, top = 20.dp, bottom = Space.sm), style = GlassTokens.title2, color = p.label)
                 Column(

@@ -680,6 +680,7 @@ fun GlassPill(text: String, tone: PillTone = PillTone.Neutral, icon: ImageVector
     }
     Row(
         Modifier.clip(Corners.pill).background(if (tone == PillTone.Neutral) p.label.copy(alpha = 0.10f) else ink.copy(alpha = 0.16f))
+            .border(GlassTokens.hairline, if (tone == PillTone.Neutral) glassEdgeBrush(p) else androidx.compose.ui.graphics.SolidColor(ink.copy(alpha = 0.30f)), Corners.pill)
             .padding(horizontal = Space.sm, vertical = Space.xs),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
