@@ -139,7 +139,7 @@ internal fun GlassComposer(
     val modelLabel = session?.window?.takeIf { it != "shell" }?.let { w -> listOfNotNull(usage?.model?.let(::modelName) ?: agentName(w), effortLabel).joinToString(" · ") }
     Column(verticalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
         // Attachments: one chip each; the cross removes it.
-        GlassReveal(attachments.isNotEmpty()) { Row(Modifier.horizontalScroll(rememberScrollState()).animateContentSize(GlassMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        GlassReveal(attachments.isNotEmpty()) { Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             attachments.toList().forEach { path ->
                 if (GLASS_IMAGE.containsMatchIn(path)) { GlassAttachedImage(path, mttyd, { onOpenImage(path) }) { attachments.remove(path) }; return@forEach }
                 // mttyd adds 6 hex digits before the name so uploads do not collide. The user sees the name only.
@@ -213,7 +213,7 @@ internal fun GlassComposer(
             ) {
                 // While it listens: an accent disc behind the mic that grows with the voice.
                 val pulse by androidx.compose.animation.core.animateFloatAsState(if (listening) 0.7f + 0.5f * voiceLevel else 0f, GlassMotion.fade(), label = "voice")
-                if (pulse > 0f) Box(Modifier.size(BOX_BUTTON).graphicsLayer { scaleX = pulse; scaleY = pulse }.clip(CircleShape).background(p.accent.copy(alpha = 0.25f)))
+                if (listening) Box(Modifier.size(BOX_BUTTON).graphicsLayer { scaleX = pulse; scaleY = pulse; alpha = if (pulse > 0f) 1f else 0f }.clip(CircleShape).background(p.accent.copy(alpha = 0.25f)))
                 Icon(Icons.Rounded.Mic, null, Modifier.size(22.dp), tint = if (listening) p.accent else p.secondary)
             }
             // Voice mode, as the Claude app has it: the wave button sits where Send is while the box is empty.

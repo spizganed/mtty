@@ -14,9 +14,20 @@ import com.spizganed.mtty.platform.*
  * show as "Sonnet 5.5". Another id keeps its spelling without the provider ("openai/gpt-5" shows as "gpt-5").
  */
 internal fun modelName(id: String): String {
-    val bare = id.replace(Regex("^claude-subscription[\\w-]*:"), "claude-").replace(Regex("^[\\w.-]+/"), "").replace(Regex("\\[.*]$"), "").replace(Regex("^(Claude|Gemini) (?=\\S)"), "")
+    val bare = id.replace(Regex("^claude-subscription[\\w-]*:"), "claude-")
+        .replace(Regex("^[\\w.-]+/"), "")
+        .replace(Regex("\\[.*]$"), "")
+        .replace(Regex("^(?i)(claude|gemini)\\s+(?=\\S)"), "")
     // Gemini ids of the tiered, internal line ("gemini-4-hydrogen-tiered-high") show the code name and the version: "Hydrogen 4".
-    Regex("^gemini-(\\d+(?:\\.\\d+)?)-([a-z]+)-tiered(?:-[a-z]+)?$").find(bare)?.let { return "${it.groupValues[2].replaceFirstChar { c -> c.uppercase() }} ${it.groupValues[1]}" }
-    if (!Regex("^claude-|^(opus|sonnet|haiku|fable)\\b").containsMatchIn(bare)) return bare
-    return bare.removePrefix("claude-").replace(Regex("-(\\d+)-(\\d+)(?:-\\d+)?$"), " $1.$2").replaceFirstChar { it.uppercase() }
+    Regex("^gemini-(\\d+(?:\\.\\d+)?)-([a-z]+)-tiered(?:-[a-z]+)?$", RegexOption.IGNORE_CASE).find(bare)?.let {
+        return "${it.groupValues[2].replaceFirstChar { c -> c.uppercase() }} ${it.groupValues[1]}"
+    }
+    if (Regex("^gemini-", RegexOption.IGNORE_CASE).containsMatchIn(bare)) {
+        return bare.replace(Regex("^gemini-", RegexOption.IGNORE_CASE), "")
+            .split("-").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+    }
+    if (!Regex("^claude-|^(opus|sonnet|haiku|fable)\\b", RegexOption.IGNORE_CASE).containsMatchIn(bare)) return bare
+    return bare.replace(Regex("^claude-", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("-(\\d+)-(\\d+)(?:-\\d+)?$"), " $1.$2")
+        .replaceFirstChar { it.uppercase() }
 }

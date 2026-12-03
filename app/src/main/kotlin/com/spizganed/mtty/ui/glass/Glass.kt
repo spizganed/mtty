@@ -230,8 +230,8 @@ object GlassTokens {
     /** Ours: the colors. The content layer is solid. The glass layer is translucent over it. */
     /** OLED: pure black ground. */
     val dark = Palette(
-        content = Color(0xFF000000), group = Color(0xFF131315), label = Color(0xFFFFFFFF), secondary = Color(0x99EBEBF5),
-        separator = Color(0x26FFFFFF), glass = Color(0x26FFFFFF), glassEdge = Color(0x66FFFFFF), accent = Color(0xFFFF9F0A), onAccent = Color(0xFF000000),
+        content = Color(0xFF000000), group = Color(0xFF16161A), label = Color(0xFFFFFFFF), secondary = Color(0x99EBEBF5),
+        separator = Color(0x28FFFFFF), glass = Color(0x26FFFFFF), glassEdge = Color(0x66FFFFFF), accent = Color(0xFFFF9F0A), onAccent = Color(0xFF000000),
         green = Color(0xFF30D158),
     )
     /** Dark: the grey ground of iOS dark mode, elevated (system background 1C1C1E, secondary 2C2C2E). */
@@ -818,7 +818,11 @@ internal fun GlassGroupRow(
 ) {
     traceBegin("Chats:groupRow")
     val p = glassPaletteOf()
-    Column(modifier.pressScale(GlassMotion.PRESS_CARD).fillMaxWidth().clip(RoundedCornerShape(GlassTokens.fieldRadius))) {
+    val cardShape = RoundedCornerShape(GlassTokens.fieldRadius)
+    Column(
+        modifier.pressScale(GlassMotion.PRESS_CARD).fillMaxWidth()
+            .clip(cardShape).background(p.group).border(GlassTokens.hairline, glassEdgeBrush(p), cardShape),
+    ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.rowPad),

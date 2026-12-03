@@ -215,11 +215,20 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
     LaunchedEffect(Unit) { mttyd.branchReady.collect { path -> if (waitBranch) { waitBranch = false; start(path) } } }
 
     androidx.activity.compose.BackHandler(details) { details = false }
-    if (!details) {
+    val fadeSpec = GlassMotion.fade<Float>()
+    val slideSpec = GlassMotion.settle<androidx.compose.ui.unit.IntOffset>()
+    androidx.compose.animation.AnimatedContent(
+        details, label = "newChatMode",
+        transitionSpec = {
+            if (targetState) (fadeIn(fadeSpec) + androidx.compose.animation.slideInHorizontally(slideSpec) { it / 4 }) togetherWith (fadeOut(fadeSpec) + androidx.compose.animation.slideOutHorizontally(slideSpec) { -it / 4 })
+            else (fadeIn(fadeSpec) + androidx.compose.animation.slideInHorizontally(slideSpec) { -it / 4 }) togetherWith (fadeOut(fadeSpec) + androidx.compose.animation.slideOutHorizontally(slideSpec) { it / 4 })
+        },
+    ) { isDetails ->
+    if (!isDetails) {
         val quick = presets.filter { pr -> projects.isEmpty() || pr.cwd == "/" || choices.any { it.path == pr.cwd } }.take(HOME_QUICK)
         val ready = cwd != null && harness in chips && starting == null
         Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding().imePadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = MENU_TOP), verticalAlignment = Alignment.CenterVertically) {
                 GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onCancel)
                 Spacer(Modifier.weight(1f))
                 GlassButton("All Options", icon = Icons.Rounded.Tune, small = true) { details = true }
@@ -263,10 +272,10 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                         HomePill(Icons.Rounded.Folder, null, folderName(cwd)?.let { if (it == "/") "Linux System" else it } ?: "Folder", pickedIcon) { sheet = "folder" }
                         HomePill(null, brandOfHarness(harness), if (harness in chips) harnessLabel(harness) else "Agent") { sheet = "agent" }
                         val level = choice.effort?.let { " · $it" }.orEmpty()
-                        HomePill(null, null, (choice.model?.let(::modelName) ?: "Default model") + level) { sheet = "model" }
+                        HomePill(null, choice.model?.let(::brandOfModel), (choice.model?.let(::modelName) ?: "Default model") + level) { sheet = "model" }
                     }
                     Box(
-                        Modifier.padding(2.dp).pressScale().size(40.dp).clip(CircleShape).background(if (ready) p.accent.copy(alpha = GlassTokens.FILL) else p.label.copy(alpha = 0.06f))
+                        Modifier.padding(2.dp).pressScale().size(36.dp).clip(CircleShape).background(if (ready) p.accent.copy(alpha = GlassTokens.FILL) else p.label.copy(alpha = 0.06f))
                             .clickable(enabled = ready, role = Role.Button) { startChat(cwd) }.semantics { contentDescription = "Start Chat" },
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = if (ready) p.accentText else p.secondary) }
@@ -408,6 +417,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
             }
         }
     }
+    }
 
     if (branchOpen && branches != null) {
         GlassAlert(
@@ -415,7 +425,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
             text = {
                 Column {
                     branches.list.forEach { b ->
-                        GlassRow(b + if (b == branches.current) " (now)" else "", copy = false, trailing = { if (b == (branchPick ?: branches.current)) Icon(Icons.Rounded.Check, "Picked", Modifier.size(GlassTokens.rowChevron), tint = p.label) }) {
+                        GlassRow(b + if (b == branches.current) " (now)" else "", copy = false, trailing = { if (b == (branchPick ?: branches.current)) Icon(Icons.Rounded.Check, "Picked", Modifier.size(GlassTokens.rowChevron), tint = p.accent) }) {
                             branchPick = b; branchOpen = false
                         }
                     }
@@ -430,7 +440,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
             text = {
                 Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                     (listOf(pr) + pr.repos).forEach { r ->
-                        GlassRow(r.name, r.branch ?: "folder, no git", copy = false, trailing = { if (!other && r.path == project) Icon(Icons.Rounded.Check, "Picked", Modifier.size(GlassTokens.rowChevron), tint = p.label) }) {
+                        GlassRow(r.name, r.branch ?: "folder, no git", copy = false, trailing = { if (!other && r.path == project) Icon(Icons.Rounded.Check, "Picked", Modifier.size(GlassTokens.rowChevron), tint = p.accent) }) {
                             project = r.path; other = false; reposOf = null
                         }
                     }
@@ -573,8 +583,8 @@ private fun PickRow(title: String, detail: String?, on: Boolean, brand: String?,
     val p = glassPaletteOf()
     GlassRow(
         title, detail, copy = false, onLongClick = onLongClick,
-        leading = brand?.let { brandOfHarness(it) }?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 22.dp) } },
-        trailing = { androidx.compose.animation.AnimatedVisibility(on, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) { Icon(Icons.Rounded.Check, "Picked", Modifier.size(GlassTokens.rowChevron), tint = p.label) } },
+        leading = brand?.let { brandOfHarness(it) ?: it }?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 22.dp) } },
+        trailing = { androidx.compose.animation.AnimatedVisibility(on, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) { Icon(Icons.Rounded.Check, "Picked", Modifier.size(GlassTokens.rowChevron), tint = p.accent) } },
         onClick = onClick,
     )
 }
@@ -598,7 +608,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
         val pickedSource = (picks.firstOrNull { it.second.id == model && it.first == choice.modelSource } ?: picks.firstOrNull { it.second.id == model })?.first
         val picked = picks.firstOrNull { it.second.id == model && it.first == pickedSource }?.second
         GlassGroup(header = "Model") {
-            row { GlassRow(picked?.name ?: "Default", copy = false, chevron = true, leading = picked?.let { brandOfModel(it.id + " " + it.name) }?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 22.dp) } }) { open = !open } }
+            row { GlassRow(picked?.name?.let(::modelName) ?: "Default", copy = false, chevron = true, leading = picked?.let { brandOfModel(it.id + " " + it.name) }?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 22.dp) } }) { open = !open } }
         }
         AnimatedVisibility(open, enter = fadeIn(GlassMotion.fade()) + expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + shrinkVertically(GlassMotion.settle())) {
             Column {
@@ -612,7 +622,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
                     val multi = found.map { (h, m) -> sourceLabel(h, m) }.distinct().size > 1
                     found.forEach { (h, m) ->
                         row {
-                            PickRow(m.name, if (multi) sourceLabel(h, m) else null, m.id == model && h == pickedSource, null) { choice.pickModel(m.id, h); open = false }
+                            PickRow(modelName(m.name), if (multi) sourceLabel(h, m) else null, m.id == model && h == pickedSource, brandOfModel(m.id + " " + m.name)) { choice.pickModel(m.id, h); open = false }
                         }
                     }
                 }

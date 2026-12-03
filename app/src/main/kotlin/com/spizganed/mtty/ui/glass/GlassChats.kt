@@ -118,13 +118,17 @@ fun GlassChatList(
     var limit by rememberSaveable(q) { mutableStateOf(HISTORY_PAGE) }
     // The chats that need you come first, as in the menu drawer. A pinned one shows in Pinned.
     val live = remember(sessions, cq, unread) { activeOrder(sessions.filter(::hit), unread) }
-    val pinnedLive = live.filter { Pins.of(it) in pins }
-    val shown = live.filter { Pins.of(it) !in pins }
-    val search = rememberHistorySearch(mttyd, history, cq, open = sessions.mapNotNull { it.chat }.toSet())
-    val pinnedEarlier = search.matches.filter { it.id in pins }
-    val installed = CONTINUE_AGENTS.filter { a -> agents.isEmpty() || agents.firstOrNull { it.id == a }?.installed == true }
+    val pinnedLive = remember(live, pins) { live.filter { Pins.of(it) in pins } }
+    val shown = remember(live, pins) { live.filter { Pins.of(it) !in pins } }
+    val openChats = remember(sessions) { sessions.mapNotNull { it.chat }.toSet() }
+    val search = rememberHistorySearch(mttyd, history, cq, open = openChats)
+    val pinnedEarlier = remember(search.matches, pins) { search.matches.filter { it.id in pins } }
+    val installed = remember(agents) { CONTINUE_AGENTS.filter { a -> agents.isEmpty() || agents.firstOrNull { it.id == a }?.installed == true } }
+    val nav = LocalSessionNav.current
     traceBegin("Chats:page")
-    GlassFrame("Chats", menu = onMenu) {
+    GlassFrame("Chats", menu = onMenu, actions = if (nav != null) {
+        { GlassIconButton(Icons.Rounded.Add, "New Chat", { nav.newChat() }) }
+    } else null) {
         LazyColumn(
             Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m },
             contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, bottom = glassFoot()),
@@ -160,22 +164,30 @@ fun GlassChatList(
                     menu = menuOf == s.name, onMenu = { menuOf = if (it) s.name else null }, onOpen = { onOpen(s.name) }, onPin = { app.pins.toggle(Pins.of(s)) },
                     onRead = { app.unread.read(s.name) }, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(s.path)) }, onClose = { close(s) }, modifier = glassItem())
             }
-            // No chat is open: the next step is one tap (the newest Quick Start of New Chat, the newest earlier chat, a shell).
+            // No chat is open: compact quick-start pills right under search so History stays above the fold.
             if (sessions.isEmpty() && q.isEmpty() && !noAgent) item(key = "none-open") {
-                val nav = LocalSessionNav.current
                 val preset = presets.firstOrNull()
                 val last = history.orEmpty().firstOrNull { it.failed == null && !it.external }
-                GlassGroup(header = "Nothing Open", footer = "Swipe right anywhere to open the menu.") {
-                    if (preset != null) row {
-                        GlassRow("New Chat in ${folderName(preset.cwd) ?: "/"}", icon = Icons.Rounded.Add, detail = listOfNotNull(harnessLabel(preset.harness), preset.model?.let(::modelName)).joinToString(" · "), copy = false) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = GlassTokens.gap),
+                    horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (preset != null) {
+                        GlassButton("New in ${folderName(preset.cwd) ?: "/"}", icon = Icons.Rounded.Add, prominent = true, small = true, copy = false) {
                             mttyd.send("new", "cwd" to preset.cwd, "harness" to preset.harness, "model" to preset.model, "effort" to preset.effort, *launch.fields(),
                                 *(if (launch.headlessFor(preset.harness)) arrayOf("headless" to true) else emptyArray()))
                             onStarted()
                         }
+                    } else if (nav != null) {
+                        GlassButton("New Chat", icon = Icons.Rounded.Add, prominent = true, small = true) { nav.newChat() }
                     }
-                    else if (nav != null) row { GlassRow("New Chat", icon = Icons.Rounded.Add, copy = false) { nav.newChat() } }
-                    if (last != null) row { GlassRow("Resume ${last.title.ifBlank { "Chat" }}", icon = Icons.Rounded.PlayArrow, detail = "${historyFolder(last.cwd)} · ${agentLabel(last.harness)}", copy = false) { onResume(last) } }
-                    if (nav != null) row { GlassRow("New Shell", icon = Icons.Rounded.Terminal, copy = false) { nav.newShell() } }
+                    if (last != null) {
+                        GlassButton("Resume", icon = Icons.Rounded.PlayArrow, small = true) { onResume(last) }
+                    }
+                    if (nav != null) {
+                        GlassButton("Shell", icon = Icons.Rounded.Terminal, small = true) { nav.newShell() }
+                    }
                 }
             }
             historyItems(search, history, cq.text, limit, p, onMore = { limit += HISTORY_PAGE }, onResume = onResume, onHold = { held = it }, pinned = pins, openHits = live.isNotEmpty(),

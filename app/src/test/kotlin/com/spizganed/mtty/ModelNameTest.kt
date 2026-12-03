@@ -22,6 +22,9 @@ class ModelNameTest {
     @Test fun tieredGemini() {
         assertEquals("Hydrogen 4", modelName("gemini-4-hydrogen-tiered-high"))
         assertEquals("Hydrogen 4", modelName("google/gemini-4-hydrogen-tiered"))
+        assertEquals("2.5 Pro", modelName("gemini-2.5-pro"))
+        assertEquals("2.5 Pro", modelName("Gemini 2.5 Pro"))
+        assertEquals("Sonnet 4.5", modelName("Claude Sonnet 4.5"))
     }
     @Test fun otherIds() {
         assertEquals("gpt-5", modelName("openai/gpt-5"))
