@@ -16,6 +16,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -220,28 +222,22 @@ private fun LazyListScope.groupedHistory(
             HistoryRow(e, g, groupTime(e.modified, now), p, onResume, onHold)
         }
         if (chats.size > GROUP_CHATS) item(key = "g-more-$g") {
-            Box(glassItem()) {
-                GlassGroup {
-                    row {
-                        GlassActionRow(
-                            if (open) "Show Less" else "Show All ${chats.size}",
-                            icon = if (open) androidx.compose.material.icons.Icons.Rounded.ExpandLess else androidx.compose.material.icons.Icons.Rounded.ExpandMore,
-                        ) { onExpand(g) }
-                    }
-                }
+            val shape = RoundedCornerShape(GlassTokens.fieldRadius)
+            Box(glassItem().clip(shape).background(p.group).border(GlassTokens.hairline, glassEdgeBrush(p), shape)) {
+                GlassActionRow(
+                    if (open) "Show Less" else "Show All ${chats.size}",
+                    icon = if (open) androidx.compose.material.icons.Icons.Rounded.ExpandLess else androidx.compose.material.icons.Icons.Rounded.ExpandMore,
+                ) { onExpand(g) }
             }
         }
     }
     if (groups.size > GROUP_PREVIEW) item(key = "g-more-groups") {
-        Box(glassItem().padding(top = GlassTokens.gap)) {
-            GlassGroup {
-                row {
-                    GlassActionRow(
-                        if (allGroups) "Show Fewer Projects" else "Show ${groups.size - GROUP_PREVIEW} More Projects",
-                        icon = if (allGroups) androidx.compose.material.icons.Icons.Rounded.ExpandLess else androidx.compose.material.icons.Icons.Rounded.ExpandMore,
-                    ) { onExpand(MORE_GROUPS) }
-                }
-            }
+        val shape = RoundedCornerShape(GlassTokens.fieldRadius)
+        Box(glassItem().padding(top = GlassTokens.gap).clip(shape).background(p.group).border(GlassTokens.hairline, glassEdgeBrush(p), shape)) {
+            GlassActionRow(
+                if (allGroups) "Show Fewer Projects" else "Show ${groups.size - GROUP_PREVIEW} More Projects",
+                icon = if (allGroups) androidx.compose.material.icons.Icons.Rounded.ExpandLess else androidx.compose.material.icons.Icons.Rounded.ExpandMore,
+            ) { onExpand(MORE_GROUPS) }
         }
     }
 }
