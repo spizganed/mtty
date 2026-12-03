@@ -38,8 +38,6 @@ fn ids_and_hashes() {
     assert_eq!(prompt_head("a  b\n c"), "a b c");
     assert_eq!(iso(0), "1970-01-01T00:00:00.000Z");
     assert_eq!(iso(1_764_756_000_123), "2025-12-03T10:00:00.123Z");
-    assert_eq!(parse_iso("2025-12-03T10:00:00.123Z"), Some(1_764_756_000_123));
-    assert_eq!(parse_iso("2025-12-03T11:00:00+01:00"), Some(1_764_756_000_000));
 }
 
 fn env(pairs: &[(&str, &str)]) -> Vec<(String, String)> {

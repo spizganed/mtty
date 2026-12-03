@@ -7,35 +7,8 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::LazyLock;
 
-/// The harness kinds whose chats get a made title.
-pub const TITLE_KINDS: &[&str] = &["codex", "pi", "pimono", "omp", "cursor", "grok", "deepseek"];
-
-/// A first message this short is a title already: no model call.
-pub fn needs_title(first: &str) -> bool {
-    first.split_whitespace().count() > 6
-}
-
-/// The prompt for the model: the first message of the chat, cut to 2000 characters.
-pub fn title_prompt(first: &str) -> String {
-    format!(
-        "Write a title of 2 to 6 words for a chat with a coding agent that starts with the message below. Answer with the title only: no quotes, no period, no markdown.\n\n<message>\n{}\n</message>",
-        super::text::head(first, 2000)
-    )
-}
-
-/// The title from the JSON output of `claude -p --output-format json`, or None when it is not a usable title.
-pub fn parse_title(stdout: &str) -> Option<String> {
-    static LEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^["'`*#\s]+|["'`*.\s]+$"#).unwrap());
-    static PREFIX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^title:\s*").unwrap());
-    let r: Value = serde_json::from_str(stdout).ok()?;
-    if super::headless::truthy(r.get("is_error")) {
-        return None;
-    }
-    let res = r.get("result")?.as_str()?;
-    let line = res.split('\n').map(str::trim).find(|l| !l.is_empty())?;
-    let t = PREFIX.replace(&LEAD.replace_all(line, ""), "").to_string();
-    (!t.is_empty() && t.chars().count() <= 80 && t.split_whitespace().count() <= 10).then_some(t)
-}
+// The made titles (which kinds, when, the prompt and its answer) are the ones of the history module: one copy.
+pub use crate::history::titles::{TITLE_KINDS, needs_title};
 
 const TITLE_TAIL: u64 = 512 * 1024;
 
@@ -84,6 +57,7 @@ pub fn title_shown(plain: &str, kept: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::history::titles::{parse_title, title_prompt};
 
     #[test]
     fn titles() {

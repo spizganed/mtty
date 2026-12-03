@@ -90,6 +90,48 @@ pub fn agent_name(client: &str) -> String {
     }
 }
 
+/// The `initialize` answer: the protocol version of the client when it names one.
+pub fn initialize_result(params: &Value) -> Value {
+    json!({
+        "protocolVersion": params.get("protocolVersion").filter(|v| super::mcpconf::truthy(v)).cloned().unwrap_or(json!("2025-06-18")),
+        "capabilities": { "tools": {} },
+        "serverInfo": { "name": "mtty-phone", "version": "1" },
+        "instructions": "Tools for the Android phone that runs this Linux system (the mtty app).",
+    })
+}
+
+/// The `tools/list` answer.
+pub fn tools_list_result() -> Value {
+    json!({ "tools": tools().into_iter().map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": t.schema })).collect::<Vec<_>>() })
+}
+
+/// The mtty-api call (command and text) of tool `name` for `params.arguments`. None for an unknown tool.
+pub fn tool_call(params: &Value) -> Option<(String, String)> {
+    let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+    let tool = tools().into_iter().find(|t| t.name == name)?;
+    let args = params.get("arguments").filter(|v| super::mcpconf::truthy(v)).cloned().unwrap_or(json!({}));
+    Some((tool.call)(&args))
+}
+
+/// The error of a `tools/call` for a tool that does not exist.
+pub fn unknown_tool(params: &Value) -> String {
+    format!("Unknown tool: {}", jstr_nullish(params.get("name")))
+}
+
+/// The `tools/call` answer for the result `r` ({ok, text?, data?, error?}) of the mtty-api call.
+pub fn call_result(r: &Value) -> Value {
+    let ok = r.get("ok").is_some_and(super::mcpconf::truthy);
+    let out = if ok {
+        match r.get("text") {
+            Some(t) if !t.is_null() => super::mcpconf::js_string(t),
+            _ => match r.get("data") { Some(d) if super::mcpconf::truthy(d) => d.to_string(), _ => "Done".into() },
+        }
+    } else {
+        r.get("error").filter(|e| super::mcpconf::truthy(e)).map(super::mcpconf::js_string).unwrap_or_else(|| "The call failed".into())
+    };
+    json!({ "content": [{ "type": "text", "text": out }], "isError": !ok })
+}
+
 pub type Api<'a> = &'a (dyn Fn(String, String, String) -> Pin<Box<dyn Future<Output = Value> + Send>> + Sync);
 
 /// Answers one JSON-RPC message. `api(cmd, text, from)` does the mtty-api call and gives {ok, text?, data?, error?}. Returns the
@@ -103,33 +145,14 @@ pub async fn handle(msg: &Value, api: Api<'_>, agent: &mut String) -> Option<Val
     match method {
         "initialize" => {
             *agent = agent_name(params.pointer("/clientInfo/name").and_then(Value::as_str).unwrap_or(""));
-            result(json!({
-                "protocolVersion": params.get("protocolVersion").filter(|v| super::mcpconf::truthy(v)).cloned().unwrap_or(json!("2025-06-18")),
-                "capabilities": { "tools": {} },
-                "serverInfo": { "name": "mtty-phone", "version": "1" },
-                "instructions": "Tools for the Android phone that runs this Linux system (the mtty app).",
-            }))
+            result(initialize_result(&params))
         }
         "ping" => result(json!({})),
-        "tools/list" => result(json!({ "tools": tools().into_iter().map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": t.schema })).collect::<Vec<_>>() })),
+        "tools/list" => result(tools_list_result()),
         "tools/call" => {
-            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-            let Some(tool) = tools().into_iter().find(|t| t.name == name) else {
-                return error(-32602, format!("Unknown tool: {}", jstr_nullish(params.get("name"))));
-            };
-            let args = params.get("arguments").filter(|v| super::mcpconf::truthy(v)).cloned().unwrap_or(json!({}));
-            let (cmd, text) = (tool.call)(&args);
+            let Some((cmd, text)) = tool_call(&params) else { return error(-32602, unknown_tool(&params)) };
             let r = api(cmd, text, agent.clone()).await;
-            let ok = r.get("ok").is_some_and(super::mcpconf::truthy);
-            let out = if ok {
-                match r.get("text") {
-                    Some(t) if !t.is_null() => super::mcpconf::js_string(t),
-                    _ => match r.get("data") { Some(d) if super::mcpconf::truthy(d) => d.to_string(), _ => "Done".into() },
-                }
-            } else {
-                r.get("error").filter(|e| super::mcpconf::truthy(e)).map(super::mcpconf::js_string).unwrap_or_else(|| "The call failed".into())
-            };
-            result(json!({ "content": [{ "type": "text", "text": out }], "isError": !ok }))
+            result(call_result(&r))
         }
         _ => error(-32601, format!("Unknown method: {method}")),
     }

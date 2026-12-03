@@ -38,15 +38,20 @@ pub struct Opts {
 
 /// The config folder of a Claude Code harness: the CLAUDE_CONFIG_DIR of its command, or ~/.claude.
 pub fn config_dir(cfg: &Config, harness: &str) -> PathBuf {
-    let cmd = harness::command_of(conf(cfg), harness).unwrap_or_default();
+    config_dir_in(home(cfg), conf(cfg), harness)
+}
+
+/// `config_dir` from the two folders (the chat state holds no `Config`).
+pub fn config_dir_in(home: &Path, conf: &Path, harness: &str) -> PathBuf {
+    let cmd = harness::command_of(conf, harness).unwrap_or_default();
     match CONFIG_DIR_VAR.captures(&cmd) {
         Some(m) => {
             let d = &m[1];
-            let h = home(cfg).display().to_string();
+            let h = home.display().to_string();
             let d = if let Some(rest) = d.strip_prefix("$HOME") { format!("{h}{rest}") } else if let Some(rest) = d.strip_prefix('~') { format!("{h}{rest}") } else { d.to_string() };
             PathBuf::from(d)
         }
-        None => home(cfg).join(".claude"),
+        None => home.join(".claude"),
     }
 }
 
@@ -58,10 +63,15 @@ pub fn project_slug(cwd: &str) -> String {
 /// A Claude Code window without a login shows the sign-in screen, and a message sent into it is lost. Only the file is
 /// looked for: mttyd does not read a login file of an agent.
 pub fn signed_in(cfg: &Config, harness: &str) -> bool {
+    signed_in_in(home(cfg), conf(cfg), harness)
+}
+
+/// `signed_in` from the two folders (the chat state holds no `Config`).
+pub fn signed_in_in(home: &Path, conf: &Path, harness: &str) -> bool {
     if std::env::var("ANTHROPIC_API_KEY").is_ok_and(|v| !v.is_empty()) {
         return true;
     }
-    let dir = config_dir(cfg, harness);
+    let dir = config_dir_in(home, conf, harness);
     let settings = read_json(&dir.join("settings.json"));
     let env = settings.get("env");
     let set = |k: &str| env.and_then(|e| e.get(k)).is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()) || (v.is_object() || v.is_array() || v.as_bool() == Some(true) || v.is_number()));

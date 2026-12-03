@@ -54,33 +54,6 @@ pub fn tool_input(app_name: &str, input: &Map<String, Value>) -> Map<String, Val
     out
 }
 
-fn span_text(s: u64) -> String {
-    if s < 60 {
-        format!("{s} s")
-    } else if s < 3600 {
-        format!("{} min", (s as f64 / 60.0).round() as u64)
-    } else {
-        format!("{} h {:02} min", s / 3600, ((s % 3600) as f64 / 60.0).round() as u64)
-    }
-}
-
-/// The CronCreate input of an Antigravity `schedule` call, for both the ACP bridge and the terminal transcript parser.
-pub fn agy_schedule_input(raw: &Value, at: u64) -> Value {
-    let prompt = raw.get("Prompt").and_then(Value::as_str).unwrap_or("");
-    if let Some(c) = raw.get("CronExpression").filter(|v| super::headless::truthy(Some(v))) {
-        return json!({ "prompt": prompt, "cron": c.as_str().map(str::to_string).unwrap_or_else(|| c.to_string()), "recurring": true });
-    }
-    let s = raw.get("DurationSeconds").and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|x| x.parse().ok()))).unwrap_or(0.0).max(0.0) as u64;
-    let mut out = json!({ "prompt": prompt, "recurring": false, "after": span_text(s) });
-    if at > 0 {
-        let next = at + s * 1000;
-        if next > 0 {
-            out["next"] = json!(next.to_string());
-        }
-    }
-    out
-}
-
 const DELEGATE_HARNESSES: &[&str] = &["claude", "codex", "opencode", "antigravity", "pi", "pimono", "hermes"];
 
 struct Delegate {

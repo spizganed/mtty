@@ -13,7 +13,7 @@ mod files;
 mod installed;
 mod mcpconf;
 mod openpath;
-mod phone;
+pub(crate) mod phone;
 #[allow(dead_code)]
 mod procs;
 mod projecticon;
@@ -145,29 +145,15 @@ async fn run_schedule(hub: &Arc<Hub>, s: &Schedule) -> Result<()> {
     if let Some(m) = &s.model {
         args["model"] = json!(m);
     }
+    let since = crate::util::now_ms();
     let name = crate::agents::new_session(hub, &args).await?;
     tell_schedules(hub).await;
-    if ready_soon(hub, &name).await {
+    if crate::chat::ready_soon(hub, &name, 90_000, since).await {
         crate::chat::send(hub, &name, &s.prompt).await?;
         Ok(())
     } else {
         Err(anyhow!("the chat {name} did not get ready in 90 s"))
     }
-}
-
-/// Waits until the agent of `session` is ready for a message (at most 90 s). False: it never got ready.
-async fn ready_soon(hub: &Arc<Hub>, session: &str) -> bool {
-    let end = tokio::time::Instant::now() + Duration::from_secs(90);
-    while tokio::time::Instant::now() < end {
-        if let Some(s) = hub.sessions().await.into_iter().find(|x| x["name"] == session) {
-            let truthy = |k: &str| s.get(k).is_some_and(mcpconf::truthy);
-            if truthy("ready") && !truthy("busy") && !truthy("login") {
-                return true;
-            }
-        }
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
-    false
 }
 
 fn spawn_schedule(hub: &Arc<Hub>, s: Schedule) {

@@ -7,7 +7,7 @@
 pub mod table;
 
 mod agy;
-mod claude;
+pub(crate) mod claude;
 mod commands;
 mod install;
 mod keys;
@@ -21,7 +21,8 @@ mod session;
 pub use install::OC_PATH;
 #[allow(unused_imports)]
 pub use agy::refresh as agy_refresh;
-pub use session::{codex_resume_file, external_of, forget_open, refuse_outside, take_over, uuid};
+pub use install::agent_login_start;
+pub use session::{Switch, forget_open, refuse_outside, switch_account, take_over, uuid};
 
 use crate::{Config, Hub, Link, harness};
 use anyhow::Result;
@@ -105,7 +106,7 @@ impl Default for OpenState {
 #[derive(Default)]
 pub struct State {
     /// session name -> the conversation id of the window in the store of its agent: the chat that a terminal window resumed.
-    /// TODO(chat): decorate() should read this (`agents::chat_id`) for the `chat` field of a terminal window.
+    /// The chat module reads it (`chat_id`) for the `chat` field of a terminal window.
     pub chat_ids: Mutex<HashMap<String, String>>,
     pub jobs: Mutex<install::Jobs>,
     pub pi_install: Mutex<Option<String>>,

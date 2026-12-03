@@ -8,10 +8,16 @@ use super::items::{Images, chat_items};
 use super::transcript::{Followed, Tail, merge_by_time};
 use super::{Inner, kinds, lock, side, titles, tools, usage};
 use crate::Hub;
+use crate::history::db::{oc_session_table, with_db};
+use crate::history::env::{codex_resume_file, newest_pi_session};
+use crate::history::items::{codex_items, hermes_items, opencode_items, pi_items};
+use crate::history::natives::oc_messages;
+use crate::history::planusage::{PollView, overlay_usage, pick_limits};
+use crate::history::stores::hermes_follow;
 use crate::util::{now_ms, read_json, write_atomic};
 use regex::Regex;
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -38,6 +44,39 @@ pub struct Reader {
     hl_live: Option<String>,
     hl_start_error: Option<String>,
     turn_error: Option<Value>,
+    /// The last usage message of the agent and the time of its numbers: a new poll answer sends it again with new limits.
+    usage_base: Option<Value>,
+    usage_base_at: i64,
+    plan: Plan,
+    plan_seen: u64,
+    /// The delegates of this session that the chat on screen started, as last sent.
+    delegates_out: String,
+    delegate_scan: crate::delegates::Scan,
+    /// Hermes: the session id shown (None: none sent yet), its last row and the time of its database.
+    hm_id: Option<Option<String>>,
+    hm_last: i64,
+    hm_stamp: u128,
+    oc: OpenCode,
+}
+
+/// The newest plan poll of the account of the window (history module) and its version.
+#[derive(Default, Clone)]
+pub struct Plan {
+    pub view: Option<(Option<Value>, i64, bool)>,
+    pub version: u64,
+}
+
+/// OpenCode: the chat comes from its database (2.x), else from `opencode session export`, which is slow, so it runs apart.
+#[derive(Default)]
+struct OpenCode {
+    /// When the last read began (ms), and whether the database had the chat (None: not asked yet).
+    at: u64,
+    db: Option<bool>,
+    /// The chat items as last sent: the app draws again on each message.
+    sig: Option<String>,
+    running: bool,
+    inbox: Arc<std::sync::Mutex<Option<Result<Vec<Value>, String>>>>,
+    error: Option<String>,
 }
 
 impl Reader {
@@ -58,13 +97,9 @@ impl Reader {
     /// Every chat message passes the layer of the sent images, the cids and the subagent marks.
     fn send(&mut self, g: &mut Inner, mut m: Value, out: &mut Vec<Value>) {
         if m["t"] == "usage" {
-            // The newest plan limits come with the numbers of the agent (the plan poll is in the history module).
-            let sig = m["usage"].to_string();
-            if self.usage_out.as_ref() != Some(&sig) {
-                self.usage_out = Some(sig);
-                self.emit(m, out);
-            }
-            return;
+            self.usage_base = Some(m["usage"].clone());
+            self.usage_base_at = self.usage_src_at as i64;
+            return self.send_plan_usage(out);
         }
         if m["t"] != "chat" || m.get("items").is_none() {
             return self.emit(m, out);
@@ -108,6 +143,20 @@ impl Reader {
         self.emit(m, out);
     }
 
+    /// The usage message carries the newest plan limits: the poll or the numbers of the agent, by time. Sent only when it changed.
+    fn send_plan_usage(&mut self, out: &mut Vec<Value>) {
+        let Some(base) = self.usage_base.clone() else { return };
+        let usage = match &self.plan.view {
+            Some((data, at, stale)) => overlay_usage(&base, self.usage_base_at, Some(&PollView { data: data.as_ref(), at: *at, stale: *stale })),
+            None => base,
+        };
+        let sig = usage.to_string();
+        if self.usage_out.as_ref() != Some(&sig) {
+            self.usage_out = Some(sig);
+            self.emit(json!({ "t": "usage", "usage": usage }), out);
+        }
+    }
+
     fn send_usage(&mut self, g: &mut Inner, usage: Value, out: &mut Vec<Value>) {
         let sig = usage.to_string();
         if !usage.is_null() && self.sent_usage.as_ref() != Some(&sig) {
@@ -128,14 +177,14 @@ impl Reader {
 
     /// Chat only: the state comes from the stream of the process, with no screen and no status line: the usage, the
     /// working line, the turn error and the live text. `has_chat`: the chat has begun in its store.
-    fn headless_state(&mut self, g: &mut Inner, harness: &str, st: &StreamState, has_chat: bool, store_errors: bool, out: &mut Vec<Value>) {
+    fn headless_state(&mut self, hub: &Hub, g: &mut Inner, harness: &str, st: &StreamState, has_chat: bool, store_errors: bool, out: &mut Vec<Value>) {
         let mut stw = st.clone();
         stw.model_usage = Some(model_windows(g, st.model_usage.as_ref()));
         let hu = usage::headless_usage(&stw);
         self.usage_src_at = st.limits_at;
         let claude = kinds::is_claude(&g.conf, harness);
         if claude && !hu.is_null() {
-            remember_limits(g, harness, &hu["fiveHour"], &hu["sevenDay"], self.usage_src_at);
+            crate::history::remember_limits(hub, harness, &hu["fiveHour"], &hu["sevenDay"], self.usage_src_at as i64);
         }
         // Claude Code names its model only at the first message, and the plan limits after the first request: the default
         // model and the limits of an earlier chat show until then.
@@ -143,11 +192,11 @@ impl Reader {
         let u = if !claude || (!hu["fiveHour"].is_null() && !hu["sevenDay"].is_null()) {
             hu
         } else if !hu.is_null() {
-            usage::seed_limits(hu, &account_limits(g, harness), now)
+            usage::seed_limits(hu, &crate::history::account_limits(hub, harness, None), now)
         } else {
             let dir = kinds::config_dir(&g.home, &g.conf, harness);
             let model = read_json(&dir.join("settings.json")).get("model").and_then(Value::as_str).map(str::to_string);
-            usage::claude_seed_usage(model.as_deref(), &account_limits(g, harness), now)
+            usage::claude_seed_usage(model.as_deref(), &crate::history::account_limits(hub, harness, None), now)
         };
         self.send_usage(g, u, out);
         let kind = kinds::kind_of(&g.conf, harness);
@@ -227,8 +276,8 @@ impl Reader {
         }
     }
 
-    /// Sends the new items of `want`, or all of them after a change of file.
-    fn follow(&mut self, g: &mut Inner, want: Option<PathBuf>, images: &mut Images, from_end: bool, out: &mut Vec<Value>) {
+    /// Sends the new items of `want`, or all of them after a change of file. `parse` turns one line of the file into items.
+    fn follow(&mut self, g: &mut Inner, want: Option<PathBuf>, parse: &mut dyn FnMut(&str) -> Vec<Value>, from_end: bool, out: &mut Vec<Value>) {
         // The transcript of the window is gone for a moment: keep the chat.
         if want.is_none() && matches!(self.tail.file, Followed::File(_)) {
             return;
@@ -236,23 +285,162 @@ impl Reader {
         let want = want.map(Followed::File).unwrap_or(Followed::None);
         if want != self.tail.file {
             self.tail.switch_to(want);
-            let items = self.tail.read(&mut |l| chat_items(l, images, false), from_end, MAX_HISTORY);
+            let items = self.tail.read(parse, from_end, MAX_HISTORY);
             let from = items.len().saturating_sub(MAX_HISTORY);
             self.send(g, json!({ "t": "chat", "reset": true, "items": items[from..], "available": true }), out);
             return;
         }
-        let items = self.tail.read(&mut |l| chat_items(l, images, false), false, 0);
+        let items = self.tail.read(parse, false, 0);
         if !items.is_empty() {
             self.send(g, json!({ "t": "chat", "items": items }), out);
         }
     }
 
+    /// Only the delegates that the chat on screen started: a new chat in the same session shows none of the old ones.
+    fn check_delegates(&mut self, session: &str, out: &mut Vec<Value>) {
+        let file = match &self.tail.file {
+            Followed::File(p) => Some(p.clone()),
+            _ => None,
+        };
+        let ids = crate::delegates::delegate_ids_in(file.as_deref(), &mut self.delegate_scan);
+        let list = crate::delegates::list_rows(session, Some(ids));
+        let sig = Value::Array(list.clone()).to_string();
+        if sig != self.delegates_out {
+            self.delegates_out = sig;
+            self.emit(json!({ "t": "delegates", "list": list }), out);
+        }
+    }
+
+    /// Hermes: the chat comes from ~/.hermes/state.db. The bridge names its session `id`; Hermes can go on in a new session of
+    /// the same folder (`hermes_follow`).
+    fn read_hermes(&mut self, g: &mut Inner, cwd: &str, id: Option<String>, out: &mut Vec<Value>) {
+        let db = g.home.join(".hermes").join("state.db");
+        let mut stamp = 0u128;
+        for f in [db.clone(), PathBuf::from(format!("{}-wal", db.display()))] {
+            if let Ok(t) = std::fs::metadata(f).and_then(|m| m.modified()) {
+                stamp = stamp.max(t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0));
+            }
+        }
+        if self.hm_id.is_some() && stamp == self.hm_stamp && (id.is_none() || id == self.hm_id.clone().flatten()) {
+            return;
+        }
+        self.hm_stamp = stamp;
+        let shown = self.hm_id.clone();
+        let last = self.hm_last;
+        // (the session now, the items, the last row, whether it is a new session for the app)
+        let got = with_db(&db, |c| {
+            let now = id.as_deref().map(|i| hermes_follow(c, i, cwd, &HashSet::new()));
+            if shown.as_ref() != Some(&now) {
+                let (items, last) = match &now {
+                    Some(n) => hermes_items(c, n, 0)?,
+                    None => (vec![], 0),
+                };
+                return Ok((now, items, last, true));
+            }
+            match &now {
+                Some(n) => hermes_items(c, n, last).map(|(items, last)| (now.clone(), items, last, false)),
+                None => Ok((now, vec![], last, false)),
+            }
+        });
+        let Some((now, items, last, reset)) = got else { return };
+        self.hm_id = Some(now);
+        self.hm_last = last;
+        if reset {
+            let from = items.len().saturating_sub(MAX_HISTORY);
+            self.send(g, json!({ "t": "chat", "reset": true, "items": items[from..], "available": true }), out);
+        } else if !items.is_empty() {
+            self.send(g, json!({ "t": "chat", "items": items }), out);
+        }
+    }
+
+    /// The chat of a chat-only OpenCode window `id` (its bridge names it), from the database of OpenCode 2.x, else from
+    /// `opencode session export`. The usage and the live text come from the stream of the bridge: this read sends only the
+    /// finished items. The database is cheap to read; the CLI is not, so it runs apart and the next look takes its answer.
+    fn read_opencode(&mut self, g: &mut Inner, cwd: &str, id: Option<&str>, out: &mut Vec<Value>) {
+        let Some(id) = id else { return };
+        let answer = self.oc.inbox.lock().unwrap().take();
+        if let Some(r) = answer {
+            self.oc.running = false;
+            match r {
+                Ok(items) => self.send_oc_chat(g, items, out),
+                Err(e) => {
+                    if self.oc.error.as_ref() != Some(&e) {
+                        eprintln!("mttyd: opencode chat read failed for {}: {e}", self.session.as_deref().unwrap_or(""));
+                        self.oc.error = Some(e);
+                    }
+                }
+            }
+        }
+        let now = now_ms();
+        if self.oc.running || now.saturating_sub(self.oc.at) < if self.oc.db == Some(false) { 2000 } else { 700 } {
+            return;
+        }
+        self.oc.at = now;
+        enum Db {
+            Old,
+            NoRow,
+            Items(Vec<Value>),
+        }
+        let path = g.home.join(".local/share/opencode/opencode.db");
+        let from_db = with_db(&path, |c| {
+            if oc_session_table(c) != "session_v2" {
+                return Ok(Db::Old);
+            }
+            let row: Option<String> = c.query_row("SELECT id FROM session_v2 WHERE id = ?", [id], |r| r.get(0)).ok();
+            if row.is_none() {
+                return Ok(Db::NoRow);
+            }
+            let messages = oc_messages(c, id, false, true)?;
+            Ok(Db::Items(opencode_items(&json!({ "messages": messages }), true)))
+        })
+        .unwrap_or(Db::Old);
+        self.oc.db = Some(!matches!(from_db, Db::Old));
+        match from_db {
+            Db::NoRow => self.send_oc_chat(g, vec![], out),
+            Db::Items(items) => self.send_oc_chat(g, items, out),
+            Db::Old => {
+                self.oc.running = true;
+                let (inbox, id, cwd) = (self.oc.inbox.clone(), id.to_string(), cwd.to_string());
+                let path = format!("{}/.opencode/bin:{}", g.home.display(), std::env::var("PATH").unwrap_or_default());
+                tokio::spawn(async move {
+                    let run = tokio::process::Command::new("opencode").args(["session", "export", &id]).current_dir(&cwd).env("PATH", path).kill_on_drop(true).output();
+                    let r = match tokio::time::timeout(Duration::from_secs(120), run).await {
+                        Ok(Ok(o)) if o.status.success() => serde_json::from_slice::<Value>(&o.stdout).map(|v| opencode_items(&v, true)).map_err(|e| e.to_string()),
+                        Ok(Ok(o)) => Err(String::from_utf8_lossy(&o.stderr).trim().to_string()),
+                        Ok(Err(e)) => Err(e.to_string()),
+                        Err(_) => Err("opencode session export timed out".to_string()),
+                    };
+                    *inbox.lock().unwrap() = Some(r);
+                });
+            }
+        }
+    }
+
+    /// The whole chat of OpenCode, only when it changed: the app draws again on each message.
+    fn send_oc_chat(&mut self, g: &mut Inner, items: Vec<Value>, out: &mut Vec<Value>) {
+        let from = items.len().saturating_sub(MAX_HISTORY);
+        let items = &items[from..];
+        let sig = Value::Array(items.to_vec()).to_string();
+        if self.oc.sig.as_ref() == Some(&sig) {
+            return;
+        }
+        self.oc.sig = Some(sig);
+        self.send(g, json!({ "t": "chat", "reset": true, "items": items, "available": true }), out);
+    }
+
     /// One read of the chat of `session` (window `harness`, folder `cwd`). Returns the messages for the links.
-    pub fn check(&mut self, g: &mut Inner, images: &mut Images, session: &str, harness: &str, cwd: &str) -> Vec<Value> {
+    pub fn check(&mut self, hub: &Hub, g: &mut Inner, images: &mut Images, plan: Plan, session: &str, harness: &str, cwd: &str) -> Vec<Value> {
         let mut out = vec![];
         self.session = Some(session.to_string());
         self.shown_cwd = cwd.to_string();
         self.harness = harness.to_string();
+        // A new poll answer: the usage goes out again with the new limits.
+        self.plan = plan;
+        if self.plan_seen != self.plan.version {
+            self.plan_seen = self.plan.version;
+            self.send_plan_usage(&mut out);
+        }
+        self.check_delegates(session, &mut out);
         // A session that the list does not hold (killed, or new and not listed yet) has no start time: read nothing until
         // the list names it.
         let Some(row) = g.rows.get(session).cloned() else { return out };
@@ -276,10 +464,12 @@ impl Reader {
                 }
                 if kinds::is_claude(&conf, harness) {
                     let p = kinds::bridge_transcript(&home, &conf, harness, ext.get("cwd").and_then(Value::as_str).unwrap_or(""), id);
-                    self.follow(g, Some(p), images, true, &mut out);
-                    return out;
+                    self.follow(g, Some(p), &mut |l| chat_items(l, images, false), true, &mut out);
+                } else if kinds::kind_of(&conf, harness) == "codex" {
+                    self.follow(g, codex_resume_file(&home, id), &mut |l| codex_items(l), false, &mut out);
+                } else {
+                    self.clear_chat(g, &mut out);
                 }
-                self.clear_chat(g, &mut out);
                 return out;
             }
             // A terminal window has no chat: the app shows its terminal.
@@ -289,7 +479,7 @@ impl Reader {
         let st = hl.unwrap();
         let kind = kinds::kind_of(&conf, harness);
         // The conversation part of the agent names the store of the chat. An agent with none has no chat to show.
-        let Some(src) = kinds::conversation(&kind) else {
+        let Some(src) = kinds::conversation(kind) else {
             self.clear_chat(g, &mut out);
             return out;
         };
@@ -301,6 +491,9 @@ impl Reader {
             self.usage_src_at = 0;
             self.hl_start_error = None;
             self.turn_error = None;
+            self.hm_id = None;
+            self.delegates_out.clear();
+            self.oc = OpenCode::default();
             self.send(g, json!({ "t": "usage", "usage": null }), &mut out);
             self.send(g, json!({ "t": "working", "working": null }), &mut out);
         }
@@ -308,20 +501,24 @@ impl Reader {
         let id = st.session_id.clone().or_else(|| read_json(&side(&sf, "headless")).get("sessionId").and_then(Value::as_str).map(str::to_string));
         let transcript = id.as_deref().map(|id| kinds::bridge_transcript(&home, &conf, harness, cwd, id));
         // native: the store of the agent (the bridge writes only its notes); else the transcript of the bridge or of Claude Code.
-        let native = matches!(src, "codex" | "opencode" | "hermes" | "pi");
+        let native = matches!(src.as_str(), "codex" | "opencode" | "hermes" | "pi");
         let has_chat = if native { st.session_id.is_some() } else { transcript.as_ref().is_some_and(|p| p.exists()) };
-        self.headless_state(g, harness, &st, has_chat, matches!(src, "claude" | "codex" | "pi"), &mut out);
+        self.headless_state(hub, g, harness, &st, has_chat, matches!(src.as_str(), "claude" | "codex" | "pi"), &mut out);
         let notes_path = if native { transcript.clone() } else { None };
         self.read_notes(notes_path, images, &mut out);
-        if native {
-            // The stores of Codex, OpenCode, Hermes and pi are read by the history module (codex-store, opencode-store):
-            // the chat shows the notes, the live text and the errors of the stream.
-            self.follow(g, None, images, false, &mut out);
-            return out;
+        match src.as_str() {
+            "opencode" => self.read_opencode(g, cwd, id.as_deref(), &mut out),
+            // The rollout of the thread that codex-acp names (codex app-server writes it).
+            "codex" => self.follow(g, id.as_deref().and_then(|i| codex_resume_file(&home, i)), &mut |l| codex_items(l), false, &mut out),
+            "hermes" => self.read_hermes(g, cwd, id, &mut out),
+            // pi: the session file in the session folder of the window. The live text and the usage come from the stream.
+            "pi" => self.follow(g, newest_pi_session(&PathBuf::from(format!("{}.pi", sf.display()))), &mut |l| pi_items(l), false, &mut out),
+            // 'bridge': the transcript that the bridge writes. 'claude': the transcript of `claude -p`.
+            _ => {
+                let want = transcript.filter(|p| p.exists());
+                self.follow(g, want, &mut |l| chat_items(l, images, false), true, &mut out);
+            }
         }
-        // 'bridge': the transcript that the bridge writes. 'claude': the transcript of `claude -p`.
-        let want = transcript.filter(|p| p.exists());
-        self.follow(g, want, images, true, &mut out);
         out
     }
 }
@@ -332,7 +529,8 @@ pub fn tick(hub: &Arc<Hub>, session: &str) {
     let Some(mut f) = g.feeds.remove(session) else { return };
     if let Some(row) = g.rows.get(session).cloned() {
         // A throw here would end the feed: a file that a restart removes must not.
-        let msgs = f.reader.check(&mut g, &mut f.images, session, &row.window, &row.cwd);
+        let plan = Plan { view: crate::history::plan_view(hub, &row.window), version: crate::history::plan_version(hub) };
+        let msgs = f.reader.check(hub, &mut g, &mut f.images, plan, session, &row.window, &row.cwd);
         for m in msgs {
             f.links.send(&m);
             f.log.record(&m);
@@ -390,9 +588,18 @@ fn claude_accounts(g: &Inner) -> Vec<(String, String)> {
 
 /// A Claude Code window at a plan limit: when it resets, and the other accounts with their last known use. None when no
 /// limit stops the window.
-pub fn limit_of(g: &mut Inner, win: &str, st: &StreamState) -> Option<Value> {
-    let limits = st.limits.clone().unwrap_or(Value::Null);
+pub fn limit_of(hub: &Hub, g: &mut Inner, win: &str, st: &StreamState) -> Option<Value> {
+    let mut limits = st.limits.clone().unwrap_or(Value::Null);
     if st.limits.is_some() {
+        // The status line numbers have a time: the poll replaces them only when it is newer.
+        let sig = json!([limits["fiveHour"], limits["sevenDay"]]).to_string();
+        let at = match g.raw_limits.get(win) {
+            Some((s, at)) if *s == sig => *at,
+            _ => now_ms(),
+        };
+        g.raw_limits.insert(win.to_string(), (sig, at));
+        let poll = crate::history::plan_view(hub, win);
+        limits = pick_limits(&limits, at as i64, poll.as_ref().map(|(d, at, stale)| PollView { data: d.as_ref(), at: *at, stale: *stale }).as_ref());
         let mut seen = limits.clone();
         seen["at"] = json!(now_ms());
         g.seen_limits.insert(win.to_string(), seen);
@@ -405,7 +612,7 @@ pub fn limit_of(g: &mut Inner, win: &str, st: &StreamState) -> Option<Value> {
         .into_iter()
         .filter(|(h, _)| h != win)
         .map(|(h, name)| {
-            let mut l = account_limits(g, &h);
+            let mut l = crate::history::account_limits(hub, &h, None);
             if l.is_null() {
                 l = g.seen_limits.get(&h).cloned().unwrap_or(Value::Null);
             }
@@ -428,40 +635,38 @@ pub fn other_limit(st: &StreamState) -> Option<Value> {
     Some(json!({ "resetsAt": info, "accounts": [], "retry": info.is_none() }))
 }
 
-fn limits_file(g: &Inner) -> PathBuf {
-    g.status.parent().map(|p| p.join("limits.json")).unwrap_or_else(|| g.status.join("limits.json"))
+/// One writer of context-windows.json at a time: the turn ends and the model catalog both add to it.
+static WINDOWS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn windows_file(status: &std::path::Path) -> PathBuf {
+    status.parent().map(|p| p.join("context-windows.json")).unwrap_or_default()
 }
 
-/// The last limits of each account, kept on disk: a chat-only window writes no status line file, and a restart of mttyd
-/// keeps them. `at` is the time of the numbers (ms): an older sample never overwrites a newer one.
-fn remember_limits(g: &Inner, harness: &str, five: &Value, seven: &Value, at: u64) {
-    if five.is_null() && seven.is_null() {
-        return;
+/// Adds known windows (`(model id, size)`) that the file does not have yet. A window from a turn end stays the truth.
+pub fn seed_windows(status: &std::path::Path, pairs: impl IntoIterator<Item = (String, f64)>) {
+    let _g = WINDOWS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let f = windows_file(status);
+    let mut known = read_json(&f);
+    if !known.is_object() {
+        known = json!({});
     }
-    let f = limits_file(g);
-    let mut all = read_json(&f);
-    if !all.is_object() {
-        all = json!({});
+    let mut changed = false;
+    for (id, size) in pairs {
+        if size > 0.0 && !super::headless::truthy(known.get(&id)) {
+            known[&id] = json!({ "contextWindow": size });
+            changed = true;
+        }
     }
-    if all.get(harness).and_then(|o| o.get("at")).and_then(Value::as_u64).is_some_and(|old| at <= old) {
-        return;
-    }
-    all[harness] = json!({ "fiveHour": five, "sevenDay": seven, "at": at });
-    let _ = write_atomic(&f, all.to_string().as_bytes());
-}
-
-/// The newest plan limits of an account, kept on disk: a new chat shows them before its first request.
-fn account_limits(g: &Inner, harness: &str) -> Value {
-    match read_json(&limits_file(g)).get(harness) {
-        Some(k) if k.is_object() => json!({ "fiveHour": k.get("fiveHour").cloned().unwrap_or(Value::Null), "sevenDay": k.get("sevenDay").cloned().unwrap_or(Value::Null) }),
-        _ => Value::Null,
+    if changed {
+        let _ = write_atomic(&f, known.to_string().as_bytes());
     }
 }
 
 /// The context window of each model, from the last turn end that named it. A chat-only session learns its window only at
 /// the end of a turn: until then this file gives it, so the context ring shows from the first reply.
 fn model_windows(g: &Inner, model_usage: Option<&Value>) -> Value {
-    let f = g.status.parent().map(|p| p.join("context-windows.json")).unwrap_or_default();
+    let _w = WINDOWS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let f = windows_file(&g.status);
     let mut known = read_json(&f);
     if !known.is_object() {
         known = json!({});
@@ -488,9 +693,10 @@ fn model_windows(g: &Inner, model_usage: Option<&Value>) -> Value {
 }
 
 /// The title of a row: the plain window title, the kept title of the chat, or the own title of a live chat whose window
-/// has none (Claude Code and the ACP bridges write it into their transcript; it is read again each 5 s). A made title of
-/// the agents with no title of their own comes from the first message (the history module makes longer ones).
-pub fn title_for(g: &mut Inner, plain: &str, name: &str, window: &str, path: &str, chat: Option<&str>) -> String {
+/// has none (Claude Code and the ACP bridges write it into their transcript, OpenCode and Hermes keep it in their database;
+/// it is read again each 5 s). A made title of the agents with no title of their own comes from the first message: a long
+/// one goes to the history module, which asks for a title.
+pub fn title_for(hub: &Arc<Hub>, g: &mut Inner, plain: &str, name: &str, window: &str, path: &str, chat: Option<&str>) -> String {
     let titles_file = g.home.join(".cache").join("mtty").join("session-titles.json");
     let kept_all = read_json(&titles_file);
     let kept = chat.and_then(|c| kept_all.get(c)).and_then(Value::as_str).map(str::to_string);
@@ -503,14 +709,21 @@ pub fn title_for(g: &mut Inner, plain: &str, name: &str, window: &str, path: &st
         return String::new();
     }
     let kind = kinds::kind_of(&g.conf, window);
-    if titles::TITLE_KINDS.contains(&window) || titles::TITLE_KINDS.contains(&kind.as_str()) {
+    let made = titles::TITLE_KINDS.contains(&window) || titles::TITLE_KINDS.contains(&kind);
+    if made {
         if let Some(k) = kept {
             return k;
         }
         let first = g.durable.get("firstMessages", name).and_then(Value::as_str).unwrap_or("").to_string();
-        if !first.is_empty() && !titles::needs_title(&first) {
+        if first.is_empty() {
+            return String::new();
+        }
+        // A short first message is the title itself, as in History.
+        if !titles::needs_title(&first) {
             return super::text::head(&first.split_whitespace().collect::<Vec<_>>().join(" "), 80).to_string();
         }
+        let harness = if titles::TITLE_KINDS.contains(&window) { window } else { kind };
+        crate::history::titles::queue_titles(hub, &[json!({ "id": chat, "harness": harness, "title": first })]);
         return String::new();
     }
     if let Some((at, t)) = g.live_titles.get(chat) {
@@ -519,8 +732,22 @@ pub fn title_for(g: &mut Inner, plain: &str, name: &str, window: &str, path: &st
         }
     }
     let home = g.home.display().to_string();
-    let file = kinds::bridge_transcript(&g.home, &g.conf, window, if path.is_empty() { &home } else { path }, chat);
-    let title = if kind == "claude" || kinds::is_acp(window) { titles::claude_title(&file) } else { None };
+    let title = match window {
+        "opencode" => with_db(&g.home.join(".local/share/opencode/opencode.db"), |db| db.query_row(&format!("SELECT title FROM {} WHERE id = ?", oc_session_table(db)), [chat], |r| r.get::<_, Option<String>>(0)))
+            .flatten()
+            .filter(|t| !t.is_empty())
+            // The placeholder until OpenCode names the chat.
+            .filter(|t| {
+                let l = t.to_lowercase();
+                !(l.starts_with("new session") && !l["new session".len()..].chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_'))
+            }),
+        "hermes" => with_db(&g.home.join(".hermes/state.db"), |db| db.query_row("SELECT title FROM sessions WHERE id = ?", [chat], |r| r.get::<_, Option<String>>(0))).flatten().filter(|t| !t.is_empty()),
+        _ => None,
+    };
+    let title = title.or_else(|| {
+        let file = kinds::bridge_transcript(&g.home, &g.conf, window, if path.is_empty() { &home } else { path }, chat);
+        if kind == "claude" || kinds::is_acp(window) { titles::claude_title(&file) } else { None }
+    });
     let t = super::text::head(&title.or(kept).unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" "), 120).to_string();
     g.live_titles.insert(chat.to_string(), (now_ms(), t.clone()));
     t

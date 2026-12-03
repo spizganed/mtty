@@ -18,12 +18,13 @@ mod permission;
 mod reader;
 #[allow(dead_code)]
 mod sessionstate;
+mod subagent;
 #[allow(dead_code)]
 mod text;
 #[allow(dead_code)]
 mod titles;
 #[allow(dead_code)]
-mod tools;
+pub(crate) mod tools;
 #[allow(dead_code)]
 mod transcript;
 mod usage;
@@ -131,6 +132,8 @@ pub(crate) struct Inner {
     pub claude_version: Option<String>,
     /// The last plan limits seen for each Claude Code account (limitOf).
     pub seen_limits: HashMap<String, Value>,
+    /// window -> (the signature of its status line limits, when they last changed): the poll wins only over an older sample.
+    pub raw_limits: HashMap<String, (String, u64)>,
     pub live_titles: HashMap<String, (u64, String)>,
     /// The probed slash commands of Claude Code, by config folder and cwd.
     pub commands_cache: Map<String, Value>,
@@ -170,6 +173,7 @@ impl Inner {
             spawns: HashMap::new(),
             claude_version: None,
             seen_limits: HashMap::new(),
+            raw_limits: HashMap::new(),
             live_titles: HashMap::new(),
             commands_cache: read_json(&conf.join("claude-commands.json")).as_object().cloned().unwrap_or_default(),
             probing: false,
@@ -285,6 +289,10 @@ impl Inner {
         self.save_queues();
         let pre = format!("{name}.");
         self.runs.retain(|sf, _| !sf.file_name().is_some_and(|f| f.to_string_lossy().starts_with(&pre)));
+    }
+
+    /// A new session started with this name, or the old one was killed: the reader treats it as a new chat.
+    pub fn respawned(&mut self, name: &str) {
         *self.spawns.entry(name.to_string()).or_default() += 1;
     }
 
@@ -503,7 +511,7 @@ async fn try_bridge_slash(hub: &Arc<Hub>, session: &str, sf: &Path, text: &str) 
     }
     let Some((window, _)) = window_of(hub, session).await else { return Ok(false) };
     let name = name.to_lowercase();
-    if !kinds::is_acp(&kinds::kind_of(&hub.cfg.conf, &window)) || !kinds::ACP_SLASH.iter().any(|(n, _)| *n == name) {
+    if !kinds::is_acp(&kinds::kind_of(&hub.cfg.conf, &window)) || !crate::acp_bridge::SLASH.iter().any(|(n, _)| *n == name) {
         return Ok(false);
     }
     headless_write(hub, sf, &control_request(&format!("slash-{}", now_ms()), json!({ "subtype": "slash", "command": name, "args": args.trim() }))).await?;
@@ -531,9 +539,15 @@ async fn try_local_command(hub: &Arc<Hub>, session: &str, sf: &Path, text: &str)
     if !kinds::is_claude(&conf, &window) {
         return Ok(false);
     }
-    // `claude -p` has no sign-in: the sign-in of an account runs in a terminal window of its own (Settings, Agents).
+    // `claude -p` has no sign-in: /login opens the sign-in of the account in a terminal window of its own.
     if name == "login" {
-        local_reply(hub, session, text, "Sign in from Settings, Claude Code accounts: the sign-in runs in a terminal window of its own.");
+        let (hub, session, win, text) = (hub.clone(), session.to_string(), window.clone(), text.to_string());
+        tokio::spawn(async move {
+            match crate::agents::agent_login_start(&hub, &win, None, None).await {
+                Ok(s) => local_reply(&hub, &session, &text, &format!("The sign-in runs in the terminal window {s}.")),
+                Err(e) => eprintln!("mttyd: login {session}: {e}"),
+            }
+        });
         return Ok(true);
     }
     let config_dir = kinds::config_dir(&hub.cfg.home, &conf, &window);
@@ -581,6 +595,39 @@ async fn set_mode(hub: &Arc<Hub>, session: &str, mode: &str) -> Result<()> {
     Ok(())
 }
 
+/// The same chat on another Claude Code account (the command of that account comes from the agents module). Chat only, and
+/// only between turns: the process of the window is replaced.
+async fn switch_account(hub: &Arc<Hub>, session: &str, to: &str) -> Result<()> {
+    let conf = &hub.cfg.conf;
+    let Some((win, cwd)) = window_of(hub, session).await else { bail!("can't find session: {session}") };
+    if !kinds::is_claude(conf, &win) || !kinds::is_claude(conf, to) || crate::harness::command_of(conf, to).is_none() {
+        bail!("Only Claude Code accounts can switch");
+    }
+    if win == to {
+        return Ok(());
+    }
+    if crate::agents::refuse_outside(&hub.cfg, session, &win)?.is_some() {
+        bail!("Send a message first: it takes the chat over from the program that ended");
+    }
+    // The limit card of a chat-only window offers the switch: a terminal window is a plain terminal.
+    let Some(sf) = headless_of(hub, session).await else { bail!("Only a chat-only window can switch its account") };
+    let st = {
+        let mut g = lock(hub);
+        let Some(r) = g.run_for(&sf) else { bail!("Only a chat-only window can switch its account") };
+        let st = &r.parser.state;
+        if st.busy || !st.pending.is_empty() {
+            bail!("Wait until the agent has finished its answer");
+        }
+        st.clone()
+    };
+    let id = st.session_id.clone().or_else(|| read_json(&side(&sf, "headless")).get("sessionId").and_then(Value::as_str).map(str::to_string));
+    let mode = st.permission_mode.as_deref().and_then(hl_mode).map(str::to_string);
+    crate::agents::switch_account(hub, session, &win, to, &cwd, crate::agents::Switch { id, model: st.model.clone(), effort: st.effort.clone(), mode }).await?;
+    // The old window has its run no more.
+    lock(hub).runs.remove(&sf);
+    Ok(())
+}
+
 /// The base64 of a file, or an error.
 fn b64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
@@ -618,7 +665,7 @@ async fn send_with_files(hub: &Arc<Hub>, session: &str, text: &str, files: &[Str
     lock(hub).sent.record(&cwd, text, images.iter().map(|(p, _)| p.clone()).collect());
     if let Some(sf) = hl {
         let how = kinds::attach_chat(&kind);
-        let blocks: Vec<headless::Image> = match how {
+        let blocks: Vec<headless::Image> = match how.as_deref() {
             Some("base64") => images.iter().filter_map(|(p, m)| std::fs::read(p).ok().map(|b| headless::Image { mime: m.clone(), data: Some(b64(&b)), path: None })).collect(),
             Some("path") => images.iter().map(|(p, m)| headless::Image { mime: m.clone(), data: None, path: Some(p.clone()) }).collect(),
             _ => {
@@ -632,7 +679,7 @@ async fn send_with_files(hub: &Arc<Hub>, session: &str, text: &str, files: &[Str
         return Ok(());
     }
     // A terminal: Claude Code takes a pasted image path; Codex, OpenCode and the rest take @path words.
-    let paste = matches!(kind.as_str(), "claude" | "codex" | "opencode");
+    let paste = matches!(kind, "claude" | "codex" | "opencode");
     for (p, _) in &images {
         if paste {
             paste_text(hub, session, p).await?;
@@ -677,7 +724,17 @@ async fn send_message(hub: Arc<Hub>, session: String, m: Value, cid: Option<Stri
         }
     }
     let Some((window, _)) = window_of(&hub, &session).await else { bail!("The chat is closed.") };
+    // A followed outside chat: read only while the other process runs, then the first message takes it over.
+    let outside = crate::agents::refuse_outside(&hub.cfg, &session, &window)?;
+    if let Some(marker) = &outside {
+        crate::agents::take_over(&hub, &session, &window, marker).await?;
+    }
     let hl = headless_of(&hub, &session).await;
+    // A takeover that went to a terminal (the account of Claude Code has no login): the agent starts on its own screen, so the
+    // message goes there by hand.
+    if outside.is_some() && hl.is_none() {
+        bail!("The chat goes on in its terminal now: type the message there.");
+    }
     // A terminal window: the text goes in as typed. The agent on its screen keeps its own queue.
     let Some(sf) = hl else {
         if files.is_empty() { send_text(&hub, &session, &text, None).await? } else { send_with_files(&hub, &session, &text, &files, None).await? }
@@ -711,7 +768,7 @@ async fn send_message(hub: Arc<Hub>, session: String, m: Value, cid: Option<Stri
     }
     // The message of Claude Code has a uuid, so the chip can withdraw it with cancel_async_message and the stream says when
     // it starts.
-    let uuid = claude.then(uuid_v4);
+    let uuid = claude.then(crate::agents::uuid);
     lock(&hub).cids.sent(&session, cid.as_deref(), &text);
     if files.is_empty() { send_text(&hub, &session, &text, uuid.as_deref()).await? } else { send_with_files(&hub, &session, &text, &files, uuid.as_deref()).await? }
     // Claude Code queues it: a chip shows it until Claude Code takes it, and the chip can take it back.
@@ -727,15 +784,6 @@ async fn send_message(hub: Arc<Hub>, session: String, m: Value, cid: Option<Stri
     }
     done(claude && busy);
     Ok(())
-}
-
-/// A random UUID (version 4).
-fn uuid_v4() -> String {
-    let mut b: [u8; 16] = rand::random();
-    b[6] = (b[6] & 0x0f) | 0x40;
-    b[8] = (b[8] & 0x3f) | 0x80;
-    let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
 }
 
 /// Sends the next queued message of a session that stopped working. The message stays in the queue file (marked
@@ -874,7 +922,7 @@ fn commands_of(hub: &Arc<Hub>, cwd: Option<&str>, window: &str, headless: bool, 
         return vec![];
     }
     if kinds::is_acp(&kind) {
-        return bridge_commands(kinds::ACP_SLASH, from_agent);
+        return bridge_commands(crate::acp_bridge::SLASH, from_agent);
     }
     if kind == "pi" {
         return bridge_commands(&[], from_agent);
@@ -1169,8 +1217,8 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
                 g.limit_declined.insert(target.clone());
             }
         }
-        // The same chat on another Claude Code account needs the command of that account (agents::new_session builds it).
-        "account" => bail!("The account switch is not in the Rust mttyd yet. Start a new chat on the other account."),
+        // The same chat on another Claude Code account: the limit card offers it.
+        "account" => switch_account(&hub, &target, s(m, "to")).await?,
         "commands" => {
             let list = match l.session.clone() {
                 Some(sess) => {
@@ -1201,6 +1249,23 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
         _ => return Ok(false),
     }
     Ok(true)
+}
+
+/// A newer Codex: Codex checks it itself and writes ~/.codex/version.json. Its terminal asks; a chat only window has no
+/// screen, so the chat gets the notice. None when the installed version is the latest or the user skipped this one in Codex.
+fn codex_update(home: &Path) -> Option<Value> {
+    let v = read_json(&home.join(".codex").join("version.json"));
+    let latest = v.get("latest_version").and_then(Value::as_str).filter(|x| !x.is_empty())?;
+    let have = read_json(&home.join(".local/lib/node_modules/@openai/codex/package.json")).get("version").and_then(Value::as_str).filter(|x| !x.is_empty())?.to_string();
+    if v.get("dismissed_version").and_then(Value::as_str) == Some(latest) {
+        return None;
+    }
+    // Each part as JS `Number()` gives it, NaN for a missing or odd one; `||` skips a 0 and a NaN.
+    let parts = |x: &str| -> Vec<f64> { x.split(['.', '-']).take(3).map(|p| if p.trim().is_empty() { 0.0 } else { p.trim().parse().unwrap_or(f64::NAN) }).collect() };
+    let (a, b) = (parts(latest), parts(&have));
+    let d = |i: usize| a.get(i).copied().unwrap_or(f64::NAN) - b.get(i).copied().unwrap_or(f64::NAN);
+    let newer = [d(0), d(1)].into_iter().find(|x| *x != 0.0 && !x.is_nan()).unwrap_or(d(2));
+    (newer > 0.0).then(|| json!({ "agent": "codex", "name": "Codex", "version": latest, "have": have }))
 }
 
 /// Adds the chat fields of one session to its row in `sessions`/`status`: busy, prompt, mode, shells, shellTools,
@@ -1243,11 +1308,11 @@ pub async fn decorate(hub: &Arc<Hub>, row: &mut Map<String, Value>, host: &Value
     let chat = match &st {
         Some(st) => st.session_id.clone().or_else(|| read_json(&side(&sf, "headless")).get("sessionId").and_then(Value::as_str).map(str::to_string)),
         None if claude => read_json(&sf).get("session_id").and_then(Value::as_str).map(str::to_string),
-        None => row.get("chat").and_then(Value::as_str).map(str::to_string),
+        None => crate::agents::chat_id(hub, &name),
     };
     row.insert("chat".into(), json!(chat));
     // A plan limit stops the window: when it resets, and whether the chat waits for it.
-    let limit = st.as_ref().and_then(|st| if claude { reader::limit_of(&mut g, &window, st) } else { reader::other_limit(st) });
+    let limit = st.as_ref().and_then(|st| if claude { reader::limit_of(hub, &mut g, &window, st) } else { reader::other_limit(st) });
     if let Some(lim) = &limit {
         // Every limit waits by itself: the last message goes again after the reset, or after 15 min when no reset is known.
         if !g.limit_declined.contains(&name) && !g.durable.has("limitWaits", &name) {
@@ -1276,10 +1341,13 @@ pub async fn decorate(hub: &Arc<Hub>, row: &mut Map<String, Value>, host: &Value
     let chat_mode = st.is_some() || ext_pid.is_some();
     row.insert("caps".into(), crate::agents::caps(&window, chat_mode));
     row.insert("headless".into(), json!(chat_mode));
+    if window == "codex" && st.is_some() {
+        row.insert("update".into(), codex_update(&hub.cfg.home).unwrap_or(Value::Null));
+    }
     row.insert("ready".into(), json!(ready));
     // The app shows the plain title. pi and Oh My Pi put their state in the title: they get none, so the app shows the name.
     let plain = if kind == "pi" { String::new() } else { text::plain_title(s(host, "title")) };
-    let title = reader::title_for(&mut g, &plain, &name, &window, &path, chat.as_deref());
+    let title = reader::title_for(hub, &mut g, &plain, &name, &window, &path, chat.as_deref());
     row.insert("title".into(), json!(title));
     if let Some((text, at)) = g.last_replies.get(&name) {
         row.insert("reply".into(), json!(text));
@@ -1340,7 +1408,6 @@ pub async fn on_leave(l: &mut Link, session: &str) {
 }
 
 /// The alerts that waited for a link (the app was closed): main.rs calls this when a link opens.
-#[allow(dead_code)]
 pub async fn replay_alerts(hub: &Arc<Hub>, tx: &Sender) {
     let fresh: Vec<Value> = {
         let mut g = lock(hub);
@@ -1356,10 +1423,80 @@ pub async fn replay_alerts(hub: &Arc<Hub>, tx: &Sender) {
     }
 }
 
+/// A session ended by `kill`: the chat forgets it (forgetSession and respawned of server.js), and its send chain ends.
+pub fn forget(hub: &Hub, name: &str) {
+    let mut g = lock(hub);
+    g.forget_session(name);
+    g.respawned(name);
+    drop(g);
+    hub.chat.chain.forget(name);
+}
+
+/// A session started (`newSession` of server.js): a new chat for the reader, whatever name it has.
+pub fn respawned(hub: &Hub, name: &str) {
+    lock(hub).respawned(name);
+}
+
+/// A `new` message made session `session`: a new chat waits for its first message (it makes the title); a resume does not.
+pub fn on_new(hub: &Hub, session: &str, m: &Value) {
+    let mut g = lock(hub);
+    if truthy(m.get("resume")) {
+        g.durable.delete("firstMessages", session);
+    } else {
+        g.durable.set("firstMessages", session, json!(""));
+    }
+}
+
+/// A link tells whether a screen shows it: a feed that no visible link follows reads its chat slowly.
+pub fn set_visible(hub: &Hub, tx: &Sender, session: Option<&str>, on: bool) {
+    let Some(s) = session else { return };
+    if let Some(f) = lock(hub).feeds.get_mut(s) {
+        f.links.set_visible(tx, on);
+    }
+}
+
+pub use subagent::feed_items;
+
+/// Adds the context windows of known models that the usage reader does not have yet (see `reader::seed_windows`).
+pub fn seed_windows(hub: &Hub, pairs: impl IntoIterator<Item = (String, f64)>) {
+    reader::seed_windows(&hub.cfg.status, pairs);
+}
+
+/// A message of the app (a first message of a new chat, no cid) goes in the order of the session: after the sends before it.
+pub async fn send_in_order(hub: &Arc<Hub>, session: &str, m: Value, reply: &Sender) -> std::result::Result<(), String> {
+    let job = hub.chat.chain.send(session, None, {
+        let (hub, s, tx) = (hub.clone(), session.to_string(), reply.clone());
+        async move { send_message(hub, s, m, None, tx).await.map_err(|e| e.to_string()) }
+    });
+    job.await
+}
+
+/// Waits until the agent of `session` is ready for a message (at most `ms`). False: it never got ready. A chat-only window
+/// is ready only when its input pipe is the new one: the window command removes the pipe of an earlier run with the same
+/// name and makes it again, so a pipe older than `since` (ms) does not count.
+pub async fn ready_soon(hub: &Arc<Hub>, session: &str, ms: u64, since: u64) -> bool {
+    let end = now_ms() + ms;
+    while now_ms() < end {
+        if let Some(row) = hub.sessions().await.into_iter().find(|x| x["name"] == session) {
+            let on = |k: &str| truthy(row.get(k));
+            if on("ready") && !on("busy") && !on("login") {
+                match headless_of(hub, session).await {
+                    None => return true,
+                    Some(sf) if sessionstate::pipe_fresh(&sf, since) => return true,
+                    _ => {}
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    false
+}
+
 /// Background jobs of chats (the queue drain, the watcher of chat-only streams, done alerts, limit waits). Started once.
 pub async fn start(hub: Arc<Hub>) {
     if hub.chat.started.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
+    let _ = crate::history::natives::CLAUDE_STEPS.set(subagent::claude_steps);
     watch::run(hub).await;
 }

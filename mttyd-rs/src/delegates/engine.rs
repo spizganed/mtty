@@ -373,36 +373,12 @@ pub fn claude_stream_line(raw: &str) -> StreamLine {
 
 /// The app name of a pi tool (the `pi` row of tools.js).
 fn pi_tool_name(name: &str) -> String {
-    match name.to_lowercase().as_str() {
-        "bash" => "Bash",
-        "read" => "Read",
-        "write" => "Write",
-        "edit" => "Edit",
-        "find" => "Glob",
-        "grep" => "Grep",
-        "ls" => "LS",
-        "task" => "Task",
-        _ => return name.to_string(),
-    }
-    .to_string()
+    crate::chat::tools::tool_name("pi", name)
 }
 
 /// The input of a tool in the field names of the app cards: file_path, old_string, new_string.
 fn tool_input(app_name: &str, input: &Value) -> Value {
-    let mut out = input.as_object().cloned().unwrap_or_default();
-    if ["Read", "Write", "Edit"].contains(&app_name) && !out.contains_key("file_path") {
-        if let Some(p) = out.shift_remove("path") {
-            out.insert("file_path".into(), p);
-        }
-    }
-    for (new, old) in [("old_string", "oldString"), ("new_string", "newString")] {
-        if !out.contains_key(new) {
-            if let Some(v) = out.shift_remove(old) {
-                out.insert(new.into(), v);
-            }
-        }
-    }
-    Value::Object(out)
+    Value::Object(crate::chat::tools::tool_input(app_name, &input.as_object().cloned().unwrap_or_default()))
 }
 
 /// One line of a pi session file as Claude-format transcript lines: a user message, an assistant message (text, thinking,
@@ -994,93 +970,10 @@ fn mark_dead(m: &mut Value, path: &Path) {
     }
 }
 
-/// The numbers of one Claude Code subagent, from its transcript lines. A reply (message.id) can come several times: count it once.
+/// The numbers of one Claude Code subagent, from its transcript lines (the reader of the history module: one copy). A
+/// delegate knows no context windows.
 pub fn subagent_stats(text: &str) -> Value {
-    let mut order: Vec<String> = Vec::new();
-    let mut replies: std::collections::HashMap<String, (Value, Value, Option<u64>)> = Default::default();
-    let (mut started, mut ended, mut tool_calls) = (None::<u64>, None::<u64>, 0u64);
-    let parse_ts = |s: &str| -> Option<u64> { parse_iso(s) };
-    for line in text.split('\n') {
-        if line.is_empty() {
-            continue;
-        }
-        let Ok(e) = serde_json::from_str::<Value>(line) else { continue };
-        let t = e.get("timestamp").and_then(Value::as_str).and_then(parse_ts);
-        if let Some(t) = t {
-            started.get_or_insert(t);
-            ended = Some(t);
-        }
-        if str_of(&e, "type") != "assistant" || !e["message"].get("usage").is_some_and(is_truthy) {
-            continue;
-        }
-        if let Some(c) = e["message"]["content"].as_array() {
-            tool_calls += c.iter().filter(|b| str_of(b, "type") == "tool_use").count() as u64;
-        }
-        let key = e["message"].get("id").filter(|v| is_truthy(v)).or(e.get("uuid")).map(|v| v.to_string()).unwrap_or_default();
-        if !replies.contains_key(&key) {
-            order.push(key.clone());
-        }
-        replies.insert(key, (e["message"].get("model").cloned().unwrap_or(Value::Null), e["message"]["usage"].clone(), t));
-    }
-    let n = |u: &Value, k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
-    let (mut input, mut output, mut cache_read, mut cache_write) = (0, 0, 0, 0);
-    for k in &order {
-        let u = &replies[k].1;
-        input += n(u, "input_tokens");
-        output += n(u, "output_tokens");
-        cache_read += n(u, "cache_read_input_tokens");
-        cache_write += n(u, "cache_creation_input_tokens");
-    }
-    let mut s = Map::new();
-    s.insert("turns".into(), json!(order.len()));
-    s.insert("toolCalls".into(), json!(tool_calls));
-    s.insert("input".into(), json!(input));
-    s.insert("output".into(), json!(output));
-    s.insert("cacheRead".into(), json!(cache_read));
-    s.insert("cacheWrite".into(), json!(cache_write));
-    if let Some(last) = order.last().map(|k| &replies[k]) {
-        let u = &last.1;
-        if is_truthy(&last.0) {
-            s.insert("model".into(), last.0.clone());
-        }
-        let used = n(u, "input_tokens") + n(u, "cache_read_input_tokens") + n(u, "cache_creation_input_tokens");
-        s.insert("contextUsed".into(), json!(used));
-        if used > 0 {
-            if let Some(at) = last.2 {
-                let one_h = u["cache_creation"].get("ephemeral_1h_input_tokens").and_then(Value::as_u64).unwrap_or(0) > 0;
-                s.insert("cacheTtl".into(), json!(if one_h { "1h" } else { "5m" }));
-                s.insert("cacheAt".into(), json!(at));
-            }
-        }
-    }
-    if let Some(st) = started {
-        s.insert("startedAt".into(), json!(st));
-        s.insert("endedAt".into(), json!(ended));
-    }
-    Value::Object(s)
-}
-
-/// `Date.parse` of an ISO 8601 time (UTC or an offset); None when it does not parse.
-pub fn parse_iso(s: &str) -> Option<u64> {
-    let re = Regex::new(r"^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?\s*(Z|[+-]\d{2}:?\d{2})?$").unwrap();
-    let c = re.captures(s.trim())?;
-    let g = |i: usize| c.get(i).and_then(|m| m.as_str().parse::<i64>().ok()).unwrap_or(0);
-    let (y, mo, d) = (g(1), g(2), g(3));
-    let y2 = if mo <= 2 { y - 1 } else { y };
-    let era = y2.div_euclid(400);
-    let yoe = y2.rem_euclid(400);
-    let doy = (153 * (if mo > 2 { mo - 3 } else { mo + 9 }) + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146097 + doe - 719468;
-    let frac = c.get(7).map(|m| format!("{:0<3}", &m.as_str()[..m.as_str().len().min(3)]).parse::<i64>().unwrap_or(0)).unwrap_or(0);
-    let mut ms = ((days * 24 + g(4)) * 60 + g(5)) * 60 * 1000 + g(6) * 1000 + frac;
-    if let Some(z) = c.get(8).map(|m| m.as_str()).filter(|z| *z != "Z") {
-        let sign = if z.starts_with('-') { -1 } else { 1 };
-        let digits: String = z.chars().filter(|c| c.is_ascii_digit()).collect();
-        let off = digits[..2].parse::<i64>().unwrap_or(0) * 60 + digits[2..].parse::<i64>().unwrap_or(0);
-        ms -= sign * off * 60_000;
-    }
-    u64::try_from(ms).ok()
+    crate::history::agysub::subagent_stats(text, &|_| None)
 }
 
 /// The steps and stats of one delegate [id] in [session], parsed line by line with [parse_lines]. None when not found.

@@ -178,8 +178,8 @@ pub fn codex_subagent(env: &Env, chat: &str, tool: &str) -> Result<Value> {
 }
 
 /// The hook for the steps of a Claude Code subagent. The chat module owns the transcript parser: it sets this at its start.
-/// Arguments: the transcript of the chat and the tool call id; the answer is the step list.
-pub static CLAUDE_STEPS: OnceLock<fn(&Path, &str) -> Value> = OnceLock::new();
+/// Arguments: the hub, the session, the transcript of the chat and the tool call id; the answer is the step list.
+pub static CLAUDE_STEPS: OnceLock<fn(&Arc<Hub>, &str, &Path, &str) -> Result<Value>> = OnceLock::new();
 
 /// The subagents of a session: checks cross-harness delegates (mtty-delegate / MCP delegate) first, then falls back to the
 /// native subagent store of the harness of the session. `s` is a row of `Hub::sessions`. Always attaches harness, model and
@@ -192,7 +192,7 @@ pub async fn subagents_of(hub: &Arc<Hub>, s: &Value, tool: &str) -> Result<Value
     let chat = s["chat"].as_str().unwrap_or("").to_string();
     let transcript = if chat.is_empty() { None } else { Some(env.bridge_transcript(&window, &path, &chat)) };
     let parent_text = transcript.as_ref().and_then(|t| std::fs::read_to_string(t).ok()).unwrap_or_default();
-    if let Some(mut res) = crate::delegates::steps(hub, &name, tool, &parent_text) {
+    if let Some(mut res) = crate::delegates::steps_with(&name, tool, &parent_text, &|l| crate::chat::feed_items(hub, &name, l)) {
         if let Some(items) = res["items"].as_array().cloned() {
             res["items"] = json!(last_items(items));
         }
@@ -210,6 +210,7 @@ pub async fn subagents_of(hub: &Arc<Hub>, s: &Value, tool: &str) -> Result<Value
         _ => "",
     };
     let pi_dir = env.status_file(&name, &window).display().to_string() + ".pi";
+    let hub = hub.clone();
     let r: Result<Value> = tokio::task::spawn_blocking(move || match how {
         "opencode" => opencode_subagent(&env, &tool),
         "pi" => pi_subagent(newest_pi_session(Path::new(&pi_dir)).as_deref(), &tool),
@@ -219,10 +220,10 @@ pub async fn subagents_of(hub: &Arc<Hub>, s: &Value, tool: &str) -> Result<Value
             tool_ok(&tool)?;
             Ok(agy_subagent_steps(&chat, &tool, &env.agy_brain()).unwrap_or_else(none_steps))
         }
-        "claude" => Ok(match (transcript.as_deref(), CLAUDE_STEPS.get()) {
-            (Some(t), Some(f)) => f(t, &tool),
-            _ => none_steps(),
-        }),
+        "claude" => match (transcript.as_deref(), CLAUDE_STEPS.get()) {
+            (Some(t), Some(f)) => f(&hub, &name, t, &tool),
+            _ => Ok(none_steps()),
+        },
         _ => Ok(none_steps()),
     }).await?;
     let mut r = r?;

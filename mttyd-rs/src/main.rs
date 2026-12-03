@@ -388,6 +388,7 @@ impl Link {
         match t.as_str() {
             "visible" => {
                 self.visible = m.get("on") != Some(&json!(false));
+                chat::set_visible(&self.hub, &self.tx, self.session.as_deref(), self.visible);
                 if self.visible {
                     self.status_tick().await;
                 }
@@ -397,16 +398,22 @@ impl Link {
                 self.reply(json!({ "t": "sessions", "list": list, "harness": harness::list(&self.hub.cfg.conf) }));
             }
             "new" => {
+                let created = util::now_ms();
                 let s = agents::new_session(&self.hub, &m).await?;
                 self.reply(json!({ "t": "created", "session": s }));
+                chat::on_new(&self.hub, &s, &m);
                 let text = m.get("text").and_then(Value::as_str).unwrap_or("");
                 if !text.trim().is_empty() {
-                    // A first message goes in when the window can take it.
-                    let hub = self.hub.clone();
+                    // A first message (a chat moved from another agent) goes in when the window is ready, in the order of the
+                    // session.
+                    let (hub, tx) = (self.hub.clone(), self.tx.clone());
                     let text: String = text.chars().take(200_000).collect();
                     tokio::spawn(async move {
-                        tokio::time::sleep(Duration::from_millis(500)).await;
-                        let _ = chat::send(&hub, &s, &text).await;
+                        if chat::ready_soon(&hub, &s, 90_000, created).await {
+                            if let Err(e) = chat::send_in_order(&hub, &s, json!({ "text": text }), &tx).await {
+                                send_json(&tx, json!({ "t": "error", "session": s, "message": e }));
+                            }
+                        }
                     });
                 }
             }
@@ -462,6 +469,7 @@ impl Link {
                     let _ = self.hub.host().await?.request("kill", json!({ "id": s })).await;
                 }
                 agents::forget(&self.hub, &s);
+                chat::forget(&self.hub, &s);
                 self.reply(json!({ "t": "killed", "session": s }));
             }
             _ => {
@@ -480,6 +488,7 @@ async fn link(hub: Arc<Hub>, ws: WebSocket) {
     let id = hub.next_client.fetch_add(1, Ordering::SeqCst);
     hub.clients.lock().await.insert(id, tx.clone());
     send_json(&tx, json!({ "t": "wake", "busy": false }));
+    chat::replay_alerts(&hub, &tx).await;
     // The writer: the only task that writes to the socket. A link that answers no ping in 60 s goes.
     let writer = tokio::spawn(async move {
         let mut ping = tokio::time::interval(Duration::from_secs(30));

@@ -31,51 +31,11 @@ fn re(cell: &'static OnceLock<Regex>, p: &str) -> &'static Regex {
     cell.get_or_init(|| Regex::new(p).expect("regex"))
 }
 
-/// The app name of tool `name` of `agent`, or the real name when the table has none (tools.js).
-pub fn tool_name(agent: &str, name: &str) -> String {
-    let low = name.to_lowercase();
-    let hit = match agent {
-        "opencode" => match low.as_str() {
-            "write" => "Write", "bash" | "shell" => "Bash", "read" => "Read", "edit" => "Edit", "glob" => "Glob", "grep" => "Grep",
-            "webfetch" => "WebFetch", "websearch" => "WebSearch", "task" | "subagent" => "Task", "todowrite" => "TodoWrite", _ => "",
-        },
-        "hermes" => match low.as_str() {
-            "terminal" => "Bash", "read_file" => "Read", "write_file" => "Write", "patch" => "Edit", "search_files" => "Grep", "delegate_task" => "Task", _ => "",
-        },
-        "pi" => match low.as_str() {
-            "bash" => "Bash", "read" => "Read", "write" => "Write", "edit" => "Edit", "find" => "Glob", "grep" => "Grep", "ls" => "LS", "task" => "Task", _ => "",
-        },
-        "codex" => match low.as_str() {
-            "exec_command" | "shell" | "local_shell" | "container_exec" | "shell_command" => "Bash", "view_image" => "Read", "apply_patch" => "Edit",
-            "web_search" => "WebSearch", "spawn_agent" => "Task", _ => "",
-        },
-        "agy" => match low.as_str() {
-            "run_command" => "Bash", "read_file" => "Read", "write_file" => "Write", "search_web" => "WebSearch", "invoke_subagent" => "Task",
-            "ask_question" => "AskUserQuestion", "schedule" => "CronCreate", "manage_task" => "BashOutput", _ => "",
-        },
-        _ => "",
-    };
-    if hit.is_empty() { name.to_string() } else { hit.to_string() }
-}
+pub use crate::chat::tools::tool_name;
 
 /// The input of a tool in the field names of the app cards (the Claude Code names): file_path, old_string, new_string.
-pub fn tool_input(app: &str, mut out: Map<String, Value>) -> Map<String, Value> {
-    if matches!(app, "Read" | "Write" | "Edit") && !out.contains_key("file_path") {
-        if let Some(p) = out.remove("path") {
-            out.insert("file_path".into(), p);
-        }
-    }
-    if !out.contains_key("old_string") {
-        if let Some(v) = out.remove("oldString") {
-            out.insert("old_string".into(), v);
-        }
-    }
-    if !out.contains_key("new_string") {
-        if let Some(v) = out.remove("newString") {
-            out.insert("new_string".into(), v);
-        }
-    }
-    out
+pub fn tool_input(app: &str, out: Map<String, Value>) -> Map<String, Value> {
+    crate::chat::tools::tool_input(app, &out)
 }
 
 /// Each field of a tool input as the app wants it: a string cut, anything else as JSON text.
@@ -684,20 +644,8 @@ fn js_string(v: &Value) -> String {
     match v { Value::String(s) => s.clone(), Value::Null => String::new(), o => o.to_string() }
 }
 
-/// The CronCreate input of an Antigravity `schedule` call.
-pub fn agy_schedule_input(raw: &Value, at: i64) -> Value {
-    let span = |s: i64| if s < 60 { format!("{s} s") } else if s < 3600 { format!("{} min", (s as f64 / 60.0).round()) } else { format!("{} h {:02} min", s / 3600, ((s % 3600) as f64 / 60.0).round()) };
-    let prompt = js_string(&raw["Prompt"]);
-    if str_of(raw, "CronExpression").is_some() {
-        return json!({ "prompt": prompt, "cron": js_string(&raw["CronExpression"]), "recurring": true });
-    }
-    let s = raw["DurationSeconds"].as_f64().unwrap_or(0.0).max(0.0) as i64;
-    let next = if at != 0 { at + s * 1000 } else { 0 };
-    let mut o = json!({ "prompt": prompt, "recurring": false, "after": span(s) });
-    if next != 0 {
-        o["next"] = json!(next.to_string());
-    }
-    o
+fn agy_schedule_input(raw: &Value, at: i64) -> Value {
+    crate::acp_bridge::agy_schedule_input(raw, at as f64)
 }
 
 fn agy_input(name: &str, args: &Value, at: i64) -> Value {

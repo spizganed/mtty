@@ -112,6 +112,13 @@ impl Links {
         self.list.retain(|(t, _)| !t.same_channel(tx));
         self.list.is_empty()
     }
+    pub fn set_visible(&mut self, tx: &Sender, on: bool) {
+        for (t, v) in &mut self.list {
+            if t.same_channel(tx) {
+                *v = on;
+            }
+        }
+    }
     pub fn visible(&self) -> bool {
         self.list.iter().any(|(_, v)| *v)
     }

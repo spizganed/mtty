@@ -79,29 +79,8 @@ pub const SLASH: &[(&str, &str)] = &[
     ("add-dir", "Let the agent use one more folder"), ("help", "Show the commands"),
 ];
 
-/// The tool tables of tools.js that the bridge reads: "acp" (the kind of the protocol), "acpTitle" (DeepSeek Harness names the
-/// tool in the title), "agy" (the tool names of Antigravity).
-fn table(agent: &str) -> &'static [(&'static str, &'static str)] {
-    match agent {
-        "acp" => &[("execute", "Bash"), ("edit", "Edit"), ("read", "Read"), ("search", "Grep"), ("fetch", "WebFetch"), ("delete", "Bash"), ("move", "Bash")],
-        "agy" => &[("run_command", "Bash"), ("read_file", "Read"), ("write_file", "Write"), ("search_web", "WebSearch"), ("invoke_subagent", "Task"),
-            ("ask_question", "AskUserQuestion"), ("schedule", "CronCreate"), ("manage_task", "BashOutput")],
-        "acpTitle" => &[("bash", "Bash"), ("read", "Read"), ("write", "Write"), ("edit", "Edit"), ("glob", "Glob"), ("grep", "Grep")],
-        _ => &[],
-    }
-}
-
-/// True when the table of `agent` names `name`.
-pub fn known_tool(agent: &str, name: &str) -> bool {
-    let n = name.to_lowercase();
-    table(agent).iter().any(|(k, _)| *k == n)
-}
-
-/// The app name of tool `name` of `agent`, or the real name when the table has none.
-pub fn tool_name(agent: &str, name: &str) -> String {
-    let n = name.to_lowercase();
-    table(agent).iter().find(|(k, _)| *k == n).map(|(_, v)| (*v).to_string()).unwrap_or_else(|| name.to_string())
-}
+// The tool names of each agent are the table of the chat module (tools.js): one copy.
+pub use crate::chat::tools::{known_tool, tool_name};
 
 fn span_text(s: f64) -> String {
     if s < 60.0 {

@@ -15,7 +15,7 @@
 mod acplists;
 pub mod agysub;
 mod chats;
-mod db;
+pub mod db;
 pub mod env;
 pub mod external;
 pub mod items;
@@ -33,7 +33,7 @@ use crate::{Hub, Link};
 use anyhow::Result;
 use env::Env;
 use external::Outside;
-use planusage::{PollState, PollView};
+use planusage::PollState;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -227,17 +227,13 @@ pub fn account_limits(hub: &Hub, harness: &str, except: Option<&std::path::Path>
 
 /// The poll of an account for `planusage::overlay_usage`: `(data, at, stale)`.
 pub fn plan_view(hub: &Hub, harness: &str) -> Option<(Option<Value>, i64, bool)> {
+    // Antigravity has its own poll (agents::agy).
+    if harness == "antigravity" {
+        return hub.history.agy_plan.lock().unwrap().as_ref().map(|p| (p.data.clone(), p.at, p.stale));
+    }
     let g = hub.history.plan.lock().unwrap();
     let s = g.get(harness)?.state.as_ref()?;
     Some((s.data.clone(), s.at, s.stale))
-}
-
-/// Overlays the newest poll limits of `harness` on a usage message (the newest of poll and status line wins).
-pub fn overlay_plan(hub: &Hub, harness: &str, usage: &Value, base_at: i64) -> Value {
-    match plan_view(hub, harness) {
-        Some((data, at, stale)) => planusage::overlay_usage(usage, base_at, Some(&PollView { data: data.as_ref(), at, stale })),
-        None => usage.clone(),
-    }
 }
 
 /// Counts up when a poll answer changes what a usage message shows: each reader sends its usage again.

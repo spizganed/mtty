@@ -25,7 +25,7 @@ pub use agy::{
     agy_usage_json,
 };
 #[allow(unused_imports)]
-pub use presets::{ACP_AGENTS, OPENER_SCRIPT, Row, SLASH, Spawn, SpawnIo, acp_sign_in, agent_spawn};
+pub use presets::{ACP_AGENTS, agy_schedule_input, OPENER_SCRIPT, Row, SLASH, Spawn, SpawnIo, acp_sign_in, agent_spawn};
 
 use std::io::{BufRead, Write};
 

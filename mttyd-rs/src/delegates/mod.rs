@@ -145,10 +145,3 @@ fn steps_in(root: &Path, session: &str, tool: &str, parent_text: &str, parse_lin
     let del = engine::find_delegate(session, tool, parent_text, root)?;
     engine::delegate_steps(session, del.get("id").and_then(Value::as_str)?, parse_lines, root)
 }
-
-/// The steps of a delegate for the subagent view, if `tool` names one in `session`. The items are the raw transcript
-/// lines here: the caller that has the chat parser calls `steps_with` and passes it.
-pub fn steps(hub: &Arc<Hub>, session: &str, tool: &str, parent_text: &str) -> Option<Value> {
-    let _ = hub;
-    steps_with(session, tool, parent_text, &|l| serde_json::from_str::<Value>(l).into_iter().collect())
-}

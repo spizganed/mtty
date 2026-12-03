@@ -116,7 +116,7 @@ static RESTORE_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w.-]+\.jso
 
 /// A new window starts with an empty status file: no old transcript, and the reader waits for the new one. pi sessions that a
 /// new window would delete are kept first, so History can resume them. [restore]: the name of a kept pi session file; it goes
-/// into the session folder of the new window. TODO(chat): the old code also dropped the in-memory run of the chat reader here.
+/// into the session folder of the new window. The chat reader drops the run of an older window by the identity of its marker file (`Inner::run_for`).
 pub fn fresh_status(cfg: &Config, session: &str, harness: &str, restore: Option<&str>) -> Result<PathBuf> {
     std::fs::create_dir_all(&cfg.status)?;
     let f = cfg.status.join(format!("{session}.{harness}.json"));
@@ -159,128 +159,16 @@ fn fresh(cfg: &Config, session: &str, harness: &str, restore: Option<&str>, sess
 
 // ---- the model and the effort of a saved chat
 
-/// The lines of a file from the end, up to the last 8 MB.
-fn lines_back(file: &Path) -> Vec<String> {
-    use std::io::{Read, Seek, SeekFrom};
-    let Ok(mut f) = std::fs::File::open(file) else { return vec![] };
-    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
-    let start = len.saturating_sub(8 << 20);
-    let mut buf = Vec::new();
-    if f.seek(SeekFrom::Start(start)).is_err() || f.read_to_end(&mut buf).is_err() {
-        return vec![];
-    }
-    String::from_utf8_lossy(&buf).lines().rev().map(str::to_string).collect()
-}
-
-fn parse(line: &str) -> Option<Value> {
-    serde_json::from_str(line).ok()
-}
-
 type Last = (Option<String>, Option<String>);
 
-/// Claude Code transcript: the model of the last assistant message and the effort of the last API request.
-fn claude_last(file: &Path) -> Last {
-    let (mut model, mut effort, mut saw) = (None, None, false);
-    for line in lines_back(file) {
-        if model.is_none() && line.contains("\"assistant\"") {
-            if let Some(e) = parse(&line).filter(|e| e["type"] == json!("assistant")) {
-                if let Some(m) = e.pointer("/message/model").and_then(Value::as_str).filter(|m| !m.is_empty() && *m != "<synthetic>") {
-                    model = Some(m.to_string());
-                }
-            }
-        }
-        if !saw && line.contains("\"api-request\"") {
-            if let Some(e) = parse(&line).filter(|e| e["type"] == json!("api-request")) {
-                saw = true;
-                effort = e.pointer("/params/output_config/effort").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
-            }
-        }
-        if model.is_some() && saw {
-            break;
-        }
-    }
-    (model, effort)
-}
-
-/// Codex rollout: the last `turn_context` names the model and the reasoning effort.
-fn codex_last(file: &Path) -> Last {
-    for line in lines_back(file) {
-        if !line.contains("\"turn_context\"") {
-            continue;
-        }
-        let Some(p) = parse(&line).and_then(|e| e.get("payload").cloned()) else { continue };
-        let s = |v: Option<&Value>| v.and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
-        return (s(p.get("model")), s(p.get("effort")).or_else(|| s(p.pointer("/collaboration_mode/settings/reasoning_effort"))));
-    }
-    (None, None)
-}
-
-/// pi and Oh My Pi session file: the last `model_change` and `thinking_level_change`.
-fn pi_last(file: &Path) -> Last {
-    let (mut model, mut effort) = (None, None);
-    for line in lines_back(file) {
-        if !(line.contains("model") || line.contains("thinking")) {
-            continue;
-        }
-        let Some(e) = parse(&line) else { continue };
-        let s = |p: &str| e.pointer(p).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
-        if model.is_none() && e["type"] == json!("model_change") {
-            if let Some(id) = s("/modelId") {
-                model = Some(match s("/provider") { Some(p) => format!("{p}/{id}"), None => id });
-            }
-        }
-        if model.is_none() && e["type"] == json!("message") && e.pointer("/message/role") == Some(&json!("assistant")) {
-            if let Some(id) = s("/message/model") {
-                model = Some(match s("/message/provider") { Some(p) => format!("{p}/{id}"), None => id });
-            }
-        }
-        if effort.is_none() && e["type"] == json!("thinking_level_change") {
-            effort = s("/thinkingLevel");
-        }
-        if model.is_some() && effort.is_some() {
-            break;
-        }
-    }
-    (model, effort)
-}
-
-/// Antigravity / ACP bridge transcript: the last `mtty-meta` line names the model and effort.
-fn agy_last(file: &Path) -> Last {
-    for line in lines_back(file) {
-        if !line.contains("\"mtty-meta\"") {
-            continue;
-        }
-        if let Some(e) = parse(&line).filter(|e| e["type"] == json!("mtty-meta")) {
-            let s = |k: &str| e.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
-            return (s("model"), s("effort"));
-        }
-    }
-    (None, None)
-}
-
 static ID_FILE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w.-]+\.jsonl$").unwrap());
-static AGY_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w-]{1,80}$").unwrap());
 
-/// The rollout file of a Codex chat, found by the chat id in its name.
+/// The rollout file of a Codex chat, found by the chat id in its name (the history module finds it).
 pub fn codex_resume_file(cfg: &Config, id: &str) -> Option<PathBuf> {
-    if id.is_empty() || id.contains('/') {
+    if id.contains('/') {
         return None;
     }
-    fn walk(d: &Path, depth: u32, id: &str) -> Option<PathBuf> {
-        for f in crate::util::safe_list(d) {
-            let path = d.join(&f);
-            if f.ends_with(&format!("{id}.jsonl")) {
-                return Some(path);
-            }
-            if depth < 3 && path.is_dir() {
-                if let Some(p) = walk(&path, depth + 1, id) {
-                    return Some(p);
-                }
-            }
-        }
-        None
-    }
-    walk(&home(cfg).join(".codex/sessions"), 0, id)
+    crate::history::env::codex_resume_file(home(cfg), id)
 }
 
 /// The model and the effort that the chat [id] used last, from the store of its agent (the history module reads it, also
@@ -444,10 +332,117 @@ pub async fn take_over(hub: &Arc<Hub>, session: &str, harness: &str, marker: &Va
     respawn_fresh(hub, session, harness, &cwd, &command, restore, session_id.as_deref(), o.mode.as_deref(), used.0.as_deref(), used.1.as_deref()).await
 }
 
+// ---- the account of a chat
+
+/// What the chat knows of the run of a chat-only Claude Code window that switches its account.
+pub struct Switch {
+    /// The conversation id the process named, else the one the window started with.
+    pub id: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// The permission mode as the app names it ("manual", "plan" ...).
+    pub mode: Option<String>,
+}
+
+static SWITCH_MODEL_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w./:-]{1,100}$").unwrap());
+static RESUME_FAILED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Failed to resume session[^\n]*").unwrap());
+
+/// Copies a folder with its files (the subagent chats and big tool results of a Claude Code chat).
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)?.flatten() {
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        if e.file_type()?.is_dir() {
+            copy_tree(&src, &dst)?;
+        } else {
+            std::fs::copy(&src, &dst)?;
+        }
+    }
+    Ok(())
+}
+
+/// Removes the status files of window `win` of `session` (`<session>.<win>.json` and its side files).
+fn drop_status(cfg: &Config, session: &str, win: &str) {
+    let pre = format!("{session}.{win}.json");
+    for x in crate::util::safe_list(&cfg.status) {
+        if x.starts_with(&pre) {
+            let p = cfg.status.join(&x);
+            let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+        }
+    }
+}
+
+/// The same chat on another Claude Code account (the limit card offers it). The window restarts with `--resume <chat id>`
+/// under the other config folder and gets the name of that account; chat only, mode, model and effort stay. A chat folder
+/// that the two accounts do not share gets a copy of the transcript first. `win` is the window now, `to` the account.
+pub async fn switch_account(hub: &Arc<Hub>, session: &str, win: &str, to: &str, cwd: &str, st: Switch) -> Result<()> {
+    let cfg = &hub.cfg;
+    let slug = claude::project_slug(cwd);
+    let (from_dir, dest) = (claude::config_dir(cfg, win).join("projects").join(&slug), claude::config_dir(cfg, to).join("projects").join(&slug));
+    let mut id = st.id.clone();
+    // A chat with no saved message yet starts fresh under the other account: nothing to copy, nothing to resume.
+    if !id.as_deref().is_some_and(|i| from_dir.join(format!("{i}.jsonl")).exists()) {
+        id = None;
+    }
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if let Some(i) = &id {
+        if real(&from_dir) != real(&dest) {
+            std::fs::create_dir_all(&dest)?;
+            std::fs::copy(from_dir.join(format!("{i}.jsonl")), dest.join(format!("{i}.jsonl")))?;
+            if from_dir.join(i).is_dir() {
+                copy_tree(&from_dir.join(i), &dest.join(i))?;
+            }
+        }
+    }
+    claude::onboard(cfg, to, cwd);
+    let model = st.model.clone().filter(|m| SWITCH_MODEL_OK.is_match(m));
+    let effort = st.effort.clone().filter(|e| claude::EFFORTS.contains(&e.as_str()));
+    // `claude -p` cannot sign in: a chat only window goes to the terminal of an account with no login.
+    let headless = claude::signed_in(cfg, to);
+    // A fresh chat gets its own id, as a new chat-only window does.
+    let session_id = headless.then(|| id.clone().unwrap_or_else(uuid));
+    let opts = Opts { mode: st.mode.clone(), bypass: st.mode.as_deref() == Some("bypassPermissions"), shell: None, model: model.clone(), effort: effort.clone(), resume: id, cwd: Some(cwd.into()), headless, session_id: session_id.clone(), replay: false };
+    let command = with_shell(cfg, to, &commands::command(cfg, to, &opts)?, None);
+    let status = fresh(cfg, session, to, None, session_id.as_deref(), st.mode.as_deref(), model.as_deref(), effort.as_deref())?;
+    let go = async {
+        hub.host().await?.request("spawn", json!({ "id": session, "replace": true, "name": to, "file": "/bin/sh", "args": ["-c", command], "cwd": cwd, "env": host_env(session, &status) })).await?;
+        Ok::<(), anyhow::Error>(())
+    };
+    if let Err(e) = go.await {
+        // The old window still runs: keep its files, drop the files of the new one.
+        drop_status(cfg, session, to);
+        return Err(e);
+    }
+    drop_status(cfg, session, win);
+    hub.host_sessions().await;
+    // Claude Code can refuse the chat ("Failed to resume session"): the window then falls back to the shell. Say so, not nothing.
+    // An account with no login runs in the terminal, where Claude Code shows its own sign-in.
+    if !headless {
+        return Ok(());
+    }
+    let err = PathBuf::from(format!("{}.err", status_file(cfg, session, to).display()));
+    for _ in 0..16 {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let out = std::fs::read_to_string(&err).unwrap_or_default();
+        if let Some(m) = RESUME_FAILED.find(&out) {
+            eprintln!("mttyd: account switch: {}", m.as_str());
+            bail!("Claude Code could not open this chat on the other account: {}", m.as_str());
+        }
+    }
+    Ok(())
+}
+
 // ---- the start
 
-/// Starts a session for a `new` message. Each session runs one program in the PTY host.
+/// Starts a session for a `new` message. Each session runs one program in the PTY host. The chat reader sees the name as a
+/// new chat.
 pub async fn new_session_with(hub: &Arc<Hub>, a: NewArgs) -> Result<String> {
+    let id = start_session(hub, a).await?;
+    crate::chat::respawned(hub, &id);
+    Ok(id)
+}
+
+async fn start_session(hub: &Arc<Hub>, a: NewArgs) -> Result<String> {
     let _g = hub.new_lock.lock().await;
     super::ensure_setup(hub);
     let cfg = &hub.cfg;
@@ -698,22 +693,6 @@ mod tests {
         fresh_status(&c, "s2", "pi", Some("a.jsonl")).unwrap();
         assert!(c.status.join("s2.pi.json.pi/a.jsonl").exists(), "restored into the new window");
         assert_eq!(fresh_status(&c, "s3", "pi", Some("../x")).unwrap_err().to_string(), "bad session file");
-        let _ = std::fs::remove_dir_all(&c.home);
-    }
-
-    #[test]
-    fn the_last_model_and_effort_come_from_the_store() {
-        let c = cfg("last");
-        let f = c.home.join("t.jsonl");
-        std::fs::write(&f, "{\"type\":\"assistant\",\"message\":{\"model\":\"old\"}}\n{\"type\":\"api-request\",\"params\":{\"output_config\":{\"effort\":\"high\"}}}\n{\"type\":\"assistant\",\"message\":{\"model\":\"claude-x\"}}\n{\"type\":\"assistant\",\"message\":{\"model\":\"<synthetic>\"}}\n").unwrap();
-        assert_eq!(claude_last(&f), (Some("claude-x".into()), Some("high".into())));
-        std::fs::write(&f, "{\"type\":\"turn_context\",\"payload\":{\"model\":\"gpt\",\"collaboration_mode\":{\"settings\":{\"reasoning_effort\":\"low\"}}}}\n").unwrap();
-        assert_eq!(codex_last(&f), (Some("gpt".into()), Some("low".into())));
-        std::fs::write(&f, "{\"type\":\"thinking_level_change\",\"thinkingLevel\":\"high\"}\n{\"type\":\"model_change\",\"provider\":\"p\",\"modelId\":\"m\"}\n").unwrap();
-        assert_eq!(pi_last(&f), (Some("p/m".into()), Some("high".into())));
-        std::fs::write(&f, "{\"type\":\"mtty-meta\",\"model\":\"g\",\"effort\":\"low\"}\n").unwrap();
-        assert_eq!(agy_last(&f), (Some("g".into()), Some("low".into())));
-        assert_eq!(claude_last(&c.home.join("none")), (None, None));
         let _ = std::fs::remove_dir_all(&c.home);
     }
 

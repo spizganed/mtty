@@ -128,6 +128,7 @@ async fn look(hub: &Arc<Hub>) -> bool {
             *c += 1;
             if *c >= 3 {
                 g.forget_session(&n);
+                hub.chat.chain.forget(&n);
             }
         }
         // The durable maps of sessions that no longer run go too.

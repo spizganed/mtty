@@ -107,8 +107,15 @@ fn price_note(m: &Value) -> String {
 /// "Go plan": the models of the Go subscription. "Free": models with no price, also from the Zen catalog.
 /// `route`: "anthropic" (the model speaks the Anthropic format) or "chat" (OpenAI chat completions, through the proxy).
 /// `usable`: Claude Code can use the model. Models on other routes (OpenAI Responses, Google) stay unusable.
-/// TODO(usage): the old code also seeded the context windows of these models (seedWindows) into the usage reader.
+/// The context windows of these models go to the usage reader (`chat::seed_windows`): the OpenCode bridge cannot ask OpenCode
+/// for the window of a free model (its API lists only connected providers), so the context ring shows from the catalog.
 pub async fn go_models(hub: &Arc<Hub>) -> Vec<Value> {
+    let list = go_models_list(hub).await;
+    crate::chat::seed_windows(hub, list.iter().filter_map(|m| Some((format!("{}/{}", m["provider"].as_str()?, m["id"].as_str()?), m.get("context")?.as_f64()?))));
+    list
+}
+
+async fn go_models_list(hub: &Arc<Hub>) -> Vec<Value> {
     let cfg = &hub.cfg;
     {
         let mut c = hub.agents.caches.lock().unwrap();
