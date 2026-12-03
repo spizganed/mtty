@@ -93,7 +93,7 @@ fn set_if(o: &mut Map<String, Value>, k: &str, v: Option<String>) {
 /// (native subagents inherit `parent_harness`; cross-harness `mtty-delegate` and MCP `delegate` carry their target harness).
 /// Also links delegate result markers (`[mtty-delegate:<id>:<harness>]`).
 pub fn with_subagent_marks(items: Vec<Value>, parent_harness: Option<&str>) -> Vec<Value> {
-    static MARK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[mtty-delegate:(del-[\w-]+):([a-z_]+)\]").unwrap());
+    static MARK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[mtty-delegate:(del-[0-9A-Za-z_-]+):([a-z_]+)\]").unwrap());
     items
         .into_iter()
         .map(|mut i| {

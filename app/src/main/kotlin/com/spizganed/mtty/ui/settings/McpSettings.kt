@@ -40,7 +40,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /*
- * MCP servers and CLI settings of an agent in Settings (Agents, an agent): Claude Code and Antigravity (mttyd mcp.mjs, agent-config.mjs).
+ * MCP servers and CLI settings of an agent in Settings (Agents, an agent): Claude Code and Antigravity (mttyd `settings/mcpconf.rs`, `settings/agentcfg.rs`).
  * Both pages edit the agent's own files, so they never touch a running chat: the agent reads them when a chat starts.
  * mttyd never sends a secret value. A saved key shows "Keep existing"; an untouched one goes back as null, and mttyd keeps its value.
  * Reference: the MCP page of Claude Desktop (Settings, Developer) and `claude mcp` (list, add, remove).
@@ -257,7 +257,7 @@ private fun StringListEditor(header: String, items: List<String>, hint: String, 
     if (adding) TextAlert(header, "", hint, "Add", { if (it.isNotEmpty() && it !in items) onChange(items + it) }) { adding = false }
 }
 
-/** The safe settings of [harness] (agent-config.mjs): each field by its type. A change saves at once; mttyd answers with the new state. */
+/** The safe settings of [harness] (`settings/agentcfg.rs`): each field by its type. A change saves at once; mttyd answers with the new state. */
 @Composable
 internal fun AgentConfigPage(mttyd: Mttyd, harness: String) {
     LaunchedEffect(harness) { mttyd.loadAgentConfig(harness) }

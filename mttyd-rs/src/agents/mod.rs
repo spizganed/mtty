@@ -51,7 +51,7 @@ pub fn keep_prev(f: &str) -> String {
     format!("{{ tail -c 200000 {f}.stream > {f}.stream.prev; mv -f {f}.err {f}.err.prev; }} 2>/dev/null; ")
 }
 
-static PLAIN_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w./+:@%=-]+$").unwrap());
+static PLAIN_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_./+:@%=-]+$").unwrap());
 
 /// A word for the shell: as it is when it has no special character, else in single quotes.
 pub fn sq(s: &str) -> String {

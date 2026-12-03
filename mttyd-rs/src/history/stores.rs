@@ -282,7 +282,7 @@ pub fn agy_folders(uris: &str) -> Vec<String> {
 /// Epoch ms of an Antigravity time ("2026-11-20 03:51:01.227928738+00:00": nanoseconds), or 0.
 pub fn agy_time(t: &str) -> i64 {
     static R: OnceLock<Regex> = OnceLock::new();
-    let r = R.get_or_init(|| Regex::new(r"^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:?\d\d)?$").unwrap());
+    let r = R.get_or_init(|| Regex::new(r"^([0-9]{4}-[0-9][0-9]-[0-9][0-9])[ T]([0-9][0-9]:[0-9][0-9]:[0-9][0-9])(\.[0-9]+)?(Z|[+-][0-9][0-9]:?[0-9][0-9])?$").unwrap());
     let Some(m) = r.captures(t.trim()) else { return 0 };
     // Milliseconds only: the nanoseconds are cut.
     let frac = m.get(3).map(|f| f.as_str().chars().take(4).collect::<String>()).unwrap_or_default();
@@ -295,7 +295,7 @@ pub fn agy_time(t: &str) -> i64 {
 /// transcript: History reads that one. `at` (ms) dates a session with no updatedAt.
 pub fn acp_listed_chats(harness: &str, sessions: &Value, known: impl Fn(&str) -> bool, at: i64) -> Vec<Value> {
     static R: OnceLock<Regex> = OnceLock::new();
-    let id_ok = R.get_or_init(|| Regex::new(r"^[\w.-]{1,120}$").unwrap());
+    let id_ok = R.get_or_init(|| Regex::new(r"^[0-9A-Za-z_.-]{1,120}$").unwrap());
     static W: OnceLock<Regex> = OnceLock::new();
     let ws = W.get_or_init(|| Regex::new(r"\s+").unwrap());
     sessions.as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(|x| {

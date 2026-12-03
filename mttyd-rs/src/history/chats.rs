@@ -290,7 +290,7 @@ fn agy_chats(env: &Env) -> Vec<ChatFile> {
         let mut st = c.prepare("SELECT conversation_id, title, preview, workspace_uris, last_modified_time FROM conversation_summaries WHERE nesting_depth = 0 AND step_count > 0 ORDER BY last_modified_time DESC LIMIT 200")?;
         let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?)))?;
         Ok(rows.flatten().filter_map(|(id, title, preview, uris, at)| {
-            if !re(&R, r"^[\w-]{1,80}$").is_match(&id) || chat_dir.join(format!("{id}.jsonl")).exists() {
+            if !re(&R, r"^[0-9A-Za-z_-]{1,80}$").is_match(&id) || chat_dir.join(format!("{id}.jsonl")).exists() {
                 return None;
             }
             let t = title.filter(|t| !t.is_empty()).or(preview.filter(|t| !t.is_empty()))?;

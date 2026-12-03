@@ -19,7 +19,7 @@ import android.os.Build
 /**
  * Scheduled chats with the app closed. One alarm waits for the next run of all schedules. The alarm starts [LinkService],
  * which starts mttyd; the app then sends `schedule-wake` with the alarm time, and mttyd runs each due schedule (a schedule
- * that never ran before is due too, see `schedule-wake` in server.js).
+ * that never ran before is due too, see `schedule-wake` in `settings/mod.rs` of mttyd).
  * With the permission "Alarms and reminders" the alarm is exact and fires in Doze too. Without it Android may delay it by
  * some minutes. After a restart of the phone no alarm is left until the app opens (mtty has no boot receiver).
  */

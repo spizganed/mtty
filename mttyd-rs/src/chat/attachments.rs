@@ -27,7 +27,7 @@ const MATCH_MS: i64 = 30 * 60 * 1000;
 
 /// The words of a user message, without image marks of a terminal ("[Image #1]") and @path mentions.
 pub fn plain_text(text: &str) -> String {
-    static IMG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[Image #\d+\]").unwrap());
+    static IMG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[Image #[0-9]+\]").unwrap());
     static AT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(^|\s)@\S+").unwrap());
     let a = IMG.replace_all(text, " ");
     // The JavaScript regex consumes the space before each mention; run it until no mention is left.

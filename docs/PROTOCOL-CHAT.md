@@ -1,7 +1,7 @@
 # mttyd protocol: chat
 
 This file is the reference for the chat part of `PROTOCOL.md`: the items of a `chat` message and the rules for images that the user sends.
-The `caps` of each agent are in `PROTOCOL.md` (`sessions`) and come from `mttyd/agents.js`. The `subagent` request and its reply are in `PROTOCOL.md` too.
+The `caps` of each agent are in `PROTOCOL.md` (`sessions`) and come from `mttyd-rs/src/agents/table.rs`. The `subagent` request and its reply are in `PROTOCOL.md` too.
 
 ## Chat items
 

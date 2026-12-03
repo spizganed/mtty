@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use std::path::Path;
 use std::sync::LazyLock;
 
-static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w.-]{1,120}$").unwrap());
+static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_.-]{1,120}$").unwrap());
 static DOTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\.+$").unwrap());
 
 /// One entry of the file for one session row `s`, with its conversation id [id] (none: no id known). [extra] adds fields.

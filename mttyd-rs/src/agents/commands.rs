@@ -104,7 +104,7 @@ fn pi_adapter(cfg: &Config, own: &str, o: &Opts, mono: bool) -> Result<String> {
 
 /// pi thinking levels. The level applies to models that can reason; pi ignores it for the others.
 pub const PI_EFFORTS: [&str; 6] = ["off", "minimal", "low", "medium", "high", "xhigh"];
-static PI_MODEL_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w./:-]{1,120}$").unwrap());
+static PI_MODEL_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_./:-]{1,120}$").unwrap());
 
 pub fn omp_sh(cfg: &Config) -> PathBuf {
     conf(cfg).join("omp.sh")
@@ -176,7 +176,7 @@ fn oc_budget(effort: &str) -> u32 {
         _ => 16000,
     }
 }
-static OC_MODEL_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w./-]{1,80}$").unwrap());
+static OC_MODEL_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_./-]{1,80}$").unwrap());
 static OC_RESUME_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^ses_[A-Za-z0-9]+$").unwrap());
 
 /// A short stable name for a config body: two windows with other models must not share one file.
@@ -224,7 +224,7 @@ pub fn opencode_command(cfg: &Config, model: Option<&str>, effort: Option<&str>,
 pub const CODEX_ALL_EFFORTS: [&str; 6] = ["low", "medium", "high", "xhigh", "max", "ultra"];
 pub const CODEX_EFFORTS: [&str; 4] = ["low", "medium", "high", "xhigh"];
 static CODEX_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9a-f-]{36}$").unwrap());
-static CODEX_MODEL_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w./:-]{1,80}$").unwrap());
+static CODEX_MODEL_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_./:-]{1,80}$").unwrap());
 
 /// Codex's own models and their effort levels: Codex keeps them in ~/.codex/models_cache.json (it fills it after a sign-in).
 pub fn codex_own_models(cfg: &Config) -> Vec<Value> {
@@ -286,8 +286,8 @@ pub fn codex_command(cfg: &Config, model: Option<&str>, effort: Option<&str>, mo
     Ok(format!("{base} -m {model}{id}"))
 }
 
-static HERMES_MODEL_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w./:-]{1,80}(\[1m\])?$").unwrap());
-static ID80: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w-]{1,80}$").unwrap());
+static HERMES_MODEL_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_./:-]{1,80}(\[1m\])?$").unwrap());
+static ID80: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_-]{1,80}$").unwrap());
 
 /// The Hermes terminal. A model id of the ACP list is "<provider>:<model>": the terminal takes the two parts as --provider
 /// and -m. With no model, Hermes uses model.default of ~/.hermes/config.yaml.

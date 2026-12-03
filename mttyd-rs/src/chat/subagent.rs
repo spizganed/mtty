@@ -17,8 +17,8 @@ use std::sync::{Arc, LazyLock};
 /// Items of the subagent view (the same cap as the chat on a reset).
 const MAX_HISTORY: usize = 400;
 
-static TOOL_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w-]{1,100}$").unwrap());
-static RESUMED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\\?"resumedAgentId\\?":\s*\\?"([\w-]{1,100})"#).unwrap());
+static TOOL_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_-]{1,100}$").unwrap());
+static RESUMED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\\?"resumedAgentId\\?":\s*\\?"([0-9A-Za-z_-]{1,100})"#).unwrap());
 
 /// The chat items of one transcript line, with the images of the feed of `session` (a delegate transcript has the same shape).
 pub fn feed_items(hub: &Hub, session: &str, line: &str) -> Vec<Value> {

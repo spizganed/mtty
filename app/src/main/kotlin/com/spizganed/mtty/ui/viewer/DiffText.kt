@@ -187,7 +187,7 @@ object DiffText {
     /**
      * The old and new text of an edit tool call, or null for another tool. Edit: old_string and new_string. Write: no old text.
      * MultiEdit: the old texts and the new texts of [edits] (a JSON array text), each side joined by a line end.
-     * mttyd maps the edit calls of every agent to these three (acp-bridge.mjs, tools.js).
+     * mttyd maps the edit calls of every agent to these three (`acp_bridge/pure.rs`, `chat/tools.rs`).
      */
     fun editTexts(name: String, input: Map<String, String>): Pair<String, String>? = when (name) {
         "Edit" -> input["new_string"]?.let { (input["old_string"] ?: "") to it }

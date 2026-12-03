@@ -55,7 +55,7 @@ Exit code 0 on success, 1 when the app says no, 3 when mttyd does not answer. It
 
 ## systemctl
 
-`systemctl` and `journalctl` in the Linux system are mtty commands (`mttyd/mtty-systemctl.mjs`; `docs/ARCHITECTURE.md`, "systemctl with no systemd"). `systemctl start <unit>` adds the unit as a service with the id of the unit name (`postgresql@18-main` gives `postgresql-18-main`) and starts it. `enable` sets `autostart = true`; `--now` also starts it. `journalctl -u <unit> [-n N] [-f]` shows its log.
+`systemctl` and `journalctl` in the Linux system are mtty commands (`mttyd-rs/src/cli/systemctl.rs`; `docs/ARCHITECTURE.md`, "systemctl with no systemd"). `systemctl start <unit>` adds the unit as a service with the id of the unit name (`postgresql@18-main` gives `postgresql-18-main`) and starts it. `enable` sets `autostart = true`; `--now` also starts it. `journalctl -u <unit> [-n N] [-f]` shows its log.
 
 ## Logs
 

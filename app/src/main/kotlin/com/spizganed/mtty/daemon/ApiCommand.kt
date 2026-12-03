@@ -26,7 +26,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * The calls of `mtty-api` (mttyd/mtty-api.mjs): the phone from a shell. [run] answers {ok, text?, data?, error?}.
+ * The calls of `mtty-api` (`mttyd-rs/src/cli/api.rs`): the phone from a shell. [run] answers {ok, text?, data?, error?}.
  * Android lets an app read the clipboard only while it is in front, so `clipboard-get` can fail with mtty in the background.
  */
 object ApiCommand {

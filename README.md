@@ -48,7 +48,7 @@ A phone is a small ARM computer, and Android runs on the Linux kernel. Only the 
 - **The Linux system** is a real ARM64 distribution in the app folder: `apt`, `git`, `node`, compilers. Nothing is faked.
 - **[fastroot](tools/fastroot/README.md)** makes the programs see that folder as `/`. It needs no root and no unlocked phone.
   It patches the system calls instead of tracing them, so file work is many times faster than proot, the usual no-root tool, which traces each system call (`find` 86x, git 4 to 8x).
-- **mttyd** (the mtty service) runs inside the system. It starts each agent in its own session, follows its chat and questions, and sends them to the app. Chat runs through the agent's own protocol: Claude Code with `claude -p` (stream-json), OpenCode with `opencode acp`, Codex through its ACP adapter, Antigravity, Hermes, Cursor, Grok and DeepSeek through `acp-bridge.mjs`, pi and Oh My Pi through `pi-rpc-bridge.mjs`. The terminal is a plain terminal: mttyd does not read the screen.
+- **mttyd** (the mtty service, one static Rust binary) runs inside the system. It starts each agent in its own session, follows its chat and questions, and sends them to the app. Chat runs through the agent's own protocol: Claude Code with `claude -p` (stream-json), OpenCode with `opencode acp`, Codex through its ACP adapter, Antigravity, Hermes, Cursor, Grok and DeepSeek through the ACP bridge (`mttyd acp-bridge`), pi and Oh My Pi through `pi-rpc-bridge.mjs`. The terminal is a plain terminal: mttyd does not read the screen.
 - **The app** draws the chat, the terminal (our own) and the settings.
 
 ## What you can do
@@ -84,7 +84,7 @@ Bug reports with logs help the most. [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md
 
 ## Parts
 
-`app/` (Android app, Kotlin, Compose), `mttyd/` (daemon inside the Linux system, Node), `term/` (terminal core, submodule), `tools/` (fastroot submodule, native build scripts, PTY host), `setup/`, `scripts/`, `docs/`, `art/`.
+`app/` (Android app, Kotlin, Compose), `mttyd-rs/` (the daemon inside the Linux system, Rust), `mttyd/` (its helper files: shell hooks, modules, the pi bridge, prebuilt helpers), `term/` (terminal core, submodule), `tools/` (fastroot submodule, native build scripts, PTY host), `setup/`, `scripts/`, `docs/`, `art/`.
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the parts and flows. [docs/PROTOCOL.md](docs/PROTOCOL.md) lists the messages between the app and mttyd.
 

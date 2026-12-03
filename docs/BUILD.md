@@ -7,7 +7,8 @@ This guide builds the app from a clean clone. The build runs on arm64 Linux: an 
 - arm64 Linux. The terminal core builds with an arm64 Zig, which the build script downloads, so an x86 PC cannot build it yet. The PTY host comes prebuilt (`mttyd/prebuilt`).
 - In mtty itself: install the module "Android app builds" (Tools, Modules) for JDK 21, the SDK in `~/android-sdk` and an aapt2 that runs on arm64. The aapt2 of a stock SDK runs on x86 only.
 - JDK 21 and the Android SDK (platform 37). Set `ANDROID_HOME`, or write `sdk.dir=<path>` into `local.properties`.
-- `git`, `curl`, `tar`, `unzip`, `python3`, `strip`, `make`, `gcc`, `sha256sum` and Node 22.
+- `git`, `curl`, `tar`, `unzip`, `python3`, `strip`, `make`, `gcc`, `file`, `sha256sum` and Node 22 (for the pi bridge tests).
+- Rust with rustup (`~/.cargo/bin/cargo`), the target `aarch64-unknown-linux-musl` and `musl-gcc`. `setup/pack-mttyd.sh` builds mttyd as a static binary with them.
 - About 2 GB of free space. The first build of the terminal core downloads about 700 MB and takes about 7 minutes.
 
 ## Steps
@@ -19,14 +20,14 @@ bash tools/libghostty/build.sh android   # the terminal core: app/src/main/jniLi
 make -C tools/fastroot CC=gcc install-app # fastroot: libfastroot.so and the launcher
 sh tools/fetch-xvfb.sh                    # the X server of the desktop (checks SHA256SUMS)
 sh tools/fetch-mtty-sync.sh               # the mtty sync daemon (checks a fixed sha256)
-sh setup/pack-mttyd.sh                    # mttyd into the app assets
+sh setup/pack-mttyd.sh                    # builds mttyd (Rust, static) and packs it into the app assets
 sh gradlew assembleDebug                  # app/build/outputs/apk/debug/mtty-debug.apk
 ```
 
 With the cross compiler (`aarch64-linux-gnu-gcc`, the Makefile default), leave out `CC=gcc`.
 Cloned with no submodules? Run `git submodule update --init`.
 
-Run `sh setup/pack-mttyd.sh` again after each change in `mttyd/`. Run the fastroot step again after a change in `tools/fastroot`.
+Run `sh setup/pack-mttyd.sh` again after each change in `mttyd-rs/` or `mttyd/`. `MTTYD_BIN=<file>` packs a binary built elsewhere (it must be static). Run the fastroot step again after a change in `tools/fastroot`.
 
 ## Install
 
@@ -39,13 +40,14 @@ The debug build is the app `com.spizganed.mtty.dev` ("mtty dev"). It installs be
 ## Tests
 
 ```sh
-node mttyd/run-tests.mjs                  # mttyd: about 350 tests, under 1 minute; its temp folders go at the end
+cargo test --manifest-path mttyd-rs/Cargo.toml   # mttyd (Rust)
+node --test mttyd/pi-rpc-bridge.test.js mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js   # the Node parts of mttyd
 bash tools/libghostty/build.sh host       # once: the host library that the terminal tests load
 sh gradlew :app:testDebugUnitTest :term:testDebugUnitTest
 sh scripts/docs-lint.sh                   # each path in the docs exists
 ```
 
-The check workflow (`.github/workflows/check.yml`) runs the mttyd tests and the docs lint (with no path check) on each push and pull request.
+The check workflow (`.github/workflows/check.yml`) runs the Rust and Node mttyd tests and the docs lint (with no path check) on each push and pull request.
 
 ## Release build
 

@@ -1,7 +1,7 @@
 # Protocol: Settings and storage messages
 
-This file adds to `PROTOCOL.md`. It lists the messages of the Settings screens. Facts come from `mttyd/server.js` (`handlers`) and the
-decoders in `Mttyd.kt` and `StorageClient.kt`. `mttyd/protocol.test.js` fails when a message is missing here and in `PROTOCOL.md`.
+This file adds to `PROTOCOL.md`. It lists the messages of the Settings screens. Facts come from the `handle` function of each module in `mttyd-rs/src` (`settings/mod.rs`, `agents/mod.rs`, `history/mod.rs`) and the
+decoders in `Mttyd.kt` and `StorageClient.kt`.
 
 ## App to mttyd
 
@@ -28,11 +28,10 @@ decoders in `Mttyd.kt` and `StorageClient.kt`. `mttyd/protocol.test.js` fails wh
 | `storage-safe` | | Lists the safe cleans that have something to remove: `storage-safe`, growing until `done`. |
 | `storage-clean` | `id` (`pip`, `gradle-logs`, `claude-tmp`) | Removes what that safe clean names now (mttyd finds the paths itself) and answers `storage-cleaned`. |
 | `tmp-clean-state` | | Answers `tmp-clean`. |
-| `tmp-clean` | `off` (true: no auto clean), `now` (true: clean now) | Changes the auto clean of `/tmp` and the other leftovers (`tmpclean.js`, `~/.config/mtty/tmp-clean.json`). The auto clean runs a minute after mttyd starts and then every hour (entries untouched for 6 h), and when the last session closes (1 h). It keeps what a process holds open, sockets, pipes, locks, the folders of tmux and X, `mtty-attach`, the bridge transcripts and the `claude-0` folders of the open chats. The same run removes the `session-env` folders of Claude Code older than a day (not of an open chat), the status files of sessions closed for 7 days, and the `.deb` files of `/var/cache/apt/archives` when no process holds a file in `/var/lib/dpkg`. Answers `tmp-clean`, and again when a clean that `now` started ends. |
-| `cpu-profile` | `secs` (1 to 120, 20 by default) | Profiles the CPU of mttyd for that long (`node:inspector`). Answers `cpu-profile` with `file`: a `.cpuprofile` in `~/.cache/mtty` (Chrome DevTools opens it; `node mttyd/profile-top.mjs <file>` lists the functions by own and total time), or `error`. |
+| `tmp-clean` | `off` (true: no auto clean), `now` (true: clean now) | Changes the auto clean of `/tmp` and the other leftovers (`settings/tmpclean.rs`, `~/.config/mtty/tmp-clean.json`). The auto clean runs a minute after mttyd starts and then every hour (entries untouched for 6 h), and when the last session closes (1 h). It keeps what a process holds open, sockets, pipes, locks, the folders of tmux and X, `mtty-attach`, the bridge transcripts and the `claude-0` folders of the open chats. The same run removes the `session-env` folders of Claude Code older than a day (not of an open chat), the status files of sessions closed for 7 days, and the `.deb` files of `/var/cache/apt/archives` when no process holds a file in `/var/lib/dpkg`. Answers `tmp-clean`, and again when a clean that `now` started ends. |
 | `tools-info` | `fresh` | Asks for the version, the newest version, the sign-in state and the size of each installed agent and module. mttyd sends one `tools-info` for each, as each is ready. It keeps an agent answer for 10 min; `fresh` asks again. |
 | `schedules` | | Answers `schedules`. |
-| `schedule-save` | `schedule`: `{ id, name, cwd, harness, model, prompt, repeat (once, daily, weekdays, hours), at (HH:MM; once: YYYY-MM-DDTHH:MM), every (hours), on }` | Adds or replaces a scheduled chat (`schedules.js`, `~/.config/mtty/schedules.json`). A schedule that cannot run gives an error. Every client gets `schedules`. |
+| `schedule-save` | `schedule`: `{ id, name, cwd, harness, model, prompt, repeat (once, daily, weekdays, hours), at (HH:MM; once: YYYY-MM-DDTHH:MM), every (hours), on }` | Adds or replaces a scheduled chat (`settings/schedules.rs`, `~/.config/mtty/schedules.json`). A schedule that cannot run gives an error. Every client gets `schedules`. |
 | `schedule-remove` | `id` | Removes a scheduled chat. Every client gets `schedules`. |
 | `schedule-wake` | `at` (ms) | Sent by the app when its alarm (`ScheduleAlarm.kt`) started it at `at`. Runs each due schedule; a schedule that never ran counts as due from `at` minus 60 s. No answer. |
 | `schedule-run` | `id` | Runs a scheduled chat now: a new chat with its prompt (chat only when the agent can). Every client gets `schedules`. |
@@ -47,7 +46,6 @@ decoders in `Mttyd.kt` and `StorageClient.kt`. `mttyd/protocol.test.js` fails wh
 | `agy-orchestrator` | `planner`, `executor`, `planners` (list of planner strings), `executors` (list of executor strings) |
 | `agent-login` | `id`, `kind` (`terminal`), `session` | Opens the sign-in terminal session in the app |
 | `ocauth-list` | `lines`: the text lines of the OpenCode accounts list |
-| `local-gone` | `model`: a custom model that was removed |
 | `storage` | `path`, `parent`, `entries`: `{ name, path, bytes, dir }`, `done`, `total`, `free`, `error`, `at` (ms of the oldest size) |
 | `storage-caches` | `items`: `{ path, label, project, bytes }`, `done`, `at` |
 | `storage-safe` | `items`: `{ id, label, detail, count, bytes }`, `done` |
@@ -55,7 +53,6 @@ decoders in `Mttyd.kt` and `StorageClient.kt`. `mttyd/protocol.test.js` fails wh
 | `tools-info` | `kind` (`agent`, `module`), `id`, `version` (null: unknown), `latest` (the newest npm version, null: unknown), `update` (`latest` is higher), `signedIn` (true, false, or null when mttyd cannot tell: it only checks that a login file or key is there), `bytes` (size of the program on disk) |
 | `storage-deleted` | `path`, `freed` (bytes) |
 | `tmp-clean` | `off`, `running`, `last`: `{ count, bytes, at, why }` (`why`: `hourly`, `closed`, `manual`), or null before the first clean |
-| `cpu-profile` | `file`: the path of the profile |
 | `schedules` | `list`: the schedules of `schedule-save`, each with `last` (ms of the last run, 0: none) and `next` (ms of the next run, null: none) |
 
 ## Other

@@ -42,7 +42,7 @@ pub fn safe_id(s: &str) -> bool {
 }
 
 fn safe_model(s: &str) -> bool {
-    Regex::new(r"^[\w./:@-]{1,100}(\[1m\])?$").unwrap().is_match(s)
+    Regex::new(r"^[0-9A-Za-z_./:@-]{1,100}(\[1m\])?$").unwrap().is_match(s)
 }
 
 fn safe_effort(s: &str) -> bool {
@@ -90,7 +90,7 @@ fn uuid() -> String {
 
 /// `[mtty-delegate:<id>:<harness>]` markers in a text: (id, harness) pairs.
 fn markers(text: &str) -> Vec<(String, String)> {
-    let re = Regex::new(r"\[mtty-delegate:(del-[\w-]+):([a-z_]+)\]").unwrap();
+    let re = Regex::new(r"\[mtty-delegate:(del-[0-9A-Za-z_-]+):([a-z_]+)\]").unwrap();
     re.captures_iter(text).map(|c| (c[1].to_string(), c[2].to_string())).collect()
 }
 

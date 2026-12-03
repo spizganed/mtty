@@ -40,7 +40,7 @@ fn base(a: &str) -> &str {
 /// True when `args` run an agent. An interpreter (node, python, bun) runs the script that names the agent.
 pub fn is_agent(args: &[String]) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
-    let interp = R.get_or_init(|| Regex::new(r"^(node|nodejs|bun|python[\d.]*|deno)$").unwrap());
+    let interp = R.get_or_init(|| Regex::new(r"^(node|nodejs|bun|python[0-9.]*|deno)$").unwrap());
     let first = args.first().map(|a| base(a)).unwrap_or("");
     if AGENTS.contains(&first) {
         return true;
@@ -88,7 +88,7 @@ pub struct ClaudeProc {
 /// The process files of a Claude Code config folder.
 pub fn claude_processes(config_dir: &Path) -> Vec<ClaudeProc> {
     static R: OnceLock<Regex> = OnceLock::new();
-    let name = R.get_or_init(|| Regex::new(r"^\d+\.json$").unwrap());
+    let name = R.get_or_init(|| Regex::new(r"^[0-9]+\.json$").unwrap());
     let dir = config_dir.join("sessions");
     let mut out = Vec::new();
     for f in crate::util::safe_list(&dir) {
@@ -113,7 +113,7 @@ pub fn ids_in_args(args: &[String]) -> Vec<String> {
     static ID: OnceLock<Regex> = OnceLock::new();
     static UUID: OnceLock<Regex> = OnceLock::new();
     static EQ: OnceLock<Regex> = OnceLock::new();
-    let id = ID.get_or_init(|| Regex::new(r"^[\w-]{8,100}$").unwrap());
+    let id = ID.get_or_init(|| Regex::new(r"^[0-9A-Za-z_-]{8,100}$").unwrap());
     let uuid = UUID.get_or_init(|| Regex::new(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$").unwrap());
     let eq = EQ.get_or_init(|| Regex::new(r"^(--resume|--session-id|--session)=(.+)$").unwrap());
     let flags = ["--resume", "-r", "--session-id", "--session", "-s", "resume"];

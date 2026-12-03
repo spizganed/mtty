@@ -23,7 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 
 /*
- * The skills of an agent in Settings (Agents, an agent, Skills): the SKILL.md folders that the agent reads (mttyd skills.mjs).
+ * The skills of an agent in Settings (Agents, an agent, Skills): the SKILL.md folders that the agent reads (mttyd `settings/skills.rs`).
  * A skill page shows who starts it, the switch "only by /name" where the agent reads it (Claude Code), and the SKILL.md text.
  * Reference: the skills page of claude.ai (Customize, Skills): a list with a switch for each skill and a "..." menu.
  */

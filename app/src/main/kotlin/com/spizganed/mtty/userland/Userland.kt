@@ -388,15 +388,15 @@ class Userland(internal val context: Context) {
     val mttydDied get() = daemon.mttydDied
 
     /**
-     * Starts mttyd in the installed userland, if it does not run. The app's mttyd (server.js and node_modules,
-     * node-pty built for arm64 glibc) is assets/mttyd.tar; each start unpacks it again, so an app update updates it.
+     * Starts mttyd in the installed userland, if it does not run. The app's mttyd (the static binary and its helpers,
+     * the shell hooks) is assets/mttyd.tar; each start unpacks it again, so an app update updates it.
      * Returns mttyd's token when mttyd answers on its port, or null if it does not answer in 15 s.
      */
     suspend fun startMttyd(): String? = daemon.startMttyd()
 
     /**
-     * Settings, Restart mttyd: a hung mttyd stops and starts again. The sessions keep running: tmux and the PTY host
-     * are their own processes, and the new mttyd finds them. Returns the token, or null when it does not answer.
+     * Settings, Restart mttyd: a hung mttyd stops and starts again. The sessions keep running: the PTY host
+     * is its own process, and the new mttyd finds its sessions. Returns the token, or null when it does not answer.
      */
     suspend fun restartMttyd(): String? = daemon.restartMttyd()
 
@@ -404,12 +404,12 @@ class Userland(internal val context: Context) {
     fun syncTimeZoneNow(id: String? = null) = daemon.syncTimeZoneNow(id)
 
     /**
-     * Stops mttyd and its tmux sessions: SIGTERM to node. pkill reaches only the app's own processes.
+     * Stops mttyd: SIGTERM to the daemon. pkill reaches only the app's own processes.
      */
     fun stopMttyd() = daemon.stopMttyd()
 
     /**
-     * Stops everything this app runs in the userland: mttyd, tmux and the agents. Unlike [stopMttyd] it also stops an
+     * Stops everything this app runs in the userland: mttyd, the PTY host and the agents. Unlike [stopMttyd] it also stops an
      * mttyd that outlived the app. pkill reaches only the app's own processes.
      */
     fun stopAll() = daemon.stopAll()

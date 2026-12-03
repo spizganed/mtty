@@ -158,7 +158,7 @@ fn agent_login(cfg: &Config, id: &str) -> Option<String> {
 }
 
 pub const OC_PATH: &str = "export PATH=\"$HOME/.opencode/bin:$PATH\"";
-static TARGET_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w .+\-/:()]{1,80}$").unwrap());
+static TARGET_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_ .+\-/:()]{1,80}$").unwrap());
 
 /// The login command of an agent, or of a Claude Code account (its harness: claude, claude_<id>).
 pub fn login_command(cfg: &Config, id: &str, target: Option<&str>, action: Option<&str>) -> Result<Option<String>> {

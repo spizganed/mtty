@@ -4,9 +4,9 @@ How mtty runs pi (`pimono`) and Oh My Pi (`omp`) with no terminal screen. Source
 
 ## The parts
 
-- `mttyd/pi-rpc-bridge.mjs` runs `<omp.sh|pimono.sh> --mode rpc --session-dir "$MTTY_STATUS.pi"` (plus `--model`, `--thinking`, `-c`). It emits the Claude `stream-json` shape to mttyd (`piHeadlessCommand` in `server.js`).
-- The chat is the session file that pi writes to the session folder of the window. History and chat only read the same store (`piItems`).
-- Live text and usage come from the bridge stdout stream (`headlessState`). Terminal mode runs as a plain terminal with no extension.
+- `mttyd/pi-rpc-bridge.mjs` runs `<omp.sh|pimono.sh> --mode rpc --session-dir "$MTTY_STATUS.pi"` (plus `--model`, `--thinking`, `-c`). It emits the Claude `stream-json` shape to mttyd (`pi_headless_command` in `agents/commands.rs`).
+- The chat is the session file that pi writes to the session folder of the window. History and chat only read the same store (`pi_items` in `history/items.rs`).
+- Live text and usage come from the bridge stdout stream (`StreamState` in `chat/headless.rs`). Terminal mode runs as a plain terminal with no extension.
 
 ## The stream
 

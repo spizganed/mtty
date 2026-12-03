@@ -874,7 +874,7 @@ fun RowMoreButton(label: String, onClick: () -> Unit) {
 }
 
 /**
- * The icon of a project (`Project.icon`, found by mttyd/projecticon.js): the picture, cropped to a rounded square. With no
+ * The icon of a project (`Project.icon`, found by mttyd `settings/projecticon.rs`): the picture, cropped to a rounded square. With no
  * icon, or while it loads, [fallback] shows (nothing by default), so a row keeps its look.
  */
 @Composable

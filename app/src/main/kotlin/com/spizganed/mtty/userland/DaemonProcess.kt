@@ -20,6 +20,11 @@ import java.io.File
 /**
  * Starts, monitors, restarts, and stops the mttyd daemon inside the userland.
  */
+/** The daemon binary in the userland (`mttyd-rs`, packed by setup/pack-mttyd.sh). */
+private const val DAEMON = "/opt/mtty/mttyd/mttyd"
+/** pkill patterns of the daemon: the binary (the end of its command line), and the Node mttyd of app versions before 2.0. */
+private val DAEMON_PATTERNS = listOf("$DAEMON$", "node server.js")
+
 internal class DaemonProcess(private val u: Userland) {
     private var mttyd: Process? = null
     /** The mttyd processes that the app ends itself: their SIGKILL is no sign of Android's child process limit. */
@@ -52,6 +57,14 @@ internal class DaemonProcess(private val u: Userland) {
     }
 
     /** The SHA-1 of the packed mttyd tar, once per process (startMttydOnce). */
+    /**
+     * Stops the daemon: the Rust binary, and a Node mttyd of an app version before 2.0 that still holds the port.
+     * The binary pattern ends at the binary name: its bridge children (`mttyd acp-bridge ...`) keep running, as the
+     * chats of the PTY host do.
+     */
+    private fun killDaemons() {
+        for (pattern in DAEMON_PATTERNS) Logs.tryLog("Userland", "pkill of $pattern") { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
+    }
     @Volatile private var packedTarSha: ByteArray? = null
 
     /** True after mttyd ended by itself (a crash, a kill), until App starts it again. */
@@ -76,28 +89,28 @@ internal class DaemonProcess(private val u: Userland) {
     }.getOrDefault(false)
 
     /**
-     * Starts mttyd in the installed userland, if it does not run. The app's mttyd (server.js and node_modules,
-     * node-pty built for arm64 glibc) is assets/mttyd.tar; each start unpacks it again, so an app update updates it.
+     * Starts mttyd in the installed userland, if it does not run. The app's mttyd (the static binary, its helpers and
+     * the shell hooks) is assets/mttyd.tar; each start unpacks it again, so an app update updates it.
      * Returns mttyd's token when mttyd answers on its port, or null if it does not answer in 15 s.
      */
     suspend fun startMttyd(): String? = mttydLock.withLock { startMttydOnce() }
 
     /**
-     * Settings, Restart mttyd: a hung mttyd stops and starts again. The sessions keep running: tmux and the PTY host
-     * are their own processes, and the new mttyd finds them. Returns the token, or null when it does not answer.
+     * Settings, Restart mttyd: a hung mttyd stops and starts again. The sessions keep running: the PTY host
+     * is its own process, and the new mttyd finds its sessions. Returns the token, or null when it does not answer.
      */
     suspend fun restartMttyd(): String? = mttydLock.withLock {
         withContext(Dispatchers.IO) {
             mttyd?.let { ownStops += it }
             mttyd = null
-            Logs.tryLog("Userland", "pkill of mttyd") { ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor() }
+            killDaemons()
             var waited = 0
             while (portOpen() && waited < 40) { Thread.sleep(250); waited++ }
         }
         startMttydOnce()
     }
 
-    /** The app and the restart watch can both start mttyd: one start at a time, or two nodes race for the port. */
+    /** The app and the restart watch can both start mttyd: one start at a time, or two daemons race for the port. */
     private val mttydLock = kotlinx.coroutines.sync.Mutex()
 
     /**
@@ -143,10 +156,10 @@ internal class DaemonProcess(private val u: Userland) {
                 md.digest()
             }.also { packedTarSha = it }
             // A folder ~/.config/mtty/mttyd in the userland overrides the packed files, so mttyd changes with no
-            // reinstall: edit the files there, then `pkill -f "node server.js"`; the app starts mttyd again within 10 s.
-            // The tmux sessions keep running. node_modules stays the packed one.
+            // reinstall: edit the files there, then `pkill -f 'mttyd/mttyd$'`; the app starts mttyd again within 10 s.
+            // The PTY host sessions keep running.
             val overlay = File(u.root(d), "root/.config/mtty/mttyd")
-            val overlayFiles = if (overlay.isDirectory) overlay.walkTopDown().filter { it.isFile && "node_modules" !in it.path }.toList() else emptyList()
+            val overlayFiles = if (overlay.isDirectory) overlay.walkTopDown().filter { it.isFile }.toList() else emptyList()
             val sha = java.security.MessageDigest.getInstance("SHA-1").apply {
                 update(tarSha)
                 overlayFiles.sortedBy { it.path }.forEach { update("${it.path}:${it.length()}:${it.lastModified()}".toByteArray()) }
@@ -157,13 +170,13 @@ internal class DaemonProcess(private val u: Userland) {
             val changed = versionFile.takeIf { it.exists() }?.readText() != version
             if (changed) {
                 mttyd?.let { ownStops += it }
-                Logs.tryLog("Userland", "pkill of mttyd") { ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor() }
-                // A new node that binds before the old one let go of the port stops with "address in use", and the app
+                killDaemons()
+                // A new daemon that binds before the old one let go of the port stops with "address in use", and the app
                 // stays unconnected. Wait for the port itself, not for a fixed time.
                 var waited = 0
                 while (portOpen() && waited < 20) { Thread.sleep(250); waited++ }
             }
-            // A mttyd of the same version that still answers is the one to use: a second node could not bind anyway.
+            // A mttyd of the same version that still answers is the one to use: a second daemon could not bind anyway.
             if (mttyd?.isAlive != true && !portOpen()) {
                 val dir = File(u.root(d), "opt/mtty/mttyd").apply { deleteRecursively(); mkdirs() }
                 // /opt/mtty holds only the daemon: a folder of an older name (before the rename to mttyd) goes.
@@ -175,8 +188,12 @@ internal class DaemonProcess(private val u: Userland) {
                 tar.delete()
                 if (rc != 0) error("The unpack of mttyd failed (tar code $rc). Free some space.")
                 versionFile.writeText(version) // only after a good unpack: a failed one tries again at the next start
-                overlayFiles.forEach { f -> f.copyTo(File(dir, f.relativeTo(overlay).path).apply { parentFile?.mkdirs() }, overwrite = true) }
-                mttyd = u.nativeEnv(ProcessBuilder(u.linuxCmd(d, "/bin/bash", "-c", "cd /opt/mtty/mttyd && exec node server.js")))
+                // copyTo keeps no file mode: a program of the overlay (the daemon binary) gets its exec bit again.
+                overlayFiles.forEach { f ->
+                    val to = f.copyTo(File(dir, f.relativeTo(overlay).path).apply { parentFile?.mkdirs() }, overwrite = true)
+                    if (f.canExecute()) to.setExecutable(true, true)
+                }
+                mttyd = u.nativeEnv(ProcessBuilder(u.linuxCmd(d, "/bin/bash", "-c", "cd /opt/mtty/mttyd && MTTYD_DIR=/opt/mtty/mttyd exec $DAEMON")))
                     .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(Logs.file(u.context, "mttyd.log"))).start()
                     .also { pr ->
                         Thread {
@@ -192,7 +209,7 @@ internal class DaemonProcess(private val u: Userland) {
             Logs.e("Mttyd", "mttyd did not start", e)
             return@withContext null
         }
-        // The token file is there before the new node listens: the port is the sign that mttyd is ready.
+        // The token file is there before the new daemon listens: the port is the sign that mttyd is ready.
         val tSpawn = android.os.SystemClock.elapsedRealtime()
         // A start that never listens tests Linux again at the next start (selfTest).
         // Checked every 100 ms for up to 15 s: a check every 500 ms lost up to half a second of each start.
@@ -209,24 +226,24 @@ internal class DaemonProcess(private val u: Userland) {
     }
 
     /**
-     * Stops mttyd and its tmux sessions: SIGTERM to node. pkill reaches only the app's own processes.
+     * Stops mttyd: SIGTERM to the daemon. pkill reaches only the app's own processes.
      */
     fun stopMttyd() {
         val p = mttyd ?: return
         ownStops += p
-        ProcessBuilder("/system/bin/pkill", "-f", "node server.js").start().waitFor()
+        killDaemons()
         if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly()
         mttyd = null
     }
 
     /**
-     * Stops everything this app runs in the userland: mttyd, tmux and the agents. Unlike [stopMttyd] it also stops an
+     * Stops everything this app runs in the userland: mttyd, the PTY host and the agents. Unlike [stopMttyd] it also stops an
      * mttyd that outlived the app. pkill reaches only the app's own processes.
      */
     fun stopAll() {
         mttyd?.let { ownStops += it }
         mttyd = null
-        for (pattern in listOf("node server.js", "libfastroot.so")) Logs.tryLog("Userland", "pkill of $pattern") { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
+        for (pattern in DAEMON_PATTERNS + "libfastroot.so") Logs.tryLog("Userland", "pkill of $pattern") { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
         Thread.sleep(500)
     }
 }

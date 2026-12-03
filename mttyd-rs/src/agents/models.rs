@@ -20,10 +20,10 @@ pub fn parse_pi_model_table(text: &str) -> Vec<PiModel> {
 }
 
 static WIDE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\[1m\]$").unwrap());
-static DATED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-\d{8}$").unwrap());
+static DATED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-[0-9]{8}$").unwrap());
 static CLAUDE_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(claude-)?(opus|sonnet|haiku|fable)\b").unwrap());
-static VER2: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-(\d+)[-.](\d+)$").unwrap());
-static VER1: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-(\d+)$").unwrap());
+static VER2: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-([0-9]+)[-.]([0-9]+)$").unwrap());
+static VER1: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-([0-9]+)$").unwrap());
 
 fn upper_first(s: &str) -> String {
     let mut c = s.chars();
@@ -53,13 +53,13 @@ pub fn acp_model_label(name: &str, agent: &str) -> Value {
     json!({ "name": pretty, "group": group, "note": if wide { "1M context" } else { "" } })
 }
 
-static CLAUDE_SUB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^claude-subscription[\w-]*:").unwrap());
-static PROVIDER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w.-]+/").unwrap());
+static CLAUDE_SUB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^claude-subscription[0-9A-Za-z_-]*:").unwrap());
+static PROVIDER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_.-]+/").unwrap());
 static BRACKET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[.*\]$").unwrap());
 static MAKER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(Claude|Gemini) (\S)").unwrap());
-static TIERED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^gemini-(\d+(?:\.\d+)?)-([a-z]+)-tiered(?:-[a-z]+)?$").unwrap());
+static TIERED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^gemini-([0-9]+(?:\.[0-9]+)?)-([a-z]+)-tiered(?:-[a-z]+)?$").unwrap());
 static CLAUDE_START: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^claude-|^(opus|sonnet|haiku|fable)\b").unwrap());
-static CLAUDE_VER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-(\d+)-(\d+)(?:-\d+)?$").unwrap());
+static CLAUDE_VER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-([0-9]+)-([0-9]+)(?:-[0-9]+)?$").unwrap());
 
 /// "claude-opus-4-1-20250805" shows as "Opus 4.1" (usage.js prettyModel). A "provider/model" id shows the model only; a
 /// display name drops its maker prefix. Only a Claude id gets a made name; another id keeps its spelling.

@@ -18,8 +18,8 @@ pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 const SCRUB_ENV: &str = "MTTY_STATUS CLAUDE_CODE_ENTRYPOINT";
 
 static CONFIG_DIR_VAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"CLAUDE_CONFIG_DIR=(\S+)").unwrap());
-static MODEL_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w./:-]{1,100}$").unwrap());
-static RESUME_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w-]{8,64}$").unwrap());
+static MODEL_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_./:-]{1,100}$").unwrap());
+static RESUME_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_-]{8,64}$").unwrap());
 
 /// The options of a window start (the `opts` of the adapters).
 #[derive(Clone, Debug, Default)]

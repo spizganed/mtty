@@ -294,8 +294,8 @@ private fun java.io.InputStream.readBounded(max: Int): ByteArray {
     return out.toByteArray()
 }
 
-/** The largest file that mttyd takes in one upload (server.js MAX_UPLOAD). */
+/** The largest file that mttyd takes in one upload (`MAX_UPLOAD` in mttyd `chat/mod.rs`). */
 private const val UPLOAD_MAX = 20 * 1024 * 1024
 
-/** The prefix that mttyd puts before an uploaded file name (server.js, `upload`). */
+/** The prefix that mttyd puts before an uploaded file name (mttyd `chat/mod.rs`, `upload`). */
 private val UPLOAD_PREFIX = Regex("^[0-9a-f]{6}-")

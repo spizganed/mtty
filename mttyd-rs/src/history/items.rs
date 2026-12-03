@@ -139,7 +139,7 @@ pub fn codex_spawn_id(lines: &[String], tool: &str) -> Option<(String, Option<St
         let j = match &out { Value::String(s) => serde_json::from_str::<Value>(s).ok(), o => Some(o.clone()) };
         if let Some(id) = j.as_ref().and_then(|j| j.get("agent_id")).and_then(Value::as_str) {
             static R: OnceLock<Regex> = OnceLock::new();
-            if re(&R, r"^[\w-]{1,100}$").is_match(id) {
+            if re(&R, r"^[0-9A-Za-z_-]{1,100}$").is_match(id) {
                 let nick = j.as_ref().and_then(|j| j.get("nickname")).and_then(Value::as_str).map(str::to_string);
                 return Some((id.to_string(), nick));
             }
@@ -693,8 +693,8 @@ fn agy_result(content: &str) -> (String, bool) {
     static B: OnceLock<Regex> = OnceLock::new();
     static C: OnceLock<Regex> = OnceLock::new();
     let text = re(&A, r"^(?:(?:Created|Completed) At: [^\n]*\n)+").replace(content, "").into_owned();
-    let failed = re(&B, r"^Command exited with code (\d+)\.").captures(&text).is_some_and(|c| &c[1] != "0");
-    let out = re(&C, r"^Command exited with code \d+\.\s*(?:Command output:\s*)?").replace(&text, "").trim().to_string();
+    let failed = re(&B, r"^Command exited with code ([0-9]+)\.").captures(&text).is_some_and(|c| &c[1] != "0");
+    let out = re(&C, r"^Command exited with code [0-9]+\.\s*(?:Command output:\s*)?").replace(&text, "").trim().to_string();
     (out, failed)
 }
 
@@ -756,7 +756,7 @@ impl AgyTranscript {
                 let images: Vec<String> = e["media"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(|m| m["uri"].as_str()).filter(|u| u.starts_with("file://")).filter_map(file_path_of).collect();
                 let role = self.starts.remove(&tool);
                 static R: OnceLock<Regex> = OnceLock::new();
-                let child = role.as_ref().and_then(|_| re(&R, r#""conversationId":\s*"([\w-]{1,100})""#).captures(&content).map(|c| c[1].to_string()));
+                let child = role.as_ref().and_then(|_| re(&R, r#""conversationId":\s*"([0-9A-Za-z_-]{1,100})""#).captures(&content).map(|c| c[1].to_string()));
                 if let (Some(c), Some(r)) = (&child, &role) {
                     self.kids.insert(c.clone(), (tool.clone(), r.clone()));
                 }
@@ -776,7 +776,7 @@ impl AgyTranscript {
                 // A subagent: its task comes from the parent as "<SYSTEM_MESSAGE>[Message] sender=<id> content=<task>". Else a
                 // SYSTEM_MESSAGE is what agy tells its model.
                 static S: OnceLock<Regex> = OnceLock::new();
-                let sender = if etype == "SYSTEM_MESSAGE" { re(&S, r"\[Message\][^\n]*?\bsender=([\w-]{1,100})").captures(&content).map(|c| c[1].to_string()) } else { None };
+                let sender = if etype == "SYSTEM_MESSAGE" { re(&S, r"\[Message\][^\n]*?\bsender=([0-9A-Za-z_-]{1,100})").captures(&content).map(|c| c[1].to_string()) } else { None };
                 if let Some(s) = sender {
                     if let Some((tool, role)) = self.kids.remove(&s) {
                         let mut v = json!({ "id": id, "kind": "notice", "text": format!("{role} reported back"), "tool": tool });

@@ -300,7 +300,7 @@ async fn doctor(ctx: &Ctx<'_>) -> String {
 /// The answer for a slash command of a chat-only window, as markdown, or None when Claude Code takes the command.
 /// `/plan` has no text of its own: the caller sets the plan mode (`plan: true`) and shows the text.
 pub async fn local_command(text: &str, ctx: &Ctx<'_>) -> Option<Answer> {
-    static CMD: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| Regex::new(r"^/([\w:-]+)(?:\s+([\s\S]*))?$").unwrap());
+    static CMD: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| Regex::new(r"^/([0-9A-Za-z_:-]+)(?:\s+([\s\S]*))?$").unwrap());
     let c = CMD.captures(text.trim())?;
     let name = c[1].to_lowercase();
     let reply = |t: String| Some(Answer { text: t, plan: false });

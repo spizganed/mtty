@@ -108,6 +108,8 @@ pub struct Hub {
     pub history: history::State,
     pub settings: settings::State,
     pub delegates: delegates::State,
+    /// The hub itself, for code that has only `&self` (the host events).
+    me: std::sync::OnceLock<std::sync::Weak<Hub>>,
 }
 
 impl Hub {
@@ -143,6 +145,23 @@ impl Hub {
                 x["status"] = e.get("status").cloned().unwrap_or(Value::Null);
             }
             self.poke.notify_waiters();
+        }
+        // A desktop notification (OSC 9, 99, 777) of an agent is a done alert. Claude Code has its Stop hook for that.
+        if e.get("op").and_then(Value::as_str) == Some("notify") {
+            let id = e.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+            let x = self.host_list.lock().await.iter().find(|x| x.get("id").and_then(Value::as_str) == Some(&id)).cloned();
+            if let Some(x) = x {
+                let name = x.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+                if name != "claude" && name != "shell" {
+                    let cwd = x.get("cwd").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| self.cfg.home.display().to_string());
+                    let base = cwd.rsplit('/').next().unwrap_or("").to_string();
+                    let title = e.get("title").and_then(Value::as_str).filter(|t| !t.is_empty()).unwrap_or(&name).to_string();
+                    let text = e.get("body").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string).unwrap_or(format!("{name} finished in {base}"));
+                    if let Some(hub) = self.me.get().and_then(|w| w.upgrade()) {
+                        chat::alert(&hub, json!({ "session": id, "kind": "done", "title": title, "text": text })).await;
+                    }
+                }
+            }
         }
     }
 
@@ -300,7 +319,13 @@ async fn module_task(hub: Arc<Hub>, tx: Sender, mut rx: mpsc::UnboundedReceiver<
         match r {
             Ok(true) => {}
             Ok(false) => l.reply(json!({ "t": "error", "id": x.m.get("id"), "error": format!("unknown message: {t}") })),
-            Err(e) => l.reply(json!({ "t": "error", "id": x.m.get("id"), "error": e.to_string() })),
+            Err(e) => {
+                let msg = e.to_string();
+                if !util::expected_error(&msg, &t) {
+                    util::log_error(&hub.cfg.conf, &format!("{t} failed"), &msg);
+                }
+                l.reply(json!({ "t": "error", "id": x.m.get("id"), "error": msg }));
+            }
         }
         hub.poke.notify_waiters();
     }
@@ -524,8 +549,13 @@ async fn link(hub: Arc<Hub>, ws: WebSocket) {
                             Err(_) => { l.reply(json!({ "t": "error", "error": "bad json" })); continue; }
                         };
                         let mid = m.get("id").cloned();
+                        let t = m.get("t").and_then(Value::as_str).unwrap_or("").to_string();
                         if let Err(e) = l.handle(m).await {
-                            l.reply(json!({ "t": "error", "id": mid, "error": e.to_string() }));
+                            let msg = e.to_string();
+                            if !util::expected_error(&msg, &t) {
+                                util::log_error(&hub.cfg.conf, &format!("{t} failed"), &msg);
+                            }
+                            l.reply(json!({ "t": "error", "id": mid, "error": msg }));
                         }
                         hub.poke.notify_waiters();
                     }
@@ -607,11 +637,20 @@ fn main() -> Result<()> {
     if let Some((name, args)) = cli::which(&argv) {
         std::process::exit(cli::run(&name, &args));
     }
-    tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(serve())
+    tokio::runtime::Builder::new_multi_thread()
+        // Few threads: each keeps its own caches (allocator, regex), and the phone has little memory.
+        .worker_threads(2)
+        .max_blocking_threads(16)
+        .enable_all()
+        .build()?
+        .block_on(serve())
 }
 
 async fn serve() -> Result<()> {
     let cfg = Config::load()?;
+    // A panic ends only its task (tokio catches it); errors.log keeps the cause, as Node's uncaught-exception handler did.
+    let conf = cfg.conf.clone();
+    std::panic::set_hook(Box::new(move |info| util::log_error(&conf, "panic", &info.to_string())));
     let port = cfg.port;
     std::fs::write(cfg.conf.join("mttyd.port"), port.to_string())?;
     let hub = Arc::new(Hub {
@@ -627,7 +666,9 @@ async fn serve() -> Result<()> {
         history: Default::default(),
         settings: Default::default(),
         delegates: Default::default(),
+        me: std::sync::OnceLock::new(),
     });
+    let _ = hub.me.set(Arc::downgrade(&hub));
     settings::start(hub.clone()).await;
     tokio::spawn(chat::start(hub.clone()));
     tokio::spawn(history::start(hub.clone()));

@@ -1,5 +1,5 @@
-// mtty-hook: the C version of mttyd/hook.mjs. Claude Code starts it for each Notification and PermissionRequest hook
-// event and sends the event as JSON on stdin. It does the same job as hook.mjs with no Node start (about 1 ms, not 57 ms).
+// mtty-hook: the hook bridge of mtty. Claude Code starts it for each Notification and PermissionRequest hook
+// event and sends the event as JSON on stdin. It is a small C program, so a hook costs no Node start (about 1 ms, not 57 ms).
 // Files, all next to $MTTY_STATUS: .log (event log), .notify (Notification), .perm.<id>.json and .answer (permission request).
 #define _GNU_SOURCE
 #include <errno.h>

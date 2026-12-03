@@ -59,7 +59,7 @@ data class Session(
     val limit: UsageLimit? = null,
     /** Chat only: a newer version of the agent is out (Codex checks it itself). The terminal asks on its own screen. */
     val update: AgentUpdate? = null,
-    /** What the agent can do in this mode (mttyd, agents.js). Null: an old mttyd, so the app keeps its old rules. */
+    /** What the agent can do in this mode (mttyd `agents/table.rs`). Null: an old mttyd, so the app keeps its old rules. */
     val caps: Caps? = null,
     /** The chat runs in a process outside mtty: the window follows it read only (mttyd refuses a send while it runs). */
     val external: Boolean = false,
@@ -115,7 +115,7 @@ data class FormQuestion(val question: String, val header: String, val multi: Boo
 data class Project(
     val name: String, val path: String, val branch: String?, val changed: Int, val saved: Boolean = false,
     val dir: String? = null, val repos: List<Project> = emptyList(),
-    /** The icon file of the project (mttyd/projecticon.js), or null. */
+    /** The icon file of the project (mttyd `settings/projecticon.rs`), or null. */
     val icon: String? = null,
 )
 
@@ -461,7 +461,7 @@ class Mttyd(private val url: String) {
     val usageHistory = MutableStateFlow<UsageHistory?>(null)
     /** The plan limits of each Claude Code account and of Codex, for the Usage page of all agents (usage-all). */
     val usageAll = MutableStateFlow<List<AccountUsage>?>(null)
-    /** Offline text-to-speech (mttyd/voice.js): the state of the install, and the listener of Read Aloud. */
+    /** Offline text-to-speech (mttyd `settings/voice.rs`): the state of the install, and the listener of Read Aloud. */
     val voiceStatus = MutableStateFlow<VoiceStatus?>(null)
     @Volatile var onVoiceSpeech: ((JSONObject) -> Unit)? = null
 

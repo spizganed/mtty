@@ -30,7 +30,7 @@ The terminal core (`term/`, [mtty-term](https://github.com/spizganed/mtty-term))
 - **One change for every agent.** A chat feature works for each agent that can have it (see HARNESSES.md), in chat only and in the terminal. Say which agents you tested.
 - **Docs change with the code.** A new message goes into PROTOCOL.md. A change of structure goes into ARCHITECTURE.md in the same commit. Docs say what is true now: no history.
 - **No literal colors, sizes or durations in a screen.** Use the tokens of DESIGN.md. Touch targets are 48 dp or more. Every state change animates.
-- **Tests for logic that can break.** mttyd has a `*.test.js` beside each pure module. A bug fix gets a test that fails without the fix.
+- **Tests for logic that can break.** mttyd (`mttyd-rs/`) has unit tests (`cargo test`) in the file of each pure module. A bug fix gets a test that fails without the fix.
 - **Plain English** in docs, comments and commit messages: short sentences, active voice, one term for one thing.
 - **No new dependency** when a few lines do the job.
 - **No outside code.** Do not copy code from other projects into mtty, also not code under a permissive license. Write new code from the public specifications (for example the xterm documentation, vt100.net, the Unicode standard), and name the specification in a comment.

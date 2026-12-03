@@ -23,7 +23,7 @@ pub fn brain_of(home: &Path) -> PathBuf {
 
 fn id_ok(s: &str) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| Regex::new(r"^[\w-]{1,100}$").unwrap()).is_match(s)
+    R.get_or_init(|| Regex::new(r"^[0-9A-Za-z_-]{1,100}$").unwrap()).is_match(s)
 }
 
 fn generated(brain: &Path, id: &str) -> PathBuf {
@@ -105,7 +105,7 @@ pub fn agy_subagents(parent: &str, brain: &Path) -> Vec<Value> {
 
 fn subagents_of(parent: &str, brain: &Path, read: &mut dyn FnMut(&Path) -> Option<Value>) -> Vec<Value> {
     static IDLE: OnceLock<Regex> = OnceLock::new();
-    let idle_re = IDLE.get_or_init(|| Regex::new(r"^Subagent ([\w-]+) has gone idle\.(?: This was the subagent's most recent response: ([\s\S]*))?").unwrap());
+    let idle_re = IDLE.get_or_init(|| Regex::new(r"^Subagent ([0-9A-Za-z_-]+) has gone idle\.(?: This was the subagent's most recent response: ([\s\S]*))?").unwrap());
     let mut idle: HashMap<String, String> = HashMap::new();
     let mut stopped_at = 0i64;
     let mdir = generated(brain, parent).join("messages");
@@ -189,7 +189,7 @@ pub fn agy_subagent_steps(parent: &str, tool: &str, brain: &Path) -> Option<Valu
 /// sent its report. None: no such call or child.
 fn terminal_child(parent: &str, tool: &str, brain: &Path) -> Option<(String, bool)> {
     static R: OnceLock<Regex> = OnceLock::new();
-    if !R.get_or_init(|| Regex::new(r"^agy\d+\.\d+$").unwrap()).is_match(tool) {
+    if !R.get_or_init(|| Regex::new(r"^agy[0-9]+\.[0-9]+$").unwrap()).is_match(tool) {
         return None;
     }
     let text = std::fs::read_to_string(generated(brain, parent).join("logs").join("transcript.jsonl")).ok()?;
@@ -236,8 +236,8 @@ pub fn agy_task_ends(chat: &str, brain: &Path) -> Vec<Value> {
         static HEAD: OnceLock<Regex> = OnceLock::new();
         static CODE: OnceLock<Regex> = OnceLock::new();
         let end = END.get_or_init(|| Regex::new(r#"^Task id "([^"]+)" (finished|was canceled) with result:\n?([\s\S]*?)(?:\nLog: \S+)?$"#).unwrap());
-        let head = HEAD.get_or_init(|| Regex::new(r"^Command exited with code \d+\.\s*(?:Command output:\s*)?").unwrap());
-        let code_re = CODE.get_or_init(|| Regex::new(r"^Command exited with code (\d+)").unwrap());
+        let head = HEAD.get_or_init(|| Regex::new(r"^Command exited with code [0-9]+\.\s*(?:Command output:\s*)?").unwrap());
+        let code_re = CODE.get_or_init(|| Regex::new(r"^Command exited with code ([0-9]+)").unwrap());
         let mut out = Vec::new();
         let mut stopped_at = -1i64;
         let dir = generated(brain, chat).join("messages");

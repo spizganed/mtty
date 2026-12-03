@@ -55,7 +55,8 @@ fi
 
 say "checks and tests"
 sh scripts/docs-lint.sh
-(cd mttyd && node --test >/dev/null)
+cargo test -q --manifest-path mttyd-rs/Cargo.toml >/dev/null
+node --test mttyd/pi-rpc-bridge.test.js mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js >/dev/null
 sh tools/fetch-mtty-sync.sh
 sh tools/fetch-xvfb.sh
 make -C tools/fastroot install-app

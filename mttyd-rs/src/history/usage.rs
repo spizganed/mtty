@@ -26,12 +26,12 @@ pub fn pretty_model(id: &str) -> String {
     static T: OnceLock<Regex> = OnceLock::new();
     static K: OnceLock<Regex> = OnceLock::new();
     static V: OnceLock<Regex> = OnceLock::new();
-    let bare = re(&A, r"^claude-subscription[\w-]*:").replace(id, "claude-").into_owned();
-    let bare = re(&B, r"^[\w.-]+/").replace(&bare, "").into_owned();
+    let bare = re(&A, r"^claude-subscription[0-9A-Za-z_-]*:").replace(id, "claude-").into_owned();
+    let bare = re(&B, r"^[0-9A-Za-z_.-]+/").replace(&bare, "").into_owned();
     let bare = re(&C, r"\[.*\]$").replace(&bare, "").into_owned();
     let bare = re(&D, r"^(Claude|Gemini) (\S)").replace(&bare, "$2").into_owned();
     // Gemini ids of the tiered, internal line ("gemini-4-hydrogen-tiered-high") show the code name and the version: "Hydrogen 4".
-    if let Some(t) = re(&T, r"^gemini-(\d+(?:\.\d+)?)-([a-z]+)-tiered(?:-[a-z]+)?$").captures(&bare) {
+    if let Some(t) = re(&T, r"^gemini-([0-9]+(?:\.[0-9]+)?)-([a-z]+)-tiered(?:-[a-z]+)?$").captures(&bare) {
         let name = &t[2];
         let mut c = name.chars();
         let first = c.next().map(|x| x.to_uppercase().collect::<String>()).unwrap_or_default();
@@ -41,7 +41,7 @@ pub fn pretty_model(id: &str) -> String {
         return bare;
     }
     let s = bare.strip_prefix("claude-").unwrap_or(&bare).to_string();
-    let s = re(&V, r"-(\d+)-(\d+)(?:-\d+)?$").replace(&s, " $1.$2").into_owned();
+    let s = re(&V, r"-([0-9]+)-([0-9]+)(?:-[0-9]+)?$").replace(&s, " $1.$2").into_owned();
     let mut c = s.chars();
     match c.next() {
         Some(f) => format!("{}{}", f.to_uppercase(), c.as_str()),

@@ -16,6 +16,8 @@ static DBS: Mutex<Option<HashMap<PathBuf, Slot>>> = Mutex::new(None);
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
     let c = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
     let _ = c.busy_timeout(std::time::Duration::from_millis(2000));
+    // A kept connection holds its page cache for good: 256 KB, not the default 2 MB, on a phone.
+    let _ = c.execute_batch("PRAGMA cache_size = -256");
     Ok(c)
 }
 

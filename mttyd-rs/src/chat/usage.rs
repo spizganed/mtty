@@ -9,13 +9,13 @@ use std::sync::LazyLock;
 /// "claude-opus-4-1-20250805" shows as "Opus 4.1". A "provider/model" id shows the model only. Only a Claude id gets a made
 /// name; another id keeps its spelling.
 pub fn pretty_model(id: &str) -> String {
-    static SUB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^claude-subscription[\w-]*:").unwrap());
-    static PROV: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w.-]+/").unwrap());
+    static SUB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^claude-subscription[0-9A-Za-z_-]*:").unwrap());
+    static PROV: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_.-]+/").unwrap());
     static BRACKET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[.*\]$").unwrap());
     static MAKER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(Claude|Gemini) (\S)").unwrap());
-    static TIERED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^gemini-(\d+(?:\.\d+)?)-([a-z]+)-tiered(?:-[a-z]+)?$").unwrap());
+    static TIERED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^gemini-([0-9]+(?:\.[0-9]+)?)-([a-z]+)-tiered(?:-[a-z]+)?$").unwrap());
     static CLAUDE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^claude-|^(opus|sonnet|haiku|fable)\b").unwrap());
-    static VER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-(\d+)-(\d+)(?:-\d+)?$").unwrap());
+    static VER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-([0-9]+)-([0-9]+)(?:-[0-9]+)?$").unwrap());
     let a = SUB.replace(id, "claude-");
     let b = PROV.replace(&a, "");
     let c = BRACKET.replace(&b, "");

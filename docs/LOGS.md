@@ -8,10 +8,10 @@ The folder is outside the Linux system, so the logs stay when the system is brok
 | File | Who writes it | What it holds |
 |---|---|---|
 | `app.log` | the app (`Logs.kt`: `Logs.e`, `Logs.w`, `Logs.i`) | errors of the app, uncaught exceptions (with `Crashes.kt`), mttyd start and end |
-| `mttyd.log` | mttyd (its stdout and stderr; the app appends them, `Userland.startMttydOnce`) | everything mttyd prints, and each `logError` |
+| `mttyd.log` | mttyd (its stdout and stderr; the app appends them, `Userland.startMttydOnce`) | everything mttyd prints: the start line, `fastnode:` lines and errors (`eprintln!`), as plain lines with no time or level |
 | `fastroot.log` | fastroot (`FR_LOG`, `fr_log` in `tools/fastroot/translate.c`) | each call that the app filter blocked (ENOSYS), each failed launch |
 
-mttyd also keeps `~/.config/mtty/errors.log` in the Linux system. Settings, Errors and logs counts its lines of the last 24 hours.
+Settings, Errors and logs also reads `~/.config/mtty/errors.log` of the Linux system when the file exists. mttyd (Rust) does not write it.
 
 ## New errors at session start
 
@@ -32,12 +32,11 @@ mttyd also keeps `~/.config/mtty/errors.log` in the Linux system. Settings, Erro
 ```text
 <UTC time, ISO 8601> <E|W|I> <part>: <text>
 2026-11-23T10:15:02.114Z E Mttyd: mttyd did not start: java.io.IOException: ...
-2026-11-23T10:15:03.502Z E mttyd: npm move failed: ENOENT ...
 2026-11-23T10:15:04.020Z E fastroot: python3 4711 ENOSYS for syscall 104
 ```
 
 - `E` is an error, `W` a warning, `I` a fact. A stack follows its line, each frame indented by 4 spaces.
-- mttyd puts the time, the level and `mttyd:` in front of each `console` call (top of `server.js`).
+- `mttyd.log` has no time or level: mttyd prints plain lines (`println!`, `eprintln!`, for example `mttyd: npm move failed: ...`). Only `app.log` and `fastroot.log` have the line format above.
 - fastroot adds the program name and the process id. It writes at most 20 lines for each process, so a program in a loop cannot fill the disk.
 
 ## Size

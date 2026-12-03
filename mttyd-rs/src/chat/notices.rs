@@ -140,13 +140,13 @@ pub fn hermes_gateway_note(text: &str) -> Option<String> {
 static LIMIT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(usage|rate|plan|session|weekly|5-hour|free usage) limit|limit (reached|exceeded)|hit your (usage )?limit|quota (exceeded|exhausted|reached)|exceeded your (current )?quota|RESOURCE_EXHAUSTED|FreeUsageLimit|too many requests|rate[- ]?limited|\b429\b").unwrap()
 });
-static ISO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2}))\b").unwrap());
+static ISO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:?[0-9]{2}))\b").unwrap());
 static WAIT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?:try again|retry|resets?|available again|wait)\s+(?:in|after)\s+((?:\d+\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b[\s,and]*)+)").unwrap()
+    Regex::new(r"(?i)(?:try again|retry|resets?|available again|wait)\s+(?:in|after)\s+((?:[0-9]+\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b[\s,and]*)+)").unwrap()
 });
-static RETRY_AFTER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)retry-after:?\s*((\d+))\b").unwrap());
-static PART: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(\d+)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)?").unwrap());
-static CLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:resets?|try again|available again|until)\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?").unwrap());
+static RETRY_AFTER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)retry-after:?\s*(([0-9]+))\b").unwrap());
+static PART: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)([0-9]+)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)?").unwrap());
+static CLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:resets?|try again|available again|until)\s+(?:at\s+)?([0-9]{1,2})(?::([0-9]{2}))?\s*([ap]\.?m\.?)?").unwrap());
 
 /// A date of ISO 8601 as ms since 1970, or None.
 pub fn parse_iso(t: &str) -> Option<i64> {

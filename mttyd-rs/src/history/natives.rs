@@ -25,7 +25,7 @@ pub fn none_steps() -> Value {
 
 fn tool_ok(tool: &str) -> Result<()> {
     static R: OnceLock<Regex> = OnceLock::new();
-    if !R.get_or_init(|| Regex::new(r"^[\w-]{1,100}$").unwrap()).is_match(tool) {
+    if !R.get_or_init(|| Regex::new(r"^[0-9A-Za-z_-]{1,100}$").unwrap()).is_match(tool) {
         bail!("bad tool id");
     }
     Ok(())
@@ -114,7 +114,7 @@ pub fn pi_subagent(chat_file: Option<&Path>, tool: &str) -> Result<Value> {
         }
     }
     static R: OnceLock<Regex> = OnceLock::new();
-    let ok = R.get_or_init(|| Regex::new(r"^[\w-]{1,100}$").unwrap());
+    let ok = R.get_or_init(|| Regex::new(r"^[0-9A-Za-z_-]{1,100}$").unwrap());
     let list = if details["progress"].as_array().is_some_and(|l| !l.is_empty()) { &details["progress"] } else { &details["results"] };
     let agents: Vec<String> = list.as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(|x| x["id"].as_str()).filter(|x| ok.is_match(x)).map(str::to_string).collect();
     if agents.is_empty() {
@@ -249,9 +249,9 @@ pub fn resume_settings(env: &Env, harness: &str, cwd: &str, id: &str) -> Value {
     let last = match env.kind_of(harness) {
         "claude" => claude_last(&env.config_dir(harness).join("projects").join(super::env::slug(cwd)).join(format!("{id}.jsonl"))),
         "codex" => codex_resume_file(&env.home, id).map(|f| codex_last(&f)).unwrap_or(none),
-        "pi" if R1.get_or_init(|| Regex::new(r"^[\w.-]+\.jsonl$").unwrap()).is_match(id) => pi_last(&env.pi_history(harness).join(id)),
+        "pi" if R1.get_or_init(|| Regex::new(r"^[0-9A-Za-z_.-]+\.jsonl$").unwrap()).is_match(id) => pi_last(&env.pi_history(harness).join(id)),
         "opencode" => with_db(&env.oc_db(), |db| Ok(opencode_last(db, id))).unwrap_or(none),
-        "antigravity" if R2.get_or_init(|| Regex::new(r"^[\w-]{1,80}$").unwrap()).is_match(id) => agy_last(&env.acp_chat_dir("antigravity").unwrap().join(format!("{id}.jsonl"))),
+        "antigravity" if R2.get_or_init(|| Regex::new(r"^[0-9A-Za-z_-]{1,80}$").unwrap()).is_match(id) => agy_last(&env.acp_chat_dir("antigravity").unwrap().join(format!("{id}.jsonl"))),
         _ => none,
     };
     last_json(last)

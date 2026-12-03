@@ -1173,7 +1173,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
         "mode" => set_mode(&hub, &target, s(m, "mode")).await?,
         "model" => {
             let model = s(m, "model");
-            static OK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^[\w./:-]{1,100}(\[1m\])?$").unwrap());
+            static OK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^[0-9A-Za-z_./:-]{1,100}(\[1m\])?$").unwrap());
             if !OK.is_match(model) {
                 bail!("bad model name");
             }
@@ -1218,7 +1218,15 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
             }
         }
         // The same chat on another Claude Code account: the limit card offers it.
-        "account" => switch_account(&hub, &target, s(m, "to")).await?,
+        // [retry] (the limit card): the message that hit the limit goes again on the new account.
+        "account" => {
+            let last = if m.get("retry").and_then(Value::as_bool).unwrap_or(false) { lock(&hub).last_sent(&target) } else { String::new() };
+            switch_account(&hub, &target, s(m, "to")).await?;
+            l.reply(json!({ "t": "interface", "session": target, "to": m.get("to") }));
+            if !last.trim().is_empty() {
+                send(&hub, &target, &last).await?;
+            }
+        }
         "commands" => {
             let list = match l.session.clone() {
                 Some(sess) => {
@@ -1408,6 +1416,12 @@ pub async fn on_leave(l: &mut Link, session: &str) {
 }
 
 /// The alerts that waited for a link (the app was closed): main.rs calls this when a link opens.
+/// An alert for every app (done, waiting): kept for a link that connects later (replay_alerts).
+pub async fn alert(hub: &Arc<Hub>, a: Value) {
+    let clients: Vec<Sender> = hub.clients.lock().await.values().cloned().collect();
+    lock(hub).alert(&clients, a);
+}
+
 pub async fn replay_alerts(hub: &Arc<Hub>, tx: &Sender) {
     let fresh: Vec<Value> = {
         let mut g = lock(hub);

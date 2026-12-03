@@ -28,5 +28,4 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 opt-level = "s"
 lto = true
 codegen-units = 1
-panic = "abort"
 strip = true

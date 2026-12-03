@@ -6,6 +6,18 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 2.0.0
+
+- New daemon: mttyd is now one small Rust program in place of Node. It uses about 12 MB of memory in place of about 60 MB, starts at once, and keeps the same sessions, chats and settings.
+- The `mtty-*` commands (`mtty-api`, `mtty-svc`, `mtty-screen`, `mtty-run`, `mtty-delegate`, `mtty-help`, `mtty-browser`, `systemctl`) are part of the same program and start faster.
+- Chat only for Antigravity, Hermes, Cursor, Grok, DeepSeek, Codex and OpenCode runs through one ACP bridge, also in Rust. Edit cards keep their diff.
+- A terminal window is a plain terminal: mtty reads no screen to make a chat.
+- Removed: the Syncthing option, Local AI (models on the phone), the in-app file explorer (use the system Files app), offline dictation (dictation uses the Android speech service), the Metrics and Processes screens, and the Changes screen.
+- Settings for the MCP servers and the CLI options of each agent.
+- A new file viewer, a pill for localhost servers, Antigravity steering during a turn, the scheduled job pill, live delegates side by side, and Clean All in Storage.
+- No "No link" popup at start.
+- Fixes and faster chat lists.
+
 ## 1.5.2
 
 - The Subagents list of a chat shows only the subagents of that chat, not those of older chats in the same session.

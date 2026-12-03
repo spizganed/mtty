@@ -48,7 +48,7 @@ impl NewArgs {
     }
 }
 
-static NAME_BAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\w-]").unwrap());
+static NAME_BAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^0-9A-Za-z_-]").unwrap());
 
 /// A session name: no leading "_" (a hidden window of mttyd), only word characters and "-".
 fn base_name(name: Option<&str>, dir: &Path) -> String {
@@ -112,7 +112,7 @@ fn pi_files(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-static RESTORE_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w.-]+\.jsonl$").unwrap());
+static RESTORE_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_.-]+\.jsonl$").unwrap());
 
 /// A new window starts with an empty status file: no old transcript, and the reader waits for the new one. pi sessions that a
 /// new window would delete are kept first, so History can resume them. [restore]: the name of a kept pi session file; it goes
@@ -161,7 +161,7 @@ fn fresh(cfg: &Config, session: &str, harness: &str, restore: Option<&str>, sess
 
 type Last = (Option<String>, Option<String>);
 
-static ID_FILE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w.-]+\.jsonl$").unwrap());
+static ID_FILE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_.-]+\.jsonl$").unwrap());
 
 /// The rollout file of a Codex chat, found by the chat id in its name (the history module finds it).
 pub fn codex_resume_file(cfg: &Config, id: &str) -> Option<PathBuf> {
@@ -344,7 +344,7 @@ pub struct Switch {
     pub mode: Option<String>,
 }
 
-static SWITCH_MODEL_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w./:-]{1,100}$").unwrap());
+static SWITCH_MODEL_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_./:-]{1,100}$").unwrap());
 static RESUME_FAILED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Failed to resume session[^\n]*").unwrap());
 
 /// Copies a folder with its files (the subagent chats and big tool results of a Claude Code chat).

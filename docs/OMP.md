@@ -6,9 +6,9 @@ The harness id is `omp` (pi is `pimono`). In the code both are the kind `pi` (`d
 ## What works
 
 - Install: `curl -fsSL https://omp.sh/install | sh -s -- --binary`. The script fetches `omp-linux-arm64`, checks its SHA-256 and puts it in `~/.local/bin/omp`. One file of 237 MB. Pin a version with `--ref v<version>`.
-- In a terminal window `omp` runs as a plain terminal. Chat only runs `omp --mode rpc` through `pi-rpc-bridge.mjs` (`docs/PI-RPC.md`).
+- In a terminal window `omp` runs as a plain terminal. Chat only runs `omp --mode rpc` through `mttyd/pi-rpc-bridge.mjs` (`docs/PI-RPC.md`).
 - `--session-dir`, `--model provider/id`, `--thinking` and `-c` exist. `PI_CODING_AGENT_DIR` sets the agent folder.
-- The session JSONL has the same `message` entries as pi (`user`, `assistant`, `toolResult`; `text`, `thinking`, `toolCall`). `piItems` in `server.js` reads it. A tool call has one more argument, `i` (the intent).
+- The session JSONL has the same `message` entries as pi (`user`, `assistant`, `toolResult`; `text`, `thinking`, `toolCall`). `pi_items` in `history/items.rs` reads it. A tool call has one more argument, `i` (the intent).
 - `~/.config/mtty/omp.sh` starts omp. It loads `opencode.env` and `omp.env`, sets `OMP_SKIP_SETUP=1` and `PI_CODING_AGENT_DIR`, and adds `--allow-home` (else omp moves a session that starts in `~` to a temp folder).
 - The model list comes from `omp models --json`.
 - `pi-install.sh` installs omp and removes the old pi npm package. mttyd runs it once on a system that still has that package. The new pi package is its own agent (`pimono`) and stays.

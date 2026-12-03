@@ -25,7 +25,7 @@ pub fn parse_unit(text: &str) -> Unit {
     let mut out: Unit = HashMap::new();
     let mut sec: Option<String> = None;
     let sec_re = Regex::new(r"^\[(.+)\]$").unwrap();
-    let kv_re = Regex::new(r"^([\w-]+)\s*=\s*(.*)$").unwrap();
+    let kv_re = Regex::new(r"^([0-9A-Za-z_-]+)\s*=\s*(.*)$").unwrap();
     for raw in text.replace("\\\n", " ").split('\n') {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
@@ -62,7 +62,7 @@ pub struct UnitName {
 /// The unit name with .service, and its file name (a template for name@instance).
 pub fn unit_name(arg: &str) -> UnitName {
     let name = if Regex::new(r"\.(service|socket|timer|target|mount|path)$").unwrap().is_match(arg) { arg.to_string() } else { format!("{arg}.service") };
-    let re = Regex::new(r"^([^@]+)@([^.]*)\.(\w+)$").unwrap();
+    let re = Regex::new(r"^([^@]+)@([^.]*)\.([0-9A-Za-z_]+)$").unwrap();
     match re.captures(&name) {
         Some(m) => UnitName { file: format!("{}@.{}", &m[1], &m[3]), instance: m[2].to_string(), name },
         None => UnitName { file: name.clone(), instance: String::new(), name },
@@ -120,7 +120,7 @@ pub fn entry_of(unit: &Unit, name: &str, instance: &str) -> Option<Entry> {
         let path = spec(f.strip_prefix('-').unwrap_or(f));
         parts.push(if opt { format!("[ -f {0} ] && . {0}", quote(&path)) } else { format!(". {}", quote(&path)) });
     }
-    let name_re = Regex::new(r"^[A-Za-z_]\w*=").unwrap();
+    let name_re = Regex::new(r"^[A-Za-z_][0-9A-Za-z_]*=").unwrap();
     let env: Vec<String> = svc.get("Environment").into_iter().flatten().flat_map(|v| env_words(&spec(v))).filter(|w| name_re.is_match(w)).collect();
     if !env.is_empty() {
         let items: Vec<String> = env.iter().map(|w| { let i = w.find('=').unwrap(); format!("{}={}", &w[..i], quote(&w[i + 1..])) }).collect();
