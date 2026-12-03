@@ -8,7 +8,6 @@ use crate::{Config, Hub};
 use anyhow::{Result, bail};
 use regex::Regex;
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
@@ -284,18 +283,17 @@ pub fn codex_resume_file(cfg: &Config, id: &str) -> Option<PathBuf> {
     walk(&home(cfg).join(".codex/sessions"), 0, id)
 }
 
-/// The model and the effort that the chat [id] used last, from the store of its agent. Hermes keeps its own on a resume
-/// (`hermes chat -r` refuses -m); an agent with no store that mttyd reads gives none.
-/// TODO(history): OpenCode keeps its chats in a SQLite database (opencodeLast); no SQLite reader is here, so an OpenCode
-/// resume takes the model and the effort of the app only.
-fn resume_settings(cfg: &Config, harness: &str, cwd: &str, id: &str) -> Last {
-    match crate::harness::kind_of(conf(cfg), harness) {
-        "claude" if ID_FILE.is_match(id) || !id.contains('/') => claude_last(&claude::config_dir(cfg, harness).join("projects").join(claude::project_slug(cwd)).join(format!("{id}.jsonl"))),
-        "codex" => codex_resume_file(cfg, id).map(|f| codex_last(&f)).unwrap_or((None, None)),
-        "pi" if ID_FILE.is_match(id) => pi_last(&pi_history(cfg, harness).join(id)),
-        "antigravity" if AGY_ID.is_match(id) => agy_last(&home(cfg).join(".local/share/mtty/agy-chat").join(format!("{id}.jsonl"))),
-        _ => (None, None),
+/// The model and the effort that the chat [id] used last, from the store of its agent (the history module reads it, also
+/// OpenCode's SQLite database). Hermes keeps its own on a resume (`hermes chat -r` refuses -m); an agent with no store that
+/// mttyd reads gives none.
+fn resume_settings(hub: &Hub, harness: &str, cwd: &str, id: &str) -> Last {
+    // The id becomes a file name in the transcript folder of Claude Code: no path in it.
+    if crate::harness::is_claude(conf(&hub.cfg), harness) && !(ID_FILE.is_match(id) || !id.contains('/')) {
+        return (None, None);
     }
+    let v = crate::history::resume_settings(hub, harness, cwd, id);
+    let s = |k: &str| v[k].as_str().map(str::to_string);
+    (s("model"), s("effort"))
 }
 
 /// The command of [harness] with [o] and the model and effort of a resumed chat. A value that the harness refuses now (a
@@ -322,36 +320,10 @@ pub fn command_with_fallback(cfg: &Config, harness: &str, o: &Opts) -> Result<(S
 
 // ---- chats that run outside mtty
 
-/// A chat that runs outside mtty: the process (none for a Codex rollout with no process to name) and when it began.
-#[derive(Clone, Debug)]
-pub struct Outside {
-    pub pid: Option<u32>,
-    pub since: u64,
-}
-
-/// A Codex rollout written in the last 30 s with no mtty Codex window in its folder runs elsewhere too.
-const RECENT_MS: u64 = 30_000;
-
-/// The chats that run outside mtty: conversation id to process.
-/// TODO(history): the detection (external.js: the process files of Claude Code, the `--resume <id>` command lines, the root
-/// processes of the windows) belongs to the history module. Until it offers a function, no chat counts as outside.
-async fn external_now(_hub: &Arc<Hub>) -> HashMap<String, Outside> {
-    HashMap::new()
-}
-
-async fn outside_of(hub: &Arc<Hub>, harness: &str, cwd: &str, id: &str) -> Option<Outside> {
-    if let Some(x) = external_now(hub).await.get(id) {
-        return Some(x.clone());
-    }
-    if harness != "codex" {
-        return None;
-    }
-    let file = codex_resume_file(&hub.cfg, id)?;
-    let m = file.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
-    let live = hub.sessions().await;
-    let busy = live.iter().any(|s| s["window"] == json!("codex") && s["path"] == json!(cwd));
-    (crate::util::now_ms().saturating_sub(m) < RECENT_MS && !busy).then_some(Outside { pid: None, since: m })
-}
+/// A chat that runs outside mtty: the process (none for a Codex rollout with no process to name) and when it began. The
+/// history module finds it (`history::outside_of`).
+pub use crate::history::external::Outside;
+use crate::history::{RECENT_MS, outside_of};
 
 /// The program of a window that follows an outside chat: a note on the screen, then nothing. It never writes to the chat.
 pub fn watch_command(o: &Outside) -> String {
@@ -375,7 +347,7 @@ fn status_file(cfg: &Config, session: &str, harness: &str) -> PathBuf {
 /// and the effort: the reader of a terminal window then follows the chat with no Claude Code process.
 fn mark_external(cfg: &Config, session: &str, harness: &str, cwd: &str, id: &str, outside: &Outside, wanted: &Value) {
     let sf = status_file(cfg, session, harness);
-    let marker = json!({ "pid": outside.pid, "since": outside.since, "procStart": outside.pid.and_then(proc_start), "id": id, "harness": harness, "cwd": cwd, "wanted": wanted });
+    let marker = json!({ "pid": outside.pid, "since": outside.since, "procStart": outside.pid.and_then(|p| proc_start(p as u32)), "id": id, "harness": harness, "cwd": cwd, "wanted": wanted });
     let _ = write_atomic(&PathBuf::from(format!("{}.external", sf.display())), marker.to_string().as_bytes());
     if crate::harness::is_claude(conf(cfg), harness) {
         let model = wanted.get("model").and_then(Value::as_str).filter(|m| !m.is_empty());
@@ -546,7 +518,7 @@ pub async fn new_session_with(hub: &Arc<Hub>, a: NewArgs) -> Result<String> {
     let (mut model, mut effort) = (a.model.clone(), a.effort.clone());
     let kept = resume.is_some() && model.is_none() && effort.is_none();
     if kept {
-        (model, effort) = resume_settings(cfg, harness, &dir_s, resume.as_deref().unwrap());
+        (model, effort) = resume_settings(hub, harness, &dir_s, resume.as_deref().unwrap());
     }
     let opts = Opts { mode: a.mode.clone(), bypass: a.bypass, shell: a.shell.clone(), model: model.clone(), effort: effort.clone(), resume: resume.clone(), cwd: Some(dir_s.clone()), headless, session_id: session_id.clone(), replay: false };
     let command = if let Some(login) = &a.login {
@@ -760,18 +732,18 @@ mod tests {
     #[test]
     fn an_outside_chat_is_marked_and_a_dead_process_ends_the_mark() {
         let c = cfg("outside");
-        let o = Outside { pid: Some(999_999_999), since: 5 };
+        let o = Outside { pid: Some(999_999_999), since: Some(5) };
         mark_external(&c, "s", "codex", "/x", "abc", &o, &json!({ "headless": true }));
         let (m, alive) = external_of(&c, "s", "codex").unwrap();
         assert_eq!(m["id"], json!("abc"));
         assert!(!alive);
         assert!(refuse_outside(&c, "s", "codex").unwrap().is_some());
         assert!(external_of(&c, "none", "codex").is_none());
-        let me = Outside { pid: Some(std::process::id()), since: 5 };
+        let me = Outside { pid: Some(std::process::id() as i64), since: Some(5) };
         mark_external(&c, "t", "codex", "/x", "abc", &me, &json!({}));
         assert!(refuse_outside(&c, "t", "codex").unwrap_err().to_string().contains("runs outside mtty (process"));
         assert!(watch_command(&me).contains("process"));
-        assert!(watch_command(&Outside { pid: None, since: 1 }).contains("another program"));
+        assert!(watch_command(&Outside { pid: None, since: Some(1) }).contains("another program"));
         let _ = std::fs::remove_dir_all(&c.home);
     }
 }

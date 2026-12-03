@@ -59,65 +59,18 @@ impl Parts {
     }
 }
 
-/// One row of the ACP agents (acp-bridge): how mttyd starts the program and where it reads the chat.
-/// - program, args: the ACP server. npm: a package in the npm prefix ~/.local whose main file runs through node (codex-acp).
-/// - script: a script of mttyd in ~/.config/mtty that runs the program (agy.sh: the Google key of mtty).
-/// - path: folders that go before PATH. env_files: the key files of mtty (~/.config/mtty/<name>.env) that the command loads.
-/// - env: more variables for the agent.
-/// - store: where mttyd reads the chat. "bridge": the transcript of the bridge. Any other value names the store of the agent.
-/// - slug: the name of the folder of the bridge transcripts and of the model list file.
-/// - auth: "acp" (the agent signs in over ACP `authenticate`) or "key" (a key in an env file).
-/// - models: "bridge" (the list that the bridge saved at the last start), "codex" or "opencode" (the own list).
-/// - list: History asks the agent for its sessions (session/list). steer: a prompt during a turn goes in at once.
-/// - mode_alias: an app permission mode as the mode id of the agent. plan_option: the configOptions category of plan mode.
-/// - sign_in: the error text of a chat that did not start for want of a sign-in.
-#[derive(Clone, Debug, Default)]
-pub struct AcpRow {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub slug: &'static str,
-    pub program: &'static str,
-    pub args: &'static [&'static str],
-    pub npm: Option<(&'static str, &'static str)>,
-    pub script: Option<&'static str>,
-    pub env_files: &'static [&'static str],
-    pub path: &'static [&'static str],
-    pub env: &'static [(&'static str, &'static str)],
-    pub store: &'static str,
-    pub auth: &'static str,
-    pub models: &'static str,
-    pub list: bool,
-    pub steer: bool,
-    pub mode_alias: &'static [(&'static str, &'static str)],
-    pub plan_option: Option<&'static str>,
-    pub sign_in: Option<&'static str>,
-}
+/// The ACP agents of chat only: the table of the ACP bridge (`acp_bridge::ACP_AGENTS`, one copy for both modules). `key` is the
+/// harness name; `store` tells where mttyd reads the chat ("bridge": the transcript of the bridge).
+pub use crate::acp_bridge::Row as AcpRow;
+#[allow(unused_imports)]
+pub use crate::acp_bridge::acp_sign_in;
 
-/// The ACP agents of chat only, in the order of the Node table.
 pub fn acp_agents() -> &'static [AcpRow] {
-    static ROWS: OnceLock<Vec<AcpRow>> = OnceLock::new();
-    ROWS.get_or_init(|| {
-        vec![
-            // agy.sh (written by mttyd) runs agy with the Google key of mtty; MTTY_AGY_TRUST: the folder of the chat is trusted.
-            AcpRow { id: "antigravity", name: "Antigravity", slug: "agy", program: "agy", args: &["acp"], script: Some("agy.sh"), env_files: &["omp", "opencode"], env: &[("MTTY_AGY_TRUST", "1")], store: "bridge", auth: "acp", models: "bridge", steer: true, ..Default::default() },
-            AcpRow { id: "hermes", name: "Hermes", slug: "hermes", program: "hermes", args: &["acp"], env_files: &["omp", "opencode"], store: "hermes", auth: "acp", models: "bridge", ..Default::default() },
-            AcpRow { id: "cursor", name: "Cursor", slug: "cursor", program: "cursor-agent", args: &["acp"], env_files: &["omp", "opencode"], store: "bridge", auth: "acp", models: "bridge", list: true, ..Default::default() },
-            AcpRow { id: "grok", name: "Grok", slug: "grok", program: "grok", args: &["agent", "stdio"], env_files: &["omp", "opencode"], store: "bridge", auth: "acp", models: "bridge", list: true, ..Default::default() },
-            // bwrap and Landlock cannot run under fastroot: the dsh sandbox refuses every command. Full access runs them, and
-            // dsh then asks no permission.
-            AcpRow { id: "deepseek", name: "DeepSeek", slug: "deepseek", program: "dsh", args: &["--profile", "acp"], env_files: &["omp", "opencode"], env: &[("DSH_PERMISSION_MODE", "danger-full-access")], store: "bridge", auth: "key", models: "bridge", list: true,
-                sign_in: Some("DeepSeek Harness has no key. Put DEEPSEEK_API_KEY in ~/.dsh/.env, or a provider in ~/.dsh/cordis.patch.yml."), ..Default::default() },
-            AcpRow { id: "opencode", name: "OpenCode", slug: "opencode", program: "opencode", args: &["acp"], path: &["$HOME/.opencode/bin"], env_files: &["opencode"], store: "opencode", auth: "acp", models: "opencode", mode_alias: &[("default", "build"), ("manual", "build")], ..Default::default() },
-            // codex-acp (npm @agentclientprotocol/codex-acp) runs `codex app-server` of CODEX_PATH: the Codex of Settings, Agents.
-            // The Codex sandbox (bubblewrap) does not run under fastroot, so the session starts in full access.
-            AcpRow { id: "codex", name: "Codex", slug: "codex", program: "codex-acp", npm: Some(("@agentclientprotocol/codex-acp", "dist/index.js")), args: &[],
-                env: &[("INITIAL_AGENT_MODE", "agent-full-access"), ("CODEX_PATH", "$HOME/.local/bin/codex")], store: "codex", auth: "acp", models: "codex", plan_option: Some("collaboration_mode"), ..Default::default() },
-        ]
-    })
+    crate::acp_bridge::ACP_AGENTS
 }
 
 pub fn acp_agent(id: &str) -> Option<&'static AcpRow> {
-    acp_agents().iter().find(|r| r.id == id)
+    acp_agents().iter().find(|r| r.key == id)
 }
 
 /// The row as the JSON object that the bridge reads (field names as in acp-bridge.mjs).
@@ -156,14 +109,6 @@ pub fn acp_row_json(r: &AcpRow) -> Value {
         m.insert("signIn".into(), json!(s));
     }
     v
-}
-
-/// The error text of a chat of [kind] that did not start for want of a sign-in.
-pub fn acp_sign_in(kind: &str) -> String {
-    match acp_agent(kind) {
-        Some(r) => r.sign_in.map(str::to_string).unwrap_or_else(|| format!("{} is not signed in. Tap Sign In.", r.name)),
-        None => "The agent is not signed in. Tap Sign In.".into(),
-    }
 }
 
 /// An ACP agent in chat only. Its terminal (if it has one) is a plain TUI.
@@ -418,15 +363,15 @@ mod tests {
 
     #[test]
     fn acp_agents_one_row_for_each_acp_agent_and_the_store_of_the_row_is_the_store_of_the_table() {
-        let mut ids: Vec<&str> = acp_agents().iter().map(|r| r.id).collect();
+        let mut ids: Vec<&str> = acp_agents().iter().map(|r| r.key).collect();
         ids.sort();
         assert_eq!(ids, ["antigravity", "codex", "cursor", "deepseek", "grok", "hermes", "opencode"]);
         for r in acp_agents() {
-            assert_eq!(part_of(r.id, "conversation", Some("chat")).unwrap(), Val::Is(r.store.to_string()), "{}: store", r.id);
-            assert!(!r.name.is_empty() && !r.slug.is_empty() && !r.program.is_empty(), "{}: name, slug, program", r.id);
+            assert_eq!(part_of(r.key, "conversation", Some("chat")).unwrap(), Val::Is(r.store.to_string()), "{}: store", r.key);
+            assert!(!r.name.is_empty() && !r.slug.is_empty() && !r.program.is_empty(), "{}: name, slug, program", r.key);
             assert!(["acp", "key"].contains(&r.auth));
             assert!(["bridge", "codex", "opencode"].contains(&r.models));
-            let s = acp_sign_in(r.id);
+            let s = acp_sign_in(r.key);
             assert!(s.contains("Sign In") || s.contains("key"), "{s}");
         }
         assert_eq!(acp_agent("codex").unwrap().store, "codex");

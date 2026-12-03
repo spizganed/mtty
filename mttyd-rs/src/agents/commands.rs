@@ -36,7 +36,7 @@ pub fn adapter_of(cfg: &Config, harness: &str) -> Adapter {
         "pi" => Adapter::Pi,
         "pimono" => Adapter::PiMono,
         "custom" => Adapter::Custom,
-        h if acp_agent(h).is_some() => Adapter::Acp(acp_agent(h).unwrap().id),
+        h if acp_agent(h).is_some() => Adapter::Acp(acp_agent(h).unwrap().key),
         h if harness::is_claude(conf(cfg), h) => Adapter::Claude,
         h if harness::is_pi(conf(cfg), h) => Adapter::CustomPi,
         _ => Adapter::Custom,
@@ -354,7 +354,7 @@ pub fn acp_headless_command(cfg: &Config, row: &AcpRow, model: Option<&str>, mod
         }
     }
     let mut env: Vec<String> = vec![
-        format!("MTTY_ACP_AGENT={}", row.id),
+        format!("MTTY_ACP_AGENT={}", row.key),
         format!("MTTY_TRANSCRIPT_DIR={}", acp_chat_dir(cfg, row).display()),
         format!("MTTY_AGY_MODELS={}", acp_models_file(cfg, row).display()),
     ];
@@ -449,7 +449,7 @@ mod tests {
         assert_eq!(adapter_of(&c, "claude"), Adapter::Claude);
         assert_eq!(adapter_of(&c, "unknown"), Adapter::Custom);
         for r in super::super::table::acp_agents() {
-            assert_eq!(adapter_of(&c, r.id), Adapter::Acp(r.id));
+            assert_eq!(adapter_of(&c, r.key), Adapter::Acp(r.key));
         }
         // Claude Code accounts are known by their command.
         std::fs::write(c.conf.join("harness.json"), r#"{"work":"CLAUDE_CONFIG_DIR=/w claude","omp2":"sh omp.sh"}"#).unwrap();

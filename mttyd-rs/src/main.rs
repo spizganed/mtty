@@ -263,6 +263,47 @@ pub struct Link {
     /// The window and the folder of the followed session, from the last status.
     pub window: Option<String>,
     pub cwd: Option<String>,
+    /// The module task of this link: messages of chat, agents, history, settings and delegates.
+    modules: mpsc::UnboundedSender<ModuleMsg>,
+}
+
+/// A module message with the state of its link when it came.
+struct ModuleMsg {
+    m: Value,
+    session: Option<String>,
+    window: Option<String>,
+    cwd: Option<String>,
+    visible: bool,
+}
+
+/// Runs the module messages of one link in order. A slow one (a model list, a scan) does not hold the keys, the resize or
+/// the attach of the link, as in the Node mttyd, where handlers ran side by side.
+async fn module_task(hub: Arc<Hub>, tx: Sender, mut rx: mpsc::UnboundedReceiver<ModuleMsg>) {
+    let (dummy, _) = mpsc::unbounded_channel();
+    let mut l = Link { hub: hub.clone(), tx, session: None, term: None, last_status: String::new(), visible: true, attach_gen: 0, window: None, cwd: None, modules: dummy };
+    while let Some(x) = rx.recv().await {
+        l.session = x.session;
+        l.window = x.window;
+        l.cwd = x.cwd;
+        l.visible = x.visible;
+        let t = x.m.get("t").and_then(Value::as_str).unwrap_or("").to_string();
+        let r = async {
+            Ok::<bool, anyhow::Error>(
+                chat::handle(&mut l, &t, &x.m).await?
+                    || agents::handle(&mut l, &t, &x.m).await?
+                    || history::handle(&mut l, &t, &x.m).await?
+                    || settings::handle(&mut l, &t, &x.m).await?
+                    || delegates::handle(&mut l, &t, &x.m).await?,
+            )
+        }
+        .await;
+        match r {
+            Ok(true) => {}
+            Ok(false) => l.reply(json!({ "t": "error", "id": x.m.get("id"), "error": format!("unknown message: {t}") })),
+            Err(e) => l.reply(json!({ "t": "error", "id": x.m.get("id"), "error": e.to_string() })),
+        }
+        hub.poke.notify_waiters();
+    }
 }
 
 impl Link {
@@ -424,14 +465,8 @@ impl Link {
                 self.reply(json!({ "t": "killed", "session": s }));
             }
             _ => {
-                let handled = chat::handle(self, &t, &m).await?
-                    || agents::handle(self, &t, &m).await?
-                    || history::handle(self, &t, &m).await?
-                    || settings::handle(self, &t, &m).await?
-                    || delegates::handle(self, &t, &m).await?;
-                if !handled {
-                    self.reply(json!({ "t": "error", "id": m.get("id"), "error": format!("unknown message: {t}") }));
-                }
+                // A module message runs on the module task of this link (see `link`): in order, and apart from the keys.
+                let _ = self.modules.send(ModuleMsg { m: m.clone(), session: self.session.clone(), window: self.window.clone(), cwd: self.cwd.clone(), visible: self.visible });
             }
         }
         Ok(())
@@ -460,7 +495,9 @@ async fn link(hub: Arc<Hub>, ws: WebSocket) {
             }
         }
     });
-    let mut l = Link { hub: hub.clone(), tx: tx.clone(), session: None, term: None, last_status: String::new(), visible: true, attach_gen: 0, window: None, cwd: None };
+    let (mtx, mrx) = mpsc::unbounded_channel();
+    let modules = tokio::spawn(module_task(hub.clone(), tx.clone(), mrx));
+    let mut l = Link { hub: hub.clone(), tx: tx.clone(), session: None, term: None, last_status: String::new(), visible: true, attach_gen: 0, window: None, cwd: None, modules: mtx };
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     let mut skip = 0u64;
     loop {
@@ -500,6 +537,7 @@ async fn link(hub: Arc<Hub>, ws: WebSocket) {
     }
     hub.clients.lock().await.remove(&id);
     drop(l);
+    let _ = modules.await;
     drop(tx);
     let _ = writer.await;
 }

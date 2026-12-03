@@ -7,10 +7,12 @@
 //! - `external_now(hub)` and `outside_of(hub, harness, cwd, id)`: the chats that run outside mtty.
 //! - `resume_settings`, `claude_last`, `codex_last`, `pi_last`, `opencode_last`, `agy_last` (in `stores`): the model and the effort of a chat.
 //! - `plan_view`, `plan_version`, `account_limits`, `remember_limits`, `kept_limits`: the plan limits of the Claude accounts.
+//! - `queue_titles` (in `titles`): the chat module asks for a made title of a live chat.
 //! - `set_agy_plan`: the agents module hands over the Antigravity plan usage, for `usage-all`.
 //! - `natives::CLAUDE_STEPS`: the chat module registers the reader of Claude Code subagent steps.
 //! - `usage`, `items`, `agysub`, `search`, `stores`, `planusage`: the pure functions of the ported files.
 
+mod acplists;
 pub mod agysub;
 mod chats;
 mod db;
@@ -23,6 +25,7 @@ mod scan;
 pub mod search;
 pub mod stores;
 pub mod timeutil;
+pub mod titles;
 pub mod usage;
 pub mod usagehistory;
 
@@ -72,6 +75,8 @@ pub struct State {
     /// The last limits of each account (limits.json), read once: mttyd is the only writer.
     limits: Mutex<Option<Value>>,
     agy_plan: Mutex<Option<AgyPlan>>,
+    titles: titles::Titles,
+    acp_lists: acplists::Lists,
 }
 
 fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> impl std::future::Future<Output = T> {
@@ -80,12 +85,16 @@ fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> impl s
 
 /// The History list: the chats of the agents, OpenCode's, with the outside mark, the hidden ones left out.
 async fn history_list(hub: &Arc<Hub>) -> Vec<Value> {
+    // The ACP session lists refresh in the background: the next History has the new lists.
+    acplists::refresh(hub);
     let h = hub.clone();
     let env = Env::of(hub);
     let list = blocking(move || {
         let list = chats::chat_history(&env, &h.history.index, chats::HISTORY_MAX);
         chats::with_open_code_chats(&env, list, chats::HISTORY_MAX)
     }).await;
+    // The agents with no title of their own get a made one (in the background): the next History shows it.
+    titles::queue_titles(hub, &list);
     let list = with_external(hub, list).await;
     let env = Env::of(hub);
     blocking(move || chats::visible_chats(&env, list)).await
@@ -238,7 +247,12 @@ pub fn plan_version(hub: &Hub) -> u64 {
 
 /// The agents module hands over the Antigravity plan usage (its own poll) for the Usage page.
 pub fn set_agy_plan(hub: &Hub, plan: AgyPlan) {
-    *hub.history.agy_plan.lock().unwrap() = Some(plan);
+    let old = hub.history.agy_plan.lock().unwrap().replace(plan.clone());
+    // A new answer (or a failed one) changes what a usage message shows: each reader sends its usage again.
+    if old.as_ref().is_none_or(|o| o.at != plan.at || o.stale != plan.stale) {
+        hub.history.plan_version.fetch_add(1, Ordering::Relaxed);
+        hub.poke.notify_waiters();
+    }
 }
 
 /// Polls the usage API for one account. The token is read inside `planusage::fetch_plan_usage` and goes nowhere else.
@@ -278,6 +292,10 @@ async fn poll_plan_all(hub: &Arc<Hub>, force: bool) {
     if hub.clients.lock().await.is_empty() {
         return;
     }
+    if force {
+        let h = hub.clone();
+        tokio::spawn(async move { crate::agents::agy_refresh(&h, true).await });
+    }
     let env = Env::of(hub);
     let now = crate::util::now_ms() as i64;
     for a in blocking(move || env.claude_accounts()).await {
@@ -297,7 +315,8 @@ async fn usage_all(hub: &Arc<Hub>) -> Vec<Value> {
     let e2 = env.clone();
     let accounts = blocking(move || e2.claude_accounts()).await;
     let tasks: Vec<_> = accounts.iter().filter(|a| a.signed_in).map(|a| { let h = hub.clone(); let n = a.harness.clone(); async move { poll_plan_usage(&h, &n).await } }).collect();
-    let _ = tokio::time::timeout(USAGE_ALL_WAIT, futures_util::future::join_all(tasks)).await;
+    let agy = { let h = hub.clone(); async move { crate::agents::agy_refresh(&h, false).await } };
+    let _ = tokio::time::timeout(USAGE_ALL_WAIT, async { futures_util::future::join(futures_util::future::join_all(tasks), agy).await }).await;
     let kept = kept_limits(hub);
     let mut list: Vec<Value> = accounts.iter().map(|a| {
         let poll = hub.history.plan.lock().unwrap().get(&a.harness).and_then(|e| e.state.clone());

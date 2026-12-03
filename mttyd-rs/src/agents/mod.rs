@@ -20,6 +20,7 @@ mod session;
 
 pub use install::OC_PATH;
 #[allow(unused_imports)]
+pub use agy::refresh as agy_refresh;
 pub use session::{codex_resume_file, external_of, forget_open, refuse_outside, take_over, uuid};
 
 use crate::{Config, Hub, Link, harness};
@@ -77,7 +78,15 @@ pub async fn fetch_json(url: &str, secs: u64) -> Option<Value> {
 #[derive(Default)]
 pub struct AgyPoll {
     pub busy: bool,
+    /// The card of the last good answer (`{ account, groups }`).
     pub raw: Option<Value>,
+    /// The plan numbers of the last good answer (`{ fiveHour, sevenDay, windows }`) and its time (ms).
+    pub data: Option<Value>,
+    pub at: i64,
+    /// False after a failed answer: the numbers are old.
+    pub fresh: bool,
+    /// The earliest time (ms) of the next poll while a chat works.
+    pub next: i64,
 }
 
 /// Which open sessions the file holds, and when it was written. `ready` is false until the start has opened the saved ones.
@@ -164,10 +173,16 @@ pub fn write_agent_notes(cfg: &Config, _st: &State) {
 pub async fn start(hub: Arc<Hub>) {
     ensure_setup(&hub);
     session::restore_open_sessions(&hub).await;
+    // The Antigravity plan poll runs every 5 s like pollPlanAll, only while an app is connected.
+    let mut tick = 0u32;
     loop {
         let rows = hub.sessions().await;
         session::save_open_sessions(&hub, &rows);
         tokio::time::sleep(Duration::from_secs(2)).await;
+        tick += 1;
+        if tick % 3 == 0 && !hub.clients.lock().await.is_empty() {
+            agy::poll_plan(&hub, false).await;
+        }
     }
 }
 
@@ -210,7 +225,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
         "agent-remove" => install::agent_run(&hub, text(m, "id"), "remove").await?,
         "agy-usage" => {
             let mut r = json!({ "t": "agy-usage" });
-            if let (Some(o), Some(u)) = (r.as_object_mut(), agy::usage(cfg, &hub.agents).await.as_object()) {
+            if let (Some(o), Some(u)) = (r.as_object_mut(), agy::usage(&hub, true).await.as_object()) {
                 o.extend(u.clone());
             }
             l.reply(r);
