@@ -898,12 +898,7 @@ internal fun Modifier.glassButtonSurface(shape: Shape, accent: Boolean, enabled:
         base.copy(alpha = when { accent && enabled -> GlassTokens.BUTTON_ACCENT; accent -> GlassTokens.BUTTON_ACCENT_OFF; enabled -> GlassTokens.BUTTON_NEUTRAL; else -> GlassTokens.BUTTON_NEUTRAL_OFF }),
         GlassMotion.fade(), label = "buttonFill",
     )
-    val rim = if (accent) {
-        Brush.verticalGradient(0f to base.copy(alpha = if (enabled) 0.65f else 0.20f), 1f to base.copy(alpha = 0.18f))
-    } else {
-        Brush.verticalGradient(0f to base.copy(alpha = if (enabled) GlassTokens.RIM_TOP else GlassTokens.RIM_FOOT), 1f to base.copy(alpha = GlassTokens.RIM_FOOT))
-    }
-    return clip(shape).background(fill, shape).border(BorderStroke(GlassTokens.hairline, rim), shape)
+    return clip(shape).background(fill, shape)
 }
 
 /**
@@ -1004,11 +999,10 @@ internal fun GlassChip(label: String, selected: Boolean, brand: String?, icon: I
     )
     val ink by androidx.compose.animation.animateColorAsState(if (selected) p.accentText else p.label, GlassMotion.fade(), label = "glassChipInk")
     val chipShape = RoundedCornerShape(50)
-    val chipRim = if (selected) Brush.verticalGradient(0f to p.accent.copy(alpha = 0.55f), 1f to p.accent.copy(alpha = 0.15f)) else glassEdgeBrush(p)
     Row(
         // [fill] false: the caller draws the ground (the session tabs slide one pill under them).
         modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.chip).clip(chipShape)
-            .then(if (fill) Modifier.background(bg, chipShape).border(GlassTokens.hairline, chipRim, chipShape) else Modifier)
+            .then(if (fill) Modifier.background(bg, chipShape) else Modifier)
             .selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = GlassTokens.margin),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
