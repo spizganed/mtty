@@ -74,7 +74,7 @@ class StorageClient(private val mttyd: Mttyd) {
     /** Reads a message of mttyd. True when it was a storage message. */
     fun handle(type: String, m: JSONObject): Boolean {
         when (type) {
-            "storage" -> {
+            "storage", "storage-scan" -> {
                 // A scan of the folder before streams on for a moment: only the folder asked for counts ("" is /root).
                 val want = requested?.ifEmpty { "/root" }?.trimEnd('/')
                 if (want != null && m.getString("path").trimEnd('/') != want) return true

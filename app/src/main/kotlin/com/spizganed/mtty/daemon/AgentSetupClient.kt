@@ -18,7 +18,7 @@ import org.json.JSONObject
 data class Agent(val id: String, val name: String, val about: String, val installed: Boolean, val busy: String?, val line: String, val error: String?, val log: List<String> = emptyList(), val caps: Caps? = null, val login: Boolean = false, val key: String? = null, val hasKey: Boolean = false)
 
 /**
- * What mttyd knows about an installed agent or module, for the Tools page. [version] and [latest] are null when unknown;
+ * What mttyd knows about an installed agent or module, for Settings, Agents and Developer Tools. [version] and [latest] are null when unknown;
  * [update] is true when [latest] is higher. [signedIn] is null when mttyd cannot tell. [bytes] is the size on disk.
  */
 data class ToolInfo(val id: String, val module: Boolean, val version: String?, val latest: String?, val update: Boolean, val signedIn: Boolean?, val bytes: Long)

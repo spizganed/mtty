@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.SportsEsports
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -440,14 +441,15 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
         else if (k == null) GlassNote("No desktop fits this Linux system. Add a folder in ~/.config/mtty/desktops (see README.txt there).")
         else Column {
             if (defs.size > 1) GlassGroup(header = "Desktop", footer = k.line) {
-                defs.forEach { def -> row { GlassRow(def.label, leading = brandMark(def.id), value = if (userland.desktopInstalled(def)) "Installed" else null, trailing = { if (def.id == k.id) Icon(Icons.Rounded.Check, "Picked", tint = glassPaletteOf().label) }) { pick(def) } } }
+                defs.forEach { def -> row { GlassRow(def.label, leading = brandMark(def.id), value = if (userland.desktopInstalled(def)) "Installed" else null, trailing = { if (def.id == k.id) Icon(Icons.Rounded.Check, "Picked", tint = glassPaletteOf().accent) }) { pick(def) } } }
             }
-            androidx.compose.animation.Crossfade(installed, animationSpec = GlassMotion.fade(), label = "desktopInstall") { have ->
-                if (have) GlassButton("Open Desktop", Modifier.fillMaxWidth(), icon = androidx.compose.material.icons.Icons.Rounded.DesktopWindows, prominent = true, enabled = busy.isEmpty()) { start(k) }
-                else GlassButton("Install ${k.label}", Modifier.fillMaxWidth(), icon = androidx.compose.material.icons.Icons.Rounded.Download, prominent = true, enabled = busy.isEmpty()) { install(k) }
+            GlassGroup {
+                row {
+                    if (installed) GlassActionRow("Open Desktop", icon = Icons.Rounded.DesktopWindows, enabled = busy.isEmpty()) { start(k) }
+                    else GlassActionRow("Install ${k.label}", icon = Icons.Rounded.Download, enabled = busy.isEmpty()) { install(k) }
+                }
+                if (running) row { GlassActionRow("Stop Desktop", icon = Icons.Rounded.Stop, destructive = true) { running = false; scope.launch { userland.stopDesktop() } } }
             }
-            Spacer(Modifier.height(GlassTokens.margin))
-            GlassReveal(running) { GlassGroup { row { GlassActionRow("Stop Desktop", icon = androidx.compose.material.icons.Icons.Rounded.Stop, destructive = true) { running = false; scope.launch { userland.stopDesktop() } } } } }
             GlassReveal(busy.isNotEmpty() && lines.isEmpty()) { GlassNote(lastBusy) }
             error?.let { GlassNote(it, error = true) }
             GlassReveal(lines.isNotEmpty()) { LogBox(lines, Modifier.padding(bottom = GlassTokens.margin)) }
@@ -749,8 +751,9 @@ private fun PadButton(label: String, hold: (Boolean) -> Unit) {
     val view = androidx.compose.ui.platform.LocalView.current
     var down by remember { mutableStateOf(false) }
     val fill by androidx.compose.animation.animateColorAsState(if (down) p.accent.copy(alpha = GlassTokens.FILL) else Color.Transparent, GlassMotion.press(), label = "padFill")
+    val shape = androidx.compose.foundation.shape.CircleShape
     Box(
-        Modifier.pressScale(GlassMotion.PRESS_BUTTON).size(56.dp).glass(androidx.compose.foundation.shape.CircleShape, down).background(fill)
+        Modifier.pressScale(GlassMotion.PRESS_BUTTON).size(56.dp).clip(shape).background(Color(0xFF16161A).copy(alpha = 0.85f)).background(fill).border(1.dp, Color(0xFF242428), shape)
             .pointerInput(hold) {
                 detectTapGestures(onPress = {
                     down = true
@@ -775,8 +778,9 @@ private fun SideButton(icon: androidx.compose.ui.graphics.vector.ImageVector, la
     val pressed by interaction.collectIsPressedAsState()
     val fill by androidx.compose.animation.animateColorAsState(if (on) p.accent.copy(alpha = GlassTokens.FILL) else Color.Transparent, GlassMotion.fade(), label = "sideFill")
     val ink by androidx.compose.animation.animateColorAsState(if (on) p.accentText else p.label, GlassMotion.fade(), label = "sideInk")
+    val shape = androidx.compose.foundation.shape.CircleShape
     Box(
-        Modifier.pressScale(GlassMotion.PRESS_BUTTON).size(48.dp).glass(androidx.compose.foundation.shape.CircleShape, pressed).background(fill)
+        Modifier.pressScale(GlassMotion.PRESS_BUTTON).size(48.dp).clip(shape).background(Color(0xFF16161A).copy(alpha = 0.85f)).background(fill).border(1.dp, Color(0xFF242428), shape)
             .clickable(interaction, null, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, label, tint = ink) }
@@ -873,7 +877,7 @@ fun ToolsSettings() {
                         trailing = {
                             when {
                                 busy == m.id -> WorkingSpinner()
-                                fits -> { if (m.id in done) InstalledMark(); GlassButton(if (m.id in done) "Update" else "Install", icon = if (m.id in done) androidx.compose.material.icons.Icons.Rounded.Refresh else androidx.compose.material.icons.Icons.Rounded.Download, enabled = busy == null) { install(m) } }
+                                fits -> { if (m.id in done) { InstalledMark(); Spacer(Modifier.width(Space.sm)) }; GlassButton(if (m.id in done) "Update" else "Install", icon = if (m.id in done) Icons.Rounded.Refresh else Icons.Rounded.Download, small = true, enabled = busy == null) { install(m) } }
                             }
                         },
                     )

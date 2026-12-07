@@ -81,10 +81,12 @@ internal fun LogBox(lines: List<String>, modifier: Modifier = Modifier) {
     androidx.compose.runtime.DisposableEffect(term) { onDispose { term.close() } }
     androidx.compose.runtime.LaunchedEffect(lines) { term.show(lines) }
     // The padding keeps the first and last column away from the rounded corners; the ground is the terminal ground.
+    val p = glassPaletteOf()
+    val edge = if (p.content.red < 0.5f) GlassTokens.sheetBorder else p.separator
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(GlassTokens.groupRadius)
     androidx.compose.foundation.layout.Box(
         modifier.fillMaxWidth().height(180.dp).clip(shape).background(LocalAppColors.current.terminal)
-            .border(GlassTokens.hairline, glassEdgeBrush(glassPaletteOf()), shape).padding(Space.sm),
+            .border(GlassTokens.sheetBorderWidth, edge, shape).padding(Space.sm),
     ) {
         androidx.compose.ui.viewinterop.AndroidView({ term.view }, Modifier.fillMaxWidth().height(180.dp - Space.lg))
     }
@@ -197,10 +199,11 @@ private fun GlassAgents(mttyd: Mttyd, agents: List<Agent>, system: SystemUpdate,
     var showLog by remember { mutableStateOf(false) }
     GlassGroup(header = "Updates", footer = "Updates the Linux system and every installed agent.") {
         row {
-            GlassRow(
-                "Update all", detail = if (system.running) (if (system.steps > 0) "Step ${system.step.coerceAtMost(system.steps)} of ${system.steps}" else "Starting") else null,
-                trailing = if (system.running) ({ WorkingSpinner() }) else null, enabled = !system.running,
-            ) { showLog = true; mttyd.agentSetup.updateAll() }
+            if (system.running) GlassRow(
+                "Update all", detail = if (system.steps > 0) "Step ${system.step.coerceAtMost(system.steps)} of ${system.steps}" else "Starting", detailLines = 1,
+                trailing = { WorkingSpinner() }, enabled = false,
+            )
+            else GlassActionRow("Update all", icon = Icons.Rounded.Refresh) { showLog = true; mttyd.agentSetup.updateAll() }
         }
         if (system.running) row { GlassBar(if (system.steps > 0) system.step.toFloat() / system.steps else 0f, Modifier.padding(GlassTokens.margin)) }
     }
@@ -211,14 +214,14 @@ private fun GlassAgents(mttyd: Mttyd, agents: List<Agent>, system: SystemUpdate,
             row {
                 Column {
                     GlassRow(
-                        a.name, detail = a.about.substringBefore(". ").trimEnd('.') + ".", copy = false,
+                        a.name, detail = a.about.substringBefore(". ").trimEnd('.') + ".", detailLines = 1, copy = false,
                         leading = brandOfHarness(a.id)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, glassPaletteOf().label, 24.dp) } },
                         chevron = a.installed && a.busy == null,
                         onLongClick = if (a.installed && a.busy == null) ({ onRemove(a) }) else null,
                         onClick = if (a.installed && a.busy == null) ({ onOpen(a) }) else null,
                         trailing = when {
                             a.busy != null -> ({ WorkingSpinner() })
-                            !a.installed -> ({ GlassButton("Install", icon = androidx.compose.material.icons.Icons.Rounded.Download) { mttyd.agentSetup.install(a.id) } })
+                            !a.installed -> ({ GlassButton("Install", icon = Icons.Rounded.Download, small = true) { mttyd.agentSetup.install(a.id) } })
                             else -> ({ InstalledMark() })
                         },
                     )

@@ -202,7 +202,7 @@ fun VoiceSettingsPage(mttyd: Mttyd) {
                 "Speech engine", copy = false, icon = androidx.compose.material.icons.Icons.Rounded.GraphicEq,
                 detail = s?.installing ?: s?.error ?: if (s == null) "Waiting for the chat service" else if (s.ready) "Installed · ${sizeText(s.bytes)}" else "About 40 MB",
                 value = if (s?.installing != null) "…" else null,
-            ) {}
+            )
         }
         if (s != null) row {
             when {

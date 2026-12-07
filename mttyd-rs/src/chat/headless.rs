@@ -317,7 +317,7 @@ impl Parser {
         }
         let crons = &mut self.state.crons;
         crons.shift_remove(id);
-        let path_like = id.contains('/') || id.len() >= 4 && id[..4].eq_ignore_ascii_case("task");
+        let path_like = id.contains('/') || id.as_bytes().get(..4).is_some_and(|b| b.eq_ignore_ascii_case(b"task"));
         let digits: String = id.rsplit('/').next().unwrap_or("").chars().filter(char::is_ascii_digit).collect();
         let named = format!("task{digits}");
         crons.retain(|k, v| !(v.task_id.as_deref() == Some(id) || (v.task_id.is_none() && path_like && *k == named)));
@@ -647,12 +647,7 @@ impl Parser {
 
 /// JavaScript truthiness of a JSON value.
 pub fn truthy(v: Option<&Value>) -> bool {
-    match v {
-        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
-        Some(Value::String(x)) => !x.is_empty(),
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
-        _ => true,
-    }
+    v.is_some_and(crate::util::is_truthy)
 }
 
 #[cfg(test)]

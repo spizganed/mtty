@@ -1,11 +1,10 @@
-//! Settings and the system: accounts (GitHub, GitLab), schedules, skills, MCP servers, agent CLI settings, projects,
+//! Settings and the system: schedules, skills, MCP servers, agent CLI settings, projects,
 //! workspaces and branches, storage and /tmp clean, files (cat, save, open), voice, the system update, tools info,
 //! the svc/api/run relays to the app, the phone tools over HTTP (`POST /mcp`), process rules and the fake /proc files.
 //! Port of schedules.js, skills.mjs, mcp.mjs, agent-config.mjs, workspaces.js, storage.js, storageinfo.js, tmpclean.js,
 //! openpath.js, projecticon.js, voice.js, system-update.js, procs.js, installed.js, mcp-phone.mjs and those parts of server.js.
 //! Owner: the settings worker.
 
-mod accounts;
 mod agentcfg;
 #[allow(dead_code)]
 mod common;
@@ -54,7 +53,6 @@ pub struct State {
     /// The start of mttyd in ms: a schedule that never ran waits for its next time after it.
     started: AtomicU64,
     sys: StdMutex<sysops::Sys>,
-    accts: accounts::Accts,
     storage: OnceLock<Arc<storage::Storage>>,
     voice: OnceLock<Arc<voice::Voice>>,
     /// One scan at a time for each connection: a new one stops sending the old one.
@@ -201,7 +199,7 @@ fn split_line(p: &str) -> (String, Option<u64>) {
     (p.to_string(), None)
 }
 
-/// Messages: svc, api, run (relays), accounts, account-*, schedules, schedule-*, skills, skill-*, mcp, agent_config,
+/// Messages: svc, api, run (relays), schedules, schedule-*, skills, skill-*, mcp, agent_config,
 /// projects, project-*, repos, workspace-*, branches, branch-use, storage-*, tmp-clean*, tools-info, cat, save, open,
 /// voice-*, system, system-update, shells.
 pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
@@ -210,23 +208,6 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
     let id = m.get("id").cloned();
     match t {
         "svc" | "api" | "run" => return Ok(relay::handle(l, t, m).await),
-        "accounts" => l.reply(json!({ "t": "accounts", "list": accounts::account_list(&hub, false).await })),
-        "account-login" => {
-            if m.get("id").and_then(Value::as_str) != Some("github") {
-                bail!("Only GitHub has a browser code");
-            }
-            accounts::github_login(&hub).await;
-        }
-        "account-token" => accounts::token_login(&hub, common::jstr_nullish(m.get("id")).as_str(), m.get("token").unwrap_or(&Value::Null)).await?,
-        "account-logout" => accounts::account_logout(&hub, &common::jstr_nullish(m.get("id"))).await?,
-        "account-cancel" => accounts::account_cancel(&hub, &common::jstr_nullish(m.get("id"))).await?,
-        "account-install" => {
-            let h = hub.clone();
-            background(l, id, async move {
-                accounts::install_git_cli(&h).await;
-                Ok(())
-            });
-        }
         // Schedules
         "schedules" => l.reply(json!({ "t": "schedules", "list": schedule_view(&hub) })),
         "schedule-save" => {
@@ -351,7 +332,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
             let n = counter.fetch_add(1, Ordering::SeqCst) + 1;
             let live: storage::Live = Arc::new(move || counter.load(Ordering::SeqCst) == n);
             let reply = sender_reply(&l.tx);
-            let name = t.to_string();
+            let name = if kind == 0 { "storage".to_string() } else { t.to_string() };
             let send: storage::Send_ = Arc::new(move |r| reply(with_t(&name, r)));
             let st = hub.settings.storage(&hub);
             let fresh = m.get("fresh").is_some_and(mcpconf::truthy);

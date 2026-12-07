@@ -574,7 +574,7 @@ fn open_file(cfg: &Config) -> PathBuf {
 }
 
 /// Saves the open sessions: the next start of mttyd after the end of the whole app opens them again. Only after the start
-/// has opened the saved ones: an empty first list must not clear the file. It writes on a change, or each minute.
+/// has opened the saved ones: an empty first list must not clear the file. Writes only when the serialized entries change.
 pub fn save_open_sessions(hub: &Arc<Hub>, all: &[Value]) {
     let mut st = hub.agents.open.lock().unwrap();
     let mut sig: Vec<String> = all.iter().map(|s| format!("{}:{}:{}:{}", s["name"].as_str().unwrap_or(""), s["window"].as_str().unwrap_or(""), s["chat"].as_str().unwrap_or(""), s["headless"].as_bool().unwrap_or(false))).collect();
@@ -595,19 +595,27 @@ pub fn save_open_sessions(hub: &Arc<Hub>, all: &[Value]) {
             opensessions::entry_of(s, id.as_deref(), Map::new())
         })
         .collect();
-    if let Err(e) = opensessions::save_open(&open_file(&hub.cfg), &entries) {
-        eprintln!("open sessions save: {e}");
+    let entries_json = Value::Array(entries.clone()).to_string();
+    let mut st = hub.agents.open.lock().unwrap();
+    if st.last_entries == entries_json {
+        return;
+    }
+    match opensessions::save_open(&open_file(&hub.cfg), &entries) {
+        Ok(()) => st.last_entries = entries_json,
+        Err(e) => eprintln!("open sessions save: {e}"),
     }
 }
 
 /// A closed session leaves the file at once.
 pub fn forget_open(hub: &Arc<Hub>, name: &str) {
+    let mut st = hub.agents.open.lock().unwrap();
     let f = open_file(&hub.cfg);
     let saved = opensessions::read_open(&f);
     if !saved.iter().any(|e| e["name"] == json!(name)) {
         return;
     }
-    hub.agents.open.lock().unwrap().sig.clear();
+    st.sig.clear();
+    st.last_entries.clear();
     let rest: Vec<Value> = saved.into_iter().filter(|e| e["name"] != json!(name)).collect();
     if let Err(e) = opensessions::save_open(&f, &rest) {
         eprintln!("open sessions save: {e}");

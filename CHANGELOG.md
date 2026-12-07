@@ -15,8 +15,10 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - Removed: the Syncthing option, Local AI (models on the phone), the in-app file explorer (use the system Files app), offline dictation (dictation uses the Android speech service), the Metrics and Processes screens, and the Changes screen.
 - Settings for the MCP servers and the CLI options of each agent.
 - A new file viewer, a pill for localhost servers, Antigravity steering during a turn, the scheduled job pill, live delegates side by side, and Clean All in Storage.
+- Unified agent, model, effort and permission picker in one sheet with agent logos only.
+- Streaming file attachments up to 512 MB with no memory spike.
 - No "No link" popup at start.
-- Fixes and faster chat lists.
+- Major performance pass (faster frames, lower daemon CPU and flash writes) and bug fixes (no ghosting tool cards, cleaner Usage reorder button).
 
 ## 1.5.2
 

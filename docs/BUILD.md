@@ -5,7 +5,7 @@ This guide builds the app from a clean clone. The build runs on arm64 Linux: an 
 ## What you need
 
 - arm64 Linux. The terminal core builds with an arm64 Zig, which the build script downloads, so an x86 PC cannot build it yet. The PTY host comes prebuilt (`mttyd/prebuilt`).
-- In mtty itself: install the module "Android app builds" (Tools, Modules) for JDK 21, the SDK in `~/android-sdk` and an aapt2 that runs on arm64. The aapt2 of a stock SDK runs on x86 only.
+- In mtty itself: install the module "Android app builds" (Settings, Developer Tools) for JDK 21, the SDK in `~/android-sdk` and an aapt2 that runs on arm64. The aapt2 of a stock SDK runs on x86 only.
 - JDK 21 and the Android SDK (platform 37). Set `ANDROID_HOME`, or write `sdk.dir=<path>` into `local.properties`.
 - `git`, `curl`, `tar`, `unzip`, `python3`, `strip`, `make`, `gcc`, `file`, `sha256sum` and Node 22 (for the pi bridge tests).
 - Rust with rustup (`~/.cargo/bin/cargo`), the target `aarch64-unknown-linux-musl` and `musl-gcc`. `setup/pack-mttyd.sh` builds mttyd as a static binary with them.

@@ -14,7 +14,7 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `t` | Fields | Does |
 | --- | --- | --- |
 | `list` | | Replies `sessions` |
-| `new` | `cwd`, `harness`, `name`, `mode`, `bypass`, `shell` (`fish` or `bash`), `model`, `effort`, `headless`, `text` (all optional) | Starts a session. Replies `created`. `text` is a first message: it goes in when the window is ready (at most 90 s), as a `send` does (a chat moved from another agent). `mode` is the Claude Code permission mode; `bypass` adds `--allow-dangerously-skip-permissions`; `shell` picks the shell harness program; `model` and `effort` go to Claude Code as flags |
+| `new` | `cwd`, `harness`, `name`, `mode`, `bypass`, `shell` (`fish` or `bash`), `model`, `effort`, `headless`, `text`, `files` (all optional) | Starts a session. Replies `created`. `text` is a first message and `files` its attachments (paths from `uploaded`): they go in as one message when the window is ready (at most 90 s), as a `send` does (New Chat, a chat moved from another agent). `mode` is the Claude Code permission mode; `bypass` adds `--allow-dangerously-skip-permissions`; `shell` picks the shell harness program; `model` and `effort` go to Claude Code as flags |
 | `follow` | `session` | Like `attach`, with no terminal stream. Glass bubbles use it. The app also sends it at once on a switch, before the terminal view attaches, so the chat does not wait for the terminal |
 | `attach` | `session`, `cols`, `rows` | Starts the byte stream for the session |
 | `resize` | `cols`, `rows` | Resizes the attached terminal |
@@ -31,7 +31,7 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `capture` | `lines` (2000) | Replies `capture` with clean text |
 | `screen` | `session`, `history` (rows, 10000 max) | Replies `screen`: the active pane as data |
 | `shell-commands` | `session`, `count` (20), `outputs` (1) | Replies `shell-commands`: the commands that the shell hooks logged, with the output of the last `outputs` ones |
-| `upload` | `name`, `data` (base64, 20 MB max) | Writes `<temp>/mtty-attach/<id>-<name>`; a sweep removes it after 10 min. Replies `uploaded` with the absolute path. The app makes a picture smaller first (long edge 1568 px, JPEG; `AttachImage.kt`) |
+| `upload` | `name`, `data` (base64, 20 MB max), `to` (optional) | Writes `<temp>/mtty-attach/<id>-<name>`; a sweep removes it after 10 min. Replies `uploaded` with the absolute path and the same `to`. The app sends `to: "new"` for a file of the New Chat first message, so the open chat does not take it. The app makes a picture smaller first (long edge 1568 px, JPEG; `AttachImage.kt`) |
 | `kill` | `session` | Ends the session. Replies `killed` |
 | `models` | `harness` | Replies `models` |
 | `scrollbar` | `session` (optional) | Replies `scrollbar` with `mode` false, `pos`, `hist` and `rows` 0: the app scrolls its own history (the fields stay for older clients) |
@@ -47,7 +47,6 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `claude-account-add` | `name` | Makes an account: folder `~/.claude-<id>`, harness `claude_<id>`, stored in `~/.config/mtty/claude-accounts.json`. Every client gets `claude-accounts` |
 | `claude-account-remove` | `id` | Deletes the account and its folder (login and chats). Refused while a session of it runs |
 | `agent-key` | `id`, `key` | Saves the API key of an agent with no sign-in (`AGENT_KEYS`: DeepSeek Harness, `DEEPSEEK_API_KEY` in `~/.dsh/.env`, mode 600). Replies `agent-key` (`ok`, `error`), then `agents` |
-| `go-key` | `key` | Saves the OpenCode Go key in `~/.config/mtty/opencode.env`. Replies `models` for `opencode` |
 | `projects` | | Replies `projects`: the folders in `~/projects`, newest first, each `{ name, path, git, modified, saved, icon? }` (`icon`: the picture file of the project, `settings/projecticon.rs`). A folder with no git of its own that holds git repos is a group: `path` is its main repo (the repo with the name of the folder, else the folder), `dir` is the folder, `repos` lists the other repos `{ name, path, git }` |
 | `project-new` | `name` | Makes `~/projects/<name>`. Replies `projects` |
 | `repos` | | Replies `repos`: the user's GitHub repos (`gh repo list`) |
@@ -98,7 +97,7 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `capture` | `text` |
 | `screen` | `cols`, `rows`, `history`, `cursor` {`x`, `y`, `visible`}, `alternate`, `copyMode`, `command`, `title`, `lines`: [{`text`, `runs`: [{`text`, style}]}]. A style lists only non-default values (`bold`, `dim`, `italic`, `underline`, `blink`, `inverse`, `hidden`, `strike`, `overline`, `fg`, `bg`, `underlineColor`, `link`; colors are a palette index or `#rrggbb`). `error` if the session is missing |
 | `shell-commands` | `list`: [{`cmd`, `exit`, `time`, `seconds`, `running`, `output`, `cut`}], newest last |
-| `uploaded` | `path`, relative to the session folder |
+| `uploaded` | `path` (absolute), `to` (the `to` of the `upload`, or null) |
 | `detached` | `session` (its terminal ended) |
 | `killed` | `session` (the app hides the row at `kill`; a row still listed after 5 s comes back with an error) |
 | `projects` | `list`: `{ name, path, git, modified, icon? }` |

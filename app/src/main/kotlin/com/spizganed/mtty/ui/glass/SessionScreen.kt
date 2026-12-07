@@ -68,7 +68,7 @@ class SessionWindow {
     /** The user asked for the terminal screen of the session in front (a terminal window or a shell). */
     var terminalWanted by mutableStateOf(false)
 
-    /** The usage screen of the terminal bar is open. */
+    /** The usage screen is open (the terminal bar, the Usage tile of the drawer). */
     var usageOpen by mutableStateOf(false)
 
     private val states = mutableMapOf<String, SessionScreenState>()
@@ -92,7 +92,7 @@ internal fun joinDraft(draft: String, text: String) = if (draft.isBlank()) text 
 private fun SessionInputEffects(link: Mttyd, window: SessionWindow) {
     val wanted by link.wanted.collectAsState()
     val target by rememberUpdatedState(wanted?.let(window::of))
-    LaunchedEffect(link) { link.events.collect { if (it is Event.Uploaded) target?.attachments?.add(it.path) } }
+    LaunchedEffect(link) { link.events.collect { if (it is Event.Uploaded && it.to == null) target?.attachments?.add(it.path) } }
     LaunchedEffect(link) { link.backToBox.collect { t -> target?.let { it.draft = joinDraft(it.draft, t) } } }
     // A Stop that came before the turn ran gives the prompt back. Claude Code puts it in its input box; the app moves the
     // text from its bubble to the chat box, so the user can edit it there. A text in the box stays: the prompt goes after it.
@@ -314,13 +314,16 @@ internal fun ColumnScope.SessionColumnContent(
     SessionPane(link, term, launch, name, terminal, snackbar, covered)
 }
 
-/** The usage screen of the session in front (the ring of the terminal bar). */
+/** The usage screen of the session in front (the ring of the terminal bar, the Usage tile of the drawer). With no session it shows RAM and all accounts. */
 @Composable
 internal fun SessionSheets(link: Mttyd, window: SessionWindow, name: String?) {
     val current by link.current.collectAsState()
     val usage = link.usage.collectAsState().value.takeIf { current != null && name != null }
-    LaunchedEffect(window.usageOpen) { if (window.usageOpen) link.send("usage-refresh") }
-    if (window.usageOpen && name != null) UsageScreen(usage, current?.title?.ifBlank { null } ?: current?.name ?: name) { window.usageOpen = false }
+    LaunchedEffect(window.usageOpen) { if (window.usageOpen) { link.send("usage-refresh"); link.send("usage-history", "days" to USAGE_HISTORY_DAYS) } }
+    if (window.usageOpen) UsageScreen(
+        usage, if (name == null) "" else current?.title?.ifBlank { null } ?: current?.name ?: name,
+        window = current?.window.takeIf { name != null }, history = link.usageHistory.collectAsState().value,
+    ) { window.usageOpen = false }
 }
 
 /** The intent extra of a bubble that asks the app to open a shell window in the folder of its chat (openShellOf). */

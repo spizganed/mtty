@@ -4,6 +4,27 @@ use serde_json::Value;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// File or directory metadata fingerprint for cache invalidation:
+/// `(dev, ino, ctime, ctime_nsec, mtime, mtime_nsec, len)`.
+/// Returns `None` if the path does not exist or cannot be stat'd.
+pub type FileStamp = Option<(u64, u64, i64, i64, i64, i64, u64)>;
+
+pub fn file_stamp(path: &Path) -> FileStamp {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(path).ok().map(|m| (m.dev(), m.ino(), m.ctime(), m.ctime_nsec(), m.mtime(), m.mtime_nsec(), m.len()))
+}
+
+/// JavaScript truthiness of a JSON value.
+pub fn is_truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().map(|f| f != 0.0 && !f.is_nan()).unwrap_or(true),
+        Value::String(s) => !s.is_empty(),
+        _ => true,
+    }
+}
+
 /// A JSON file, or `Value::Null` when it is missing or bad.
 pub fn read_json(path: &Path) -> Value {
     std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null)
@@ -11,10 +32,12 @@ pub fn read_json(path: &Path) -> Value {
 
 /// Writes a file through a temporary file and a rename: a reader never sees half a file.
 pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    let tmp = std::path::PathBuf::from(format!("{}.tmp.{}.{}", path.display(), std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
     std::fs::write(&tmp, data)?;
     std::fs::rename(&tmp, path)
 }

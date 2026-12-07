@@ -48,6 +48,7 @@ const PERMISSION_MODES: &[&str] = &["manual", "acceptEdits", "plan", "auto", "by
 const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 const MAX_IMAGE: u64 = 15 * 1024 * 1024;
 const MAX_UPLOAD: usize = 20 * 1024 * 1024;
+pub const MAX_STREAM_UPLOAD: u64 = 512 * 1024 * 1024;
 /// At most this much of a stream in one read: after a restart of mttyd the stream of a long chat is read from its start,
 /// and one read of all of it held every client. The next reads go on.
 const STREAM_CHUNK: u64 = 4 * 1024 * 1024;
@@ -1063,6 +1064,13 @@ fn sweep_attachments(g: &Inner) {
     }
 }
 
+fn attach_path(name: &str) -> PathBuf {
+    let base = name.rsplit('/').next().unwrap_or(name);
+    let clean: String = base.chars().map(|c| if c.is_alphanumeric() || c == '_' || c == '.' || c == '-' { c } else { '_' }).collect();
+    let r: [u8; 3] = rand::random();
+    attach_dir().join(format!("{:02x}{:02x}{:02x}-{clean}", r[0], r[1], r[2]))
+}
+
 fn upload(hub: &Hub, name: &str, data: &str) -> Result<String> {
     let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim()).map_err(|_| anyhow!("bad base64"))?;
     if bytes.len() > MAX_UPLOAD {
@@ -1070,12 +1078,62 @@ fn upload(hub: &Hub, name: &str, data: &str) -> Result<String> {
     }
     std::fs::create_dir_all(attach_dir())?;
     sweep_attachments(&lock(hub));
-    let base = name.rsplit('/').next().unwrap_or(name);
-    let clean: String = base.chars().map(|c| if c.is_alphanumeric() || c == '_' || c == '.' || c == '-' { c } else { '_' }).collect();
-    let r: [u8; 3] = rand::random();
-    let file = attach_dir().join(format!("{:02x}{:02x}{:02x}-{clean}", r[0], r[1], r[2]));
+    let file = attach_path(name);
     std::fs::write(&file, bytes)?;
     Ok(file.display().to_string())
+}
+
+/// Streams an HTTP `POST /upload` body directly to the attachment temp folder with O(1) RAM.
+pub async fn upload_http(hub: Arc<Hub>, name: &str, body: axum::body::Body) -> axum::response::Response {
+    upload_http_with_limit(hub, name, body, MAX_STREAM_UPLOAD).await
+}
+
+async fn upload_http_with_limit(hub: Arc<Hub>, name: &str, body: axum::body::Body, limit: u64) -> axum::response::Response {
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    use futures_util::StreamExt;
+    use tokio::io::AsyncWriteExt;
+
+    let json_resp = |code: StatusCode, v: Value| (code, [("content-type", "application/json")], v.to_string()).into_response();
+
+    if let Err(e) = tokio::fs::create_dir_all(attach_dir()).await {
+        return json_resp(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": e.to_string() }));
+    }
+    sweep_attachments(&lock(&hub));
+    let file = attach_path(name);
+    let mut out = match tokio::fs::File::create(&file).await {
+        Ok(f) => f,
+        Err(e) => return json_resp(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": e.to_string() })),
+    };
+    let mut stream = body.into_data_stream();
+    let mut written: u64 = 0;
+    while let Some(item) = stream.next().await {
+        let chunk = match item {
+            Ok(c) => c,
+            Err(e) => {
+                drop(out);
+                let _ = tokio::fs::remove_file(&file).await;
+                return json_resp(StatusCode::BAD_REQUEST, json!({ "error": e.to_string() }));
+            }
+        };
+        written = written.saturating_add(chunk.len() as u64);
+        if written > limit {
+            drop(out);
+            let _ = tokio::fs::remove_file(&file).await;
+            return json_resp(StatusCode::PAYLOAD_TOO_LARGE, json!({ "error": "file too large" }));
+        }
+        if let Err(e) = out.write_all(&chunk).await {
+            drop(out);
+            let _ = tokio::fs::remove_file(&file).await;
+            return json_resp(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": e.to_string() }));
+        }
+    }
+    if let Err(e) = out.flush().await {
+        drop(out);
+        let _ = tokio::fs::remove_file(&file).await;
+        return json_resp(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": e.to_string() }));
+    }
+    json_resp(StatusCode::OK, json!({ "path": file.display().to_string() }))
 }
 
 /// A report for a glitch: what the window shows and what mttyd knows of it. It stays on the phone.
@@ -1147,7 +1205,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
                         None => crate::send_json(&tx, json!({ "t": "error", "error": e })),
                     },
                 }
-                hub2.poke.notify_waiters();
+                hub2.poke();
             });
         }
         "unqueue" => {
@@ -1248,7 +1306,8 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
         }
         "upload" => {
             let path = upload(&hub, s(m, "name"), s(m, "data"))?;
-            l.reply(json!({ "t": "uploaded", "path": path }));
+            // `to` comes back as it came: the app tells the uploads of New Chat from the ones of an open chat.
+            l.reply(json!({ "t": "uploaded", "path": path, "to": m.get("to") }));
         }
         "report" => {
             let path = glitch_report(&hub, &target).await?;
@@ -1397,7 +1456,8 @@ pub async fn on_follow(l: &mut Link, session: &str) {
         l.reply(json!({ "t": "queue", "session": session, "list": g.queue_list(session) }));
     }
     // The chat is read once the status names the window, not at the next tick: a tab switch shows its chat at once.
-    reader::tick(&hub, session);
+    let s = session.to_string();
+    let _ = tokio::task::spawn_blocking(move || reader::tick(&hub, &s)).await;
 }
 
 /// A link stops following `session` (another follow or a close).
@@ -1513,4 +1573,58 @@ pub async fn start(hub: Arc<Hub>) {
     }
     let _ = crate::history::natives::CLAUDE_STEPS.set(subagent::claude_steps);
     watch::run(hub).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::StatusCode;
+
+    fn test_hub() -> Arc<Hub> {
+        let tmp = std::env::temp_dir().join("mttyd-test-hub");
+        Arc::new(Hub {
+            cfg: crate::Config {
+                home: tmp.clone(),
+                conf: tmp.clone(),
+                status: tmp.clone(),
+                port: 0,
+                dir: tmp.clone(),
+                ptyhost_sock: tmp.join("ptyhost.sock"),
+                token: "test-token".into(),
+            },
+            host: tokio::sync::Mutex::new(None),
+            host_list: tokio::sync::Mutex::new(vec![]),
+            clients: tokio::sync::Mutex::new(HashMap::new()),
+            next_client: std::sync::atomic::AtomicU64::new(1),
+            new_lock: tokio::sync::Mutex::new(()),
+            poke: tokio::sync::watch::channel(0).0,
+            chat: Default::default(),
+            agents: Default::default(),
+            history: Default::default(),
+            settings: Default::default(),
+            delegates: Default::default(),
+            me: std::sync::OnceLock::new(),
+        })
+    }
+
+    #[tokio::test]
+    async fn upload_http_streams_and_enforces_limit() {
+        let hub = test_hub();
+        let body = axum::body::Body::from(b"hello streaming world".to_vec());
+        let resp = upload_http_with_limit(hub.clone(), "../../dir/my file!.bin", body, 64).await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), 4096).await.unwrap();
+        let v: Value = serde_json::from_slice(&bytes).unwrap();
+        let path = PathBuf::from(v["path"].as_str().unwrap());
+        assert!(path.file_name().unwrap().to_str().unwrap().ends_with("-my_file_.bin"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"hello streaming world");
+        let _ = std::fs::remove_file(&path);
+
+        let big = axum::body::Body::from(vec![b'x'; 100]);
+        let resp = upload_http_with_limit(hub, "too-big.bin", big, 64).await;
+        assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let bytes = axum::body::to_bytes(resp.into_body(), 4096).await.unwrap();
+        let v: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["error"], "file too large");
+    }
 }

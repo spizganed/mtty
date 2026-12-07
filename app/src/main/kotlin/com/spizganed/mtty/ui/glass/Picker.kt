@@ -64,46 +64,6 @@ private val MODE_HELP = mapOf(
     "bypassPermissions" to "Runs every command with no question.",
 )
 
-/** The OpenCode Go key. mttyd saves it in opencode.env. */
-@Composable
-fun GoKeySheet(onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    val context = LocalView.current.context
-    var key by remember { mutableStateOf("") }
-    // The sheet slides in once it is composed, and slides out before it leaves the composition.
-    var shown by remember { mutableStateOf(false) }
-    var closing by remember { mutableStateOf(false) }
-    val reduced = Motion.reduced()
-    LaunchedEffect(Unit) { shown = true }
-    LaunchedEffect(closing) {
-        if (!closing) return@LaunchedEffect
-        shown = false
-        kotlinx.coroutines.delay(if (reduced) 0L else Motion.SCREEN.toLong())
-        onDismiss()
-    }
-    GlassSheet(shown, onDismiss = { closing = true }) { _ ->
-        Column(Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.margin).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-            Text("OpenCode Go Key", Modifier.padding(bottom = GlassTokens.gap), style = GlassTokens.headline, color = glassPaletteOf().label)
-            GlassGroup(footer = "Paste the API key of your OpenCode Go workspace (opencode.ai).") {
-                row {
-                    Box(Modifier.padding(GlassTokens.gap)) {
-                        GlassField(
-                            key, { key = it.trim() }, Modifier.fillMaxWidth(),
-                            placeholder = { Text("Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                        )
-                    }
-                }
-                row {
-                    GlassActionRow("Paste", icon = androidx.compose.material.icons.Icons.Rounded.ContentPaste) {
-                        val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
-                        key = clip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim() ?: ""
-                    }
-                }
-            }
-            GlassButton("Save", Modifier.fillMaxWidth(), prominent = true, enabled = key.length >= 10) { onSave(key) }
-        }
-    }
-}
-
 /** The models the user hides from the model sheet, by harness. Kept in the app preferences. */
 class HiddenModels(private val prefs: SharedPreferences) {
     val map = MutableStateFlow(

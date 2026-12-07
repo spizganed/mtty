@@ -251,13 +251,18 @@ internal fun WorkingSpinner(size: Int = 18) {
  * characters a second, faster when it falls behind ([Motion.REVEAL_LAG]), so a fast agent that sends whole sentences at
  * once reads as smoothly as one that sends single words. The state lives by the row [key]: the final reply takes the key of
  * the live bubble and finishes the reveal. A reply from history, and Reduce Motion, show the whole text at once.
+ * The count also lives in [ChatMotionMemory] by [key] ("<session>:<row key>"): a row that scrolls off, or a chat that opens
+ * again, goes on from what it showed and never types the text again from 0.
  */
 @Composable
 internal fun smoothReveal(key: String, text: String, live: Boolean): String {
     val still = Motion.reduced()
-    val shown = remember(key) { androidx.compose.runtime.mutableIntStateOf(if (live && !still) 0 else text.length) }
+    val shown = remember(key) {
+        val before = ChatMotionMemory.revealed(key)
+        androidx.compose.runtime.mutableIntStateOf(if (still) text.length else before?.coerceAtMost(text.length) ?: if (live) 0 else text.length)
+    }
     LaunchedEffect(key, text, still) {
-        if (still) { shown.intValue = text.length; return@LaunchedEffect }
+        if (still) { shown.intValue = text.length; ChatMotionMemory.reveal(key, text.length); return@LaunchedEffect }
         var last = withFrameMillis { it }
         while (shown.intValue < text.length) {
             val now = withFrameMillis { it }
@@ -268,8 +273,10 @@ internal fun smoothReveal(key: String, text: String, live: Boolean): String {
             var next = minOf(text.length, shown.intValue + step)
             if (next < text.length && text[next - 1].isHighSurrogate()) next++ // never split an emoji
             shown.intValue = next
+            ChatMotionMemory.reveal(key, next)
         }
         if (shown.intValue > text.length) shown.intValue = text.length
+        ChatMotionMemory.reveal(key, shown.intValue)
     }
     return if (shown.intValue >= text.length) text else text.substring(0, shown.intValue)
 }
@@ -318,9 +325,11 @@ private val PASTE_TAG = Regex("</?pasted_content[^>]*>")
 /** The marks that Claude Code puts in the text for each attached image. The images show below the bubble. */
 private val IMAGE_TAG = Regex("""\[Image #\d+]""")
 
+private val MULTI_BLANK = Regex("\n{3,}")
+
 /** The text of a user message as the bubble shows it: no paste tags, no image marks, no empty lines at the ends. */
 internal fun cleanPaste(text: String) = text.replace(PASTE_TAG, "").replace(IMAGE_TAG, "")
-    .lines().joinToString("\n") { it.trimEnd() }.replace(Regex("\n{3,}"), "\n\n").trim()
+    .lines().joinToString("\n") { it.trimEnd() }.replace(MULTI_BLANK, "\n\n").trim()
 
 @Composable
 internal fun CopyButton(text: String, label: String) {
@@ -368,10 +377,12 @@ private val ITEM = Regex("^(\\s*)([-*+]|\\d+[.)])\\s+(.*)")
 
 private val TABLE_SEPARATOR = Regex("^:?-+:?$")
 
+private val UNESCAPED_PIPE = Regex("(?<!\\\\)\\|")
+
 /** The cells of one table row: the outer pipes go, and an escaped pipe ("\\|") stays in its cell. */
 private fun cells(row: String): List<String> {
     val body = row.trim().removePrefix("|").let { if (it.endsWith("|") && !it.endsWith("\\|")) it.dropLast(1) else it }
-    return body.split(Regex("(?<!\\\\)\\|")).map { it.trim().replace("\\|", "|") }
+    return body.split(UNESCAPED_PIPE).map { it.trim().replace("\\|", "|") }
 }
 
 internal fun table(lines: List<String>): Block {
@@ -601,12 +612,16 @@ private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\(([^)\\s]
 /** A path that an agent names: absolute, with ~ or ./, with a file extension, or with two folders. Dates and "and/or" do not match. */
 private val PATH = Regex("""(?<![\w/.~:@-])(?:~/|\.{1,2}/|/)?[\w@.-]+(?:/[\w@.-]+)+/?(?::\d+(?::\d+)?)?""")
 
+private val TRAILING_LINE_COL = Regex(":\\d+(:\\d+)?$")
+private val FILE_EXT = Regex("""\.[A-Za-z0-9]{1,8}$""")
+private val HASH_LINE = Regex("""^L?(\d+)""")
+
 private fun looksLikePath(t: String): Boolean {
     if ("://" in t || t.length < 2 || t.any { it.isWhitespace() }) return false
-    val body = t.replace(Regex(":\\d+(:\\d+)?$"), "")
+    val body = t.replace(TRAILING_LINE_COL, "")
     if (!body.any { it.isLetter() }) return false
     val rooted = body.startsWith("/") || body.startsWith("~/") || body.startsWith("./") || body.startsWith("../")
-    val ext = Regex("""\.[A-Za-z0-9]{1,8}$""").containsMatchIn(body.trimEnd('/'))
+    val ext = FILE_EXT.containsMatchIn(body.trimEnd('/'))
     return rooted || ext || body.count { it == '/' } >= 2
 }
 
@@ -623,13 +638,13 @@ internal fun linkTargetUri(target: String): String? = when {
         val hash = raw.indexOf('#')
         val path = if (hash >= 0) raw.substring(0, hash) else raw
         val decoded = runCatching { java.net.URLDecoder.decode(path, "UTF-8") }.getOrDefault(path)
-        val line = if (hash >= 0) Regex("""^L?(\d+)""").find(raw.substring(hash + 1))?.groupValues?.get(1) else null
+        val line = if (hash >= 0) HASH_LINE.find(raw.substring(hash + 1))?.groupValues?.get(1) else null
         FILE_SCHEME + decoded + (line?.let { ":$it" } ?: "")
     }
     looksLikePath(target.substringBefore('#')) -> {
         val hash = target.indexOf('#')
         val path = if (hash >= 0) target.substring(0, hash) else target
-        val line = if (hash >= 0) Regex("""^L?(\d+)""").find(target.substring(hash + 1))?.groupValues?.get(1) else null
+        val line = if (hash >= 0) HASH_LINE.find(target.substring(hash + 1))?.groupValues?.get(1) else null
         FILE_SCHEME + path + (line?.let { ":$it" } ?: "")
     }
     else -> null
@@ -1007,10 +1022,10 @@ internal fun rememberUsageOrder(): List<String> {
  * button or Back closes it. BubbleActivity uses it too.
  */
 @Composable
-fun UsageScreen(usage: Usage?, chat: String, onDismiss: () -> Unit) {
+fun UsageScreen(usage: Usage?, chat: String, window: String? = null, history: UsageHistory? = null, onDismiss: () -> Unit) {
     FadeDialog(
         onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) { close -> GlassUsage(usage, chat, onClose = close) }
+    ) { close -> GlassUsage(usage, chat, window = window, history = history, onClose = close) }
 }
 
 /** The memory of the phone in use (used, total in bytes), read every 2 s while [active]. */
@@ -1069,6 +1084,9 @@ internal fun ChatTextScale(content: @Composable () -> Unit) {
         { androidx.compose.material3.ProvideTextStyle(androidx.compose.material3.LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace), content) }
     } else content
     if (scale == 1f) styled()
-    else CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * scale), content = styled)
+    else {
+        val scaled = remember(d, scale) { androidx.compose.ui.unit.Density(d.density, d.fontScale * scale) }
+        CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides scaled, content = styled)
+    }
 }
 

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -172,6 +173,7 @@ internal fun StorageSpace(mttyd: Mttyd) {
 @Composable
 private fun StorageFolders(scan: StorageDir?, onPath: (String) -> Unit) {
     if (scan == null) { GlassSkeletonRows(5, "Folders"); return }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val reduced = Motion.reduced()
     androidx.compose.animation.AnimatedContent(
         scan, label = "spaceFolder", contentKey = { it.path },
@@ -192,6 +194,7 @@ private fun StorageFolders(scan: StorageDir?, onPath: (String) -> Unit) {
                     }
                 }
                 if (!d.done) row { GlassRow("Measuring", trailing = { GlassSpinner() }) }
+                row { GlassActionRow("Open in Files", icon = Icons.Rounded.FolderOpen) { openSystemFiles(context, if (d.path == "/root" || d.path.startsWith("/root/")) "home" else "linux") } }
             }
             d.error?.let { GlassNote(it, error = true) }
         }

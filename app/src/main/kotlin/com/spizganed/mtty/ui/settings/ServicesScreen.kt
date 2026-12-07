@@ -35,7 +35,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.OpenInBrowser
@@ -123,7 +122,7 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
         pg.depth == 2 && pg.entry == null && pg.id != "log" -> {
             val id = pg.id
             ScreenFrame("Tailscale", { setupOf = null; services.refreshFeatures() }) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.lg)) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.lg).padding(bottom = glassFoot())) {
                     TailscaleSettings()
                 }
             }
@@ -164,13 +163,13 @@ private fun ServiceList(
     onAdd: () -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    ScreenFrame("Servers and services", onBack, action = { GlassIconButton(Icons.Rounded.Add, "Add a service", onAdd) }, icon = Icons.Rounded.Dns) {
+    ScreenFrame("Servers and services", onBack, action = { GlassButton("Add", icon = Icons.Rounded.Add, small = true, onClick = onAdd) }, icon = Icons.Rounded.Dns) {
         val running = list.count { (states[it.id] ?: SvcState.Stopped).let { st -> st == SvcState.Running || st == SvcState.Starting } }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin).padding(bottom = glassFoot())) {
             androidx.compose.animation.Crossfade(list.isEmpty(), animationSpec = GlassMotion.fade(), label = "services-empty") { empty ->
             if (empty) Column {
                 GlassNote("No service yet. A service is a program that keeps running in the Linux system: a web server, a bot, a sync tool. It runs while the app runs, also with the screen off.")
-                GlassButton("Add a Service", Modifier.fillMaxWidth(), icon = Icons.Rounded.Add, prominent = true, onClick = onAdd)
+                GlassGroup { row { GlassActionRow("Add a Service", icon = Icons.Rounded.Add, onClick = onAdd) } }
             } else GlassGroup(
                 header = "$running of ${list.size} running",
                 footer = "Tap a service for its page: its log, its address and its settings. Start and Stop work on the row.",
@@ -279,13 +278,13 @@ private fun ServiceDetail(
                         }
                         // Two buttons a row at most: three cut their labels on a phone.
                         Row(Modifier.animateContentSize(GlassMotion.settle()), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                            if (on) GlassButton("Stop", Modifier.weight(1f), icon = Icons.Rounded.Stop) { services.stop(s.id) }
-                            else GlassButton("Start", Modifier.weight(1f), icon = Icons.Rounded.PlayArrow, prominent = true, enabled = s.error == null) { services.start(s.id) }
-                            if (on) GlassButton("Restart", Modifier.weight(1f), icon = Icons.Rounded.RestartAlt) { services.restart(s.id) }
+                            if (on) GlassButton("Stop", Modifier.weight(1f), icon = Icons.Rounded.Stop, small = true) { services.stop(s.id) }
+                            else GlassButton("Start", Modifier.weight(1f), icon = Icons.Rounded.PlayArrow, prominent = true, small = true, enabled = s.error == null) { services.start(s.id) }
+                            if (on) GlassButton("Restart", Modifier.weight(1f), icon = Icons.Rounded.RestartAlt, small = true) { services.restart(s.id) }
                         }
-                        GlassReveal(s.port != null && on) { GlassButton("Open in Browser", Modifier.fillMaxWidth(), icon = Icons.Rounded.OpenInBrowser) { openLink(context, "http://127.0.0.1:${s.port}/") } }
                     }
                 }
+                if (s.port != null && on) row { GlassActionRow("Open in Browser", icon = Icons.Rounded.OpenInBrowser) { openLink(context, "http://127.0.0.1:${s.port}/") } }
             }
             // The newest lines of the log, live.
             GlassGroup(header = "Log") {
@@ -305,7 +304,6 @@ private fun ServiceDetail(
                 if (!s.feature) row { GlassRow("Folder", icon = Icons.Rounded.Folder, value = s.cwd, copy = false) }
                 row { GlassToggleRow("Start with the app", checked = s.autostart, icon = Icons.Rounded.RocketLaunch) { services.save(s.copy(autostart = it)) } }
                 if (!s.feature) row { GlassToggleRow("Start again when it stops", "After a crash it waits longer each time.", s.restart, icon = Icons.Rounded.Refresh) { services.save(s.copy(restart = it)) } }
-                if (!s.feature) row { GlassRow("Edit", icon = Icons.Rounded.Edit, chevron = true, onClick = onEdit) }
             }
             if (!s.feature) GlassGroup(footer = "The service stops and its entry leaves services.toml. Its log stays.") {
                 row { GlassActionRow("Remove Service", icon = Icons.Rounded.Delete, destructive = true) { removing = true } }
@@ -385,7 +383,7 @@ private fun ServiceEditScreen(
     fun save() = onSave(s.copy(id = id, label = label.ifBlank { id }, command = command.trim(), cwd = cwd.ifBlank { "/root" }, port = portNum, autostart = autostart, restart = restart, env = parseEnv(env)))
     val mono = GlassTokens.body.copy(fontFamily = FontFamily.Monospace)
     val field = Modifier.fillMaxWidth().padding(horizontal = GlassTokens.gap, vertical = Space.sm)
-    ScreenFrame(if (isNew) "New Service" else "Edit Service", onBack, action = { GlassButton("Save", prominent = true, enabled = why == null, onClick = ::save) }) {
+    ScreenFrame(if (isNew) "New Service" else "Edit Service", onBack, action = { GlassButton("Save", prominent = true, small = true, enabled = why == null, onClick = ::save) }) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin)) {
             GlassGroup(header = "Service", footer = "The command runs in bash in the Linux system, in the folder.") {
                 row { GlassField(label, { label = it }, field, placeholder = { Text("Name") }, singleLine = true) }
@@ -406,7 +404,6 @@ private fun ServiceEditScreen(
                 row { GlassField(env, { env = it }, field, textStyle = mono, placeholder = { Text("PORT=8080") }, minLines = 3) }
             }
             why?.let { GlassNote(it, error = !(isNew && command.isBlank())) }
-            GlassButton("Save", Modifier.fillMaxWidth(), prominent = true, enabled = why == null) { save() }
             Spacer(Modifier.height(Space.xxl))
         }
     }

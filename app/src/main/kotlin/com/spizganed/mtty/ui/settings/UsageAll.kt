@@ -38,7 +38,7 @@ private const val USAGE_ALL_POLL_MS = 60_000L
 /**
  * The usage of all agents and accounts, with no chat open (the user asked): each Claude Code account with its 5-hour, 7-day and
  * model limits (mttyd asks the usage API of each now), Codex with the limits of its newest chat, then the token history of all
- * chats. Opens from Tools and from the Usage page of a chat. Back closes it.
+ * chats. Opens from the Usage page of a chat. Back closes it.
  */
 @Composable
 fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {

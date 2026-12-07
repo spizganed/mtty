@@ -48,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.unit.dp
@@ -71,12 +70,14 @@ internal fun ColumnScope.SessionPane(mttyd: Mttyd, term: Term, launch: LaunchPre
         if (wanted != null) {
             // The terminal stays laid out under the chat, so the session stays attached. Under the chat it has a
             // fixed height: the keyboard or the prompt card must not shrink tmux, or Claude Code cuts its dialogs.
-            val screenHeight = LocalConfiguration.current.screenHeightDp
-            val underHeight = with(androidx.compose.ui.platform.LocalDensity.current) { if (termHeight > 0) termHeight.toDp() else (screenHeight * 0.7f).dp }
+            val screenHeight = windowHeightDp()
+            val underHeight = with(androidx.compose.ui.platform.LocalDensity.current) { if (termHeight > 0) termHeight.toDp() else screenHeight * 0.7f }
             // INVISIBLE keeps the size for tmux but stops the drawing on each byte while the chat or a screen covers it.
+            // A native view draws over the blurred picture of the drawer and takes its touches: hide it while the picture covers the screens.
+            val overlay = LocalOverlay.current
             AndroidView(
                 { term.hostView() },
-                update = { it.visibility = if (terminal && !covered) View.VISIBLE else View.INVISIBLE },
+                update = { it.visibility = if (terminal && !covered && overlay?.screensHidden != true) View.VISIBLE else View.INVISIBLE },
                 // The terminal keeps a dark ground in every theme: its default text is white.
                 modifier = if (terminal) Modifier.fillMaxSize().background(LocalAppColors.current.terminal).padding(horizontal = Space.sm, vertical = Space.xs)
                 else Modifier.align(Alignment.TopStart).fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)

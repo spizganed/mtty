@@ -12,6 +12,7 @@ import com.spizganed.mtty.platform.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -123,7 +124,7 @@ fun SchedulesSettings(mttyd: Mttyd) {
         GlassGroup(footer = if (exact) "A scheduled chat runs on time also when mtty is closed. After a restart of the phone, open mtty once. A run that was missed runs once when the app is back."
             else "Without exact alarms Android can start a scheduled chat some minutes late when mtty is closed. After a restart of the phone, open mtty once.") {
             row {
-                GlassActionRow("New Scheduled Chat", icon = Icons.Rounded.Schedule, enabled = installed.isNotEmpty()) {
+                GlassActionRow("Schedule a Chat", icon = Icons.Rounded.Schedule, enabled = installed.isNotEmpty()) {
                     editing = Schedule("", "", "/root/projects", installed.firstOrNull()?.id ?: "claude", "", "daily", "08:00", null, true, 0, null)
                 }
             }
@@ -141,8 +142,8 @@ fun SchedulesSettings(mttyd: Mttyd) {
                 row {
                     Box {
                         GlassRow(
-                            s.name, copy = false,
-                            detail = listOfNotNull(s.whenText(), agentLabel(s.harness), s.cwd.substringAfterLast('/').ifEmpty { "root" }, s.next?.let { "next ${nextText(it)}" }).joinToString(" · "),
+                            s.name, copy = false, chevron = true,
+                            detail = listOfNotNull(s.whenText(), agentLabel(s.harness), s.cwd.substringAfterLast('/').ifEmpty { "root" }, s.next?.let { "next ${nextText(it)}" }).joinToString(" · "), detailLines = 1,
                             leading = brandOfHarness(s.harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 24.dp) } },
                             trailing = { GlassSwitch(s.on) { on -> mttyd.send("schedule-save", "schedule" to s.copy(on = on).json()) } },
                         ) { menu = s.id }
@@ -229,7 +230,8 @@ private fun ScheduleEditor(start: Schedule, agents: List<Agent>, onSave: (Schedu
         else -> null
     }
     why?.let { GlassNote(it) }
-    GlassButton("Save", Modifier.fillMaxWidth(), icon = Icons.Rounded.Check, prominent = true, enabled = ok) { onSave(s) }
-    androidx.compose.foundation.layout.Spacer(Modifier.padding(top = Space.sm))
-    GlassButton("Cancel", Modifier.fillMaxWidth(), icon = Icons.Rounded.Close) { onClose() }
+    Row(Modifier.fillMaxWidth().padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        GlassButton("Cancel", Modifier.weight(1f), icon = Icons.Rounded.Close, small = true) { onClose() }
+        GlassButton("Save", Modifier.weight(1f), icon = Icons.Rounded.Check, prominent = true, small = true, enabled = ok) { onSave(s) }
+    }
 }

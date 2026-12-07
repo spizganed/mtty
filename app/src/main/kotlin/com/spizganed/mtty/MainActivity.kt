@@ -134,7 +134,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -173,14 +172,22 @@ internal object Motion {
     const val PULSE = 1200 // one turn of the working ring
     const val VIEW = 420 // the switch between the chat and the terminal
     const val PAGE = 380 // a screen in or out (a push)
+    const val JIGGLE = 140 // half a wobble of a row in an Edit (reorder) mode
     const val SEARCH_DEBOUNCE_MS = 300L // the pause in typing before a search goes to mttyd
     const val SIGNED_IN_MS = 1000L // a finished sign-in sheet stays this long, then closes
     const val SIGNED_IN_READ_MS = 3500L // the same, when it names what the agent uses now: time to read it
+    private var cachedReduced by mutableStateOf<Boolean?>(null)
+    fun refreshReduced(context: android.content.Context) {
+        cachedReduced = android.provider.Settings.Global.getFloat(
+            context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
+        ) == 0f
+    }
     /** True when the system animations are off. The streaming text does not fade. */
     @Composable
     fun reduced(): Boolean {
+        cachedReduced?.let { return it }
         val r = androidx.compose.ui.platform.LocalContext.current.contentResolver
-        return android.provider.Settings.Global.getFloat(r, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        return (android.provider.Settings.Global.getFloat(r, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f).also { cachedReduced = it }
     }
     /** A new bubble: a spring with a small overshoot. */
     fun <T> pop() = spring<T>(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow)
@@ -351,6 +358,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Motion.refreshReduced(this)
         app.foreground = true
         Notify.clearAlerts(this)
         Notify.hideBackgroundBubbles(this)
@@ -406,14 +414,13 @@ private fun Main(
     val sessions by mttyd.sessions.collectAsState()
     val current by mttyd.current.collectAsState()
     val wanted by mttyd.wanted.collectAsState()
-    val chat by mttyd.chat.collectAsState()
     val chatAvailable by mttyd.chatAvailable.collectAsState()
     // The user asked for the terminal: one choice for the window (SessionWindow), so a tab switch keeps the terminal.
     var terminalWanted by window::terminalWanted
     val models by mttyd.models.collectAsState()
     // The accent and the font of the terminal: the same effect as in a bubble.
     TermLookEffects(term)
-    // The home is the Glass shell (Chats, History, Storage, Tools, Settings).
+    // The home is the Glass shell: Welcome first, then Chats, Storage and Settings.
     // An old "app_style" pref ("classic") is not read.
     val home = Screen.Glass
     // Glass: the page of the tab bar. It lives here, so it stays while a shared screen (About, Servers) covers Glass.
@@ -455,9 +462,7 @@ private fun Main(
     var settingsStart by remember { mutableStateOf<String?>(null) } // The Settings page to open first: "accounts", "agents" or none
     val agentList by mttyd.agentSetup.agents.collectAsState()
     launch.agentCaps = { id -> agentList.firstOrNull { it.id == id }?.caps }
-    val recentChats by mttyd.history.collectAsState().let { s -> androidx.compose.runtime.derivedStateOf { s.value.orEmpty() } }
-    val accounts by mttyd.accountSetup.accounts.collectAsState()
-    LaunchedEffect(connected) { if (connected) { mttyd.accountSetup.refresh(); mttyd.send("history") } }
+    LaunchedEffect(connected) { if (connected) { mttyd.send("history") } }
     // The screens slide over Main. While one covers Main fully, the terminal under it stops drawing.
     val screens = androidx.compose.animation.core.updateTransition(screen, label = "screen")
     val covered = screens.currentState != Screen.Main && screens.targetState != Screen.Main
@@ -545,6 +550,10 @@ private fun Main(
             history = mttyd.history,
             // The Glass home resumes it: a big chat asks first, a failed run opens read only.
             resume = { e -> glassChat = null; glassNewChat.value = false; glassResume.value = e; screen = Screen.Glass },
+            // The drawer tiles Scheduled and Tunnel: that Settings page, as the Desktop row.
+            settings = { page -> settingsStart = page; glassTab = GLASS_SETTINGS_TAB; glassChat = null; glassNewChat.value = false; screen = Screen.Glass },
+            // The Usage tile: the usage screen of the session in front, over any screen (SessionSheets).
+            usage = { window.usageOpen = true },
         )
     }
     // The terminal screen joins the composition the first time it shows, and then stays (a switch back to it is instant). At the
@@ -590,7 +599,7 @@ private fun Main(
         val s = sessions.firstOrNull { it.name == wantShell } ?: return@LaunchedEffect
         shellOpened(); sessionNav.openNew { openShellOf(mttyd, s) }
     }
-    AccessReminder { host.openSettings("Guide") }
+    AccessReminder { host.openSettings("Permissions") }
     val order = mttyd.harness.collectAsState().value
     val hidden by hiddenModels.map.collectAsState()
     val shells by mttyd.shells.collectAsState()
@@ -604,10 +613,6 @@ private fun Main(
             order.mapNotNull { h -> models[h]?.let { h to it } }.toMap(),
             hidden,
             hiddenModels::toggle,
-            pi = mttyd.piClient.pi.collectAsState().value,
-            onPiInstall = { mttyd.piClient.installPi() },
-            onPiKey = { provider, key -> mttyd.piClient.setPiKey(provider, key) },
-            onOpenRouterKey = { mttyd.piClient.setOpenRouterKey(it) },
             onAbout = { screen = Screen.About },
             onServices = { screen = Screen.Services },
             onKeys = { screen = Screen.Keys },
@@ -649,8 +654,8 @@ private fun Main(
             val hole = transition.animateFloat({ GlassMotion.reveal() }, label = "reveal") { if (it == androidx.compose.animation.EnterExitState.Visible) 0f else 1f }
             Modifier.switchReveal(switchOrigin, window.switch) { hole.value }
         } else Modifier
-        // A screen takes every touch: a tap on an empty part must not reach the terminal under it.
-        Box(if (s == Screen.Main) Modifier else Modifier.fillMaxSize().then(reveal).backPreview(screenBack, s).blockTouches()) {
+        // Only the active screen takes touches: an exiting screen must never block taps to the incoming screen underneath.
+        Box(if (s == Screen.Main) Modifier else Modifier.fillMaxSize().then(reveal).backPreview(screenBack, s).then(if (s == screen) Modifier.blockTouches() else Modifier)) {
         when (s) {
             Screen.Main -> Box(Modifier.fillMaxSize())
             Screen.Glass -> glassState.SaveableStateProvider("glass") { GlassShell(
@@ -746,13 +751,17 @@ internal fun KeysRow(term: Term, keys: List<KeyDef>) {
     }
 }
 
-/** The keys in a tray on the surface colour, rounded at the top: it reads as one panel under the terminal. */
+/** The keys in a tray on the OLED card surface, rounded at the top: it reads as one panel under the terminal. */
 @Composable
 internal fun KeysTray(keys: List<KeyDef>, latched: (KeyDef) -> Boolean = { false }, hold: (KeyDef) -> ((Boolean) -> Unit)? = { null }, onKey: (KeyDef) -> Unit) {
-    // A glass panel with grey keys, as the other Glass controls.
+    // Solid elevated OLED card (#131315) with 1 dp #242428 border (docs/DESIGN.md), never translucent glass.
+    val p = glassPaletteOf()
+    val dark = p != GlassTokens.light
     val top = RoundedCornerShape(topStart = GlassTokens.groupRadius, topEnd = GlassTokens.groupRadius)
+    val trayBg = if (dark) Color(0xFF131315) else p.group
+    val trayEdge = if (dark) GlassTokens.sheetBorder else p.separator
     Column(
-        Modifier.fillMaxWidth().glass(top)
+        Modifier.fillMaxWidth().clip(top).background(trayBg, top).border(GlassTokens.sheetBorderWidth, trayEdge, top)
             .padding(horizontal = 6.dp, vertical = Space.sm),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -779,22 +788,25 @@ private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolea
     val view = LocalView.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val click by androidx.compose.runtime.rememberUpdatedState(onClick)
-    val cs = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val cap = capColor()
-    // Glass: grey keys with a glass edge; a latched key (Ctrl, Alt, Shift on) is an accent tint with accent text, and a press
-    // flashes grey.
+    // OLED card key cap (#16161A) with 1 dp #242428 border; latched/pressed highlights in #FF9F0A amber (docs/DESIGN.md).
     val p = glassPaletteOf()
-    val neutral = p.label
+    val dark = p != GlassTokens.light
+    val cap = if (dark) p.group else capColor()
+    val restEdge = if (dark) GlassTokens.sheetBorder else p.separator
     val fill by androidx.compose.animation.animateColorAsState(
-        when { latched -> p.accent.copy(alpha = GlassTokens.FILL); pressed -> neutral.copy(alpha = 0.25f); else -> cap },
+        when { latched -> p.accent.copy(alpha = GlassTokens.FILL); pressed -> p.accent.copy(alpha = GlassTokens.TINT); else -> cap },
         tween(if (pressed) Motion.PRESS else Motion.SMALL), label = "key",
     )
-    val ink = if (latched) p.accentText else cs.onSurface
+    val edge by androidx.compose.animation.animateColorAsState(
+        if (latched || pressed) p.accent else restEdge,
+        tween(if (pressed) Motion.PRESS else Motion.SMALL), label = "keyEdge",
+    )
+    val ink = if (latched) p.accentText else p.label
     Box(
         Modifier.weight(1f).height(KeysLayout.height.dp).pressScale(GlassMotion.PRESS_BUTTON).clip(Corners.medium).background(fill)
-            .border(androidx.compose.foundation.BorderStroke(GlassTokens.hairline, glassEdgeBrush(p)), Corners.medium)
+            .border(GlassTokens.sheetBorderWidth, edge, Corners.medium)
             .then(
                 // A hold key (the desktop): the key goes down with the finger and up with it, so a game sees a held key.
                 if (hold != null) Modifier.pointerInput(hold) {
@@ -826,7 +838,7 @@ private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolea
         contentAlignment = Alignment.Center,
     ) {
         val icon = KEY_ICONS[label]
-        if (icon != null) Icon(icon, null, Modifier.size(22.dp), tint = if (latched) ink else neutral)
+        if (icon != null) Icon(icon, null, Modifier.size(22.dp), tint = ink)
         else Text(
             label,
             color = ink,
@@ -844,7 +856,7 @@ internal fun RepoSheet(mttyd: Mttyd, have: Set<String>, onDismiss: () -> Unit) {
     val repos by mttyd.repos.collectAsState()
     var filter by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { mttyd.send("repos") }
-    // The sheet slides in once it is composed, and slides out before it leaves the composition (as GoKeySheet).
+    // The sheet slides in once it is composed, and slides out before it leaves the composition.
     var shown by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
     val reduced = Motion.reduced()

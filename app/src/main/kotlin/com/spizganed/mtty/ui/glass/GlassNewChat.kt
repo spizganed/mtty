@@ -12,7 +12,6 @@ import com.spizganed.mtty.platform.*
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.horizontalScroll
@@ -30,6 +29,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -160,16 +161,33 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
     var newName by remember { mutableStateOf("") }
     var finding by remember { mutableStateOf(false) }
     val foundRepos by mttyd.foundRepos.collectAsState()
-    var goKeyFor by remember { mutableStateOf<Array<Pair<String, Any?>>?>(null) }
 
     // The home screen (after the Claude app): a greeting, Quick Start, and a message box with pills for the folder, the agent
     // and the model. "All Options" opens the full form below. [sheet]: the short picker that is open.
     var details by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<String?>(null) }
     var firstText by remember { mutableStateOf("") }
+    // The files of the first message: paths from `uploaded` (tagged "new", so no open chat takes them). [uploading]: files on
+    // their way; Start waits for them, so no file is left out of the `new`.
+    val firstFiles = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    var uploading by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        mttyd.events.collect { e ->
+            when {
+                e is Event.Uploaded && e.to == NEW_UPLOAD -> { firstFiles += e.path; uploading = maxOf(0, uploading - 1) }
+                // A failed request is the answer of an upload too: mttyd answers each request once.
+                e is Event.Failed && uploading > 0 -> uploading--
+                else -> {}
+            }
+        }
+    }
+    val pick = rememberAttachPicker(mttyd, NEW_UPLOAD) { uploading = maxOf(0, uploading + it) }
+    // One greeting for each visit of the screen.
+    val greeting = remember { homeGreeting(java.time.LocalTime.now().hour, kotlin.random.Random.Default) }
     // After Start the home screen turns into the chat: the first message moves up as a bubble and the working mark shows, until
     // the session opens with a cross fade into the chat in the same place (the user asked: no jump to another screen).
     var starting by remember { mutableStateOf<String?>(null) }
+    var startingImages by remember { mutableStateOf(emptyList<String>()) }
     fun startChat(at: String?) {
         Haptic.confirm(view)
         launch.saveLast(project, harness, choice.model, choice.effort, choice.modelSource)
@@ -180,17 +198,23 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
         val level = choice.effort?.takeIf { it in effortsFor(real, choice.model, models) }
         // The folder of the pick, not a worktree that a branch made: the preset starts in the project.
         cwd?.let { launch.savePreset(Preset(real, it, choice.model, source, level)) }
+        val text = firstText.trim()
+        val files = firstFiles.toList()
         val fields = arrayOf<Pair<String, Any?>>(
             "cwd" to at, "harness" to real, "model" to choice.model, "effort" to level, *launch.fields(),
             *(if (launch.headlessFor(real)) arrayOf("headless" to true) else emptyArray()),
-            // The first message of the home screen goes in with the start (the same field as Continue With Another Agent).
-            *(firstText.trim().takeIf { it.isNotEmpty() }?.let { arrayOf("text" to it) } ?: emptyArray()),
+            // The first message of the home screen goes in with the start (the same field as Continue With Another Agent),
+            // with its files: mttyd sends both as one message when the agent is ready.
+            *(text.takeIf { it.isNotEmpty() }?.let { arrayOf("text" to it) } ?: emptyArray()),
+            *(if (files.isNotEmpty()) arrayOf("files" to org.json.JSONArray(files)) else emptyArray()),
         )
         // A Go plan model of OpenCode needs the Go key before the first chat: ask for it, then start.
-        if (needsGoKey(real, choice.model, models)) { goKeyFor = fields; return }
         mttyd.send("new", *fields)
-        starting = firstText.trim(); firstText = ""; details = false
-        mttyd.firstMessage = starting?.takeIf { it.isNotEmpty() }
+        // The bubble as the chat shows a sent message (GlassComposer): the words, "@path" for each file that is no image, the pictures.
+        val images = files.filter { GLASS_IMAGE.containsMatchIn(it) }
+        val shown = (listOf(text) + files.filterNot { GLASS_IMAGE.containsMatchIn(it) }.map { "@$it" }).filter { it.isNotBlank() }.joinToString(" ")
+        starting = shown; startingImages = images; firstText = ""; firstFiles.clear(); details = false
+        mttyd.firstMessage = if (shown.isNotEmpty() || images.isNotEmpty()) Mttyd.FirstMessage(shown, images) else null
         onStart()
     }
     // A preset chip: the chat starts at once with its agent, folder, model and effort.
@@ -201,7 +225,6 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
             "cwd" to pr.cwd, "harness" to pr.harness, "model" to pr.model, "effort" to pr.effort, *launch.fields(),
             *(if (launch.headlessFor(pr.harness)) arrayOf("headless" to true) else emptyArray()),
         )
-        if (needsGoKey(pr.harness, pr.model, models)) { goKeyFor = fields; return }
         mttyd.send("new", *fields)
         starting = ""; details = false
         onStart()
@@ -226,10 +249,14 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
     ) { isDetails ->
     if (!isDetails) {
         val quick = presets.filter { pr -> projects.isEmpty() || pr.cwd == "/" || choices.any { it.path == pr.cwd } }.take(HOME_QUICK)
-        val ready = cwd != null && harness in chips && starting == null
+        val ready = cwd != null && harness in chips && starting == null && uploading == 0
         Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding().imePadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = MENU_TOP), verticalAlignment = Alignment.CenterVertically) {
-                GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onCancel)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = GlassTokens.margin, end = GlassTokens.margin, top = MENU_TOP - (52.dp - GlassTokens.hit) / 2),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val sessions by mttyd.sessions.collectAsState()
+                GlassMenuIconButton("Open menu", unreadCount(sessions, null), onCancel)
                 Spacer(Modifier.weight(1f))
                 GlassButton("All Options", icon = Icons.Rounded.Tune, small = true) { details = true }
             }
@@ -239,14 +266,14 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                 starting, Modifier.weight(1f).fillMaxWidth(), label = "homeStart",
                 transitionSpec = { (fadeIn(fade) + androidx.compose.animation.slideInVertically(rise) { it / 8 }) togetherWith fadeOut(fade) },
             ) { sent ->
-            if (sent != null) StartingChat(sent, harness, p)
+            if (sent != null) StartingChat(sent, startingImages, harness, mttyd, p)
             else Column(Modifier.fillMaxSize().padding(horizontal = GlassTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 val brand = brandOfHarness(harness)
                 if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, p.accent, HOME_MARK) else LogoHead(HOME_MARK.value.toInt(), p.accent)
-                Spacer(Modifier.height(Space.md))
-                Text(homeGreeting(java.time.LocalTime.now().hour), style = GlassTokens.title2, color = p.label)
+                Spacer(Modifier.height(8.dp))
+                Text(greeting, style = GlassTokens.title2, color = p.label, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 if (quick.isNotEmpty()) {
-                    Spacer(Modifier.height(Space.xl))
+                    Spacer(Modifier.height(14.dp))
                     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         quick.forEach { pr ->
@@ -258,24 +285,38 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
             }
             }
             // The message box: the first message (it may stay empty), then the pills and Start.
-            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 8.dp).glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(4.dp)) {
-                Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = GlassTokens.gap, vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
-                    if (firstText.isEmpty()) Text(if (harness in chips) "Message ${harnessLabel(harness)}" else "Message", style = GlassTokens.body, color = p.secondary, maxLines = 1)
+            val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = GlassTokens.margin, vertical = 6.dp).glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(4.dp)) {
+                GlassReveal(firstFiles.isNotEmpty()) {
+                    Box(Modifier.padding(horizontal = GlassTokens.gap, vertical = 6.dp)) { GlassAttachmentChips(firstFiles.toList(), mttyd, null) { firstFiles.remove(it) } }
+                }
+                Box(
+                    Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                        .clickable(remember { MutableInteractionSource() }, null) { focusRequester.requestFocus() }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (firstText.isEmpty()) Text("Ask an agent...", style = GlassTokens.body, color = p.secondary, maxLines = 1)
                     androidx.compose.foundation.text.BasicTextField(
-                        firstText, { firstText = it }, Modifier.fillMaxWidth().semantics { contentDescription = "First message" },
+                        firstText, { firstText = it },
+                        Modifier.fillMaxWidth().focusRequester(focusRequester).semantics { contentDescription = "First message" },
                         textStyle = GlassTokens.body.copy(color = p.label), cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent), maxLines = 6,
                     )
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Attach: the files go up now and into the first message at Start. A spinner shows while one is on its way.
+                    Box(
+                        Modifier.pressScale().size(HOME_BUTTON).clip(CircleShape).clickable(enabled = starting == null && uploading == 0, role = Role.Button, onClick = pick)
+                            .semantics { contentDescription = if (uploading > 0) "Attaching files" else "Attach a file" },
+                        contentAlignment = Alignment.Center,
+                    ) { if (uploading > 0) WorkingSpinner(18) else Icon(Icons.Rounded.Add, null, Modifier.size(20.dp), tint = p.secondary) }
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         val pickedIcon = projects.firstOrNull { pr -> !other && (pr.path == project || pr.repos.any { it.path == project }) }?.icon
                         HomePill(Icons.Rounded.Folder, null, folderName(cwd)?.let { if (it == "/") "Linux System" else it } ?: "Folder", pickedIcon) { sheet = "folder" }
-                        HomePill(null, brandOfHarness(harness), if (harness in chips) harnessLabel(harness) else "Agent") { sheet = "agent" }
-                        val level = choice.effort?.let { " · $it" }.orEmpty()
-                        HomePill(null, choice.model?.let(::brandOfModel), (choice.model?.let(::modelName) ?: "Default model") + level) { sheet = "model" }
+                        ModelAgentPill(harness, choice.model?.let(::modelName) ?: harnessLabel(harness), choice.effort, "Change agent, model or effort") { sheet = "model" }
                     }
                     Box(
-                        Modifier.padding(2.dp).pressScale().size(36.dp).glassButtonSurface(CircleShape, accent = true, enabled = ready)
+                        Modifier.padding(1.dp).pressScale().size(36.dp).glassButtonSurface(CircleShape, accent = true, enabled = ready)
                             .clickable(enabled = ready, role = Role.Button) { startChat(cwd) }.semantics { contentDescription = "Start Chat" },
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = if (ready) p.accentText else p.secondary) }
@@ -292,16 +333,19 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                 }
             }
         }
-        GlassSheet(sheet == "agent", onDismiss = { sheet = null }) { _ ->
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = GlassTokens.margin)) {
-                GlassGroup(header = "Agent", footer = if (noAgent) "No agent is installed yet. Install one in Settings, Agents." else null) {
-                    chips.forEach { c -> row { PickRow(harnessLabel(c), null, c == harness, c) { choice.pickAgent(c); sheet = null } } }
-                }
-            }
-        }
         GlassSheet(sheet == "model", onDismiss = { sheet = null }) { _ ->
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = GlassTokens.margin)) {
-                ModelSection(choice, harness, models, hidden, launch)
+                Text(glassTitle("Agent"), Modifier.padding(start = GlassTokens.margin, top = GlassTokens.gap, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary)
+                if (noAgent) GlassNote("No agent is installed yet. Install one in Settings, Agents.")
+                else AgentStrip(chips.map { AgentChipItem(it, harnessLabel(it)) }, harness, Modifier.padding(bottom = GlassTokens.gap)) { choice.pickAgent(it) }
+                if (harness == "claude" && claudeAccounts.size > 1) {
+                    GlassGroup(header = "Account", footer = "Each account has its own Claude sign-in. Add more in Settings, Agents.") {
+                        claudeAccounts.forEach { a ->
+                            row { PickRow(a.name, if (a.signedIn) null else "Signs in at the first chat", a.harness == choice.account, null) { choice.account = a.harness } }
+                        }
+                    }
+                }
+                ModelSection(choice, harness, models, hidden, launch, expanded = true)
                 if (harness == "claude" || harness == "antigravity") GlassGroup(header = "Permission mode", footer = PERMISSION_HELP[mode]) {
                     PERMISSION_MODES.filter { harness != "antigravity" || it.first != "auto" }.forEach { (id, label) -> row { PickRow(label, null, mode == id, null) { launch.setMode(id); if (id == "bypassPermissions") launch.setBypass(true) } } }
                 }
@@ -370,9 +414,9 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
                 Modifier.fillMaxWidth().padding(bottom = GlassTokens.margin),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                GlassButton("New Project", icon = Icons.Rounded.CreateNewFolder) { creating = !creating }
-                GlassButton("Clone", icon = androidx.compose.material.icons.Icons.Rounded.CloudDownload) { cloning = true }
-                GlassButton("Find Repos", icon = androidx.compose.material.icons.Icons.Rounded.Search) { finding = true; mttyd.foundRepos.value = null; mttyd.send("workspace-find") }
+                GlassButton("New Project", icon = Icons.Rounded.CreateNewFolder, small = true) { creating = !creating }
+                GlassButton("Clone", icon = androidx.compose.material.icons.Icons.Rounded.CloudDownload, small = true) { cloning = true }
+                GlassButton("Find Repos", icon = androidx.compose.material.icons.Icons.Rounded.Search, small = true) { finding = true; mttyd.foundRepos.value = null; mttyd.send("workspace-find") }
             }
             AnimatedVisibility(creating, enter = fadeIn(GlassMotion.fade()) + expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + shrinkVertically(GlassMotion.settle())) {
                 Row(Modifier.padding(bottom = GlassTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -503,14 +547,6 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
         )
     }
     if (cloning) RepoSheet(mttyd, projects.map { it.name }.toSet()) { cloning = false }
-    goKeyFor?.let { fields ->
-        GoKeySheet(onSave = {
-            mttyd.send("go-key", "key" to it)
-            mttyd.send("new", *fields)
-            goKeyFor = null
-            onStart()
-        }, onDismiss = { goKeyFor = null })
-    }
 }
 
 /** The last chat in [pr]: in its folder, its group folder or one of its repos. Null: no chat there yet. */
@@ -521,13 +557,156 @@ internal fun lastChatOf(pr: Project, lastChat: Map<String, Long>): Long? =
 internal fun sortByLastChat(projects: List<Project>, lastChat: Map<String, Long>): List<Project> =
     projects.withIndex().sortedWith(compareByDescending<IndexedValue<Project>> { lastChatOf(it.value, lastChat) ?: Long.MIN_VALUE }.thenBy { it.index }).map { it.value }
 
-/** A greeting for the hour of the day, on the home screen of New Chat. */
-internal fun homeGreeting(hour: Int): String = when (hour) {
-    in 5..11 -> "Good morning"
-    in 12..17 -> "Good afternoon"
-    in 18..22 -> "Good evening"
-    else -> "Hello, night owl"
+/**
+ * A greeting for the home screen of New Chat (`local/UI-COPY-SPEC.md`, section 2): 95 percent from the pool of the [hour]
+ * together with the Anytime pool, 5 percent from the rare pool.
+ */
+internal fun homeGreeting(hour: Int, random: kotlin.random.Random): String {
+    if (random.nextInt(100) < GREET_RARE_PERCENT) return GREET_RARE.random(random)
+    val pool = when (hour) {
+        in 5..11 -> GREET_MORNING
+        in 12..17 -> GREET_AFTERNOON
+        in 18..22 -> GREET_EVENING
+        else -> GREET_NIGHT
+    }
+    return (pool + GREET_ANYTIME).random(random)
 }
+
+private const val GREET_RARE_PERCENT = 5
+
+/** Greetings for 05:00 to 11:59. */
+internal val GREET_MORNING = listOf(
+    "Good morning",
+    "Fresh build today?",
+    "Ready to ship",
+    "What's on the board?",
+    "Coffee first, then code",
+    "Clean slate",
+    "Early commit energy",
+    "Morning, builder",
+    "Start small, ship fast",
+    "What are we fixing first?",
+    "New day, clean diff",
+    "Booting up",
+    "Let's break something",
+    "Warm up the compiler",
+    "First prompt of the day",
+    "Zero warnings today",
+    "Fresh terminal",
+    "Ready when you are",
+    "Morning sprint",
+    "Let's make it clean",
+)
+
+/** Greetings for 12:00 to 17:59. */
+internal val GREET_AFTERNOON = listOf(
+    "What are we building?",
+    "Pick a repo",
+    "Back to it",
+    "Midday refactor?",
+    "Ship something real",
+    "Next on the list",
+    "Keep the momentum",
+    "Time to build",
+    "Where did we leave off?",
+    "Drop a prompt",
+    "Let's clean this up",
+    "Agents standing by",
+    "Quick fix or deep dive?",
+    "Show me the bug",
+    "One task at a time",
+    "Let's test a theory",
+    "Back in the shell",
+    "Steady progress",
+    "Trim the bloat",
+    "What's broken now?",
+)
+
+/** Greetings for 18:00 to 22:59. */
+internal val GREET_EVENING = listOf(
+    "Good evening",
+    "One more commit?",
+    "Evening build",
+    "What's next?",
+    "Wrapping up or starting?",
+    "Night shift incoming",
+    "Polish before bed",
+    "Evening sprint",
+    "Quick evening fix",
+    "Ship it tonight",
+    "Last push of the day?",
+    "Dim screens, sharp code",
+    "Still got energy",
+    "Golden hour coding",
+    "One clean PR",
+    "Let's land this",
+    "Evening refactor",
+    "Finish strong",
+    "Just one quick change",
+    "Make it green",
+)
+
+/** Greetings for 23:00 to 04:59. */
+internal val GREET_NIGHT = listOf(
+    "Hello, night owl",
+    "Burning the midnight oil",
+    "Late-night refactor?",
+    "Quiet hours, clean code",
+    "Still awake?",
+    "3 AM commits hit different",
+    "OLED hours",
+    "Sleep is optional",
+    "Just one more bug",
+    "After-hours build",
+    "No distractions now",
+    "Night mode engaged",
+    "Midnight debugging",
+    "The quietest terminal",
+    "Late shift",
+    "Don't force-push at 3 AM",
+    "One last test run",
+    "Brain still compiling",
+    "Peak focus hours",
+    "Nightly build",
+)
+
+/** Greetings for any hour. */
+internal val GREET_ANYTIME = listOf(
+    "Linux in your pocket",
+    "All agents ready",
+    "Point me at a repo",
+    "Less bloat, more speed",
+    "Code is the truth",
+    "Spin up a subagent",
+    "Ready to delegate",
+    "Small diff, big win",
+    "Zero boilerplate",
+    "Terminal's warm",
+    "Let's hunt a bug",
+    "Cargo check awaits",
+    "Read the code first",
+    "Keep it minimal",
+    "Your move",
+)
+
+/** Greetings for the rare ones (5 percent). */
+internal val GREET_RARE = listOf(
+    "Meow. Ready to code.",
+    "Purring on aarch64",
+    "The cat approves this diff",
+    "No root, no problem",
+    "rm -rf? Let's talk first.",
+    "Cache is warm, move fast",
+    "It compiled on the first try?!",
+    "Works on my phone",
+    "sudo make me a sandwich",
+    "Zero electron, zero regrets",
+    "Pocket mainframe online",
+    "Trust the compiler",
+    "Definitely not a quick fix",
+    "git blame says it was you",
+    "99 little bugs in the code...",
+)
 
 /** A pill in the message box of the New Chat home: an icon or a brand mark, and the pick. A tap opens its short picker. */
 @Composable
@@ -543,6 +722,10 @@ private fun HomePill(icon: androidx.compose.ui.graphics.vector.ImageVector?, bra
 private const val HOME_QUICK = 4
 private const val HOME_FOLDERS = 8
 private val HOME_MARK = 44.dp
+/** Ours: the round Attach button in the message box of the home screen (the size of the one in the chat box). */
+private val HOME_BUTTON = 38.dp
+/** The `to` tag of an upload for the first message: SessionInputEffects leaves these to New Chat. */
+private const val NEW_UPLOAD = "new"
 /** Ours: the project icon at the start of a folder row. */
 private val FOLDER_ICON = 28.dp
 
@@ -589,9 +772,9 @@ private fun PickRow(title: String, detail: String?, on: Boolean, brand: String?,
     )
 }
 
-/** The model row (a tap opens the list), the effort and the default of the agent. */
+/** The model list (inline when [expanded], collapsible otherwise), the effort and the default of the agent. */
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: AgentChoice, harness: String, models: Map<String, Models>, hidden: Map<String, Set<String>>, launch: LaunchPrefs) {
+private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: AgentChoice, harness: String, models: Map<String, Models>, hidden: Map<String, Set<String>>, launch: LaunchPrefs, expanded: Boolean = false) {
     val p = glassPaletteOf()
     val sources = modelSources(harness)
     // The same id can sit in two sources: both show, each under its own source, so a tap says which harness serves it.
@@ -600,17 +783,29 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
         GlassNote("No model yet. Set a provider key in Settings, Cloud providers.")
     }
     val model = choice.model
+    // The default of the agent: "Reset default" at the end of the Model header while the pick is the default; else a row
+    // under the section makes it the default.
+    val changes by launch.defaultsChanged.collectAsState()
+    val saved = remember(harness, changes) { launch.agentDefault(harness) }
+    val isDefault = model != null && saved != null && saved.model == model && saved.source == choice.modelSource && saved.effort == choice.effort
     var open by remember { mutableStateOf(false) }
     // Back closes the open list first.
-    androidx.activity.compose.BackHandler(open) { open = false }
+    androidx.activity.compose.BackHandler(!expanded && open) { open = false }
     var query by remember { mutableStateOf("") }
     if (picks.isNotEmpty()) {
         val pickedSource = (picks.firstOrNull { it.second.id == model && it.first == choice.modelSource } ?: picks.firstOrNull { it.second.id == model })?.first
         val picked = picks.firstOrNull { it.second.id == model && it.first == pickedSource }?.second
-        GlassGroup(header = "Model") {
-            row { GlassRow(picked?.name?.let(::modelName) ?: "Default", copy = false, chevron = true, leading = picked?.let { brandOfModel(it.id + " " + it.name) }?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 22.dp) } }) { open = !open } }
+        Row(Modifier.fillMaxWidth().padding(start = GlassTokens.margin), verticalAlignment = Alignment.Bottom) {
+            Text(glassTitle("Model"), Modifier.weight(1f).padding(top = GlassTokens.gap, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary)
+            if (isDefault) Text(
+                "Reset default",
+                Modifier.clip(Corners.pill).clickable(role = Role.Button) { launch.setAgentDefault(harness, null) }
+                    // The same padding as the title, so the header keeps its height when the reset shows or goes.
+                    .padding(start = GlassTokens.margin, end = GlassTokens.margin, top = GlassTokens.gap, bottom = 8.dp),
+                style = GlassTokens.footnote, color = p.accentText,
+            )
         }
-        AnimatedVisibility(open, enter = fadeIn(GlassMotion.fade()) + expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + shrinkVertically(GlassMotion.settle())) {
+        val list: @Composable () -> Unit = {
             Column {
                 if (picks.size > 10) {
                     GlassField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search models") }, singleLine = true)
@@ -622,10 +817,20 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
                     val multi = found.map { (h, m) -> sourceLabel(h, m) }.distinct().size > 1
                     found.forEach { (h, m) ->
                         row {
-                            PickRow(modelName(m.name), if (multi) sourceLabel(h, m) else null, m.id == model && h == pickedSource, brandOfModel(m.id + " " + m.name)) { choice.pickModel(m.id, h); open = false }
+                            PickRow(modelName(m.name), if (multi) sourceLabel(h, m) else null, m.id == model && h == pickedSource, null) { choice.pickModel(m.id, h); open = false }
                         }
                     }
                 }
+            }
+        }
+        if (expanded) {
+            list()
+        } else {
+            GlassGroup {
+                row { GlassRow(picked?.name?.let(::modelName) ?: "Default", copy = false, chevron = true) { open = !open } }
+            }
+            AnimatedVisibility(open, enter = fadeIn(GlassMotion.fade()) + expandVertically(GlassMotion.settle()), exit = fadeOut(GlassMotion.fade()) + shrinkVertically(GlassMotion.settle())) {
+                list()
             }
         }
     }
@@ -641,15 +846,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
         GlassSegmented(listOf("Default") + levels, choice.effort ?: "Default", copy = false) { choice.effort = it.takeIf { l -> l != "Default" } }
         Spacer(Modifier.height(GlassTokens.margin + GlassTokens.gap))
     }
-    model?.let { m ->
-        val changes by launch.defaultsChanged.collectAsState()
-        val saved = remember(harness, changes) { launch.agentDefault(harness) }
-        val isDefault = saved != null && saved.model == m && saved.source == choice.modelSource && saved.effort == choice.effort
-        GlassGroup {
-            row {
-                GlassActionRow(if (isDefault) "Default of ${harnessLabel(harness)}: remove" else "Make this the default of ${harnessLabel(harness)}") {
-                    launch.setAgentDefault(harness, if (isDefault) null else AgentDefault(m, choice.modelSource, choice.effort))
-                }
+    // No Model header (no model list): the reset stays a row here.
+    if (model != null && (!isDefault || picks.isEmpty())) GlassGroup {
+        row {
+            GlassActionRow(if (isDefault) "Reset default" else "Make this the default of ${harnessLabel(harness)}") {
+                launch.setAgentDefault(harness, if (isDefault) null else AgentDefault(model, choice.modelSource, choice.effort))
             }
         }
     }
@@ -686,8 +887,16 @@ internal class AgentChoice(harness: String, account: String, model: String?, mod
  * the working mark with "Starting", at the bottom over the message box. The chat then fades in with the same rows in place.
  */
 @Composable
-private fun StartingChat(text: String, harness: String, p: GlassTokens.Palette) {
+private fun StartingChat(text: String, images: List<String>, harness: String, mttyd: Mttyd, p: GlassTokens.Palette) {
     Column(Modifier.fillMaxSize().padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap), verticalArrangement = Arrangement.spacedBy(Space.md, Alignment.Bottom)) {
+        if (images.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
+            images.forEach { path ->
+                val pic = rememberPic(mttyd, path)
+                Box(Modifier.size(STARTING_IMAGE).clip(Corners.medium).background(p.label.copy(alpha = GlassTokens.FILL))) {
+                    if (pic is Pic.Ready) androidx.compose.foundation.Image(pic.bitmap, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                }
+            }
+        }
         if (text.isNotEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             Text(
                 text, Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.accent.copy(alpha = GlassTokens.FILL))
@@ -701,3 +910,6 @@ private fun StartingChat(text: String, harness: String, p: GlassTokens.Palette) 
         }
     }
 }
+
+/** Ours: a picture of the first message while the agent starts. */
+private val STARTING_IMAGE = 56.dp

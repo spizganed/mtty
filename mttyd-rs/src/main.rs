@@ -102,7 +102,7 @@ pub struct Hub {
     /// One start at a time: two starts with one name must not choose the same id.
     pub new_lock: Mutex<()>,
     /// A change that the links must see now: each link checks its session at once.
-    pub poke: tokio::sync::Notify,
+    pub poke: tokio::sync::watch::Sender<u64>,
     pub chat: chat::State,
     pub agents: agents::State,
     pub history: history::State,
@@ -113,6 +113,11 @@ pub struct Hub {
 }
 
 impl Hub {
+    /// Wakes every link and the session watcher without losing pokes sent mid-tick.
+    pub fn poke(&self) {
+        self.poke.send_modify(|n| *n = n.wrapping_add(1));
+    }
+
     /// The shared host connection; started or connected again when needed.
     pub async fn host(self: &Arc<Self>) -> Result<Arc<Conn>> {
         let mut g = self.host.lock().await;
@@ -144,7 +149,7 @@ impl Hub {
             if let Some(x) = self.host_list.lock().await.iter_mut().find(|x| x.get("id").and_then(Value::as_str) == Some(id)) {
                 x["status"] = e.get("status").cloned().unwrap_or(Value::Null);
             }
-            self.poke.notify_waiters();
+            self.poke();
         }
         // A desktop notification (OSC 9, 99, 777) of an agent is a done alert. Claude Code has its Stop hook for that.
         if e.get("op").and_then(Value::as_str) == Some("notify") {
@@ -232,18 +237,6 @@ impl Hub {
             let _ = tx.send(Out::Text(text.clone()));
         }
     }
-
-    /// A new window starts with an empty status file and no side files of an earlier window with its name.
-    pub fn fresh_status(&self, session: &str, harness: &str) -> Result<PathBuf> {
-        std::fs::create_dir_all(&self.cfg.status)?;
-        let f = self.cfg.status.join(format!("{session}.{harness}.json"));
-        std::fs::write(&f, "{}")?;
-        for x in ["headless", "stream", "in", "err", "external"] {
-            let _ = std::fs::remove_file(format!("{}.{x}", f.display()));
-        }
-        Ok(f)
-    }
-
 }
 
 /// A session name: no leading "_" (a hidden window), only word characters and "-".
@@ -258,8 +251,19 @@ fn project_of(home: &Path, dir: &str) -> Value {
     let parts: Vec<&str> = dir.split('/').collect();
     let Some(at) = parts.iter().position(|x| x.eq_ignore_ascii_case("projects")) else { return Value::Null };
     let Some(name) = parts.get(at + 1).filter(|n| !n.is_empty()) else { return Value::Null };
-    let names = std::fs::read_dir(home.join("projects")).map(|d| d.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>()).unwrap_or_default();
-    names.into_iter().find(|x| x.eq_ignore_ascii_case(name)).map(Value::from).unwrap_or(Value::Null)
+    let pdir = home.join("projects");
+    let stamp = util::file_stamp(&pdir);
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(PathBuf, util::FileStamp, Vec<String>)>>> = std::sync::OnceLock::new();
+    let mut g = CACHE.get_or_init(|| std::sync::Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
+    let names = match g.as_ref() {
+        Some((p, s, names)) if *p == pdir && *s == stamp => names,
+        _ => {
+            let list = std::fs::read_dir(&pdir).map(|d| d.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>()).unwrap_or_default();
+            *g = Some((pdir, stamp, list));
+            &g.as_ref().unwrap().2
+        }
+    };
+    names.iter().find(|x| x.eq_ignore_ascii_case(name)).map(|x| Value::from(x.clone())).unwrap_or(Value::Null)
 }
 
 /// The terminal view of one link: its own host connection for one session.
@@ -327,7 +331,7 @@ async fn module_task(hub: Arc<Hub>, tx: Sender, mut rx: mpsc::UnboundedReceiver<
                 l.reply(json!({ "t": "error", "id": x.m.get("id"), "error": msg }));
             }
         }
-        hub.poke.notify_waiters();
+        hub.poke();
     }
 }
 
@@ -428,14 +432,16 @@ impl Link {
                 self.reply(json!({ "t": "created", "session": s }));
                 chat::on_new(&self.hub, &s, &m);
                 let text = m.get("text").and_then(Value::as_str).unwrap_or("");
-                if !text.trim().is_empty() {
-                    // A first message (a chat moved from another agent) goes in when the window is ready, in the order of the
-                    // session.
+                // Paths from `uploaded`: the attachments of the first message of New Chat.
+                let files: Vec<Value> = m.get("files").and_then(Value::as_array).into_iter().flatten().filter(|f| f.is_string()).cloned().collect();
+                if !text.trim().is_empty() || !files.is_empty() {
+                    // A first message (New Chat, or a chat moved from another agent) goes in when the window is ready, in the
+                    // order of the session.
                     let (hub, tx) = (self.hub.clone(), self.tx.clone());
                     let text: String = text.chars().take(200_000).collect();
                     tokio::spawn(async move {
                         if chat::ready_soon(&hub, &s, 90_000, created).await {
-                            if let Err(e) = chat::send_in_order(&hub, &s, json!({ "text": text }), &tx).await {
+                            if let Err(e) = chat::send_in_order(&hub, &s, json!({ "text": text, "files": files }), &tx).await {
                                 send_json(&tx, json!({ "t": "error", "session": s, "message": e }));
                             }
                         }
@@ -534,6 +540,9 @@ async fn link(hub: Arc<Hub>, ws: WebSocket) {
     let mut l = Link { hub: hub.clone(), tx: tx.clone(), session: None, term: None, last_status: String::new(), visible: true, attach_gen: 0, window: None, cwd: None, modules: mtx };
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     let mut skip = 0u64;
+    let mut last_tick = tokio::time::Instant::now() - Duration::from_secs(1);
+    let mut poke_due: Option<tokio::time::Instant> = None;
+    let mut poke_rx = hub.poke.subscribe();
     loop {
         tokio::select! {
             msg = stream.next() => {
@@ -557,7 +566,7 @@ async fn link(hub: Arc<Hub>, ws: WebSocket) {
                             }
                             l.reply(json!({ "t": "error", "id": mid, "error": msg }));
                         }
-                        hub.poke.notify_waiters();
+                        hub.poke();
                     }
                     Message::Close(_) => break,
                     _ => {}
@@ -565,9 +574,33 @@ async fn link(hub: Arc<Hub>, ws: WebSocket) {
             }
             _ = tick.tick() => {
                 skip += 1;
-                if l.visible || skip % 5 == 0 { l.status_tick().await; }
+                if l.visible || skip % 5 == 0 {
+                    poke_due = None;
+                    last_tick = tokio::time::Instant::now();
+                    l.status_tick().await;
+                }
             }
-            _ = hub.poke.notified() => l.status_tick().await,
+            Ok(()) = poke_rx.changed() => {
+                if l.session.is_some() {
+                    if last_tick.elapsed() >= Duration::from_millis(150) {
+                        poke_due = None;
+                        last_tick = tokio::time::Instant::now();
+                        l.status_tick().await;
+                    } else if poke_due.is_none() {
+                        poke_due = Some(last_tick + Duration::from_millis(150));
+                    }
+                }
+            }
+            _ = async {
+                match poke_due {
+                    Some(d) => tokio::time::sleep_until(d).await,
+                    None => std::future::pending::<()>().await,
+                }
+            } => {
+                poke_due = None;
+                last_tick = tokio::time::Instant::now();
+                l.status_tick().await;
+            }
         }
     }
     l.detach().await;
@@ -586,7 +619,9 @@ async fn link(hub: Arc<Hub>, ws: WebSocket) {
 async fn watch_sessions(hub: Arc<Hub>) {
     let mut shape: Option<String> = None;
     let mut wake_busy = false;
+    let mut poke_rx = hub.poke.subscribe();
     loop {
+        let ran = tokio::time::Instant::now();
         let all = hub.sessions().await;
         let mut names: Vec<String> = all.iter().map(|s| format!("{}:{}", s["name"].as_str().unwrap_or(""), s["window"].as_str().unwrap_or(""))).collect();
         names.sort();
@@ -602,7 +637,11 @@ async fn watch_sessions(hub: Arc<Hub>) {
         }
         tokio::select! {
             _ = tokio::time::sleep(Duration::from_secs(if busy { 1 } else { 2 })) => {}
-            _ = hub.poke.notified() => {}
+            Ok(()) = poke_rx.changed() => {
+                if let Some(rem) = Duration::from_millis(150).checked_sub(ran.elapsed()) {
+                    tokio::time::sleep(rem).await;
+                }
+            }
         }
     }
 }
@@ -615,6 +654,21 @@ pub fn good_token(hub: &Hub, t: Option<&String>) -> bool {
     a.len() == b.len() && bool::from(a.ct_eq(b))
 }
 
+fn upload_token(headers: &HeaderMap, q: &HashMap<String, String>) -> Option<String> {
+    headers
+        .get("x-mtty-token")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string)
+        .or_else(|| {
+            headers
+                .get(axum::http::header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.strip_prefix("Bearer "))
+                .map(str::to_string)
+        })
+        .or_else(|| q.get("token").cloned())
+}
+
 /// Any app on the phone and any web page can reach a loopback port: the token is the gate. A browser always sends Origin
 /// and our clients never do, so a request with Origin is refused before the upgrade.
 async fn upgrade(State(hub): State<Arc<Hub>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, req: axum::extract::Request) -> Response {
@@ -622,6 +676,15 @@ async fn upgrade(State(hub): State<Arc<Hub>>, headers: HeaderMap, Query(q): Quer
     use axum::extract::FromRequestParts;
     let ws = WebSocketUpgrade::from_request_parts(&mut parts, &()).await;
     let Ok(ws) = ws else {
+        // Streaming HTTP upload (`POST /upload`) bypasses the 1 MB body cap below.
+        if parts.method == axum::http::Method::POST && parts.uri.path() == "/upload" {
+            let token = upload_token(&headers, &q);
+            if headers.contains_key("origin") || !good_token(&hub, token.as_ref()) {
+                return StatusCode::FORBIDDEN.into_response();
+            }
+            let name = q.get("name").map(String::as_str).unwrap_or("file");
+            return chat::upload_http(hub, name, body).await;
+        }
         // No upgrade: the phone tools over HTTP (`POST /mcp`). They check their own token header.
         let Ok(bytes) = axum::body::to_bytes(body, 1 << 20).await else { return StatusCode::PAYLOAD_TOO_LARGE.into_response() };
         return settings::mcp_http(hub, parts.method.as_str(), parts.uri.path(), &headers, &bytes).await;
@@ -660,7 +723,7 @@ async fn serve() -> Result<()> {
         clients: Mutex::new(HashMap::new()),
         next_client: AtomicU64::new(1),
         new_lock: Mutex::new(()),
-        poke: tokio::sync::Notify::new(),
+        poke: tokio::sync::watch::channel(0).0,
         chat: Default::default(),
         agents: Default::default(),
         history: Default::default(),
@@ -718,5 +781,18 @@ mod tests {
     fn login_variables_are_stripped() {
         assert!(strip_env("SSH_CONNECTION") && strip_env("CLAUDECODE") && strip_env("MTTY_STATUS"));
         assert!(!strip_env("MTTY_PORT") && !strip_env("PATH"));
+    }
+
+    #[test]
+    fn upload_token_sources() {
+        let mut h = HeaderMap::new();
+        let mut q = HashMap::new();
+        assert_eq!(upload_token(&h, &q), None);
+        q.insert("token".into(), "qtok".into());
+        assert_eq!(upload_token(&h, &q).as_deref(), Some("qtok"));
+        h.insert(axum::http::header::AUTHORIZATION, "Bearer btok".parse().unwrap());
+        assert_eq!(upload_token(&h, &q).as_deref(), Some("btok"));
+        h.insert("x-mtty-token", "htok".parse().unwrap());
+        assert_eq!(upload_token(&h, &q).as_deref(), Some("htok"));
     }
 }

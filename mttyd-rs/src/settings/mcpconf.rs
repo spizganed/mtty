@@ -36,13 +36,7 @@ pub fn js_string(v: &Value) -> String {
 
 /// `!!v` of JavaScript.
 pub fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0 && !x.is_nan()),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
+    crate::util::is_truthy(v)
 }
 
 /// A JSON file as an object: missing is empty; a broken file is an error (never write over it).

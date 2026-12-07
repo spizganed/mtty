@@ -11,6 +11,8 @@ import com.spizganed.mtty.platform.*
 
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -134,13 +136,12 @@ fun GlassChatList(
             contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, bottom = glassFoot()),
             verticalArrangement = Arrangement.spacedBy(GlassTokens.cardGap),
         ) {
-            item(key = "search") { GlassSearchField(query, { query = it }, Modifier.padding(top = 8.dp, bottom = GlassTokens.margin), placeholder = "Search, or codex: text") }
+            item(key = "search") { GlassSearchField(query, { query = it }, Modifier.padding(top = 8.dp, bottom = 4.dp), placeholder = "Search, or codex: text") }
             // First start (docs/PLAN.md): no agent yet. The two first steps show as rows, not a New chat with no agent in it.
             val noAgent = agents.isNotEmpty() && agents.none { it.installed }
             if (sessions.isEmpty() && noAgent) item(key = "first-start") {
                 GlassGroup(header = "Get started", footer = "Install an agent first. Then tap + to start a chat.") {
                     row { GlassRow("Choose Your Agents", icon = androidx.compose.material.icons.Icons.Rounded.SmartToy, detail = "Claude Code, Codex, OpenCode and more", chevron = true) { onSettings("agents") } }
-                    row { GlassRow("Connect GitHub and GitLab", icon = androidx.compose.material.icons.Icons.Rounded.Link, detail = "For git push and pull requests", chevron = true) { onSettings("accounts") } }
                 }
             }
             // Pinned: the open chats and the earlier chats that the user pinned, on top.
@@ -169,7 +170,7 @@ fun GlassChatList(
                 val preset = presets.firstOrNull()
                 val last = history.orEmpty().firstOrNull { it.failed == null && !it.external }
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = GlassTokens.gap),
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = GlassTokens.gap),
                     horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -317,9 +318,9 @@ private fun ChatPreview(mttyd: Mttyd, e: HistoryEntry, canContinue: Boolean, onC
             LaunchedEffect(messages) { if (!messages.isNullOrEmpty()) list.scrollToItem(messages.lastIndex) }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
                 when {
-                    messages == null -> item { GlassSkeletonRows() }
-                    messages.isEmpty() -> item { GlassNote("This chat has no messages that mtty can show.") }
-                    else -> items(messages.size) { i ->
+                    messages == null -> item(key = "skeleton") { GlassSkeletonRows() }
+                    messages.isEmpty() -> item(key = "empty") { GlassNote("This chat has no messages that mtty can show.") }
+                    else -> items(messages.size, key = { it }) { i ->
                         val m = messages[i]
                         if (m.user) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                             Text(

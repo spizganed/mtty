@@ -2,7 +2,8 @@
 //! overrides commands. Claude Code accounts add `claude_<id>` harnesses.
 
 use serde_json::Value;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 /// The order of the app's chips: the shell is last, a name from harness.json goes before it.
 const ORDER: &[&str] = &["claude", "opencode", "openrouter", "pi", "pimono", "codex", "hermes", "antigravity", "cursor", "grok", "deepseek"];
@@ -16,6 +17,21 @@ fn read_json(path: &Path) -> Value {
 /// Order of layers: the built-in commands, harness.json (it overrides), the Claude Code accounts, then the defaults of the
 /// agents that mtty runs through a script (`??=`: only when harness.json set none).
 pub fn table(conf: &Path) -> Vec<(String, String)> {
+    type CacheEntry = (PathBuf, crate::util::FileStamp, crate::util::FileStamp, Vec<(String, String)>);
+    static CACHE: OnceLock<Mutex<Option<CacheEntry>>> = OnceLock::new();
+    let harness_path = conf.join("harness.json");
+    let accounts_path = conf.join("claude-accounts.json");
+    let h_stamp = crate::util::file_stamp(&harness_path);
+    let a_stamp = crate::util::file_stamp(&accounts_path);
+    let cache = CACHE.get_or_init(|| Mutex::new(None));
+    {
+        let g = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((p, hs, as_, t)) = g.as_ref() {
+            if p == conf && *hs == h_stamp && *as_ == a_stamp {
+                return t.clone();
+            }
+        }
+    }
     let mut t: Vec<(String, String)> = Vec::new();
     fn put(t: &mut Vec<(String, String)>, k: &str, v: String) {
         match t.iter_mut().find(|(n, _)| n == k) {
@@ -39,13 +55,13 @@ pub fn table(conf: &Path) -> Vec<(String, String)> {
     ] {
         put(&mut t, k, v);
     }
-    if let Value::Object(m) = read_json(&conf.join("harness.json")) {
+    if let Value::Object(m) = read_json(&harness_path) {
         for (k, v) in m {
             put(&mut t, &k, v.as_str().unwrap_or("").to_string());
         }
     }
     // Claude Code accounts. The main one is ~/.claude. Each other one has its own config folder and runs as claude_<id>.
-    if let Some(a) = read_json(&conf.join("claude-accounts.json")).get("accounts").and_then(Value::as_array) {
+    if let Some(a) = read_json(&accounts_path).get("accounts").and_then(Value::as_array) {
         for x in a {
             if let (Some(id), Some(dir)) = (x.get("id").and_then(Value::as_str), x.get("dir").and_then(Value::as_str)) {
                 put(&mut t, &format!("claude_{id}"), format!("CLAUDE_CONFIG_DIR={dir} claude"));
@@ -62,6 +78,7 @@ pub fn table(conf: &Path) -> Vec<(String, String)> {
             t.push((k.to_string(), v));
         }
     }
+    *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some((conf.to_path_buf(), h_stamp, a_stamp, t.clone()));
     t
 }
 
@@ -71,10 +88,6 @@ pub fn list(conf: &Path) -> Vec<String> {
     let rank = |h: &str| if h == "shell" { 99 } else { ORDER.iter().position(|x| *x == h).unwrap_or(50) };
     names.sort_by_key(|h| rank(h));
     names
-}
-
-pub fn is_harness(conf: &Path, name: &str) -> bool {
-    command_of(conf, name).is_some()
 }
 
 /// The command of a harness in the table, none for an unknown name or an empty command.

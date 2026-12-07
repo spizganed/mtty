@@ -22,6 +22,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.rounded.Adb
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Close
@@ -33,9 +35,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 
 /**
- * Always-on ADB for this phone, with no agent and no PC (Settings, Always-on ADB; Tools opens it after the agentADB install).
+ * Always-on ADB for this phone, with no agent and no PC (Settings, Always-on ADB).
  * The user turns on Wireless debugging and taps "Pair device with pairing code". The app finds the pairing port and the connect
  * port of adbd by mDNS (NsdManager: `_adb-tls-pairing._tcp`, `_adb-tls-connect._tcp`), and asks for the code in a notification
  * reply, so the Settings screen with the code stays open. Then the Linux system runs `adb pair`, `adb connect`, `adb tcpip 5555`
@@ -213,8 +216,8 @@ internal fun AdbSettings() {
             GlassRow(if (connected == true) "Pair Again" else "Pair and Connect", detail = detail, icon = androidx.compose.material.icons.Icons.Rounded.Link,
                 trailing = {
                     when {
-                        working -> { GlassSpinner(); GlassButton("Cancel", icon = androidx.compose.material.icons.Icons.Rounded.Close) { adb.cancel() } }
-                        else -> GlassButton("Start", icon = androidx.compose.material.icons.Icons.Rounded.PlayArrow, prominent = connected != true, enabled = devOn) { adb.start(context) }
+                        working -> { GlassSpinner(); Spacer(Modifier.width(Space.sm)); GlassButton("Cancel", icon = androidx.compose.material.icons.Icons.Rounded.Close, small = true) { adb.cancel() } }
+                        else -> GlassButton("Start", icon = androidx.compose.material.icons.Icons.Rounded.PlayArrow, prominent = connected != true, small = true, enabled = devOn) { adb.start(context) }
                     }
                 })
         }

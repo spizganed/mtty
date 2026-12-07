@@ -212,34 +212,29 @@ internal fun BackupSettings() {
     }
     val p = glassPaletteOf()
 
-    // The status card: the last backup and the one main action. A running job shows its progress here.
+    // The status group: the last backup and the main action. A running job shows its progress here.
     GlassGroup(footer = "One file with everything of the app: the Linux systems, projects, chats, logins and settings. A new phone restores it with no download.") {
         row {
-            Column(Modifier.fillMaxWidth().padding(GlassTokens.margin), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Icon(if (job.busy) Icons.Rounded.Sync else if (job.failed) Icons.Rounded.ErrorOutline else Icons.Rounded.SettingsBackupRestore, null,
-                    Modifier.size(44.dp), tint = if (job.failed) androidx.compose.material3.MaterialTheme.colorScheme.error else p.secondary)
-                Text(
-                    when { job.busy -> job.text ?: "Working"; lastFull > 0 -> "Last backup ${backupTime(lastFull)}"; else -> "No backup yet" },
-                    style = GlassTokens.title2, color = p.label, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-                Text(
-                    when { distro == null -> "Install a Linux system first."; canWrite -> "To $folderName"; else -> "Pick a folder for the backup file." },
-                    style = GlassTokens.footnote, color = p.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-                Spacer(Modifier.height(Space.sm))
-                androidx.compose.animation.Crossfade(job.busy, animationSpec = GlassMotion.fade(), label = "backupBusy") { busy ->
-                    if (busy) Column(Modifier.fillMaxWidth(), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                        GlassSpinner()
-                        if (job.canCancel) GlassButton("Cancel", Modifier.fillMaxWidth(), icon = Icons.Rounded.Close) { BackupJob.cancel() }
-                    } else GlassButton("Back Up Now", Modifier.fillMaxWidth(), icon = Icons.Rounded.Save, prominent = true, enabled = distro != null) { start() }
-                }
-            }
+            GlassRow(
+                when { job.busy -> job.text ?: "Working"; lastFull > 0 -> "Last backup ${backupTime(lastFull)}"; else -> "No backup yet" },
+                detail = when { distro == null -> "Install a Linux system first."; canWrite -> "To $folderName"; else -> "Pick a folder for the backup file." },
+                icon = if (job.busy) Icons.Rounded.Sync else if (job.failed) Icons.Rounded.ErrorOutline else Icons.Rounded.SettingsBackupRestore,
+                copy = false,
+                trailing = if (job.busy) ({ GlassSpinner() }) else null,
+            )
+        }
+        if (job.busy) {
+            if (job.canCancel) row { GlassActionRow("Cancel", icon = Icons.Rounded.Close, destructive = true) { BackupJob.cancel() } }
+        } else {
+            row { GlassActionRow("Back Up Now", icon = Icons.Rounded.Save, enabled = distro != null) { start() } }
+        }
+        if (job.restored) {
+            row { GlassActionRow("Restart App", icon = Icons.Rounded.RestartAlt) { restartApp(context) } }
         }
     }
-    // The result of the last job, under the card.
+    // The result of the last job, under the group.
     val resultText = rememberKept(job.text)
     GlassReveal(!job.busy && job.text != null) { GlassNote(resultText, error = job.failed) }
-    GlassReveal(job.restored) { GlassButton("Restart App", Modifier.fillMaxWidth(), icon = Icons.Rounded.RestartAlt, prominent = true) { restartApp(context) } }
 
     GlassGroup(header = "Options", footer = if (encrypt) "You type the passphrase when the backup starts. Keep it: nobody can recover it." else "Without encryption, anyone who gets the file can read your logins and keys.") {
         row { GlassRow("Folder", icon = Icons.Rounded.Folder, value = if (canWrite) folderName else "None yet", chevron = true, enabled = !job.busy) { pickFolder.launch(null) } }

@@ -109,6 +109,12 @@ enum class ToolSteps(val label: String) { Compact("Compact"), Full("Full") }
 /** The size of the chat text. Compact fits more text on one screen. */
 enum class ChatText(val label: String, val scale: Float) { Normal("Normal", 1f), Compact("Compact", 0.87f) }
 
+/** How a pill shows the effort level: a short text tag ("med") or micro signal bars. */
+enum class EffortStyle(val label: String, val key: String) { Tag("Tag", "tag"), Bars("Bars", "bars") }
+
+/** The size of the whole UI: a factor on the screen density. Normal is the density of the phone. */
+enum class UiScale(val label: String, val factor: Float) { XSmall("85%", 0.85f), Small("92%", 0.92f), Normal("100%", 1f), Large("108%", 1.08f), XLarge("115%", 1.15f) }
+
 /** The look the user picks. System follows the phone: OLED in dark mode, Light in light mode. */
 enum class ThemeMode(val label: String) { Oled("OLED"), Dark("Dark"), Light("Light"), System("System") }
 
@@ -118,6 +124,8 @@ object Defaults {
     val chatText = ChatText.Compact
     val chatStyle = ChatStyle.Bubbles
     val toolSteps = ToolSteps.Compact
+    val effortStyle = EffortStyle.Tag
+    val uiScale = UiScale.Normal
     const val SHELL = "fish"
     val termFont = TermFont.CascadiaMono
 }
@@ -138,6 +146,10 @@ object AppTheme {
         private set
     var toolSteps by mutableStateOf(Defaults.toolSteps)
         private set
+    var effortStyle by mutableStateOf(Defaults.effortStyle)
+        private set
+    var uiScale by mutableStateOf(Defaults.uiScale)
+        private set
     private var prefs: SharedPreferences? = null
 
     fun load(context: Context) {
@@ -148,6 +160,9 @@ object AppTheme {
         chatText = ChatText.entries.firstOrNull { it.name == p.getString(CHAT_TEXT, null) } ?: Defaults.chatText
         chatStyle = ChatStyle.entries.firstOrNull { it.name == p.getString(CHAT_STYLE, null) } ?: ChatStyle.Bubbles
         toolSteps = ToolSteps.entries.firstOrNull { it.name == p.getString(TOOL_STEPS, null) } ?: Defaults.toolSteps
+        effortStyle = EffortStyle.entries.firstOrNull { it.key == p.getString(EFFORT_STYLE, null) } ?: Defaults.effortStyle
+        // The pref keeps the factor; a factor that is not in the list gets the nearest step.
+        uiScale = p.getFloat(UI_SCALE, Defaults.uiScale.factor).let { f -> UiScale.entries.minBy { kotlin.math.abs(it.factor - f) } }
     }
 
     fun pickMode(m: ThemeMode) { mode = m; prefs?.edit()?.putString(MODE, m.name)?.apply() }
@@ -158,6 +173,10 @@ object AppTheme {
     private const val CHAT_TEXT = "chat.text"
     private const val CHAT_STYLE = "chat.style"
     private const val TOOL_STEPS = "chat.toolSteps"
+    private const val EFFORT_STYLE = "effort_style"
+    private const val UI_SCALE = "ui_scale"
+    fun pickEffortStyle(e: EffortStyle) { effortStyle = e; prefs?.edit()?.putString(EFFORT_STYLE, e.key)?.apply() }
+    fun pickUiScale(u: UiScale) { uiScale = u; prefs?.edit()?.putFloat(UI_SCALE, u.factor)?.apply() }
     fun pickToolSteps(t: ToolSteps) { toolSteps = t; prefs?.edit()?.putString(TOOL_STEPS, t.name)?.apply() }
     fun pickChatStyle(s: ChatStyle) { chatStyle = s; prefs?.edit()?.putString(CHAT_STYLE, s.name)?.apply() }
 }
@@ -291,14 +310,21 @@ fun MeowTheme(content: @Composable () -> Unit) {
     }
     CompositionLocalProvider(LocalAppColors provides remember(style) { appColors(style) }) {
         // A selection is a neutral wash: it must not take the accent colour, which the user bubble, links and paths also use.
+        val selectionColors = remember(scheme) {
+            androidx.compose.foundation.text.selection.TextSelectionColors(scheme.primary, scheme.onSurface.copy(alpha = 0.28f))
+        }
         androidx.compose.runtime.CompositionLocalProvider(
-            androidx.compose.foundation.text.selection.LocalTextSelectionColors provides androidx.compose.foundation.text.selection.TextSelectionColors(scheme.primary, scheme.onSurface.copy(alpha = 0.28f)),
+            androidx.compose.foundation.text.selection.LocalTextSelectionColors provides selectionColors,
         ) {
             // Every link of a screen (LocalUriHandler.openUri) opens through openLink: no app for it shows a message, not a crash.
             val links = remember(context) { object : androidx.compose.ui.platform.UriHandler { override fun openUri(uri: String) { openLink(context, uri) } } }
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links) {
                 // The window layer (WindowOverlay) draws over every screen of the activity.
                 val overlay = remember { OverlayHost() }
+                // UI scale (Settings, Appearance): one factor on the density, so dp and sp grow together and every screen keeps its layout.
+                val base = androidx.compose.ui.platform.LocalDensity.current
+                val density = remember(base, AppTheme.uiScale) { androidx.compose.ui.unit.Density(base.density * AppTheme.uiScale.factor, base.fontScale) }
+                CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides density) {
                 MaterialTheme(colorScheme = scheme) {
                     GlassTheme {
                         CompositionLocalProvider(LocalOverlay provides overlay) {
@@ -310,12 +336,29 @@ fun MeowTheme(content: @Composable () -> Unit) {
                                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().drawWithContent {
                                     // The picture covers the screens once the drawer is open: they are not drawn under it (each frame
                                     // drew them, the picture and the panel: 14 ms of GPU a frame).
-                                    if (overlay.blurred != null && overlay.backdrop >= 0.999f) return@drawWithContent
-                                    layer.record { this@drawWithContent.drawContent() }
-                                    drawLayer(layer)
+                                    if (overlay.screensHidden) return@drawWithContent
+                                    if (overlay.wantBackdrop && overlay.blurred == null) {
+                                        layer.record { this@drawWithContent.drawContent() }
+                                        drawLayer(layer)
+                                    } else {
+                                        this@drawWithContent.drawContent()
+                                    }
                                 }) { content() }
                                 androidx.compose.runtime.LaunchedEffect(overlay.wantBackdrop) {
-                                    overlay.blurred = if (overlay.wantBackdrop) runCatching { blurSnapshot(layer.toImageBitmap()) }.getOrNull() else null
+                                    if (overlay.wantBackdrop) {
+                                        androidx.compose.runtime.withFrameNanos {}
+                                        val blurred = try {
+                                            val snap = layer.toImageBitmap()
+                                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { blurSnapshot(snap) }
+                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                            throw e
+                                        } catch (_: Throwable) {
+                                            null
+                                        }
+                                        if (overlay.wantBackdrop) overlay.blurred = blurred
+                                    } else {
+                                        overlay.blurred = null
+                                    }
                                 }
                                 overlay.blurred?.let { img ->
                                     androidx.compose.foundation.Image(
@@ -328,10 +371,18 @@ fun MeowTheme(content: @Composable () -> Unit) {
                         }
                     }
                 }
+                }
             }
         }
     }
 }
+
+/**
+ * The height of the window in dp at the density in use. Not `LocalConfiguration.screenHeightDp`: that value ignores the UI scale.
+ */
+@Composable
+fun windowHeightDp(): androidx.compose.ui.unit.Dp =
+    with(androidx.compose.ui.platform.LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toDp() }
 
 /** A 1 dp line at the lower edge, in the outline colour: it parts a bar from the content below it on a black ground. */
 @Composable

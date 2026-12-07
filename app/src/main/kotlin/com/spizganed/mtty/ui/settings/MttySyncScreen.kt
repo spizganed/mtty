@@ -168,7 +168,7 @@ internal fun MttySyncSettings() {
             }
         }
         s.nearby.forEach { n ->
-            row { GlassRow(n.name, detail = "Nearby  ·  ${n.addr}", icon = Icons.Rounded.Computer, copy = false, trailing = { GlassButton("Pair", prominent = true) { act("pair", "id" to n.id, "addr" to n.addr) } }) }
+            row { GlassRow(n.name, detail = "Nearby  ·  ${n.addr}", icon = Icons.Rounded.Computer, copy = false, trailing = { GlassButton("Pair", prominent = true, small = true) { act("pair", "id" to n.id, "addr" to n.addr) } }) }
         }
         row { GlassActionRow("Pair by Address", icon = Icons.Rounded.Link) { pairing = true } }
     }
@@ -198,7 +198,7 @@ internal fun MttySyncSettings() {
                     var menu by remember { mutableStateOf(false) }
                     GlassRow(c.path.substringAfterLast('/'), detail = "${c.path}  ·  kept: ${c.keptBy}, saved: ${c.savedBy}", icon = Icons.Rounded.Warning, copy = false, trailing = {
                         Box {
-                            GlassButton("Resolve") { menu = true }
+                            GlassButton("Resolve", small = true) { menu = true }
                             GlassDropdownMenu(menu, { menu = false }) {
                                 GlassMenuItem("Keep This", Icons.Rounded.Folder) { menu = false; act("resolve", "id" to c.id, "keep" to "kept") }
                                 GlassMenuItem("Use Saved", Icons.Rounded.Folder) { menu = false; act("resolve", "id" to c.id, "keep" to "saved") }

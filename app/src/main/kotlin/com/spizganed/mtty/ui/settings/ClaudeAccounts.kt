@@ -49,8 +49,8 @@ fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
                 GlassRow(
                     a.name, copy = false, leading = brandMark("claude"), detail = if (a.signedIn) "Signed in" else "Not signed in", onLongClick = if (a.id != "main") ({ removing = a }) else null,
                     trailing = when {
-                        !a.signedIn -> ({ GlassButton("Sign In") { signing = a } })
-                        a.id != "main" -> ({ GlassButton("Remove", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true) { removing = a } })
+                        !a.signedIn -> ({ GlassButton("Sign In", small = true) { signing = a } })
+                        a.id != "main" -> ({ GlassButton("Remove", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true, small = true) { removing = a } })
                         else -> null
                     },
                 )

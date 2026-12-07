@@ -94,12 +94,13 @@ pub struct AgyPoll {
 pub struct OpenState {
     pub ready: bool,
     pub sig: String,
+    pub last_entries: String,
     pub at: Instant,
 }
 
 impl Default for OpenState {
     fn default() -> Self {
-        OpenState { ready: false, sig: String::new(), at: Instant::now() }
+        OpenState { ready: false, sig: String::new(), last_entries: String::new(), at: Instant::now() }
     }
 }
 
@@ -215,7 +216,7 @@ static ANSI: LazyLock<Regex> = LazyLock::new(|| Regex::new("\x1b\\[[0-9;]*m").un
 static BOX: LazyLock<Regex> = LazyLock::new(|| Regex::new("^[│◇◆└┌●○\\s]+").unwrap());
 
 /// Messages: agents, agent-install, agent-remove, agent-login-start, oc-auth-list, models, claude-accounts,
-/// claude-account-add, claude-account-remove, pi-status, pi-install, pi-key, openrouter-key, agent-key, go-key,
+/// claude-account-add, claude-account-remove, agent-key,
 /// agy-usage, agy-orchestrator, agy-orchestrator-set, window.
 pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
     let hub = l.hub.clone();
@@ -261,23 +262,9 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
             claude::account_remove(cfg, id)?;
             hub.broadcast(json!({ "t": "claude-accounts", "list": claude::account_list(cfg) })).await;
         }
-        "pi-status" => l.reply(install::pi_status(&hub)),
-        "pi-install" => {
-            install::install_pi(&hub);
-            l.reply(install::pi_status(&hub));
-        }
-        "pi-key" => {
-            keys::save_pi_key(cfg, &hub.agents, text(m, "provider"), text(m, "key"))?;
-            install::tell_pi(&hub).await;
-        }
         "models" => {
             let r = models_reply(&hub, m.get("harness").unwrap_or(&Value::Null)).await;
             l.reply(r);
-        }
-        "openrouter-key" => {
-            keys::save_or_key(cfg, &hub.agents, text(m, "key"))?;
-            l.reply(models_reply(&hub, &json!("openrouter")).await);
-            install::tell_pi(&hub).await;
         }
         // The API key of an agent with no sign-in: the sign-in sheet of the app asks for it.
         "agent-key" => {
@@ -286,10 +273,6 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
                 Err(e) => l.reply(json!({ "t": "agent-key", "id": m.get("id"), "ok": false, "error": e.to_string() })),
             }
             l.reply(json!({ "t": "agents", "list": install::agent_list(&hub) }));
-        }
-        "go-key" => {
-            keys::save_go_key(cfg, &hub.agents, text(m, "key"))?;
-            l.reply(models_reply(&hub, &json!("opencode")).await);
         }
         "window" => {
             let s = opt(m, "session").map(str::to_string).or_else(|| l.session.clone()).unwrap_or_default();

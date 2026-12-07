@@ -55,7 +55,6 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Schedule
@@ -130,9 +129,6 @@ import dev.chrisbanes.haze.hazeSource
 object GlassTokens {
     /** Ours: the alpha of the accent behind selected text. Light enough that the text stays legible. */
     const val SELECTION_ALPHA = 0.35f
-    /** Ours: the alpha of the glass edge below its bright top, and at its foot ([glassEdgeBrush]). */
-    const val EDGE_LOW = 0.06f
-    const val EDGE_FOOT = 0.18f
     /** Ours: the accent tint of a prominent glass button (New Chat, Start Chat, Create), and while it is disabled. */
     const val TINT = 0.16f
     const val TINT_OFF = 0.06f
@@ -141,9 +137,6 @@ object GlassTokens {
     const val BUTTON_ACCENT_OFF = 0.10f
     const val BUTTON_NEUTRAL = 0.14f
     const val BUTTON_NEUTRAL_OFF = 0.07f
-    /** Ours: the alpha of the 1 dp rim of a button: its top is the specular edge, its foot is faint. */
-    const val RIM_TOP = 0.45f
-    const val RIM_FOOT = 0.10f
     /** Ours: the fill of the badge behind a row icon or a brand mark. */
     const val BADGE = 0.12f
     /**
@@ -164,10 +157,6 @@ object GlassTokens {
     const val PRESS_ALPHA = 0.10f
     /** Ours: the height of a small button under a row ([GlassButton] small): lower than [hit]; the touch area stays 48 dp. */
     val smallButton: Dp = 32.dp
-    /** Ours: the alpha of a popup menu and an alert: see-through, and the text still reads over a busy chat. */
-    const val POPUP_ALPHA = 0.86f
-    /** Ours: the fill over the blurred picture of the screens (`OverlayHost.blurred`): the glass shows the app behind it. */
-    const val DRAWER_FILL_BLUR = 0.72f
     /** Ours: the wash of the label colour under a selected flat row (the session on screen in the drawer). */
     const val SELECTED = 0.12f
     /** Apple, HIG Typography: iOS text styles at the default size, in points (size, leading). Weights are Apple's. */
@@ -189,9 +178,9 @@ object GlassTokens {
     /** Ours: Apple gives no spacing values on these pages. One scale, used everywhere in Glass. */
     val margin: Dp = 12.dp
     val gap: Dp = 8.dp
-    val rowHeight: Dp = 48.dp
+    val rowHeight: Dp = 44.dp
     /** The vertical padding of a row, and the mark sizes of a row: every row of the app uses them. */
-    val rowPad: Dp = 8.dp
+    val rowPad: Dp = 6.dp
     val rowIcon: Dp = 24.dp
     val rowChevron: Dp = 22.dp
     /** The icon in a pill ([GlassPill], [GlassPickPill]) and in a small button. */
@@ -207,12 +196,18 @@ object GlassTokens {
     val groupRadius: Dp = 20.dp
     /** The space between rows that stand apart as their own cards (chats, sessions). */
     val cardGap: Dp = 6.dp
-    /** The top corners of a sheet: rounder than a group, as the sheets of iOS. */
-    val sheetRadius: Dp = 36.dp
+    /** The top corners of a sheet. */
+    val sheetRadius: Dp = 24.dp
     /** The dot of a session with a reply not seen yet (menu drawer). */
     val unreadDot: Dp = 10.dp
     /** The dim over the screen behind a sheet: the same in light and dark. */
     val scrim = Color.Black.copy(alpha = 0.45f)
+    /** The dim behind a modal sheet: darker than [scrim], so the screen under it never reads through (docs/DESIGN.md). */
+    val sheetScrim = Color.Black.copy(alpha = 0.65f)
+    /** The solid ground of a modal sheet in the dark themes, and its 1 dp border. A sheet is never translucent glass. */
+    val sheetSurface = Color(0xFF141416)
+    val sheetBorder = Color(0xFF242428)
+    val sheetBorderWidth: Dp = 1.dp
     /** Text on [scrim] (the "+3" on the last picture of a row): the same in light and dark. */
     val onScrim = Color.White
     val fieldRadius: Dp = 14.dp
@@ -369,21 +364,29 @@ fun GlassTheme(keepAccent: Boolean = false, content: @Composable () -> Unit) {
         outline = p.separator, outlineVariant = p.separator,
     ) }
     val t = MaterialTheme.typography
-    val type = t.copy(
-        bodyLarge = GlassTokens.body, bodyMedium = GlassTokens.subhead, bodySmall = GlassTokens.footnote,
-        titleLarge = GlassTokens.title2, titleMedium = GlassTokens.headline, titleSmall = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold),
-        labelLarge = GlassTokens.headline, labelMedium = GlassTokens.footnote, labelSmall = GlassTokens.caption1,
-    )
-    val shapes = MaterialTheme.shapes.copy(
-        extraLarge = RoundedCornerShape(GlassTokens.groupRadius), large = RoundedCornerShape(GlassTokens.groupRadius),
-        extraSmall = RoundedCornerShape(GlassTokens.fieldRadius), small = RoundedCornerShape(GlassTokens.fieldRadius),
-    )
+    val type = remember(t) {
+        t.copy(
+            bodyLarge = GlassTokens.body, bodyMedium = GlassTokens.subhead, bodySmall = GlassTokens.footnote,
+            titleLarge = GlassTokens.title2, titleMedium = GlassTokens.headline, titleSmall = GlassTokens.subhead.copy(fontWeight = FontWeight.SemiBold),
+            labelLarge = GlassTokens.headline, labelMedium = GlassTokens.footnote, labelSmall = GlassTokens.caption1,
+        )
+    }
+    val baseShapes = MaterialTheme.shapes
+    val shapes = remember(baseShapes) {
+        baseShapes.copy(
+            extraLarge = RoundedCornerShape(GlassTokens.groupRadius), large = RoundedCornerShape(GlassTokens.groupRadius),
+            extraSmall = RoundedCornerShape(GlassTokens.fieldRadius), small = RoundedCornerShape(GlassTokens.fieldRadius),
+        )
+    }
     MaterialTheme(colorScheme = cs, typography = type, shapes = shapes) {
         // The cursor handles and the selected text are in the accent everywhere in Glass (Apple: the tint color).
         // Every tappable row and menu item shows the same press highlight (the Material ripple came late in a scroll and was faint).
         val press = remember(p) { GlassPressIndication(p.label.copy(alpha = GlassTokens.PRESS_ALPHA)) }
+        val selectionColors = remember(p.accent) {
+            androidx.compose.foundation.text.selection.TextSelectionColors(p.accent, p.accent.copy(alpha = GlassTokens.SELECTION_ALPHA))
+        }
         androidx.compose.runtime.CompositionLocalProvider(
-            androidx.compose.foundation.text.selection.LocalTextSelectionColors provides androidx.compose.foundation.text.selection.TextSelectionColors(p.accent, p.accent.copy(alpha = GlassTokens.SELECTION_ALPHA)),
+            androidx.compose.foundation.text.selection.LocalTextSelectionColors provides selectionColors,
             androidx.compose.foundation.LocalIndication provides press,
             // An uncoloured Text falls back to this, never to black on the dark glass.
             androidx.compose.material3.LocalContentColor provides p.label,
@@ -464,31 +467,21 @@ internal fun glassPaletteOf(): GlassTokens.Palette {
 fun Modifier.glass(shape: Shape, pressed: Boolean = false): Modifier {
     val p = glassPaletteOf()
     val haze = LocalGlassHaze.current
-    val press = if (pressed) 0.12f else 0f
-    // With a blur source the fill is a light tint over the blurred content (the glass shows what is behind it); without, a flat fill.
-    val fill = p.glass.copy(alpha = (p.glass.alpha + press).coerceAtMost(1f))
-    val base = this
-        .shadow(8.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
-        .clip(shape)
+    val dark = p.content.red < 0.5f
+    val stroke = if (dark) GlassTokens.sheetBorder else p.separator
+    val press = if (pressed) 0.10f else 0f
+    val fill = if (pressed) p.label.copy(alpha = 0.10f).compositeOver(p.group) else p.group
+    val base = this.clip(shape)
     return (if (haze != null) base.hazeEffect(haze) {
-        blurRadius = 32.dp
+        blurRadius = 24.dp
         // A copy at half size, no noise. Noise on a smaller copy turns into square blocks when the GPU scales it up.
         inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(GlassTokens.BLUR_SCALE)
         backgroundColor = p.content
-        tints = listOf(HazeTint(p.glass.copy(alpha = p.glass.alpha * 0.5f + 0.04f + press)))
+        tints = listOf(HazeTint(p.group.copy(alpha = (0.82f + press).coerceAtMost(1f))))
         noiseFactor = 0f
     } else base.background(fill))
-        .border(BorderStroke(1.dp, glassEdgeBrush(p)), shape)
+        .border(1.dp, stroke, shape)
 }
-
-/**
- * The edge of a glass shape: light from above (Apple, Liquid Glass: a bright rim on the top, a faint one on the bottom). The
- * gradient runs over the height only, so a wide pill (the message box, a chip) has the same rim as a round button: a gradient
- * across the width made the long edges one flat grey ring.
- */
-internal fun glassEdgeBrush(p: GlassTokens.Palette): Brush = Brush.verticalGradient(
-    0f to p.glassEdge, 0.45f to p.glassEdge.copy(alpha = GlassTokens.EDGE_LOW), 1f to p.glassEdge.copy(alpha = GlassTokens.EDGE_FOOT),
-)
 
 /**
  * A prominent glass button ground (Apple, Liquid Glass: a tinted glass button for the main action): [glass] with an accent tint
@@ -526,16 +519,29 @@ internal fun Modifier.pressScale(amount: Float = GlassMotion.PRESS_BUTTON): Modi
     }
 }
 
-/** A round glass button with an icon. 44 dp: the smallest hit region of Apple. [label] is the accessibility label. */
+/** A sleek OLED squircle icon button (44 dp hit region). [label] is the accessibility label. */
 @Composable
-fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color? = null) {
+fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color? = null, prominent: Boolean = false) {
+    val p = glassPaletteOf()
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
+    val shape = RoundedCornerShape(12.dp)
+    val fill by androidx.compose.animation.animateColorAsState(
+        when {
+            prominent && pressed -> p.accent.copy(alpha = 0.82f)
+            prominent -> p.accent
+            pressed -> p.label.copy(alpha = 0.14f)
+            else -> p.group
+        },
+        GlassMotion.fade(), label = "iconBtnFill",
+    )
+    val stroke = if (prominent) Color.Transparent else if (p.content.red < 0.5f) GlassTokens.sheetBorder else p.separator
     Box(
-        modifier.pressScale().size(GlassTokens.hit).glass(CircleShape, pressed)
+        modifier.pressScale().size(GlassTokens.hit)
+            .clip(shape).background(fill, shape).border(1.dp, stroke, shape)
             .clickable(src, null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, null, Modifier.size(22.dp), tint = tint ?: glassPaletteOf().label) }
+    ) { Icon(icon, null, Modifier.size(20.dp), tint = tint ?: if (prominent) p.accentText else p.label) }
 }
 
 /** A [GlassIconButton] that switches between a chat and its terminal: a tap records its center in the [SwitchMemory] of the window. */
@@ -578,16 +584,19 @@ fun Modifier.switchReveal(origin: androidx.compose.ui.geometry.Offset, memory: S
 /** One top page of the home: its id, its name and its icon in the menu drawer. */
 data class GlassTab(val id: String, val label: String, val icon: ImageVector)
 
-/** The top pages of the home, in the order of the menu drawer. Chats is the first page: Back from another page goes there. */
+/**
+ * The top pages of the home, in the order of the menu drawer. Index 0 (Chats) is the tab under the Welcome screen
+ * ([GlassNav] root): Back from another page goes to Welcome.
+ */
 internal val GLASS_TABS = listOf(
     GlassTab("chats", "Chats", Icons.Rounded.Forum), GlassTab("storage", "Storage", Icons.Rounded.Storage),
-    GlassTab("tools", "Tools", Icons.Rounded.Extension), GlassTab("settings", "Settings", Icons.Rounded.Settings),
+    GlassTab("settings", "Settings", Icons.Rounded.Settings),
 )
 
 /** The pref of Settings, Appearance: true adds a Desktop row to the menu drawer. */
 const val TABBAR_DESKTOP = "tabbar_desktop"
 
-/** A saved chat of this many tokens or more asks before a resume: the next message sends them all again. */
+/** A chat of this many tokens or more asks before a send to a cold prompt cache (a resume, or a send after the cache expired): it sends them all again. */
 const val BIG_CHAT_TOKENS = 100_000L
 
 /** The index of the Settings tab, for callers that open Settings. */
@@ -618,30 +627,24 @@ internal fun GlassSearchField(query: String, onQuery: (String) -> Unit, modifier
     }
 }
 
-/** What a row of the Chats list shows. */
-private fun statusOf(s: Session): String = when {
-    s.external -> OUTSIDE_LABEL
-    s.prompt != null -> "Waiting for you"
-    s.busy -> "Working"
-    else -> "Ready"
-}
-
 /** The agent of a window for a Glass row: "Claude Code" also for a second account ("claude_b"). Notifications use [agentName]. */
 internal fun agentLabel(window: String) = when (brandOfHarness(window) ?: window) {
     "claudecode" -> "Claude Code"; "codex" -> "Codex"; "opencode" -> "OpenCode"; "omp" -> "Oh My Pi"; "pimono" -> "pi"
     "hermes" -> "Hermes"; "antigravity" -> "Antigravity"; "cursor" -> "Cursor"; "grok" -> "Grok"; "deepseek" -> "DeepSeek"; "shell" -> "Shell"; else -> window
 }
 
-/** The top page of the home with the id [id] ("chats", "storage", "tools", "settings"). */
+/** The top page of the home with the id [id] ("chats", "storage", "settings"). An unknown id gives Chats. */
 internal fun glassTabIndex(id: String) = GLASS_TABS.indexOfFirst { it.id == id }.coerceAtLeast(0)
 
-/** Ours: a second Back on Chats within this time closes the app. */
+/** Ours: a second Back on Welcome within this time closes the app. */
 private const val EXIT_WINDOW_MS = 2000L
+
+private val COLLAPSE_SPACE = Regex("\\s+")
 
 /**
  * The Glass home. One top page shows at a time ([GLASS_TABS]); the menu drawer ([SessionsDrawer]) moves between them and opens the
  * sessions, the same drawer as in a chat. A page change cross-fades. A chat opens as a push over the page. The system Back goes
- * to the place before ([GlassNav]); on Chats, a second Back closes the app.
+ * to the place before ([GlassNav]); on Welcome, a second Back closes the app.
  * [tab] and [chat] live in the caller, so the page stays when a shared screen (About, Servers) covers Glass. [storage] and [settings]
  * draw their pages; each gets the action that opens the menu drawer.
  */
@@ -674,7 +677,7 @@ internal fun GlassShell(
     val pageOut = GlassMotion.fade<Float>()
     // The Chats page: the earlier chats, and the projects for their icons in the section headers.
     LaunchedEffect(tab) { if (GLASS_TABS[tab].id == "chats") { mttyd.send("history"); mttyd.send("projects") } }
-    // Back goes to the place before (GlassNav). On Chats, the root, the first Back says so and a second one closes the app.
+    // Back goes to the place before (GlassNav). On Welcome, the root, the first Back says so and a second one closes the app.
     val context = androidx.compose.ui.platform.LocalContext.current
     val activity = androidx.activity.compose.LocalActivity.current
     var exitArmed by remember { mutableStateOf(0L) }
@@ -721,22 +724,20 @@ internal fun GlassShell(
         val s = sizeAnswer?.takeIf { it.id == e.id }
         if (s == null) { kotlinx.coroutines.delay(2000); if (sizing == e && mttyd.chatSize.value?.id != e.id) { sizing = null; resumeNow(e) }; return@LaunchedEffect }
         sizing = null
-        if ((s.tokens ?: 0) >= BIG_CHAT_TOKENS) bigChat = e to s else resumeNow(e)
+        // A big chat whose prompt cache expired re-sends all of its context at the full rate: it asks first.
+        val cold = System.currentTimeMillis() - e.modified > PROMPT_CACHE_MS
+        if (cold && (s.tokens ?: 0) >= BIG_CHAT_TOKENS) bigChat = e to s else resumeNow(e)
     }
     bigChat?.let { (e, s) ->
-        val k = "%,d".format(s.tokens ?: 0)
-        AlertDialog(
-            onDismissRequest = { bigChat = null },
-            title = { Text("Resume a Big Chat?") },
-            text = {
-                Text(
-                    (if (s.exact) "This chat holds $k tokens" else "This chat holds about $k tokens") +
-                        (s.window?.let { w -> ", ${(s.tokens ?: 0) * 100 / w} % of the context window" } ?: "") +
-                        ". Your next message sends all of them again: on a plan it uses a large part of your limit, on an API key it costs more. A new chat is cheaper.",
-                )
+        ColdCacheDialog(
+            s.tokens ?: 0,
+            onFresh = {
+                bigChat = null
+                before = sessions.map { it.name }.toSet()
+                mttyd.send("new", "cwd" to e.cwd, "harness" to e.harness, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray()))
             },
-            confirmButton = { GlassAlertButton("Resume Anyway", main = true) { bigChat = null; resumeNow(e) } },
-            dismissButton = { GlassAlertButton("Cancel") { bigChat = null } },
+            onResume = { bigChat = null; resumeNow(e) },
+            onDismiss = { bigChat = null },
         )
     }
     // Settings, Appearance: "Glass blur" off gives the flat translucent fill (also the answer for a slow phone).
@@ -744,24 +745,25 @@ internal fun GlassShell(
     val blurOn = rememberPref(remember { blurContext.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, "glass_blur") { it.getBoolean("glass_blur", true) }
     val hot = rememberPhoneHot()
     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blurOn && !hot) hazeState else null)) {
-        // A swipe to the right on a top page opens the menu drawer, as on a chat (drawerSwipe). A chat has its own.
-        Box(Modifier.fillMaxSize().background(p.content).drawerSwipe(enabled = chat == null && !newChat) { drawer = true }) {
+        // A swipe to the right on Welcome or any top page opens the menu drawer, as on a chat (drawerSwipe). A chat has its own.
+        Box(Modifier.fillMaxSize().background(p.content).drawerSwipe(enabled = chat == null) { drawer = true }) {
             // A switch between two open chats keeps the same GlassChat (one content key for every chat): only its list slides,
             // the bar stays, its labels fade and its tab pill slides.
             fun isChat(n: String?) = n != null && n != NEW_CHAT
             val shown = if (newChat && chat == null) NEW_CHAT else chat
             androidx.compose.animation.AnimatedContent(
                 shown, Modifier.fillMaxSize(),
-                // A step back slides back, every other change slides forward (Tools from a chat is a step forward).
+                // A step back slides back, every other change slides forward (Storage from a chat is a step forward).
                 // New Chat is one place with the home pages and with its chat: it turns into them in place, with no slide (the user
                 // asked: one adaptable screen, not a jump to another screen).
                 transitionSpec = {
                     val morph = (initialState == NEW_CHAT && (targetState == null || isChat(targetState))) || (initialState == null && targetState == NEW_CHAT)
-                    if (morph) GlassMotion.morph() else GlassMotion.push(forward = !nav.lastBack, reduced)
+                    (if (morph) GlassMotion.morph() else GlassMotion.push(forward = !nav.lastBack, reduced)).apply { targetContentZIndex = 1f }
                 }, label = "glassPush",
                 contentKey = { if (isChat(it)) CHAT_PAGE else it },
             ) { name ->
-                if (name == NEW_CHAT) GlassNewChat(mttyd, launch, sessions.map { it.path }.toSet(), onCancel = { newChat = false }) { before = sessions.map { it.name }.toSet() }
+                // Welcome is the root: its top-left button opens the menu drawer (onCancel), never a page under it.
+                if (name == NEW_CHAT) GlassNewChat(mttyd, launch, sessions.map { it.path }.toSet(), onCancel = openMenu) { before = sessions.map { it.name }.toSet() }
                 else if (name != null) GlassChat(mttyd, window.of(name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, onSwitch = { other, _ ->
                     // A shell has no chat: its tab opens its terminal.
                     if (noChat(sessions.firstOrNull { it.name == other })) onTerminal(other)
@@ -774,7 +776,6 @@ internal fun GlassShell(
                     when (GLASS_TABS[i].id) {
                         "chats" -> GlassChatList(mttyd, onMenu = openMenu, onSettings = onSettings, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onStarted = { before = sessions.map { it.name }.toSet() }, snackbar = snackbar)
                         "storage" -> storage(tab == i, { nav.back(sessions.map { it.name }.toSet()) }, openMenu)
-                        "tools" -> GlassTools(mttyd, onMenu = openMenu, onAdb = { onSettings("Adb") }, onOpenAgent = { onSettings("agents") }, onSchedules = { onSettings("Schedules") })
                         else -> settings(openMenu)
                     }
                 }
@@ -783,6 +784,8 @@ internal fun GlassShell(
             if (shown == null) GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = GlassTokens.margin))
             if (drawer) SessionsDrawer(sessions, chat, { s -> if (s.name != chat) open(s) }, page = if (shown == null) GLASS_TABS[tab].id else null) { drawer = false }
             GlassSheet(failedRun != null, onDismiss = { failedRun = null }) { _ -> failedRun?.let { GlassFailedRun(it) } }
+            // The first-start guide, once, over every page (Settings, Permissions & Setup opens it again).
+            FirstStartGuideAuto(mttyd)
         }
     }
 }
@@ -818,10 +821,11 @@ internal fun GlassGroupRow(
 ) {
     traceBegin("Chats:groupRow")
     val p = glassPaletteOf()
+    val stroke = if (p.content.red < 0.5f) GlassTokens.sheetBorder else p.separator
     val cardShape = RoundedCornerShape(GlassTokens.fieldRadius)
     Column(
         modifier.pressScale(GlassMotion.PRESS_CARD).fillMaxWidth()
-            .clip(cardShape).background(p.group).border(GlassTokens.hairline, glassEdgeBrush(p), cardShape),
+            .clip(cardShape).background(p.group).border(1.dp, stroke, cardShape),
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight).combinedClickable(onClick = onClick, onLongClick = onLongClick)
@@ -836,7 +840,7 @@ internal fun GlassGroupRow(
                 }
                 Text(detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // The first part of the last reply: what the chat said, without opening it.
-                quote?.takeIf { it.isNotBlank() }?.let { Text(it.replace(Regex("\\s+"), " "), style = GlassTokens.footnote, color = p.label.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                quote?.takeIf { it.isNotBlank() }?.let { Text(it.replace(COLLAPSE_SPACE, " "), style = GlassTokens.footnote, color = p.label.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
             Spacer(Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -869,7 +873,7 @@ fun GlassSegmented(options: List<String>, selected: String?, copy: Boolean = tru
         Row(Modifier.fillMaxWidth()) {
             options.forEach { o ->
                 Box(
-                    Modifier.weight(1f).heightIn(min = GlassTokens.hit).clip(RoundedCornerShape(50))
+                    Modifier.weight(1f).heightIn(min = 34.dp).clip(RoundedCornerShape(50))
                         .selectable(o == picked, role = Role.RadioButton) { picked = o; onPick(o) },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -902,8 +906,7 @@ internal fun Modifier.glassButtonSurface(shape: Shape, accent: Boolean, enabled:
 }
 
 /**
- * The squircle behind a row icon or a brand mark: a tint of [tint] with a 1 dp specular top edge and a soft shadow, so the mark
- * sits a little above the row. [content] is drawn centred on it.
+ * A flat tinted squircle badge behind an icon or mark. [content] is drawn centred on it.
  */
 @Composable
 fun GlassBadge(tint: Color? = null, size: Dp = GlassTokens.badge, content: @Composable () -> Unit) {
@@ -911,9 +914,7 @@ fun GlassBadge(tint: Color? = null, size: Dp = GlassTokens.badge, content: @Comp
     val c = tint ?: p.label
     val shape = RoundedCornerShape(GlassTokens.badgeRadius)
     Box(
-        Modifier.size(size).shadow(2.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.2f), spotColor = Color.Black.copy(alpha = 0.2f))
-            .clip(shape).background(c.copy(alpha = GlassTokens.BADGE), shape)
-            .border(BorderStroke(1.dp, Brush.verticalGradient(0f to p.label.copy(alpha = 0.30f), 0.5f to p.label.copy(alpha = 0.05f), 1f to p.label.copy(alpha = 0.02f))), shape),
+        Modifier.size(size).clip(shape).background(c.copy(alpha = 0.14f), shape),
         contentAlignment = Alignment.Center,
     ) { content() }
 }
@@ -1075,8 +1076,9 @@ fun GlassDropdownMenu(
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     val p = glassPaletteOf()
-    // See-through (the user asked): the glass tint over the group fill, at POPUP_ALPHA. A popup window has no blur source.
-    val fill = remember(p) { p.glass.compositeOver(p.group).copy(alpha = GlassTokens.POPUP_ALPHA) }
+    val dark = p.content.red < 0.5f
+    val fill = if (dark) GlassTokens.sheetSurface else p.group
+    val stroke = if (dark) GlassTokens.sheetBorder else p.separator
     // A native popup: it opens under the button that holds it, flips above it when the room below is short, and stays inside the window.
     val density = androidx.compose.ui.platform.LocalDensity.current
     val gap = with(density) { offset.y.roundToPx() }
@@ -1108,7 +1110,7 @@ fun GlassDropdownMenu(
             val shape = RoundedCornerShape(GlassTokens.groupRadius)
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides p.label) {
                 Column(
-                    modifier.padding(Space.sm).shadow(8.dp, shape, clip = false).clip(shape).background(fill).border(BorderStroke(1.dp, glassEdgeBrush(p)), shape)
+                    modifier.padding(Space.sm).clip(shape).background(fill).border(1.dp, stroke, shape)
                         .width(androidx.compose.foundation.layout.IntrinsicSize.Max).verticalScroll(rememberScrollState()).padding(vertical = Space.xs),
                     content = content,
                 )

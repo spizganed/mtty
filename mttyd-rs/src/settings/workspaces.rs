@@ -152,7 +152,13 @@ mod tests {
     fn sh(cwd: &Path, args: &[&str]) {
         let mut a = vec!["-C", cwd.to_str().unwrap(), "-c", "user.name=t", "-c", "user.email=t@t"];
         a.extend_from_slice(args);
-        assert!(Command::new("git").args(&a).output().unwrap().status.success(), "git {args:?}");
+        let out = Command::new("git")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .args(&a)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}");
     }
     fn repo() -> std::path::PathBuf {
         let d = temp_dir("ws");

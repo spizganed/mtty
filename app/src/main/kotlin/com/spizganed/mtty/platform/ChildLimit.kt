@@ -74,7 +74,7 @@ internal object ChildLimit {
     }
 }
 
-/** Settings, Permissions, Child process limit: the state and the fix for this Android version. */
+/** Settings, Permissions & Setup, Child process limit: the state and the fix for this Android version. */
 @Composable
 internal fun ChildLimitPanel() {
     val context = LocalContext.current

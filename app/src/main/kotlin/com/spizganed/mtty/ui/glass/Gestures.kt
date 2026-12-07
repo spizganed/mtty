@@ -51,11 +51,13 @@ internal object DrawerDrag {
     var active by mutableStateOf(false)
         private set
     var fraction by mutableFloatStateOf(0f)
+    var velocity by mutableFloatStateOf(0f)
+        private set
     var result by mutableStateOf<Boolean?>(null)
         private set
-    fun begin() { fraction = 0f; result = null; active = true }
-    fun end(open: Boolean) { if (active) result = open }
-    fun clear() { active = false; result = null; fraction = 0f }
+    fun begin(initial: Float = 0f) { fraction = initial; velocity = 0f; result = null; active = true }
+    fun end(open: Boolean, vel: Float = 0f) { if (active) { velocity = vel; result = open } }
+    fun clear() { active = false; result = null; fraction = 0f; velocity = 0f }
 }
 
 /**
@@ -99,7 +101,7 @@ internal fun Modifier.drawerSwipe(enabled: Boolean = true, onOpen: () -> Unit): 
             if (mine == null && (abs(dx) > slop || abs(dy) > slop)) {
                 mine = dx > 0 && abs(dx) > abs(dy) * DRAWER_SLANT
                 // The drawer shows at once and follows the finger.
-                if (mine == true) { DrawerDrag.begin(); open() }
+                if (mine == true) { DrawerDrag.begin((dx / panel).coerceIn(0f, 1f)); open() }
             }
             if (mine == false) break
             if (mine == true) {
@@ -110,7 +112,7 @@ internal fun Modifier.drawerSwipe(enabled: Boolean = true, onOpen: () -> Unit): 
         }
         if (mine == true) {
             val v = velocity.calculateVelocity().x
-            DrawerDrag.end(dx >= far || (dx >= far / 2 && v >= fling))
+            DrawerDrag.end(dx >= far || (dx >= far / 2 && v >= fling), v / panel)
         }
     }
     }

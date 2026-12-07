@@ -51,7 +51,13 @@ pub struct Reader {
     plan_seen: u64,
     /// The delegates of this session that the chat on screen started, as last sent.
     delegates_out: String,
+    delegates_at: u64,
     delegate_scan: crate::delegates::Scan,
+    /// Throttled seed limits & default model for Claude Code before the first request completes.
+    seed_at: u64,
+    seed_limits: Value,
+    seed_model: Option<String>,
+    seed_has_model: bool,
     /// Hermes: the session id shown (None: none sent yet), its last row and the time of its database.
     hm_id: Option<Option<String>>,
     hm_last: i64,
@@ -188,15 +194,26 @@ impl Reader {
         }
         // Claude Code names its model only at the first message, and the plan limits after the first request: the default
         // model and the limits of an earlier chat show until then.
-        let now = now_ms() as f64 / 1000.0;
+        let now_ms_val = now_ms();
+        let now = now_ms_val as f64 / 1000.0;
         let u = if !claude || (!hu["fiveHour"].is_null() && !hu["sevenDay"].is_null()) {
             hu
-        } else if !hu.is_null() {
-            usage::seed_limits(hu, &crate::history::account_limits(hub, harness, None), now)
         } else {
-            let dir = kinds::config_dir(&g.home, &g.conf, harness);
-            let model = read_json(&dir.join("settings.json")).get("model").and_then(Value::as_str).map(str::to_string);
-            usage::claude_seed_usage(model.as_deref(), &crate::history::account_limits(hub, harness, None), now)
+            let need_model = hu.is_null();
+            if self.seed_at == 0 || now_ms_val.saturating_sub(self.seed_at) >= 1000 || (need_model && !self.seed_has_model) {
+                self.seed_limits = crate::history::account_limits(hub, harness, None);
+                if need_model {
+                    let dir = kinds::config_dir(&g.home, &g.conf, harness);
+                    self.seed_model = read_json(&dir.join("settings.json")).get("model").and_then(Value::as_str).map(str::to_string);
+                    self.seed_has_model = true;
+                }
+                self.seed_at = now_ms_val;
+            }
+            if !hu.is_null() {
+                usage::seed_limits(hu, &self.seed_limits, now)
+            } else {
+                usage::claude_seed_usage(self.seed_model.as_deref(), &self.seed_limits, now)
+            }
         };
         self.send_usage(g, u, out);
         let kind = kinds::kind_of(&g.conf, harness);
@@ -298,6 +315,11 @@ impl Reader {
 
     /// Only the delegates that the chat on screen started: a new chat in the same session shows none of the old ones.
     fn check_delegates(&mut self, session: &str, out: &mut Vec<Value>) {
+        let now = now_ms();
+        if self.delegates_at != 0 && now.saturating_sub(self.delegates_at) < 1000 {
+            return;
+        }
+        self.delegates_at = now;
         let file = match &self.tail.file {
             Followed::File(p) => Some(p.clone()),
             _ => None,
@@ -493,6 +515,9 @@ impl Reader {
             self.turn_error = None;
             self.hm_id = None;
             self.delegates_out.clear();
+            self.delegates_at = 0;
+            self.seed_at = 0;
+            self.seed_has_model = false;
             self.oc = OpenCode::default();
             self.send(g, json!({ "t": "usage", "usage": null }), &mut out);
             self.send(g, json!({ "t": "working", "working": null }), &mut out);
@@ -554,7 +579,9 @@ pub fn spawn_ticker(hub: Arc<Hub>, session: String) {
                 }
             };
             if visible || n % 10 == 0 {
-                tick(&hub, &session);
+                let h = hub.clone();
+                let s = session.clone();
+                let _ = tokio::task::spawn_blocking(move || tick(&h, &s)).await;
             }
         }
     });
@@ -635,21 +662,33 @@ pub fn other_limit(st: &StreamState) -> Option<Value> {
     Some(json!({ "resetsAt": info, "accounts": [], "retry": info.is_none() }))
 }
 
-/// One writer of context-windows.json at a time: the turn ends and the model catalog both add to it.
-static WINDOWS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// One writer and metadata-keyed cache of context-windows.json: the turn ends and the model catalog both add to it.
+static WINDOWS_CACHE: std::sync::Mutex<Option<(PathBuf, crate::util::FileStamp, Value)>> = std::sync::Mutex::new(None);
 
 fn windows_file(status: &std::path::Path) -> PathBuf {
     status.parent().map(|p| p.join("context-windows.json")).unwrap_or_default()
 }
 
-/// Adds known windows (`(model id, size)`) that the file does not have yet. A window from a turn end stays the truth.
-pub fn seed_windows(status: &std::path::Path, pairs: impl IntoIterator<Item = (String, f64)>) {
-    let _g = WINDOWS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let f = windows_file(status);
-    let mut known = read_json(&f);
+fn load_windows(cache: &mut Option<(PathBuf, crate::util::FileStamp, Value)>, f: &std::path::Path) -> Value {
+    let stamp = crate::util::file_stamp(f);
+    if let Some((p, s, v)) = cache.as_ref() {
+        if p == f && *s == stamp {
+            return v.clone();
+        }
+    }
+    let mut known = read_json(f);
     if !known.is_object() {
         known = json!({});
     }
+    *cache = Some((f.to_path_buf(), stamp, known.clone()));
+    known
+}
+
+/// Adds known windows (`(model id, size)`) that the file does not have yet. A window from a turn end stays the truth.
+pub fn seed_windows(status: &std::path::Path, pairs: impl IntoIterator<Item = (String, f64)>) {
+    let mut cache = WINDOWS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let f = windows_file(status);
+    let mut known = load_windows(&mut cache, &f);
     let mut changed = false;
     for (id, size) in pairs {
         if size > 0.0 && !super::headless::truthy(known.get(&id)) {
@@ -657,20 +696,17 @@ pub fn seed_windows(status: &std::path::Path, pairs: impl IntoIterator<Item = (S
             changed = true;
         }
     }
-    if changed {
-        let _ = write_atomic(&f, known.to_string().as_bytes());
+    if changed && write_atomic(&f, known.to_string().as_bytes()).is_ok() {
+        *cache = Some((f.clone(), crate::util::file_stamp(&f), known));
     }
 }
 
 /// The context window of each model, from the last turn end that named it. A chat-only session learns its window only at
 /// the end of a turn: until then this file gives it, so the context ring shows from the first reply.
 fn model_windows(g: &Inner, model_usage: Option<&Value>) -> Value {
-    let _w = WINDOWS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = WINDOWS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     let f = windows_file(&g.status);
-    let mut known = read_json(&f);
-    if !known.is_object() {
-        known = json!({});
-    }
+    let mut known = load_windows(&mut cache, &f);
     let mut changed = false;
     if let Some(mu) = model_usage.and_then(Value::as_object) {
         for (id, m) in mu {
@@ -682,8 +718,8 @@ fn model_windows(g: &Inner, model_usage: Option<&Value>) -> Value {
             }
         }
     }
-    if changed {
-        let _ = write_atomic(&f, known.to_string().as_bytes());
+    if changed && write_atomic(&f, known.to_string().as_bytes()).is_ok() {
+        *cache = Some((f.clone(), crate::util::file_stamp(&f), known.clone()));
     }
     let mut out: Map<String, Value> = known.as_object().cloned().unwrap_or_default();
     if let Some(mu) = model_usage.and_then(Value::as_object) {
@@ -698,8 +734,7 @@ fn model_windows(g: &Inner, model_usage: Option<&Value>) -> Value {
 /// one goes to the history module, which asks for a title.
 pub fn title_for(hub: &Arc<Hub>, g: &mut Inner, plain: &str, name: &str, window: &str, path: &str, chat: Option<&str>) -> String {
     let titles_file = g.home.join(".cache").join("mtty").join("session-titles.json");
-    let kept_all = read_json(&titles_file);
-    let kept = chat.and_then(|c| kept_all.get(c)).and_then(Value::as_str).map(str::to_string);
+    let kept = chat.and_then(|c| crate::history::saved_title_of(&titles_file, c));
     let shown = titles::title_shown(plain, kept.as_deref());
     if !shown.is_empty() {
         return shown;

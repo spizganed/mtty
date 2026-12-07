@@ -9,17 +9,21 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.view.HapticFeedbackConstants
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.MenuBook
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 
 /**
@@ -50,7 +54,7 @@ private val GUIDES = listOf(
             "Open Settings, About phone, and tap Build number 7 times.",
             "Join a Wi-Fi network. You need it only for this setup.",
             "Open Settings, System, Developer options. Turn on Wireless debugging, then tap Pair device with pairing code. Keep that screen open.",
-            "Open Tools, agentADB, Always-on ADB and tap Start: mtty pairs and connects by itself. Or copy the prompt into a session: the agent does it.",
+            "Open Settings, Always-on ADB and tap Start: mtty pairs and connects by itself. Or copy the prompt into a session: the agent does it.",
         ),
         "Set up always-on ADB for the phone that runs this app. Install the Android platform tools in this Linux system if they are missing. " +
             "I have Developer options, Wireless debugging, Pair device with pairing code open. Ask me for the pairing address, port and code, then run adb pair. " +
@@ -98,7 +102,8 @@ private val GUIDES = listOf(
 @Composable
 fun GuidesScreen(onBack: () -> Unit) {
     val p = glassPaletteOf()
-    ScreenFrame("Guides", onBack, icon = androidx.compose.material.icons.Icons.Rounded.MenuBook) {
+    val view = LocalView.current
+    ScreenFrame("Guides", onBack, icon = Icons.Rounded.MenuBook) {
         Column(Modifier.padding(horizontal = GlassTokens.margin).scrollFaded().padding(bottom = glassFoot())) {
             GUIDES.forEach { g ->
                 GlassGroup(header = g.title) {
@@ -114,7 +119,14 @@ fun GuidesScreen(onBack: () -> Unit) {
                             }
                         }
                     }
-                    g.prompt?.let { prompt -> row { Box(Modifier.padding(GlassTokens.gap)) { CopyText("Copy prompt", prompt, wide = true) } } }
+                    g.prompt?.let { prompt ->
+                        row {
+                            GlassActionRow("Copy prompt", icon = Icons.Rounded.ContentCopy) {
+                                view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Copy prompt", prompt))
+                                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                            }
+                        }
+                    }
                 }
             }
         }

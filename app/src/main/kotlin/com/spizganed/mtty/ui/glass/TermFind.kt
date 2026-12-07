@@ -16,6 +16,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -89,8 +91,10 @@ private fun FindBar(term: Term) {
         count = term.view.find(query)
         index = term.view.findIndex
     }
+    val shape = RoundedCornerShape(14.dp)
+    val stroke = if (p.content.red < 0.5f) GlassTokens.sheetBorder else p.separator
     Row(
-        Modifier.fillMaxWidth().padding(Space.sm).glass(Corners.pill).background(p.group).padding(start = GlassTokens.margin),
+        Modifier.fillMaxWidth().padding(Space.sm).clip(shape).background(p.group, shape).border(1.dp, stroke, shape).padding(start = GlassTokens.margin),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f).heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {

@@ -110,5 +110,5 @@ private fun set(mttyd: Mttyd, harness: String, k: SkillInfo, on: Boolean) {
 /** One option of the choice "who starts it": a row with a check on the picked one. */
 @Composable
 private fun InvocationChoice(title: String, detail: String, on: Boolean, onClick: () -> Unit) {
-    GlassRow(title, detail = detail, copy = false, trailing = if (on) ({ Icon(Icons.Rounded.Check, "Picked", tint = glassPaletteOf().accentText) }) else null, onClick = onClick)
+    GlassRow(title, detail = detail, copy = false, trailing = if (on) ({ Icon(Icons.Rounded.Check, "Picked", tint = glassPaletteOf().accent) }) else null, onClick = onClick)
 }

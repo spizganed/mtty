@@ -74,9 +74,5 @@ internal fun sessionEfforts(window: String?, caps: Caps?, modelId: String?, mode
     return effortsFor(window, id, models)
 }
 
-/** True when an OpenCode chat picks a Go plan model and OpenCode has no Go key yet: the app asks for the key before the chat starts. */
-internal fun needsGoKey(harness: Any?, model: Any?, models: Map<String, Models>): Boolean =
-    harness == "opencode" && models["opencode"]?.let { m -> !m.ready && m.list.firstOrNull { it.id == model }?.group == "Go plan" } == true
-
 /** The model lists of an agent: Claude Code also runs OpenRouter models. */
 internal fun modelSources(agent: String): List<String> = when (agent) { "claude" -> listOf("claude", "openrouter"); else -> listOf(agent) }

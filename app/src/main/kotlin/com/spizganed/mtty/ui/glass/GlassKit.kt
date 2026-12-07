@@ -50,17 +50,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -177,10 +178,6 @@ fun GlassFrame(
                         val sessions by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).mttyd.sessions.collectAsState()
                         GlassMenuIconButton("Open menu", unreadCount(sessions, null), menu)
                     }
-                    else {
-                        val dispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-                        GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", { onBack?.invoke() ?: dispatcher?.onBackPressed() })
-                    }
                 }
                 Spacer(Modifier.weight(1f))
                 // Buttons that come and go with the content (a Storage part) fade, and keep their last look while they leave.
@@ -238,11 +235,13 @@ class GlassGroupScope {
 @Composable
 fun GlassGroup(header: String? = null, footer: String? = null, separate: Boolean = false, flat: Boolean = false, rows: GlassGroupScope.() -> Unit) {
     val p = glassPaletteOf()
+    val stroke = if (p.content.red < 0.5f) GlassTokens.sheetBorder else p.separator
+    val groupShape = RoundedCornerShape(GlassTokens.groupRadius)
     val list = GlassGroupScope().apply(rows).rows
     // One Column: a group inside a Crossfade, a GlassReveal or a Box (they stack their children) keeps its header, rows and
     // footer in order. Without it the footer drew over the first row.
     Column(Modifier.fillMaxWidth()) {
-    header?.let { Text(glassTitle(it), Modifier.padding(start = GlassTokens.margin, top = GlassTokens.gap, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary) }
+    header?.let { Text(glassTitle(it), Modifier.padding(start = GlassTokens.margin, top = 4.dp, bottom = 6.dp), style = GlassTokens.footnote, color = p.secondary) }
     // A row that grows, shrinks or comes and goes moves the block smoothly, not in one step.
     // [flat]: a list that people scan (files, changes, processes) has flat rows on the ground, as Chats and History. Settings
     // and forms keep the filled group. A touch shows a rounded wash.
@@ -250,16 +249,16 @@ fun GlassGroup(header: String? = null, footer: String? = null, separate: Boolean
         list.forEach { r -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(GlassTokens.fieldRadius))) { r() } }
     }
     else if (list.isNotEmpty() && separate) Column(Modifier.fillMaxWidth().animateContentSize(GlassMotion.settle()), verticalArrangement = Arrangement.spacedBy(GlassTokens.cardGap)) {
-        list.forEach { r -> Box(Modifier.pressScale(GlassMotion.PRESS_CARD).fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group)) { r() } }
+        list.forEach { r -> Box(Modifier.pressScale(GlassMotion.PRESS_CARD).fillMaxWidth().clip(groupShape).background(p.group).border(1.dp, stroke, groupShape)) { r() } }
     }
-    else if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(GlassTokens.groupRadius)).background(p.group).border(GlassTokens.hairline, p.label.copy(alpha = 0.08f), RoundedCornerShape(GlassTokens.groupRadius)).animateContentSize(GlassMotion.settle())) {
+    else if (list.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(groupShape).background(p.group).border(1.dp, stroke, groupShape).animateContentSize(GlassMotion.settle())) {
         list.forEachIndexed { i, r ->
             r()
             if (i != list.lastIndex) Box(Modifier.padding(start = GlassTokens.margin).fillMaxWidth().height(0.5.dp).background(p.separator))
         }
     }
     footer?.let { Text(it, Modifier.padding(start = GlassTokens.margin, end = GlassTokens.margin, top = 8.dp), style = GlassTokens.footnote, color = p.secondary) }
-    Spacer(Modifier.height(GlassTokens.margin + GlassTokens.gap))
+    Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -267,6 +266,7 @@ fun GlassGroup(header: String? = null, footer: String? = null, separate: Boolean
  * One row: an optional [icon] or [leading] mark, a title, an optional detail line, an optional value at the end, and a chevron when
  * it opens a page. [copy] false keeps the title as it is (a file, a model, a name); true gives it title-style capitals.
  * [destructive] makes the title red (Apple: a destructive action). [trailing] replaces the value (a button, a spinner, a switch).
+ * [detailLines]: the most lines of the detail (1 for the subtitles of the Settings list).
  * [detailColor] colours the detail line (the accent for "Waiting for you"). [compact]: a lower row with one line of title and
  * one of detail, for long lists that are scanned (the sessions of the menu drawer). [mono]: the title in monospace (a command).
  */
@@ -275,7 +275,7 @@ fun GlassRow(
     title: String, detail: String? = null, icon: ImageVector? = null, value: String? = null, chevron: Boolean = false,
     destructive: Boolean = false, enabled: Boolean = true, copy: Boolean = true, onLongClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null, trailing: (@Composable RowScope.() -> Unit)? = null, detailColor: Color? = null,
-    compact: Boolean = false, mono: Boolean = false, onClick: (() -> Unit)? = null,
+    compact: Boolean = false, mono: Boolean = false, detailLines: Int = 3, onClick: (() -> Unit)? = null,
 ) {
     val p = glassPaletteOf()
     val ink = when { !enabled -> p.secondary; destructive -> MaterialTheme.colorScheme.error; else -> p.label }
@@ -287,14 +287,12 @@ fun GlassRow(
     ) {
         leading?.let { it(); Spacer(Modifier.width(GlassTokens.gap)) }
         icon?.let {
-            GlassBadge(if (destructive) ink else null, size = if (compact) GlassTokens.compactMark + Space.sm else GlassTokens.badge) {
-                Icon(it, null, Modifier.size(if (compact) GlassTokens.pillIcon else 18.dp), tint = if (destructive) ink else p.label)
-            }
+            Icon(it, null, Modifier.size(if (compact) GlassTokens.compactMark else 22.dp), tint = if (destructive) ink else p.secondary)
             Spacer(Modifier.width(GlassTokens.gap))
         }
         Column(Modifier.weight(1f)) {
             Text(if (copy) glassTitle(title) else title, style = if (mono) GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) else if (compact) GlassTokens.subhead else GlassTokens.body, color = ink, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
-            detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = if (compact) GlassTokens.caption1 else GlassTokens.footnote, color = detailColor ?: p.secondary, maxLines = if (compact) 1 else 3, overflow = TextOverflow.Ellipsis) }
+            detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = if (compact) GlassTokens.caption1 else GlassTokens.footnote, color = detailColor ?: p.secondary, maxLines = if (compact) 1 else detailLines, overflow = TextOverflow.Ellipsis) }
         }
         value?.let { Spacer(Modifier.width(8.dp)); Text(it, Modifier.widthIn(max = 180.dp), style = GlassTokens.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         trailing?.let { Spacer(Modifier.width(8.dp)); it() }
@@ -364,7 +362,7 @@ fun GlassChoiceRow(title: String, icon: ImageVector?, options: List<String>, sel
                 detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = GlassTokens.footnote, color = p.secondary) }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         GlassSegmented(options, selected, onPick = onPick)
     }
 }
@@ -502,13 +500,16 @@ fun GlassNote(text: String, error: Boolean = false) {
 @Composable
 fun GlassAlert(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (@Composable () -> Unit)?, confirm: @Composable () -> Unit, dismiss: (@Composable () -> Unit)?) {
     val p = glassPaletteOf()
+    val dark = p.content.red < 0.5f
+    val fill = if (dark) GlassTokens.sheetSurface else p.group
+    val stroke = if (dark) GlassTokens.sheetBorder else p.separator
+    val shape = RoundedCornerShape(GlassTokens.groupRadius)
     FadeDialog(onDismiss) {
       // A dialog is its own window: it sets the content colour itself.
       androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides p.label) {
-        // See-through glass (the user asked): the group fill at POPUP_ALPHA with the glass edge. A dialog window has no blur source.
         Column(
-            Modifier.widthIn(max = GlassTokens.alertWidth).clip(RoundedCornerShape(GlassTokens.groupRadius))
-                .background(p.group.copy(alpha = GlassTokens.POPUP_ALPHA)).border(BorderStroke(1.dp, glassEdgeBrush(p)), RoundedCornerShape(GlassTokens.groupRadius)),
+            Modifier.widthIn(max = GlassTokens.alertWidth).clip(shape)
+                .background(fill).border(1.dp, stroke, shape),
         ) {
             Column(Modifier.fillMaxWidth().padding(GlassTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 title?.let {
@@ -565,6 +566,9 @@ fun GlassStepper(canDown: Boolean, canUp: Boolean, onDown: () -> Unit, onUp: () 
  * [page] true: the window is a page, not a dialog. It slides in from the end edge on the push spring and slides out the same way
  * (Reduce Motion: the fade). Use it for a page that opens over the screens.
  */
+/** True while an enclosing [FadeDialog] is running its exit animation: children drop touch interception so taps hit the screen below immediately. */
+internal val LocalOverlayClosing = androidx.compose.runtime.compositionLocalOf { false }
+
 @Composable
 internal fun FadeDialog(
     onDismiss: () -> Unit,
@@ -593,9 +597,11 @@ internal fun FadeDialog(
     if (inWindow) {
         WindowOverlay {
             androidx.activity.compose.BackHandler(!closing) { close() }
-            // Content with its own exit motion (the drawer panel slides, its dim part follows the slide) does not fade as a whole:
-            // a fade of the panel hid its slide, and the close looked like a quick disappearance.
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (exit != null) 1f else fade.value }.then(if (closing) Modifier.pointerInput(Unit) { swallowTouches() } else Modifier)) { content(close) }
+            // Content with its own exit motion (the drawer panel slides, its dim part follows the slide) does not fade as a whole.
+            // Never swallow touches while closing: taps pass straight through to the screen underneath immediately.
+            androidx.compose.runtime.CompositionLocalProvider(LocalOverlayClosing provides closing) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (exit != null) 1f else fade.value }) { content(close) }
+            }
         }
         return
     }
@@ -609,15 +615,17 @@ internal fun FadeDialog(
             val stop = window?.let { Hint.attach(it) }
             onDispose { stop?.invoke() }
         }
-        // A dialog that closes takes no more touches: a swipe that came in while its panel slid out tapped a row under the finger
-        // (a fast swipe after a tap on a page of the menu drawer opened a chat).
-        Box(Modifier.graphicsLayer { if (slides) translationX = slide.value * size.width else alpha = fade.value }.then(if (closing) Modifier.pointerInput(Unit) { swallowTouches() } else Modifier)) { content(close) }
+        // As soon as the dialog starts closing, mark its window non-touchable so Android passes taps straight through to the screen underneath.
+        androidx.compose.runtime.LaunchedEffect(closing) {
+            if (closing) {
+                val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+                window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+            }
+        }
+        androidx.compose.runtime.CompositionLocalProvider(LocalOverlayClosing provides closing) {
+            Box(Modifier.graphicsLayer { if (slides) translationX = slide.value * size.width else alpha = fade.value }) { content(close) }
+        }
     }
-}
-
-/** Takes every touch before the children see it (the Initial pass), so no child reacts. */
-private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.swallowTouches() = awaitPointerEventScope {
-    while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() }
 }
 
 /**
@@ -697,7 +705,7 @@ fun GlassPill(text: String, tone: PillTone = PillTone.Neutral, icon: ImageVector
 @Composable
 fun GlassPickPill(
     text: androidx.compose.ui.text.AnnotatedString, label: String, modifier: Modifier = Modifier, trailing: ImageVector? = Icons.Rounded.ExpandMore,
-    maxWidth: Dp = 160.dp, leading: (@Composable () -> Unit)? = null, onClick: () -> Unit,
+    maxWidth: Dp = 160.dp, leading: (@Composable () -> Unit)? = null, after: (@Composable () -> Unit)? = null, onClick: () -> Unit,
 ) {
     val p = glassPaletteOf()
     Box(
@@ -710,7 +718,10 @@ fun GlassPickPill(
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
             leading?.invoke()
-            Text(text, Modifier.widthIn(max = maxWidth), style = GlassTokens.footnote, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // No max width: the pill sits in a bounded slot, and the name gives way first so [after] stays in view.
+            // A weight needs a bounded row: a pill in a scrolling row keeps a max width.
+            Text(text, if (maxWidth == Dp.Infinity) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = maxWidth), style = GlassTokens.footnote, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            after?.invoke()
             trailing?.let { Icon(it, null, Modifier.size(GlassTokens.pillIcon), tint = p.secondary) }
         }
     }
@@ -720,7 +731,138 @@ fun GlassPickPill(
 fun GlassPickPill(
     text: String, label: String = text, modifier: Modifier = Modifier, trailing: ImageVector? = Icons.Rounded.ExpandMore,
     maxWidth: Dp = 160.dp, leading: (@Composable () -> Unit)? = null, onClick: () -> Unit,
-) = GlassPickPill(androidx.compose.ui.text.AnnotatedString(text), label, modifier, trailing, maxWidth, leading, onClick)
+) = GlassPickPill(androidx.compose.ui.text.AnnotatedString(text), label, modifier, trailing, maxWidth, leading, onClick = onClick)
+
+/** The steps of [effortTag], low to high. [EffortBars] fills one bar for each step, up to [EFFORT_BARS]. */
+private val EFFORT_STEPS = listOf("min", "low", "med", "high", "xhigh", "ultra")
+private const val EFFORT_BARS = 5
+
+/**
+ * The short tag of an effort level for a pill: "min", "low", "med", "high", "xhigh" or "ultra". Null for no level or "default"
+ * (the agent's own default). A level the list does not know keeps its own name.
+ */
+internal fun effortTag(level: String?): String? {
+    val l = level?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != "default" } ?: return null
+    return when (l) {
+        "minimal", "min", "none", "off" -> "min"
+        "low" -> "low"
+        "medium", "med" -> "med"
+        "high" -> "high"
+        "xhigh", "x-high", "extra-high", "extra high", "very high" -> "xhigh"
+        "max", "ultra", "ultrathink", "maximum" -> "ultra"
+        else -> l
+    }
+}
+
+/**
+ * Micro signal bars for an effort [tag] ([effortTag]): one bar more for each step. "ultra" fills every bar in the accent.
+ * The bars are drawn in the draw phase; a screen reader hears the tag.
+ */
+@Composable
+internal fun EffortBars(tag: String) {
+    val p = glassPaletteOf()
+    val step = EFFORT_STEPS.indexOf(tag)
+    val filled = (step + 1).coerceAtMost(EFFORT_BARS)
+    val on = if (tag == "ultra") p.accent else p.label
+    val off = p.label.copy(alpha = GlassTokens.SELECTED * 2)
+    androidx.compose.foundation.Canvas(Modifier.size(GlassTokens.pillIcon).semantics { contentDescription = "Effort $tag" }) {
+        val gap = size.width / (EFFORT_BARS * 3f)
+        val w = (size.width - gap * (EFFORT_BARS - 1)) / EFFORT_BARS
+        for (i in 0 until EFFORT_BARS) {
+            val h = size.height * (i + 1) / EFFORT_BARS
+            drawRoundRect(
+                if (i < filled) on else off,
+                androidx.compose.ui.geometry.Offset(i * (w + gap), size.height - h),
+                androidx.compose.ui.geometry.Size(w, h),
+                androidx.compose.ui.geometry.CornerRadius(w / 2, w / 2),
+            )
+        }
+    }
+}
+
+/** The effort mark of a pill in the style of Settings, Appearance: the short tag, or the bars for a known step. */
+@Composable
+internal fun EffortMark(level: String?) {
+    val tag = effortTag(level) ?: return
+    val p = glassPaletteOf()
+    if (AppTheme.effortStyle == EffortStyle.Bars && tag in EFFORT_STEPS) EffortBars(tag)
+    else Text(tag, style = GlassTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.secondary, maxLines = 1)
+}
+
+/**
+ * The model pill of New Chat and of the message box: `[agent mark] Short name` and the effort mark ([EffortMark]).
+ * [harness] gives the single agent mark; a brand with no mark shows nothing. [name] is the short model or agent name.
+ * [suffix] follows the name (the permission mode of a chat).
+ */
+@Composable
+fun ModelAgentPill(
+    harness: String?, name: String, effort: String?, label: String, modifier: Modifier = Modifier,
+    suffix: androidx.compose.ui.text.AnnotatedString? = null, maxWidth: Dp = 160.dp, onClick: () -> Unit,
+) {
+    val p = glassPaletteOf()
+    val harnessMark = harness?.let(::brandOfHarness)?.takeIf { hasBrandIcon(it) }
+    val text = androidx.compose.ui.text.buildAnnotatedString { append(name); suffix?.let { append(" · "); append(it) } }
+    GlassPickPill(
+        text, label, modifier, trailing = null, maxWidth = maxWidth,
+        leading = harnessMark?.let { b -> { BrandIcon(b, p.label, GlassTokens.pillIcon) } },
+        after = effortTag(effort)?.let { { EffortMark(effort) } },
+        onClick = onClick,
+    )
+}
+
+/** One item in [AgentStrip]: its harness id, display name, and brand mark id (defaults to [brandOfHarness]). */
+internal data class AgentChipItem(val id: String, val name: String, val brand: String? = brandOfHarness(id))
+
+/**
+ * Compact horizontal row of selectable agent chips for the unified agent/model/effort sheet.
+ * Shows only the agent's own brand icon and name.
+ */
+@Composable
+internal fun AgentStrip(
+    items: List<AgentChipItem>,
+    selectedId: String,
+    modifier: Modifier = Modifier,
+    onPick: (String) -> Unit,
+) {
+    val p = glassPaletteOf()
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items.forEach { item ->
+            val selected = item.id == selectedId
+            val bg by androidx.compose.animation.animateColorAsState(
+                if (selected) p.accent.copy(alpha = 0.14f) else p.label.copy(alpha = 0.08f),
+                GlassMotion.fade(), label = "agentChipBg",
+            )
+            val border by androidx.compose.animation.animateColorAsState(
+                if (selected) p.accent.copy(alpha = 0.35f) else p.separator,
+                GlassMotion.fade(), label = "agentChipBorder",
+            )
+            val ink by androidx.compose.animation.animateColorAsState(
+                if (selected) p.accentText else p.label,
+                GlassMotion.fade(), label = "agentChipInk",
+            )
+            Row(
+                Modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = 40.dp)
+                    .clip(shape).background(bg, shape).border(GlassTokens.hairline, border, shape)
+                    .selectable(selected, role = Role.RadioButton) { if (!selected) onPick(item.id) }
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                item.brand?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, ink, 16.dp) }
+                Text(
+                    item.name,
+                    style = GlassTokens.subhead.copy(fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal),
+                    color = ink,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
 
 /** A grey bar where a text will come: a row that is still loading shows its shape first. */
 @Composable
@@ -732,7 +874,7 @@ fun GlassSkeleton(modifier: Modifier = Modifier) {
 class RowAction(val label: String, val icon: ImageVector? = null, val destructive: Boolean = false, val enabled: Boolean = true, val onClick: () -> Unit)
 
 /**
- * The shared row of Tools, Storage and Servers: a [title], a [detail] line, a status pill at the end ([status] with its [tone]), the
+ * The shared row of Storage, Servers and the first-start guide: a [title], a [detail] line, a status pill at the end ([status] with its [tone]), the
  * [facts] as one line of grey text ("v2.1 · 783 MB": a list people scan has compact rows), a red [error] line, and a line of small
  * buttons ([actions]). [menu] holds the rare actions behind a More button at the end (also on a hold of the row). [loading] shows a grey bar and a spinner where the facts will come, so the row fills in. An [error] turns the title and the icon red (the row of a crash). [copy] true gives the
  * title title-style capitals; false keeps a name as it is.
@@ -812,6 +954,8 @@ internal class OverlayHost {
     var wantBackdrop by androidx.compose.runtime.mutableStateOf(false)
     /** The blurred picture of the screens ([blurSnapshot]), made once when the drawer opens. */
     var blurred by androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+    /** The blurred picture covers the screens: they are not drawn, and a native view (the terminal) must hide and take no touch. */
+    val screensHidden: Boolean get() = blurred != null && backdrop >= 0.999f
 }
 
 /**
@@ -897,3 +1041,9 @@ internal fun projectIconOf(projects: List<Project>, name: String?): String? =
 
 /** Ours: the corner of a project icon, as a part of its size. */
 private const val PROJECT_ICON_ROUND = 0.25f
+
+/** Green: the agent or module is installed (the color rule: green is done and on). */
+@Composable
+internal fun InstalledMark() {
+    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.CheckCircle, "Installed", Modifier.size(22.dp), tint = glassPaletteOf().green)
+}

@@ -78,8 +78,8 @@ import kotlinx.coroutines.launch
  */
 @Composable
 internal fun GlassChatRows(
-    mttyd: Mttyd, state: SessionScreenState, attached: String?, shownItems: List<ChatItem>, current: Boolean, working: Working?, busy: Boolean,
-    topBar: androidx.compose.ui.unit.Dp, bottomBar: androidx.compose.ui.unit.Dp, window: String? = null,
+    mttyd: Mttyd, state: SessionScreenState, attached: String?, shownItems: List<ChatItem>, current: Boolean,
+    topBar: androidx.compose.ui.unit.Dp, bottomBar: androidx.compose.ui.unit.Dp, workingRow: androidx.compose.ui.unit.Dp, window: String? = null,
 ) {
     val name = state.name
     // The agent of the chat, when mttyd has a sign-in page for it: a "not signed in" error then gets a Sign In button.
@@ -176,40 +176,36 @@ internal fun GlassChatRows(
         if (grow > 0.dp && !pinned) list.scrollBy(with(density) { grow.toPx() })
     }
     // Only a row that arrives after the first load pops in. A bulk load (a history reload: more than 3 new rows) never does, and
-    // a row of a reset batch (a tab switch, a reload: Mttyd.resetIds) never does.
+    // a row of a reset batch (a tab switch, a reload: Mttyd.resetIds) never does. The rows of the first load are also seen in
+    // ChatMotionMemory, so they do not pop when the chat opens again; a row pops at most once (firstPop), also after a scroll.
     val seenIds = remember(name) { HashSet<String>() }
     val liveIds = remember(name) { HashSet<String>() }
-    if (seenIds.isEmpty()) items.mapTo(seenIds) { it.id }
-    else items.filter { it.id !in seenIds }.let { fresh ->
+    if (seenIds.isEmpty()) {
+        items.mapTo(seenIds) { it.id }
+        ChatMotionMemory.seen(name, items.map { it.key } + reactions.keys.map { reactionKey(it) })
+    } else items.filter { it.id !in seenIds }.let { fresh ->
         if (fresh.size <= 3) { val reset = mttyd.resetIds; fresh.filter { it.id !in reset }.mapTo(liveIds) { it.id } }
         fresh.mapTo(seenIds) { it.id }
     }
     traceBegin("GlassChat:list")
+    androidx.compose.runtime.CompositionLocalProvider(LocalChatSession provides name) {
+    ChatTextScale {
     LazyColumn(
         Modifier.fillMaxSize().markInFrame("switch:$name", "rows in a frame (${items.size})", attached == name && items.isNotEmpty()), list,
-        contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = topBar + GlassTokens.gap, bottom = bottomBar + GlassTokens.gap),
+        contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = topBar + GlassTokens.gap, bottom = bottomBar + GlassTokens.gap + if (workingRow > 0.dp) workingRow + GlassTokens.gap else 0.dp),
         verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
     ) {
         items(rows, key = { it.key }, contentType = { it::class }) { item ->
-            // A tool call and a run of calls share this slot: the size glides and the content cross-fades, so a pill never jumps.
-            // No fade out (fadeOutSpec = null): a row that leaves the list goes at once. A fading row stays in the layout as a
-            // second layer at its old offset while the rows around it glide (settle), so a reply or thinking row that changed its
-            // key (live to final, a reload) showed twice, shifted, over the step pill. A slow frame (hot or loaded phone) made it last.
-            Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = GlassMotion.settle(), fadeOutSpec = null).animateContentSize(GlassMotion.settle())) {
-                // The Chat text setting (Appearance) scales the rows,.
+            // No fade out or placement glide (placementSpec = null, fadeOutSpec = null): placement gliding caused shifted rows
+            // to ghost over neighboring thinking/tool blocks when rows inserted, collapsed, or changed key on a loaded phone.
+            Box(Modifier.animateItem(fadeInSpec = GlassMotion.fade(Motion.SCREEN), placementSpec = null, fadeOutSpec = null)) {
                 traceBegin("GlassChat:row")
-                ChatTextScale {
                 val run = runs[item.key]
-                val popped = item.id == items.lastOrNull()?.id && item.id in liveIds
+                // Once for each row: the answer stays while the row is on screen, and firstPop is false when it comes back.
+                val popped = remember(item.key) { item.id == items.lastOrNull()?.id && item.id in liveIds && ChatMotionMemory.firstPop(name, item.key) }
                 if (item is ChatItem.Image) GlassUserImages(imageRuns[item.key].orEmpty(), mttyd)
                 else if (item is ChatItem.Tool) {
-                    // The cross-fade runs only between one call and a run of calls. A new step or a result changes the run, not the key:
-                    // The pill updates in place.
-                    val lastRun = remember { arrayOfNulls<List<ChatItem.Tool>>(1) }
-                    if (run != null) lastRun[0] = run
-                    androidx.compose.animation.Crossfade(run != null, animationSpec = GlassMotion.fade(), label = "toolRun") { isRun ->
-                        if (isRun) GlassToolRun(run ?: lastRun[0].orEmpty(), p) else GlassChatItem(item, p, mttyd, popped = popped)
-                    }
+                    if (run != null) GlassToolRun(run, p) else GlassChatItem(item, p, mttyd, popped = popped)
                 } else if (item is ChatItem.Failure && signInAgent != null && needsSignIn(item.text)) {
                     Column(verticalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
                         GlassChatItem(item, p, mttyd, popped = popped)
@@ -219,36 +215,47 @@ internal fun GlassChatRows(
                     item, p, mttyd, popped = popped, reaction = reactions[item.key], images = bubbleImages[item.key].orEmpty(),
                     queuedNow = queuedFor[item.key], readAloud = if (item is ChatItem.Reply) readAloud else ReadAloud.Off,
                 )
-                }
                 traceEnd()
             }
         }
-        // The agent works and no tool call of this turn spins: "Thinking" with a spinner below the last row, or the reason when the
-        // agent waits. A running tool call shows its own spinner, so the chat never shows two (the user asked). A queued message
-        // (a pending User row) does not start a turn.
-        val toolSpins = items.asReversed().takeWhile { it !is ChatItem.User || it.id.startsWith(PENDING) }
-            .any { it is ChatItem.Tool && it.result == null }
-        item(key = "working") {
-            androidx.compose.animation.AnimatedVisibility(
-                (working != null || busy) && (!toolSpins || working?.detail != null),
-                enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
-                exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.settle()),
-            ) {
-                Row(Modifier.padding(vertical = 4.dp).semantics(mergeDescendants = true) { contentDescription = "Working" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WorkingSpinner(22)
-                    // Why the agent waits: a failed request that goes again, with its cause and the time to the next try. An agent
-                    // that reports no retries (Antigravity, Cursor, Hermes, DeepSeek) still gets a cause while the phone is offline.
-                    val online by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).syncNetwork.online.collectAsState()
-                    val why = working?.detail ?: if (!online) "No internet. The agent waits for the network." else null
-                    androidx.compose.animation.Crossfade(why, Modifier.weight(1f), animationSpec = GlassMotion.fade(), label = "workingWhy") { w ->
-                        if (w != null) Text(w, style = GlassTokens.footnote, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        else ShimmerText("Thinking", style = GlassTokens.subhead, color = p.secondary)
-                    }
+    }
+    }
+    }
+    traceEnd()
+}
+
+/**
+ * The working row: "Thinking" with a spinner, or the reason when the agent waits. [GlassChat] draws it over the list, above the
+ * composer, outside the blur source: its 30 fps spinner and shimmer do not make the bars blur the screen again on each frame.
+ * The agent works and no tool call of this turn spins. A running tool call shows its own spinner, so the chat never shows two
+ * (the user asked). A queued message (a pending User row) does not start a turn.
+ */
+@Composable
+internal fun GlassWorkingRow(items: List<ChatItem>, working: Working?, busy: Boolean, modifier: Modifier) {
+    val p = glassPalette()
+    val toolSpins = items.asReversed().takeWhile { it !is ChatItem.User || it.id.startsWith(PENDING) }
+        .any { it is ChatItem.Tool && it.result == null }
+    // The Box measures 0 when the row is gone: GlassChat reads its height to pad the list.
+    Box(modifier) {
+        androidx.compose.animation.AnimatedVisibility(
+            (working != null || busy) && (!toolSpins || working?.detail != null),
+            enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
+            exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.settle()),
+        ) {
+            // The ground of the list: a row under it does not show through while the chat is scrolled up.
+            Row(Modifier.fillMaxWidth().background(p.content).padding(vertical = 4.dp).semantics(mergeDescendants = true) { contentDescription = "Working" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WorkingSpinner(22)
+                // Why the agent waits: a failed request that goes again, with its cause and the time to the next try. An agent
+                // that reports no retries (Antigravity, Cursor, Hermes, DeepSeek) still gets a cause while the phone is offline.
+                val online by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).syncNetwork.online.collectAsState()
+                val why = working?.detail ?: if (!online) "No internet. The agent waits for the network." else null
+                androidx.compose.animation.Crossfade(why, Modifier.weight(1f), animationSpec = GlassMotion.fade(), label = "workingWhy") { w ->
+                    if (w != null) Text(w, style = GlassTokens.footnote, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    else ShimmerText("Thinking", style = GlassTokens.subhead, color = p.secondary)
                 }
             }
         }
     }
-    traceEnd()
 }
 
 /** How far the reaction mark hangs below the bubble. The mark is about 26 dp high: it overlaps the 10 dp edge padding by 8 dp. */
@@ -293,7 +300,7 @@ internal fun GlassChatItem(
                             )
                         }
                     }
-                    if (reaction != null) ReactionMark(reaction, p)
+                    if (reaction != null) ReactionMark(reaction, reactionKey(item.key), p)
                 }
                 // The text first, the pictures under it (the user asked).
                 if (pics.isNotEmpty()) Box(Modifier.padding(top = if (text.isNotBlank()) 6.dp else 0.dp).popIn(popped)) { GlassImageRow(pics, mttyd) }
@@ -329,7 +336,7 @@ internal fun GlassChatItem(
             // A quick reaction before the text sits on your message, not in this bubble.
             val body = splitReaction(item.text).second
             // A streaming reply shows at a steady pace (smoothReveal), for every agent; the final reply finishes it.
-            val shown = smoothReveal(item.key, body, item.id == "live")
+            val shown = smoothReveal(ChatMotionMemory.rowKey(LocalChatSession.current, item.key), body, item.id == "live")
             val live = item.id == "live" || shown.length < body.length
             // Text goes in bubbles. Images go in their own row between them, with no bubble around them.
             val parts = remember(shown) { replyParts(shown) }
@@ -375,7 +382,7 @@ internal fun GlassChatItem(
             else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.06f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
                 Text(item.text, style = GlassTokens.subhead, color = p.secondary)
             } }
-            if (reaction != null) ReactionMark(reaction, p)
+            if (reaction != null) ReactionMark(reaction, reactionKey(item.key), p)
         }
         is ChatItem.Image -> GlassUserImages(listOf(item.src), mttyd)
     }
@@ -413,10 +420,12 @@ private fun GlassTaskNotice(item: ChatItem.Notice, modifier: Modifier, p: GlassT
 
 /** The reaction of the agent on a bubble: a small pill at the lower edge, near the right corner. Call it in the Box of the bubble. */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.ReactionMark(reaction: String, p: GlassTokens.Palette) {
+private fun androidx.compose.foundation.layout.BoxScope.ReactionMark(reaction: String, key: String, p: GlassTokens.Palette) {
+    val session = LocalChatSession.current
+    val pop = remember(key) { ChatMotionMemory.firstPop(session, key) }
     Text(
         reaction,
-        Modifier.align(Alignment.BottomEnd).offset(x = -GlassTokens.margin, y = REACTION_DROP).popIn(true).clip(RoundedCornerShape(50))
+        Modifier.align(Alignment.BottomEnd).offset(x = -GlassTokens.margin, y = REACTION_DROP).popIn(pop).clip(RoundedCornerShape(50))
             .background(p.group).border(1.dp, p.content, RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 2.dp)
             .semantics { contentDescription = "The agent reacted $reaction" },
         style = GlassTokens.subhead,
@@ -480,7 +489,13 @@ private fun GlassCopy(text: String, p: GlassTokens.Palette) {
     ) { Icon(Icons.Rounded.ContentCopy, null, Modifier.size(16.dp), tint = p.secondary) }
 }
 
-/** A new bubble grows in from 92 % with a small overshoot (a spring). With Reduce Motion it just appears. */
+/** The ChatMotionMemory key of the reaction on the bubble of [rowKey]. */
+private fun reactionKey(rowKey: String) = "$rowKey:reaction"
+
+/**
+ * A new bubble grows in from 92 % with a small overshoot (a spring). With Reduce Motion it just appears. [newest] must be true
+ * only once for a row (ChatMotionMemory.firstPop): this state goes when the row leaves the screen.
+ */
 @Composable
 private fun Modifier.popIn(newest: Boolean): Modifier {
     val reduced = Motion.reduced()

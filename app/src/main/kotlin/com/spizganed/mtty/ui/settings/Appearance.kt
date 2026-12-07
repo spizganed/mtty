@@ -25,6 +25,8 @@ import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.BlurOn
 
 import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.SignalCellularAlt
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -130,7 +132,7 @@ internal fun TermFontList() {
         }
         val failedText = rememberKept(failed)
         GlassReveal(failed != null) { GlassNote(failedText, error = true) }
-        GlassButton(if (all) "Show Fewer" else "Change Font", Modifier.padding(top = Space.sm), icon = if (all) Icons.Rounded.ExpandLess else Icons.Rounded.FontDownload) { all = !all }
+        GlassActionRow(if (all) "Show Fewer" else "Change Font", icon = if (all) Icons.Rounded.ExpandLess else Icons.Rounded.FontDownload) { all = !all }
         GlassReveal(all) {
             Text(
                 "Free fonts (SIL Open Font License, Ubuntu Font Licence) from the Google Fonts repository. Each download is 70 to 700 KB.",
@@ -141,7 +143,7 @@ internal fun TermFontList() {
 }
 
 /**
- * Settings, Appearance: the look (theme, blur) and the chat (text, font, tool steps, quick reactions, chat only, voice).
+ * Settings, Appearance: the look (theme, UI scale, effort style, blur) and the chat (text, font, tool steps, quick reactions, chat only, voice).
  * The terminal font is on the Terminal page.
  */
 @Composable
@@ -153,6 +155,14 @@ fun AppearancePanel(chatRows: GlassGroupScope.() -> Unit = {}) {
         row {
             val modes = ThemeMode.entries
             GlassChoiceRow("Theme", Icons.Rounded.Contrast, modes.map { it.label }, AppTheme.mode.label, detail = "System follows the dark mode of the phone.") { l -> modes.firstOrNull { it.label == l }?.let(AppTheme::pickMode) }
+        }
+        row {
+            GlassChoiceRow("UI scale", Icons.Rounded.ZoomIn, UiScale.entries.map { it.label }, AppTheme.uiScale.label, detail = "The size of every screen.") { l -> UiScale.entries.firstOrNull { it.label == l }?.let(AppTheme::pickUiScale) }
+        }
+        row {
+            GlassChoiceRow("Effort style", Icons.Rounded.SignalCellularAlt, EffortStyle.entries.map { it.label }, AppTheme.effortStyle.label, detail = "How the model pill shows the effort: a tag (med) or bars.") { l ->
+                EffortStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickEffortStyle)
+            }
         }
         row { GlassToggleRow("Glass blur", "Off gives a flat translucent fill: faster, less heat.", blur, icon = Icons.Rounded.BlurOn) { blur = it; prefs.edit().putBoolean("glass_blur", it).apply() } }
         row {

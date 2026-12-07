@@ -428,20 +428,6 @@ pub async fn agent_run(hub: &Arc<Hub>, id: &str, what: &str) -> Result<()> {
 
 // ---- pi
 
-pub fn pi_status(hub: &Arc<Hub>) -> Value {
-    let cfg = &hub.cfg;
-    let keys = crate::util::read_json(&conf(cfg).join("pi-agent").join("auth.json"));
-    let line = hub.agents.pi_install.lock().unwrap().clone();
-    json!({
-        "t": "pi-providers", "installed": super::modellist::pi_installed(cfg), "installing": line.is_some(), "line": line.clone().unwrap_or_default(),
-        "list": super::modellist::PI_PROVIDERS.iter().map(|(id, name)| json!({ "id": id, "name": name, "hasKey": keys.get(id).and_then(|k| k.get("key")).is_some_and(|k| k.as_str().is_some_and(|s| !s.is_empty())) })).collect::<Vec<_>>(),
-    })
-}
-
-pub async fn tell_pi(hub: &Arc<Hub>) {
-    hub.broadcast(pi_status(hub)).await;
-}
-
 /// Runs the pi install script. The last output line is shown; the app hears each line.
 pub fn install_pi(hub: &Arc<Hub>) {
     if hub.agents.pi_install.lock().unwrap().is_some() || super::modellist::pi_installed(&hub.cfg) {
@@ -460,8 +446,6 @@ pub fn install_pi(hub: &Arc<Hub>) {
                     // Progress bars use carriage returns: the last non-empty piece is the current line.
                     if let Some(line) = d.split(['\r', '\n']).map(str::trim).filter(|l| !l.is_empty()).next_back() {
                         *hub.agents.pi_install.lock().unwrap() = Some(line.chars().take(160).collect());
-                        let hub = hub.clone();
-                        tokio::spawn(async move { tell_pi(&hub).await });
                     }
                 }
             };
@@ -471,7 +455,6 @@ pub fn install_pi(hub: &Arc<Hub>) {
             let _ = child.wait().await;
         }
         *hub.agents.pi_install.lock().unwrap() = None;
-        tell_pi(&hub).await;
     });
 }
 

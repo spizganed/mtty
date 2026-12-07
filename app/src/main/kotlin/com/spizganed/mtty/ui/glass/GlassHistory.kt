@@ -40,7 +40,31 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 
 /** The earlier chats that the Chats page shows for one search: [matches] by title, folder and agent, [inText] by message text. */
-internal class HistorySearch(val matches: List<HistoryEntry>, val inText: List<SearchHit>, val more: Boolean)
+internal class HistorySearch(val matches: List<HistoryEntry>, val inText: List<SearchHit>, val more: Boolean) {
+    private var cachedPins: Set<String>? = null
+    private var cachedRows: List<HistoryEntry> = emptyList()
+    private var cachedGroups: HistoryGroups? = null
+
+    /** The matches without the [pinned] chats, newest first (running elsewhere first). Sorted once for each search result and pin set, not for each recomposition. */
+    fun byTime(pinned: Set<String>): List<HistoryEntry> {
+        if (cachedPins != pinned) { cachedPins = pinned; cachedRows = matches.filter { it.id !in pinned }.sortedWith(compareByDescending<HistoryEntry> { it.external }.thenByDescending { it.modified }); cachedGroups = null }
+        return cachedRows
+    }
+
+    /** The project sections for [pinned], built once for each search result and pin set. */
+    fun groups(pinned: Set<String>): HistoryGroups {
+        val rows = byTime(pinned)
+        return cachedGroups ?: run {
+            val earlier = rows.filter { !it.external }
+            val first = chatGroups(earlier, emptyList(), phoneLast = false).take(GROUP_PREVIEW)
+            HistoryGroups(rows.filter { it.external }, earlier, earlier.groupBy { chatGroup(it.project) }, first, first + chatGroups(earlier, emptyList()).filter { it !in first })
+                .also { cachedGroups = it }
+        }
+    }
+}
+
+/** The project sections of the Chats page: [first] show at once, [all] after "More Projects". [byGroup] keeps each list newest first. */
+internal class HistoryGroups(val running: List<HistoryEntry>, val earlier: List<HistoryEntry>, val byGroup: Map<String, List<HistoryEntry>>, val first: List<String>, val all: List<String>)
 
 /** The agents that a search can name ([chatQuery]). */
 private val QUERY_AGENTS = listOf("claude", "opencode", "pi", "pimono", "codex", "hermes", "antigravity", "cursor", "grok", "deepseek", "shell")
@@ -76,7 +100,8 @@ internal fun rememberHistorySearch(mttyd: Mttyd, list: List<HistoryEntry>?, quer
         search?.takeIf { it.q == q && q.length >= 2 }?.hits.orEmpty()
             .filter { h -> h.entry.id !in open && query.agentOk(h.entry.harness) && matches.none { it.id == h.entry.id && it.harness == h.entry.harness } }
     }
-    return HistorySearch(matches, inText, search?.more == true)
+    val more = search?.more == true
+    return remember(matches, inText, more) { HistorySearch(matches, inText, more) }
 }
 
 /** Ours: the earlier chats the Chats page shows before "Show More", and how many more each tap adds. */
@@ -158,9 +183,9 @@ internal fun LazyListScope.historyItems(
     if (list == null) item(key = "h-loading") { GlassSkeletonRows() }
     else if (s.matches.isEmpty() && s.inText.isEmpty() && q.isNotEmpty() && !openHits) item(key = "h-none") { GlassNote(if (q.length >= 2) "No chat matches \"$q\"." else "No chat matches.") }
     val now = System.currentTimeMillis()
-    if (q.isEmpty()) { groupedHistory(s.matches.filter { it.id !in pinned }, p, now, expanded, onExpand, onResume, onHold); return }
+    if (q.isEmpty()) { groupedHistory(s.groups(pinned), p, now, expanded, onExpand, onResume, onHold); return }
     // A pinned chat shows in Pinned on top, not here.
-    val rows = s.matches.filter { it.id !in pinned }.sortedWith(compareByDescending<HistoryEntry> { it.external }.thenByDescending { it.modified })
+    val rows = s.byTime(pinned)
     val shown = rows.take(limit)
     val sections = shown.groupBy { if (it.external) "Running Elsewhere" else historySection(it.modified, now) }
     sections.forEach { (title, rowsOf) ->
@@ -195,24 +220,21 @@ internal const val GROUP_CHATS = 2
 
 /** The earlier chats under "History", by project: a header, the [GROUP_CHATS] newest chats, and a row that shows or hides the rest. */
 private fun LazyListScope.groupedHistory(
-    all: List<HistoryEntry>, p: GlassTokens.Palette, now: Long, expanded: Set<String>, onExpand: (String) -> Unit,
+    hg: HistoryGroups, p: GlassTokens.Palette, now: Long, expanded: Set<String>, onExpand: (String) -> Unit,
     onResume: (HistoryEntry) -> Unit, onHold: (HistoryEntry) -> Unit,
 ) {
-    val running = all.filter { it.external }
+    val running = hg.running
     if (running.isNotEmpty()) {
         item(key = "s-running") { HistoryHeader(p, "Running Elsewhere") }
         itemsIndexed(running, key = { _, e -> "${e.harness}:${e.id}" }) { _, e -> HistoryRow(e, null, "Running", p, onResume, onHold) }
     }
-    val earlier = all.filter { !it.external }
-    val byGroup = earlier.groupBy { chatGroup(it.project) }
-    // The 3 projects with the newest chats show; a row under them shows the others ([MORE_GROUPS] in [expanded]).
-    // "This Phone" takes one of the 3 places only by its newest chat; among the others it is last.
-    val first = chatGroups(earlier, emptyList(), phoneLast = false).take(GROUP_PREVIEW)
-    val groups = first + chatGroups(earlier, emptyList()).filter { it !in first }
+    val earlier = hg.earlier
+    val first = hg.first
+    val groups = hg.all
     val allGroups = MORE_GROUPS in expanded
     if (earlier.isNotEmpty()) item(key = "s-history") { Box(glassItem()) { SectionLabel("History", top = true) } }
     (if (allGroups) groups else first).forEach { g ->
-        val chats = byGroup[g].orEmpty().sortedByDescending { it.modified }
+        val chats = hg.byGroup[g].orEmpty()
         val open = g in expanded
         item(key = "g-$g") {
             val projects by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).mttyd.projects.collectAsState()
@@ -223,7 +245,8 @@ private fun LazyListScope.groupedHistory(
         }
         if (chats.size > GROUP_CHATS) item(key = "g-more-$g") {
             val shape = RoundedCornerShape(GlassTokens.fieldRadius)
-            Box(glassItem().clip(shape).background(p.group).border(GlassTokens.hairline, glassEdgeBrush(p), shape)) {
+            val border = if (p.content.red < 0.5f) GlassTokens.sheetBorder else p.separator
+            Box(glassItem().clip(shape).background(p.group).border(1.dp, border, shape)) {
                 GlassActionRow(
                     if (open) "Show Less" else "Show All ${chats.size}",
                     icon = if (open) androidx.compose.material.icons.Icons.Rounded.ExpandLess else androidx.compose.material.icons.Icons.Rounded.ExpandMore,
@@ -233,7 +256,8 @@ private fun LazyListScope.groupedHistory(
     }
     if (groups.size > GROUP_PREVIEW) item(key = "g-more-groups") {
         val shape = RoundedCornerShape(GlassTokens.fieldRadius)
-        Box(glassItem().padding(top = GlassTokens.gap).clip(shape).background(p.group).border(GlassTokens.hairline, glassEdgeBrush(p), shape)) {
+        val border = if (p.content.red < 0.5f) GlassTokens.sheetBorder else p.separator
+        Box(glassItem().padding(top = GlassTokens.gap).clip(shape).background(p.group).border(1.dp, border, shape)) {
             GlassActionRow(
                 if (allGroups) "Show Fewer Projects" else "Show ${groups.size - GROUP_PREVIEW} More Projects",
                 icon = if (allGroups) androidx.compose.material.icons.Icons.Rounded.ExpandLess else androidx.compose.material.icons.Icons.Rounded.ExpandMore,

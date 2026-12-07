@@ -57,21 +57,10 @@ fn str_of<'a>(v: &'a Value, k: &str) -> &'a str {
 
 /// An ISO 8601 time with milliseconds, in UTC, as `Date#toISOString` writes it.
 pub fn iso(ms: u64) -> String {
-    let secs = (ms / 1000) as i64;
-    let days = secs.div_euclid(86400);
-    let rem = secs.rem_euclid(86400);
-    // civil from days (Howard Hinnant)
-    let z = days + 719468;
-    let era = z.div_euclid(146097);
-    let doe = z.rem_euclid(146097);
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if m <= 2 { y + 1 } else { y };
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{:03}Z", rem / 3600, rem % 3600 / 60, rem % 60, ms % 1000)
+    chrono::DateTime::from_timestamp_millis(ms as i64)
+        .unwrap_or(chrono::DateTime::UNIX_EPOCH)
+        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+        .to_string()
 }
 
 fn now_ms() -> u64 {
@@ -450,15 +439,7 @@ pub fn pi_session_lines(raw: &str, cwd: &str) -> Vec<Value> {
 }
 
 /// JavaScript truthiness of a JSON value.
-pub fn is_truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().map(|f| f != 0.0 && !f.is_nan()).unwrap_or(true),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+pub use crate::util::is_truthy;
 
 // ---------------------------------------------------------------- the transcript tail of a bridge
 
@@ -599,6 +580,9 @@ pub struct Run {
 impl Run {
     /// Ends the agent with its group. Once.
     pub fn stop(&self) {
+        if self.pid <= 0 {
+            return;
+        }
         if !self.stopping.swap(true, Ordering::SeqCst) {
             let (pid, grace) = (self.pid as i64, self.grace_ms);
             std::thread::spawn(move || {
@@ -743,7 +727,7 @@ pub fn run_delegate(o: RunOpts) -> Result<Run, String> {
             }
             save_delegate_meta(&o.session, &st.meta, &o.root);
             let _ = tx.send(Outcome { code: 1, reply: String::new(), error: Some(msg) });
-            return Ok(Run { pid: std::process::id() as i32, stopping, grace_ms: o.grace_ms, done: rx });
+            return Ok(Run { pid: 0, stopping: Arc::new(AtomicBool::new(true)), grace_ms: o.grace_ms, done: rx });
         }
     };
     let ch = &mut child;

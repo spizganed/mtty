@@ -18,19 +18,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
@@ -154,7 +150,7 @@ internal fun sessionSubagents(items: List<ChatItem>, delegates: List<DelegateRun
 
 /**
  * All subagents of a chat (working and finished): a small glass dialog with one row each (a tap opens it,
- * [SubagentScreen]). Each row shows a spinner while working, a green check when done, or a red mark on error.
+ * [SubagentScreen]). Each row: the state ([SubagentStatus]), the title, and the agent and model marks with model and effort.
  */
 @Composable
 fun SubagentsDialog(subagents: List<SubagentEntry>, onPick: (ChatItem.Tool) -> Unit, onClose: () -> Unit) {
@@ -170,21 +166,13 @@ fun SubagentsDialog(subagents: List<SubagentEntry>, onPick: (ChatItem.Tool) -> U
     GlassAlert(
         onDismiss = onClose, title = { Text(title) },
         text = {
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+            Column {
                 subagents.forEach { entry ->
                     val t = entry.tool
-                    val detail = subagentModelLine(t.model, t.effort).ifEmpty { null }
                     GlassRow(
                         subagentTitle(t).ifBlank { "Subagent" },
-                        detail = detail,
-                        leading = { SubagentMark(t.harness, p.label, 20.dp) },
-                        trailing = {
-                            when {
-                                entry.working -> WorkingSpinner(16)
-                                entry.error -> Icon(Icons.Rounded.ErrorOutline, "Failed", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
-                                else -> Icon(Icons.Rounded.Check, "Done", Modifier.size(16.dp), tint = p.green)
-                            }
-                        },
+                        detail = subagentMeta(t.harness, t.model, t.effort).ifEmpty { null },
+                        leading = { SubagentStatus(entry) },
                         chevron = true, copy = false,
                     ) { onClose(); onPick(t) }
                 }
@@ -192,6 +180,19 @@ fun SubagentsDialog(subagents: List<SubagentEntry>, onPick: (ChatItem.Tool) -> U
         },
         confirm = { GlassAlertButton("Close") { onClose() } }, dismiss = null,
     )
+}
+
+/** The state of one subagent: the working mark (amber) while it runs, a green check when done, a red X on error or stop. */
+@Composable
+private fun SubagentStatus(entry: SubagentEntry) {
+    val p = glassPaletteOf()
+    Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+        when {
+            entry.working -> WorkingMark(20.dp)
+            entry.error -> Icon(Icons.Rounded.Close, "Failed", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+            else -> Icon(Icons.Rounded.Check, "Done", Modifier.size(18.dp), tint = p.green)
+        }
+    }
 }
 
 /**
@@ -277,7 +278,6 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                 titleLabel = "Subagent numbers", onTitle = { details = !details },
                 tabs = emptyList(), current = null, onTab = null,
                 modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
-                leading = { GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to the chat", close) },
             ) {
                 val stopId = steps?.delegateId ?: tool.delegateId
                 if (stopId != null && steps?.done != true) {

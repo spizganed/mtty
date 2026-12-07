@@ -11,7 +11,6 @@ import com.spizganed.mtty.platform.*
 
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -22,6 +21,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -91,6 +92,8 @@ internal fun GlassComposer(
     onOpenImage: (String) -> Unit,
     onVoiceMode: () -> Unit,
     onSent: () -> Unit,
+    /** Runs before a send with the text and the files; it calls `send` to go on (the cold-cache warning of [GlassChat] can hold it). */
+    beforeSend: (text: String, files: List<String>, send: () -> Unit) -> Unit = { _, _, send -> send() },
 ) {
     var draft by state::draft
     val attachments = state.attachments
@@ -98,24 +101,7 @@ internal fun GlassComposer(
     // The slash hints and the models come from SessionLinkEffects (the window asks on connect; the link keeps a request while it is down).
     // Uploads and taken-back messages reach the draft through SessionInputEffects (one collector for each window).
     // The picker takes many files: each becomes an attachment chip. mttyd pastes an image as an image.
-    val pickScope = androidx.compose.runtime.rememberCoroutineScope()
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
-        // The read and the Base64 run off the main thread. A file over the limit of mttyd (20 MB) is not read at all.
-        pickScope.launch {
-            for (uri in uris) {
-                val sent = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val file = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "file"
-                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBounded(UPLOAD_MAX + 1) }
-                        if (bytes == null || bytes.size > UPLOAD_MAX) null else optimizedAttachment(file, bytes).let { (n, b) -> n to Base64.encodeToString(b, Base64.NO_WRAP) }
-                    }.getOrNull()
-                }
-                if (sent == null) android.widget.Toast.makeText(context, "The file could not be attached (20 MB at most).", android.widget.Toast.LENGTH_SHORT).show()
-                else mttyd.send("upload", "name" to sent.first, "data" to sent.second)
-            }
-        }
-    }
+    val pick = rememberAttachPicker(mttyd)
     // Voice input (Settings, Appearance): a microphone button in the box. Dictation with no dialog: the words go into the box while
     // the user speaks, after the text already there.
     val voiceOn = rememberPref(remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, LaunchPrefs.VOICE) { it.getBoolean(LaunchPrefs.VOICE, true) }
@@ -131,22 +117,12 @@ internal fun GlassComposer(
     val askMic = rememberPermissionAsk(android.Manifest.permission.RECORD_AUDIO) { ok ->
         if (ok) { if (micFor == "voice") onVoiceMode() else listen() } else android.widget.Toast.makeText(context, "Voice input needs the microphone permission.", android.widget.Toast.LENGTH_SHORT).show()
     }
-    // The model and the effort of the chat, first in the row: a tap opens the sheet on the model. The effort shows always
-    // where the agent has efforts: "default" when none is set (the agent's own default). The level alone, with no word
-    // "effort" (the user asked): "Opus 5.5 · medium".
-    val effortLabel = usage?.effort
-        ?: if (sessionEfforts(session?.window, session?.caps, usage?.modelId, models).isNotEmpty()) "default" else null
-    val modelLabel = session?.window?.takeIf { it != "shell" }?.let { w -> listOfNotNull(usage?.model?.let(::modelName) ?: agentName(w), effortLabel).joinToString(" · ") }
+    // The model and the effort of the chat, first in the row: a tap opens the sheet on the model. The pill is icon first
+    // (ModelAgentPill): the agent mark, the short name and the effort mark. No level set: no mark.
+    val modelLabel = session?.window?.takeIf { it != "shell" }?.let { w -> usage?.model?.let(::modelName) ?: agentName(w) }
     Column(verticalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
         // Attachments: one chip each; the cross removes it.
-        GlassReveal(attachments.isNotEmpty()) { Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            attachments.toList().forEach { path ->
-                if (GLASS_IMAGE.containsMatchIn(path)) { GlassAttachedImage(path, mttyd, { onOpenImage(path) }) { attachments.remove(path) }; return@forEach }
-                // mttyd adds 6 hex digits before the name so uploads do not collide. The user sees the name only.
-                val fileName = path.substringAfterLast('/').replace(UPLOAD_PREFIX, "")
-                GlassPickPill(fileName, "Remove $fileName", trailing = Icons.Rounded.Close) { attachments.remove(path) }
-            }
-        } }
+        GlassReveal(attachments.isNotEmpty()) { GlassAttachmentChips(attachments.toList(), mttyd, onOpenImage) { attachments.remove(it) } }
         // Slash commands: the list narrows as you type.
         val matching = if (draft.startsWith("/") && ' ' !in draft) commands.filter { it.name.startsWith(draft.drop(1), true) }.take(14) else emptyList()
         AnimatedVisibility(matching.isNotEmpty(), enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) {
@@ -166,21 +142,27 @@ internal fun GlassComposer(
         val busy = working != null || session?.busy == true
         val sendShown = draft.isNotBlank() || attachments.isNotEmpty() || busy
         val waveShown = voiceOn && !sendShown && session?.ready == true
-        val insetBottom = BOX_BUTTON + Space.xs
-        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(4.dp)) {
-            Box(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = GlassTokens.gap, end = GlassTokens.gap, top = 10.dp, bottom = insetBottom), contentAlignment = Alignment.CenterStart) {
-                if (draft.isEmpty()) Text(if (session?.external == true) OUTSIDE_LABEL else "Message", style = GlassTokens.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+        Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(4.dp)) {
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                    .clickable(remember { MutableInteractionSource() }, null) { focusRequester.requestFocus() }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (draft.isEmpty()) Text(if (session?.external == true) OUTSIDE_LABEL else "Message...", style = GlassTokens.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicTextField(
-                    draft, { draft = it }, Modifier.fillMaxWidth().semantics { contentDescription = "Message" },
+                    draft, { draft = it },
+                    Modifier.fillMaxWidth().focusRequester(focusRequester).semantics { contentDescription = "Message" },
                     textStyle = GlassTokens.body.copy(color = p.label), cursorBrush = SolidColor(p.accent), maxLines = 6,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                 )
             }
-            Row(Modifier.align(Alignment.BottomStart).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Box(
-                Modifier.pressScale().size(BOX_BUTTON).clip(CircleShape).clickable(role = Role.Button) { pick.launch(arrayOf("*/*")) }.semantics { contentDescription = "Attach a file" },
+                Modifier.pressScale().size(BOX_BUTTON).clip(CircleShape).clickable(role = Role.Button, onClick = pick).semantics { contentDescription = "Attach a file" },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Add, null, Modifier.size(24.dp), tint = p.secondary) }
+            ) { Icon(Icons.Rounded.Add, null, Modifier.size(22.dp), tint = p.secondary) }
             // The model pill: the model, the effort, then the permission mode in a colour (bypass red).
             // The rest of the row: the pill sits at its start, so a long model name ends in "…" only when the row is full.
             Box(Modifier.weight(1f)) { androidx.compose.animation.AnimatedVisibility(
@@ -189,14 +171,10 @@ internal fun GlassComposer(
             ) {
                 val modeName = session?.mode?.let { m -> PERMISSION_MODES.firstOrNull { it.first == m }?.second }
                 val modeInk = if (session?.mode == "bypassPermissions") MaterialTheme.colorScheme.error else p.accentText
-                GlassPickPill(
-                    androidx.compose.ui.text.buildAnnotatedString {
-                        append(modelLabel.orEmpty())
-                        if (modeName != null) { append(" · "); pushStyle(androidx.compose.ui.text.SpanStyle(color = modeInk)); append(modeName); pop() }
-                    },
-                    "Change the model", trailing = null, maxWidth = Dp.Infinity,
-                    // The mark of the model's maker (Claude, Gemini, ...); the agent badges keep brandOfHarness.
-                    leading = brandOfModel(usage?.modelId ?: usage?.model.orEmpty())?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, GlassTokens.pillIcon) } },
+                ModelAgentPill(
+                    harness = session?.window, name = modelLabel.orEmpty(), effort = usage?.effort,
+                    label = "Change agent, model or effort", maxWidth = Dp.Infinity,
+                    suffix = modeName?.let { androidx.compose.ui.text.AnnotatedString(it, androidx.compose.ui.text.SpanStyle(color = modeInk)) },
                     onClick = onOpenModel,
                 )
             } }
@@ -214,7 +192,7 @@ internal fun GlassComposer(
                 // While it listens: an accent disc behind the mic that grows with the voice.
                 val pulse by androidx.compose.animation.core.animateFloatAsState(if (listening) 0.7f + 0.5f * voiceLevel else 0f, GlassMotion.fade(), label = "voice")
                 if (listening) Box(Modifier.size(BOX_BUTTON).graphicsLayer { scaleX = pulse; scaleY = pulse; alpha = if (pulse > 0f) 1f else 0f }.clip(CircleShape).background(p.accent.copy(alpha = 0.25f)))
-                Icon(Icons.Rounded.Mic, null, Modifier.size(22.dp), tint = if (listening) p.accent else p.secondary)
+                Icon(Icons.Rounded.Mic, null, Modifier.size(20.dp), tint = if (listening) p.accent else p.secondary)
             }
             // Voice mode, as the Claude app has it: the wave button sits where Send is while the box is empty.
             AnimatedVisibility(
@@ -223,7 +201,7 @@ internal fun GlassComposer(
                 exit = scaleOut(GlassMotion.fade(), targetScale = 0.6f) + fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkHorizontally(GlassMotion.settle()),
             ) {
                 Box(
-                    Modifier.padding(2.dp).pressScale().size(36.dp).glassButtonSurface(CircleShape, accent = true)
+                    Modifier.padding(1.dp).pressScale().size(36.dp).glassButtonSurface(CircleShape, accent = true)
                         .clickable(role = Role.Button) {
                             when {
                                 !dictation.available -> android.widget.Toast.makeText(context, "No speech service on this phone", android.widget.Toast.LENGTH_SHORT).show()
@@ -243,15 +221,17 @@ internal fun GlassComposer(
                 val stop = draft.isBlank() && attachments.isEmpty() && busy
                 Box(
                     // Send is the accent (act now); Stop is red (it ends the turn). Both use the unified glass button surface.
-                    Modifier.padding(2.dp).pressScale().size(36.dp).glassButtonSurface(CircleShape, accent = true, tint = if (stop) MaterialTheme.colorScheme.error else null)
+                    Modifier.padding(1.dp).pressScale().size(36.dp).glassButtonSurface(CircleShape, accent = true, tint = if (stop) MaterialTheme.colorScheme.error else null)
                         .clickable(role = Role.Button) {
                             if (stop) mttyd.send("stop") else {
                                 // A message for a working agent waits in the queue; otherwise the bubble shows at once, with its
                                 // pictures in it (the user asked): the image items of the transcript take their place later.
-                                val shown = (listOf(draft.trim()) + attachments.filterNot { GLASS_IMAGE.containsMatchIn(it) }.map { "@$it" }).filter { it.isNotBlank() }.joinToString(" ")
-                                onSent()
-                                mttyd.sendMessage(draft.trim(), attachments.toList(), shown, attachments.filter { GLASS_IMAGE.containsMatchIn(it) })
-                                draft = ""; attachments.clear()
+                                beforeSend(draft.trim(), attachments.toList()) {
+                                    val shown = (listOf(draft.trim()) + attachments.filterNot { GLASS_IMAGE.containsMatchIn(it) }.map { "@$it" }).filter { it.isNotBlank() }.joinToString(" ")
+                                    onSent()
+                                    mttyd.sendMessage(draft.trim(), attachments.toList(), shown, attachments.filter { GLASS_IMAGE.containsMatchIn(it) })
+                                    draft = ""; attachments.clear()
+                                }
                             }
                         }.semantics { contentDescription = if (stop) "Stop" else "Send" },
                     contentAlignment = Alignment.Center,
@@ -262,14 +242,80 @@ internal fun GlassComposer(
     }
 }
 
-/** An image in the composer: a small square thumbnail. A tap opens it; the X removes it. */
+/**
+ * The file picker of a message box. It takes many files; each goes to mttyd as `upload` (tagged [to]) and comes back as
+ * `uploaded` with its path. mttyd pastes an image as an image. [onPending] counts the files on their way: +n at the pick,
+ * -1 for a file that could not be read. The `uploaded` reply ends the rest.
+ */
 @Composable
-private fun GlassAttachedImage(path: String, mttyd: Mttyd, onOpen: () -> Unit, onRemove: () -> Unit) {
+internal fun rememberAttachPicker(mttyd: Mttyd, to: String? = null, onPending: (Int) -> Unit = {}): () -> Unit {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val pending by androidx.compose.runtime.rememberUpdatedState(onPending)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        pending(uris.size)
+        // Uploads run off the main thread. Images <= 20 MB are optimized first; all other files stream directly up to 512 MB.
+        scope.launch {
+            for (uri in uris) {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        var file = "file"
+                        var size = -1L
+                        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                            if (c.moveToFirst()) {
+                                val nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                                if (nameIdx >= 0 && !c.isNull(nameIdx)) file = c.getString(nameIdx) ?: "file"
+                                val sizeIdx = c.getColumnIndex(OpenableColumns.SIZE)
+                                if (sizeIdx >= 0 && !c.isNull(sizeIdx)) size = c.getLong(sizeIdx)
+                            }
+                        }
+                        if (size > STREAM_UPLOAD_MAX) return@runCatching false
+                        val mime = context.contentResolver.getType(uri)
+                        val isImage = GLASS_IMAGE.containsMatchIn(file) || mime?.startsWith("image/") == true
+                        if (isImage && size in 0..UPLOAD_MAX.toLong()) {
+                            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBounded(UPLOAD_MAX + 1) }
+                            if (bytes == null || bytes.size > UPLOAD_MAX) false
+                            else {
+                                val (optName, optBytes) = optimizedAttachment(file, bytes)
+                                mttyd.uploadStream(optName, to, optBytes.size.toLong()) { optBytes.inputStream() }
+                            }
+                        } else {
+                            mttyd.uploadStream(file, to, size) { context.contentResolver.openInputStream(uri) }
+                        }
+                    }.getOrDefault(false)
+                }
+                if (!ok) {
+                    pending(-1)
+                    android.widget.Toast.makeText(context, "The file could not be attached (512 MB at most).", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+    return remember(launcher) { { launcher.launch(arrayOf("*/*")) } }
+}
+
+/** The chips of the files attached to a message box: an image as a thumbnail, another file as a pill. The X removes it. */
+@Composable
+internal fun GlassAttachmentChips(paths: List<String>, mttyd: Mttyd, onOpenImage: ((String) -> Unit)?, onRemove: (String) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        paths.forEach { path ->
+            if (GLASS_IMAGE.containsMatchIn(path)) { GlassAttachedImage(path, mttyd, onOpenImage?.let { open -> { open(path) } }) { onRemove(path) }; return@forEach }
+            // mttyd adds 6 hex digits before the name so uploads do not collide. The user sees the name only.
+            val fileName = path.substringAfterLast('/').replace(UPLOAD_PREFIX, "")
+            GlassPickPill(fileName, "Remove $fileName", trailing = Icons.Rounded.Close) { onRemove(path) }
+        }
+    }
+}
+
+/** An image in the composer: a small square thumbnail. A tap opens it ([onOpen]; null: no viewer here); the X removes it. */
+@Composable
+private fun GlassAttachedImage(path: String, mttyd: Mttyd, onOpen: (() -> Unit)?, onRemove: () -> Unit) {
     val p = glassPalette()
     // The picture is asked from mttyd (rememberPic): nothing else loads a draft image, so it stayed Loading (a blank square).
     val pic = rememberPic(mttyd, path)
     Box(Modifier.padding(top = 6.dp, end = 6.dp)) {
-        Box(Modifier.size(56.dp).clip(Corners.medium).background(p.label.copy(alpha = 0.12f)).clickable(role = Role.Button, onClickLabel = "Open the image", onClick = onOpen)) {
+        Box(Modifier.size(56.dp).clip(Corners.medium).background(p.label.copy(alpha = 0.12f)).then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open the image", onClick = onOpen) else Modifier)) {
             if (pic is Pic.Ready) androidx.compose.foundation.Image(pic.bitmap, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         }
         Box(
@@ -281,7 +327,7 @@ private fun GlassAttachedImage(path: String, mttyd: Mttyd, onOpen: () -> Unit, o
 }
 
 /** Ours: a round button in the message box. */
-private val BOX_BUTTON = 40.dp
+private val BOX_BUTTON = 38.dp
 
 /** Reads at most [max] bytes (readNBytes needs Android 13). */
 private fun java.io.InputStream.readBounded(max: Int): ByteArray {
@@ -294,8 +340,11 @@ private fun java.io.InputStream.readBounded(max: Int): ByteArray {
     return out.toByteArray()
 }
 
-/** The largest file that mttyd takes in one upload (`MAX_UPLOAD` in mttyd `chat/mod.rs`). */
+/** The largest image that is buffered in memory for resize/compression before upload. */
 private const val UPLOAD_MAX = 20 * 1024 * 1024
+
+/** The largest file that mttyd takes over streaming HTTP `/upload`. */
+private const val STREAM_UPLOAD_MAX = 512L * 1024 * 1024
 
 /** The prefix that mttyd puts before an uploaded file name (mttyd `chat/mod.rs`, `upload`). */
 private val UPLOAD_PREFIX = Regex("^[0-9a-f]{6}-")

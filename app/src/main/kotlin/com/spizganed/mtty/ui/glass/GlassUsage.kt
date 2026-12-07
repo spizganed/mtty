@@ -16,8 +16,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DataUsage
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Payments
@@ -47,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -55,7 +58,12 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -64,10 +72,31 @@ import androidx.compose.ui.unit.dp
 /** Ours: a limit at or above this percent shows in the error color. Color is not the only signal: the slice is near full too. */
 internal const val GLASS_USAGE_HIGH = 90f
 
+/** The "Show % inside clock button" setting of the Usage screen, in SharedPreferences "mtty". */
+internal object UsageClockPct {
+    private const val PREF = "usage_clock_pct"
+    val on = kotlinx.coroutines.flow.MutableStateFlow<Boolean?>(null)
+
+    fun load(context: android.content.Context): Boolean = on.value
+        ?: context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE).getBoolean(PREF, false).also { on.value = it }
+
+    fun save(context: android.content.Context, value: Boolean) {
+        on.value = value
+        context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE).edit().putBoolean(PREF, value).apply()
+    }
+}
+
+@Composable
+private fun rememberClockPct(): Boolean {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    remember { UsageClockPct.load(context) }
+    return UsageClockPct.on.collectAsState().value == true
+}
+
 /**
- * The usage button of the Glass chat: a glass circle with a dot for the first limit.
- * The circle fills like a clock: a slice from 12 o'clock, clockwise, inside a thin edge ring. 50 % fills half the circle.
- * A filled slice with no number; the Usage screen has the numbers.
+ * The usage button of the Glass chat: a clock face for the first limit of the Usage list.
+ * The face fills like a clock: a slice from 12 o'clock, clockwise. 50 % fills half the face. No ring, no spinner.
+ * With "Show % inside clock button" on, the face is an outline and the percent of the first limit is inside it.
  */
 @Composable
 fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
@@ -75,25 +104,42 @@ fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
     // The clock runs while a cache bar counts down.
     val now by rememberNow(usage?.cache != null)
     val order = rememberUsageOrder()
+    val showPct = rememberClockPct()
     // RAM is a bar too: read it only when it can be the first bar: first in the order, or the only bar because the agent reports
-    // nothing yet or no limit and no context (OpenCode). Was: an agent with no bars showed an empty grey disc.
+    // nothing yet or no limit and no context (OpenCode).
     val memory by rememberMemory(order.firstOrNull() == "memory" || usage == null || usageBars(usage, now).isEmpty())
     // RAM needs no report of the agent: with no usage yet the button still shows it when it is first.
     val first = UsageOrder.sort(usageBars(usage ?: Usage.EMPTY, now, memory), order).firstOrNull()?.takeIf { usage != null || it.key == "memory" }
     val percent = first?.percent ?: 0f
     val color = if (percent >= GLASS_USAGE_HIGH) MaterialTheme.colorScheme.error else p.label
     val fill by androidx.compose.animation.core.animateFloatAsState((percent / 100f).coerceIn(0f, 1f), GlassMotion.settle(), label = "usageFill")
+    val outline = with(androidx.compose.ui.platform.LocalDensity.current) { 1.5.dp.toPx() }
+    val shape = RoundedCornerShape(12.dp)
+    val stroke = if (p.content.red < 0.5f) GlassTokens.sheetBorder else p.separator
     Box(
-        Modifier.pressScale().size(GlassTokens.hit).glass(CircleShape).clickable(role = Role.Button, onClick = onClick)
+        Modifier.pressScale().size(GlassTokens.hit).clip(shape).background(p.group, shape).border(1.dp, stroke, shape).clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = first?.let { "Usage: ${it.label} ${percent.toInt()} %" } ?: "Usage" },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(28.dp)) {
-            // No outline ring (the user asked): a faint full disc is the track, the pie of the use fills it.
             val r = size.minDimension / 2
-            drawCircle(p.separator, r)
             val corner = androidx.compose.ui.geometry.Offset(center.x - r, center.y - r)
-            if (fill > 0f) drawArc(color, -90f, 360f * fill, useCenter = true, topLeft = corner, size = androidx.compose.ui.geometry.Size(r * 2, r * 2))
+            val face = androidx.compose.ui.geometry.Size(r * 2, r * 2)
+            if (showPct && first != null) {
+                // The outline of the clock, with a faint slice under the number so the number reads.
+                drawCircle(p.separator, r - outline / 2, style = androidx.compose.ui.graphics.drawscope.Stroke(outline))
+                if (fill > 0f) drawArc(color.copy(alpha = 0.25f), -90f, 360f * fill, useCenter = true, topLeft = corner, size = face)
+            } else {
+                // A faint full disc is the track, the slice of the use fills it.
+                drawCircle(p.separator, r)
+                if (fill > 0f) drawArc(color, -90f, 360f * fill, useCenter = true, topLeft = corner, size = face)
+            }
+        }
+        if (showPct && first != null) {
+            Text(
+                "${percent.toInt()}", style = GlassTokens.caption2.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                color = color, maxLines = 1,
+            )
         }
     }
 }
@@ -122,22 +168,42 @@ fun GlassUsage(usage: Usage?, chat: String, window: String? = null, history: Usa
     }
     val waiting = expected.filter { (k, _) -> reported.none { it.key == k } }.map { (k, label) -> UsageBar(k, label, 0f, "Waiting for the agent", "–") }
     val bars = UsageOrder.sort(reported + waiting, rememberUsageOrder())
+    // Edit: the rows jiggle and a drag moves one. The first row shows on the usage button.
+    var editing by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val showPct = rememberClockPct()
     // [onClose]: the terminal screen shows this screen in its own window: the back arrow closes it. In the Glass chat the arrow is the system Back.
     GlassPage(
-        "Usage", subtitle = listOfNotNull(chat, usage?.model).joinToString(" · "),
+        "Usage", subtitle = listOfNotNull(chat.ifBlank { null }, usage?.model).joinToString(" · ").ifBlank { null },
         onBack = onClose,
+        actions = {
+            if (bars.size > 1) GlassIconButton(
+                if (editing) Icons.Rounded.Check else Icons.Rounded.Edit,
+                if (editing) "Done" else "Reorder",
+                { editing = !editing },
+                prominent = editing,
+            )
+        },
     ) {
         // The usage of every account, with no chat (UsageAllPage): one tap from the usage of this chat.
         var all by remember { androidx.compose.runtime.mutableStateOf(false) }
         GlassGroup { row { GlassRow("All Agents and Accounts", icon = Icons.Rounded.DataUsage, chevron = true) { all = true } } }
         if (all) UsageAllPage((context.applicationContext as App).mttyd) { all = false }
         if (bars.none { it.key != "memory" }) GlassNote("This agent reports no limits.")
-        // Hold a limit and drag it: the first one shows on the usage button.
         val bounds = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
         var dragKey by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
         var drag by remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
         val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-        GlassGroup(footer = "Hold a limit and drag it to move it. The first one shows on the usage button.") {
+        val keys = bars.map { it.key }
+        fun move(from: Int, to: Int) {
+            if (to !in keys.indices || from == to) return
+            UsageOrder.save(context, keys.toMutableList().apply { add(to, removeAt(from)) })
+        }
+        val jiggle = if (editing && !Motion.reduced()) androidx.compose.animation.core.rememberInfiniteTransition(label = "jiggle").animateFloat(
+            -USAGE_JIGGLE_DEG, USAGE_JIGGLE_DEG,
+            androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(Motion.JIGGLE), androidx.compose.animation.core.RepeatMode.Reverse),
+            label = "jiggleAngle",
+        ) else null
+        GlassGroup(footer = "Tap the edit icon to reorder. The top item shows on the usage button.") {
             bars.forEachIndexed { i, b ->
                 row {
                     val high = b.warm == null && b.key != "memory" && b.percent >= GLASS_USAGE_HIGH
@@ -147,39 +213,48 @@ fun GlassUsage(usage: Usage?, chat: String, window: String? = null, history: Usa
                         Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight)
                             .onGloballyPositioned { bounds[b.key] = it.boundsInRoot() }
                             .zIndex(if (lifted) 1f else 0f)
-                            .graphicsLayer { if (lifted) { translationY = drag.y; scaleX = 1.03f; scaleY = 1.03f } }
+                            .graphicsLayer {
+                                // Every other row wobbles the other way, as on a home screen in edit mode.
+                                rotationZ = if (lifted) 0f else (jiggle?.value ?: 0f) * (if (i % 2 == 0) 1f else -1f)
+                                if (lifted) { translationY = drag.y; scaleX = 1.03f; scaleY = 1.03f }
+                            }
                             .background(if (lifted) p.separator else Color.Transparent)
-                            .pointerInput(b.key, bars.map { it.key }) {
-                                detectDragGesturesAfterLongPress(
+                            .pointerInput(b.key, keys, editing) {
+                                if (!editing) return@pointerInput
+                                detectDragGestures(
                                     onDragStart = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); dragKey = b.key; drag = androidx.compose.ui.geometry.Offset.Zero },
                                     onDrag = { change, amount -> change.consume(); drag += amount },
                                     onDragEnd = {
                                         val from = bounds[b.key]
-                                        val target = from?.let { f -> bounds.entries.firstOrNull { it.key != b.key && it.key in bars.map { x -> x.key } && it.value.contains(f.center + drag) }?.key }
-                                        if (target != null) {
-                                            val keys = bars.map { it.key }.toMutableList()
-                                            keys.add(keys.indexOf(target), keys.removeAt(i))
-                                            UsageOrder.save(context, keys)
-                                        }
+                                        val target = from?.let { f -> bounds.entries.firstOrNull { it.key != b.key && it.key in keys && it.value.contains(f.center + drag) }?.key }
+                                        if (target != null) move(i, keys.indexOf(target))
                                         dragKey = null; drag = androidx.compose.ui.geometry.Offset.Zero
                                     },
                                     onDragCancel = { dragKey = null; drag = androidx.compose.ui.geometry.Offset.Zero },
                                 )
                             }
-                            .semantics { contentDescription = "${b.label} ${b.value ?: "${b.percent.toInt()} %"}. Hold and drag to move." }
-                            .padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
+                            .semantics {
+                                contentDescription = "${b.label} ${b.value ?: "${b.percent.toInt()} %"}"
+                                // The drag has buttons for TalkBack.
+                                if (editing) customActions = listOfNotNull(
+                                    if (i > 0) CustomAccessibilityAction("Move up") { move(i, i - 1); true } else null,
+                                    if (i < keys.lastIndex) CustomAccessibilityAction("Move down") { move(i, i + 1); true } else null,
+                                )
+                            }
+                            .padding(horizontal = USAGE_ROW_PAD, vertical = GlassTokens.gap),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(usageIcon(b.key), null, Modifier.size(24.dp), tint = if (high) fill else p.secondary)
+                            Icon(if (editing) Icons.Rounded.DragHandle else usageIcon(b.key), null, Modifier.size(24.dp), tint = if (high && !editing) fill else p.secondary)
                             Spacer(Modifier.width(GlassTokens.gap))
                             Column(Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(glassTitle(b.label), style = GlassTokens.body, color = p.label)
+                                    Text(glassTitle(b.label), Modifier.weight(1f, fill = false), style = GlassTokens.body, color = p.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                     if (i == 0) { Spacer(Modifier.width(8.dp)); GlassPill("On the button", icon = Icons.Rounded.PushPin) }
                                 }
-                                Text(b.detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 2)
+                                Text(b.detail, style = GlassTokens.footnote, color = p.secondary, softWrap = true)
                             }
-                            Text(b.value ?: "${b.percent.toInt()} %", style = GlassTokens.title2, color = fill)
+                            Spacer(Modifier.width(GlassTokens.gap))
+                            Text(b.value ?: "${b.percent.toInt()} %", style = GlassTokens.headline, color = fill, maxLines = 1, softWrap = false)
                         }
                         Spacer(Modifier.height(8.dp))
                         GlassBar(b.percent / 100f, color = fill, mark = b.pace?.let { it / 100f })
@@ -192,12 +267,15 @@ fun GlassUsage(usage: Usage?, chat: String, window: String? = null, history: Usa
                                     ahead < -5 -> "${(-ahead).toInt()} % under an even rate"
                                     else -> "On an even rate"
                                 } + " · ${pace.toInt()} % of the time is over" + (b.runsOut?.let { " · at this rate it runs out ${forecastClock(it, now)}" } ?: ""),
-                                Modifier.padding(top = 4.dp), style = GlassTokens.footnote, color = if (ahead > 5) p.label else p.secondary,
+                                Modifier.fillMaxWidth().padding(top = 4.dp), style = GlassTokens.footnote, color = if (ahead > 5) p.label else p.secondary, softWrap = true,
                             )
                         }
                     }
                 }
             }
+        }
+        GlassGroup {
+            row { GlassToggleRow("Show % inside clock button", checked = showPct) { UsageClockPct.save(context, it) } }
         }
         history?.let { UsageStats(it) }
         usage?.cost?.let { cost ->
@@ -211,6 +289,37 @@ fun GlassUsage(usage: Usage?, chat: String, window: String? = null, history: Usa
             }
         }
     }
+}
+
+/** The shortest prompt cache life (Claude Code "5m"): an earlier chat last written longer ago has a cold cache. */
+internal const val PROMPT_CACHE_MS = 300_000L
+
+/** The horizontal padding of a Usage row: text wraps inside it and never meets the right edge. */
+private val USAGE_ROW_PAD = GlassTokens.margin
+
+/** How far a row of the Usage list turns each way in Edit mode, in degrees. */
+private const val USAGE_JIGGLE_DEG = 0.6f
+
+/** A send that waits for the answer of [ColdCacheDialog]. */
+internal class ColdResume(val tokens: Long, val text: String, val files: List<String>, val send: () -> Unit)
+
+/** The context a send re-sends at full rate, when the prompt cache of [usage] expired at [now] (s) and the chat is large. Else null. */
+internal fun coldCacheTokens(usage: Usage?, now: Long): Long? {
+    val c = usage?.cache ?: return null
+    if (c.expiresAt > now) return null
+    return (c.coldTokens ?: usage.context?.used)?.takeIf { it >= BIG_CHAT_TOKENS }
+}
+
+/** Asks before a send to a large chat whose prompt cache expired: start a fresh chat, or resume at the full input rate. */
+@Composable
+internal fun ColdCacheDialog(context: Long, onFresh: () -> Unit, onResume: () -> Unit, onDismiss: () -> Unit) {
+    GlassAlert(
+        onDismiss = onDismiss,
+        title = { Text("Prompt cache is cold") },
+        text = { Text("This chat has ~${tokens(context)} of context and its cache expired. Resuming will re-send full context at standard input rates.", softWrap = true) },
+        confirm = { GlassAlertButton("Resume Anyway", main = true, onClick = onResume) },
+        dismiss = { GlassAlertButton("Start Fresh Chat", onClick = onFresh) },
+    )
 }
 
 /** The icon of a usage bar, by its key. */

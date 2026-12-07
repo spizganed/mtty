@@ -179,20 +179,7 @@ pub fn is_repo(s: &str) -> bool {
 
 /// `2026-12-03T10-20-30-123Z`: an ISO time with ":" and "." made "-".
 fn iso_file_time() -> String {
-    let ms = crate::util::now_ms() as i64;
-    let secs = ms.div_euclid(1000);
-    let days = secs.div_euclid(86400);
-    let rem = secs.rem_euclid(86400);
-    let z = days + 719468;
-    let era = z.div_euclid(146097);
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
-    format!("{y:04}-{m:02}-{d:02}T{:02}-{:02}-{:02}-{:03}Z", rem / 3600, rem % 3600 / 60, rem % 60, ms.rem_euclid(1000))
+    chrono::Utc::now().format("%Y-%m-%dT%H-%M-%S-%3fZ").to_string()
 }
 
 /// Trash moves the folder out of ~/projects. Nothing is deleted.
@@ -521,12 +508,13 @@ fn proc_sample(ps: &mut ProcState) {
 
 /// The rules run every 30 s.
 pub async fn proc_rules(hub: &Arc<Hub>) {
-    use super::procs::{lower, mem_info, plan, stop};
-    let mem = mem_info(&std::fs::read_to_string("/proc/meminfo").unwrap_or_default());
-    let mut notes: Vec<String> = Vec::new();
-    {
-        let mut g = hub.settings.procs.lock().unwrap();
-        let Some(ps) = g.as_mut() else { return };
+    let h = hub.clone();
+    let notes = tokio::task::spawn_blocking(move || {
+        use super::procs::{lower, mem_info, plan, stop};
+        let mem = mem_info(&std::fs::read_to_string("/proc/meminfo").unwrap_or_default());
+        let mut notes: Vec<String> = Vec::new();
+        let mut g = h.settings.procs.lock().unwrap();
+        let Some(ps) = g.as_mut() else { return notes };
         proc_sample(ps);
         let acts = plan(&ps.list, &mem, &ps.done);
         for a in acts {
@@ -552,7 +540,10 @@ pub async fn proc_rules(hub: &Arc<Hub>) {
                 ps.done.insert(p.pid);
             }
         }
-    }
+        notes
+    })
+    .await
+    .unwrap_or_default();
     for n in notes {
         super::relay::phone_api(hub, "notify", &n, "mtty", "").await;
     }
@@ -577,25 +568,34 @@ pub fn fake_proc_live(hub: &Arc<Hub>) {
     let hub = hub.clone();
     tokio::spawn(async move {
         loop {
-            let t = {
-                let mut gd = hub.settings.procs.lock().unwrap();
-                match gd.as_mut() {
-                    Some(ps) => {
-                        if crate::util::now_ms() - ps.at >= 5000 {
-                            proc_sample(ps);
+            let h = hub.clone();
+            fake = match tokio::task::spawn_blocking(move || {
+                let t = {
+                    let mut gd = h.settings.procs.lock().unwrap();
+                    match gd.as_mut() {
+                        Some(ps) => {
+                            if crate::util::now_ms() - ps.at >= 5000 {
+                                proc_sample(ps);
+                            }
+                            fake.texts(&ps.list.clone(), crate::util::now_ms())
                         }
-                        fake.texts(&ps.list.clone(), crate::util::now_ms())
+                        None => fake.texts(&[], crate::util::now_ms()),
                     }
-                    None => fake.texts(&[], crate::util::now_ms()),
+                };
+                for (path, text) in [("/proc/uptime", &t.uptime), ("/proc/loadavg", &t.loadavg), ("/proc/stat", &t.stat)] {
+                    use std::io::Write;
+                    if let Ok(mut f) = std::fs::OpenOptions::new().read(true).write(true).open(path) {
+                        let _ = f.write_all(text.as_bytes());
+                        let _ = f.set_len(text.len() as u64);
+                    }
                 }
+                fake
+            })
+            .await
+            {
+                Ok(f) => f,
+                Err(_) => break,
             };
-            for (path, text) in [("/proc/uptime", &t.uptime), ("/proc/loadavg", &t.loadavg), ("/proc/stat", &t.stat)] {
-                use std::io::Write;
-                if let Ok(mut f) = std::fs::OpenOptions::new().read(true).write(true).open(path) {
-                    let _ = f.write_all(text.as_bytes());
-                    let _ = f.set_len(text.len() as u64);
-                }
-            }
             tokio::time::sleep(Duration::from_secs(10)).await;
         }
     });
@@ -764,25 +764,43 @@ pub async fn ensure_tools() {
     }
 }
 
-/// A folder made or removed in ~/projects, by the app or by an agent, reaches every open app. The folder is read each second
-/// and a change is told 300 ms after.
+/// A folder made or removed in ~/projects, by the app or by an agent, reaches every open app. The folder is checked every
+/// 2 s (stat first, `read_dir` only on mtime change) and a change is told 300 ms after.
 pub async fn watch_projects(hub: Arc<Hub>) {
     let dir = projects_dir(&hub);
-    let _ = std::fs::create_dir_all(&dir);
-    let names = |d: &Path| {
-        let mut l = crate::util::safe_list(d);
+    let d0 = dir.clone();
+    let (mut last_stamp, mut last) = tokio::task::spawn_blocking(move || {
+        let _ = std::fs::create_dir_all(&d0);
+        let stamp = crate::util::file_stamp(&d0);
+        let mut l = crate::util::safe_list(&d0);
         l.sort();
-        l
-    };
-    let mut last = names(&dir);
+        (stamp, l)
+    })
+    .await
+    .unwrap_or_default();
     loop {
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        let now = names(&dir);
-        if now != last {
-            last = now;
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            let list = projects(&hub).await;
-            hub.broadcast(json!({ "t": "projects", "list": list })).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let d = dir.clone();
+        let prev_stamp = last_stamp;
+        let checked = tokio::task::spawn_blocking(move || {
+            let stamp = crate::util::file_stamp(&d);
+            if stamp == prev_stamp {
+                return (stamp, None);
+            }
+            let mut l = crate::util::safe_list(&d);
+            l.sort();
+            (stamp, Some(l))
+        })
+        .await;
+        let Ok((stamp, maybe_now)) = checked else { continue };
+        last_stamp = stamp;
+        if let Some(now) = maybe_now {
+            if now != last {
+                last = now;
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let list = projects(&hub).await;
+                hub.broadcast(json!({ "t": "projects", "list": list })).await;
+            }
         }
     }
 }

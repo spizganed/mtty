@@ -115,7 +115,7 @@ fun brandOfHarness(id: String): String? = if (id.startsWith("claude_")) "claudec
     else -> null
 }
 
-/** The brand of the maker of a model, from its id or name. Null when no mark is here. */
+/** Provider classifier for a model id or name. Used only for OpenRouter curated filtering (not for rendering icons in the UI). */
 fun brandOfModel(text: String): String? {
     val t = text.lowercase()
     return when {
@@ -230,5 +230,5 @@ internal fun brandOfName(name: String): String? {
     ).firstOrNull { it.first in n }?.second?.takeIf { hasBrandIcon(it) }
 }
 
-/** The mark of the service [name] for the leading slot of a row, on a [GlassBadge] (30 dp), or null when the app has no mark for it. */
-internal fun brandMark(name: String): (@Composable () -> Unit)? = brandOfName(name)?.let { b -> { GlassBadge { BrandIcon(b, glassPaletteOf().label, 18.dp) } } }
+/** The mark of the service [name] for the leading slot of a row (24 dp), or null when the app has no mark for it. */
+internal fun brandMark(name: String): (@Composable () -> Unit)? = brandOfName(name)?.let { b -> { BrandIcon(b, glassPaletteOf().label, 24.dp) } }

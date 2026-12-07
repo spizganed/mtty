@@ -14,6 +14,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
@@ -48,9 +49,8 @@ import kotlin.math.sqrt
 @Composable
 fun WorkingMark(size: Dp, modifier: Modifier = Modifier) {
     val p = glassPaletteOf()
-    val clock = if (Motion.reduced()) null else rememberInfiniteTransition(label = "mark").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(MARK_LOOP_MS, easing = LinearEasing)), label = "markClock",
-    )
+    val reduced = Motion.reduced()
+    val clock = rememberMarkClock(!reduced)
     val count = if (size < MARK_SMALL) MARK_EMBERS_SMALL else MARK_EMBERS
     // A big mark (voice mode) needs more strokes per trail, or the trail shows as a row of beads.
     val segments = if (size >= MARK_BIG) MARK_SEGMENTS_BIG else MARK_SEGMENTS
@@ -61,7 +61,7 @@ fun WorkingMark(size: Dp, modifier: Modifier = Modifier) {
     val base = p.accent
     val rim = remember(base) { lerp(base, Color.White, MARK_RIM) }
     Canvas(modifier.size(size).semantics { contentDescription = "Working" }) {
-        val t = clock?.value ?: MARK_STILL
+        val t = if (reduced) MARK_STILL else clock.floatValue
         val half = this.size.minDimension / 2
         val center = Offset(this.size.width / 2, this.size.height / 2)
         val radius = half * MARK_RADIUS * (1f + MARK_BREATH * sin(2f * PI.toFloat() * MARK_BREATHS * t))
@@ -92,6 +92,33 @@ fun WorkingMark(size: Dp, modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/**
+ * The clock of the mark: 0..1 over [MARK_LOOP_MS], stepped at most each [MARK_FRAME_MS] (30 fps). It stops while the
+ * lifecycle is below RESUMED, and while [run] is false. The draw phase reads it; a step never recomposes.
+ */
+@Composable
+private fun rememberMarkClock(run: Boolean): androidx.compose.runtime.MutableFloatState {
+    val clock = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.LaunchedEffect(run, owner) {
+        if (!run) return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            var last = -1L
+            while (true) {
+                androidx.compose.runtime.withFrameNanos { now ->
+                    if (last < 0) last = now
+                    val dt = (now - last) / 1_000_000L
+                    if (dt >= MARK_FRAME_MS) {
+                        last = now
+                        clock.floatValue = (clock.floatValue + dt.toFloat() / MARK_LOOP_MS) % 1f
+                    }
+                }
+            }
+        }
+    }
+    return clock
 }
 
 /** Points spread evenly on a unit sphere (the golden angle spiral). */
@@ -158,6 +185,7 @@ fun ShimmerText(text: String, style: TextStyle, color: Color, modifier: Modifier
 
 /** Ours. One loop of the clock holds whole numbers of spins, sways and breaths, so it joins without a jump. */
 private const val MARK_LOOP_MS = 9600
+private const val MARK_FRAME_MS = 33L
 private const val MARK_SPINS = 6f
 private const val MARK_SWAYS = 3f
 private const val MARK_BREATHS = 8f

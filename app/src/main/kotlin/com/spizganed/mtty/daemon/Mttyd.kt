@@ -24,13 +24,17 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.BufferedSink
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
+import okio.source
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -406,7 +410,8 @@ fun harnessHint(id: String) = when (id) {
 
 /** One message from mttyd that the UI shows once: a capture, an upload path or an error. */
 sealed interface Event {
-    data class Uploaded(val path: String) : Event
+    /** [to]: "new" for a file of the first message of New Chat; null for the open chat. */
+    data class Uploaded(val path: String, val to: String? = null) : Event
     data class Failed(val error: String) : Event
     data class Trashed(val name: String, val to: String) : Event
     data class Cloned(val name: String) : Event
@@ -539,11 +544,8 @@ class Mttyd(private val url: String) {
     /** The agents and the update of the Linux system. */
     val agentSetup = AgentSetupClient(this)
 
-    /** The git accounts and the Claude Code accounts. */
+    /** The Claude Code accounts. */
     val accountSetup = AccountSetupClient(this)
-
-    /** The pi providers. */
-    val piClient = PiClient(this)
 
     /** The file viewer: the open file and the answers to a save. */
     val viewer = ViewerClient()
@@ -619,8 +621,16 @@ class Mttyd(private val url: String) {
     // A ping every 15 s: a mttyd whose event loop hangs keeps the socket open but sends no pong. OkHttp then fails the link,
     // and the app connects again (and App starts mttyd again when the link stays down).
     private val http = OkHttpClient.Builder().pingInterval(15, java.util.concurrent.TimeUnit.SECONDS).build()
+    private val uploadHttp by lazy {
+        http.newBuilder()
+            .pingInterval(0, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(5, java.util.concurrent.TimeUnit.MINUTES)
+            .readTimeout(5, java.util.concurrent.TimeUnit.MINUTES)
+            .callTimeout(0, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
     @Volatile private var ws: WebSocket? = null
-    private var token = ""
+    @Volatile private var token = ""
     @Volatile private var closed = true
 
     /** The pending reconnect. One runnable, so a close or a new connect can cancel it. */
@@ -646,6 +656,40 @@ class Mttyd(private val url: String) {
         closed = false
         shut = false
         connect()
+    }
+
+    /**
+     * Streams a file directly to mttyd's HTTP `/upload` endpoint without full-file RAM buffering or Base64.
+     * Emits [Event.Uploaded] on success and returns true, or false on any failure.
+     */
+    internal fun uploadStream(name: String, to: String?, length: Long, open: () -> java.io.InputStream?): Boolean {
+        val tok = token
+        if (tok.isEmpty()) return false
+        val base = url.replaceFirst("ws://", "http://").replaceFirst("wss://", "https://").trimEnd('/')
+        val encoded = java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+        val body = object : RequestBody() {
+            override fun contentType() = "application/octet-stream".toMediaType()
+            override fun contentLength() = if (length >= 0) length else -1L
+            override fun isOneShot() = true
+            override fun writeTo(sink: BufferedSink) {
+                val input = open() ?: throw java.io.IOException("Unable to open upload stream")
+                input.source().use { sink.writeAll(it) }
+            }
+        }
+        val req = Request.Builder()
+            .url("$base/upload?name=$encoded")
+            .header("X-Mtty-Token", tok)
+            .post(body)
+            .build()
+        return runCatching {
+            uploadHttp.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use false
+                val text = resp.body.string()
+                val path = JSONObject(text).optString("path").ifEmpty { return@use false }
+                events.tryEmit(Event.Uploaded(path, to))
+                true
+            }
+        }.getOrDefault(false)
     }
 
     fun close() {
@@ -676,17 +720,21 @@ class Mttyd(private val url: String) {
                 // The requests for state that came while the link was down.
                 pending.drain().forEach { webSocket.send(it) }
                 flushQueued(webSocket)
-                piClient.refresh()
                 // A request that the drop lost: ask again for each image that still loads.
                 images.filterValues { it is Pic.Loading }.keys.forEach { send("image", "src" to it) }
             }.let {}
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                if (webSocket !== ws) return
                 val data = bytes.toByteArray()
-                main.post { onBytes(data) }
+                main.post {
+                    if (webSocket !== ws) return@post
+                    onBytes(data)
+                }
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if (webSocket !== ws) return
                 // A text that is no JSON object must not end the link (an exception here makes OkHttp close the socket).
                 val m = runCatching { JSONObject(text) }.getOrElse { Logs.e("Mttyd", "bad json from mttyd", it); return }
                 // Decode images here, off the main thread.
@@ -696,7 +744,10 @@ class Mttyd(private val url: String) {
                         if (m.has("data")) decode(m.getString("data")) else Pic.Failed(m.optString("error"))
                     } catch (e: Exception) { Pic.Failed("not a readable image") } catch (e: OutOfMemoryError) { Pic.Failed("image too large") }
                     val bytes = (pic as? Pic.Ready)?.bitmap?.asAndroidBitmap()?.allocationByteCount?.toLong() ?: 0L
-                    main.post { putPic(src, pic, bytes) }
+                    main.post {
+                        if (webSocket !== ws) return@post
+                        putPic(src, pic, bytes)
+                    }
                 } else if (m.optString("t") == "run") {
                     // A cancel goes at once: the lane can be full of commands that run for long.
                     jobs.launch(if (m.optBoolean("cancel")) Dispatchers.IO else runLane) { Logs.tryLog("Mttyd", "mtty-run") { run(m) } }
@@ -706,12 +757,16 @@ class Mttyd(private val url: String) {
                     // A services command waits until the service really started or stopped: off the main thread.
                     jobs.launch(svcLane) { svc(m) }
                 } else {
-                    // The items of a chat message (a reset can hold thousands) are decoded here, off the main thread. This one
-                    // thread reads the messages in order and the main thread runs them in that order: a reset never passes a
-                    // later delta. A bad item decodes again in handle, which logs it.
-                    val decoded = if (m.optString("t") == "chat") runCatching { chatEntries(m.getJSONArray("items")) }.getOrNull() else null
+                    // Heavy JSON payloads (chat items, sessions, projects, history, subagent, usage-history, models, repos) are
+                    // decoded here on OkHttp's single WebSocket reader thread, off the main thread. This one thread reads messages
+                    // in order and the main thread runs them in that order: a reset never passes a later delta. A malformed payload
+                    // decodes again in handle, which logs it.
+                    val decoded = runCatching { decodePayload(m) }.getOrNull()
                     // A message with a missing field must not crash the app: log it and go on.
-                    main.post { runCatching { handle(m, decoded) }.onFailure { Logs.e("Mttyd", "bad message ${m.optString("t")}", it) } }
+                    main.post {
+                        if (webSocket !== ws) return@post
+                        runCatching { handle(m, decoded) }.onFailure { Logs.e("Mttyd", "bad message ${m.optString("t")}", it) }
+                    }
                 }
             }
 
@@ -737,8 +792,97 @@ class Mttyd(private val url: String) {
     private var settling: String? = null
     private var settleUntil = 0L
 
+    private sealed interface DecodedPayload {
+        class Chat(val entries: List<ChatEntry>) : DecodedPayload
+        class Sessions(val all: List<Session>, val harnesses: List<String>) : DecodedPayload
+        class Projects(val list: List<Project>) : DecodedPayload
+        class History(val list: List<HistoryEntry>) : DecodedPayload
+        class UsageHist(val data: UsageHistory) : DecodedPayload
+        class ModelList(val harness: String, val data: Models) : DecodedPayload
+        class Repos(val list: List<Repo>) : DecodedPayload
+    }
+
+    private fun decodePayload(m: JSONObject): DecodedPayload? = when (m.optString("t")) {
+        "chat", "subagent" -> DecodedPayload.Chat(chatEntries(m.getJSONArray("items")))
+        "sessions" -> decodeSessions(m)
+        "projects" -> DecodedPayload.Projects(decodeProjects(m))
+        "history" -> DecodedPayload.History(decodeHistory(m))
+        "usage-history" -> DecodedPayload.UsageHist(decodeUsageHistory(m))
+        "models" -> decodeModels(m)
+        "repos" -> DecodedPayload.Repos(decodeRepos(m))
+        else -> null
+    }
+
+    private fun decodeSessions(m: JSONObject): DecodedPayload.Sessions {
+        val list = m.getJSONArray("list")
+        val all = (0 until list.length()).map { session(list.getJSONObject(it)) }
+        val h = m.getJSONArray("harness")
+        val harnesses = (0 until h.length()).map { h.getString(it) }
+        return DecodedPayload.Sessions(all, harnesses)
+    }
+
+    private fun decodeProjects(m: JSONObject): List<Project> {
+        val list = m.getJSONArray("list")
+        return (0 until list.length()).map {
+            val o = list.getJSONObject(it)
+            val git = o.optJSONObject("git")
+            val repos = o.optJSONArray("repos")?.let { a ->
+                (0 until a.length()).map { i ->
+                    val r = a.getJSONObject(i); val rg = r.optJSONObject("git")
+                    Project(r.getString("name"), r.getString("path"), rg?.getString("branch"), rg?.getInt("changed") ?: 0)
+                }
+            }.orEmpty()
+            Project(o.getString("name"), o.getString("path"), git?.getString("branch"), git?.getInt("changed") ?: 0, o.optBoolean("saved"), o.optString("dir").ifEmpty { null }, repos, o.optString("icon").ifEmpty { null })
+        }
+    }
+
+    private fun decodeHistory(m: JSONObject): List<HistoryEntry> {
+        val list = m.getJSONArray("list")
+        return (0 until list.length()).map {
+            val o = list.getJSONObject(it)
+            HistoryEntry(o.getString("id"), o.getString("harness"), o.getString("cwd"), o.getString("title"), o.getLong("modified"), o.optJSONObject("external") != null,
+                o.optString("failed").takeIf { !o.isNull("failed") && it.isNotEmpty() }, o.text("project"))
+        }.distinctBy { it.harness to it.id } // the lists key rows by harness and id: a double key crashes Compose
+    }
+
+    private fun decodeUsageHistory(m: JSONObject): UsageHistory {
+        val list = m.getJSONArray("days")
+        fun totals(a: JSONObject?) = a?.keys()?.asSequence()?.associateWith { k ->
+            val t = a.getJSONObject(k)
+            UsageTotals(t.optLong("input"), t.optLong("output"), t.optLong("cacheRead"), t.optLong("cacheWrite"), t.optDouble("cost", 0.0), t.optInt("turns"))
+        } ?: emptyMap()
+        return UsageHistory(
+            (0 until list.length()).map { i -> list.getJSONObject(i).let { d -> UsageDay(d.getString("day"), totals(d.getJSONObject("agents"))) } },
+            totals(m.optJSONObject("models")), totals(m.optJSONObject("projects")), totals(m.optJSONObject("hours")),
+        )
+    }
+
+    private fun decodeRepos(m: JSONObject): List<Repo> {
+        val list = m.getJSONArray("list")
+        return (0 until list.length()).map {
+            val o = list.getJSONObject(it)
+            Repo(o.getString("nameWithOwner"), o.getBoolean("isPrivate"), o.optString("description"))
+        }
+    }
+
+    private fun decodeModels(m: JSONObject): DecodedPayload.ModelList {
+        val list = m.getJSONArray("list")
+        val efforts = m.getJSONArray("efforts")
+        return DecodedPayload.ModelList(
+            m.getString("harness"),
+            Models(
+                (0 until list.length()).map { list.getJSONObject(it).let { o -> Model(o.getString("id"), o.getString("name"), o.optString("group"), o.optString("note"), o.optBoolean("usable", true), o.optJSONArray("efforts")?.let { e -> (0 until e.length()).map { i -> e.getString(i) } }.orEmpty(), o.has("efforts")) } },
+                (0 until efforts.length()).map { efforts.getString(it) },
+                m.getBoolean("ready"),
+                m.optString("info"),
+            ),
+        )
+    }
+
     /** One message of mttyd. Internal for the tests (MttydChatTest). */
-    internal fun handle(m: JSONObject, decoded: List<ChatEntry>? = null) {
+    internal fun handle(m: JSONObject) = handle(m, null)
+
+    private fun handle(m: JSONObject, decoded: DecodedPayload?) {
         val type = m.optString("t")
         if (type == "chat" || type == "usage" || type == "working" || type == "delegates") {
             // mttyd names the session of each such message: one of a session that this screen no longer shows is dropped.
@@ -751,14 +895,14 @@ class Mttyd(private val url: String) {
             }
         }
         if (storage.handle(type, m) || ocAuth.handle(type, m) || agentSetup.handle(type, m) ||
-            accountSetup.handle(type, m) || piClient.handle(type, m) || viewer.handle(type, m)
+            accountSetup.handle(type, m) || viewer.handle(type, m)
         ) return
         when (type) {
             "opened" -> events.tryEmit(Event.Opened(m.getString("path"), m.getBoolean("dir"), m.optInt("line").takeIf { it > 0 }))
             "sessions" -> {
                 sessionsKnown.value = true
-                val list = m.getJSONArray("list")
-                val all = (0 until list.length()).map { session(list.getJSONObject(it)) }
+                val parsed = (decoded as? DecodedPayload.Sessions) ?: decodeSessions(m)
+                val all = parsed.all
                 // A session the user just closed stays out of the list until mttyd confirms it is gone.
                 if (BuildConfig.DEBUG) closing.filter { c -> all.none { it.name == c } }.forEach { Timing.mark("close:$it", "list without it came") }
                 closing.retainAll(all.map { it.name }.toSet())
@@ -767,8 +911,7 @@ class Mttyd(private val url: String) {
                 chatCache.keys.retainAll(all.map { it.name }.toSet())
                 rowKeys.keys.retainAll(all.map { it.name }.toSet() + "")
                 sessions.value = all.filter { it.name !in closing }
-                val h = m.getJSONArray("harness")
-                harness.value = (0 until h.length()).map { h.getString(it) }
+                harness.value = parsed.harnesses
             }
             "status" -> {
                 val s = m.optJSONObject("session")?.let(::session)
@@ -791,25 +934,11 @@ class Mttyd(private val url: String) {
                 }
                 send("list")
             }
-            "projects" -> {
-                val list = m.getJSONArray("list")
-                projects.value = (0 until list.length()).map {
-                    val o = list.getJSONObject(it)
-                    val git = o.optJSONObject("git")
-                    val repos = o.optJSONArray("repos")?.let { a ->
-                        (0 until a.length()).map { i ->
-                            val r = a.getJSONObject(i); val rg = r.optJSONObject("git")
-                            Project(r.getString("name"), r.getString("path"), rg?.getString("branch"), rg?.getInt("changed") ?: 0)
-                        }
-                    }.orEmpty()
-                    Project(o.getString("name"), o.getString("path"), git?.getString("branch"), git?.getInt("changed") ?: 0, o.optBoolean("saved"), o.optString("dir").ifEmpty { null }, repos, o.optString("icon").ifEmpty { null })
-                }
-            }
+            "projects" -> projects.value = (decoded as? DecodedPayload.Projects)?.list ?: decodeProjects(m)
             "subagent" -> {
-                val list = m.getJSONArray("items")
-                val merge = merger(emptyList())
-                for (e in chatEntries(list)) merge.merge(e)
-                takenBackText = merge.takenBack
+                val entries = (decoded as? DecodedPayload.Chat)?.entries ?: chatEntries(m.getJSONArray("items"))
+                val merge = ChatMerger(emptyList(), marksSubagents = marksSubagents)
+                for (e in entries) merge.merge(e)
                 val items = merge.items
                 subagent.value = Subagent(
                     m.getString("tool"), m.optString("title"), m.optBoolean("found"), m.optBoolean("done", true), items,
@@ -826,14 +955,7 @@ class Mttyd(private val url: String) {
                     )
                 }
             }
-            "history" -> {
-                val list = m.getJSONArray("list")
-                history.value = (0 until list.length()).map {
-                    val o = list.getJSONObject(it)
-                    HistoryEntry(o.getString("id"), o.getString("harness"), o.getString("cwd"), o.getString("title"), o.getLong("modified"), o.optJSONObject("external") != null,
-                        o.optString("failed").takeIf { !o.isNull("failed") && it.isNotEmpty() }, o.text("project"))
-                }.distinctBy { it.harness to it.id } // the lists key rows by harness and id: a double key crashes Compose
-            }
+            "history" -> history.value = (decoded as? DecodedPayload.History)?.list ?: decodeHistory(m)
             "schedules" -> Schedules.list.value = Schedule.list(m.getJSONArray("list"))
             "voice-status" -> voiceStatus.value = VoiceStatus(
                 m.optBoolean("ready"), m.optString("installing").takeIf { !m.isNull("installing") && it.isNotEmpty() }, m.optLong("bytes"),
@@ -853,17 +975,7 @@ class Mttyd(private val url: String) {
                     )
                 }
             }
-            "usage-history" -> {
-                val list = m.getJSONArray("days")
-                fun totals(a: JSONObject?) = a?.keys()?.asSequence()?.associateWith { k ->
-                    val t = a.getJSONObject(k)
-                    UsageTotals(t.optLong("input"), t.optLong("output"), t.optLong("cacheRead"), t.optLong("cacheWrite"), t.optDouble("cost", 0.0), t.optInt("turns"))
-                } ?: emptyMap()
-                usageHistory.value = UsageHistory(
-                    (0 until list.length()).map { i -> list.getJSONObject(i).let { d -> UsageDay(d.getString("day"), totals(d.getJSONObject("agents"))) } },
-                    totals(m.optJSONObject("models")), totals(m.optJSONObject("projects")), totals(m.optJSONObject("hours")),
-                )
-            }
+            "usage-history" -> usageHistory.value = (decoded as? DecodedPayload.UsageHist)?.data ?: decodeUsageHistory(m)
             "chat-size" -> chatSize.value = ChatSize(m.optString("id"), m.optString("harness"), if (m.isNull("tokens") || !m.has("tokens")) null else m.getLong("tokens"), m.optBoolean("exact"), m.optLong("window").takeIf { it > 0 })
             "skills" -> {
                 val list = m.optJSONArray("list")
@@ -905,16 +1017,10 @@ class Mttyd(private val url: String) {
                     SearchHit(HistoryEntry(o.getString("id"), o.getString("harness"), o.optString("cwd"), o.optString("title"), o.getLong("modified")), o.optString("snippet"), o.optInt("count", 1))
                 }.distinctBy { it.entry.harness to it.entry.id }, m.optBoolean("more"))
             }
-            "repos" -> {
-                val list = m.getJSONArray("list")
-                repos.value = (0 until list.length()).map {
-                    val o = list.getJSONObject(it)
-                    Repo(o.getString("nameWithOwner"), o.getBoolean("isPrivate"), o.optString("description"))
-                }
-            }
+            "repos" -> repos.value = (decoded as? DecodedPayload.Repos)?.list ?: decodeRepos(m)
             "chat" -> {
                 // The WebSocket thread decodes the items ([decoded]); a test decodes them here.
-                val list = decoded ?: chatEntries(m.getJSONArray("items"))
+                val list = (decoded as? DecodedPayload.Chat)?.entries ?: chatEntries(m.getJSONArray("items"))
                 val reset = m.optBoolean("reset")
                 // A reset (a new transcript file) keeps the bubbles that the user sent and the transcript has not shown yet.
                 if (reset) wanted.value?.let { Timing.mark("switch:$it", "reset came (${list.size} items)") }
@@ -968,14 +1074,8 @@ class Mttyd(private val url: String) {
             "scrollbar" -> scrollbar.value = Scrollbar(m.optBoolean("mode"), m.optInt("pos"), m.optInt("hist"), m.optInt("rows"))
             "shells" -> m.getJSONArray("list").let { l -> shells.value = (0 until l.length()).map { l.getString(it) } }
             "models" -> {
-                val list = m.getJSONArray("list")
-                val efforts = m.getJSONArray("efforts")
-                models.value += m.getString("harness") to Models(
-                    (0 until list.length()).map { list.getJSONObject(it).let { o -> Model(o.getString("id"), o.getString("name"), o.optString("group"), o.optString("note"), o.optBoolean("usable", true), o.optJSONArray("efforts")?.let { e -> (0 until e.length()).map { i -> e.getString(i) } }.orEmpty(), o.has("efforts")) } },
-                    (0 until efforts.length()).map { efforts.getString(it) },
-                    m.getBoolean("ready"),
-                    m.optString("info"),
-                )
+                val parsed = (decoded as? DecodedPayload.ModelList) ?: decodeModels(m)
+                models.value += parsed.harness to parsed.data
                 usage.value = withModelName(usage.value) // a list that comes after the usage names its model too
             }
             "commands" -> {
@@ -997,7 +1097,7 @@ class Mttyd(private val url: String) {
                 events.tryEmit(a)
             }
             "trashed" -> events.tryEmit(Event.Trashed(m.getString("name"), m.getString("to")))
-            "uploaded" -> events.tryEmit(Event.Uploaded(m.getString("path")))
+            "uploaded" -> events.tryEmit(Event.Uploaded(m.getString("path"), m.optString("to").takeIf { it.isNotEmpty() && !m.isNull("to") }))
             "error" -> events.tryEmit(Event.Failed(m.getString("error")))
             "sent" -> sendState(m.getString("cid"), Send.Sent, null)
             "send-failed" -> { outbox[m.getString("cid")]?.attempt = -1; sendState(m.getString("cid"), Send.Failed, m.text("error")) }
@@ -1066,8 +1166,11 @@ class Mttyd(private val url: String) {
     /** The last chat of each session, so a switch shows it at once. mttyd then sends a reset that replaces it. */
     private val chatCache = HashMap<String, List<ChatItem>>()
 
-    /** The first message of New Chat: it went with the start (`new` with "text"). The next chat that opens shows it at once. */
-    @Volatile var firstMessage: String? = null
+    /** The first message of New Chat: it went with the start (`new` with "text" and "files"). The next chat that opens shows it at once. */
+    @Volatile var firstMessage: FirstMessage? = null
+
+    /** [shown]: the bubble text (the words and "@path" of each file that is no image); [images]: the attached pictures. */
+    data class FirstMessage(val shown: String, val images: List<String>)
 
     fun attach(name: String) {
         // The chat and the usage on screen belong to the session before: drop them, so they do not show under the new one.
@@ -1075,7 +1178,7 @@ class Mttyd(private val url: String) {
             chat.value = chatCache[name].orEmpty(); usage.value = null; working.value = null; delegates.value = emptyList()
             // A chat that New Chat started: its first message shows as a bubble on its way until the transcript line replaces it
             // (merge matches it by its words).
-            firstMessage?.let { t -> firstMessage = null; chat.value = chat.value + ChatItem.User("${PENDING}first", t, System.currentTimeMillis(), send = Send.Sending) }
+            firstMessage?.let { f -> firstMessage = null; chat.value = chat.value + ChatItem.User("${PENDING}first", f.shown, System.currentTimeMillis(), send = Send.Sending, images = f.images) }
             settling = name; settleUntil = System.currentTimeMillis() + SETTLE_MS
             // The chat of the new session is asked for at once. The terminal view attaches later, after the frame that shows the
             // new screen, and its attach follows the same session again.

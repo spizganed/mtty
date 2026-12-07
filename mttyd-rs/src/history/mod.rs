@@ -15,6 +15,7 @@
 mod acplists;
 pub mod agysub;
 mod chats;
+pub use chats::saved_title_of;
 pub mod db;
 pub mod env;
 pub mod external;
@@ -74,6 +75,7 @@ pub struct State {
     plan_version: AtomicU64,
     /// The last limits of each account (limits.json), read once: mttyd is the only writer.
     limits: Mutex<Option<Value>>,
+    limits_written: Mutex<String>,
     agy_plan: Mutex<Option<AgyPlan>>,
     titles: titles::Titles,
     acp_lists: acplists::Lists,
@@ -189,15 +191,34 @@ pub fn remember_limits(hub: &Hub, harness: &str, five: &Value, seven: &Value, at
     if !five.is_object() && !seven.is_object() {
         return;
     }
-    let mut all = kept_limits(hub);
-    if all[harness]["at"].as_i64().is_some_and(|old| at <= old) {
+    let env = Env::of(hub);
+    let snapshot = {
+        let mut g = hub.history.limits.lock().unwrap();
+        let all = g.get_or_insert_with(|| {
+            let v = crate::util::read_json(&limits_file(&env));
+            if v.is_object() { v } else { json!({}) }
+        });
+        if all[harness]["at"].as_i64().is_some_and(|old| at <= old) {
+            return;
+        }
+        let next_five = if five.is_object() { five } else { &Value::Null };
+        let next_seven = if seven.is_object() { seven } else { &Value::Null };
+        let unchanged = all[harness]["fiveHour"] == *next_five && all[harness]["sevenDay"] == *next_seven;
+        all[harness] = json!({ "fiveHour": next_five, "sevenDay": next_seven, "at": at });
+        if unchanged {
+            return;
+        }
+        all.clone()
+    };
+    let data = snapshot.to_string();
+    let mut last = hub.history.limits_written.lock().unwrap();
+    if *last == data {
         return;
     }
-    all[harness] = json!({ "fiveHour": if five.is_object() { five } else { &Value::Null }, "sevenDay": if seven.is_object() { seven } else { &Value::Null }, "at": at });
-    *hub.history.limits.lock().unwrap() = Some(all.clone());
-    let env = Env::of(hub);
     let _ = std::fs::create_dir_all(env.cache_dir());
-    let _ = crate::util::write_atomic(&limits_file(&env), all.to_string().as_bytes());
+    if crate::util::write_atomic(&limits_file(&env), data.as_bytes()).is_ok() {
+        *last = data;
+    }
 }
 
 /// The newest plan limits of an agent account, from the kept limits and the status line files of its windows: a new chat shows
@@ -247,7 +268,7 @@ pub fn set_agy_plan(hub: &Hub, plan: AgyPlan) {
     // A new answer (or a failed one) changes what a usage message shows: each reader sends its usage again.
     if old.as_ref().is_none_or(|o| o.at != plan.at || o.stale != plan.stale) {
         hub.history.plan_version.fetch_add(1, Ordering::Relaxed);
-        hub.poke.notify_waiters();
+        hub.poke();
     }
 }
 
@@ -272,7 +293,7 @@ async fn poll_plan_usage(hub: &Arc<Hub>, harness: &str) {
     // Each answer is newer than a status line that came before it, so each answer counts, even with the same numbers.
     if next.stale != old.as_ref().is_some_and(|o| o.stale) || Some(next.at) != old.as_ref().map(|o| o.at) {
         hub.history.plan_version.fetch_add(1, Ordering::Relaxed);
-        hub.poke.notify_waiters();
+        hub.poke();
     }
     if status == 200 {
         if let Some(d) = &next.data {

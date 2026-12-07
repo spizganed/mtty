@@ -236,7 +236,7 @@ pub fn js_str_or_empty(v: Option<&Value>) -> String {
 }
 
 pub fn truthy(v: Option<&Value>) -> bool {
-    v.is_some_and(crate::delegates::engine::is_truthy)
+    v.is_some_and(crate::util::is_truthy)
 }
 
 /// `Number(s || default)` as JSON: a whole number as an integer, NaN as null (JSON.stringify does that).

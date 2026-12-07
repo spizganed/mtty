@@ -240,9 +240,39 @@ pub fn run_failure(text: &str) -> Option<String> {
 }
 
 /// The titles of the sessions as the app showed them, kept by transcript id (History and Recent show them after the session ended).
+static TITLES_CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(std::path::PathBuf, crate::util::FileStamp, Value)>>> = std::sync::OnceLock::new();
+
+pub fn saved_titles_file(path: &std::path::Path) -> Value {
+    let stamp = crate::util::file_stamp(path);
+    let mut g = TITLES_CACHE.get_or_init(|| std::sync::Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((p, s, v)) = g.as_ref() {
+        if p == path && *s == stamp {
+            return v.clone();
+        }
+    }
+    let v = crate::util::read_json(path);
+    let v = if v.is_object() { v } else { json!({}) };
+    *g = Some((path.to_path_buf(), stamp, v.clone()));
+    v
+}
+
+pub fn saved_title_of(path: &std::path::Path, id: &str) -> Option<String> {
+    let stamp = crate::util::file_stamp(path);
+    let mut g = TITLES_CACHE.get_or_init(|| std::sync::Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
+    let map = match g.as_ref() {
+        Some((p, s, v)) if p == path && *s == stamp => v,
+        _ => {
+            let v = crate::util::read_json(path);
+            let v = if v.is_object() { v } else { json!({}) };
+            *g = Some((path.to_path_buf(), stamp, v));
+            &g.as_ref().unwrap().2
+        }
+    };
+    map.get(id).and_then(Value::as_str).map(str::to_string)
+}
+
 pub fn saved_titles(env: &Env) -> Value {
-    let v = crate::util::read_json(&env.cache_dir().join("session-titles.json"));
-    if v.is_object() { v } else { json!({}) }
+    saved_titles_file(&env.cache_dir().join("session-titles.json"))
 }
 
 /// The account that runs or ran each Claude Code chat: chat id to harness, from the process files of each config folder.

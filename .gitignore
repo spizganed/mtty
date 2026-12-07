@@ -9,11 +9,12 @@ app/src/main/assets/mttyd.tar
 app/src/main/assets/modules/
 app/src/main/assets/mtty-sync
 
-# Private working notes (agent logs, queue, backlog, plans): synced by mtty sync with the repo, never in git (as QuickBuds).
-/local/
+# Private working notes: synced separately, never in git.
+local/
 
-# Agent instructions: private, synced by mtty sync with the repo, never in git (as QuickBuds).
-/CLAUDE.md
+# Agent instructions: private, never in git.
+AGENTS.md
+CLAUDE.md
 /.claude/
 __pycache__/
 *.pyc

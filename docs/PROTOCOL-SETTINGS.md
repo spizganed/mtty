@@ -10,15 +10,6 @@ decoders in `Mttyd.kt` and `StorageClient.kt`.
 | `system-update` | | Runs the update of the Linux system, then of each installed agent. Progress comes as `system` (running, line, step, steps, log). |
 | `agent-install`, `agent-remove` | `id` | Installs or removes one agent. Progress comes as `agents`. |
 | `agent-login-start` | `id`, `target`, `action` | Starts the sign-in of an agent (`AGENT_LOGIN`: Codex, Grok, Cursor, Antigravity, Hermes, Oh My Pi `pi`, pi `pimono`, OpenCode) or of a Claude Code account (`claude`, `claude_<id>`) in a terminal window, then sends `created` and `agent-login`. OpenCode takes the service as `target` and `login` or `logout` as `action`. |
-| `account-login` | `id` | GitHub only: starts the browser code flow. Other ids give an error. |
-| `account-token` | `id`, `token` | Signs in with a token for a host. |
-| `account-logout` | `id` | Signs out of one host. |
-| `account-cancel` | `id` | Stops a login in progress. |
-| `account-install` | | Installs the git CLIs (`gh` and `glab`). |
-| `pi-status` | | Answers `pi-providers`. |
-| `pi-install` | | Installs Oh My Pi, then answers `pi-providers`. |
-| `pi-key` | `provider`, `key` | Saves the key of a provider, then sends `pi-providers`. |
-| `openrouter-key` | `key` | Saves the OpenRouter key and sends `models`. |
 | `oc-auth-list` | | Lists the OpenCode accounts: `ocauth-list`. |
 | `agy-usage` | | Runs `agy -p "/usage" --output-format json` and answers `agy-usage`. Also cached for `usage-all` and live chat usage. |
 | `agy-orchestrator` | | Reads Antigravity Orchestrator `planner` and `executor` from `~/.gemini/antigravity-cli/settings.json` and answers `agy-orchestrator`. |
@@ -41,7 +32,6 @@ decoders in `Mttyd.kt` and `StorageClient.kt`.
 
 | Message | Fields |
 | --- | --- |
-| `pi-providers` | `installed`, `installing`, `line`, `list`: `{ id, name, hasKey }` for each provider |
 | `agy-usage` | `ok`, `error`, `account`, `groups`: `{ name, limits: [{ label, pct, note }] }` for each model group |
 | `agy-orchestrator` | `planner`, `executor`, `planners` (list of planner strings), `executors` (list of executor strings) |
 | `agent-login` | `id`, `kind` (`terminal`), `session` | Opens the sign-in terminal session in the app |

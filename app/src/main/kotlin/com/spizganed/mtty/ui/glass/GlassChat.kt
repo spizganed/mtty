@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +38,7 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.SmartToy
-import androidx.compose.material.icons.rounded.Terminal
+
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -140,8 +141,13 @@ fun GlassChat(
     val density = androidx.compose.ui.platform.LocalDensity.current
     var topBar by remember { mutableStateOf(104.dp) }
     var bottomBar by remember { mutableStateOf(168.dp) }
+    // The working row floats over the list (GlassWorkingRow): its measured height pads the list too. 0 while it is gone.
+    var workingRow by remember { mutableStateOf(0.dp) }
     val scrollScope = androidx.compose.runtime.rememberCoroutineScope()
     var usageOpen by remember { mutableStateOf(false) }
+    // A send to a large chat whose prompt cache expired asks first (ColdCacheDialog). The answer holds for this expiry.
+    var coldResume by remember { mutableStateOf<ColdResume?>(null) }
+    var coldAsked by remember(name) { mutableStateOf<Long?>(null) }
     androidx.activity.compose.BackHandler(enabled = usageOpen) { usageOpen = false }
     // The plan usage comes from mttyd's poll: ask for a fresh answer when the screen opens.
     LaunchedEffect(usageOpen) { if (usageOpen) { mttyd.send("usage-refresh"); mttyd.send("usage-history", "days" to USAGE_HISTORY_DAYS) } }
@@ -168,31 +174,39 @@ fun GlassChat(
             contentKey = { it.name }, label = "chatSwitch",
         ) { shown ->
             // The chat in front shares the rows of this screen (one steadyItems); a chat that slides out keeps its last rows.
-            GlassChatRows(mttyd, shown, attached, items, current = attached == shown.name && shown.name == name, working.takeIf { attached == shown.name }, sessions.firstOrNull { it.name == shown.name }?.busy == true, topBar, bottomBar, sessions.firstOrNull { it.name == shown.name }?.window)
+            GlassChatRows(mttyd, shown, attached, items, current = attached == shown.name && shown.name == name, topBar, bottomBar, workingRow, sessions.firstOrNull { it.name == shown.name }?.window)
         }
         // Scrolled up: a button above the composer goes back to the newest message and pins the chat again.
+        val canScrollForward by remember(list) { androidx.compose.runtime.derivedStateOf { list.canScrollForward } }
         AnimatedVisibility(
-            !pinned && list.canScrollForward, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomBar + 8.dp),
+            !pinned && canScrollForward, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomBar + 8.dp + workingRow),
             enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.scaleIn(GlassMotion.settle(), 0.6f),
             exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.scaleOut(GlassMotion.fade(), 0.6f),
         ) {
             GlassIconButton(Icons.Rounded.ArrowDownward, "Back to the newest message", { pinned = true; scrollScope.launch { list.animateScrollToItem(Int.MAX_VALUE) } })
         }
         // The scroll edge effect under the bars (Apple: instead of a solid color under controls). The top one covers the whole top bar, so no text shows above the title.
-        Box(Modifier.fillMaxWidth().height(topBar + GlassTokens.gap).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
-        Box(Modifier.fillMaxWidth().height(110.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content.copy(alpha = 0.85f)))))
+        val topFade = remember(p.content) { Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f))) }
+        val bottomFade = remember(p.content) { Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content.copy(alpha = 0.85f))) }
+        Box(Modifier.fillMaxWidth().height(topBar + GlassTokens.gap).align(Alignment.TopCenter).background(topFade))
+        Box(Modifier.fillMaxWidth().height(bottomBar + GlassTokens.gap).align(Alignment.BottomCenter).background(bottomFade))
+        // "Thinking" above the composer, outside the blur source of the list: its spinner and shimmer redraw only this row.
+        GlassWorkingRow(
+            items, working.takeIf { attached == name }, sessions.firstOrNull { it.name == name }?.busy == true,
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = GlassTokens.margin, end = GlassTokens.margin, bottom = bottomBar + GlassTokens.gap)
+                .onSizeChanged { workingRow = with(density) { it.height.toDp() } },
+        )
         // All subagents used in this session (native + cross-harness delegates). The button stays visible once any subagent ran;
         // the badge shows only the count of subagents currently working.
         val delegates by mttyd.delegates.collectAsState()
         val subagents = remember(items, delegates) { sessionSubagents(items, delegates) }
-        val workingSubagents = subagents.count { it.working }
+        val workingSubagents = remember(subagents) { subagents.count { it.working } }
         // Local servers: ports of this chat and registered services that answer now. The pill shows for one or more live ones.
         val localServers = rememberLocalServers(items)
-        val liveServers = localServers.filter { it.running }
+        val liveServers = remember(localServers) { localServers.filter { it.running } }
+        val shells = remember(items, session) { backgroundTasks(items, session) }
         var serversOpen by remember { mutableStateOf(false) }
         val serversContext = androidx.compose.ui.platform.LocalContext.current
-        // The caps say if this chat has a terminal (canOpenTerminal).
-        val terminal = canOpenTerminal(session)
         var subagentsOpen by remember { mutableStateOf(false) }
         // The top: the sessions button, the title in a glass capsule, the buttons. The terminal draws the same bar (GlassSessionTop).
         run {
@@ -213,7 +227,6 @@ fun GlassChat(
                 // More: the actions with no button of their own.
                 if (onOpenApp != null) GlassOpenAppButton(onOpenApp)
                 GlassUsageButton(usage, onClick = { usageOpen = true })
-                if (terminal) GlassSwitchButton(Icons.Rounded.Terminal, "Switch to Terminal", onTerminal)
                 // Local servers: one live server and nothing stopped opens at once; a long press or more servers open the list.
                 AnimatedVisibility(
                     liveServers.isNotEmpty(),
@@ -259,7 +272,7 @@ fun GlassChat(
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomBar = with(density) { it.height.toDp() } }
                 .navigationBarsPadding()
-                .padding(horizontal = GlassTokens.margin, vertical = 8.dp),
+                .padding(horizontal = GlassTokens.margin, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
         ) {
             // The sign-in of the agent (the Claude Code login screen, or an ACP agent over ACP): the sign-in sheet opens by itself.
@@ -276,8 +289,10 @@ fun GlassChat(
             val updating = update != null && agents.firstOrNull { it.id == update.agent }?.busy != null
             // No internet: the agents that use a cloud service cannot reach it. Without this line the chat only waits.
             val online by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).syncNetwork.online.collectAsState()
+            val cardShape = RoundedCornerShape(GlassTokens.groupRadius)
+            val cardBorder = if (p.content.red < 0.5f) GlassTokens.sheetBorder else p.separator
             GlassReveal(!online) {
-                Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
+                Row(Modifier.fillMaxWidth().clip(cardShape).background(p.group, cardShape).border(1.dp, cardBorder, cardShape).padding(GlassTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
                     Icon(Icons.Rounded.CloudOff, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
                     Text("No internet. Agents that use a cloud service wait until the phone is online again.", style = GlassTokens.footnote, color = p.label)
                 }
@@ -285,7 +300,7 @@ fun GlassChat(
             // The last update stays drawn while the banner closes (the update is gone, or Not Now).
             var shownUpdate by remember { mutableStateOf(update) }
             if (update != null) shownUpdate = update
-            GlassReveal(update != null && !updateHidden) { shownUpdate?.let { update -> Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassReveal(update != null && !updateHidden) { shownUpdate?.let { update -> Column(Modifier.fillMaxWidth().clip(cardShape).background(p.group, cardShape).border(1.dp, cardBorder, cardShape).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${update.name} ${update.version} Is Ready", style = GlassTokens.headline, color = p.label)
                 Text(
                     if (updating) "Updating. The next chat uses the new version." else "This chat runs ${update.have}. The update applies to the next chat.",
@@ -304,9 +319,9 @@ fun GlassChat(
                 enter = slideInVertically(GlassMotion.settle()) { it / 2 } + fadeIn(GlassMotion.fade()),
                 exit = slideOutVertically(GlassMotion.fade(Motion.SCREEN)) { it / 2 } + fadeOut(GlassMotion.fade()),
             ) { lastPrompt?.let { PermissionCard(it, mttyd, onTerminal) } }
-            val shells = backgroundTasks(items, session)
-            // The shells pill sits above the composer in the same glass.
-            val pill = Modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.chip).glass(RoundedCornerShape(50)).clip(RoundedCornerShape(50))
+            // The shells pill sits above the composer in a flat surface matching the banners.
+            val pillShape = RoundedCornerShape(50)
+            val pill = Modifier.pressScale(GlassMotion.PRESS_PILL).heightIn(min = GlassTokens.chip).clip(pillShape).background(p.group, pillShape).border(1.dp, cardBorder, pillShape)
             GlassReveal(shells.isNotEmpty()) {
                 Row(Modifier.animateContentSize(GlassMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(
@@ -329,11 +344,30 @@ fun GlassChat(
                 onOpenImage = { viewing = it },
                 onVoiceMode = { voiceMode = true },
                 onSent = { pinned = true },
+                beforeSend = { text, files, send ->
+                    val cold = coldCacheTokens(usage, System.currentTimeMillis() / 1000)
+                    if (cold != null && usage?.cache?.expiresAt != coldAsked) coldResume = ColdResume(cold, text, files, send) else send()
+                },
             )
         }
         // The errors of the agent show over the composer.
         snackbar?.let { GlassSnackbarHost(it, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomBar)) }
         subagentOpen?.let { t -> SubagentScreen(t) { subagentOpen = null } }
+        coldResume?.let { c ->
+            ColdCacheDialog(
+                c.tokens,
+                onFresh = {
+                    coldResume = null
+                    val s = session ?: return@ColdCacheDialog
+                    val text = (listOf(c.text) + c.files.map { "@$it" }).filter { it.isNotBlank() }.joinToString(" ")
+                    movedFrom = sessions.map { it.name }.toSet()
+                    mttyd.send("new", "cwd" to s.path, "harness" to s.window, "text" to text, *(if (moveLaunch.headlessFor(s.window)) arrayOf("headless" to true) else emptyArray()))
+                    state.draft = ""; attachments.clear()
+                },
+                onResume = { coldAsked = usage?.cache?.expiresAt; coldResume = null; c.send() },
+                onDismiss = { coldResume = null },
+            )
+        }
         if (voiceMode) {
             val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
             val newest = items.lastOrNull { it is ChatItem.Reply && it.id != "live" } as ChatItem.Reply?
@@ -343,7 +377,7 @@ fun GlassChat(
                 onSend = { text -> pinned = true; mttyd.sendMessage(text, emptyList(), text) },
             ) { voiceMode = false }
         }
-        GlassSheet(shellsOpen, onDismiss = { shellsOpen = false }) { _ -> GlassShells(backgroundTasks(items, session)) }
+        GlassSheet(shellsOpen, onDismiss = { shellsOpen = false }) { _ -> GlassShells(shells) }
         GlassSheet(modelOpen, onDismiss = { modelOpen = false }) { _ ->
             GlassModels(
                 mttyd, session?.window.orEmpty(), usage, modelsFor(models, session?.window), sessionEfforts(session?.window, session?.caps, usage?.modelId, models), session?.mode,
@@ -379,11 +413,15 @@ private fun GlassTaskClock(task: ChatItem.Tool, p: GlassTokens.Palette) {
 /** The cat button of a bubble: it opens the app on this session. The Glass chat and the Glass terminal bar show it. */
 @Composable
 internal fun GlassOpenAppButton(onOpenApp: () -> Unit) {
+    val p = glassPalette()
+    val shape = RoundedCornerShape(12.dp)
+    val stroke = if (p.content.red < 0.5f) GlassTokens.sheetBorder else p.separator
     Box(
-        Modifier.pressScale().size(GlassTokens.hit).glass(CircleShape).clickable(role = Role.Button, onClickLabel = "Open mtty", onClick = onOpenApp)
+        Modifier.pressScale().size(GlassTokens.hit).clip(shape).background(p.group, shape).border(1.dp, stroke, shape)
+            .clickable(role = Role.Button, onClickLabel = "Open mtty", onClick = onOpenApp)
             .semantics { contentDescription = "Open mtty" },
         contentAlignment = Alignment.Center,
-    ) { LogoHead(20, glassPalette().label) }
+    ) { LogoHead(20, p.label) }
 }
 
 /** The colors of the Glass style for the current system look. */

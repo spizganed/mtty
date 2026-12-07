@@ -17,7 +17,6 @@ pub struct Env {
 /// One Claude Code account of the Usage page: the main one and each `claude-accounts.json` entry.
 #[derive(Clone, Debug)]
 pub struct Account {
-    pub id: String,
     pub harness: String,
     pub name: String,
     pub signed_in: bool,
@@ -179,9 +178,9 @@ impl Env {
 
     /// The main account and each account of claude-accounts.json.
     pub fn claude_accounts(&self) -> Vec<Account> {
-        let mut list = vec![("main".to_string(), "claude".to_string(), "Main".to_string())];
-        list.extend(self.accounts_file().into_iter().map(|(id, name, _)| (id.clone(), format!("claude_{id}"), name)));
-        list.into_iter().map(|(id, harness, name)| Account { signed_in: self.claude_signed_in(&harness), id, harness, name }).collect()
+        let mut list = vec![("claude".to_string(), "Main".to_string())];
+        list.extend(self.accounts_file().into_iter().map(|(id, name, _)| (format!("claude_{id}"), name)));
+        list.into_iter().map(|(harness, name)| Account { signed_in: self.claude_signed_in(&harness), harness, name }).collect()
     }
 
     /// The transcript that the bridge of a chat-only window writes (all of the chat, or only its notes when the agent has its

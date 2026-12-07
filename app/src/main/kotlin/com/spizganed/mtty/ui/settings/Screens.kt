@@ -184,7 +184,7 @@ private fun NotificationSettings(launch: LaunchPrefs) {
     GlassGroup(header = "Alerts", footer = "An alert shows when an agent finishes or asks you something, also with the screen off.") {
         row {
             GlassRow("Notifications", icon = I.Notifications, value = if (notify) "Allowed" else "Blocked", destructive = !notify,
-                detail = if (notify) null else "Allow them, or you miss the end of a long job.", chevron = true) { openSystem(false) }
+                detail = if (notify) null else "Allow them, or you miss the end of a long job.", chevron = true, detailLines = 1) { openSystem(false) }
         }
     }
     GlassGroup(header = "Bubbles", footer = if (bubblesOn && !allowed) "Android blocks bubbles for mtty. Allow them, or turn chat bubbles off." else "Tap an alert to open the chat as a floating window over other apps.") {
@@ -195,19 +195,19 @@ private fun NotificationSettings(launch: LaunchPrefs) {
 
 /** The way to the Voice page: voice mode, dictation and the voice that reads aloud. */
 private fun GlassGroupScope.voiceRows(launch: LaunchPrefs, onOpen: () -> Unit) {
-    row { GlassRow("Voice", detail = "Voice mode, dictation and the Doosha voice.", icon = Icons.Rounded.RecordVoiceOver, chevron = true, onClick = onOpen) }
+    row { GlassRow("Voice", detail = "Voice mode, dictation and the Doosha voice.", icon = Icons.Rounded.RecordVoiceOver, chevron = true, detailLines = 1, onClick = onOpen) }
 }
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String, val icon: ImageVector) {
-    Appearance("Appearance", Icons.Rounded.Palette), Agents("Agents", Icons.Rounded.SmartToy), Accounts("GitHub and GitLab", Icons.Rounded.Key),
+    Appearance("Appearance", Icons.Rounded.Palette), Agents("Agents", Icons.Rounded.SmartToy), 
     Claude("Claude Code accounts", Icons.Rounded.Key), OpenCode("OpenCode accounts", Icons.Rounded.Key), Windows("Terminal", Icons.Rounded.Terminal),
     Notifications("Alerts and bubbles", Icons.Rounded.Notifications), Models("Models", Icons.Rounded.AutoAwesome),
-    Providers("Cloud providers", Icons.Rounded.Cloud), Backup("Backup and restore", Icons.Rounded.Save),
+    Backup("Backup and restore", Icons.Rounded.Save),
     Tunnel("Tunnel", Icons.Rounded.VpnLock), Desktop("Desktop", Icons.Rounded.DesktopWindows), Tools("Developer tools", Icons.Rounded.Build),
-    Linux("Linux systems", Icons.Rounded.Layers), Permissions("Permissions", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
+    Linux("Linux systems", Icons.Rounded.Layers), Permissions("Permissions & Setup", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
     ChildLimit("Child process limit", Icons.Rounded.AccountTree), Schedules("Scheduled chats", Icons.Rounded.Schedule),
-    MttySync("mtty sync", Icons.Rounded.Sync), Adb("Always-on ADB", Icons.Rounded.Adb), Pi("Pi providers", Icons.Rounded.Key), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy), Voice("Voice", Icons.Rounded.RecordVoiceOver),
+    MttySync("mtty sync", Icons.Rounded.Sync), Adb("Always-on ADB", Icons.Rounded.Adb), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy), Voice("Voice", Icons.Rounded.RecordVoiceOver),
     Skills("Skills", Icons.Rounded.AutoAwesome), Skill("Skill", Icons.Rounded.AutoAwesome), ErrorLogs("Errors and logs", Icons.Rounded.Warning),
     Mcp("MCP servers", Icons.Rounded.Dns), McpServer("MCP server", Icons.Rounded.Dns), AgentConfig("CLI settings", Icons.Rounded.Settings),
 }
@@ -218,7 +218,7 @@ private fun RestartMttydRow() {
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as App
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var state by remember { mutableStateOf<String?>(null) }
-    GlassRow("Restart the Chat Service", detail = "mttyd, the service behind every chat. The sessions keep running.", icon = Icons.Rounded.Refresh, value = state) {
+    GlassRow("Restart mttyd", detail = "The service behind every chat. Sessions keep running.", icon = Icons.Rounded.Refresh, value = state, detailLines = 1) {
         if (state == "Restarting…") return@GlassRow
         state = "Restarting…"
         scope.launch {
@@ -242,10 +242,6 @@ fun SettingsScreen(
     models: Map<String, Models>,
     hidden: Map<String, Set<String>>,
     onToggle: (String, String) -> Unit,
-    pi: PiProviders?,
-    onPiInstall: () -> Unit,
-    onPiKey: (String, String) -> Unit,
-    onOpenRouterKey: (String) -> Unit,
     onAbout: () -> Unit,
     onServices: () -> Unit,
     onKeys: () -> Unit,
@@ -262,7 +258,7 @@ fun SettingsScreen(
     // A page opened from another page (an agent's accounts from Agents) goes back to that page.
     // A stack: Agents, an agent, its accounts goes back one page at a time.
     var from by rememberSaveable { mutableStateOf(emptyList<SettingsPage>()) }
-    // Glass keeps Settings open as a tab: a later start page (Desktop from Tools) opens over it.
+    // Glass keeps Settings open as a tab: a later start page (Desktop from the drawer) opens over it.
     // A page that another tab opened: Back goes to that tab, not to the Settings list.
     var external by rememberSaveable { mutableStateOf(false) }
     // The scroll place of each page on the stack: Back shows the page where the user left it. A page that Back leaves forgets it,
@@ -285,10 +281,9 @@ fun SettingsScreen(
     fun openFrom(parent: SettingsPage, p: SettingsPage) { forward = true; from = from + parent; page = p }
     val pageBack = rememberBackPreview(page != null, page) { back() }
     val reduced = Motion.reduced()
-    val accounts by mttyd.accountSetup.accounts.collectAsState()
     val claudeAccounts by mttyd.accountSetup.claudeAccounts.collectAsState()
     val agents by mttyd.agentSetup.agents.collectAsState()
-    LaunchedEffect(Unit) { mttyd.accountSetup.refresh(); mttyd.agentSetup.refreshAgents(); mttyd.accountSetup.refreshClaude() }
+    LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents(); mttyd.accountSetup.refreshClaude() }
     // The list keeps its place while a page shows, also across About and the other screens ([listScroll] lives in Main).
     // Each page starts at its top. A page slides in from the right; Back slides it out.
     androidx.compose.animation.AnimatedContent(
@@ -301,7 +296,9 @@ fun SettingsScreen(
     ) { shown ->
     Box(Modifier.backPreview(pageBack, shown)) {
     val skillName = mttyd.skills.collectAsState().value?.list?.firstOrNull { it.path == skillPath }?.name
-    if (shown == SettingsPage.ErrorLogs) LogsScreen(onBack = { back() }) else ScreenFrame(when (shown) {
+    if (shown == SettingsPage.ErrorLogs) LogsScreen(onBack = { back() })
+    else if (shown == SettingsPage.Guide) FirstStartGuide(mttyd) { back() }
+    else ScreenFrame(when (shown) {
         SettingsPage.Agent -> agents.firstOrNull { it.id == agentId }?.name ?: "Agent"
         SettingsPage.Skills -> "${agents.firstOrNull { it.id == agentId }?.name ?: "Agent"} Skills"
         SettingsPage.Skill -> skillName ?: "Skill"
@@ -316,14 +313,14 @@ fun SettingsScreen(
                 null -> {
                     val have = agents.filter { it.installed }.size
                     GlassGroup {
-                        row { GlassRow("Appearance", icon = Icons.Rounded.Palette, value = AppTheme.mode.label, chevron = true) { page = SettingsPage.Appearance } }
+                        row { GlassRow("Appearance", "Theme, UI scale, glass blur, effort style", icon = Icons.Rounded.Palette, value = AppTheme.mode.label, chevron = true, detailLines = 1) { page = SettingsPage.Appearance } }
                         row { GlassRow("Terminal", icon = Icons.Rounded.Terminal, chevron = true) { page = SettingsPage.Windows } }
                         row { GlassRow("Alerts and bubbles", icon = Icons.Rounded.Notifications, chevron = true) { page = SettingsPage.Notifications } }
                     }
                     GlassGroup {
-                        row { GlassRow("Agents", icon = Icons.Rounded.SmartToy, value = if (have > 0) "$have" else null, chevron = true) { page = SettingsPage.Agents } }
+                        row { GlassRow("Agents", "Install, update, and sign in to CLI agents", icon = Icons.Rounded.SmartToy, value = if (have > 0) "$have" else null, chevron = true, detailLines = 1) { page = SettingsPage.Agents } }
                         row { GlassRow("Accounts", icon = Icons.Rounded.Key, chevron = true) { page = SettingsPage.AllAccounts } }
-                        row { GlassRow("Models", icon = Icons.Rounded.AutoAwesome, chevron = true) { modelsOf = null; page = SettingsPage.Models } }
+                        row { GlassRow("Models", "Choose which models appear in the picker", icon = Icons.Rounded.AutoAwesome, chevron = true, detailLines = 1) { modelsOf = null; page = SettingsPage.Models } }
                         row { GlassRow("Scheduled chats", icon = Icons.Rounded.Schedule, chevron = true) { page = SettingsPage.Schedules } }
                         row { GlassRow("Voice", icon = Icons.Rounded.RecordVoiceOver, chevron = true) { page = SettingsPage.Voice } }
                     }
@@ -334,24 +331,23 @@ fun SettingsScreen(
                     // Only with the agentADB module: ADB is for pp, and the module install opens its page.
                     val adbModule = remember(page) { MODULES.firstOrNull { it.id == "agentadb" }?.let { (ctx.applicationContext as App).userland.moduleInstalled(it) } == true }
                     GlassGroup {
-                        row { GlassRow("Linux systems", icon = Icons.Rounded.Layers, value = userlandNow?.label?.substringBefore(' '), chevron = true) { page = SettingsPage.Linux } }
-                        row { GlassRow("Permissions", icon = Icons.Rounded.Lock, chevron = true) { page = SettingsPage.Permissions } }
+                        row { GlassRow("Linux Systems", "Manage distros and root filesystem", icon = Icons.Rounded.Layers, value = userlandNow?.label?.substringBefore(' '), chevron = true, detailLines = 1) { page = SettingsPage.Linux } }
+                        row { GlassRow("Permissions & Setup", "Battery, notifications, and First-Start Guide", icon = Icons.Rounded.Lock, chevron = true, detailLines = 1) { page = SettingsPage.Permissions } }
                         if (adbModule) row { GlassRow("Always-on ADB", icon = Icons.Rounded.Adb, chevron = true) { page = SettingsPage.Adb } }
-                        row { GlassRow("Servers", icon = Icons.Rounded.Dns, chevron = true, onClick = onServices) }
-                        row { GlassRow("Tunnel", icon = Icons.Rounded.VpnLock, chevron = true) { page = SettingsPage.Tunnel } }
-                        row { GlassRow("Desktop", icon = Icons.Rounded.DesktopWindows, chevron = true) { page = SettingsPage.Desktop } }
-                        row { GlassRow("Developer tools", icon = Icons.Rounded.Build, chevron = true) { page = SettingsPage.Tools } }
+                        row { GlassRow("Servers", "Background services and local web servers", icon = Icons.Rounded.Dns, chevron = true, detailLines = 1, onClick = onServices) }
+                        row { GlassRow("Tunnel", "Tailscale, WireGuard, and remote access", icon = Icons.Rounded.VpnLock, chevron = true, detailLines = 1) { page = SettingsPage.Tunnel } }
+                        row { GlassRow("Desktop", "Launch KDE Plasma or XFCE on-device", icon = Icons.Rounded.DesktopWindows, chevron = true, detailLines = 1) { page = SettingsPage.Desktop } }
+                        row { GlassRow("Developer Tools", "Android SDK builds and agentADB", icon = Icons.Rounded.Build, chevron = true, detailLines = 1) { page = SettingsPage.Tools } }
                     }
                     GlassGroup {
                         row { GlassRow("mtty sync", icon = Icons.Rounded.Sync, chevron = true) { page = SettingsPage.MttySync } }
-                        row { GlassRow("Backup and restore", icon = Icons.Rounded.Save, value = if (lastBackup > 0) backupTime(lastBackup) else "Never", chevron = true) { page = SettingsPage.Backup } }
+                        row { GlassRow("Backup and Restore", "Encrypted local and cloud backups", icon = Icons.Rounded.Save, value = if (lastBackup > 0) backupTime(lastBackup) else "Never", chevron = true, detailLines = 1) { page = SettingsPage.Backup } }
                     }
                     GlassGroup {
                         row { GlassRow("Errors and logs", icon = Icons.Rounded.Warning, chevron = true) { page = SettingsPage.ErrorLogs } }
                         row { RestartMttydRow() }
                     }
                     GlassGroup {
-                        row { GlassRow("Setup guide", icon = Icons.Rounded.Checklist, chevron = true) { page = SettingsPage.Guide } }
                         row { GlassRow("About mtty", icon = Icons.Rounded.Info, chevron = true, onClick = onAbout) }
                     }
                 }
@@ -365,29 +361,16 @@ fun SettingsScreen(
                     val ink = glassPaletteOf().label
                     fun mark(b: String): (@Composable () -> Unit)? = if (hasBrandIcon(b)) ({ BrandIcon(b, ink, 24.dp) }) else null
                     val claudeRow = "claude" in installedAgents || agents.isEmpty()
-                    val piRow = "pi" in installedAgents || "pimono" in installedAgents
-                    if (claudeRow || "opencode" in installedAgents || piRow) GlassGroup(header = "Agents", footer = "Each agent keeps its own logins and keys.") {
+                    if (claudeRow || "opencode" in installedAgents) GlassGroup(header = "Agents", footer = "Each agent keeps its own logins and keys.") {
                         if (claudeRow) row {
                             val on = claudeAccounts.count { it.signedIn }
                             GlassRow("Claude Code", copy = false, leading = mark("claude"), chevron = true,
-                                detail = if (claudeAccounts.isEmpty()) "No account yet" else "$on of ${claudeAccounts.size} accounts signed in") { openFrom(SettingsPage.AllAccounts, SettingsPage.Claude) }
+                                detail = if (claudeAccounts.isEmpty()) "No account yet" else "$on of ${claudeAccounts.size} accounts signed in", detailLines = 1) { openFrom(SettingsPage.AllAccounts, SettingsPage.Claude) }
                         }
                         if ("opencode" in installedAgents) row {
-                            GlassRow("OpenCode", copy = false, leading = mark("opencode"), chevron = true, detail = "Connected services and keys") { openFrom(SettingsPage.AllAccounts, SettingsPage.OpenCode) }
-                        }
-                        if (piRow) row {
-                            GlassRow("Pi Providers", leading = mark("pimono"), chevron = true, detail = "API keys for pi and Oh My Pi") { openFrom(SettingsPage.AllAccounts, SettingsPage.Pi) }
+                            GlassRow("OpenCode", copy = false, leading = mark("opencode"), chevron = true, detail = "Connected services and keys", detailLines = 1) { openFrom(SettingsPage.AllAccounts, SettingsPage.OpenCode) }
                         }
                     }
-                    val git = accounts.filter { it.installed }
-                    if (git.isNotEmpty()) GlassGroup(header = "Code Hosting", footer = "Agents use these logins to clone, push and open pull requests.") {
-                        row {
-                            val users = git.filter { it.user != null }.joinToString(" · ") { "${it.name}: ${it.user}" }
-                            GlassRow("GitHub and GitLab", leading = mark("github"), chevron = true, detail = users.ifEmpty { "Not signed in" }) { openFrom(SettingsPage.AllAccounts, SettingsPage.Accounts) }
-                        }
-                    }
-                    SectionTitle("Model Providers")
-                    OpenRouterSettings(models["openrouter"]?.ready == true, onOpenRouterKey)
                 }
                 SettingsPage.Agents -> AgentsPanel(mttyd, agents) { a -> agentId = a.id; openFrom(SettingsPage.Agents, SettingsPage.Agent) }
                 SettingsPage.Agent -> agents.firstOrNull { it.id == agentId }?.let { a ->
@@ -396,7 +379,6 @@ fun SettingsScreen(
                         onAccounts = when (a.id) {
                             "claude" -> { { openFrom(SettingsPage.Agent, SettingsPage.Claude) } }
                             "opencode" -> { { openFrom(SettingsPage.Agent, SettingsPage.OpenCode) } }
-                            "pi", "pimono" -> { { openFrom(SettingsPage.Agent, SettingsPage.Pi) } }
                             else -> null
                         },
                         onModels = { modelsOf = a.id; openFrom(SettingsPage.Agent, SettingsPage.Models) },
@@ -415,8 +397,6 @@ fun SettingsScreen(
                 SettingsPage.Mcp -> agentId?.let { id -> McpListPage(mttyd, id) { n -> mcpName = n; openFrom(SettingsPage.Mcp, SettingsPage.McpServer) } }
                 SettingsPage.McpServer -> agentId?.let { id -> McpEditPage(mttyd, id, mcpName) { back() } }
                 SettingsPage.AgentConfig -> agentId?.let { id -> AgentConfigPage(mttyd, id) }
-                SettingsPage.Pi -> PiProvidersSettings(pi, onPiInstall, onPiKey)
-                SettingsPage.Accounts -> AccountsPanel(mttyd, accounts)
                 SettingsPage.Claude -> ClaudeAccountsPanel(mttyd, claudeAccounts)
                 SettingsPage.OpenCode -> OpenCodeAccounts(mttyd)
                 SettingsPage.Windows -> {
@@ -441,52 +421,26 @@ fun SettingsScreen(
                 SettingsPage.Chat -> GlassGroup { voiceRows(launch) { page = SettingsPage.Voice } }
                 SettingsPage.Linux -> LinuxSystemsPanel()
                 SettingsPage.Permissions -> {
-                    // The same items as the setup guide.
+                    // Step 1 of the first-start guide shows the same items.
                     KeepAliveItems(childRow = false)
                     val off = childLimitOff(androidx.compose.ui.platform.LocalContext.current)
                     if (Build.VERSION.SDK_INT >= 31) {
                         GlassGroup { row { GlassRow("Child process limit", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, value = if (off) "Off" else "On", chevron = true) { openFrom(SettingsPage.Permissions, SettingsPage.ChildLimit) } } }
                     }
+                    GlassGroup(header = "Setup") {
+                        row { GlassRow("First-Start Guide", "Permissions, Linux system, and first agent", icon = Icons.Rounded.Checklist, chevron = true, detailLines = 1) { openFrom(SettingsPage.Permissions, SettingsPage.Guide) } }
+                        row { GlassRow("More guides", icon = Icons.Rounded.MenuBook, chevron = true, onClick = onGuides) }
+                    }
                 }
                 SettingsPage.ChildLimit -> ChildLimitPanel()
-                SettingsPage.Guide -> { SetupGuidePanel { openFrom(SettingsPage.Guide, SettingsPage.Linux) }; GlassGroup { row { GlassRow("More guides", icon = Icons.Rounded.MenuBook, chevron = true, onClick = onGuides) } } }
+                SettingsPage.Guide -> Unit // FirstStartGuide draws its own frame
                 SettingsPage.Models -> {
                     // A chat-only agent writes its list when its first chat starts: ask again when the page opens.
                     LaunchedEffect(Unit) { mttyd.harness.value.forEach { mttyd.send("models", "harness" to it) } }
                     var open by remember { mutableStateOf(emptySet<String>()) }
                     models.filter { (h, m) -> m.list.isNotEmpty() && !h.startsWith("claude_") && modelsOf.let { it == null || h in modelSources(it) } }.forEach { (harness, m) ->
-                        val long = m.list.size > 8
-                        val shownAll = !long || harness in open
-                        val on = m.list.count { it.id !in hidden[harness].orEmpty() }
-                        GlassGroup(header = if (long) null else harnessLabel(harness), footer = listOf(m.info, "Models with a checkmark show in the model sheet.").filter { it.isNotBlank() }.joinToString(" ")) {
-                            // The head row of a long list: the mark of the agent, how many models are on, and a tap that opens or closes the list.
-                            if (long) row {
-                                val ink = glassPaletteOf().label
-                                GlassRow(
-                                    harnessLabel(harness), copy = false, detail = if (shownAll) "Tap to hide the list" else "Tap to show all ${m.list.size} models", value = "$on on",
-                                    leading = brandOfHarness(harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, ink, 24.dp) } },
-                                    trailing = { Icon(if (shownAll) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, Modifier.size(22.dp), tint = glassPaletteOf().secondary) },
-                                ) { open = if (harness in open) open - harness else open + harness }
-                            }
-                            if (shownAll) m.list.forEach { model ->
-                                row {
-                                    val picked = model.id !in hidden[harness].orEmpty()
-                                    GlassRow(
-                                        model.name, copy = false, detail = listOf(model.group, model.note, if (model.usable) "" else "OpenCode harness only").filter { it.isNotEmpty() }.joinToString(" · "),
-                                        enabled = model.usable || picked, onClick = { onToggle(harness, model.id) },
-                                        trailing = { if (picked) Icon(Icons.Rounded.Check, "In the model sheet", Modifier.size(22.dp), tint = glassPaletteOf().label) },
-                                    )
-                                }
-                            }
-                        }
+                        ModelsGroup(harness, m, hidden[harness].orEmpty(), harness in open, { open = if (harness in open) open - harness else open + harness }) { onToggle(harness, it) }
                     }
-                }
-                SettingsPage.Providers -> {
-                    SectionTitle("Model Providers")
-                    OpenRouterSettings(models["openrouter"]?.ready == true, onOpenRouterKey)
-
-                    SectionTitle("Pi providers")
-                    PiProvidersSettings(pi, onPiInstall, onPiKey)
                 }
                 SettingsPage.Backup -> BackupSettings()
                 SettingsPage.MttySync -> MttySyncSettings()
@@ -556,79 +510,6 @@ fun AboutScreen(onBack: () -> Unit) {
         }
     }
 }
-
-/** The pi harness for cloud providers: install pi once, then set a key for each provider. The key stays on the phone, in the pi settings. */
-@Composable
-private fun PiProvidersSettings(pi: PiProviders?, onInstall: () -> Unit, onKey: (String, String) -> Unit) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    var keyFor by remember { mutableStateOf<PiProvider?>(null) }
-    GlassGroup(footer = "Add an API key to use the models of a provider in Oh My Pi and pi. Tap a provider to set its key.") {
-        when {
-            pi == null -> row { GlassRow("Waiting for mttyd", enabled = false) }
-            pi.installing -> row { GlassRow("Installing Oh My Pi", detail = pi.line, trailing = { WorkingSpinner() }) }
-            !pi.installed -> row { GlassActionRow("Install Oh My Pi", onClick = onInstall) }
-            else -> pi.list.forEach { p ->
-                row {
-                    GlassRow(
-                        p.name, copy = false, leading = brandMark(p.name), detail = if (p.hasKey) "Key set" else "No key", onLongClick = if (p.hasKey) ({ onKey(p.id, "") }) else null,
-                        trailing = { if (p.hasKey) GlassButton("Remove", icon = androidx.compose.material.icons.Icons.Rounded.Delete) { onKey(p.id, "") } },
-                        chevron = true,
-                    ) { keyFor = p }
-                }
-            }
-        }
-    }
-    keyFor?.let { p ->
-        var key by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { keyFor = null },
-            title = { Text("${p.name} key") },
-            text = {
-                GlassField(
-                    key, { key = it.trim() }, Modifier.fillMaxWidth(),
-                    label = { Text("Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                )
-            },
-            confirmButton = { GlassAlertButton("Save", main = true, enabled = key.length >= 8) { onKey(p.id, key); keyFor = null } },
-            dismissButton = { GlassAlertButton("Cancel") { keyFor = null } },
-        )
-    }
-}
-
-/** One box for the OpenRouter key. It unlocks the free OpenRouter models in Claude Code and the OpenRouter provider in pi. */
-@Composable
-private fun OpenRouterSettings(hasKey: Boolean, onKey: (String) -> Unit) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    var asking by remember { mutableStateOf(false) }
-    GlassGroup(footer = "One key for many models, free ones too (openrouter.ai).") {
-        row {
-            val ink = glassPaletteOf().label
-            GlassRow("OpenRouter", copy = false, value = if (hasKey) "Key set" else "No key", leading = if (hasBrandIcon("openrouter")) ({ BrandIcon("openrouter", ink, 24.dp) }) else null)
-        }
-        row { GlassActionRow(if (hasKey) "Change the Key" else "Add a Key", icon = androidx.compose.material.icons.Icons.Rounded.Key) { asking = true } }
-        if (hasKey) row { GlassActionRow("Remove the key", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true) { onKey("") } }
-    }
-    if (asking) {
-        var key by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { asking = false },
-            title = { Text("OpenRouter key") },
-            text = {
-                val clipboard = LocalContext.current.getSystemService(android.content.ClipboardManager::class.java)
-                Column {
-                    GlassField(
-                        key, { key = it.trim() }, Modifier.fillMaxWidth(),
-                        label = { Text("Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                    )
-                    GlassButton("Paste", Modifier.padding(top = Space.sm), icon = androidx.compose.material.icons.Icons.Rounded.ContentPaste) { key = clipboard.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty() }
-                }
-            },
-            confirmButton = { GlassAlertButton("Save", main = true, enabled = key.length >= 10) { onKey(key); asking = false } },
-            dismissButton = { GlassAlertButton("Cancel") { asking = false } },
-        )
-    }
-}
-
 
 /** Fades the edge of a scroll area that has more content behind it, so no row ends in a hard cut. */
 internal fun Modifier.fadeEdges(state: androidx.compose.foundation.ScrollState, horizontal: Boolean, fade: androidx.compose.ui.unit.Dp = 24.dp): Modifier = this
@@ -758,12 +639,12 @@ internal fun TailscaleSettings(embedded: Boolean = false) {
             }
         } else {
             row { GlassActionRow("Sign In", icon = I.OpenInBrowser) { openLink(context, url) } }
-            row { GlassRow("Copy the Link", icon = I.ContentCopy, detail = url) { copy("Sign-in link", url) } }
+            row { GlassRow("Copy the Link", icon = I.ContentCopy, detail = url, detailLines = 1) { copy("Sign-in link", url) } }
         }
     }
     status?.takeIf { it.state == "Running" }?.let { st ->
         GlassGroup(header = "This Device", footer = "A tap copies.") {
-            st.name?.let { n -> row { GlassRow("Name", icon = I.Badge, detail = n, copy = false) { copy("Name", n) } } }
+            st.name?.let { n -> row { GlassRow("Name", icon = I.Badge, detail = n, detailLines = 1, copy = false) { copy("Name", n) } } }
             st.ip?.let { ip -> row { GlassRow("Address", icon = I.Lan, value = ip, copy = false) { copy("Address", ip) } } }
         }
         val host = st.name?.substringBefore('.') ?: BuildConfig.TS_HOSTNAME
@@ -784,8 +665,80 @@ internal fun TailscaleSettings(embedded: Boolean = false) {
                     prefs.edit().putBoolean("ts.ssh", on).apply()
                 }
             }
-            row { GlassRow("Copy the SSH Command", icon = I.ContentCopy, detail = "ssh root@$host") { copy("SSH command", "ssh root@$host") } }
+            row { GlassRow("Copy the SSH Command", icon = I.ContentCopy, detail = "ssh root@$host", detailLines = 1) { copy("SSH command", "ssh root@$host") } }
         }
     }
     line?.let { GlassNote(it, error = failed) }
 }
+
+/** The labs that the Curated view of an OpenRouter list keeps (brands of [brandOfModel]). */
+private val TOP_LABS = setOf("claude", "openai", "codex", "gemini", "deepseek", "xai", "meta", "qwen", "mistral")
+
+/**
+ * Older model lines that a newer line of the same lab replaces. The Curated view hides them when Hide legacy is on.
+ * A rough list by id: a model it misses shows in the list.
+ */
+private val LEGACY = Regex(
+    "gpt-3|gpt-4o|gpt-4(-|$|\\.1)|\\bo1(-|$)|claude-(instant|[123])\\b|gemini-(1|2\\.0)\\b|gemini-pro|" +
+        "llama-?[23](?![.\\d])|llama-3\\.[0-2]|mixtral|mistral-7b|qwen-?[12](\\.5)?(?![.\\d])|deepseek-(v2|coder)|grok-(1|2|beta)\\b",
+    RegexOption.IGNORE_CASE,
+)
+
+/** True when [m] is an older model line ([LEGACY]). */
+internal fun isLegacyModel(m: Model) = LEGACY.containsMatchIn(m.id.substringAfterLast('/')) || LEGACY.containsMatchIn(m.name)
+
+/**
+ * One agent on the Models page: a collapsed head row (the agent mark, the name, how many models are on) that opens the list.
+ * Every agent has the same row. pi and Oh My Pi list every OpenRouter model: their open list has a Curated view (the default)
+ * with the Top labs and Hide legacy filters, and an All view.
+ */
+@Composable
+private fun ModelsGroup(harness: String, m: Models, hidden: Set<String>, shownAll: Boolean, onOpen: () -> Unit, onToggle: (String) -> Unit) {
+    val p = glassPaletteOf()
+    val prefs = LocalContext.current.getSharedPreferences("mtty", Context.MODE_PRIVATE)
+    val pi = isPiHarness(harness)
+    var curated by remember { mutableStateOf(prefs.getBoolean(MODELS_CURATED, true)) }
+    var topLabs by remember { mutableStateOf(prefs.getBoolean(MODELS_TOP_LABS, true)) }
+    var hideLegacy by remember { mutableStateOf(prefs.getBoolean(MODELS_HIDE_LEGACY, true)) }
+    val list = if (!pi || !curated) m.list else m.list.filter { model ->
+        (!topLabs || brandOfModel(model.id + " " + model.name) in TOP_LABS) && (!hideLegacy || !isLegacyModel(model))
+    }
+    val on = m.list.count { it.id !in hidden }
+    val footer = listOf(m.info, "Models with a checkmark show in the model sheet.").filter { it.isNotBlank() }.joinToString(" ").takeIf { shownAll }
+    GlassGroup(footer = footer) {
+        row {
+            GlassRow(
+                harnessLabel(harness), copy = false, detail = if (shownAll) "Tap to hide the list" else "Tap to show all ${m.list.size} models", value = "$on on", detailLines = 1,
+                leading = brandOfHarness(harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, GlassTokens.rowIcon) } },
+                trailing = { Icon(if (shownAll) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, Modifier.size(GlassTokens.rowChevron), tint = p.secondary) },
+                onClick = onOpen,
+            )
+        }
+        if (shownAll && pi) {
+            row {
+                Box(Modifier.padding(horizontal = GlassTokens.margin, vertical = GlassTokens.rowPad)) {
+                    GlassSegmented(listOf("Curated", "All"), if (curated) "Curated" else "All", copy = false) { curated = it == "Curated"; prefs.edit().putBoolean(MODELS_CURATED, curated).apply() }
+                }
+            }
+            if (curated) {
+                row { GlassToggleRow("Top labs", "Anthropic, OpenAI, Google, DeepSeek, xAI, Meta, Qwen, Mistral", topLabs) { topLabs = it; prefs.edit().putBoolean(MODELS_TOP_LABS, it).apply() } }
+                row { GlassToggleRow("Hide legacy", "Leave out older model lines", hideLegacy) { hideLegacy = it; prefs.edit().putBoolean(MODELS_HIDE_LEGACY, it).apply() } }
+            }
+        }
+        if (shownAll) list.forEach { model ->
+            row {
+                val picked = model.id !in hidden
+                GlassRow(
+                    model.name, copy = false, detail = listOf(model.group, model.note, if (model.usable) "" else "OpenCode harness only").filter { it.isNotEmpty() }.joinToString(" · "), detailLines = 1,
+                    enabled = model.usable || picked, onClick = { onToggle(model.id) },
+                    trailing = { if (picked) Icon(Icons.Rounded.Check, "In the model sheet", Modifier.size(GlassTokens.rowChevron), tint = p.accent) },
+                )
+            }
+        }
+    }
+}
+
+/** The view of the OpenRouter lists on the Models page (pi, Oh My Pi), kept in the app preferences. */
+private const val MODELS_CURATED = "models.curated"
+private const val MODELS_TOP_LABS = "models.topLabs"
+private const val MODELS_HIDE_LEGACY = "models.hideLegacy"

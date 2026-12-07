@@ -122,6 +122,11 @@ class BubbleActivity : ComponentActivity() {
         finish()
     }
 
+    override fun onResume() {
+        super.onResume()
+        Motion.refreshReduced(this)
+    }
+
     override fun onDestroy() {
         term?.release()
         session?.let { (application as App).releaseBubbleLink(it) }

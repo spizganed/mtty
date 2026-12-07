@@ -16,7 +16,7 @@ The product decisions of mtty: shape, first start, network, screens, plans. Code
 ## First start
 
 One screen shows the steps, with a progress bar for each download and install. The foreground service continues when the user leaves. The app downloads the distro, unpacks it, sets up the package manager, runs a full upgrade and installs bash, tmux, node, git, curl, gh, glab, fastfetch, python3 and agent tools. Then mttyd starts. Nothing else is installed.
-With no chat and no agent installed, the Chats page shows two rows: **Choose Your Agents** (Settings, Agents) and **Connect GitHub and GitLab** (Settings, Accounts).
+With no chat and no agent installed, the Chats page shows one row: **Choose Your Agents** (Settings, Agents).
 
 Downloads and images (`Userland.kt`, `Pgp.kt`, `TarExtract.kt`):
 - A download goes to `name.part`. A restart sends `Range: bytes=N-` and appends on a 206 answer.
@@ -42,7 +42,7 @@ Go serves some models on its Anthropic route, so Claude Code uses them with no p
 
 ## Screens
 
-- **Main:** top bar (sessions button; one pill with the folder and, under it, the agent icon and the chat title; usage ring; the terminal or chat switch), the chat or terminal, prompt card, the model chip (model and effort, a tap changes them), composer. The empty screen has two buttons and the newest chats.
+- **Main:** top bar (sessions button; one pill with the folder and, under it, the agent icon and the chat title; usage ring), the chat or terminal, prompt card, the model chip (model and effort, a tap changes them), composer. The empty screen has two buttons and the newest chats.
 - **Chat:** bubbles, live streaming, thinking cards, tool cards, diffs, images, error cards, file links.
 - **Terminal:** the editable keys row (Esc, Tab, Shift-Tab, Ctrl, Alt, Ctrl-C, arrows, `/ @ | ~ -`; Ctrl and Alt latch for one key) and orange links. Settings, Terminal and windows, Keys row adds keys: a label and the text to send (`\e` Escape, `\t` Tab, `^D` Ctrl+D).
 - **Others:** image viewer, Files (viewer with find, editor), History, Guides, Settings (a list of pages), New session (project, agent, model list, effort). Sheets are for short pickers only: model, effort, mode, usage, keys.
@@ -72,6 +72,6 @@ Plan: (1) a `mtty` command: `spawn <harness> "<task>"`, `list`, `read <id>`, `se
 ## Publish rules
 
 - No "Termux" or "Claude" in the app name or logo.
-- The app never stores credentials. Each CLI has its own sign-in flow. mttyd puts a key that the user gives (OpenCode Go) into the config of the tool. It reads the Claude Code OAuth token only to poll the plan usage (the user allowed it), and never logs, stores or sends it. A copy between Linux systems moves agent logins only when the user picks it.
+- The app never stores credentials. Each CLI has its own sign-in flow (opened in a temporary terminal). For an agent with no interactive login (DeepSeek), mttyd writes the API key into that tool's own config file. It reads the Claude Code OAuth token only to poll the plan usage (the user allowed it), and never logs, stores or sends it. A copy between Linux systems moves agent logins only when the user picks it.
 - The app runs the unmodified `claude` binary with only `--settings` (status line, hooks) and `--append-system-prompt-file`. It types into the terminal, or runs `claude -p` for chat only.
 - Licenses: the app is AGPL-3.0 with the Section 7 conditions in `NOTICE`. No commercial license.

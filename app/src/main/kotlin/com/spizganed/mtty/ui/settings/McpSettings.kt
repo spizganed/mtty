@@ -201,8 +201,7 @@ internal fun McpEditPage(mttyd: Mttyd, harness: String, name: String, onDone: ()
         KeyValueEditor("Headers", "Add Header", "Name", headers)
     }
     if (tried && (nameBad || targetBad)) GlassNote(if (nameBad) "Enter a name." else if (local) "Enter the command." else "Enter the address.", error = true)
-    Spacer(Modifier.height(Space.md))
-    GlassButton("Save", Modifier.fillMaxWidth(), prominent = true) {
+    GlassButton("Save", Modifier.fillMaxWidth(), prominent = true, small = true) {
         tried = true
         if (nameBad || targetBad) return@GlassButton
         mttyd.saveMcp(

@@ -72,7 +72,6 @@ fun OpenCodeAccounts(mttyd: Mttyd) {
 
     // The Settings page scrolls: this column does not.
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        Spacer(Modifier.height(Space.sm))
         val current = target
         // Connect or sign out of one service: the sign-in sheet over this page. "Get a Key" opens the key page of the service.
         AgentSignInSheet(
@@ -92,7 +91,7 @@ fun OpenCodeAccounts(mttyd: Mttyd) {
                 none -> row { GlassRow("Nothing is connected yet", enabled = false) }
                 else -> list.forEach { line ->
                     val cols = line.split(Regex("\\s{2,}"))
-                    row { GlassRow(cols.first(), copy = false, leading = brandMark(cols.first()), detail = cols.drop(1).joinToString(" · ").ifBlank { null }, trailing = { GlassButton("Sign out", destructive = true) { start(cols.first(), out = true) } }) }
+                    row { GlassRow(cols.first(), copy = false, leading = brandMark(cols.first()), detail = cols.drop(1).joinToString(" · ").ifBlank { null }, trailing = { GlassButton("Sign out", destructive = true, small = true) { start(cols.first(), out = true) } }) }
                 }
             }
         }
@@ -109,4 +108,17 @@ fun OpenCodeAccounts(mttyd: Mttyd) {
             }
         }
     }
+}
+
+/**
+ * A part that fades and grows in when it first shows (a row with a spinner while a sign-in or an install runs). The caller
+ * decides when it shows; it leaves with its group, which animates its size.
+ */
+@Composable
+private fun GlassEnter(content: @Composable () -> Unit) {
+    val shown = androidx.compose.runtime.remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
+    androidx.compose.animation.AnimatedVisibility(
+        shown,
+        enter = androidx.compose.animation.fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
+    ) { content() }
 }

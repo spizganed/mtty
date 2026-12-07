@@ -21,6 +21,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
@@ -417,8 +418,9 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
                     val r = picked ?: 0..0
                     val label = if (r.first == r.last) "Line ${r.first + 1}" else "Lines ${r.first + 1}–${r.last + 1}"
                     val text = lines.subList(r.first.coerceIn(0, lines.size), (r.last + 1).coerceIn(0, lines.size)).joinToString("\n")
+                    val barEdge = if (p.content.red < 0.5f) GlassTokens.sheetBorder else p.separator
                     Row(
-                        Modifier.fillMaxWidth().padding(GlassTokens.margin).glass(Corners.pill).padding(horizontal = GlassTokens.margin, vertical = Space.xs),
+                        Modifier.fillMaxWidth().padding(GlassTokens.margin).clip(Corners.pill).background(p.group, Corners.pill).border(GlassTokens.sheetBorderWidth, barEdge, Corners.pill).padding(horizontal = GlassTokens.margin, vertical = Space.xs),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
                     ) {
                         Text(label, Modifier.weight(1f), style = GlassTokens.subhead, color = p.label)
@@ -610,6 +612,7 @@ private fun BoxScope.ScrollThumb(list: LazyListState) {
     AnimatedVisibility(long && active, Modifier.align(Alignment.CenterEnd), enter = fadeIn(fade), exit = fadeOut(fade)) {
         BoxWithConstraints(Modifier.fillMaxHeight().width(GlassTokens.hit).padding(bottom = GlassTokens.hit + Space.sm)) {
             val range = with(density) { (constraints.maxHeight - thumbHeight.toPx()).coerceAtLeast(1f) }
+            val currentRange by rememberUpdatedState(range)
             Box(
                 Modifier.align(Alignment.TopEnd).offset { IntOffset(0, ((dragFraction ?: fraction) * range).roundToInt()) }
                     .size(GlassTokens.hit, thumbHeight)
@@ -620,7 +623,7 @@ private fun BoxScope.ScrollThumb(list: LazyListState) {
                             onDragCancel = { dragging = false; dragFraction = null },
                         ) { change, dy ->
                             change.consume()
-                            val next = ((dragFraction ?: fraction) + dy / range).coerceIn(0f, 1f)
+                            val next = ((dragFraction ?: fraction) + dy / currentRange).coerceIn(0f, 1f)
                             dragFraction = next
                             scope.launch { list.scrollToItem((next * (list.layoutInfo.totalItemsCount - 1)).roundToInt()) }
                         }

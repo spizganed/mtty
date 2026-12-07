@@ -118,10 +118,10 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                             val kind = when { now -> 0; installing == d && running -> 1; installed -> 2; else -> 3 }
                             androidx.compose.animation.Crossfade(kind, animationSpec = GlassMotion.fade(), label = "distroState") { k ->
                                 when (k) {
-                                    0 -> Icon(Icons.Rounded.CheckCircle, "In use", tint = glassPaletteOf().label)
+                                    0 -> InstalledMark()
                                     1 -> WorkingSpinner()
-                                    2 -> GlassButton("Use", enabled = !running && !copyBusy) { ask = DistroAsk.Use(d) }
-                                    else -> GlassButton("Install", icon = androidx.compose.material.icons.Icons.Rounded.Download, enabled = !running) { ask = DistroAsk.Install(d) }
+                                    2 -> GlassButton("Use", small = true, enabled = !running && !copyBusy) { ask = DistroAsk.Use(d) }
+                                    else -> GlassButton("Install", icon = Icons.Rounded.Download, small = true, enabled = !running) { ask = DistroAsk.Install(d) }
                                 }
                             }
                         },
@@ -130,7 +130,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                     GlassReveal(needsFix) { Column {
                         GlassNote("An older version installed this system with wrong file modes. Fix them so that other users in it get the access of Linux. Downloads ${d.size} MB.")
                         Box(Modifier.padding(start = GlassTokens.margin, bottom = GlassTokens.gap)) {
-                            GlassButton("Fix file modes", enabled = !running && !copyBusy) {
+                            GlassButton("Fix file modes", small = true, enabled = !running && !copyBusy) {
                                 fixing = d; fixDone = null
                                 scope.launch { val n = userland.fixModes(d); if (n != null) { fixDone = d to "Fixed $n files. New sessions use the new modes."; fixing = null }; changes++ }
                             }
@@ -250,18 +250,11 @@ internal fun restartApp(context: Context) {
     Runtime.getRuntime().exit(0)
 }
 
-/** Settings, Help, Setup guide: the keep-alive page of the first start, to check the permissions again. */
-@Composable
-internal fun ColumnScope.SetupGuidePanel(onLinux: () -> Unit) {
-    Spacer(Modifier.height(Space.sm))
-    KeepAliveItems()
-}
-
 /**
  * The "Agents can use phone storage" row: the file flag and the Android "All files access" grant. It shows on only when both
  * are there: without the grant every folder in /sdcard reads as empty. With a Linux system in use the app restarts, so every
- * part reads the new binds; before the first install nothing runs, so the flag alone changes. The setup guide and
- * Settings, Permissions both show this row.
+ * part reads the new binds; before the first install nothing runs, so the flag alone changes. The first-start guide and
+ * Settings, Permissions & Setup both show this row.
  */
 @Composable
 internal fun PhoneStorageToggle() {

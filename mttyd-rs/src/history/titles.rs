@@ -25,15 +25,7 @@ pub fn title_prompt(first: &str) -> String {
     format!("Write a title of 2 to 6 words for a chat with a coding agent that starts with the message below. Answer with the title only: no quotes, no period, no markdown.\n\n<message>\n{head}\n</message>")
 }
 
-fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
+use crate::util::is_truthy as truthy;
 
 /// The title from the JSON output of `claude -p --output-format json`, or None when it is not a usable title.
 pub fn parse_title(stdout: &str) -> Option<String> {

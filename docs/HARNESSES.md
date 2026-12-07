@@ -38,7 +38,7 @@ Each cell reflects `agent_parts` (`mttyd-rs/src/agents/table.rs`).
 | Done alert and unread mark | Chat only (`Stop` hook), terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only |
 | History preview and Continue In | Yes | Yes | Yes (database) | Yes | Yes (database) | Yes (transcript) | Yes (ACP list / transcript) | Yes (ACP list / transcript) |
 | Show Steps (subagents) | Yes (`subagents/`) | Yes (`spawn_agent` rollout) | Yes (child chat) | Yes (`<chat>/<agent>.jsonl`) | Yes (`state.db`) | Yes (`brain/`) | No | No |
-| Cross-harness delegates | Yes (`delegates/engine.rs`) | Yes (`delegates/engine.rs`) | Yes (`delegates/engine.rs`) | Yes (`delegates/engine.rs`) | Yes (`delegates/engine.rs`) | Yes (`delegates/engine.rs`) | Yes (`delegates/engine.rs`) | No |
+| Cross-harness delegates | Yes (`delegates/engine.rs`) | Yes (`delegates/engine.rs`) | Yes (`delegates/engine.rs`) | Yes (`delegates/engine.rs`) | Yes (`delegates/engine.rs`) | Yes (`delegates/engine.rs`) | No | No |
 | Resume from History | Both modes | Both modes (`codex resume`, ACP) | Both modes (`opencode --session`, ACP) | Both modes (`-c`) | Both modes (`hermes chat -r`, ACP) | Both modes (`agy --conversation`, ACP) | Chat only (ACP) | Chat only (ACP) |
 | Slash hints | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
 | Voice mode (`VoiceMode.kt`) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |

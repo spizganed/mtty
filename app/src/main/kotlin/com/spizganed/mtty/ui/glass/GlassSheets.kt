@@ -10,6 +10,7 @@ import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,10 +31,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -71,7 +71,11 @@ internal fun LimitCard(limit: UsageLimit, session: Session, mttyd: Mttyd, onHide
     val claude = session.window.startsWith("claude")
     val here = if (claude) ClaudeAccountNames.byHarness[session.window] ?: if (session.window == "claude") "Main" else session.window.removePrefix("claude_") else agentLabel(session.window)
     val at = limit.at ?: limit.resetsAt
-    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val shape = RoundedCornerShape(GlassTokens.groupRadius)
+    val dark = p.content.red < 0.5f
+    val cardBg = if (dark) GlassTokens.sheetSurface else p.group
+    val cardBorder = if (dark) GlassTokens.sheetBorder else p.separator
+    Column(Modifier.fillMaxWidth().clip(shape).background(cardBg, shape).border(1.dp, cardBorder, shape).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Usage Limit Reached", style = GlassTokens.headline, color = p.label)
         // Every limit waits by itself: the last message goes again a minute after the reset, or every 15 minutes when no reset is known.
         Text(
@@ -97,7 +101,7 @@ internal fun LimitCard(limit: UsageLimit, session: Session, mttyd: Mttyd, onHide
                 else -> "${a.used} % used"
             }
             Column(
-                Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).glassTint(RoundedCornerShape(GlassTokens.groupRadius), !blocked)
+                Modifier.fillMaxWidth().heightIn(min = GlassTokens.hit).glassButtonSurface(RoundedCornerShape(GlassTokens.fieldRadius), accent = true, enabled = !blocked)
                     .then(if (blocked) Modifier else Modifier.clickable(role = Role.Button) { mttyd.send("account", "session" to session.name, "to" to a.harness, "retry" to true) })
                     .padding(horizontal = GlassTokens.margin, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
@@ -127,7 +131,11 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, onTerminal: () -> Unit
     // A text option ("Type something") opens a field; its text goes in with the answer.
     var typing by remember(prompt) { mutableStateOf<Int?>(null) }
     var text by remember(prompt) { mutableStateOf("") }
-    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(GlassTokens.groupRadius)).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val shape = RoundedCornerShape(GlassTokens.groupRadius)
+    val dark = p.content.red < 0.5f
+    val cardBg = if (dark) GlassTokens.sheetSurface else p.group
+    val cardBorder = if (dark) GlassTokens.sheetBorder else p.separator
+    Column(Modifier.fillMaxWidth().clip(shape).background(cardBg, shape).border(1.dp, cardBorder, shape).padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (prompt.question.isNotBlank()) Text(prompt.question, style = GlassTokens.headline, color = p.label, maxLines = 3, overflow = TextOverflow.Ellipsis)
         if (prompt.detail.isNotBlank()) Text(prompt.detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 4, overflow = TextOverflow.Ellipsis)
         if (prompt.kind == "form") { GlassForm(prompt, mttyd); return@Column }
@@ -229,8 +237,8 @@ private fun ChatSheetHead(s: Session) {
 }
 
 /**
- * Two sheets of the chat. [focus] "model" (the model pill over the message box): the model, the effort and the permission mode,
- * the three parts the pill shows. Hidden models stay out, a long list gets a search field, effort shows only where the harness
+ * Two sheets of the chat. [focus] "model" (the model pill over the message box): the unified agent strip, model list,
+ * effort and permission mode. Hidden models stay out, a long list gets a search field, effort shows only where the harness
  * has it. Else the chat options (the title in the bar): the head, the account and the chat actions.
  */
 @Composable
@@ -246,57 +254,87 @@ internal fun GlassModels(
     val hidden by remember { HiddenModels(prefs) }.map.collectAsState()
     val bypassAllowed by remember { LaunchPrefs(prefs) }.bypass.collectAsState()
     var query by remember { mutableStateOf("") }
-    // The model pill over the message box opens a short sheet: the model, the effort and the permission mode (the user asked).
+    // The model pill over the message box opens the unified agent, model, effort and permission mode sheet.
     val quick = focus == "model"
     // The list can be older than the chat (see SessionLinkEffects): the open sheet asks for the current one.
     if (quick) LaunchedEffect(window) { mttyd.send("models", "harness" to window) }
+    if (onMove != null) LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents() }
+    val others = agents.filter { it.installed && it.caps?.has("chat") != false && brandOfHarness(it.id) != brandOfHarness(window) }
     Column(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
         if (!quick) session?.let { ChatSheetHead(it) }
-        if (quick && models == null) { GlassNote("Loading"); return@Column }
         val choices = models?.list.orEmpty().filter { it.usable && (it.id !in hidden[window].orEmpty() || selected(it, usage?.modelId)) }
         val shown = choices.filter { query.isBlank() || selected(it, usage?.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }
         val pi = isPiHarness(window)
         val hasEffort = quick && levels.isNotEmpty()
         // No effort set: the agent uses its own default, as the bar says ("default").
         val effort = usage?.effort ?: "default"
-        // One row open at a time: closed rows show the value in use, so the sheet stays short and Close Chat shows without a scroll.
-        // Every row starts closed, also the model row of the short sheet (the user asked).
         var part by remember(focus) { mutableStateOf<String?>(null) }
         fun toggle(k: String) { part = if (part == k) null else k }
         val accounts by mttyd.accountSetup.claudeAccounts.collectAsState()
         val claude = window == "claude" || window.startsWith("claude_")
-        val footer = listOfNotNull(
-            "Claude Code also saves the model as the default for new chats.".takeIf { part == "model" && claude },
-            "Bypass is off for this chat. Pick Bypass in New chat to use it in the next one.".takeIf { part == "mode" && !bypassAllowed },
-            "The chat goes on with its history under the other account. It waits until the answer ends.".takeIf { part == "account" },
-        ).joinToString(" ").ifEmpty { null }
         if (claude) LaunchedEffect(Unit) { mttyd.accountSetup.refreshClaude() }
         val showAccount = claude && accounts.size > 1 && !quick
         val showMode = mode != null && quick
-        if (quick || showAccount || showMode) GlassGroup(header = if (quick) null else "This chat", footer = footer) {
-            if (quick) row {
-                GlassExpandRow("Model", (choices.firstOrNull { selected(it, usage?.modelId) }?.name ?: usage?.model)?.let(::modelName), part == "model", { toggle("model") }, Icons.Rounded.Psychology) {
-                    // A long list (pi lists every OpenRouter model) gets a search field. The model in use stays in the list.
-                    if (choices.size > 10) GlassTheme {
-                        GlassField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin), label = { Text("Search models") }, singleLine = true)
+        if (quick) {
+            if (onMove != null && others.isNotEmpty()) {
+                Text(glassTitle("Agent"), Modifier.padding(start = GlassTokens.margin, top = GlassTokens.gap, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary)
+                AgentStrip(
+                    listOf(AgentChipItem(window, agentLabel(window))) + others.map { AgentChipItem(it.id, it.name) },
+                    window,
+                    Modifier.padding(bottom = GlassTokens.gap),
+                ) { onMove(it) }
+            }
+            if (models == null) {
+                GlassNote("Loading")
+            } else if (choices.isNotEmpty()) {
+                val claudeFooter = "Claude Code also saves the model as the default for new chats.".takeIf { claude }
+                if (choices.size > 10) {
+                    Text(glassTitle("Model"), Modifier.padding(start = GlassTokens.margin, top = GlassTokens.gap, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary)
+                    GlassTheme {
+                        GlassField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search models") }, singleLine = true)
                     }
+                    Spacer(Modifier.height(GlassTokens.gap))
+                }
+                GlassGroup(header = if (choices.size > 10) null else "Model", footer = claudeFooter) {
                     shown.forEach { m ->
                         val on = selected(m, usage?.modelId)
-                        GlassRow(modelName(m.name), detail = m.note.ifBlank { null }, copy = false, leading = brandOfModel(m.id + " " + m.name)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 22.dp) } }, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
-                            if (!on) { mttyd.send("model", "model" to m.id); onDone() }
+                        row {
+                            GlassRow(modelName(m.name), detail = m.note.ifBlank { null }, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
+                                if (!on) { mttyd.send("model", "model" to m.id); onDone() }
+                            }
                         }
                     }
                 }
             }
-            if (hasEffort) row {
-                GlassExpandRow(if (pi) "Thinking" else "Effort", effort, part == "effort", { toggle("effort") }, Icons.Rounded.Speed) {
-                    Box(Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.gap)) {
-                        GlassSegmented(levels, effort, copy = false) { mttyd.send("effort", "level" to it) }
+            if (hasEffort) {
+                Text(
+                    glassTitle(if (pi) "Thinking" else if (window == "opencode" || window == "codex") "Reasoning" else "Effort"),
+                    Modifier.padding(start = GlassTokens.margin, top = GlassTokens.gap, bottom = 8.dp), style = GlassTokens.footnote, color = p.secondary,
+                )
+                GlassSegmented(levels, effort, copy = false) { mttyd.send("effort", "level" to it) }
+                Spacer(Modifier.height(GlassTokens.margin))
+            }
+            if (showMode) {
+                GlassGroup(footer = "Bypass is off for this chat. Pick Bypass in New chat to use it in the next one.".takeIf { part == "mode" && !bypassAllowed }) {
+                    row {
+                        GlassExpandRow("Permission mode", PERMISSION_MODES.firstOrNull { it.first == mode }?.second ?: mode, part == "mode", { toggle("mode") }, Icons.Rounded.Shield) {
+                            PERMISSION_MODES.filter { (it.first != "bypassPermissions" || bypassAllowed || mode == it.first) && (window != "antigravity" || it.first != "auto") }.forEach { (id, name) ->
+                                GlassRow(name, detail = PERMISSION_HELP[id], trailing = { if (id == mode) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
+                                    if (id != mode) { mttyd.send("mode", "mode" to id); onDone() }
+                                }
+                            }
+                        }
                     }
                 }
             }
+            return@Column
+        }
+        if (showAccount) GlassGroup(
+            header = "This chat",
+            footer = "The chat goes on with its history under the other account. It waits until the answer ends.".takeIf { part == "account" },
+        ) {
             // Claude Code with more than one account: the same chat goes on under another account (mttyd switchAccount).
-            if (showAccount) row {
+            row {
                 GlassExpandRow("Account", accounts.firstOrNull { it.harness == window }?.name, part == "account", { toggle("account") }, Icons.Rounded.Person) {
                     accounts.forEach { a ->
                         val on = a.harness == window
@@ -306,21 +344,9 @@ internal fun GlassModels(
                     }
                 }
             }
-            if (showMode) row {
-                GlassExpandRow("Permission mode", PERMISSION_MODES.firstOrNull { it.first == mode }?.second ?: mode, part == "mode", { toggle("mode") }, Icons.Rounded.Shield) {
-                    PERMISSION_MODES.filter { (it.first != "bypassPermissions" || bypassAllowed || mode == it.first) && (window != "antigravity" || it.first != "auto") }.forEach { (id, name) ->
-                        GlassRow(name, detail = PERMISSION_HELP[id], trailing = { if (id == mode) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
-                            if (id != mode) { mttyd.send("mode", "mode" to id); onDone() }
-                        }
-                    }
-                }
-            }
         }
         // Go on with another installed agent: the new chat gets this chat as its first message (Handoff.kt).
-        if (quick) return@Column
-        val others = agents.filter { it.installed && it.caps?.has("chat") != false && brandOfHarness(it.id) != brandOfHarness(window) }
         if (onMove != null && others.isNotEmpty()) {
-            LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents() }
             GlassGroup(footer = "A new chat starts in this folder with the messages of this one. This chat stays open.".takeIf { part == "move" }) {
                 row {
                     GlassExpandRow("Continue With Another Agent", null, part == "move", { toggle("move") }, Icons.Rounded.SwapHoriz) {
@@ -330,7 +356,7 @@ internal fun GlassModels(
                     }
                 }
             }
-        } else if (onMove != null) LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents() }
+        }
         // OpenCode lists the models of the accounts that are connected: its chats get a way to the accounts page.
         if (window == "opencode" && onAccounts != null) GlassGroup(footer = "OpenCode lists the models of the connected accounts.") {
             row { GlassRow("OpenCode Accounts", icon = Icons.Rounded.Key, chevron = true, onClick = onAccounts) }

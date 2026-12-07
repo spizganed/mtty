@@ -10,8 +10,6 @@ import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -38,14 +36,13 @@ internal fun GlassStorage(mttyd: Mttyd, active: Boolean, onBack: () -> Unit, onM
         actions = { GlassIconButton(Icons.Rounded.Refresh, "Scan Again", { rescanSpace(mttyd) }) },
     ) {
         GlassGroup(
-            header = "Browse files",
+            header = "Open in Files",
             footer = if (filesMissing) "No Files app can open it. Install one, or open mtty Linux from the menu of any app that picks files." else null,
         ) {
             row { GlassRow("Home folder", icon = Icons.Rounded.Home, detail = "Your projects and notes.", chevron = true) { filesMissing = !openSystemFiles(context, "home") } }
             row { GlassRow("Linux system", icon = Icons.Rounded.FolderOpen, detail = "Every folder of the Linux system.", chevron = true) { filesMissing = !openSystemFiles(context, "linux") } }
             row { GlassRow("Logs", icon = Icons.Rounded.Description, detail = "The logs of the app.", chevron = true) { filesMissing = !openSystemFiles(context, "logs") } }
         }
-        Spacer(androidx.compose.ui.Modifier.height(GlassTokens.gap))
         StorageSpace(mttyd)
     }
 }

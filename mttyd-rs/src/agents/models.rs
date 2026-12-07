@@ -84,11 +84,11 @@ mod tests {
 
     #[test]
     fn parse_pi_model_table_reads_the_model_table_of_pi() {
-        let out = "provider   model        context  max-out\nlocal-lfm3 lfm3         32.8K    4.1K\nopencode   big-pickle   200K     32K\n";
+        let out = "provider   model        context  max-out\nzen        glm-5        128K     16K\nopencode   big-pickle   200K     32K\n";
         assert_eq!(
             parse_pi_model_table(out),
             vec![
-                PiModel { provider: "local-lfm3".into(), model: "lfm3".into(), context: "32.8K".into() },
+                PiModel { provider: "zen".into(), model: "glm-5".into(), context: "128K".into() },
                 PiModel { provider: "opencode".into(), model: "big-pickle".into(), context: "200K".into() },
             ]
         );
