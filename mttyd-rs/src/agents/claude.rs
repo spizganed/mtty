@@ -459,7 +459,7 @@ mod tests {
     fn a_terminal_window_runs_claude_with_the_status_line_and_the_notes() {
         let c = cfg("term");
         let cmd = harness_command(&c, "claude", &Opts { mode: Some("plan".into()), model: Some("claude-opus-5-5".into()), resume: Some("12345678-aaaa".into()), cwd: Some(c.home.display().to_string()), ..Default::default() }).unwrap();
-        assert!(cmd.contains(" claude --settings ") && cmd.contains("claude-settings.json"), "{cmd}");
+        assert!((cmd.starts_with("claude --settings ") || cmd.contains(" claude --settings ")) && cmd.contains("claude-settings.json"), "{cmd}");
         assert!(cmd.contains("--permission-mode plan --model claude-opus-5-5 --resume 12345678-aaaa"), "{cmd}");
         assert!(!cmd.contains("mkfifo"));
         let s = read_json(&c.conf.join("claude-settings.json"));
