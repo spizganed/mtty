@@ -442,7 +442,7 @@ impl Link {
                     tokio::spawn(async move {
                         if chat::ready_soon(&hub, &s, 90_000, created).await {
                             if let Err(e) = chat::send_in_order(&hub, &s, json!({ "text": text, "files": files }), &tx).await {
-                                send_json(&tx, json!({ "t": "error", "session": s, "message": e }));
+                                send_json(&tx, json!({ "t": "error", "session": s, "error": e }));
                             }
                         }
                     });

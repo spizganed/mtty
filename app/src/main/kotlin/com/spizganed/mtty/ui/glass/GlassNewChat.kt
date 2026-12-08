@@ -188,6 +188,26 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
     // the session opens with a cross fade into the chat in the same place (the user asked: no jump to another screen).
     var starting by remember { mutableStateOf<String?>(null) }
     var startingImages by remember { mutableStateOf(emptyList<String>()) }
+    val connected by mttyd.connected.collectAsState()
+    // If starting a chat fails or mttyd disconnects/restarts, leave StartingChat and restore the typed text instead of getting stuck.
+    LaunchedEffect(Unit) {
+        mttyd.events.collect { e ->
+            if (e is Event.Failed && starting != null) {
+                val restore = starting.orEmpty()
+                starting = null; startingImages = emptyList()
+                if (firstText.isBlank() && restore.isNotBlank()) firstText = restore
+                if (mttyd.firstMessage?.session == null) mttyd.firstMessage = null
+            }
+        }
+    }
+    LaunchedEffect(connected) {
+        if (!connected && starting != null) {
+            val restore = starting.orEmpty()
+            starting = null; startingImages = emptyList()
+            if (firstText.isBlank() && restore.isNotBlank()) firstText = restore
+            if (mttyd.firstMessage?.session == null) mttyd.firstMessage = null
+        }
+    }
     fun startChat(at: String?) {
         Haptic.confirm(view)
         launch.saveLast(project, harness, choice.model, choice.effort, choice.modelSource)

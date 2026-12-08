@@ -6,6 +6,15 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 2.0.1
+
+- Bottom sheets now hide the keyboard when they open.
+- The "Thinking" indicator stays at the bottom of the chat list instead of floating over earlier messages when you scroll.
+- The menu button moves smoothly with the opening and closing drawer.
+- Fixed New Chat getting stuck on "Starting…" on error or disconnect, and prevented a pending first message or a closed session from leaking into an unrelated chat after restarting mttyd.
+- Storage: removed the redundant bottom "Open in Files" row and added total cleanable size to Clean All.
+- Effort pill labels now show full names (e.g. Medium) in the same regular font as the model name.
+
 ## 2.0.0
 
 - New daemon: mttyd is now one small Rust program in place of Node. It uses about 12 MB of memory in place of about 60 MB, starts at once, and keeps the same sessions, chats and settings.

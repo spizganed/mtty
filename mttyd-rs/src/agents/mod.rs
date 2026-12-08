@@ -96,11 +96,12 @@ pub struct OpenState {
     pub sig: String,
     pub last_entries: String,
     pub at: Instant,
+    pub epoch: u64,
 }
 
 impl Default for OpenState {
     fn default() -> Self {
-        OpenState { ready: false, sig: String::new(), last_entries: String::new(), at: Instant::now() }
+        OpenState { ready: false, sig: String::new(), last_entries: String::new(), at: Instant::now(), epoch: 0 }
     }
 }
 
@@ -178,8 +179,9 @@ pub async fn start(hub: Arc<Hub>) {
     // The Antigravity plan poll runs every 5 s like pollPlanAll, only while an app is connected.
     let mut tick = 0u32;
     loop {
+        let epoch = hub.agents.open.lock().unwrap().epoch;
         let rows = hub.sessions().await;
-        session::save_open_sessions(&hub, &rows);
+        session::save_open_sessions(&hub, &rows, epoch);
         tokio::time::sleep(Duration::from_secs(2)).await;
         tick += 1;
         if tick % 3 == 0 && !hub.clients.lock().await.is_empty() {

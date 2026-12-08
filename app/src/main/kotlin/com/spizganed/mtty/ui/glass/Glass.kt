@@ -701,6 +701,10 @@ internal fun GlassShell(
         val old = before ?: return@LaunchedEffect
         sessions.firstOrNull { it.name !in old }?.let { before = null; open(it) }
     }
+    // If mttyd drops/restarts or reports an error while waiting for a new session, clear [before] so a restored session does not hijack the screen.
+    val linkUp by mttyd.connected.collectAsState()
+    LaunchedEffect(linkUp) { if (!linkUp && before != null) before = null }
+    LaunchedEffect(Unit) { mttyd.events.collect { if (it is Event.Failed && before != null) before = null } }
     // A run that never ran a turn opens read only with its error (T-29).
     var failedRun by remember { mutableStateOf<HistoryEntry?>(null) }
     val resume: (HistoryEntry) -> Unit = resume@{ e ->

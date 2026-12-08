@@ -780,13 +780,29 @@ internal fun EffortBars(tag: String) {
     }
 }
 
-/** The effort mark of a pill in the style of Settings, Appearance: the short tag, or the bars for a known step. */
+/** Full readable label for an effort level in a pill (matches the pill's regular font). */
+internal fun effortText(level: String?): String? {
+    val l = level?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it != "default" } ?: return null
+    return when (l) {
+        "none", "off" -> "Off"
+        "minimal", "min" -> "Minimal"
+        "low" -> "Low"
+        "medium", "med" -> "Medium"
+        "high" -> "High"
+        "xhigh", "x-high", "extra-high", "extra high", "very high" -> "Extra High"
+        "max", "maximum" -> "Max"
+        "ultra", "ultrathink" -> "Ultra"
+        else -> l.replaceFirstChar { it.uppercase() }
+    }
+}
+
+/** The effort mark of a pill in the style of Settings, Appearance: the full label, or the bars for a known step. */
 @Composable
 internal fun EffortMark(level: String?) {
     val tag = effortTag(level) ?: return
     val p = glassPaletteOf()
     if (AppTheme.effortStyle == EffortStyle.Bars && tag in EFFORT_STEPS) EffortBars(tag)
-    else Text(tag, style = GlassTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.secondary, maxLines = 1)
+    else Text(effortText(level) ?: tag, style = GlassTokens.footnote, color = p.secondary, maxLines = 1)
 }
 
 /**

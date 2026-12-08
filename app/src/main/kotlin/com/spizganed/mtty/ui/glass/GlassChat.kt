@@ -141,8 +141,6 @@ fun GlassChat(
     val density = androidx.compose.ui.platform.LocalDensity.current
     var topBar by remember { mutableStateOf(104.dp) }
     var bottomBar by remember { mutableStateOf(168.dp) }
-    // The working row floats over the list (GlassWorkingRow): its measured height pads the list too. 0 while it is gone.
-    var workingRow by remember { mutableStateOf(0.dp) }
     val scrollScope = androidx.compose.runtime.rememberCoroutineScope()
     var usageOpen by remember { mutableStateOf(false) }
     // A send to a large chat whose prompt cache expired asks first (ColdCacheDialog). The answer holds for this expiry.
@@ -174,12 +172,16 @@ fun GlassChat(
             contentKey = { it.name }, label = "chatSwitch",
         ) { shown ->
             // The chat in front shares the rows of this screen (one steadyItems); a chat that slides out keeps its last rows.
-            GlassChatRows(mttyd, shown, attached, items, current = attached == shown.name && shown.name == name, topBar, bottomBar, workingRow, sessions.firstOrNull { it.name == shown.name }?.window)
+            GlassChatRows(
+                mttyd, shown, attached, items, current = attached == shown.name && shown.name == name,
+                working.takeIf { attached == shown.name }, sessions.firstOrNull { it.name == shown.name }?.busy == true,
+                topBar, bottomBar, sessions.firstOrNull { it.name == shown.name }?.window,
+            )
         }
         // Scrolled up: a button above the composer goes back to the newest message and pins the chat again.
         val canScrollForward by remember(list) { androidx.compose.runtime.derivedStateOf { list.canScrollForward } }
         AnimatedVisibility(
-            !pinned && canScrollForward, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomBar + 8.dp + workingRow),
+            !pinned && canScrollForward, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomBar + 8.dp),
             enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.scaleIn(GlassMotion.settle(), 0.6f),
             exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.scaleOut(GlassMotion.fade(), 0.6f),
         ) {
@@ -190,12 +192,6 @@ fun GlassChat(
         val bottomFade = remember(p.content) { Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content.copy(alpha = 0.85f))) }
         Box(Modifier.fillMaxWidth().height(topBar + GlassTokens.gap).align(Alignment.TopCenter).background(topFade))
         Box(Modifier.fillMaxWidth().height(bottomBar + GlassTokens.gap).align(Alignment.BottomCenter).background(bottomFade))
-        // "Thinking" above the composer, outside the blur source of the list: its spinner and shimmer redraw only this row.
-        GlassWorkingRow(
-            items, working.takeIf { attached == name }, sessions.firstOrNull { it.name == name }?.busy == true,
-            Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = GlassTokens.margin, end = GlassTokens.margin, bottom = bottomBar + GlassTokens.gap)
-                .onSizeChanged { workingRow = with(density) { it.height.toDp() } },
-        )
         // All subagents used in this session (native + cross-harness delegates). The button stays visible once any subagent ran;
         // the badge shows only the count of subagents currently working.
         val delegates by mttyd.delegates.collectAsState()

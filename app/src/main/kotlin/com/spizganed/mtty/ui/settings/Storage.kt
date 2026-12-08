@@ -122,13 +122,14 @@ internal fun StorageSpace(mttyd: Mttyd) {
         }
     }.sortedByDescending { it.bytes }
     val looking = safe?.done != true || caches?.done != true
+    val totalBytes = items.sumOf { it.bytes }
     GlassGroup(
-        header = if (items.isEmpty()) "Clean Up" else "Clean Up · ${bytesText(items.sumOf { it.bytes })}",
+        header = if (items.isEmpty()) "Clean Up" else "Clean Up · ${bytesText(totalBytes)}",
         footer = cleaned?.let { "Freed ${bytesText(it.second)}." } ?: "Builds and installs make these again when they need them.",
     ) {
         if (items.isNotEmpty()) row {
-            GlassActionRow("Clean All", icon = Icons.Rounded.DeleteSweep, destructive = true) {
-                asking = CleanAsk("Clean all (${items.size} items, ${bytesText(items.sumOf { it.bytes })})?", items.joinToString("\n") { "${it.label} (${bytesText(it.bytes)})" }) { items.forEach { it.ask.go() } }
+            GlassActionRow("Clean All · ${bytesText(totalBytes)}", icon = Icons.Rounded.DeleteSweep, destructive = true) {
+                asking = CleanAsk("Clean all (${items.size} items, ${bytesText(totalBytes)})?", items.joinToString("\n") { "${it.label} (${bytesText(it.bytes)})" }) { items.forEach { it.ask.go() } }
             }
         }
         items.forEach { c ->
@@ -173,7 +174,6 @@ internal fun StorageSpace(mttyd: Mttyd) {
 @Composable
 private fun StorageFolders(scan: StorageDir?, onPath: (String) -> Unit) {
     if (scan == null) { GlassSkeletonRows(5, "Folders"); return }
-    val context = androidx.compose.ui.platform.LocalContext.current
     val reduced = Motion.reduced()
     androidx.compose.animation.AnimatedContent(
         scan, label = "spaceFolder", contentKey = { it.path },
@@ -194,7 +194,6 @@ private fun StorageFolders(scan: StorageDir?, onPath: (String) -> Unit) {
                     }
                 }
                 if (!d.done) row { GlassRow("Measuring", trailing = { GlassSpinner() }) }
-                row { GlassActionRow("Open in Files", icon = Icons.Rounded.FolderOpen) { openSystemFiles(context, if (d.path == "/root" || d.path.startsWith("/root/")) "home" else "linux") } }
             }
             d.error?.let { GlassNote(it, error = true) }
         }

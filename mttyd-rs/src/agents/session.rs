@@ -575,8 +575,12 @@ fn open_file(cfg: &Config) -> PathBuf {
 
 /// Saves the open sessions: the next start of mttyd after the end of the whole app opens them again. Only after the start
 /// has opened the saved ones: an empty first list must not clear the file. Writes only when the serialized entries change.
-pub fn save_open_sessions(hub: &Arc<Hub>, all: &[Value]) {
+/// Skips saving if `forget_open` ran while `all` was being fetched (stale snapshot).
+pub fn save_open_sessions(hub: &Arc<Hub>, all: &[Value], epoch: u64) {
     let mut st = hub.agents.open.lock().unwrap();
+    if st.epoch != epoch {
+        return;
+    }
     let mut sig: Vec<String> = all.iter().map(|s| format!("{}:{}:{}:{}", s["name"].as_str().unwrap_or(""), s["window"].as_str().unwrap_or(""), s["chat"].as_str().unwrap_or(""), s["headless"].as_bool().unwrap_or(false))).collect();
     sig.sort();
     let sig = sig.join(",");
@@ -597,7 +601,7 @@ pub fn save_open_sessions(hub: &Arc<Hub>, all: &[Value]) {
         .collect();
     let entries_json = Value::Array(entries.clone()).to_string();
     let mut st = hub.agents.open.lock().unwrap();
-    if st.last_entries == entries_json {
+    if st.epoch != epoch || st.last_entries == entries_json {
         return;
     }
     match opensessions::save_open(&open_file(&hub.cfg), &entries) {
@@ -609,6 +613,7 @@ pub fn save_open_sessions(hub: &Arc<Hub>, all: &[Value]) {
 /// A closed session leaves the file at once.
 pub fn forget_open(hub: &Arc<Hub>, name: &str) {
     let mut st = hub.agents.open.lock().unwrap();
+    st.epoch = st.epoch.wrapping_add(1);
     let f = open_file(&hub.cfg);
     let saved = opensessions::read_open(&f);
     if !saved.iter().any(|e| e["name"] == json!(name)) {

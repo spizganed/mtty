@@ -250,9 +250,15 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
         }
         // A horizontal drag anywhere (panel or scrim) moves the drawer 1:1 with the finger; releasing past a third or flinging left closes it.
         val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val density = LocalDensity.current
         var panelPx by remember { mutableStateOf(1f) }
+        var rootWidthPx by remember { mutableStateOf(0f) }
+        val marginPx = with(density) { GlassTokens.margin.toPx() }
+        val gapPx = with(density) { GlassTokens.gap.toPx() }
+        val btnPx = with(density) { GlassTokens.hit.toPx() }
+        val endPadPx = with(density) { 8.dp.toPx() }
         val drag = androidx.compose.foundation.gestures.rememberDraggableState { d -> scope.launch { slide.snapTo((slide.value + d / panelPx).coerceIn(-1f, 0f)) } }
-        val flingPx = with(androidx.compose.ui.platform.LocalDensity.current) { DRAWER_FLING_DP.dp.toPx() }
+        val flingPx = with(density) { DRAWER_FLING_DP.dp.toPx() }
         // The session whose close button waits for the second tap.
         var armed by remember { mutableStateOf<String?>(null) }
         val shape = RoundedCornerShape(GlassTokens.groupRadius)
@@ -265,7 +271,7 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
         androidx.compose.runtime.DisposableEffect(host) { host?.wantBackdrop = true; onDispose { host?.backdrop = 0f; host?.wantBackdrop = false } }
         val closing = LocalOverlayClosing.current
         Box(
-            Modifier.fillMaxSize().then(
+            Modifier.fillMaxSize().onSizeChanged { rootWidthPx = it.width.toFloat() }.then(
                 if (!closing) Modifier.draggable(
                     drag, androidx.compose.foundation.gestures.Orientation.Horizontal,
                     onDragStopped = { v ->
@@ -288,7 +294,12 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
             Column(
                 Modifier.fillMaxHeight().fillMaxWidth(DRAWER_SHARE).widthIn(max = DRAWER_WIDTH)
                     .onSizeChanged { panelPx = it.width.toFloat().coerceAtLeast(1f) }
-                    .graphicsLayer { translationX = slide.value * (size.width + GlassTokens.gap.toPx()) }
+                    .graphicsLayer {
+                        val progress = (1f + slide.value).coerceIn(0f, 1f)
+                        translationX = slide.value * (size.width + gapPx)
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                        scaleY = 0.94f + 0.06f * progress
+                    }
                     .statusBarsPadding().navigationBarsPadding().padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
                     .clip(shape).background(drawerFill)
                     .border(androidx.compose.foundation.BorderStroke(1.dp, drawerBorder), shape),
@@ -351,6 +362,17 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                     }
                 }
                 if (nav != null) DrawerFoot(page, nav, close)
+            }
+            // The menu button rides with the opening/closing drawer from its resting spot at the top-start edge.
+            Box(
+                Modifier.statusBarsPadding().padding(top = MENU_TOP)
+                    .graphicsLayer {
+                        val drawerRight = panelPx + slide.value * (panelPx + gapPx)
+                        val maxX = (rootWidthPx - btnPx - endPadPx).coerceAtLeast(marginPx)
+                        translationX = maxOf(marginPx, drawerRight + gapPx).coerceAtMost(maxX)
+                    },
+            ) {
+                GlassMenuIconButton("Close menu", unreadCount(tabs, current), close)
             }
         }
     }

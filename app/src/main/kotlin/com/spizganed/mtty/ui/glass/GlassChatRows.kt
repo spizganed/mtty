@@ -78,8 +78,8 @@ import kotlinx.coroutines.launch
  */
 @Composable
 internal fun GlassChatRows(
-    mttyd: Mttyd, state: SessionScreenState, attached: String?, shownItems: List<ChatItem>, current: Boolean,
-    topBar: androidx.compose.ui.unit.Dp, bottomBar: androidx.compose.ui.unit.Dp, workingRow: androidx.compose.ui.unit.Dp, window: String? = null,
+    mttyd: Mttyd, state: SessionScreenState, attached: String?, shownItems: List<ChatItem>, current: Boolean, working: Working?, busy: Boolean,
+    topBar: androidx.compose.ui.unit.Dp, bottomBar: androidx.compose.ui.unit.Dp, window: String? = null,
 ) {
     val name = state.name
     // The agent of the chat, when mttyd has a sign-in page for it: a "not signed in" error then gets a Sign In button.
@@ -192,7 +192,7 @@ internal fun GlassChatRows(
     ChatTextScale {
     LazyColumn(
         Modifier.fillMaxSize().markInFrame("switch:$name", "rows in a frame (${items.size})", attached == name && items.isNotEmpty()), list,
-        contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = topBar + GlassTokens.gap, bottom = bottomBar + GlassTokens.gap + if (workingRow > 0.dp) workingRow + GlassTokens.gap else 0.dp),
+        contentPadding = PaddingValues(start = GlassTokens.margin, end = GlassTokens.margin, top = topBar + GlassTokens.gap, bottom = bottomBar + GlassTokens.gap),
         verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
     ) {
         items(rows, key = { it.key }, contentType = { it::class }) { item ->
@@ -218,6 +218,9 @@ internal fun GlassChatRows(
                 traceEnd()
             }
         }
+        item(key = "working", contentType = "working") {
+            GlassWorkingRow(items, working, busy, Modifier.fillMaxWidth())
+        }
     }
     }
     }
@@ -225,8 +228,8 @@ internal fun GlassChatRows(
 }
 
 /**
- * The working row: "Thinking" with a spinner, or the reason when the agent waits. [GlassChat] draws it over the list, above the
- * composer, outside the blur source: its 30 fps spinner and shimmer do not make the bars blur the screen again on each frame.
+ * The working row: "Thinking" with a spinner, or the reason when the agent waits. Rendered at the bottom of the chat list
+ * so it scrolls with the conversation instead of floating over earlier messages.
  * The agent works and no tool call of this turn spins. A running tool call shows its own spinner, so the chat never shows two
  * (the user asked). A queued message (a pending User row) does not start a turn.
  */
@@ -235,15 +238,13 @@ internal fun GlassWorkingRow(items: List<ChatItem>, working: Working?, busy: Boo
     val p = glassPalette()
     val toolSpins = items.asReversed().takeWhile { it !is ChatItem.User || it.id.startsWith(PENDING) }
         .any { it is ChatItem.Tool && it.result == null }
-    // The Box measures 0 when the row is gone: GlassChat reads its height to pad the list.
     Box(modifier) {
         androidx.compose.animation.AnimatedVisibility(
             (working != null || busy) && (!toolSpins || working?.detail != null),
             enter = fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
             exit = fadeOut(GlassMotion.fade()) + androidx.compose.animation.shrinkVertically(GlassMotion.settle()),
         ) {
-            // The ground of the list: a row under it does not show through while the chat is scrolled up.
-            Row(Modifier.fillMaxWidth().background(p.content).padding(vertical = 4.dp).semantics(mergeDescendants = true) { contentDescription = "Working" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) { contentDescription = "Working" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 WorkingSpinner(22)
                 // Why the agent waits: a failed request that goes again, with its cause and the time to the next try. An agent
                 // that reports no retries (Antigravity, Cursor, Hermes, DeepSeek) still gets a cause while the phone is offline.

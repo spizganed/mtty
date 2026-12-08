@@ -781,6 +781,8 @@ class Mttyd(private val url: String) {
     private fun dropped(socket: WebSocket, reason: String) = main.post {
         if (socket !== ws) return@post
         connected.value = false
+        // A pending first message from an in-flight New Chat must not leak into a restored session after reconnect.
+        if (firstMessage?.session == null) firstMessage = null
         if (reason == "bad token" && !refused) { refused = true; events.tryEmit(Event.Failed("mttyd refused the token")) }
         if (!closed) { main.removeCallbacks(retry); main.postDelayed(retry, 2000) }
     }.let {}
@@ -919,8 +921,11 @@ class Mttyd(private val url: String) {
                 if (s != null) sessions.value = sessions.value.map { if (it.name == s.name) s else it }
             }
             "created" -> {
+                val created = m.getString("session")
+                // Bind any pending first message from New Chat to this exact created session.
+                firstMessage?.takeIf { it.session == null }?.let { firstMessage = it.copy(session = created) }
                 send("list")
-                attach(m.getString("session"))
+                attach(created)
             }
             "reported" -> events.tryEmit(Event.Reported(m.getString("path")))
             // The account of a chat switched (the limit card): the session list has the new window.
@@ -1098,7 +1103,10 @@ class Mttyd(private val url: String) {
             }
             "trashed" -> events.tryEmit(Event.Trashed(m.getString("name"), m.getString("to")))
             "uploaded" -> events.tryEmit(Event.Uploaded(m.getString("path"), m.optString("to").takeIf { it.isNotEmpty() && !m.isNull("to") }))
-            "error" -> events.tryEmit(Event.Failed(m.getString("error")))
+            "error" -> {
+                if (firstMessage?.session == null) firstMessage = null
+                events.tryEmit(Event.Failed(m.optString("error").ifEmpty { m.optString("message", "Unknown error") }))
+            }
             "sent" -> sendState(m.getString("cid"), Send.Sent, null)
             "send-failed" -> { outbox[m.getString("cid")]?.attempt = -1; sendState(m.getString("cid"), Send.Failed, m.text("error")) }
         }
@@ -1169,16 +1177,16 @@ class Mttyd(private val url: String) {
     /** The first message of New Chat: it went with the start (`new` with "text" and "files"). The next chat that opens shows it at once. */
     @Volatile var firstMessage: FirstMessage? = null
 
-    /** [shown]: the bubble text (the words and "@path" of each file that is no image); [images]: the attached pictures. */
-    data class FirstMessage(val shown: String, val images: List<String>)
+    /** [shown]: the bubble text (the words and "@path" of each file that is no image); [images]: the attached pictures; [session]: bound once `created` arrives. */
+    data class FirstMessage(val shown: String, val images: List<String>, val session: String? = null)
 
     fun attach(name: String) {
         // The chat and the usage on screen belong to the session before: drop them, so they do not show under the new one.
         if (wanted.value != name) {
             chat.value = chatCache[name].orEmpty(); usage.value = null; working.value = null; delegates.value = emptyList()
             // A chat that New Chat started: its first message shows as a bubble on its way until the transcript line replaces it
-            // (merge matches it by its words).
-            firstMessage?.let { f -> firstMessage = null; chat.value = chat.value + ChatItem.User("${PENDING}first", f.shown, System.currentTimeMillis(), send = Send.Sending, images = f.images) }
+            // (merge matches it by its words). Only attach it to the session that `created` named — never an unrelated chat.
+            firstMessage?.takeIf { it.session == name }?.let { f -> firstMessage = null; chat.value = chat.value + ChatItem.User("${PENDING}first", f.shown, System.currentTimeMillis(), send = Send.Sending, images = f.images) }
             settling = name; settleUntil = System.currentTimeMillis() + SETTLE_MS
             // The chat of the new session is asked for at once. The terminal view attaches later, after the frame that shows the
             // new screen, and its attach follows the same session again.

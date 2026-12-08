@@ -75,6 +75,14 @@ private val GRABBER_HEIGHT = 4.dp
 @Composable
 fun GlassSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (expanded: Boolean) -> Unit) {
     var expanded by remember(visible) { mutableStateOf(false) }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    androidx.compose.runtime.LaunchedEffect(visible) {
+        if (visible) {
+            focus.clearFocus(force = true)
+            keyboard?.hide()
+        }
+    }
     androidx.activity.compose.BackHandler(enabled = visible, onBack = onDismiss)
     val p = glassPaletteOf()
     val screen = windowHeightDp()
