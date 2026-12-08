@@ -84,6 +84,13 @@ static void j_free(Jv* j) {
   }
 }
 static void j_ws(const char** p) { while (**p == ' ' || **p == '\n' || **p == '\r' || **p == '\t') (*p)++; }
+static int hex_val(char c) { return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1; }
+// Four hex digits at q; -1 when one is no hex digit or the text ends.
+static int hex4(const char* q, unsigned* out) {
+  unsigned u = 0;
+  for (int i = 0; i < 4; i++) { int h = q[i] ? hex_val(q[i]) : -1; if (h < 0) return -1; u = u * 16 + (unsigned)h; }
+  *out = u; return 0;
+}
 static int j_str(const char** p, char** out) {
   if (**p != '"') return -1;
   (*p)++;
@@ -97,12 +104,12 @@ static int j_str(const char** p, char** out) {
     else if (c == 'b') b_cat(&b, "\b"); else if (c == 'f') b_cat(&b, "\f");
     else if (c == 'u') {
       unsigned u = 0;
-      for (int i = 0; i < 4 && **p; i++, (*p)++) { char h = **p; u = u * 16 + (unsigned)(h <= '9' ? h - '0' : (h | 32) - 'a' + 10); }
+      if (hex4(*p, &u)) { free(b.p); return -1; }
+      *p += 4;
       // A surrogate pair: the second half follows as \uDC00..\uDFFF.
       if (u >= 0xd800 && u < 0xdc00 && (*p)[0] == '\\' && (*p)[1] == 'u') {
-        unsigned l = 0; const char* q = *p + 2;
-        for (int i = 0; i < 4 && *q; i++, q++) { char h = *q; l = l * 16 + (unsigned)(h <= '9' ? h - '0' : (h | 32) - 'a' + 10); }
-        if (l >= 0xdc00 && l < 0xe000) { u = 0x10000 + ((u - 0xd800) << 10) + (l - 0xdc00); *p = q; }
+        unsigned l = 0;
+        if (!hex4(*p + 2, &l) && l >= 0xdc00 && l < 0xe000) { u = 0x10000 + ((u - 0xd800) << 10) + (l - 0xdc00); *p += 6; }
       }
       char e[4]; int n;
       if (u < 0x80) { e[0] = (char)u; n = 1; }
@@ -131,8 +138,14 @@ static int j_parse(const char** p, Jv* j, int depth) {
     for (;;) {
       char* key = NULL;
       if (j->t == JOBJ) { j_ws(p); if (j_str(p, &key)) return -1; j_ws(p); if (**p != ':') { free(key); return -1; } (*p)++; }
-      j->v = realloc(j->v, sizeof(Jv) * (size_t)(j->len + 1));
-      if (j->t == JOBJ) j->k = realloc(j->k, sizeof(char*) * (size_t)(j->len + 1));
+      Jv* nv = realloc(j->v, sizeof(Jv) * (size_t)(j->len + 1));
+      if (!nv) { free(key); return -1; }
+      j->v = nv;
+      if (j->t == JOBJ) {
+        char** nk = realloc(j->k, sizeof(char*) * (size_t)(j->len + 1));
+        if (!nk) { free(key); return -1; }
+        j->k = nk;
+      }
       if (j->t == JOBJ) j->k[j->len] = key;
       if (j_parse(p, &j->v[j->len], depth + 1)) { j->len++; return -1; }
       j->len++;
@@ -180,9 +193,13 @@ typedef struct Session {
   int64_t pending_since;
   // The last OSC 7501 report: the exact state of an agent that sends it.
   int st_state, st_kind, st_progress; char* st_title; char* st_message;
+  // Input the PTY did not take yet (its program does not read). Flushed on POLLOUT; capped at IN_QUEUE_MAX.
+  char* in_buf; size_t in_len, in_cap;
 } Session;
+#define IN_QUEUE_MAX (256u << 10)
 
-typedef struct { int fd; Buf in, out; } Client;
+// stalled: the first frame in `in` is input for a session whose queue is full; the host reads no more until it fits.
+typedef struct { int fd; Buf in, out; int stalled; } Client;
 
 static Session* sessions[MAX_SESSIONS];
 static Client clients[MAX_CLIENTS];
@@ -439,8 +456,9 @@ static const char* spawn_session(Jv* m, Session** out) {
   fcntl(master, F_SETFL, fcntl(master, F_GETFL) | O_NONBLOCK);
 
   if (replace) {
-    if (!old->exited) kill(old->pid, SIGHUP); // reap() ignores it: the pid changes below
+    if (!old->exited && old->pid > 1) kill(-old->pid, SIGHUP); // the whole group: the child leads its own session // reap() ignores it: the pid changes below
     if (old->fd >= 0) { flush_pending(old); close(old->fd); }
+    old->in_len = 0; // input for the old program does not go to the new one
     old->pid = pid; old->fd = master; old->exited = old->code = old->sig = 0;
     free(old->file); old->file = strdup(file);
     free(old->cwd); old->cwd = cwd ? strdup(cwd) : NULL;
@@ -516,7 +534,7 @@ static void free_session(int i) {
   if (s->fd >= 0) close(s->fd);
   for (int k = 0; k < s->ncmds; k++) { ghostty_tracked_grid_ref_free(s->cmds[k].start); ghostty_tracked_grid_ref_free(s->cmds[k].end); }
   ghostty_terminal_free(s->term);
-  free(s->file); free(s->cwd); free(s->name); free(s->pending.p); free(s->st_title); free(s->st_message); free(s);
+  free(s->file); free(s->cwd); free(s->name); free(s->pending.p); free(s->in_buf); free(s->st_title); free(s->st_message); free(s);
   sessions[i] = NULL;
 }
 
@@ -661,17 +679,46 @@ static void drop_client(int c) {
   Client* k = &clients[c];
   if (k->fd < 0) return;
   close(k->fd); k->fd = -1;
-  free(k->in.p); free(k->out.p); memset(&k->in, 0, sizeof k->in); memset(&k->out, 0, sizeof k->out);
+  free(k->in.p); free(k->out.p); memset(&k->in, 0, sizeof k->in); memset(&k->out, 0, sizeof k->out); k->stalled = 0;
   for (int i = 0; i < MAX_SESSIONS; i++) if (sessions[i] && sessions[i]->attached[c]) { sessions[i]->attached[c] = 0; sessions[i]->nattached--; }
 }
 
-static void client_input(int c) {
+// Writes to the PTY without blocking: what it does not take waits in s->in_buf until poll says POLLOUT.
+// The queue holds at most IN_QUEUE_MAX. Returns the bytes taken; the caller keeps the rest and retries (backpressure).
+static size_t session_write(Session* s, const char* d, size_t dn) {
+  size_t taken = 0;
+  while (dn && s->in_len == 0) {
+    ssize_t w = write(s->fd, d, dn);
+    if (w < 0 && errno == EINTR) continue;
+    if (w <= 0) break;
+    d += w; dn -= (size_t)w; taken += (size_t)w;
+  }
+  size_t room = IN_QUEUE_MAX - s->in_len;
+  if (dn > room) dn = room;
+  if (!dn) return taken;
+  if (s->in_len + dn > s->in_cap) {
+    size_t cap = s->in_cap ? s->in_cap : 4096;
+    while (cap < s->in_len + dn) cap *= 2;
+    char* nb = realloc(s->in_buf, cap);
+    if (!nb) return taken;
+    s->in_buf = nb; s->in_cap = cap;
+  }
+  memcpy(s->in_buf + s->in_len, d, dn); s->in_len += dn;
+  return taken + dn;
+}
+static void session_flush_in(Session* s) {
+  if (!s->in_len || s->fd < 0) { s->in_len = 0; return; }
+  ssize_t w = write(s->fd, s->in_buf, s->in_len);
+  if (w < 0) { if (errno != EAGAIN && errno != EINTR) s->in_len = 0; return; }
+  s->in_len -= (size_t)w;
+  memmove(s->in_buf, s->in_buf + w, s->in_len);
+}
+
+// Handles the whole frames in the input of client c. Input for a full session queue stops here (k->stalled): the rest of
+// the frame and the later frames stay in k->in, and the host does not read the socket until client_process runs again.
+static void client_process(int c) {
   Client* k = &clients[c];
-  char buf[65536];
-  ssize_t n = read(k->fd, buf, sizeof buf);
-  if (n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR)) { drop_client(c); return; }
-  if (n < 0) return;
-  b_put(&k->in, buf, (size_t)n);
+  k->stalled = 0;
   while (k->in.n >= 5 && clients[c].fd >= 0) {
     unsigned char* h = (unsigned char*)k->in.p;
     size_t len = (size_t)h[1] << 24 | (size_t)h[2] << 16 | (size_t)h[3] << 8 | h[4];
@@ -685,7 +732,20 @@ static void client_input(int c) {
         char id[256]; memcpy(id, p + 1, idn); id[idn] = 0;
         Session* s = find(id);
         const char* d = p + 1 + idn; size_t dn = len - 1 - idn;
-        if (s && !s->exited && s->fd >= 0) while (dn) { ssize_t w = write(s->fd, d, dn); if (w <= 0) { if (errno == EINTR) continue; if (errno == EAGAIN) { usleep(1000); continue; } break; } d += w; dn -= (size_t)w; }
+        if (s && !s->exited && s->fd >= 0) {
+          size_t took = session_write(s, d, dn);
+          if (took < dn) {
+            // Keep the rest: move the header and the id up over the bytes taken, so the frame holds only the rest.
+            size_t head = 5 + 1 + idn, rest = dn - took;
+            memmove(k->in.p + took, k->in.p, head);
+            b_drop(&k->in, took);
+            unsigned char* nh = (unsigned char*)k->in.p;
+            size_t nl = 1 + idn + rest;
+            nh[1] = (unsigned char)(nl >> 24); nh[2] = (unsigned char)(nl >> 16); nh[3] = (unsigned char)(nl >> 8); nh[4] = (unsigned char)nl;
+            k->stalled = 1;
+            return;
+          }
+        }
       }
     } else if (type == 'J') {
       char* text = malloc(len + 1); memcpy(text, p, len); text[len] = 0;
@@ -695,6 +755,16 @@ static void client_input(int c) {
     }
     if (clients[c].fd >= 0) b_drop(&k->in, 5 + len);
   }
+}
+
+static void client_input(int c) {
+  Client* k = &clients[c];
+  char buf[65536];
+  ssize_t n = read(k->fd, buf, sizeof buf);
+  if (n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR)) { drop_client(c); return; }
+  if (n < 0) return;
+  b_put(&k->in, buf, (size_t)n);
+  client_process(c);
 }
 
 static void client_output(int c) {
@@ -740,14 +810,16 @@ int main(int argc, char** argv) {
       for (int c = 0; c < MAX_CLIENTS; c++) if (clients[c].fd >= 0) { fcntl(clients[c].fd, F_SETFL, 0); client_output(c); }
       unlink(sock_path); return 0;
     }
+    // A client that waits for room in a session queue tries again; it reads no more until its frames go in.
+    for (int c = 0; c < MAX_CLIENTS; c++) if (clients[c].fd >= 0 && clients[c].stalled) client_process(c);
     int n = 0, timeout = 1000;
     pf[n].fd = listen_fd; pf[n].events = POLLIN; who[n++] = MAX_CLIENTS;
-    for (int c = 0; c < MAX_CLIENTS; c++) if (clients[c].fd >= 0) { pf[n].fd = clients[c].fd; pf[n].events = POLLIN | (clients[c].out.n ? POLLOUT : 0); who[n++] = c; }
+    for (int c = 0; c < MAX_CLIENTS; c++) if (clients[c].fd >= 0) { pf[n].fd = clients[c].fd; pf[n].events = (clients[c].stalled ? 0 : POLLIN) | (clients[c].out.n ? POLLOUT : 0); who[n++] = c; }
     int64_t t = mono_ms();
     for (int i = 0; i < MAX_SESSIONS; i++) {
       Session* s = sessions[i]; if (!s) continue;
       if (s->pending.n) { int left = (int)(s->pending_since + BATCH_MS - t); if (left < 1) left = 0; if (left < timeout) timeout = left; }
-      if (s->fd >= 0) { pf[n].fd = s->fd; pf[n].events = POLLIN; who[n++] = -(i + 1); }
+      if (s->fd >= 0) { pf[n].fd = s->fd; pf[n].events = POLLIN | (s->in_len ? POLLOUT : 0); who[n++] = -(i + 1); }
     }
     if (quit_at) timeout = 20;
     int r = poll(pf, (nfds_t)n, timeout);
@@ -764,10 +836,12 @@ int main(int argc, char** argv) {
         int c = who[i];
         if (clients[c].fd < 0) continue;
         if (pf[i].revents & POLLOUT) client_output(c);
-        if (clients[c].fd >= 0 && pf[i].revents & (POLLIN | POLLHUP | POLLERR)) client_input(c);
+        if (clients[c].fd >= 0 && clients[c].stalled) { if (pf[i].revents & (POLLHUP | POLLERR)) drop_client(c); }
+        else if (clients[c].fd >= 0 && pf[i].revents & (POLLIN | POLLHUP | POLLERR)) client_input(c);
       } else {
         Session* s = sessions[-who[i] - 1];
-        if (s && s->fd >= 0) session_read(s);
+        if (s && s->fd >= 0 && pf[i].revents & POLLOUT) session_flush_in(s);
+        if (s && s->fd >= 0 && pf[i].revents & (POLLIN | POLLHUP | POLLERR)) session_read(s);
       }
     }
     // Output that waited BATCH_MS goes out now; then each client gets what it can take.

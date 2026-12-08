@@ -3,7 +3,7 @@
 
 use super::headless::truthy;
 use super::sessionstate::{Seen, drain_due};
-use super::{Inner, drain_queue, kinds, lock, send_text, side, sweep_attachments};
+use super::{Inner, drain_queue, kinds, lock, send_chained, side, sweep_attachments};
 use crate::Hub;
 use crate::util::now_ms;
 use serde_json::{Value, json};
@@ -106,6 +106,8 @@ async fn look(hub: &Arc<Hub>) -> bool {
     let clients: Vec<crate::Sender> = hub.clients.lock().await.values().cloned().collect();
     let names: HashSet<String> = all.iter().filter_map(|s| s["name"].as_str().map(str::to_string)).collect();
     let mut drains = vec![];
+    // (session, alert, the reply of the stream, the transcript to read the reply from)
+    let mut done: Vec<(String, Value, Option<String>, Option<std::path::PathBuf>)> = vec![];
     {
         let mut g = lock(hub);
         // A session that is not listed has no start time: its reader reads nothing until the list names it again.
@@ -155,28 +157,16 @@ async fn look(hub: &Arc<Hub>) -> bool {
             let has_prompt = !prompt.is_empty();
             let stream_done = parsed.is_some() && was.turns >= 0 && turns > 0 && turns != was.turns && !has_prompt;
             if (was.events >= 0 && events > was.events && !has_prompt) || stream_done {
-                // The reply goes with the alert: the shade shows it, not only "Done".
                 let transcript = if claude {
                     crate::util::read_json(&sf).get("transcript_path").and_then(Value::as_str).map(std::path::PathBuf::from).or_else(|| s["chat"].as_str().map(|c| kinds::bridge_transcript(&g.home, &conf, &window, &path, c)))
                 } else {
                     None
                 };
-                let text = match &parsed {
-                    Some((_, r)) => Some(r.clone()),
-                    None => transcript.as_ref().and_then(|t| claude_last_reply(t, 300)),
-                };
-                let reply = text.filter(|t| !t.is_empty()).map(|t| if t.chars().count() > 300 { format!("{}...", super::text::head(&t, 297)) } else { t });
-                g.last_replies.insert(name.clone(), (reply.clone().unwrap_or_default(), now_ms()));
-                // A turn that a finished subagent or background task started is no answer to the user: no done alert.
-                if transcript.as_ref().and_then(|t| claude_turn_origin(t)).as_deref() != Some("task-notification") {
-                    let title = s["title"].as_str().unwrap_or("").trim_start_matches(|c: char| !c.is_alphanumeric()).trim_start().to_string();
-                    let base = path.rsplit('/').next().unwrap_or(&path);
-                    let mut a = json!({ "session": name, "kind": "done", "title": title, "text": format!("{window} finished in {base}") });
-                    if let Some(r) = &reply {
-                        a["reply"] = json!(r);
-                    }
-                    g.alert(&clients, a);
-                }
+                let title = s["title"].as_str().unwrap_or("").trim_start_matches(|c: char| !c.is_alphanumeric()).trim_start().to_string();
+                let base = path.rsplit('/').next().unwrap_or(&path);
+                let a = json!({ "session": name, "kind": "done", "title": title, "text": format!("{window} finished in {base}") });
+                // The transcript of Claude Code is read after the lock goes (up to 4 MB twice).
+                done.push((name.clone(), a, parsed.as_ref().map(|(_, r)| r.clone()), transcript));
             }
             if has_prompt && prompt != was.prompt {
                 let base = path.rsplit('/').next().unwrap_or(&path);
@@ -198,8 +188,34 @@ async fn look(hub: &Arc<Hub>) -> bool {
         }
         g.durable.flush();
     }
+    if !done.is_empty() {
+        // The reply goes with the alert: the shade shows it, not only "Done". A turn that a finished subagent or background
+        // task started is no answer to the user: no done alert.
+        let read = tokio::task::spawn_blocking(move || {
+            done.into_iter()
+                .map(|(name, a, text, transcript)| {
+                    let text = text.or_else(|| transcript.as_ref().and_then(|t| claude_last_reply(t, 300)));
+                    let reply = text.filter(|t| !t.is_empty()).map(|t| if t.chars().count() > 300 { format!("{}...", super::text::head(&t, 297)) } else { t });
+                    let task = transcript.as_ref().and_then(|t| claude_turn_origin(t)).as_deref() == Some("task-notification");
+                    (name, a, reply, task)
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        let mut g = lock(hub);
+        for (name, mut a, reply, task) in read {
+            g.last_replies.insert(name, (reply.clone().unwrap_or_default(), now_ms()));
+            if !task {
+                if let Some(r) = &reply {
+                    a["reply"] = json!(r);
+                }
+                g.alert(&clients, a);
+            }
+        }
+    }
     for name in drains {
-        tokio::spawn(drain_queue(hub.clone(), name));
+        drain_queue(hub.clone(), name);
     }
     all.iter().any(|s| s["busy"] == json!(true))
 }
@@ -227,10 +243,14 @@ async fn limit_waits(hub: &Arc<Hub>) {
         }
         due
     };
+    // Through the send chain of the session; the watcher does not wait for a long send.
     for (s, text) in due {
-        if let Err(e) = send_text(hub, &s, &text, None).await {
-            eprintln!("mttyd: limit wait: {e}");
-        }
+        let hub = hub.clone();
+        tokio::spawn(async move {
+            if let Err(e) = send_chained(&hub, &s, &text).await {
+                eprintln!("mttyd: limit wait: {e}");
+            }
+        });
     }
 }
 

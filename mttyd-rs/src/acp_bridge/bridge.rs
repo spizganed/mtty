@@ -193,11 +193,15 @@ pub struct B {
     err: Rc<dyn Fn(&str)>,
     agent_tx: mpsc::UnboundedSender<String>,
     pending: RefCell<HashMap<i64, oneshot::Sender<Result<Value, RpcErr>>>>,
+    /// The stdout of the agent ended: no answer comes any more, so a new request fails at once.
+    stdout_closed: Cell<bool>,
     seq: Cell<i64>,
     terms: RefCell<Vec<(String, TermRef)>>,
     term_seq: Cell<u32>,
     live_tools: RefCell<HashSet<String>>,
     backlog: RefCell<Vec<Value>>,
+    /// True while a /new has taken the old session and the new one is not set: control frames of the old turn do not queue.
+    renewing: Cell<bool>,
     exit: watch::Sender<Option<i32>>,
     s: RefCell<S>,
 }
@@ -232,8 +236,12 @@ impl B {
         let id = self.seq.get() + 1;
         self.seq.set(id);
         let (tx, rx) = oneshot::channel();
-        self.pending.borrow_mut().insert(id, tx);
-        self.write(json!({ "id": id, "method": method, "params": params }));
+        if self.stdout_closed.get() {
+            let _ = tx.send(Err(err_of("the agent closed its output")));
+        } else {
+            self.pending.borrow_mut().insert(id, tx);
+            self.write(json!({ "id": id, "method": method, "params": params }));
+        }
         async move { rx.await.unwrap_or_else(|_| Err(err_of("the agent ended"))) }
     }
 
@@ -452,10 +460,21 @@ impl B {
         } else {
             self.st(|s| s.open.clear()); // the tabs of the old conversation stay as they are
             // /new: the agent frees the old session (session/close, where the agent has it: Antigravity, DeepSeek Harness).
-            let (old, can_close) = self.st(|s| (s.session.clone(), truthy(&s.caps.session_capabilities["close"])));
-            if let (Some(old), true) = (old, can_close) { let _ = self.call("session/close", json!({ "sessionId": old })).await; }
-            let r = self.call("session/new", self.session_params(None)).await?;
+            // The old id goes at once: the messages that come meanwhile wait in the backlog for the new session, not go to
+            // the old one. A failed start gives the old id back.
+            let (old, can_close) = self.st(|s| (s.session.take(), truthy(&s.caps.session_capabilities["close"])));
+            self.renewing.set(old.is_some());
+            if let (Some(old), true) = (old.clone(), can_close) { let _ = self.call("session/close", json!({ "sessionId": old })).await; }
+            let r = match self.call("session/new", self.session_params(None)).await {
+                Ok(r) => r,
+                Err(e) => {
+                    self.renewing.set(false);
+                    self.st(|s| if s.session.is_none() { s.session = old });
+                    return Err(e);
+                }
+            };
             self.st(|s| s.session = Some(jstr0(&r["sessionId"])));
+            self.renewing.set(false);
             r
         };
         let cat = acp_model_catalog(&r);
@@ -517,7 +536,7 @@ impl B {
                     let mut url = std::fs::read_to_string(&me.auth_url_file).ok().and_then(|t| t.trim().rsplit('\n').next().map(str::to_string)).unwrap_or_default();
                     if url.is_empty() {
                         let e = me.st(|s| s.auth_err.clone());
-                        if let Some(i) = e.find("https://") { url = e[i..].split_whitespace().next().unwrap_or("").to_string(); }
+                        url = auth_url_in(&e).unwrap_or_default();
                     }
                     if url.is_empty() || url == *sh.borrow() { continue; }
                     *sh.borrow_mut() = url.clone();
@@ -611,7 +630,11 @@ impl B {
             match name {
                 "new" => {
                     self.ask_close();
-                    self.start_session(None).await?;
+                    let r = self.start_session(None).await;
+                    // The messages that came during the start go now, to the new session (or to the old one after a failure).
+                    let backlog = std::mem::take(&mut *self.backlog.borrow_mut());
+                    for m in backlog { self.handle(&m); }
+                    r?;
                     self.say(&echo, "A new conversation started.");
                 }
                 "model" if !args.is_empty() => {
@@ -1070,7 +1093,11 @@ impl B {
         cmd.env_clear().envs(&self.env.vars);
         for e in p["env"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) { cmd.env(jstr0(&e["name"]), jstr0(&e["value"])); }
         cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
-        let limit = if truthy(&p["outputByteLimit"]) { p["outputByteLimit"].as_f64().unwrap_or(1_000_000.0) as usize } else { 1_000_000 };
+        // Its own process group: a kill ends the command and the programs it started, not only the shell.
+        cmd.process_group(0);
+        // The agent names the limit; a huge one would keep all the output in memory.
+        const MAX_TERM_OUTPUT: usize = 16 * 1024 * 1024;
+        let limit = if truthy(&p["outputByteLimit"]) { p["outputByteLimit"].as_f64().filter(|v| v.is_finite() && *v > 0.0).map_or(1_000_000, |v| (v as usize).min(MAX_TERM_OUTPUT)) } else { 1_000_000 };
         let t: TermRef = Rc::new(RefCell::new(Term { pid: None, out: TailBuffer::new(limit), exit: None, waits: vec![], tool: None, timer_on: false, timer_gen: 0 }));
         let spawned = cmd.spawn();
         let me = Rc::clone(self);
@@ -1133,7 +1160,7 @@ impl B {
     fn term_kill(&self, t: &TermRef) {
         let g = t.borrow();
         if g.exit.is_none() {
-            if let Some(pid) = g.pid { unsafe { libc::kill(pid as i32, libc::SIGTERM); } }
+            if let Some(pid) = g.pid { unsafe { libc::kill(-(pid as i32), libc::SIGTERM); } }
         }
     }
 
@@ -1262,7 +1289,19 @@ impl B {
     fn on_input_line(self: &Rc<Self>, line: &str) {
         let Ok(m) = serde_json::from_str::<Value>(line) else { return };
         if !m.is_object() { return; }
-        if self.st(|s| s.session.is_some()) { self.handle(&m); } else { self.backlog.borrow_mut().push(m); }
+        if self.st(|s| s.session.is_some()) { return self.handle(&m); }
+        if self.renewing.get() {
+            // The old turn is over: its permission answer has no request, and its interrupt has nothing to stop.
+            match m["type"].as_str() {
+                Some("control_response") => return,
+                Some("control_request") if m["request"]["subtype"] == "interrupt" => {
+                    self.out(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": m["request_id"], "response": {} } }));
+                    return;
+                }
+                _ => {}
+            }
+        }
+        self.backlog.borrow_mut().push(m);
     }
 
     /// The start: initialize, then the session (with a sign-in on the way when the agent asks), then the messages that came
@@ -1374,6 +1413,8 @@ pub async fn main(env: Env, io: Io) -> i32 {
     // saves the link to a file, and the chat shows the link (sign_in). The link can also come on stderr.
     let auth_dir = std::env::temp_dir().join(format!("mtty-acp-auth-{}", &uuid4().replace('-', "")[..10]));
     let _ = std::fs::create_dir_all(&auth_dir);
+    // The folder goes on every way out of main, also when a signal drops this future (`acp_bridge::run`).
+    let _auth_guard = TempDir(auth_dir.clone());
     let auth_url_file = auth_dir.join("url");
     // The file goes to the script in an env var: a path in the text of a shell script would need quoting.
     let opener = auth_dir.join("xdg-open");
@@ -1395,7 +1436,6 @@ pub async fn main(env: Env, io: Io) -> i32 {
         Ok(c) => c,
         Err(e) => {
             err(&format!("Error: spawn {} {}\n", spawned.command, if e.kind() == std::io::ErrorKind::NotFound { "ENOENT".to_string() } else { e.to_string() }));
-            let _ = std::fs::remove_dir_all(&auth_dir);
             return 1;
         }
     };
@@ -1408,8 +1448,8 @@ pub async fn main(env: Env, io: Io) -> i32 {
     };
     let b = Rc::new(B {
         kind, row, cwd: env.cwd.clone(), home, dir, notes_only, auth_url_file, mcp_servers, phone, out_tx: out, err: err.clone(), agent_tx,
-        pending: RefCell::new(HashMap::new()), seq: Cell::new(0), terms: RefCell::new(vec![]), term_seq: Cell::new(0), live_tools: RefCell::new(HashSet::new()),
-        backlog: RefCell::new(vec![]), exit: exit_tx, s: RefCell::new(state), env,
+        pending: RefCell::new(HashMap::new()), stdout_closed: Cell::new(false), seq: Cell::new(0), terms: RefCell::new(vec![]), term_seq: Cell::new(0), live_tools: RefCell::new(HashSet::new()),
+        backlog: RefCell::new(vec![]), renewing: Cell::new(false), exit: exit_tx, s: RefCell::new(state), env,
     });
     // The agent: its stdin gets our lines, its stderr goes to ours, its stdout is the JSON-RPC.
     let mut stdin = child.stdin.take().expect("piped");
@@ -1449,6 +1489,12 @@ pub async fn main(env: Env, io: Io) -> i32 {
                 Ok(_) => me.on_agent_line(String::from_utf8_lossy(&line).trim_end_matches(['\n', '\r'])),
             }
         }
+        // No answer comes after the end of the output: every caller that waits gets an error now, not at the exit.
+        me.stdout_closed.set(true);
+        let waiting: Vec<_> = me.pending.borrow_mut().drain().map(|(_, tx)| tx).collect();
+        for tx in waiting {
+            let _ = tx.send(Err(err_of("the agent closed its output")));
+        }
     });
     let me = Rc::clone(&b);
     let waiter = spawn_local(async move {
@@ -1477,6 +1523,49 @@ pub async fn main(env: Env, io: Io) -> i32 {
     writer.abort();
     errs.abort();
     for h in [b.st(|s| s.watch.take()), b.st(|s| s.bg_watch.take())].into_iter().flatten() { h.abort(); }
-    let _ = std::fs::remove_dir_all(&auth_dir);
     code
+}
+
+/// The sign-in link in a text of the agent (its stderr): the first https:// word, with no terminal colors and no closing
+/// punctuation of the sentence around it.
+pub(super) fn auth_url_in(text: &str) -> Option<String> {
+    static ANSI: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)").unwrap());
+    let plain = ANSI.replace_all(text, "");
+    let i = plain.find("https://")?;
+    let url = plain[i..].split_whitespace().next().unwrap_or("").trim_end_matches([')', ']', '>', '.', ',', ';', '\'', '"']);
+    (url.len() > "https://".len()).then(|| url.to_string())
+}
+
+/// A temp folder that goes when its guard goes.
+struct TempDir(PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Signals the process group of each terminal that still runs, TERM first, then KILL for one that is still there.
+fn kill_groups(pids: &[i32]) {
+    let live = |p: &i32| unsafe { libc::kill(-p, 0) } == 0;
+    let pids: Vec<i32> = pids.iter().copied().filter(|p| *p > 0 && live(p)).collect();
+    if pids.is_empty() {
+        return;
+    }
+    for p in &pids {
+        unsafe { libc::kill(-p, libc::SIGTERM) };
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    for p in pids.iter().filter(|p| live(p)) {
+        unsafe { libc::kill(-p, libc::SIGKILL) };
+    }
+}
+
+/// The terminals run in their own process groups (`term_create`), so the signals of the window do not reach them: the
+/// bridge ends them when it ends, also after a signal.
+impl Drop for B {
+    fn drop(&mut self) {
+        let pids: Vec<i32> = self.terms.borrow().iter().filter_map(|(_, t)| t.try_borrow().ok().filter(|g| g.exit.is_none()).and_then(|g| g.pid)).map(|p| p as i32).collect();
+        kill_groups(&pids);
+    }
 }

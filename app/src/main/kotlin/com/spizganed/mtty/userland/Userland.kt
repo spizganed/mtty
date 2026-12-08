@@ -142,7 +142,7 @@ class Userland(internal val context: Context) {
 
     /** Stops [p] and the programs under it: they do not end with it. */
     fun killTree(p: Process) {
-        // Android's java.lang.Process has no public pid(): read the field of the implementation.
+        // The Android SDK has no Process.pid(): read the field of the libcore implementation (ProcessImpl.pid).
         val pid = runCatching { p.javaClass.getDeclaredField("pid").apply { isAccessible = true }.getInt(p) }.getOrNull()
         fun children(parent: Int): List<Int> = runCatching {
             val q = ProcessBuilder("/system/bin/pgrep", "-P", parent.toString()).start()
@@ -177,6 +177,7 @@ class Userland(internal val context: Context) {
             what=${what.name}
             cd /root
             keep=/tmp/mtty-keep; mkdir -p ${'$'}keep
+            trap 'rm -rf "${'$'}keep"' EXIT
             for k in token mttyd.port; do
               if [ -e /mnt/mtty-to/.config/mtty/${'$'}k ]; then cp -p /mnt/mtty-to/.config/mtty/${'$'}k ${'$'}keep/; fi
             done
@@ -357,7 +358,8 @@ class Userland(internal val context: Context) {
         // is not translated: the folders with libraries of their own are in the search path (after the main folders: they never shadow).
         // The main library folder: usr/lib/aarch64-linux-gnu (Debian, Ubuntu) or usr/lib64 (Fedora).
         val mains = listOf("usr/lib/aarch64-linux-gnu", "usr/lib64", "usr/lib").filter { File(r, it).isDirectory }.map { "$r/$it" }
-        val sub = File(mains.first()).listFiles { f -> f.isDirectory && f.list { _, n -> n.startsWith("lib") && ".so" in n }?.isNotEmpty() == true }
+        val main = mains.firstOrNull() ?: error("${d.label} is broken: no usr/lib folder in ${r}. Install it again.")
+        val sub = File(main).listFiles { f -> f.isDirectory && f.list { _, n -> n.startsWith("lib") && ".so" in n }?.isNotEmpty() == true }
             ?.map { it.path }?.sorted().orEmpty()
         val lib = (mains + sub).joinToString(":")
         val shim = "$nld/libfastroot.so"
@@ -477,8 +479,13 @@ class Userland(internal val context: Context) {
         return out
     }
 
-    /** Ends every process of the service [id] at once (SIGKILL). */
+    /**
+     * Ends every process of the service [id]: SIGTERM first, so a database or a state file closes clean, then SIGKILL for
+     * each process that still runs after 1.5 s.
+     */
     fun killService(id: String) {
+        for (pid in servicePids(id)) runCatching { android.os.Process.sendSignal(pid, 15) }
+        awaitServiceGone(id, 1500)
         for (pid in servicePids(id)) runCatching { android.os.Process.sendSignal(pid, 9) }
     }
 

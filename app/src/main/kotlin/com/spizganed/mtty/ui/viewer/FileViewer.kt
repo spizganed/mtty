@@ -206,7 +206,9 @@ internal fun FileViewerScreen(mttyd: Mttyd, path: String, line: Int?, onBack: ()
     val file by mttyd.viewer.file.collectAsState()
     LaunchedEffect(path) { mttyd.viewer.file.value = null; mttyd.send("cat", "path" to path) }
     BackHandler(onBack = onBack)
-    val f = file?.takeIf { it.path == path }
+    // mttyd answers with the resolved absolute path: a relative or ~ request matches by its tail.
+    val tail = path.removePrefix("~/").removePrefix("./")
+    val f = file?.takeIf { it.path == path || (!path.startsWith("/") && it.path.endsWith("/$tail")) }
     if (f != null) FileViewer(mttyd, f, startLine = line)
     else GlassFrame(path.substringAfterLast('/'), copy = false, onBack = onBack) { GlassSkeletonRows(6) }
 }
@@ -705,7 +707,7 @@ private fun EditorBody(value: TextFieldValue, onValue: (TextFieldValue) -> Unit,
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = GlassTokens.margin),
             textStyle = CodeStyle.copy(color = p.label),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent),
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Text),
         )
     }
 }

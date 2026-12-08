@@ -148,37 +148,62 @@ impl SentStore {
         let _ = write_atomic(&self.dir.join("sent.json"), data.as_bytes());
     }
 
+    /// The folder of the store: [SentStore::keep] runs with it outside the chat lock.
+    pub fn dir(&self) -> PathBuf {
+        self.dir.clone()
+    }
+
     /// A copy of the image that stays (the upload folder is swept after 10 min). Same bytes, same copy. Returns its path.
-    pub fn keep(&self, abs: &Path) -> std::io::Result<PathBuf> {
+    /// `dir`: the folder of the store ([SentStore::dir]). It reads and writes up to 15 MB: the caller holds no lock.
+    pub fn keep(dir: &Path, abs: &Path) -> std::io::Result<PathBuf> {
         let ext = abs.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         let bytes = std::fs::read(abs)?;
         let hash: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
-        let to = self.dir.join("images").join(format!("{}.{ext}", &hash[..24]));
+        let to = dir.join("images").join(format!("{}.{ext}", &hash[..24]));
         if !to.exists() {
-            std::fs::create_dir_all(self.dir.join("images"))?;
+            std::fs::create_dir_all(dir.join("images"))?;
             std::fs::write(&to, &bytes)?;
         }
         Ok(to)
     }
 
-    /// Records a sent message with images. The oldest records and the images that no record names go.
-    pub fn record(&mut self, cwd: &str, text: &str, images: Vec<String>) {
+    /// Records a sent message with images. The oldest records and the images that no record names go. Returns the id of
+    /// the record (None: no images, no record).
+    pub fn record(&mut self, cwd: &str, text: &str, images: Vec<String>) -> Option<String> {
         if images.is_empty() {
-            return;
+            return None;
         }
         let now = now_ms() as i64;
-        let rec = Record { id: format!("{now}-{:06x}", rand::random::<u32>() & 0xffffff), cwd: cwd.to_string(), text: plain_text(text), images, at: now };
+        let id = format!("{now}-{:06x}", rand::random::<u32>() & 0xffffff);
+        let rec = Record { id: id.clone(), cwd: cwd.to_string(), text: plain_text(text), images, at: now };
         let all = self.load();
         all.push(rec);
         let n = all.len().saturating_sub(MAX_RECORDS);
         let gone: Vec<Record> = all.drain(..n).collect();
-        let named: HashSet<String> = all.iter().flat_map(|r| r.images.clone()).collect();
+        self.drop_unnamed(&gone);
+        self.save();
+        Some(id)
+    }
+
+    /// Removes record `id` (its message did not go in) and its image copies that no other record names.
+    pub fn forget(&mut self, id: &str) {
+        let all = self.load();
+        let gone: Vec<Record> = all.iter().filter(|r| r.id == id).cloned().collect();
+        if gone.is_empty() {
+            return;
+        }
+        all.retain(|r| r.id != id);
+        self.drop_unnamed(&gone);
+        self.save();
+    }
+
+    fn drop_unnamed(&mut self, gone: &[Record]) {
+        let named: HashSet<String> = self.load().iter().flat_map(|r| r.images.clone()).collect();
         for p in gone.iter().flat_map(|r| r.images.iter()) {
             if !named.contains(p) {
                 let _ = std::fs::remove_file(p);
             }
         }
-        self.save();
     }
 
     pub fn records(&mut self) -> Vec<Record> {

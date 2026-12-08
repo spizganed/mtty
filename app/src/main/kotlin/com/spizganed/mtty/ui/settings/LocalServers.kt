@@ -110,7 +110,14 @@ private suspend fun reachable(port: Int): Boolean = withContext(Dispatchers.IO) 
 fun rememberLocalServers(items: List<ChatItem>): List<LocalServerEntry> {
     val services = (LocalContext.current.applicationContext as App).services
     val list by services.list.collectAsState()
-    val chat = remember(items) { localUrlsIn(chatTexts(items)) }
+    // A streamed item is a new object each token; the finished items keep their scan.
+    val scans = remember { java.util.IdentityHashMap<ChatItem, Map<Int, String>>() }
+    val chat = remember(items) {
+        if (scans.size > items.size * 2 + 16) scans.clear()
+        val out = linkedMapOf<Int, String>()
+        for (i in items) scans.getOrPut(i) { localUrlsIn(chatTexts(listOf(i))) }.forEach { (k, v) -> out.putIfAbsent(k, v) }
+        out
+    }
     val registered = list.filter { (it.port ?: 0) > 0 && !it.feature && it.error == null }
     val ports = (chat.keys + registered.mapNotNull { it.port }).toSortedSet().toList()
     var up by remember { mutableStateOf<Map<Int, Boolean>>(emptyMap()) }

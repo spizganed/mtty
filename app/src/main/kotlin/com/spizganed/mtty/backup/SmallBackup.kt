@@ -43,7 +43,7 @@ object SmallBackup {
         "auth.json", "auth.json.lock", "*.env", ".env", "*token*", "*credential*", "*secret*", ".netrc", ".git-credentials",
         "*.pem", "*.key", "id_rsa*", "id_ed25519*", "id_ecdsa*", "agent.db", "models.json", "models.yml", ".claude.json",
     )
-    private val SECRET_RES = SECRETS.map { g -> Regex(g.split('*').joinToString("[^/]*") { Regex.escape(it) }) }
+    private val SECRET_RES = SECRETS.map { g -> Regex(g.split('*').joinToString("[^/]*") { Regex.escape(it) }, RegexOption.IGNORE_CASE) }
 
     /** True when the last part of [path] (a name in the archive) is a secret by [SECRETS]. */
     fun isSecret(path: String): Boolean {

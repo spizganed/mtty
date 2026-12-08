@@ -335,6 +335,9 @@ enum class Send { Sending, Sent, Failed }
 
 /** How long a sent message waits for the answer "sent" of mttyd. Then its bubble turns red and a tap sends it again. */
 internal const val SEND_ACK_MS = 20_000L
+/** How many messages the outbox holds before it drops the oldest failed ones. */
+internal const val OUTBOX_MAX = 64
+internal const val EXPIRED_ERROR = "Too old to send again. Type it again."
 
 /** How long a command waits for the link before it fails with "No link to the Linux system". */
 internal const val LINK_WAIT_MS = 6_000L
@@ -741,7 +744,7 @@ class Mttyd(private val url: String) {
                 if (m.optString("t") == "image") {
                     val src = m.optString("src")
                     val pic = try {
-                        if (m.has("data")) decode(m.getString("data")) else Pic.Failed(m.optString("error"))
+                        if (m.has("data")) decode(m.getString("data"), if (src in iconSrcs) ICON_PX else 2048) else Pic.Failed(m.optString("error"))
                     } catch (e: Exception) { Pic.Failed("not a readable image") } catch (e: OutOfMemoryError) { Pic.Failed("image too large") }
                     val bytes = (pic as? Pic.Ready)?.bitmap?.asAndroidBitmap()?.allocationByteCount?.toLong() ?: 0L
                     main.post {
@@ -772,9 +775,9 @@ class Mttyd(private val url: String) {
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = dropped(webSocket, reason)
 
-            // mttyd refuses a wrong token before the upgrade: HTTP 401.
+            // mttyd refuses a wrong token before the upgrade: HTTP 401 (403 from an older mttyd).
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
-                dropped(webSocket, if (response?.code == 401) "bad token" else t.message ?: "connection failed")
+                dropped(webSocket, if (response?.code == 401 || response?.code == 403) "bad token" else t.message ?: "connection failed")
         })
     }
 
@@ -1196,7 +1199,7 @@ class Mttyd(private val url: String) {
     }
 
     /** A message on its way: kept until mttyd answers "sent", so a retry sends the same text and files with the same id. */
-    private data class Outgoing(val text: String, val files: List<String>, var attempt: Int = 0)
+    private data class Outgoing(val text: String, val files: List<String>, var attempt: Int = 0, var failedAt: Long = 0L)
 
     /** The messages of this app that mttyd has not answered yet, by their id (cid). The main thread only. */
     private val outbox = LinkedHashMap<String, Outgoing>()
@@ -1209,14 +1212,30 @@ class Mttyd(private val url: String) {
         takenBackText = null
         val cid = java.util.UUID.randomUUID().toString()
         if (shown.isNotBlank() || images.isNotEmpty()) chat.value = chat.value + ChatItem.User("$PENDING$cid", shown, System.currentTimeMillis(), cid = cid, send = Send.Sending, images = images)
+        pruneOutbox()
         outbox[cid] = Outgoing(text, files)
         deliver(cid)
+    }
+
+    /** A failed message stays in [outbox] for a retry. Above [OUTBOX_MAX] the oldest failed ones go, and their bubbles say [EXPIRED_ERROR]. */
+    private fun pruneOutbox() {
+        if (outbox.size < OUTBOX_MAX) return
+        val it = outbox.entries.iterator()
+        while (it.hasNext() && outbox.size >= OUTBOX_MAX) {
+            val e = it.next()
+            if (e.value.failedAt > 0) { it.remove(); expire(e.key) }
+        }
+    }
+
+    /** The bubble of [cid] stays red and says that a tap cannot send it again. */
+    private fun expire(cid: String) {
+        chat.value = chat.value.map { if (it is ChatItem.User && it.cid == cid) it.copy(send = Send.Failed, error = EXPIRED_ERROR) else it }
     }
 
     /** Sends a failed message again, with its id: mttyd types it only once. */
     fun retry(item: ChatItem.User) {
         val cid = item.cid ?: return
-        if (cid !in outbox) return
+        if (cid !in outbox) return expire(cid)
         sendState(cid, Send.Sending, null)
         deliver(cid)
     }
@@ -1262,6 +1281,7 @@ class Mttyd(private val url: String) {
     /** Sets the way of the bubble of [cid]. A message with no bubble (files only) that fails shows its error as an event. */
     private fun sendState(cid: String, send: Send, error: String?) {
         if (send == Send.Sent) outbox.remove(cid)
+        else outbox[cid]?.failedAt = if (send == Send.Failed) System.currentTimeMillis() else 0L
         var found = false
         val items = chat.value.map { if (it is ChatItem.User && it.cid == cid) { found = true; it.copy(send = send, error = error) } else it }
         if (found) chat.value = items else if (send == Send.Failed) events.tryEmit(Event.Failed("Not sent: ${error ?: "unknown error"}"))
@@ -1388,6 +1408,12 @@ class Mttyd(private val url: String) {
     /** Drops the decoded images (each up to 2048 px, about 16 MB). A screen that shows one asks again ([rememberPic]). */
     fun dropImages() { images.clear(); pics.clear() }
 
+    /** The sources that are project icons: they decode to [ICON_PX] at most, so many icons stay inside the [pics] budget. */
+    private val iconSrcs: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Asks mttyd for a project icon once (small decode); the result lands in [images] like [image]. */
+    fun icon(src: String) { iconSrcs.add(src); image(src) }
+
     /** Asks mttyd for an image once. The result lands in [images]. */
     fun image(src: String) {
         if (src in images) { pics.touch(src); return }
@@ -1395,13 +1421,13 @@ class Mttyd(private val url: String) {
         send("image", "src" to src)
     }
 
-    /** Decodes at most about 2048 px on the long side, to keep memory low. */
-    private fun decode(b64: String): Pic {
+    /** Decodes at most about [maxPx] px on the long side, to keep memory low. */
+    private fun decode(b64: String, maxPx: Int): Pic {
         val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxPx) sample *= 2
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
         return if (bitmap == null) Pic.Failed("not a readable image") else Pic.Ready(bitmap.asImageBitmap())
     }
@@ -1445,7 +1471,9 @@ internal class PendingRequests {
 }
 
 /** The budget of [Mttyd.images]: at most this many decoded pictures, and at most this many bytes of them. */
-internal const val PIC_COUNT = 24
+/** The long side of a decoded project icon. */
+internal const val ICON_PX = 256
+internal const val PIC_COUNT = 64
 internal const val PIC_BYTES = 64L * 1024 * 1024
 
 /**

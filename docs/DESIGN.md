@@ -2,6 +2,8 @@
 
 > **SELF-UPDATING CONTRACT:** Any commit that changes UI tokens, sheets, navigation, or shared components **MUST** update this file in the same commit. Keep this file under 80 lines.
 
+This file wins over `docs/LIQUID-GLASS.md` and `docs/APPLE-HIG.md` where they differ.
+
 ---
 
 ## 1. Color & Surface Tokens (OLED First)
@@ -36,6 +38,7 @@
 *   **Buttons:** Use flat tinted `GlassButton` (`glassButtonSurface`) across Settings—no circular `+` action buttons.
 *   **Subtitles:** Cap helper text on Settings, Agents, Models, and Tunnel rows to `maxLines = 1` with ellipsis. Remove copy that repeats the row title.
 *   **Models Screen:** All providers (`Claude Code`, `OpenCode`, `Codex`, `Antigravity`, `Oh My Pi`, `pi`) use the same collapsed provider row. OpenRouter-backed providers (`pi`, `Oh My Pi`) default to a **Curated** tab (**Top labs** and **Hide legacy** switches) with an **All** tab.
+*   **Thinking rows:** a full grey bubble; with Collapse thinking on (Appearance, off by default) a capsule like a tool call (`GlassThinkingCapsule`, `GlassTokens.capsuleMin`): label, first line (last 2 lines while live), line count; a tap opens it.
 *   **Subagents:** Show the Chat top-bar button only when the chat spawned ≥ 1 subagent; show numeric badge only while ≥ 1 are active.
 *   **Usage:** Keep the clock-face button (optional `%` inside the clock outline), **Edit** jiggle-to-reorder mode, Prompt Cache warmth + Cold-Cache Resume Warning, and wrap all rate/hint text inside `16dp` horizontal padding.
 

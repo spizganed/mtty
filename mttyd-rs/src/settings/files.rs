@@ -46,16 +46,19 @@ pub fn read_text_file(file: &str) -> Result<Value> {
     if !st.is_file() {
         bail!("{file} is not a file");
     }
-    let size = st.len();
-    let mut buf = vec![0u8; size.min(MAX_FILE) as usize];
-    std::fs::File::open(path).map_err(|e| anyhow!(node_error(&e, "open", path)))?.read_exact(&mut buf).ok();
+    // Read what the file holds now: one byte past the cap shows a cut, and a file that shrank since the stat leaves no zero padding.
+    let mut buf = Vec::new();
+    std::fs::File::open(path).map_err(|e| anyhow!(node_error(&e, "open", path)))?.take(MAX_FILE + 1).read_to_end(&mut buf).map_err(|e| anyhow!(node_error(&e, "read", path)))?;
+    let cut = buf.len() as u64 > MAX_FILE;
+    buf.truncate(MAX_FILE as usize);
+    let size = if cut { st.len().max(MAX_FILE + 1) } else { buf.len() as u64 };
     let mtime = (st.mtime() as f64 * 1000.0 + st.mtime_nsec() as f64 / 1e6).round() as i64;
     if buf.contains(&0) {
         return Ok(json!({ "path": file, "size": size, "mtime": mtime, "binary": true, "text": "" }));
     }
     // utf8 false: the bytes are not valid UTF-8 (or the cut split a character); the editor refuses such a file, its save would damage it.
     let text = String::from_utf8_lossy(&buf).into_owned();
-    Ok(json!({ "path": file, "size": size, "mtime": mtime, "binary": false, "truncated": size > MAX_FILE, "utf8": text.as_bytes() == &buf[..], "text": text }))
+    Ok(json!({ "path": file, "size": size, "mtime": mtime, "binary": false, "truncated": cut, "utf8": text.as_bytes() == &buf[..], "text": text }))
 }
 
 /// Saves the text of the file editor. `mtime` is the time of the file as the editor loaded it: a file that changed since (an
@@ -73,10 +76,7 @@ pub fn save_text_file(home: &Path, path: &str, text: &Value, mtime: Option<i64>)
         bail!("The file changed after you opened it. Open it again, then edit.");
     }
     let Some(text) = text.as_str().filter(|t| t.len() as u64 <= MAX_FILE) else { bail!("The text is too long to save here.") };
-    let tmp = format!("{}.mtty-save", file.display());
-    std::fs::write(&tmp, text)?;
-    std::fs::set_permissions(&tmp, std::os::unix::fs::PermissionsExt::from_mode(st.mode() & 0o7777))?;
-    std::fs::rename(&tmp, &file)?;
+    crate::util::write_atomic_mode(&file, text.as_bytes(), st.mode() & 0o7777)?;
     Ok(json!({ "path": file.display().to_string(), "mtime": ms(&std::fs::metadata(&file)?) }))
 }
 
@@ -84,6 +84,20 @@ pub fn save_text_file(home: &Path, path: &str, text: &Value, mtime: Option<i64>)
 mod tests {
     use super::*;
     use crate::settings::common::temp_dir;
+
+    #[test]
+    fn small_file_is_text_and_a_big_one_is_cut() {
+        let d = temp_dir("files-cut");
+        let small = d.join("s.txt");
+        std::fs::write(&small, "hello").unwrap();
+        let r = read_text_file(&small.display().to_string()).unwrap();
+        assert_eq!((r["binary"].as_bool(), r["truncated"].as_bool(), r["size"].as_u64()), (Some(false), Some(false), Some(5)));
+        let big = d.join("b.txt");
+        std::fs::write(&big, vec![b'a'; MAX_FILE as usize + 10]).unwrap();
+        let r = read_text_file(&big.display().to_string()).unwrap();
+        assert_eq!((r["truncated"].as_bool(), r["text"].as_str().map(str::len)), (Some(true), Some(MAX_FILE as usize)));
+        assert_eq!(r["size"].as_u64(), Some(MAX_FILE + 10));
+    }
 
     #[test]
     fn read_and_save_refuse_a_changed_file() {

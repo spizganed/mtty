@@ -39,8 +39,6 @@ internal class DistroInstaller(private val u: Userland) {
         u.steps.value = work.mapIndexed { i, (name, _) -> Step(name, if (u.mark(d, i).exists()) Step.State.Done else Step.State.Waiting) }
         u.running.value = true
         u.log.value = emptyList()
-        downloadDone = u.mark(d, 0).exists()
-        stopUnpack = false
         try {
             for ((i, w) in work.withIndex()) {
                 if (u.mark(d, i).exists()) continue
@@ -69,32 +67,19 @@ internal class DistroInstaller(private val u: Userland) {
 
     // Download --------------------------------------------------------------------------------------------------
 
-    // The unpack reads the tarball while the download still writes it.
-    @Volatile private var downloadDone = false
-    @Volatile private var stopUnpack = false
     @Volatile private var totalBytes = 0L
 
     /**
-     * Step [i] is the download, step i + 1 the unpack. Both run at once: the unpack reads the .part file as it grows.
-     * The signature check ends the download. If it fails, the unpack stops or its result is void.
+     * Step [i] is the download, step i + 1 the unpack. The download ends first and checks the sum (and the signature where the
+     * distro has one); only a checked tarball is unpacked, into a staging folder that replaces the root folder when it is whole.
      */
     private fun downloadAndUnpack(d: Distro, i: Int) {
-        if (u.mark(d, i + 1).exists()) { download(d, i); return }
-        var failure: Throwable? = null
+        download(d, i)
+        if (u.mark(d, i + 1).exists()) return
         u.updateStep(i + 1) { it.copy(state = Step.State.Running, progress = null, detail = "") }
-        val t = Thread {
-            try { unpack(d, i + 1) } catch (e: Throwable) { failure = e }
-        }.also { it.start() }
         try {
-            download(d, i)
-            downloadDone = true
+            unpack(d, i + 1)
         } catch (e: Throwable) {
-            stopUnpack = true
-            t.join()
-            throw e
-        }
-        t.join()
-        failure?.let { e ->
             u.tarball(d).delete(); File(u.tarball(d).path + ".part").delete() // a retry downloads again
             u.updateStep(i + 1) { it.copy(state = Step.State.Failed, detail = e.message ?: e.toString()) }
             throw e
@@ -189,11 +174,17 @@ internal class DistroInstaller(private val u: Userland) {
         n / ((System.nanoTime() - t0) / 1e9) / 1048576
     }.getOrDefault(0.0)
 
-    private fun request(url: String, headers: Map<String, String>): ByteArray =
-        (URL(url).openConnection() as HttpURLConnection).apply {
+    private fun request(url: String, headers: Map<String, String>): ByteArray {
+        val c = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15000; readTimeout = 60000 // no timeout would hang the install for ever
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
-        }.inputStream.use { it.readBytes() }
+        }
+        try {
+            val code = c.responseCode
+            if (code !in 200..299) throw java.io.IOException("HTTP $code for $url")
+            return c.inputStream.use { it.readBytes() }
+        } finally { c.disconnect() }
+    }
 
     /** Downloads [url] to [f]. A .part file from a broken download resumes with HTTP Range. */
     private fun fetch(url: String, f: File, i: Int, headers: Map<String, String> = emptyMap()): File {
@@ -205,29 +196,33 @@ internal class DistroInstaller(private val u: Userland) {
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
             if (have > 0) setRequestProperty("Range", "bytes=$have-")
         }
-        // 416: the .part file is no good for a range (it is as long as the file, or longer). Start again at the next try.
-        if (c.responseCode == 416) { part.delete(); error("The partial download did not fit. Try again.") }
-        val append = c.responseCode == 206
-        val total = c.contentLengthLong + if (append) have else 0
-        var done = if (append) have else 0L
-        totalBytes = total
-        var shown = 0L
-        c.inputStream.use { input ->
-            FileOutputStream(part, append).use { out ->
-                val buf = ByteArray(1 shl 16)
-                while (true) {
-                    val r = input.read(buf)
-                    if (r < 0) break
-                    out.write(buf, 0, r)
-                    done += r
-                    if (done - shown > 1 shl 20) {
-                        shown = done
-                        u.stepProgress(i, done, total, "${done shr 20} of ${total shr 20} MB")
+        try {
+            val code = c.responseCode
+            // 416: the .part file is no good for a range (it is as long as the file, or longer). Start again at the next try.
+            if (code == 416) { part.delete(); error("The partial download did not fit. Try again.") }
+            if (code !in 200..299) throw java.io.IOException("HTTP $code for $url")
+            val append = code == 206
+            val total = c.contentLengthLong + if (append) have else 0
+            var done = if (append) have else 0L
+            totalBytes = total
+            var shown = 0L
+            c.inputStream.use { input ->
+                FileOutputStream(part, append).use { out ->
+                    val buf = ByteArray(1 shl 16)
+                    while (true) {
+                        val r = input.read(buf)
+                        if (r < 0) break
+                        out.write(buf, 0, r)
+                        done += r
+                        if (done - shown > 1 shl 20) {
+                            shown = done
+                            u.stepProgress(i, done, total, "${done shr 20} of ${total shr 20} MB")
+                        }
                     }
                 }
             }
-        }
-        if (total > 0 && done != total) error("The download stopped at ${done shr 20} of ${total shr 20} MB. Try again.")
+            if (total > 0 && done != total) error("The download stopped at ${done shr 20} of ${total shr 20} MB. Try again.")
+        } finally { c.disconnect() }
         part.renameTo(f)
         return f
     }
@@ -246,72 +241,59 @@ internal class DistroInstaller(private val u: Userland) {
 
     // Unpack and mode fix ---------------------------------------------------------------------------------------
 
-    /** Reads the tarball of [d] as it grows. It ends when the download is done; it fails when the download stops. */
-    private inner class TailStream(private val d: Distro) : java.io.InputStream() {
-        private var file: java.io.FileInputStream? = null
-        var pos = 0L
-
-        private fun open(): java.io.FileInputStream {
-            while (true) {
-                if (stopUnpack) throw java.io.IOException("The download stopped.")
-                for (f in listOf(u.tarball(d), File(u.tarball(d).path + ".part"))) {
-                    try { return java.io.FileInputStream(f) } catch (_: java.io.IOException) { }
-                }
-                if (downloadDone) throw java.io.IOException("The download file is missing.")
-                Thread.sleep(100)
-            }
-        }
-
-        override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 0) -1 else it[0].toInt() and 255 }
-
-        override fun read(b: ByteArray, off: Int, len: Int): Int {
-            val f = file ?: open().also { file = it }
-            while (true) {
-                if (stopUnpack) throw java.io.IOException("The download stopped.")
-                // Read the flag before the size: the size can only grow after it.
-                val finished = downloadDone
-                val avail = f.channel.size() - pos
-                if (avail < 0) throw java.io.IOException("The download started again. Try again.") // the file got shorter
-                if (avail > 0) {
-                    val n = f.read(b, off, minOf(len.toLong(), avail).toInt())
-                    if (n > 0) { pos += n; return n }
-                } else if (finished) return -1
-                Thread.sleep(50)
-            }
-        }
-
-        override fun close() { file?.close() }
+    /** Counts the bytes read from [input]: the position in the tarball for the progress bar. */
+    private class CountingStream(private val input: java.io.InputStream) : java.io.InputStream() {
+        @Volatile var pos = 0L
+        override fun read(): Int = input.read().also { if (it >= 0) pos++ }
+        override fun read(b: ByteArray, off: Int, len: Int): Int = input.read(b, off, len).also { if (it > 0) pos += it }
+        override fun close() = input.close()
     }
 
-    /** Unpacks the tarball with [TarExtract], with plain file calls of the app: no program of the system runs yet. */
+    /** Deletes [dir] with all below it. The tarballs have read-only folders: they are made writable first. */
+    private fun wipe(dir: File) {
+        if (!dir.exists()) return
+        dir.walkTopDown().forEach { it.setWritable(true) }
+        dir.deleteRecursively()
+    }
+
+    /**
+     * Unpacks the tarball with [TarExtract], with plain file calls of the app: no program of the system runs yet. It unpacks into
+     * a staging folder beside the root folder; only a whole unpack replaces the root folder, so a failure leaves nothing half done.
+     */
     private fun unpack(d: Distro, i: Int) {
         val root = u.root(d)
-        if (root.exists()) {
-            // The tarballs have read-only folders: make them writable, then delete.
-            root.walkTopDown().forEach { it.setWritable(true) }
-            root.deleteRecursively()
-        }
-        root.mkdirs()
-        // Arch: no kernel and no firmware, the system does not use them.
-        val skip = if (d == Distro.Arch) listOf("boot", "usr/lib/firmware", "usr/lib/modules") else emptyList()
-        var shown = 0L
-        TailStream(d).use { tail ->
-            unzip(d, tail).use { gz ->
-                TarExtract.extract(gz, root, skip, owners = true) {
-                    val now = System.nanoTime()
-                    if (now - shown > 200_000_000L) { shown = now; u.stepProgress(i, tail.pos, totalBytes, if (totalBytes > 0) "${tail.pos * 100 / totalBytes}%" else "") }
+        val staging = File(root.parentFile, root.name + ".staging")
+        wipe(staging)
+        staging.mkdirs()
+        try {
+            // Arch: no kernel and no firmware, the system does not use them.
+            val skip = if (d == Distro.Arch) listOf("boot", "usr/lib/firmware", "usr/lib/modules") else emptyList()
+            var shown = 0L
+            val total = u.tarball(d).length()
+            totalBytes = total
+            CountingStream(java.io.FileInputStream(u.tarball(d))).use { tail ->
+                unzip(d, tail).use { gz ->
+                    TarExtract.extract(gz, staging, skip, owners = true) {
+                        val now = System.nanoTime()
+                        if (now - shown > 200_000_000L) { shown = now; u.stepProgress(i, tail.pos, total, if (total > 0) "${tail.pos * 100 / total}%" else "") }
+                    }
                 }
             }
+            if (!File(staging, "usr/bin/bash").exists()) error("The unpack failed. Free some space, then try again.")
+            u.fixRootMode(staging)
+            // /tmp is 1777: without the sticky bit Claude Code turns cross-session messaging off and warns about it.
+            File(staging, "tmp").apply { mkdirs(); android.system.Os.chmod(path, 1023) }
+            File(u.files, "shm").apply { mkdirs(); setWritable(true, false) }
+            File(staging, "etc/resolv.conf").apply { delete(); writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n") }
+            File(staging, "etc/hosts").writeText("127.0.0.1 localhost\n::1 localhost\n")
+            for (f in listOf("etc/resolv.conf", "etc/hosts")) android.system.Os.chmod(File(staging, f).path, 420) // 0644: every user reads them
+            Owners.markModesKept(staging)
+            wipe(root)
+            if (!staging.renameTo(root)) error("The new system folder did not move into place. Free some space, then try again.")
+        } catch (e: Throwable) {
+            wipe(staging)
+            throw e
         }
-        if (!File(root, "usr/bin/bash").exists()) error("The unpack failed. Free some space, then try again.")
-        u.fixRootMode(root)
-        // /tmp is 1777: without the sticky bit Claude Code turns cross-session messaging off and warns about it.
-        File(root, "tmp").apply { mkdirs(); android.system.Os.chmod(path, 1023) }
-        File(u.files, "shm").apply { mkdirs(); setWritable(true, false) }
-        File(root, "etc/resolv.conf").apply { delete(); writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n") }
-        File(root, "etc/hosts").writeText("127.0.0.1 localhost\n::1 localhost\n")
-        for (f in listOf("etc/resolv.conf", "etc/hosts")) android.system.Os.chmod(File(root, f).path, 420) // 0644: every user reads them
-        Owners.markModesKept(root)
     }
 
     /**
@@ -323,7 +305,6 @@ internal class DistroInstaller(private val u: Userland) {
         u.steps.value = listOf(Step("Download ${d.label}"), Step("Fix the file modes"))
         u.log.value = emptyList()
         u.running.value = true
-        downloadDone = true
         try {
             u.updateStep(0) { it.copy(state = Step.State.Running) }
             try { download(d, 0) } catch (e: Exception) { u.updateStep(0) { it.copy(state = Step.State.Failed, detail = e.message ?: e.toString()) }; return@withContext null }

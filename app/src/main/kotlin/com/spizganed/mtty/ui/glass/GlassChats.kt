@@ -156,7 +156,7 @@ fun GlassChatList(
                 GlassGroupRow(
                     brand = e.harness, title = e.title.ifBlank { "Chat" },
                     detail = "${historyFolder(e.cwd)} · ${agentLabel(e.harness)}", trailing = historyTime(e.modified, System.currentTimeMillis()), trailingColor = p.secondary,
-                    pinned = true, modifier = glassItem(), onClick = { onResume(e) }, onLongClick = { held = e },
+                    pinned = true, iconPath = e.cwd, modifier = glassItem(), onClick = { onResume(e) }, onLongClick = { held = e },
                 )
             }
             if (shown.isNotEmpty()) item(key = "open") { SectionLabel("Active", top = pinCount > 0) }
@@ -286,7 +286,7 @@ private fun SessionRow(
             GlassGroupRow(
                 brand = s.window, title = s.title.ifBlank { s.name },
                 detail = "${historyFolder(s.path)} · ${agentLabel(s.window)}", quote = s.reply?.takeIf { !waiting && !s.busy },
-                trailing = state, trailingColor = if (waiting) p.accent else p.secondary, mark = new, busy = s.busy && !waiting, pinned = pinned,
+                trailing = state, trailingColor = if (waiting) p.accent else p.secondary, mark = new, busy = s.busy && !waiting, pinned = pinned, iconPath = s.path,
                 onClick = onOpen, onLongClick = { onMenu(true) },
             )
         }

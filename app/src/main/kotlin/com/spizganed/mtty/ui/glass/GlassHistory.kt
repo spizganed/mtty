@@ -205,6 +205,7 @@ internal fun LazyListScope.historyItems(
         GlassGroupRow(
             brand = h.entry.harness,
             title = h.entry.title.ifBlank { "Chat" }, detail = h.snippet.ifBlank { "${agentLabel(h.entry.harness)} · ${historyFolder(h.entry.cwd)}" },
+            iconPath = h.entry.cwd.takeIf { h.snippet.isBlank() },
             trailing = if (h.count > 1) "${h.count} hits" else historyTime(h.entry.modified, now), trailingColor = p.secondary, onClick = { onResume(h.entry) }, onLongClick = { onHold(h.entry) },
         )
     }
@@ -286,6 +287,7 @@ private fun androidx.compose.foundation.lazy.LazyItemScope.HistoryRow(
         // A run that never ran a turn says so in red; a tap opens it read only (T-29).
         trailing = if (e.failed != null) "Failed" else time,
         trailingColor = if (e.failed != null) MaterialTheme.colorScheme.error else p.secondary,
+        iconPath = e.cwd.takeIf { folderDetail(e.cwd, e.project, group) != null },
         modifier = glassItem(), onClick = { onResume(e) }, onLongClick = { onHold(e) },
     )
 }

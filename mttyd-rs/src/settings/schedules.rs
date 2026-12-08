@@ -37,8 +37,16 @@ fn hhmm(at: &str) -> Option<(u32, u32)> {
     (h < 24 && m < 60).then_some((h, m))
 }
 
+/// `mktime` in milliseconds. None when it fails (-1) or the time is before 1970: a failed call must not become a
+/// timestamp of 1969, which `is_due` would read as long past.
+fn mktime_ms(tm: &mut libc::tm) -> Option<i64> {
+    tm.tm_isdst = -1;
+    let t = unsafe { libc::mktime(tm) };
+    if t < 0 { None } else { (t as i64).checked_mul(1000) }
+}
+
 /// Milliseconds of a local date and time.
-fn local_ms(y: i32, mo: i32, d: i32, h: i32, mi: i32, s: i32) -> i64 {
+fn local_ms(y: i32, mo: i32, d: i32, h: i32, mi: i32, s: i32) -> Option<i64> {
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     tm.tm_year = y - 1900;
     tm.tm_mon = mo - 1;
@@ -46,8 +54,7 @@ fn local_ms(y: i32, mo: i32, d: i32, h: i32, mi: i32, s: i32) -> i64 {
     tm.tm_hour = h;
     tm.tm_min = mi;
     tm.tm_sec = s;
-    tm.tm_isdst = -1;
-    unsafe { libc::mktime(&mut tm) as i64 * 1000 }
+    mktime_ms(&mut tm)
 }
 
 /// `Date.parse` for the forms that the app and the schedule file hold: `YYYY-MM-DD` (UTC), `YYYY-MM-DDTHH:MM[:SS[.mmm]]`
@@ -112,7 +119,7 @@ pub fn parse_date(s: &str) -> Option<i64> {
         _ => return None,
     };
     Some(match offset {
-        None => local_ms(y, mo, d, h, mi, sec) + ms,
+        None => local_ms(y, mo, d, h, mi, sec)? + ms,
         Some(off) => (days(y, mo, d) * 86_400 + h as i64 * 3600 + mi as i64 * 60 + sec as i64 - off * 60) * 1000 + ms,
     })
 }
@@ -188,17 +195,14 @@ pub fn next_run(s: &Schedule, from: i64) -> Option<i64> {
             tm.tm_sec = 0;
             tm.tm_hour = h as i32;
             tm.tm_min = m as i32;
-            tm.tm_isdst = -1;
-            let mut t = unsafe { libc::mktime(&mut tm) } as i64 * 1000;
+            let mut t = mktime_ms(&mut tm)?;
             if t <= from {
                 tm.tm_mday += 1;
-                tm.tm_isdst = -1;
-                t = unsafe { libc::mktime(&mut tm) } as i64 * 1000;
+                t = mktime_ms(&mut tm)?;
             }
             while s.repeat == "weekdays" && (tm.tm_wday == 0 || tm.tm_wday == 6) {
                 tm.tm_mday += 1;
-                tm.tm_isdst = -1;
-                t = unsafe { libc::mktime(&mut tm) } as i64 * 1000;
+                t = mktime_ms(&mut tm)?;
             }
             Some(t)
         }
@@ -227,7 +231,17 @@ mod tests {
         clean_schedule(&Value::Object(m))
     }
     fn at(y: i32, mo: i32, d: i32, h: i32, mi: i32) -> i64 {
-        local_ms(y, mo, d, h, mi, 0)
+        local_ms(y, mo, d, h, mi, 0).unwrap()
+    }
+
+    #[test]
+    fn a_failed_mktime_is_none_never_a_timestamp_before_1970() {
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        tm.tm_year = i32::MAX - 2000; // out of range for mktime
+        tm.tm_mday = 1;
+        assert_eq!(mktime_ms(&mut tm), None);
+        assert_eq!(local_ms(1960, 1, 1, 0, 0, 0), None);
+        assert!(local_ms(2026, 6, 1, 12, 0, 0).is_some_and(|t| t > 0));
     }
 
     #[test]

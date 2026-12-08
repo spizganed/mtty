@@ -114,7 +114,7 @@ class RfbClient(private val port: Int, private val token: String) : DesktopLink 
         private set
 
     private var socket: Socket? = null
-    private var out: OutputStream? = null
+    @Volatile private var out: OutputStream? = null
     private val writer = Executors.newSingleThreadExecutor()
     private var mask = 0
     /** The pointer position in picture pixels. The app draws the pointer itself, so it moves with no delay. */

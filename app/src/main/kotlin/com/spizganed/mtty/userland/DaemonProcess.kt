@@ -178,15 +178,22 @@ internal class DaemonProcess(private val u: Userland) {
             }
             // A mttyd of the same version that still answers is the one to use: a second daemon could not bind anyway.
             if (mttyd?.isAlive != true && !portOpen()) {
-                val dir = File(u.root(d), "opt/mtty/mttyd").apply { deleteRecursively(); mkdirs() }
-                // /opt/mtty holds only the daemon: a folder of an older name (before the rename to mttyd) goes.
+                val dir = File(u.root(d), "opt/mtty/mttyd")
+                // /opt/mtty holds only the daemon: a folder of an older name (before the rename to mttyd) goes, and so does
+                // a leftover .new or .old of an unpack that stopped half way.
                 dir.parentFile?.listFiles()?.filter { it.name != dir.name }?.forEach { it.deleteRecursively() }
+                // Unpack beside the daemon folder, then swap: a full disk leaves the old daemon in place.
+                val fresh = File(dir.parentFile, "mttyd.new").apply { mkdirs() }
+                val old = File(dir.parentFile, "mttyd.old")
                 val tar = File(u.context.cacheDir, "mttyd.tar")
                 u.context.assets.open("mttyd.tar").use { inp -> tar.outputStream().use { inp.copyTo(it) } }
-                val rc = ProcessBuilder("/system/bin/tar", "-xf", tar.path, "-C", dir.path).redirectErrorStream(true)
+                val rc = ProcessBuilder("/system/bin/tar", "-xf", tar.path, "-C", fresh.path).redirectErrorStream(true)
                     .redirectOutput(File("/dev/null")).start().waitFor()
                 tar.delete()
-                if (rc != 0) error("The unpack of mttyd failed (tar code $rc). Free some space.")
+                if (rc != 0) { fresh.deleteRecursively(); error("The unpack of mttyd failed (tar code $rc). Free some space.") }
+                if (dir.exists() && !dir.renameTo(old)) { fresh.deleteRecursively(); error("The old mttyd folder did not move.") }
+                if (!fresh.renameTo(dir)) { old.renameTo(dir); fresh.deleteRecursively(); error("The new mttyd folder did not move.") }
+                old.deleteRecursively()
                 versionFile.writeText(version) // only after a good unpack: a failed one tries again at the next start
                 // copyTo keeps no file mode: a program of the overlay (the daemon binary) gets its exec bit again.
                 overlayFiles.forEach { f ->
@@ -229,11 +236,12 @@ internal class DaemonProcess(private val u: Userland) {
      * Stops mttyd: SIGTERM to the daemon. pkill reaches only the app's own processes.
      */
     fun stopMttyd() {
-        val p = mttyd ?: return
-        ownStops += p
-        killDaemons()
-        if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly()
+        val p = mttyd
         mttyd = null
+        if (p != null) ownStops += p
+        // Always: an mttyd of a previous app process has no Process handle here, and the hung-daemon recovery must reach it too.
+        killDaemons()
+        if (p != null && !p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly()
     }
 
     /**
@@ -243,7 +251,11 @@ internal class DaemonProcess(private val u: Userland) {
     fun stopAll() {
         mttyd?.let { ownStops += it }
         mttyd = null
-        for (pattern in DAEMON_PATTERNS + "libfastroot.so") Logs.tryLog("Userland", "pkill of $pattern") { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
+        // Every Linux program runs under fastroot: "libfastroot" matches the shim (libfastroot.so) and the launcher
+        // (libfastroot-launch.so), so programs whose parent is gone (a dbus-daemon of the desktop) end too. pkill reaches
+        // only the processes of this app. A program that ignores SIGTERM gets SIGKILL after the wait.
+        for (pattern in DAEMON_PATTERNS + "libfastroot") Logs.tryLog("Userland", "pkill of $pattern") { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
         Thread.sleep(500)
+        Logs.tryLog("Userland", "pkill -9 of libfastroot") { ProcessBuilder("/system/bin/pkill", "-9", "-f", "libfastroot").start().waitFor() }
     }
 }

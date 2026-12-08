@@ -14,13 +14,24 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
 /// Debian and Ubuntu have no npm that works with new packages: use the official Node.js, shared with the pi install.
+/// The tarball matches the CPU (`uname -m`) and must match its line in SHASUMS256.txt before it is unpacked.
 pub fn node_setup() -> String {
     format!(
         r#"if [ ! -x "{NODE_DIR}/node/bin/npm" ]; then
   echo "Downloading Node.js."
-  NODE=$(curl -fsSL https://nodejs.org/dist/latest-v22.x/ | grep -o 'node-v22[0-9.]*-linux-arm64.tar.gz' | head -1)
-  mkdir -p "{NODE_DIR}/node"
-  curl -fsSL "https://nodejs.org/dist/latest-v22.x/$NODE" | tar -xz -C "{NODE_DIR}/node" --strip-components=1
+  case "$(uname -m)" in x86_64|amd64) NA=x64 ;; *) NA=arm64 ;; esac
+  NU=https://nodejs.org/dist/latest-v22.x
+  NSUM=$(curl -fsSL "$NU/SHASUMS256.txt" | grep " node-v22[0-9.]*-linux-$NA.tar.gz$" | head -1)
+  [ -n "$NSUM" ] || {{ echo "Node.js: no download for linux-$NA."; exit 1; }}
+  NODE=${{NSUM##* }}
+  NT=$(mktemp -d)
+  if curl -fsSL "$NU/$NODE" -o "$NT/$NODE" && (cd "$NT" && echo "$NSUM" | sha256sum -c - >/dev/null); then
+    mkdir -p "{NODE_DIR}/node" && tar -xzf "$NT/$NODE" -C "{NODE_DIR}/node" --strip-components=1; NR=$?
+  else
+    echo "Node.js: the download does not match its checksum."; NR=1
+  fi
+  rm -rf "$NT"
+  [ "$NR" = 0 ] || exit 1
 fi
 export PATH="{NODE_DIR}/node/bin:$PATH""#
     )
@@ -307,6 +318,35 @@ pub async fn tell_agents(hub: &Arc<Hub>) {
     hub.broadcast(json!({ "t": "agents", "list": list })).await;
 }
 
+/// Takes the text at the start of [rest] and leaves only an unfinished UTF-8 character (a chunk can end inside one).
+/// A byte that can never start valid UTF-8 becomes U+FFFD, so one bad byte does not stop the log.
+fn drain_utf8(rest: &mut Vec<u8>) -> String {
+    let mut out = String::new();
+    loop {
+        match std::str::from_utf8(rest) {
+            Ok(s) => {
+                out.push_str(s);
+                rest.clear();
+                return out;
+            }
+            Err(e) => {
+                let ok = e.valid_up_to();
+                out.push_str(std::str::from_utf8(&rest[..ok]).unwrap_or_default());
+                match e.error_len() {
+                    Some(bad) => {
+                        out.push('\u{FFFD}');
+                        rest.drain(..ok + bad);
+                    }
+                    None => {
+                        rest.drain(..ok);
+                        return out;
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Reads a pipe in chunks and passes each chunk (as text) to [f].
 async fn pump<R: AsyncRead + Unpin>(mut r: R, mut f: impl FnMut(&str)) {
     let mut buf = vec![0u8; 8192];
@@ -316,13 +356,7 @@ async fn pump<R: AsyncRead + Unpin>(mut r: R, mut f: impl FnMut(&str)) {
             Ok(0) | Err(_) => break,
             Ok(n) => {
                 rest.extend_from_slice(&buf[..n]);
-                // A chunk can end inside a UTF-8 character: keep the unfinished bytes for the next one.
-                let end = match std::str::from_utf8(&rest) {
-                    Ok(_) => rest.len(),
-                    Err(e) => e.valid_up_to(),
-                };
-                let text = String::from_utf8_lossy(&rest[..end]).into_owned();
-                rest.drain(..end);
+                let text = drain_utf8(&mut rest);
                 if !text.is_empty() {
                     f(&text);
                 }
@@ -437,22 +471,35 @@ pub fn install_pi(hub: &Arc<Hub>) {
     let script = conf(&hub.cfg).join("pi-install.sh");
     let hub = hub.clone();
     tokio::spawn(async move {
+        let mut failed: Option<String> = None;
         let child = tokio::process::Command::new("sh").arg(&script).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn();
-        if let Ok(mut child) = child {
-            let (so, se) = (child.stdout.take(), child.stderr.take());
-            let on = {
-                let hub = hub.clone();
-                move |d: &str| {
-                    // Progress bars use carriage returns: the last non-empty piece is the current line.
-                    if let Some(line) = d.split(['\r', '\n']).map(str::trim).filter(|l| !l.is_empty()).next_back() {
-                        *hub.agents.pi_install.lock().unwrap() = Some(line.chars().take(160).collect());
+        match child {
+            Ok(mut child) => {
+                let (so, se) = (child.stdout.take(), child.stderr.take());
+                let on = {
+                    let hub = hub.clone();
+                    move |d: &str| {
+                        // Progress bars use carriage returns: the last non-empty piece is the current line.
+                        if let Some(line) = d.split(['\r', '\n']).map(str::trim).filter(|l| !l.is_empty()).next_back() {
+                            *hub.agents.pi_install.lock().unwrap() = Some(line.chars().take(160).collect());
+                        }
                     }
+                };
+                let a = async { if let Some(s) = so { pump(s, on.clone()).await } };
+                let b = async { if let Some(s) = se { pump(s, on.clone()).await } };
+                tokio::join!(a, b);
+                match child.wait().await {
+                    Ok(st) if st.success() => {}
+                    Ok(st) => failed = Some(format!("pi install failed (exit {})", st.code().map_or("signal".into(), |c| c.to_string()))),
+                    Err(e) => failed = Some(format!("pi install failed: {e}")),
                 }
-            };
-            let a = async { if let Some(s) = so { pump(s, on.clone()).await } };
-            let b = async { if let Some(s) = se { pump(s, on.clone()).await } };
-            tokio::join!(a, b);
-            let _ = child.wait().await;
+            }
+            Err(e) => failed = Some(format!("pi install failed: {e}")),
+        }
+        // The error goes in before the job ends: the poll in agent_run sends the list once more when it sees the end.
+        if let Some(f) = failed {
+            let last = hub.agents.pi_install.lock().unwrap().clone().filter(|l| l != "Starting");
+            hub.agents.jobs.lock().unwrap().error.insert("pi".into(), last.map_or(f.clone(), |l| format!("{f}: {l}")));
         }
         *hub.agents.pi_install.lock().unwrap() = None;
     });
@@ -462,6 +509,16 @@ pub fn install_pi(hub: &Arc<Hub>) {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn drain_utf8_replaces_a_bad_byte_and_keeps_an_unfinished_character() {
+        let mut rest = vec![b'a', 0xFF, b'b', 0xC3];
+        assert_eq!(drain_utf8(&mut rest), "a\u{FFFD}b");
+        assert_eq!(rest, vec![0xC3]);
+        rest.push(0xA9);
+        assert_eq!(drain_utf8(&mut rest), "\u{e9}");
+        assert!(rest.is_empty());
+    }
 
     #[test]
     fn agent_installed_an_executable_program_an_npm_folder_or_a_command_on_path_nothing_else() {

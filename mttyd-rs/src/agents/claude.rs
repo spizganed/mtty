@@ -247,16 +247,9 @@ pub fn onboard(cfg: &Config, harness: &str, cwd: &str) {
     }
 }
 
-/// Writes a file that only the owner reads, through a temporary file and a rename.
+/// Writes a file that only the owner reads, through a temporary file of its own and a rename.
 pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d)?;
-    }
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?.write_all(data)?;
-    std::fs::rename(&tmp, path)
+    crate::util::write_atomic_private(path, data)
 }
 
 /// Models of Claude Code: the list that Claude Code itself shows in /model. Claude Code keeps it for each account in

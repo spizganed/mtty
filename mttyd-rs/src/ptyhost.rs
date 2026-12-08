@@ -39,28 +39,48 @@ pub fn data_frame(id: &str, bytes: &[u8]) -> Vec<u8> {
     frame(b'D', &p)
 }
 
+/// How long a request waits for the host. A stalled host must not freeze the callers (a link's status tick awaits it).
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The largest payload the host may send in one frame.
+const MAX_FRAME: usize = 16 * 1024 * 1024;
+
 /// Splits a byte stream into frames. `push` adds a chunk; `next` gives each whole frame.
+/// `pos` marks the start of the unread bytes, so a frame costs no memmove; the buffer is compacted now and then.
 #[derive(Default)]
 pub struct Reader {
     buf: Vec<u8>,
+    pos: usize,
 }
 
 impl Reader {
     pub fn push(&mut self, chunk: &[u8]) {
         self.buf.extend_from_slice(chunk);
     }
-    pub fn next(&mut self) -> Option<(u8, Vec<u8>)> {
-        if self.buf.len() < 5 {
-            return None;
+    /// The next whole frame, `None` when more bytes are needed, an error for a length above `MAX_FRAME`.
+    pub fn next(&mut self) -> std::io::Result<Option<(u8, Vec<u8>)>> {
+        let rest = &self.buf[self.pos..];
+        if rest.len() < 5 {
+            return Ok(None);
         }
-        let n = u32::from_be_bytes([self.buf[1], self.buf[2], self.buf[3], self.buf[4]]) as usize;
-        if self.buf.len() < 5 + n {
-            return None;
+        let n = u32::from_be_bytes([rest[1], rest[2], rest[3], rest[4]]) as usize;
+        if n > MAX_FRAME {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "ptyhost frame too large"));
         }
-        let kind = self.buf[0];
-        let payload = self.buf[5..5 + n].to_vec();
-        self.buf.drain(..5 + n);
-        Some((kind, payload))
+        if rest.len() < 5 + n {
+            return Ok(None);
+        }
+        let kind = rest[0];
+        let payload = rest[5..5 + n].to_vec();
+        self.pos += 5 + n;
+        if self.pos == self.buf.len() {
+            self.buf.clear();
+            self.pos = 0;
+        } else if self.pos >= 64 * 1024 && self.pos * 2 >= self.buf.len() {
+            self.buf.drain(..self.pos);
+            self.pos = 0;
+        }
+        Ok(Some((kind, payload)))
     }
 }
 
@@ -102,13 +122,18 @@ impl Conn {
         tokio::spawn(async move {
             let mut reader = Reader::default();
             let mut buf = vec![0u8; 64 * 1024];
-            loop {
+            'read: loop {
                 let n = match rd.read(&mut buf).await {
                     Ok(0) | Err(_) => break,
                     Ok(n) => n,
                 };
                 reader.push(&buf[..n]);
-                while let Some((kind, p)) = reader.next() {
+                loop {
+                    let (kind, p) = match reader.next() {
+                        Ok(Some(f)) => f,
+                        Ok(None) => break,
+                        Err(_) => break 'read,
+                    };
                     if kind == b'D' {
                         if let Some((id, bytes)) = parse_data(&p) {
                             let _ = tx.send(Incoming::Data(id, bytes.to_vec()));
@@ -165,7 +190,13 @@ impl Conn {
             self.waiting.lock().await.remove(&rid);
             bail!("PTY host write: {e}");
         }
-        rx.await.map_err(|_| anyhow!("the PTY host closed the connection"))?
+        match tokio::time::timeout(REQUEST_TIMEOUT, rx).await {
+            Ok(r) => r.map_err(|_| anyhow!("the PTY host closed the connection"))?,
+            Err(_) => {
+                self.waiting.lock().await.remove(&rid);
+                bail!("the PTY host did not answer {op} in {} s", REQUEST_TIMEOUT.as_secs())
+            }
+        }
     }
 
     /// Input for session `id`.
@@ -295,14 +326,40 @@ mod tests {
         bytes.extend(data_frame("s1", b"hi"));
         let mut r = Reader::default();
         r.push(&bytes[..3]);
-        assert!(r.next().is_none());
+        assert!(r.next().unwrap().is_none());
         r.push(&bytes[3..]);
-        let (k, p) = r.next().unwrap();
+        let (k, p) = r.next().unwrap().unwrap();
         assert_eq!((k, p.as_slice()), (b'J', br#"{"op":"hello"}"#.as_slice()));
-        let (k, p) = r.next().unwrap();
+        let (k, p) = r.next().unwrap().unwrap();
         assert_eq!(k, b'D');
         assert_eq!(parse_data(&p).unwrap(), ("s1".to_string(), b"hi".as_slice()));
-        assert!(r.next().is_none());
+        assert!(r.next().unwrap().is_none());
+        assert_eq!((r.buf.len(), r.pos), (0, 0));
+    }
+
+    #[test]
+    fn oversize_frame_is_refused() {
+        let mut r = Reader::default();
+        let mut h = vec![b'J'];
+        h.extend_from_slice(&((MAX_FRAME as u32) + 1).to_be_bytes());
+        r.push(&h);
+        assert_eq!(r.next().unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn many_frames_compact() {
+        let mut r = Reader::default();
+        let payload = vec![7u8; 1000];
+        for _ in 0..200 {
+            r.push(&frame(b'J', &payload));
+        }
+        let mut n = 0;
+        while let Some((_, p)) = r.next().unwrap() {
+            assert_eq!(p.len(), 1000);
+            n += 1;
+        }
+        assert_eq!(n, 200);
+        assert_eq!(r.pos, 0);
     }
 
     #[test]

@@ -199,7 +199,13 @@ def main():
             kind = type(e).__name__
             if kind == 'DamageNotify':
                 a = e.area
-                x0, y0, x1, y1 = a.x, a.y, a.x + a.width, a.y + a.height
+                sc = d.screen()
+                sw, sh = sc.width_in_pixels, sc.height_in_pixels
+                # A window off the screen reports negative or too large areas: clamp, or struct.pack('<4H') fails.
+                x0, y0 = max(0, min(sw, a.x)), max(0, min(sh, a.y))
+                x1, y1 = max(0, min(sw, a.x + a.width)), max(0, min(sh, a.y + a.height))
+                if x1 <= x0 or y1 <= y0:
+                    continue
                 if box:
                     box = [min(box[0], x0), min(box[1], y0), max(box[2], x1), max(box[3], y1)]
                 else:

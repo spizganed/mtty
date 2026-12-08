@@ -88,7 +88,7 @@ object ServicesToml {
             cwd = cwd,
             port = port,
             autostart = f["autostart"]?.let { it == "true" } ?: false,
-            restart = f["restart"]?.let { it == "true" } ?: false,
+            restart = string(f["restart"])?.lowercase() in setOf("true", "always", "on-failure"),
             env = env ?: emptyMap(),
             error = error,
         )
@@ -100,7 +100,30 @@ object ServicesToml {
         val s = raw.trim()
         if (!s.startsWith("\"")) return s.ifBlank { null }
         val body = s.removePrefix("\"").let { if (it.endsWith("\"")) it.dropLast(1) else it }
-        return body.replace("\\\"", "\"").replace("\\n", "\n").replace("\\\\", "\\")
+        return unescape(body)
+    }
+
+    /** One pass: a pair like `\\n` is read once, never twice. */
+    private fun unescape(raw: String): String {
+        val sb = StringBuilder(raw.length)
+        var i = 0
+        while (i < raw.length) {
+            val c = raw[i]
+            if (c == '\\' && i + 1 < raw.length) {
+                when (val next = raw[++i]) {
+                    '\\' -> sb.append('\\')
+                    '"' -> sb.append('"')
+                    'n' -> sb.append('\n')
+                    'r' -> sb.append('\r')
+                    't' -> sb.append('\t')
+                    else -> { sb.append('\\'); sb.append(next) }
+                }
+            } else {
+                sb.append(c)
+            }
+            i++
+        }
+        return sb.toString()
     }
 
     /** An inline table: { A = "1", B = "2" }. Null when the line is not one. */
@@ -128,11 +151,14 @@ object ServicesToml {
         val out = mutableListOf<String>()
         var depth = 0
         var quoted = false
+        var escaped = false
         var start = 0
         for (i in s.indices) {
             val c = s[i]
             when {
-                c == '"' && (i == 0 || s[i - 1] != '\\') -> quoted = !quoted
+                quoted && escaped -> escaped = false
+                quoted && c == '\\' -> escaped = true
+                c == '"' -> quoted = !quoted
                 quoted -> {}
                 c == '{' -> depth++
                 c == '}' -> depth--
@@ -220,7 +246,7 @@ class Services(private val context: Context, private val userland: Userland) {
     val reasons = MutableStateFlow<Map<String, String>>(emptyMap())
 
     /** Crashes in a row of each service that lived less than QUICK_MS: the restart waits longer each time. */
-    private val quickFails = mutableMapOf<String, Int>()
+    private val quickFails = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     /** The last lines of each log, for the Logs page. */
     val logs = MutableStateFlow<Map<String, List<String>>>(emptyMap())
@@ -298,11 +324,14 @@ class Services(private val context: Context, private val userland: Userland) {
         }
     }
 
-    /** Stops every service and waits until each is gone: the app exits or switches the Linux system next. */
+    /**
+     * Stops every service at the same time and waits until each is gone: the app exits or switches the Linux system next.
+     * The wait is the longest stop of one service, not the sum.
+     */
     fun stopAll() {
         val ids = (procs.keys + list.value.map { it.id }).toSet()
         stopped += ids
-        for (id in ids) stopNow(id)
+        ids.map { id -> Thread { runCatching { stopNow(id) } }.apply { isDaemon = true; start() } }.forEach { it.join() }
     }
 
     private fun startNow(id: String, afterCrash: Boolean) {
@@ -482,9 +511,10 @@ class Services(private val context: Context, private val userland: Userland) {
     private fun append(id: String, line: String) {
         val f = logFile(id)
         Logs.tryLog("Services", "log write of $id") {
-            if (f.length() > 512 * 1024) {
-                val keep = f.readLines().takeLast(1000)
-                f.writeText(keep.joinToString("\n") + "\n")
+            if (f.length() >= 512 * 1024) {
+                val old = File(f.path + ".1")
+                old.delete()
+                f.renameTo(old)
             }
             f.appendText(line + "\n")
         }
@@ -527,6 +557,8 @@ class Services(private val context: Context, private val userland: Userland) {
         val text = read() ?: return
         write(ServicesToml.remove(text, id))
         logFile(id).delete()
+        File(logFile(id).path + ".1").delete()
+        lanes.remove(id)?.shutdown()
         reload()
     }
 

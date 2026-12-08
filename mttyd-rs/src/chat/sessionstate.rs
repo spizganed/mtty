@@ -117,16 +117,19 @@ pub struct SendChain {
 }
 
 impl SendChain {
-    pub fn send<F>(&self, session: &str, cid: Option<&str>, run: F) -> Job
+    /// Queues `run` after the earlier sends of `session`. The bool is true when the cid was still on its way: the caller
+    /// then gets the job of the first send, and `run` does not run. The check and the insert are one step under one lock,
+    /// so two sends of one cid never both run.
+    pub fn send<F>(&self, session: &str, cid: Option<&str>, run: F) -> (Job, bool)
     where
         F: std::future::Future<Output = Result<(), String>> + Send + 'static,
     {
-        if let Some(c) = cid {
-            if let Some(j) = self.inflight.lock().unwrap().get(c) {
-                return j.clone();
-            }
+        let mut inflight = self.inflight.lock().unwrap();
+        if let Some(j) = cid.and_then(|c| inflight.get(c)) {
+            return (j.clone(), true);
         }
-        let prev = self.chains.lock().unwrap().get(session).cloned();
+        let mut chains = self.chains.lock().unwrap();
+        let prev = chains.get(session).cloned();
         let job: Job = async move {
             if let Some(p) = prev {
                 p.await;
@@ -135,11 +138,12 @@ impl SendChain {
         }
         .boxed()
         .shared();
-        let done = job.clone().map(|_| ()).boxed().shared();
-        self.chains.lock().unwrap().insert(session.to_string(), done);
+        chains.insert(session.to_string(), job.clone().map(|_| ()).boxed().shared());
+        drop(chains);
         if let Some(c) = cid {
-            self.inflight.lock().unwrap().insert(c.to_string(), job.clone());
+            inflight.insert(c.to_string(), job.clone());
         }
+        drop(inflight);
         // The job runs even when the caller stops waiting; a cid leaves the in-flight list when its job ends.
         let inflight = self.inflight.clone();
         let (j, c) = (job.clone(), cid.map(str::to_string));
@@ -149,9 +153,10 @@ impl SendChain {
                 inflight.lock().unwrap().remove(&c);
             }
         });
-        job
+        (job, false)
     }
 
+    #[cfg(test)]
     pub fn inflight(&self, cid: &str) -> bool {
         self.inflight.lock().unwrap().contains_key(cid)
     }
@@ -404,17 +409,19 @@ mod tests {
             nap(ms).await;
             Ok(())
         };
-        let a = chain.send("s", Some("c1"), job("one", 50));
-        let b = chain.send("s", Some("c2"), job("two", 1));
-        let _retry = chain.send("s", Some("c1"), job("one again", 1));
+        let (a, _) = chain.send("s", Some("c1"), job("one", 50));
+        let (b, _) = chain.send("s", Some("c2"), job("two", 1));
+        let (_retry, joined) = chain.send("s", Some("c1"), job("one again", 1));
+        assert!(joined);
         assert!(chain.inflight("c1"));
         let _ = a.await;
         let _ = b.await;
         nap(10).await;
         assert_eq!(*log.lock().unwrap(), vec!["s:one:idle", "s:two:saw busy"]);
         assert!(!chain.inflight("c1"));
-        let bad = chain.send("s", Some("c3"), async { Err("no".to_string()) });
+        let (bad, joined) = chain.send("s", Some("c3"), async { Err("no".to_string()) });
+        assert!(!joined);
         assert_eq!(bad.await, Err("no".to_string()));
-        assert_eq!(chain.send("s", Some("c4"), async { Ok(()) }).await, Ok(()));
+        assert_eq!(chain.send("s", Some("c4"), async { Ok(()) }).0.await, Ok(()));
     }
 }

@@ -1,6 +1,6 @@
 # Apple Human Interface Guidelines: the rules the Glass style follows
 
-Rules from the Apple HIG pages (developer.apple.com, iPhone only) that the Glass style follows. The user decided: the page of Apple is the final rule for the Glass style. For glass and materials read `docs/LIQUID-GLASS.md`. The type sizes are tokens in `Glass.kt`. A part marked "Our note" is not Apple.
+Rules from the Apple HIG pages (developer.apple.com, iPhone only) that the Glass style follows. The user decided: the page of Apple is the rule for the Glass style, except where `docs/DESIGN.md` differs (for example, modal sheets on Android are solid, not glass). `docs/DESIGN.md` wins. For glass and materials read `docs/LIQUID-GLASS.md`. The type sizes are tokens in `Glass.kt`. A part marked "Our note" is not Apple.
 
 ## Layout
 

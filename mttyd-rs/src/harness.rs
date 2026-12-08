@@ -64,15 +64,16 @@ pub fn table(conf: &Path) -> Vec<(String, String)> {
     if let Some(a) = read_json(&accounts_path).get("accounts").and_then(Value::as_array) {
         for x in a {
             if let (Some(id), Some(dir)) = (x.get("id").and_then(Value::as_str), x.get("dir").and_then(Value::as_str)) {
+                // `dir` is a shell word on purpose (`$HOME/.claude-<id>`): the shell expands it, so it is not quoted.
                 put(&mut t, &format!("claude_{id}"), format!("CLAUDE_CONFIG_DIR={dir} claude"));
             }
         }
     }
     for (k, v) in [
-        ("opencode", format!("sh {c}/opencode.sh")),
-        ("codex", format!("sh {c}/codex.sh")),
-        ("pi", format!("sh {c}/omp.sh --allow-home --session-dir \"$MTTY_STATUS.pi\"")),
-        ("pimono", format!("sh {c}/pimono.sh --session-dir \"$MTTY_STATUS.pi\"")),
+        ("opencode", format!("sh {}", crate::util::sh_quote(&format!("{c}/opencode.sh")))),
+        ("codex", format!("sh {}", crate::util::sh_quote(&format!("{c}/codex.sh")))),
+        ("pi", format!("sh {} --allow-home --session-dir \"$MTTY_STATUS.pi\"", crate::util::sh_quote(&format!("{c}/omp.sh")))),
+        ("pimono", format!("sh {} --session-dir \"$MTTY_STATUS.pi\"", crate::util::sh_quote(&format!("{c}/pimono.sh")))),
     ] {
         if !t.iter().any(|(n, _)| n == k) {
             t.push((k.to_string(), v));

@@ -59,15 +59,15 @@ S="$HOME/.gemini/antigravity-cli/settings.json"
 [ -f "$C/omp.env" ] && { set -a; . "$C/omp.env"; set +a; }
 if [ -n "$GEMINI_API_KEY" ]; then
   mkdir -p "$(dirname "$S")"; [ -f "$S" ] || echo '{}' > "$S"
-  jq '.modelProvider="gemini"' "$S" > "$S.tmp" && cat "$S.tmp" > "$S"; rm -f "$S.tmp"; : > "$C/agy-key-mode"
+  jq '.modelProvider="gemini"' "$S" > "$S.tmp.$$" && mv -f "$S.tmp.$$" "$S"; rm -f "$S.tmp.$$"; : > "$C/agy-key-mode"
 elif [ -f "$C/agy-key-mode" ]; then
-  [ -f "$S" ] && { jq 'del(.modelProvider)' "$S" > "$S.tmp" && cat "$S.tmp" > "$S"; rm -f "$S.tmp"; }
+  [ -f "$S" ] && { jq 'del(.modelProvider)' "$S" > "$S.tmp.$$" && mv -f "$S.tmp.$$" "$S"; rm -f "$S.tmp.$$"; }
   rm -f "$C/agy-key-mode"
 fi
 # A resume (MTTY_AGY_TRUST, agy_terminal_command): the folder joins trustedWorkspaces, so agy asks no trust question.
 if [ -n "$MTTY_AGY_TRUST" ]; then
   mkdir -p "$(dirname "$S")"; [ -f "$S" ] || echo '{}' > "$S"
-  jq --arg d "$PWD" '.trustedWorkspaces = (((.trustedWorkspaces // []) + [$d]) | unique)' "$S" > "$S.tmp" && cat "$S.tmp" > "$S"; rm -f "$S.tmp"
+  jq --arg d "$PWD" '.trustedWorkspaces = (((.trustedWorkspaces // []) + [$d]) | unique)' "$S" > "$S.tmp.$$" && mv -f "$S.tmp.$$" "$S"; rm -f "$S.tmp.$$"
 fi
 exec agy "$@"
 "#;

@@ -30,16 +30,57 @@ pub fn read_json(path: &Path) -> Value {
     std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null)
 }
 
-/// Writes a file through a temporary file and a rename: a reader never sees half a file.
-pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static SEQ: AtomicU64 = AtomicU64::new(0);
+static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A temp name next to `path`: the full file name plus pid and a counter, so no two writers share it.
+fn tmp_path(path: &Path) -> std::path::PathBuf {
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut os = path.as_os_str().to_os_string();
+    os.push(format!(".tmp.{}.{seq}", std::process::id()));
+    os.into()
+}
+
+/// Writes `data` to a new temp file (mode `mode`), then renames it over `path`. The temp file goes on any error.
+fn write_via_tmp(path: &Path, data: &[u8], mode: u32, exact: bool) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let tmp = std::path::PathBuf::from(format!("{}.tmp.{}.{}", path.display(), std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
-    std::fs::write(&tmp, data)?;
-    std::fs::rename(&tmp, path)
+    let tmp = tmp_path(path);
+    let res = (|| {
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(mode).open(&tmp)?;
+        f.write_all(data)?;
+        if exact {
+            f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(mode))?;
+        }
+        std::fs::rename(&tmp, path)
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
+/// Writes a file through a temporary file and a rename: a reader never sees half a file.
+pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    write_via_tmp(path, data, 0o666, false)
+}
+
+/// Like `write_atomic`, but the new file gets exactly `mode` (the umask does not apply): an edit keeps the mode of the old file.
+pub fn write_atomic_mode(path: &Path, data: &[u8], mode: u32) -> std::io::Result<()> {
+    write_via_tmp(path, data, mode, true)
+}
+
+/// Like `write_atomic`, but the file is readable by the owner only (mode 0600 from the first byte).
+pub fn write_atomic_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    write_via_tmp(path, data, 0o600, false)
+}
+
+/// `s` as one shell word. A plain path stays as it is; anything else goes in single quotes.
+pub fn sh_quote(s: &str) -> String {
+    let plain = !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
+    if plain { s.to_string() } else { format!("'{}'", s.replace('\'', "'\\''")) }
 }
 
 /// Milliseconds since 1970.
@@ -115,5 +156,63 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "Unicode \\w or \\d in a pattern: {bad:?}");
+    }
+
+    use super::*;
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("mttyd-util-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn write_atomic_concurrent_same_stem() {
+        let dir = scratch("conc");
+        let (a, b) = (dir.join("config.json"), dir.join("config.toml"));
+        std::thread::scope(|s| {
+            for i in 0..8 {
+                let (a, b) = (a.clone(), b.clone());
+                s.spawn(move || {
+                    for j in 0..25 {
+                        write_atomic(&a, format!("{i}-{j}").as_bytes()).unwrap();
+                        write_atomic(&b, format!("{i}-{j}").as_bytes()).unwrap();
+                    }
+                });
+            }
+        });
+        assert!(a.exists() && b.exists());
+        assert!(safe_list(&dir).iter().all(|n| !n.contains(".tmp.")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sh_quote_words() {
+        assert_eq!(sh_quote("/a b/c'd"), "'/a b/c'\\''d'");
+        assert_eq!(sh_quote("/root/.config/mtty"), "/root/.config/mtty");
+        assert_eq!(sh_quote(""), "''");
+        assert_eq!(sh_quote("a;b"), "'a;b'");
+    }
+
+    #[test]
+    fn write_atomic_private_is_0600() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("priv");
+        let f = dir.join("sub").join("secret.json");
+        write_atomic_private(&f, b"x").unwrap();
+        assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::read(&f).unwrap(), b"x");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_atomic_failure_leaves_no_temp() {
+        let dir = scratch("fail");
+        let target = dir.join("d");
+        std::fs::create_dir(&target).unwrap();
+        assert!(write_atomic(&target, b"x").is_err());
+        assert!(safe_list(&dir).iter().all(|n| !n.contains(".tmp.")));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

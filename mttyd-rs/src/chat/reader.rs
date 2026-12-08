@@ -25,6 +25,28 @@ use std::time::Duration;
 /// Items sent on a reset.
 const MAX_HISTORY: usize = 400;
 
+/// A message of a read: ready for the links, or a chat message that still needs the layers of [Reader::finish] (the flag:
+/// a reset).
+pub enum Raw {
+    Ready(Value),
+    Chat(Value, bool),
+}
+
+/// The paths a read needs (the same for every read).
+pub struct Ctx {
+    pub home: PathBuf,
+    pub conf: PathBuf,
+    pub status: PathBuf,
+}
+
+/// What a read takes from the chat state, copied under the lock: the start time of the window, its count of spawns and the
+/// stream state of its chat-only run (None: a terminal window).
+pub struct Snap {
+    pub created: u64,
+    pub spawns: u64,
+    pub state: Option<StreamState>,
+}
+
 #[derive(Default)]
 pub struct Reader {
     key: String,
@@ -86,6 +108,11 @@ struct OpenCode {
 }
 
 impl Reader {
+    /// The ids of the delegates that the chat on screen started (the filter of its `delegates` message).
+    pub fn delegate_ids(&self) -> std::collections::HashSet<String> {
+        self.delegate_scan.ids.clone()
+    }
+
     /// After a new attach: the app dropped its chat, so the next read sends everything again.
     pub fn forget(&mut self) {
         self.key.clear();
@@ -93,15 +120,20 @@ impl Reader {
 
     /// The chat, usage and working messages name the session that they belong to. The app drops a message of a session
     /// that it no longer shows (ghost bubbles after a tab switch).
-    fn emit(&self, mut m: Value, out: &mut Vec<Value>) {
+    fn emit(&self, m: Value, out: &mut Vec<Raw>) {
+        out.push(Raw::Ready(self.named(m)));
+    }
+
+    fn named(&self, mut m: Value) -> Value {
         if matches!(m.get("t").and_then(Value::as_str), Some("chat" | "usage" | "working" | "delegates")) {
             m["session"] = json!(self.session);
         }
-        out.push(m);
+        m
     }
 
-    /// Every chat message passes the layer of the sent images, the cids and the subagent marks.
-    fn send(&mut self, g: &mut Inner, mut m: Value, out: &mut Vec<Value>) {
+    /// Every chat message passes the layer of the sent images, the cids and the subagent marks. The aliases and the notes
+    /// apply now; the layers that need the chat state wait for [Reader::finish].
+    fn send(&mut self, _cx: &Ctx, mut m: Value, out: &mut Vec<Raw>) {
         if m["t"] == "usage" {
             self.usage_base = Some(m["usage"].clone());
             self.usage_base_at = self.usage_src_at as i64;
@@ -111,9 +143,6 @@ impl Reader {
             return self.emit(m, out);
         }
         let reset = m.get("reset") == Some(&json!(true));
-        if reset {
-            self.sent_st = SentState::default();
-        }
         let items: Vec<Value> = m["items"].as_array().cloned().unwrap_or_default();
         let items = if reset {
             let mut notes = self.notes.clone();
@@ -124,7 +153,6 @@ impl Reader {
         } else {
             items
         };
-        let session = self.session.clone().unwrap_or_default();
         let items: Vec<Value> = items
             .into_iter()
             .map(|mut i| {
@@ -132,25 +160,53 @@ impl Reader {
                     if let Some(a) = i["text"].as_str().and_then(|t| self.aliases.get(t.trim())) {
                         i["text"] = json!(a);
                     }
-                    if i.get("cid").is_none() {
-                        let id = i.get("id").map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).unwrap_or_default();
-                        if let Some(c) = g.cids.cid_of(&session, &id, i["text"].as_str().unwrap_or("")) {
-                            i["cid"] = json!(c);
-                        }
-                    }
                 }
                 i
             })
             .collect();
-        let records = g.sent.records();
-        let items = with_sent_images(items, &records, &self.shown_cwd, &mut self.sent_st);
-        let kind = if self.harness.is_empty() { None } else { Some(kinds::kind_of(&g.conf, &self.harness)) };
-        m["items"] = Value::Array(tools::with_subagent_marks(items, kind.as_deref()));
-        self.emit(m, out);
+        m["items"] = Value::Array(items);
+        out.push(Raw::Chat(m, reset));
+    }
+
+    /// The second half of [Reader::send], under the chat lock: the cids, the sent images and the subagent marks. Returns
+    /// the messages for the links, in the order of the read.
+    pub fn finish(&mut self, g: &mut Inner, raw: Vec<Raw>) -> Vec<Value> {
+        let session = self.session.clone().unwrap_or_default();
+        let mut records = None;
+        raw.into_iter()
+            .map(|r| match r {
+                Raw::Ready(m) => m,
+                Raw::Chat(mut m, reset) => {
+                    if reset {
+                        self.sent_st = SentState::default();
+                    }
+                    let items: Vec<Value> = m["items"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|mut i| {
+                            if i["kind"] == "user" && i.get("cid").is_none() {
+                                let id = i.get("id").map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).unwrap_or_default();
+                                if let Some(c) = g.cids.cid_of(&session, &id, i["text"].as_str().unwrap_or("")) {
+                                    i["cid"] = json!(c);
+                                }
+                            }
+                            i
+                        })
+                        .collect();
+                    let records: &Vec<_> = records.get_or_insert_with(|| g.sent.records());
+                    let items = with_sent_images(items, records, &self.shown_cwd, &mut self.sent_st);
+                    let kind = if self.harness.is_empty() { None } else { Some(kinds::kind_of(&g.conf, &self.harness)) };
+                    m["items"] = Value::Array(tools::with_subagent_marks(items, kind.as_deref()));
+                    self.named(m)
+                }
+            })
+            .collect()
     }
 
     /// The usage message carries the newest plan limits: the poll or the numbers of the agent, by time. Sent only when it changed.
-    fn send_plan_usage(&mut self, out: &mut Vec<Value>) {
+    fn send_plan_usage(&mut self, out: &mut Vec<Raw>) {
         let Some(base) = self.usage_base.clone() else { return };
         let usage = match &self.plan.view {
             Some((data, at, stale)) => overlay_usage(&base, self.usage_base_at, Some(&PollView { data: data.as_ref(), at: *at, stale: *stale })),
@@ -163,32 +219,32 @@ impl Reader {
         }
     }
 
-    fn send_usage(&mut self, g: &mut Inner, usage: Value, out: &mut Vec<Value>) {
+    fn send_usage(&mut self, cx: &Ctx, usage: Value, out: &mut Vec<Raw>) {
         let sig = usage.to_string();
         if !usage.is_null() && self.sent_usage.as_ref() != Some(&sig) {
             self.sent_usage = Some(sig);
-            self.send(g, json!({ "t": "usage", "usage": usage }), out);
+            self.send(cx, json!({ "t": "usage", "usage": usage }), out);
         }
     }
 
     /// For the windows that have no chat to show: a terminal window, the shell, or no session.
-    fn clear_chat(&mut self, g: &mut Inner, out: &mut Vec<Value>) {
+    fn clear_chat(&mut self, cx: &Ctx, out: &mut Vec<Raw>) {
         if self.key != "-" {
             self.key = "-".into();
             self.tail.file = Followed::None;
-            self.send(g, json!({ "t": "chat", "reset": true, "items": [], "available": false }), out);
-            self.send(g, json!({ "t": "usage", "usage": null }), out);
+            self.send(cx, json!({ "t": "chat", "reset": true, "items": [], "available": false }), out);
+            self.send(cx, json!({ "t": "usage", "usage": null }), out);
         }
     }
 
     /// Chat only: the state comes from the stream of the process, with no screen and no status line: the usage, the
     /// working line, the turn error and the live text. `has_chat`: the chat has begun in its store.
-    fn headless_state(&mut self, hub: &Hub, g: &mut Inner, harness: &str, st: &StreamState, has_chat: bool, store_errors: bool, out: &mut Vec<Value>) {
+    fn headless_state(&mut self, hub: &Hub, cx: &Ctx, harness: &str, st: &StreamState, has_chat: bool, store_errors: bool, out: &mut Vec<Raw>) {
         let mut stw = st.clone();
-        stw.model_usage = Some(model_windows(g, st.model_usage.as_ref()));
+        stw.model_usage = Some(model_windows(&cx.status, st.model_usage.as_ref()));
         let hu = usage::headless_usage(&stw);
         self.usage_src_at = st.limits_at;
-        let claude = kinds::is_claude(&g.conf, harness);
+        let claude = kinds::is_claude(&cx.conf, harness);
         if claude && !hu.is_null() {
             crate::history::remember_limits(hub, harness, &hu["fiveHour"], &hu["sevenDay"], self.usage_src_at as i64);
         }
@@ -203,7 +259,7 @@ impl Reader {
             if self.seed_at == 0 || now_ms_val.saturating_sub(self.seed_at) >= 1000 || (need_model && !self.seed_has_model) {
                 self.seed_limits = crate::history::account_limits(hub, harness, None);
                 if need_model {
-                    let dir = kinds::config_dir(&g.home, &g.conf, harness);
+                    let dir = kinds::config_dir(&cx.home, &cx.conf, harness);
                     self.seed_model = read_json(&dir.join("settings.json")).get("model").and_then(Value::as_str).map(str::to_string);
                     self.seed_has_model = true;
                 }
@@ -215,12 +271,12 @@ impl Reader {
                 usage::claude_seed_usage(self.seed_model.as_deref(), &self.seed_limits, now)
             }
         };
-        self.send_usage(g, u, out);
-        let kind = kinds::kind_of(&g.conf, harness);
+        self.send_usage(cx, u, out);
+        let kind = kinds::kind_of(&cx.conf, harness);
         let (w, wsig) = usage::headless_working(st, now_ms(), kind == "claude" || kind == "pi");
         if self.hl_working.as_ref() != Some(&wsig) {
             self.hl_working = Some(wsig);
-            self.send(g, json!({ "t": "working", "working": w }), out);
+            self.send(cx, json!({ "t": "working", "working": w }), out);
         }
         // A failed turn. Claude Code and Codex write their errors into their store, so the chat has them once it has begun.
         // The other agents keep no record of a failed turn: the error of the stream is the only answer the user gets.
@@ -230,21 +286,21 @@ impl Reader {
                 self.hl_start_error = Some(sig);
                 let e = json!({ "id": format!("turn-error-{}", st.errors), "kind": "error", "text": plain_error(err), "ts": st.error_at });
                 self.turn_error = Some(e.clone());
-                self.send(g, json!({ "t": "chat", "items": [e] }), out);
+                self.send(cx, json!({ "t": "chat", "items": [e] }), out);
             }
         }
         let live_sig = format!("{}|{}|{:?}|{:?}", st.live.len(), st.think.len(), st.tool_live.as_ref().map(|t| &t.id), st.tool_live.as_ref().map(|t| t.text.len()));
         if self.hl_live.as_ref() != Some(&live_sig) {
             self.hl_live = Some(live_sig);
             if !st.think.is_empty() {
-                self.send(g, json!({ "t": "chat", "items": [{ "id": "live-think", "kind": "thinking", "text": st.think }] }), out);
+                self.send(cx, json!({ "t": "chat", "items": [{ "id": "live-think", "kind": "thinking", "text": st.think }] }), out);
             }
             if !st.live.is_empty() {
-                self.send(g, json!({ "t": "chat", "items": [{ "id": "live", "kind": "text", "text": st.live }] }), out);
+                self.send(cx, json!({ "t": "chat", "items": [{ "id": "live", "kind": "text", "text": st.live }] }), out);
             }
             // The output of a command that runs now: the result of its tool card, marked running, until the real result.
             if let Some(t) = &st.tool_live {
-                self.send(g, json!({ "t": "chat", "items": [{ "id": format!("{}.live", t.id), "kind": "result", "tool": t.id, "text": t.text, "running": true, "images": [] }] }), out);
+                self.send(cx, json!({ "t": "chat", "items": [{ "id": format!("{}.live", t.id), "kind": "result", "tool": t.id, "text": t.text, "running": true, "images": [] }] }), out);
             }
         }
     }
@@ -252,7 +308,7 @@ impl Reader {
     /// The replies of a bridge to its own slash commands: the bridge writes them, and only them, to its transcript when
     /// the agent has its own store. They go into the chat by their time. An alias line names the text that the agent got
     /// for a skill and the "/name args" that the chat shows.
-    fn read_notes(&mut self, path: Option<PathBuf>, images: &mut Images, out: &mut Vec<Value>) {
+    fn read_notes(&mut self, path: Option<PathBuf>, images: &mut Images, out: &mut Vec<Raw>) {
         let want = path.clone().map(Followed::File).unwrap_or(Followed::None);
         let switching = want != self.notes_tail.file;
         if switching {
@@ -277,7 +333,7 @@ impl Reader {
             if !self.notes.is_empty() {
                 let mut m = json!({ "t": "chat", "items": self.notes });
                 m["session"] = json!(self.session);
-                out.push(m);
+                out.push(Raw::Ready(m));
             }
             return;
         }
@@ -289,12 +345,12 @@ impl Reader {
             self.notes.extend(more.iter().cloned());
             let mut m = json!({ "t": "chat", "items": more });
             m["session"] = json!(self.session);
-            out.push(m);
+            out.push(Raw::Ready(m));
         }
     }
 
     /// Sends the new items of `want`, or all of them after a change of file. `parse` turns one line of the file into items.
-    fn follow(&mut self, g: &mut Inner, want: Option<PathBuf>, parse: &mut dyn FnMut(&str) -> Vec<Value>, from_end: bool, out: &mut Vec<Value>) {
+    fn follow(&mut self, cx: &Ctx, want: Option<PathBuf>, parse: &mut dyn FnMut(&str) -> Vec<Value>, from_end: bool, out: &mut Vec<Raw>) {
         // The transcript of the window is gone for a moment: keep the chat.
         if want.is_none() && matches!(self.tail.file, Followed::File(_)) {
             return;
@@ -304,17 +360,17 @@ impl Reader {
             self.tail.switch_to(want);
             let items = self.tail.read(parse, from_end, MAX_HISTORY);
             let from = items.len().saturating_sub(MAX_HISTORY);
-            self.send(g, json!({ "t": "chat", "reset": true, "items": items[from..], "available": true }), out);
+            self.send(cx, json!({ "t": "chat", "reset": true, "items": items[from..], "available": true }), out);
             return;
         }
         let items = self.tail.read(parse, false, 0);
         if !items.is_empty() {
-            self.send(g, json!({ "t": "chat", "items": items }), out);
+            self.send(cx, json!({ "t": "chat", "items": items }), out);
         }
     }
 
     /// Only the delegates that the chat on screen started: a new chat in the same session shows none of the old ones.
-    fn check_delegates(&mut self, session: &str, out: &mut Vec<Value>) {
+    fn check_delegates(&mut self, session: &str, out: &mut Vec<Raw>) {
         let now = now_ms();
         if self.delegates_at != 0 && now.saturating_sub(self.delegates_at) < 1000 {
             return;
@@ -335,8 +391,8 @@ impl Reader {
 
     /// Hermes: the chat comes from ~/.hermes/state.db. The bridge names its session `id`; Hermes can go on in a new session of
     /// the same folder (`hermes_follow`).
-    fn read_hermes(&mut self, g: &mut Inner, cwd: &str, id: Option<String>, out: &mut Vec<Value>) {
-        let db = g.home.join(".hermes").join("state.db");
+    fn read_hermes(&mut self, cx: &Ctx, cwd: &str, id: Option<String>, out: &mut Vec<Raw>) {
+        let db = cx.home.join(".hermes").join("state.db");
         let mut stamp = 0u128;
         for f in [db.clone(), PathBuf::from(format!("{}-wal", db.display()))] {
             if let Ok(t) = std::fs::metadata(f).and_then(|m| m.modified()) {
@@ -369,22 +425,22 @@ impl Reader {
         self.hm_last = last;
         if reset {
             let from = items.len().saturating_sub(MAX_HISTORY);
-            self.send(g, json!({ "t": "chat", "reset": true, "items": items[from..], "available": true }), out);
+            self.send(cx, json!({ "t": "chat", "reset": true, "items": items[from..], "available": true }), out);
         } else if !items.is_empty() {
-            self.send(g, json!({ "t": "chat", "items": items }), out);
+            self.send(cx, json!({ "t": "chat", "items": items }), out);
         }
     }
 
     /// The chat of a chat-only OpenCode window `id` (its bridge names it), from the database of OpenCode 2.x, else from
     /// `opencode session export`. The usage and the live text come from the stream of the bridge: this read sends only the
     /// finished items. The database is cheap to read; the CLI is not, so it runs apart and the next look takes its answer.
-    fn read_opencode(&mut self, g: &mut Inner, cwd: &str, id: Option<&str>, out: &mut Vec<Value>) {
+    fn read_opencode(&mut self, cx: &Ctx, cwd: &str, id: Option<&str>, out: &mut Vec<Raw>) {
         let Some(id) = id else { return };
         let answer = self.oc.inbox.lock().unwrap().take();
         if let Some(r) = answer {
             self.oc.running = false;
             match r {
-                Ok(items) => self.send_oc_chat(g, items, out),
+                Ok(items) => self.send_oc_chat(cx, items, out),
                 Err(e) => {
                     if self.oc.error.as_ref() != Some(&e) {
                         eprintln!("mttyd: opencode chat read failed for {}: {e}", self.session.as_deref().unwrap_or(""));
@@ -403,7 +459,7 @@ impl Reader {
             NoRow,
             Items(Vec<Value>),
         }
-        let path = g.home.join(".local/share/opencode/opencode.db");
+        let path = cx.home.join(".local/share/opencode/opencode.db");
         let from_db = with_db(&path, |c| {
             if oc_session_table(c) != "session_v2" {
                 return Ok(Db::Old);
@@ -418,12 +474,12 @@ impl Reader {
         .unwrap_or(Db::Old);
         self.oc.db = Some(!matches!(from_db, Db::Old));
         match from_db {
-            Db::NoRow => self.send_oc_chat(g, vec![], out),
-            Db::Items(items) => self.send_oc_chat(g, items, out),
+            Db::NoRow => self.send_oc_chat(cx, vec![], out),
+            Db::Items(items) => self.send_oc_chat(cx, items, out),
             Db::Old => {
                 self.oc.running = true;
                 let (inbox, id, cwd) = (self.oc.inbox.clone(), id.to_string(), cwd.to_string());
-                let path = format!("{}/.opencode/bin:{}", g.home.display(), std::env::var("PATH").unwrap_or_default());
+                let path = format!("{}/.opencode/bin:{}", cx.home.display(), std::env::var("PATH").unwrap_or_default());
                 tokio::spawn(async move {
                     let run = tokio::process::Command::new("opencode").args(["session", "export", &id]).current_dir(&cwd).env("PATH", path).kill_on_drop(true).output();
                     let r = match tokio::time::timeout(Duration::from_secs(120), run).await {
@@ -439,7 +495,7 @@ impl Reader {
     }
 
     /// The whole chat of OpenCode, only when it changed: the app draws again on each message.
-    fn send_oc_chat(&mut self, g: &mut Inner, items: Vec<Value>, out: &mut Vec<Value>) {
+    fn send_oc_chat(&mut self, cx: &Ctx, items: Vec<Value>, out: &mut Vec<Raw>) {
         let from = items.len().saturating_sub(MAX_HISTORY);
         let items = &items[from..];
         let sig = Value::Array(items.to_vec()).to_string();
@@ -447,11 +503,14 @@ impl Reader {
             return;
         }
         self.oc.sig = Some(sig);
-        self.send(g, json!({ "t": "chat", "reset": true, "items": items, "available": true }), out);
+        self.send(cx, json!({ "t": "chat", "reset": true, "items": items, "available": true }), out);
     }
 
-    /// One read of the chat of `session` (window `harness`, folder `cwd`). Returns the messages for the links.
-    pub fn check(&mut self, hub: &Hub, g: &mut Inner, images: &mut Images, plan: Plan, session: &str, harness: &str, cwd: &str) -> Vec<Value> {
+    /// One read of the chat of `session` (window `harness`, folder `cwd`) from the snapshot `snap` of the chat state. It runs
+    /// with no chat lock held: it reads the files and the databases of the agents. Returns the messages for
+    /// [Reader::finish].
+    #[allow(clippy::too_many_arguments)]
+    pub fn check(&mut self, hub: &Hub, cx: &Ctx, snap: Snap, images: &mut Images, plan: Plan, session: &str, harness: &str, cwd: &str) -> Vec<Raw> {
         let mut out = vec![];
         self.session = Some(session.to_string());
         self.shown_cwd = cwd.to_string();
@@ -463,15 +522,12 @@ impl Reader {
             self.send_plan_usage(&mut out);
         }
         self.check_delegates(session, &mut out);
-        // A session that the list does not hold (killed, or new and not listed yet) has no start time: read nothing until
-        // the list names it.
-        let Some(row) = g.rows.get(session).cloned() else { return out };
-        let conf = g.conf.clone();
-        let home = g.home.clone();
-        let sf = g.status_file(session, harness);
+        let conf = cx.conf.clone();
+        let home = cx.home.clone();
+        let sf = cx.status.join(format!("{session}.{harness}.json"));
         // A new window with the name and harness of a killed one is a new chat: its start time is part of the key.
-        let window_key = format!("{session}.{harness}.{}.{}", row.created, g.spawns.get(session).copied().unwrap_or(0));
-        let hl = g.run_for(&sf).map(|r| r.parser.state.clone());
+        let window_key = format!("{session}.{harness}.{}.{}", snap.created, snap.spawns);
+        let hl = snap.state;
         // A window that follows a chat of a process outside mtty shows the store of that chat, read only.
         if hl.is_none() {
             let ext = read_json(&side(&sf, "external"));
@@ -481,28 +537,28 @@ impl Reader {
                     self.key = k;
                     self.tail.file = Followed::Unset;
                     self.sent_usage = None;
-                    self.send(g, json!({ "t": "usage", "usage": null }), &mut out);
-                    self.send(g, json!({ "t": "working", "working": null }), &mut out);
+                    self.send(cx, json!({ "t": "usage", "usage": null }), &mut out);
+                    self.send(cx, json!({ "t": "working", "working": null }), &mut out);
                 }
                 if kinds::is_claude(&conf, harness) {
                     let p = kinds::bridge_transcript(&home, &conf, harness, ext.get("cwd").and_then(Value::as_str).unwrap_or(""), id);
-                    self.follow(g, Some(p), &mut |l| chat_items(l, images, false), true, &mut out);
+                    self.follow(cx, Some(p), &mut |l| chat_items(l, images, false), true, &mut out);
                 } else if kinds::kind_of(&conf, harness) == "codex" {
-                    self.follow(g, codex_resume_file(&home, id), &mut |l| codex_items(l), false, &mut out);
+                    self.follow(cx, codex_resume_file(&home, id), &mut |l| codex_items(l), false, &mut out);
                 } else {
-                    self.clear_chat(g, &mut out);
+                    self.clear_chat(cx, &mut out);
                 }
                 return out;
             }
             // A terminal window has no chat: the app shows its terminal.
-            self.clear_chat(g, &mut out);
+            self.clear_chat(cx, &mut out);
             return out;
         }
         let st = hl.unwrap();
         let kind = kinds::kind_of(&conf, harness);
         // The conversation part of the agent names the store of the chat. An agent with none has no chat to show.
         let Some(src) = kinds::conversation(kind) else {
-            self.clear_chat(g, &mut out);
+            self.clear_chat(cx, &mut out);
             return out;
         };
         // The key is the window: a new window starts a new chat.
@@ -519,8 +575,8 @@ impl Reader {
             self.seed_at = 0;
             self.seed_has_model = false;
             self.oc = OpenCode::default();
-            self.send(g, json!({ "t": "usage", "usage": null }), &mut out);
-            self.send(g, json!({ "t": "working", "working": null }), &mut out);
+            self.send(cx, json!({ "t": "usage", "usage": null }), &mut out);
+            self.send(cx, json!({ "t": "working", "working": null }), &mut out);
         }
         // The conversation id that the process names (its init), else the one that the window started with.
         let id = st.session_id.clone().or_else(|| read_json(&side(&sf, "headless")).get("sessionId").and_then(Value::as_str).map(str::to_string));
@@ -528,39 +584,108 @@ impl Reader {
         // native: the store of the agent (the bridge writes only its notes); else the transcript of the bridge or of Claude Code.
         let native = matches!(src.as_str(), "codex" | "opencode" | "hermes" | "pi");
         let has_chat = if native { st.session_id.is_some() } else { transcript.as_ref().is_some_and(|p| p.exists()) };
-        self.headless_state(hub, g, harness, &st, has_chat, matches!(src.as_str(), "claude" | "codex" | "pi"), &mut out);
+        self.headless_state(hub, cx, harness, &st, has_chat, matches!(src.as_str(), "claude" | "codex" | "pi"), &mut out);
         let notes_path = if native { transcript.clone() } else { None };
         self.read_notes(notes_path, images, &mut out);
         match src.as_str() {
-            "opencode" => self.read_opencode(g, cwd, id.as_deref(), &mut out),
+            "opencode" => self.read_opencode(cx, cwd, id.as_deref(), &mut out),
             // The rollout of the thread that codex-acp names (codex app-server writes it).
-            "codex" => self.follow(g, id.as_deref().and_then(|i| codex_resume_file(&home, i)), &mut |l| codex_items(l), false, &mut out),
-            "hermes" => self.read_hermes(g, cwd, id, &mut out),
+            "codex" => self.follow(cx, id.as_deref().and_then(|i| codex_resume_file(&home, i)), &mut |l| codex_items(l), false, &mut out),
+            "hermes" => self.read_hermes(cx, cwd, id, &mut out),
             // pi: the session file in the session folder of the window. The live text and the usage come from the stream.
-            "pi" => self.follow(g, newest_pi_session(&PathBuf::from(format!("{}.pi", sf.display()))), &mut |l| pi_items(l), false, &mut out),
+            "pi" => self.follow(cx, newest_pi_session(&PathBuf::from(format!("{}.pi", sf.display()))), &mut |l| pi_items(l), false, &mut out),
             // 'bridge': the transcript that the bridge writes. 'claude': the transcript of `claude -p`.
             _ => {
                 let want = transcript.filter(|p| p.exists());
-                self.follow(g, want, &mut |l| chat_items(l, images, false), true, &mut out);
+                self.follow(cx, want, &mut |l| chat_items(l, images, false), true, &mut out);
             }
         }
         out
     }
 }
 
-/// One read of the feed of `session`: its messages go to its links and into its replay log.
-pub fn tick(hub: &Arc<Hub>, session: &str) {
-    let mut g = lock(hub);
-    let Some(mut f) = g.feeds.remove(session) else { return };
-    if let Some(row) = g.rows.get(session).cloned() {
-        // A throw here would end the feed: a file that a restart removes must not.
-        let plan = Plan { view: crate::history::plan_view(hub, &row.window), version: crate::history::plan_version(hub) };
-        let msgs = f.reader.check(hub, &mut g, &mut f.images, plan, session, &row.window, &row.cwd);
-        for m in msgs {
-            f.links.send(&m);
-            f.log.record(&m);
+/// The number of each read of a feed: a read whose feed was replaced while it ran merges nothing.
+static READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Gives the feed its reader back if a read ends early (a panic): the next read starts from nothing, not never.
+struct ReadGuard<'a> {
+    hub: &'a Hub,
+    session: &'a str,
+    read: u64,
+    armed: bool,
+}
+
+impl Drop for ReadGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            if let Some(f) = lock(self.hub).feeds.get_mut(self.session).filter(|f| f.reading == self.read) {
+                f.reading = 0;
+            }
         }
     }
+}
+
+/// One read of the feed of `session`: its messages go to its links and into its replay log. The chat lock is held only
+/// to copy the state at the start and to merge the result at the end: the files and databases are read with no lock. The
+/// reader leaves its feed while it reads (`Feed::reading`); a second read of the same feed meanwhile does nothing.
+pub fn tick(hub: &Arc<Hub>, session: &str) {
+    let window = {
+        let g = lock(hub);
+        if g.feeds.get(session).is_none_or(|f| f.reading != 0) {
+            return;
+        }
+        // A session that the list does not hold (killed, or new and not listed yet) has no start time: read nothing until
+        // the list names it.
+        let Some(row) = g.rows.get(session) else { return };
+        row.window.clone()
+    };
+    let sf = hub.cfg.status.join(format!("{session}.{window}.json"));
+    super::sync_run(hub, &sf);
+    let read = READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let (mut reader, row, snap, cx) = {
+        let mut g = lock(hub);
+        let Some(row) = g.rows.get(session).cloned() else { return };
+        match g.feeds.get_mut(session) {
+            Some(f) if f.reading == 0 => f.reading = read,
+            _ => return,
+        }
+        let state = g.run_for(&sf).map(|r| r.parser.state.clone());
+        let snap = Snap { created: row.created, spawns: g.spawns.get(session).copied().unwrap_or(0), state };
+        let cx = Ctx { home: g.home.clone(), conf: g.conf.clone(), status: g.status.clone() };
+        let f = g.feeds.get_mut(session).unwrap();
+        (std::mem::take(&mut f.reader), row, snap, cx)
+    };
+    let mut guard = ReadGuard { hub, session, read, armed: true };
+    // A throw here would end the feed: a file that a restart removes must not.
+    let plan = Plan { view: crate::history::plan_view(hub, &row.window), version: crate::history::plan_version(hub) };
+    let mut images = Images::new();
+    let raw = reader.check(hub, &cx, snap, &mut images, plan, session, &row.window, &row.cwd);
+    let mut g = lock(hub);
+    guard.armed = false;
+    // The feed went (the last link left) or a new feed took its place: this read is stale.
+    let Some(mut f) = g.feeds.remove(session) else { return };
+    if f.reading != read {
+        g.feeds.insert(session.to_string(), f);
+        return;
+    }
+    let msgs = reader.finish(&mut g, raw);
+    for m in msgs {
+        f.links.send(&m);
+        f.log.record(&m);
+    }
+    for (id, img) in images {
+        f.images.shift_remove(&id);
+        f.images.insert(id, img);
+    }
+    while f.images.len() > super::items::MAX_IMAGES {
+        f.images.shift_remove_index(0);
+    }
+    if std::mem::take(&mut f.forget) {
+        reader.forget();
+    }
+    f.delegate_ids = reader.delegate_ids();
+    f.reader = reader;
+    f.reading = 0;
     g.feeds.insert(session.to_string(), f);
 }
 
@@ -703,9 +828,9 @@ pub fn seed_windows(status: &std::path::Path, pairs: impl IntoIterator<Item = (S
 
 /// The context window of each model, from the last turn end that named it. A chat-only session learns its window only at
 /// the end of a turn: until then this file gives it, so the context ring shows from the first reply.
-fn model_windows(g: &Inner, model_usage: Option<&Value>) -> Value {
+fn model_windows(status: &std::path::Path, model_usage: Option<&Value>) -> Value {
     let mut cache = WINDOWS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    let f = windows_file(&g.status);
+    let f = windows_file(status);
     let mut known = load_windows(&mut cache, &f);
     let mut changed = false;
     if let Some(mu) = model_usage.and_then(Value::as_object) {
@@ -728,47 +853,64 @@ fn model_windows(g: &Inner, model_usage: Option<&Value>) -> Value {
     Value::Object(out)
 }
 
+/// What the title of a row needs from the chat state, copied under the lock: the first message of the chat and the live
+/// title read last (when, the title).
+pub struct TitleSnap {
+    pub first: String,
+    pub live: Option<(u64, String)>,
+}
+
+pub fn title_snap(g: &Inner, name: &str, chat: Option<&str>) -> TitleSnap {
+    TitleSnap { first: g.durable.get("firstMessages", name).and_then(Value::as_str).unwrap_or("").to_string(), live: chat.and_then(|c| g.live_titles.get(c).cloned()) }
+}
+
 /// The title of a row: the plain window title, the kept title of the chat, or the own title of a live chat whose window
 /// has none (Claude Code and the ACP bridges write it into their transcript, OpenCode and Hermes keep it in their database;
 /// it is read again each 5 s). A made title of the agents with no title of their own comes from the first message: a long
-/// one goes to the history module, which asks for a title.
-pub fn title_for(hub: &Arc<Hub>, g: &mut Inner, plain: &str, name: &str, window: &str, path: &str, chat: Option<&str>) -> String {
-    let titles_file = g.home.join(".cache").join("mtty").join("session-titles.json");
+/// one goes to the history module, which asks for a title. It reads files and databases: the caller holds no chat lock.
+/// The second value: a live title that was read now, for `Inner::live_titles`.
+#[allow(clippy::too_many_arguments)]
+pub fn title_for(hub: &Arc<Hub>, home_dir: &std::path::Path, conf: &std::path::Path, snap: &TitleSnap, plain: &str, window: &str, path: &str, chat: Option<&str>) -> (String, Option<String>) {
+    let titles_file = home_dir.join(".cache").join("mtty").join("session-titles.json");
     let kept = chat.and_then(|c| crate::history::saved_title_of(&titles_file, c));
     let shown = titles::title_shown(plain, kept.as_deref());
     if !shown.is_empty() {
-        return shown;
+        return (shown, None);
     }
-    let Some(chat) = chat else { return String::new() };
+    let Some(chat) = chat else { return (String::new(), None) };
     if window == "shell" {
-        return String::new();
+        return (String::new(), None);
     }
-    let kind = kinds::kind_of(&g.conf, window);
+    let kind = kinds::kind_of(conf, window);
     let made = titles::TITLE_KINDS.contains(&window) || titles::TITLE_KINDS.contains(&kind);
-    if made {
+    // The title that mtty makes: the kept one, a short first message as it is, or a Haiku title (queued; empty until it comes).
+    let made_title = |kept: Option<String>, harness: &str| -> String {
         if let Some(k) = kept {
             return k;
         }
-        let first = g.durable.get("firstMessages", name).and_then(Value::as_str).unwrap_or("").to_string();
+        let first = &snap.first;
         if first.is_empty() {
             return String::new();
         }
         // A short first message is the title itself, as in History.
-        if !titles::needs_title(&first) {
+        if !titles::needs_title(first) {
             return super::text::head(&first.split_whitespace().collect::<Vec<_>>().join(" "), 80).to_string();
         }
-        let harness = if titles::TITLE_KINDS.contains(&window) { window } else { kind };
-        crate::history::titles::queue_titles(hub, &[json!({ "id": chat, "harness": harness, "title": first })]);
-        return String::new();
+        crate::history::titles::queue_titles(hub, &[json!({ "id": chat, "harness": harness, "title": first, "open": true })]);
+        String::new()
+    };
+    if made {
+        let harness = if titles::TITLE_KINDS.contains(&window) { window } else { &kind };
+        return (made_title(kept, harness), None);
     }
-    if let Some((at, t)) = g.live_titles.get(chat) {
-        if now_ms() - at < 5000 {
-            return t.clone();
+    if let Some((at, t)) = &snap.live {
+        if now_ms().saturating_sub(*at) < 5000 {
+            return (t.clone(), None);
         }
     }
-    let home = g.home.display().to_string();
+    let home = home_dir.display().to_string();
     let title = match window {
-        "opencode" => with_db(&g.home.join(".local/share/opencode/opencode.db"), |db| db.query_row(&format!("SELECT title FROM {} WHERE id = ?", oc_session_table(db)), [chat], |r| r.get::<_, Option<String>>(0)))
+        "opencode" => with_db(&home_dir.join(".local/share/opencode/opencode.db"), |db| db.query_row(&format!("SELECT title FROM {} WHERE id = ?", oc_session_table(db)), [chat], |r| r.get::<_, Option<String>>(0)))
             .flatten()
             .filter(|t| !t.is_empty())
             // The placeholder until OpenCode names the chat.
@@ -776,14 +918,19 @@ pub fn title_for(hub: &Arc<Hub>, g: &mut Inner, plain: &str, name: &str, window:
                 let l = t.to_lowercase();
                 !(l.starts_with("new session") && !l["new session".len()..].chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_'))
             }),
-        "hermes" => with_db(&g.home.join(".hermes/state.db"), |db| db.query_row("SELECT title FROM sessions WHERE id = ?", [chat], |r| r.get::<_, Option<String>>(0))).flatten().filter(|t| !t.is_empty()),
+        "hermes" => with_db(&home_dir.join(".hermes/state.db"), |db| db.query_row("SELECT title FROM sessions WHERE id = ?", [chat], |r| r.get::<_, Option<String>>(0))).flatten().filter(|t| !t.is_empty()),
         _ => None,
     };
     let title = title.or_else(|| {
-        let file = kinds::bridge_transcript(&g.home, &g.conf, window, if path.is_empty() { &home } else { path }, chat);
+        let file = kinds::bridge_transcript(home_dir, conf, window, if path.is_empty() { &home } else { path }, chat);
         if kind == "claude" || kinds::is_acp(window) { titles::claude_title(&file) } else { None }
     });
-    let t = super::text::head(&title.or(kept).unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" "), 120).to_string();
-    g.live_titles.insert(chat.to_string(), (now_ms(), t.clone()));
-    t
+    // Claude Code writes no aiTitle line into the chats that mtty runs (seen with 2.1.336): mtty makes the title then.
+    let title = match title.or(kept) {
+        Some(t) => t,
+        None if kind == "claude" || kinds::is_acp(window) => made_title(None, &kind),
+        None => String::new(),
+    };
+    let t = super::text::head(&title.split_whitespace().collect::<Vec<_>>().join(" "), 120).to_string();
+    (t.clone(), Some(t))
 }

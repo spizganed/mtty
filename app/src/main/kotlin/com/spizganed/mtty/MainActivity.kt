@@ -250,6 +250,14 @@ class MainActivity : ComponentActivity() {
     private val app get() = application as App
     private val mttyd get() = app.mttyd
 
+    private var term: Term? = null
+
+    override fun onDestroy() {
+        term?.release()
+        term = null
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -257,6 +265,7 @@ class MainActivity : ComponentActivity() {
         Hint.attach(this)
         val prefs = getSharedPreferences("mtty", MODE_PRIVATE)
         val term = Term(this, mttyd)
+        this.term = term
         val hidden = HiddenModels(prefs)
         val launch = LaunchPrefs(prefs)
         openFrom(intent)

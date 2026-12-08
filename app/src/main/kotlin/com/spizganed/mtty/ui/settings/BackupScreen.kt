@@ -57,6 +57,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -93,10 +94,10 @@ internal object BackupJob {
 
     fun progress(text: String) {
         if (cancel) throw IOException("Cancelled.")
-        state.value = state.value.copy(text = text)
+        state.update { it.copy(text = text) }
     }
 
-    fun markRestored() { state.value = state.value.copy(restored = true) }
+    fun markRestored() { state.update { it.copy(restored = true) } }
 
     fun cancel() { cancel = true }
 }

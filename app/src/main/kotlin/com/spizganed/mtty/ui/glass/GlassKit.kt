@@ -267,6 +267,7 @@ fun GlassGroup(header: String? = null, footer: String? = null, separate: Boolean
  * it opens a page. [copy] false keeps the title as it is (a file, a model, a name); true gives it title-style capitals.
  * [destructive] makes the title red (Apple: a destructive action). [trailing] replaces the value (a button, a spinner, a switch).
  * [detailLines]: the most lines of the detail (1 for the subtitles of the Settings list).
+ * [detailIconPath]: a path in a project; the icon of that project stands before the detail line (nothing when it has none).
  * [detailColor] colours the detail line (the accent for "Waiting for you"). [compact]: a lower row with one line of title and
  * one of detail, for long lists that are scanned (the sessions of the menu drawer). [mono]: the title in monospace (a command).
  */
@@ -275,7 +276,7 @@ fun GlassRow(
     title: String, detail: String? = null, icon: ImageVector? = null, value: String? = null, chevron: Boolean = false,
     destructive: Boolean = false, enabled: Boolean = true, copy: Boolean = true, onLongClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null, trailing: (@Composable RowScope.() -> Unit)? = null, detailColor: Color? = null,
-    compact: Boolean = false, mono: Boolean = false, detailLines: Int = 3, onClick: (() -> Unit)? = null,
+    compact: Boolean = false, mono: Boolean = false, detailLines: Int = 3, detailIconPath: String? = null, onClick: (() -> Unit)? = null,
 ) {
     val p = glassPaletteOf()
     val ink = when { !enabled -> p.secondary; destructive -> MaterialTheme.colorScheme.error; else -> p.label }
@@ -292,7 +293,12 @@ fun GlassRow(
         }
         Column(Modifier.weight(1f)) {
             Text(if (copy) glassTitle(title) else title, style = if (mono) GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) else if (compact) GlassTokens.subhead else GlassTokens.body, color = ink, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
-            detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = if (compact) GlassTokens.caption1 else GlassTokens.footnote, color = detailColor ?: p.secondary, maxLines = if (compact) 1 else detailLines, overflow = TextOverflow.Ellipsis) }
+            detail?.takeIf { it.isNotBlank() }?.let { d ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    if (detailIconPath != null) ProjectIconAt(detailIconPath, GlassTokens.detailIcon)
+                    Text(d, Modifier.weight(1f, fill = false), style = if (compact) GlassTokens.caption1 else GlassTokens.footnote, color = detailColor ?: p.secondary, maxLines = if (compact) 1 else detailLines, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
         value?.let { Spacer(Modifier.width(8.dp)); Text(it, Modifier.widthIn(max = 180.dp), style = GlassTokens.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         trailing?.let { Spacer(Modifier.width(8.dp)); it() }
@@ -1041,14 +1047,44 @@ fun RowMoreButton(label: String, onClick: () -> Unit) {
 fun ProjectIcon(path: String?, size: Dp, fallback: (@Composable () -> Unit)? = null) {
     val mttyd = (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).mttyd
     if (path == null) { fallback?.invoke(); return }
-    androidx.compose.runtime.LaunchedEffect(path) { mttyd.image(path) }
-    when (val pic = mttyd.images[path]) {
+    val pic = mttyd.images[path]
+    // The key holds "no picture": a picture that the cache dropped is asked again. The decode runs off the main thread (Mttyd.icon).
+    androidx.compose.runtime.LaunchedEffect(path, pic == null) { mttyd.icon(path) }
+    when (pic) {
         is Pic.Ready -> androidx.compose.foundation.Image(
             pic.bitmap, null, Modifier.size(size).clip(RoundedCornerShape(size * PROJECT_ICON_ROUND)),
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
         )
         else -> fallback?.invoke()
     }
+}
+
+/**
+ * The icon of the project that holds [path]: the project folder, its main repo, one repo of a group, or a folder below one
+ * (the longest match wins). Null for no match, for "/" and for the home folder.
+ */
+internal fun projectIconAt(projects: List<Project>, path: String?): String? {
+    val at = path?.trimEnd('/')?.takeIf { it.isNotEmpty() && it != "/root" } ?: return null
+    var best: String? = null
+    var bestLen = -1
+    fun test(root: String?, icon: String?) {
+        val r = root?.trimEnd('/') ?: return
+        if (icon != null && r.length > bestLen && (at == r || at.startsWith("$r/"))) { best = icon; bestLen = r.length }
+    }
+    projects.forEach { pr ->
+        test(pr.path, pr.icon); test(pr.dir, pr.icon)
+        // A repo of a group has its own icon, or the one of the group.
+        pr.repos.forEach { test(it.path, it.icon ?: pr.icon) }
+    }
+    return best
+}
+
+/** The project icon for [path] (see [projectIconAt]) at [size]. It shows nothing when the project has no icon, so a row keeps its look. */
+@Composable
+fun ProjectIconAt(path: String?, size: Dp) {
+    val projects by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).mttyd.projects.collectAsState()
+    val icon = remember(projects, path) { projectIconAt(projects, path) }
+    ProjectIcon(icon, size)
 }
 
 /** The icon of the project with the name [name] (a project or one repo of a group), or null. */

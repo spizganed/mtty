@@ -85,10 +85,10 @@ pub use crate::chat::tools::{known_tool, tool_name};
 fn span_text(s: f64) -> String {
     if s < 60.0 {
         format!("{} s", super::jsx::fmt_num(s))
-    } else if s < 3600.0 {
-        format!("{} min", super::jsx::fmt_num((s / 60.0).round()))
     } else {
-        format!("{} h {:02} min", (s / 3600.0).floor() as i64, ((s % 3600.0) / 60.0).round() as i64)
+        // Round to whole minutes first: 7190 s is 2 h 00 min, not 1 h 60 min.
+        let mins = (s / 60.0).round().max(0.0) as i64;
+        if mins < 60 { format!("{} min", super::jsx::fmt_num(mins as f64)) } else { format!("{} h {:02} min", mins / 60, mins % 60) }
     }
 }
 
@@ -185,4 +185,18 @@ fn expand_home(v: &str, home: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::span_text;
+
+    #[test]
+    fn a_span_rounds_to_whole_minutes_before_it_splits_hours() {
+        assert_eq!(span_text(7190.0), "2 h 00 min");
+        assert_eq!(span_text(3590.0), "1 h 00 min");
+        assert_eq!(span_text(5400.0), "1 h 30 min");
+        assert_eq!(span_text(600.0), "10 min");
+        assert_eq!(span_text(30.0), "30 s");
+    }
 }

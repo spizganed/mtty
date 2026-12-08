@@ -16,6 +16,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Stop
@@ -214,6 +217,7 @@ internal fun GlassChatRows(
                 } else GlassChatItem(
                     item, p, mttyd, popped = popped, reaction = reactions[item.key], images = bubbleImages[item.key].orEmpty(),
                     queuedNow = queuedFor[item.key], readAloud = if (item is ChatItem.Reply) readAloud else ReadAloud.Off,
+                    thinkingLive = busy && item.id == items.lastOrNull()?.id,
                 )
                 traceEnd()
             }
@@ -265,7 +269,7 @@ private val REACTION_DROP = 18.dp
 @Composable
 internal fun GlassChatItem(
     item: ChatItem, p: GlassTokens.Palette, mttyd: Mttyd, popped: Boolean = false, reaction: String? = null, images: List<String> = emptyList(),
-    queuedNow: Queued? = null, readAloud: ReadAloud = ReadAloud.Off,
+    queuedNow: Queued? = null, readAloud: ReadAloud = ReadAloud.Off, thinkingLive: Boolean = false,
 ) {
     CountRedraws("GlassChatItem")
     when (item) {
@@ -367,10 +371,16 @@ internal fun GlassChatItem(
             }
         }
         // What the agent writes between tool calls: shown whole, as a response, in the grey of the agent bubble (dimmer text: it is not the answer).
-        is ChatItem.Thinking -> Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
-            // Trimmed: the thinking text can end in blank lines.
-            SelectionContainer { Text(item.text.trim().ifBlank { "Thinking" }, style = GlassTokens.subhead, color = p.secondary) }
-        } }
+        // With Settings, Appearance, Collapse thinking on, it folds into one row like a tool call.
+        is ChatItem.Thinking -> {
+            val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
+            val fold = rememberPref(prefs, COLLAPSE_THINKING) { it.getBoolean(COLLAPSE_THINKING, false) }
+            if (fold) Box(Modifier.popIn(popped)) { GlassThinkingCapsule(item, thinkingLive || item.id == "live-think", p) }
+            else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = GlassTokens.margin, vertical = 10.dp)) {
+                // Trimmed: the thinking text can end in blank lines.
+                SelectionContainer { Text(item.text.trim().ifBlank { "Thinking" }, style = GlassTokens.subhead, color = p.secondary) }
+            } }
+        }
         // A new call pops in, as a new bubble does.
         is ChatItem.Tool -> Box(Modifier.popIn(popped)) { planSteps(item)?.let { GlassPlanCard(it, p) } ?: GlassToolCapsule(item, p) }
         is ChatItem.Failure -> Text(item.text, style = GlassTokens.subhead, color = Color(0xFFFF453A))
@@ -388,6 +398,45 @@ internal fun GlassChatItem(
         is ChatItem.Image -> GlassUserImages(listOf(item.src), mttyd)
     }
 }
+
+/**
+ * The folded thinking of the agent: one capsule like a tool call (the label, the first line, the line count). A tap opens the
+ * whole text, selectable. While the text still streams ([live]) the capsule shows its last 2 lines, so the newest thought shows.
+ */
+@Composable
+private fun GlassThinkingCapsule(item: ChatItem.Thinking, live: Boolean, p: GlassTokens.Palette) {
+    var open by remember(item.key) { mutableStateOf(false) }
+    val text = item.text.trim().ifBlank { "Thinking" }
+    val lines = remember(text) { text.lines().filter { it.isNotBlank() } }
+    val peek = if (live) lines.takeLast(THINK_LIVE_LINES).joinToString("\n") else lines.firstOrNull().orEmpty()
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, GlassMotion.settle(), label = "thinkChevron")
+    Column(
+        Modifier.fillMaxWidth(LocalCardWidth.current).animateContentSize(if (open) GlassMotion.settle() else GlassMotion.collapse())
+            .clip(if (open || live) RoundedCornerShape(GlassTokens.groupRadius) else Corners.pill)
+            .background(p.label.copy(alpha = 0.08f)).heightIn(min = GlassTokens.capsuleMin)
+            .padding(horizontal = GlassTokens.margin, vertical = Space.sm),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        // Only the header folds the capsule: the open text takes a long press to select it.
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Close the thinking" else "Open the thinking") { open = !open }
+                .semantics { contentDescription = if (open) "Thinking, open" else "Thinking, folded" },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
+        ) {
+            Text("Thinking", style = GlassTokens.subhead.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = p.label)
+            if (!open) Text(peek, Modifier.weight(1f), style = GlassTokens.footnote, color = p.secondary, maxLines = if (live) THINK_LIVE_LINES else 1, overflow = TextOverflow.Ellipsis)
+            else Spacer(Modifier.weight(1f))
+            Text(if (lines.size == 1) "1 line" else "${lines.size} lines", style = GlassTokens.caption1, color = p.secondary, maxLines = 1)
+            Icon(Icons.Rounded.ExpandMore, null, Modifier.size(GlassTokens.toolIcon).graphicsLayer { rotationZ = turn }, tint = p.secondary)
+        }
+        if (open) SelectionContainer {
+            Text(text, Modifier.padding(top = Space.sm, bottom = Space.xs), style = GlassTokens.subhead, color = p.secondary)
+        }
+    }
+}
+
+/** The lines of a live thinking that a folded capsule shows. */
+private const val THINK_LIVE_LINES = 2
 
 /**
  * A task notification: a background task ended, or a monitor saw an event. Its own row, not a bubble: an icon that says how

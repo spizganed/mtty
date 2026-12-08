@@ -130,8 +130,10 @@ internal class DesktopHost(private val u: Userland) {
         // The secret of the desktop: the helper and the VNC server refuse a client that does not know it. Only this app reads the file.
         val tokenFile = File(u.root(d), "root/.config/mtty/desktop-token").apply { parentFile?.mkdirs() }
         val secret = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
-        tokenFile.writeText(secret)
+        // Owner-only before the secret is in the file: writeText keeps the mode of an existing file.
+        tokenFile.writeText("")
         tokenFile.setReadable(false, false); tokenFile.setReadable(true, true)
+        tokenFile.writeText(secret)
         val cmd = "${if (native) "MTTY_NATIVE_X=1 " else ""}MTTY_DISPLAY=$DESKTOP_DISPLAY MTTY_FB_PORT=$DESKTOP_FB_PORT MTTY_VNC_PORT=$DESKTOP_PORT MTTY_W=${w and 1.inv()} MTTY_H=${h and 1.inv()} sh /root/.config/mtty/desktops/${k.id}/start.sh > /tmp/mtty-desktop.log 2>&1"
         // The native X server is not a child of this process: a failed start ends it (killService) so it does not stay as an orphan.
         val p = u.serviceProcess(SvcEntry("desktop", "Desktop", cmd, "/root", DESKTOP_PORT, false, false, emptyMap())) ?: run { u.killService("desktop"); return@withContext false }
@@ -238,5 +240,12 @@ internal class DesktopHost(private val u: Userland) {
     suspend fun stop() = withContext(Dispatchers.IO) {
         u.killService("desktop")
         for (i in 0 until 20) { if (!running()) break; Thread.sleep(250) }
+        // The server is gone: free its screen buffer and sockets now, not at the next start.
+        runCatching { xbufServer?.close() }
+        runCatching { xbufLink?.close() }
+        runCatching { desktopBuffer?.close() }
+        xbufServer = null
+        xbufLink = null
+        desktopBuffer = null
     }
 }

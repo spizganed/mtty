@@ -192,6 +192,9 @@ pub fn remember_limits(hub: &Hub, harness: &str, five: &Value, seven: &Value, at
         return;
     }
     let env = Env::of(hub);
+    // The writers of limits.json take turns, and each one takes its copy of the limits in its turn: a write of an older
+    // copy never comes after a write of a newer one (the poll runs for each account at the same time).
+    let mut last = hub.history.limits_written.lock().unwrap();
     let snapshot = {
         let mut g = hub.history.limits.lock().unwrap();
         let all = g.get_or_insert_with(|| {
@@ -211,7 +214,6 @@ pub fn remember_limits(hub: &Hub, harness: &str, five: &Value, seven: &Value, at
         all.clone()
     };
     let data = snapshot.to_string();
-    let mut last = hub.history.limits_written.lock().unwrap();
     if *last == data {
         return;
     }
@@ -283,12 +285,25 @@ async fn poll_plan_usage(hub: &Arc<Hub>, harness: &str) {
         e.busy = true;
         e.state.clone()
     };
+    /// Ends the poll of the account in every case: a panic in the blocking call must not stop its polls for good.
+    struct Busy<'a>(&'a Hub, &'a str, bool);
+    impl Drop for Busy<'_> {
+        fn drop(&mut self) {
+            if self.2 {
+                if let Some(e) = self.0.history.plan.lock().unwrap_or_else(|e| e.into_inner()).get_mut(self.1) {
+                    e.busy = false;
+                }
+            }
+        }
+    }
+    let mut busy = Busy(hub, harness, true);
     let dir = Env::of(hub).config_dir(harness);
     let (status, data) = blocking(move || planusage::fetch_plan_usage(&dir, &planusage::call_usage_api)).await;
     let next = planusage::poll_step(old.as_ref(), status, data, crate::util::now_ms() as i64);
     {
         let mut g = hub.history.plan.lock().unwrap();
         g.insert(harness.to_string(), PollEntry { state: Some(next.clone()), busy: false });
+        busy.2 = false; // the entry says it already; a new poll may run from now on
     }
     // Each answer is newer than a status line that came before it, so each answer counts, even with the same numbers.
     if next.stale != old.as_ref().is_some_and(|o| o.stale) || Some(next.at) != old.as_ref().map(|o| o.at) {

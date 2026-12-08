@@ -52,7 +52,7 @@ pub fn tools() -> Vec<Tool> {
         Tool { name: "share", description: "Open the Android share sheet for a file of the Linux system (an absolute path) or for a text, so the user can send it to another app.",
             schema: json!({ "type": "object", "properties": { "path": { "type": "string", "description": "Absolute path of a file" }, "text": { "type": "string", "description": "Text to share, when there is no path" } } }),
             call: |a| if a.get("path").is_some_and(super::mcpconf::truthy) { ("share".into(), s(a, "path")) } else { ("share-text".into(), s(a, "text")) } },
-        Tool { name: "open", description: "Open a link (https:, mailto:, geo: and similar) in the matching app of the phone.",
+        Tool { name: "open", description: "Open an http: or https: link in the matching app of the phone.",
             schema: json!({ "type": "object", "properties": { "url": { "type": "string" } }, "required": ["url"] }), call: |a| ("open".into(), s(a, "url")) },
         Tool { name: "delegate",
             description: "Run another installed CLI coding agent (claude, codex, opencode, antigravity, pi, pimono, hermes) as a tracked subagent of this chat. The user sees it live in mtty with its icon, model, effort and steps.",

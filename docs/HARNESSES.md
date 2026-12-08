@@ -43,6 +43,7 @@ Each cell reflects `agent_parts` (`mttyd-rs/src/agents/table.rs`).
 | Slash hints | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
 | Voice mode (`VoiceMode.kt`) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
 | Working mark and Thinking | Chat only (terminal: OSC 7501) | Chat only (terminal: OSC 7501) | Chat only (terminal: OSC 7501) | Chat only (terminal: OSC 7501) | Chat only (terminal: OSC 7501) | Chat only (terminal: OSC 7501) | Chat only (terminal: OSC 7501) | Chat only |
+| Collapse thinking (Settings, Appearance; `GlassThinkingCapsule`) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
 | Context and token usage | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Grok yes; Cursor no | Yes (`usage_update`) |
 | Usage limit card and auto-wait | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
 | Usage history (60 days) | Yes | Yes | Yes | Yes | Yes | Yes | No | No |

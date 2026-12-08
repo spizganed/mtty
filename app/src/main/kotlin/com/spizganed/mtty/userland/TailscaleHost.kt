@@ -17,7 +17,7 @@ import java.io.File
  * Installs and runs Tailscale in userspace networking mode inside the userland.
  */
 internal class TailscaleHost(private val u: Userland) {
-    private var loginProcess: Process? = null
+    @Volatile private var loginProcess: Process? = null
 
     private val tsDir = "/root/.local/share/tailscale"
     private val tsCli = "tailscale --socket=$tsDir/tailscaled.sock"
@@ -69,7 +69,7 @@ internal class TailscaleHost(private val u: Userland) {
         "trap 'kill \$w \$d 2>/dev/null' TERM INT; wait \$d; s=\$?; kill \$w 2>/dev/null; exit \$s"
 
     /** Ends a sign-in that waits: the Tailscale service stopped. */
-    fun stopLogin() { runCatching { loginProcess?.destroy() } }
+    fun stopLogin() { runCatching { loginProcess?.let { u.killTree(it) } } }
 
     /** Switches Tailscale SSH on or off: `ssh root@<name>` from the tailnet opens a shell in the Linux system. Returns an error text, or null. */
     suspend fun ssh(on: Boolean): String? = withContext(Dispatchers.IO) {

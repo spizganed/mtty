@@ -326,10 +326,26 @@ pub async fn take_over(hub: &Arc<Hub>, session: &str, harness: &str, marker: &Va
     let o = opts_from_wanted(&wanted, Some(&id), &cwd, headless, session_id.clone());
     let (cmd, used) = command_with_fallback(cfg, harness, &o)?;
     let command = with_shell(cfg, harness, &cmd, o.shell.as_deref());
-    let _ = std::fs::remove_file(format!("{}.external", status_file(cfg, session, harness).display()));
-    hub.agents.chat_ids.lock().unwrap().insert(session.to_string(), id.clone());
+    // The marker moves aside, not away: a failed restart leaves the window that still follows the chat, with its marker.
+    let ext = format!("{}.external", status_file(cfg, session, harness).display());
+    let kept = format!("{ext}.keep");
+    let moved = std::fs::rename(&ext, &kept).is_ok();
+    let old_id = hub.agents.chat_ids.lock().unwrap().insert(session.to_string(), id.clone());
     let restore = crate::harness::is_pi(c, harness).then_some(id.as_str());
-    respawn_fresh(hub, session, harness, &cwd, &command, restore, session_id.as_deref(), o.mode.as_deref(), used.0.as_deref(), used.1.as_deref()).await
+    let r = respawn_fresh(hub, session, harness, &cwd, &command, restore, session_id.as_deref(), o.mode.as_deref(), used.0.as_deref(), used.1.as_deref()).await;
+    if r.is_err() {
+        if moved {
+            let _ = std::fs::rename(&kept, &ext);
+        }
+        let mut ids = hub.agents.chat_ids.lock().unwrap();
+        match old_id {
+            Some(o) => ids.insert(session.to_string(), o),
+            None => ids.remove(session),
+        };
+    } else {
+        let _ = std::fs::remove_file(&kept);
+    }
+    r
 }
 
 // ---- the account of a chat
@@ -536,14 +552,21 @@ async fn start_session(hub: &Arc<Hub>, a: NewArgs) -> Result<String> {
         hub.agents.chat_ids.lock().unwrap().remove(&id);
     }
     let status = if harness == "shell" { fresh_status(cfg, &id, harness, None)? } else { fresh(cfg, &id, harness, restore.as_deref(), session_id.as_deref(), a.mode.as_deref(), model.as_deref(), effort.as_deref())? };
-    let host = hub.host().await?;
-    host.request("spawn", json!({ "id": id, "name": harness, "file": "/bin/sh", "args": ["-c", command], "cwd": dir_s, "env": host_env(&id, &status), "cols": 80, "rows": 24 })).await?;
-    hub.host_sessions().await;
+    // The marker goes in before the spawn: the readers never see the window of an outside chat as a normal one.
     if let (Some(o), Some(r)) = (&outside, &resume) {
         wanted["model"] = json!(a.model.clone().or(model));
         wanted["effort"] = json!(a.effort.clone().or(effort));
         mark_external(cfg, &id, harness, &dir_s, r, o, &wanted);
     }
+    let spawned = async {
+        hub.host().await?.request("spawn", json!({ "id": id, "name": harness, "file": "/bin/sh", "args": ["-c", command], "cwd": dir_s, "env": host_env(&id, &status), "cols": 80, "rows": 24 })).await?;
+        Ok::<(), anyhow::Error>(())
+    };
+    if let Err(e) = spawned.await {
+        let _ = std::fs::remove_file(format!("{}.external", status.display()));
+        return Err(e);
+    }
+    hub.host_sessions().await;
     Ok(id)
 }
 

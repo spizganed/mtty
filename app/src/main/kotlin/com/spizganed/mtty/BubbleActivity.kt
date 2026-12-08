@@ -135,8 +135,8 @@ class BubbleActivity : ComponentActivity() {
 }
 
 /**
- * Draws a hairline over [content] along the rounded corners of the screen (Android 12+ `WindowInsets.getRoundedCorner`; before
- * that, and on a square screen, no border). It never clips the content, so every maker's bubble frame stays sharp.
+ * Draws a hairline over [content] along the rounded corners of the bubble window. It never clips the content, so every maker's
+ * bubble frame stays sharp. A square screen (or Android before 12) has square bubble windows: no border.
  */
 @androidx.compose.runtime.Composable
 private fun BubbleBorder(content: @androidx.compose.runtime.Composable () -> Unit) {
@@ -158,12 +158,20 @@ private fun BubbleBorder(content: @androidx.compose.runtime.Composable () -> Uni
     ) { content() }
 }
 
-/** The largest rounded corner of the screen in px; 0 before Android 12 or when the window has no insets yet. */
+/**
+ * The corner radius of the bubble window in px. The system clips an expanded bubble with the `dialogCornerRadius` of the device
+ * theme (WM Shell `BubbleExpandedView`), not with the corner of the screen, and only when the screen has rounded corners.
+ * 0 before Android 12 or when the window has no insets yet.
+ */
 private fun roundedCornerRadius(view: android.view.View): Float {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return 0f
     val insets = view.rootWindowInsets ?: return 0f
-    return listOf(
+    val screenRounded = listOf(
         android.view.RoundedCorner.POSITION_TOP_LEFT, android.view.RoundedCorner.POSITION_TOP_RIGHT,
         android.view.RoundedCorner.POSITION_BOTTOM_LEFT, android.view.RoundedCorner.POSITION_BOTTOM_RIGHT,
-    ).maxOf { insets.getRoundedCorner(it)?.radius ?: 0 }.toFloat()
+    ).any { (insets.getRoundedCorner(it)?.radius ?: 0) > 0 }
+    if (!screenRounded) return 0f
+    val theme = android.view.ContextThemeWrapper(view.context, android.R.style.Theme_DeviceDefault)
+    val a = theme.obtainStyledAttributes(intArrayOf(android.R.attr.dialogCornerRadius))
+    return try { a.getDimension(0, 0f) } finally { a.recycle() }
 }

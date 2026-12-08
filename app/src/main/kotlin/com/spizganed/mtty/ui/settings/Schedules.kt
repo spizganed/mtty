@@ -48,9 +48,11 @@ import org.json.JSONObject
 data class Schedule(
     val id: String, val name: String, val cwd: String, val harness: String, val prompt: String,
     val repeat: String, val at: String, val every: Int?, val on: Boolean, val last: Long, val next: Long?,
+    val model: String? = null,
 ) {
     fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("cwd", cwd).put("harness", harness).put("prompt", prompt)
         .put("repeat", repeat).put("at", at).put("every", every).put("on", on)
+        .also { if (model != null) it.put("model", model) }
 
     companion object {
         fun list(a: JSONArray) = (0 until a.length()).map { i ->
@@ -59,6 +61,7 @@ data class Schedule(
                 o.getString("id"), o.optString("name"), o.getString("cwd"), o.getString("harness"), o.getString("prompt"),
                 o.getString("repeat"), o.optString("at"), if (o.isNull("every")) null else o.optInt("every"), o.optBoolean("on", true),
                 o.optLong("last"), if (o.isNull("next")) null else o.optLong("next"),
+                o.optString("model").ifBlank { null },
             )
         }
     }
@@ -99,14 +102,11 @@ fun SchedulesSettings(mttyd: Mttyd) {
     val context = androidx.compose.ui.platform.LocalContext.current
     // The answer comes from a system screen: read it again while this page shows.
     var exact by remember { mutableStateOf(ScheduleAlarm.exact(context)) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            val now = ScheduleAlarm.exact(context)
-            // Allowed now: set the alarm again, as an exact one.
-            if (now && !exact) Schedules.list.value?.let { ScheduleAlarm.arm(context, it) }
-            exact = now
-            kotlinx.coroutines.delay(1000)
-        }
+    ResumeCheck {
+        val now = ScheduleAlarm.exact(context)
+        // Allowed now: set the alarm again, as an exact one.
+        if (now && !exact) Schedules.list.value?.let { ScheduleAlarm.arm(context, it) }
+        exact = now
     }
     val installed = agents.filter { it.installed }
     // The editor is a sub-page: it slides in over the list, and the list slides back when it closes.
@@ -143,7 +143,7 @@ fun SchedulesSettings(mttyd: Mttyd) {
                     Box {
                         GlassRow(
                             s.name, copy = false, chevron = true,
-                            detail = listOfNotNull(s.whenText(), agentLabel(s.harness), s.cwd.substringAfterLast('/').ifEmpty { "root" }, s.next?.let { "next ${nextText(it)}" }).joinToString(" · "), detailLines = 1,
+                            detail = listOfNotNull(s.whenText(), agentLabel(s.harness), s.cwd.substringAfterLast('/').ifEmpty { "root" }, s.next?.let { "next ${nextText(it)}" }).joinToString(" · "), detailLines = 1, detailIconPath = s.cwd,
                             leading = brandOfHarness(s.harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 24.dp) } },
                             trailing = { GlassSwitch(s.on) { on -> mttyd.send("schedule-save", "schedule" to s.copy(on = on).json()) } },
                         ) { menu = s.id }

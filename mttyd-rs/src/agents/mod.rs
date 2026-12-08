@@ -22,7 +22,7 @@ pub use install::OC_PATH;
 #[allow(unused_imports)]
 pub use agy::refresh as agy_refresh;
 pub use install::agent_login_start;
-pub use session::{Switch, forget_open, refuse_outside, switch_account, take_over, uuid};
+pub use session::{Switch, external_of, forget_open, refuse_outside, switch_account, take_over, uuid};
 
 use crate::{Config, Hub, Link, harness};
 use anyhow::Result;

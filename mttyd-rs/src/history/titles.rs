@@ -76,7 +76,8 @@ pub fn queue_titles(hub: &Arc<Hub>, list: &[Value]) {
     let mut todo: Vec<(String, String)> = {
         let tried = st.tried.lock().unwrap();
         list.iter()
-            .filter(|h| h["harness"].as_str().is_some_and(|k| TITLE_KINDS.contains(&k)))
+            // An open chat (`open`) of any harness gets a title; History asks only for the harnesses without titles of their own.
+            .filter(|h| h["open"].as_bool() == Some(true) || h["harness"].as_str().is_some_and(|k| TITLE_KINDS.contains(&k)))
             .filter(|h| h["id"].as_str().is_some_and(|id| !truthy(&saved[id]) && !tried.contains(id)))
             .filter(|h| h["title"].as_str().is_some_and(needs_title))
             .take(5)

@@ -350,6 +350,12 @@ impl Storage {
         if !allowed || keep.contains(&p) {
             bail!("mtty does not delete {p}.");
         }
+        // The check above reads the text of the path. A link in the middle (~/link/x with ~/link -> /etc) must not carry
+        // the delete out of the allowed folders.
+        let root = if p.starts_with(&format!("{home}/")) { home.as_str() } else if p.starts_with("/tmp/") { "/tmp" } else { "/var/cache/apt" };
+        if !parent_inside(Path::new(root), Path::new(&p))? {
+            bail!("mtty does not delete {p}.");
+        }
         let bytes = self.du.lock().unwrap().get(&p).map(|x| x.1).unwrap_or(0);
         if p == "/var/cache/apt/archives" {
             for f in crate::util::safe_list(Path::new(&p)) {
@@ -502,6 +508,18 @@ impl Storage {
 }
 
 /// `rm -rf` of a path (a link is removed, not followed).
+/// True when the folder that holds `target`, with its links resolved, is `root` or lies inside it. The last name is not
+/// resolved: a link itself may go. A missing parent means nothing to delete, so it passes.
+fn parent_inside(root: &Path, target: &Path) -> Result<bool> {
+    let Some(parent) = target.parent() else { return Ok(false) };
+    let parent = match std::fs::canonicalize(parent) {
+        Ok(p) => p,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(true),
+        Err(e) => return Err(e.into()),
+    };
+    Ok(parent.starts_with(std::fs::canonicalize(root)?))
+}
+
 pub fn remove_path(p: &Path) {
     match std::fs::symlink_metadata(p) {
         Ok(m) if m.is_dir() => {
@@ -518,6 +536,19 @@ pub fn remove_path(p: &Path) {
 mod tests {
     use super::*;
     use crate::settings::common::temp_dir;
+
+    #[test]
+    fn a_link_in_the_path_cannot_carry_a_delete_out_of_home() {
+        let d = temp_dir("storage-link");
+        let (home, outside) = (d.join("home"), d.join("outside"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("victim.txt"), "x").unwrap();
+        std::os::unix::fs::symlink(&outside, home.join("escape")).unwrap();
+        assert!(!parent_inside(&home, &home.join("escape/victim.txt")).unwrap());
+        assert!(parent_inside(&home, &home.join("escape")).unwrap());
+        assert!(parent_inside(&home, &home.join("a/b")).unwrap());
+    }
     use std::fs;
 
     fn setup() -> (PathBuf, PathBuf, Arc<Storage>) {

@@ -1,6 +1,6 @@
 # Liquid Glass
 
-What Apple says about Liquid Glass (Part A, from "Adopting Liquid Glass", "Applying Liquid Glass to custom views" and the HIG pages Materials, Color, Accessibility, Motion, Toolbars, Tab bars, Sheets) and how mtty maps it to Android (Part B, our own plan, not Apple advice). Liquid Glass is the Glass style (Settings, Appearance, Style), the default. Every screen has a Glass layout (`docs/ARCHITECTURE.md`).
+What Apple says about Liquid Glass (Part A, from "Adopting Liquid Glass", "Applying Liquid Glass to custom views" and the HIG pages Materials, Color, Accessibility, Motion, Toolbars, Tab bars, Sheets) and how mtty maps it to Android (Part B, our own plan, not Apple advice). Liquid Glass is the Glass style, the only style. Every screen has a Glass layout (`docs/ARCHITECTURE.md`).
 
 ## Part A: the Apple specification
 
@@ -36,14 +36,14 @@ Liquid Glass is a material: it blurs the content behind it, reflects color and l
 
 ## Part B: our plan
 
-`docs/DESIGN.md` and the theme tokens (`Space`, `Corners`, `Motion`, `TextSize`, colors) hold the style. A second style means a second set of tokens, not new screens.
+`docs/DESIGN.md` and the theme tokens (`Space`, `Corners`, `Motion`, `TextSize`, colors) hold the style. `docs/DESIGN.md` wins where this file differs: modal sheets and forms are solid (`#141416`, 1 dp `#242428` border), not glass.
 
 **Android mapping**
 - Blur (`RenderEffect`, `Modifier.blur`) needs Android 12 (API 31). Real refraction has no standard API: we draw an approximation (blur, light edge, soft highlight, thin border).
 - A flat fallback (solid surface, same shape) for older Android and for reduced transparency. Android has no system switch for it, so the app has its own setting ("Glass blur" in Settings, Appearance). Android Remove animations maps to Reduce Motion.
-- Only the functional layer gets glass: top bar, tab bar, key row, chat input, pills and sheets. Chat bubbles, content cards and the terminal stay in the content layer.
+- Only the functional layer gets glass: top bar, tab bar, key row, chat input and pills. Chat bubbles, content cards and the terminal stay in the content layer.
 
-**Rules we take from Part A**: rules 1, 2, 4 and 5. Concentric corners (one radius token: container radius minus padding). Scroll edge effect under the top bar and the chat input. A half sheet that gets opaque at full height. Title-style section headers. An icon plus an accessibility label for every toolbar action.
+**Rules we take from Part A**: rules 1, 2, 4 and 5. Concentric corners (one radius token: container radius minus padding). Scroll edge effect under the top bar and the chat input. Title-style section headers. An icon plus an accessibility label for every toolbar action.
 
 **Decided**: the system font (no SF Pro, no Inter). Blur with the Haze library 1.7.1 (2.x has another API). Accent orange only on the one prominent button and on "Waiting for you"; glass symbols and labels use the label color. Black ground in Dark Mode.
 

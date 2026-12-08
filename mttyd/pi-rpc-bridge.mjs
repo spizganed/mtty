@@ -243,7 +243,7 @@ async function main() {
   const control = m => {
     const r = m.request || {};
     if (r.subtype === 'interrupt') call('abort').catch(() => {});
-    if (r.subtype === 'set_model' && r.model) { const ref = modelRef(r.model); if (ref) call('set_model', ref).then(x => learn({ model: x })).catch(e => process.stderr.write(`set_model: ${e.message}\n`)); }
+    if (r.subtype === 'set_model' && r.model) { const ref = modelRef(r.model); if (ref) call('set_model', ref).then(x => { learn({ model: x }); out({ type: 'system', subtype: 'status', model: st.model }); }).catch(e => process.stderr.write(`set_model: ${e.message}\n`)); }
     if (r.subtype === 'set_effort' && PI_LEVELS.includes(r.effort)) call('set_thinking_level', { level: r.effort }).then(() => { st.level = r.effort; out({ type: 'system', subtype: 'status', effort: r.effort }); }).catch(e => process.stderr.write(`set_thinking_level: ${e.message}\n`));
     if (r.subtype === 'slash' && r.command) slash(r.command, r.args || '').catch(e => say(`/${r.command}`, `The command failed: ${e.message}`));
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });

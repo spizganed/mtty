@@ -18,6 +18,9 @@ pub use engine::{Scan, delegate_ids_in};
 #[derive(Default)]
 pub struct State {}
 
+/// How long a timed-out `mttyd delegate` has after SIGTERM: it stops its agent group with a 2 s grace first.
+const DELEGATE_TERM_GRACE: Duration = Duration::from_secs(10);
+
 /// The rows of the `delegates` message: the delegates of [session], newest first. With [only] (the ids that the chat on
 /// screen started, from `delegate_ids_in`) the others are left out: a new chat in the same session shows none of the old ones.
 pub fn list_rows(session: &str, only: Option<&HashSet<String>>) -> Vec<Value> {
@@ -45,7 +48,9 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
                     let id = id.as_str().map(String::from).unwrap_or_else(|| id.to_string());
                     engine::stop_delegate(&target, &id, &engine::delegates_dir(), 2000);
                 }
-                l.reply(json!({ "t": "delegates", "session": target, "list": list_rows(&target, None) }));
+                // The same filter as the list of the feed: only the delegates that the chat on screen started.
+                let only = crate::chat::delegate_ids(&l.hub, &target);
+                l.reply(json!({ "t": "delegates", "session": target, "list": list_rows(&target, only.as_ref()) }));
             }
             Ok(true)
         }
@@ -111,10 +116,20 @@ pub async fn run_mcp(hub: &Arc<Hub>, text: &str, session: &str) -> Value {
     let out = tokio::select! {
         r = &mut wait => r,
         _ = tokio::time::sleep(Duration::from_secs(600)) => {
+            // SIGTERM: `mttyd delegate` stops its agent group (2 s grace) and ends. A child that does not end in
+            // DELEGATE_TERM_GRACE gets SIGKILL; the wait then ends with the pipes (the agent has pipes of its own).
             if let Some(p) = pid {
                 unsafe { libc::kill(p as i32, libc::SIGTERM) };
             }
-            wait.await
+            match tokio::time::timeout(DELEGATE_TERM_GRACE, &mut wait).await {
+                Ok(r) => r,
+                Err(_) => {
+                    if let Some(p) = pid {
+                        unsafe { libc::kill(p as i32, libc::SIGKILL) };
+                    }
+                    tokio::time::timeout(Duration::from_secs(3), &mut wait).await.unwrap_or_else(|_| Err(std::io::Error::other("The delegate did not end after SIGKILL")))
+                }
+            }
         }
     };
     match out {

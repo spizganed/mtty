@@ -134,7 +134,7 @@ class FbClient(private val file: File?, private val buffer: android.hardware.Har
     private var statsAt = System.nanoTime()
 
     private var socket: Socket? = null
-    private var out: OutputStream? = null
+    @Volatile private var out: OutputStream? = null
     private val writer = Executors.newSingleThreadExecutor()
     @Volatile private var stopped = false
 
@@ -201,6 +201,7 @@ class FbClient(private val file: File?, private val buffer: android.hardware.Har
                 }
                 'P' -> {
                     val n = input.readUnsignedByte() or (input.readUnsignedByte() shl 8) or (input.readUnsignedByte() shl 16) or (input.readUnsignedByte() shl 24)
+                    if (n < 0 || n > CLIP_MAX) throw java.io.IOException("Invalid clipboard size: $n")
                     val text = String(ByteArray(n).also { input.readFully(it) })
                     if (text != clipText) { clipText = text; onClipboard?.invoke(text) }
                 }

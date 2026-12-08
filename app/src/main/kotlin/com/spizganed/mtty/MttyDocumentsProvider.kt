@@ -115,9 +115,10 @@ class MttyDocumentsProvider : DocumentsProvider() {
         return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
     }
 
-    private fun addRow(c: MatrixCursor, id: String) {
+    /** [known]: the file of [id] when the caller already resolved it (a plain child of a resolved folder), so no path walk repeats. */
+    private fun addRow(c: MatrixCursor, id: String, known: File? = null) {
         val r = parse(id)
-        val f = resolveInRoot(r.area.dir, r.path) ?: throw FileNotFoundException(id)
+        val f = known ?: resolveInRoot(r.area.dir, r.path) ?: throw FileNotFoundException(id)
         if (!f.exists()) throw FileNotFoundException(id)
         val flags = Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_RENAME or Document.FLAG_SUPPORTS_COPY or
             Document.FLAG_SUPPORTS_MOVE or (if (f.isDirectory) Document.FLAG_DIR_SUPPORTS_CREATE else Document.FLAG_SUPPORTS_WRITE)
@@ -172,7 +173,10 @@ class MttyDocumentsProvider : DocumentsProvider() {
         val dir = existing(parentDocumentId)
         if (!dir.isDirectory) throw FileNotFoundException("Not a folder: $parentDocumentId")
         for (n in dir.list().orEmpty()) {
-            try { addRow(c, childId(r, n)) } catch (_: FileNotFoundException) { /* a dangling link or a link out of the area: not shown */ } catch (_: SecurityException) { }
+            // The folder is resolved once. A plain child needs no path walk; a link goes through resolveInRoot (it can leave the area).
+            val child = File(dir, n)
+            val known = child.takeUnless { Files.isSymbolicLink(it.toPath()) }
+            try { addRow(c, childId(r, n), known) } catch (_: FileNotFoundException) { /* a dangling link or a link out of the area: not shown */ } catch (_: SecurityException) { }
         }
         c.setNotificationUri(context!!.contentResolver, android.provider.DocumentsContract.buildChildDocumentsUri(authority, idOf(r)))
         return c

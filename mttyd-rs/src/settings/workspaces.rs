@@ -113,8 +113,8 @@ fn slug(s: &str) -> String {
 /// makes a worktree under `wt_root` on a new branch that starts at `branch`: git does not allow one branch in two folders.
 /// Returns the folder the chat uses.
 pub async fn use_branch(path: &str, branch: &str, mode: &str, wt_root: &str) -> Result<String> {
-    let info = branch_info(path).await?;
-    if !info["list"].as_array().is_some_and(|l| l.iter().any(|b| b == branch)) {
+    // Only the ref is needed: no working-tree scan.
+    if git(path, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).await.is_err() {
         bail!("no branch {branch}");
     }
     if mode == "checkout" {

@@ -404,7 +404,7 @@ internal fun UsageStats(h: UsageHistory) {
         brandOfHarness(agent)?.takeIf { hasBrandIcon(it) }?.let { b -> { GlassBadge { BrandIcon(b, p.label, 18.dp) } } }
     }
     Totals("By Model", h.models, { it }, { null }) { null }
-    Totals("By Folder", h.projects, { it.trimEnd('/').substringAfterLast('/').ifEmpty { it } }, { it.replace(Regex("^/root(?=/|$)"), "~") }) { null }
+    Totals("By Folder", h.projects, { it.trimEnd('/').substringAfterLast('/').ifEmpty { it } }, { it.replace(Regex("^/root(?=/|$)"), "~") }) { path -> { ProjectIconAt(path, GlassTokens.rowIcon) } }
 }
 
 /**

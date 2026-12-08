@@ -96,7 +96,7 @@ object CloudBackup {
             appendLine("rm -f ${q(rel)}")
             appendLine("[ \$st = 0 ] || exit \$st")
             // Prune: names carry the time, so a name sort is a time sort.
-            appendLine("rclone lsf ${q(target(c))} --files-only --include ${q("$prefix*")} 2>/dev/null | sort | head -n -$KEEP | while read -r f; do rclone deletefile ${q(target(c))}/\"\$f\"; done")
+            appendLine("rclone lsf ${q(target(c))} --files-only --include ${q("$prefix*")} 2>/dev/null | sort -r | tail -n +${KEEP + 1} | while read -r f; do rclone deletefile ${q(target(c))}/\"\$f\"; done")
             if (repos(c)) appendLine("rclone copy \"\$HOME/projects\" ${q(target(c, "projects"))} $excludes --stats-one-line -v 2>&1")
         }
         val code = u.runIn(d, script, onLine = onLine)

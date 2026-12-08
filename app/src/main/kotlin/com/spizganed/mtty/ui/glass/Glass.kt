@@ -151,6 +151,8 @@ object GlassTokens {
     /** Ours: the round badge of a tool call and the icons in its capsule (tool, state, chevron). */
     val toolBadge: Dp = 24.dp
     val toolIcon: Dp = 16.dp
+    /** The least height of a folded capsule row (a tool call, a collapsed thinking). */
+    val capsuleMin: Dp = 40.dp
     /** A picture that a tool call read, in its closed capsule. */
     val toolThumb: Dp = 28.dp
     /** Ours: the wash of the label colour over a row or a menu item while it is touched ([GlassPressIndication]). */
@@ -189,6 +191,8 @@ object GlassTokens {
     val compactRow: Dp = 46.dp
     /** The mark at the start of a compact row. */
     val compactMark: Dp = 20.dp
+    /** The project icon before the project name in a detail line or a bar subtitle (the size of the brand mark there). */
+    val detailIcon: Dp = 14.dp
     /** The width of a glass edge on a small part (a key of the keys row). */
     val hairline: Dp = 0.5.dp
     /** Ours: the border of the bubble window, drawn over its content along the rounded corners of the screen. */
@@ -544,17 +548,6 @@ fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modif
     ) { Icon(icon, null, Modifier.size(20.dp), tint = tint ?: if (prominent) p.accentText else p.label) }
 }
 
-/** A [GlassIconButton] that switches between a chat and its terminal: a tap records its center in the [SwitchMemory] of the window. */
-@Composable
-fun GlassSwitchButton(icon: ImageVector, label: String, onClick: () -> Unit) {
-    var center by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    val memory = LocalSwitchMemory.current
-    GlassIconButton(
-        icon, label, { memory.tapped = center; onClick() },
-        Modifier.onGloballyPositioned { center = it.boundsInRoot().center },
-    )
-}
-
 /**
  * The Glass screen during a switch from [SwitchMemory.tapped]: a hole that grows from the tapped button shows the terminal under it.
  * [hole] goes from 0 (no hole) to 1 (the circle covers the screen).
@@ -595,6 +588,9 @@ internal val GLASS_TABS = listOf(
 
 /** The pref of Settings, Appearance: true adds a Desktop row to the menu drawer. */
 const val TABBAR_DESKTOP = "tabbar_desktop"
+
+/** The pref of Settings, Appearance: true folds the thinking text of the agent into one row (a tap opens it). Off by default. */
+const val COLLAPSE_THINKING = "collapse_thinking"
 
 /** A chat of this many tokens or more asks before a send to a cold prompt cache (a resume, or a send after the cache expired): it sends them all again. */
 const val BIG_CHAT_TOKENS = 100_000L
@@ -821,7 +817,7 @@ private const val CHAT_PAGE = "\u0000chat"
 internal fun GlassGroupRow(
     brand: String, title: String, detail: String, trailing: String, trailingColor: Color,
     onClick: () -> Unit, onLongClick: (() -> Unit)? = null, modifier: Modifier = Modifier, quote: String? = null, mark: Boolean = false,
-    pinned: Boolean = false, busy: Boolean = false,
+    pinned: Boolean = false, busy: Boolean = false, iconPath: String? = null,
 ) {
     traceBegin("Chats:groupRow")
     val p = glassPaletteOf()
@@ -842,7 +838,11 @@ internal fun GlassGroupRow(
                     if (pinned) Icon(androidx.compose.material.icons.Icons.Rounded.PushPin, "Pinned", Modifier.size(14.dp), tint = p.secondary)
                     Text(title, Modifier.weight(1f, fill = false), style = GlassTokens.body, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(detail, style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // [iconPath]: a path in a project; its icon stands before the detail, which starts with the project folder.
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    if (iconPath != null) ProjectIconAt(iconPath, GlassTokens.detailIcon)
+                    Text(detail, Modifier.weight(1f, fill = false), style = GlassTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 // The first part of the last reply: what the chat said, without opening it.
                 quote?.takeIf { it.isNotBlank() }?.let { Text(it.replace(COLLAPSE_SPACE, " "), style = GlassTokens.footnote, color = p.label.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }

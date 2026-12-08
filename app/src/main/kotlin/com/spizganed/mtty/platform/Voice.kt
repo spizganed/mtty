@@ -127,7 +127,11 @@ internal fun readAloudDir(prefs: android.content.SharedPreferences, status: Voic
  */
 class Speaker(private val context: Context, private val mttyd: Mttyd) {
     val speaking = MutableStateFlow<String?>(null)
+    /** The track that plays now, for [stop]. Each player thread owns its own track; [lock] guards this field and [gen]. */
     private var track: android.media.AudioTrack? = null
+    private val lock = Any()
+    /** Counts each [say] and [stop]: a player thread whose number is old must not touch [track] any more. */
+    private var gen = 0L
     private val parts = java.util.concurrent.LinkedBlockingQueue<Pair<ByteArray, Int>>()
     private var player: Thread? = null
     @Volatile private var lastQueued = false
@@ -150,23 +154,39 @@ class Speaker(private val context: Context, private val mttyd: Mttyd) {
         speaking.value = id
         lastQueued = false
         if (!mttyd.send("voice-say", "id" to id, "text" to text, "dir" to dir, "speed" to speed)) { speaking.value = null; return }
+        val myGen = synchronized(lock) { ++gen }
         player = Thread {
+            var local: android.media.AudioTrack? = null
             try {
                 while (speaking.value == id) {
                     val (pcm, rate) = parts.poll(200, java.util.concurrent.TimeUnit.MILLISECONDS) ?: if (lastQueued) break else continue
-                    val t = track?.takeIf { it.sampleRate == rate } ?: run {
-                        track?.release()
-                        android.media.AudioTrack.Builder()
+                    if (local == null || local.sampleRate != rate) {
+                        local?.let { old -> synchronized(lock) { if (track === old) track = null }; old.release() }
+                        val fresh = android.media.AudioTrack.Builder()
                             .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
                             .setAudioFormat(android.media.AudioFormat.Builder().setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
-                            .setTransferMode(android.media.AudioTrack.MODE_STREAM).build().also { track = it; it.play() }
+                            .setTransferMode(android.media.AudioTrack.MODE_STREAM).build()
+                        local = fresh
+                        // A newer say or a stop came while the track was built: this thread is out of date.
+                        val current = synchronized(lock) { if (myGen == gen) { track = fresh; true } else false }
+                        if (!current) break
+                        fresh.play()
                     }
-                    t.write(pcm, 0, pcm.size) // blocks until the part plays: the next part waits in the queue
+                    local.write(pcm, 0, pcm.size) // blocks until the part plays: the next part waits in the queue
                 }
             } catch (_: InterruptedException) {}
-            // Let the last part play out before the end.
-            runCatching { track?.let { Thread.sleep(300); it.stop(); it.release() } }
-            track = null
+            // Let the last part play out before the end, unless a newer say or a stop took over.
+            val mine = local
+            try {
+                if (mine != null) {
+                    if (synchronized(lock) { myGen == gen }) Thread.sleep(300)
+                    runCatching { mine.stop() }
+                }
+            } catch (_: InterruptedException) {
+            } finally {
+                mine?.release()
+                synchronized(lock) { if (track === mine) track = null }
+            }
             if (speaking.value == id) speaking.value = null
         }.apply { isDaemon = true; start() }
     }
@@ -175,7 +195,10 @@ class Speaker(private val context: Context, private val mttyd: Mttyd) {
         speaking.value = null
         player?.interrupt(); player = null
         parts.clear()
-        runCatching { track?.pause(); track?.flush() }
+        synchronized(lock) {
+            gen++
+            runCatching { track?.pause(); track?.flush() }
+        }
     }
 }
 

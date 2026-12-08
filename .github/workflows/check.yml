@@ -1,6 +1,6 @@
 # Fast checks on each push: the Rust mttyd tests, the pi bridge test (the one part of mttyd that stays in Node) and the
-# docs lint. No submodules, no Gradle: the Kotlin tests need the libghostty host library (7 minutes) and run on the phone.
-# A new push cancels the old run.
+# docs lint. The job kotlin runs the Kotlin unit tests of :app and :term; it needs the submodules and the libghostty host
+# library (7 minutes on a cache miss). A new push cancels the old run.
 name: check
 on:
   push:
@@ -34,3 +34,36 @@ jobs:
         run: node --test mttyd/pi-rpc-bridge.test.js mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js
       - name: docs lint
         run: DOCS_LINT_NO_PATHS=1 sh scripts/docs-lint.sh
+
+  kotlin:
+    # arm64: the host library libmtty-vt-host.so is built for arm64 glibc.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches
+          key: gradle-check-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: gradle-check-
+      # The terminal tests load this library (term/build.gradle.kts); without it they skip.
+      - name: Cache libmtty-vt-host.so
+        id: vt-host
+        uses: actions/cache@v4
+        with:
+          path: term/build/native/libmtty-vt-host.so
+          key: libmtty-vt-host-${{ hashFiles('tools/libghostty/**') }}
+      - name: Build libmtty-vt-host.so (only on cache miss)
+        if: steps.vt-host.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq unzip
+          bash tools/libghostty/build.sh host
+      - name: Kotlin unit tests
+        run: sh gradlew :app:testDebugUnitTest :term:testDebugUnitTest

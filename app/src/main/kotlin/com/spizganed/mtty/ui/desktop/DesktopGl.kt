@@ -45,6 +45,8 @@ class FbRenderer(private val fb: FbClient) : GLSurfaceView.Renderer {
             // The texture holds B G R X: swap blue and red. The X byte is not alpha: Xvfb leaves it 0.
             "precision mediump float; uniform sampler2D s; varying vec2 v; void main() { gl_FragColor = vec4(texture2D(s, v).bgr, 1.0); }",
         )
+        // The old context is gone with its texture: the id is void, so glDeleteTextures must not run on it.
+        tex = 0
         texW = 0; texH = 0
     }
 

@@ -504,7 +504,7 @@ fun GlassNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCa
             text = {
                 Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                     (listOf(pr) + pr.repos).forEach { r ->
-                        GlassRow(r.name, r.branch ?: "folder, no git", copy = false, trailing = { if (!other && r.path == project) Icon(Icons.Rounded.Check, "Picked", Modifier.size(GlassTokens.rowChevron), tint = p.accent) }) {
+                        GlassRow(r.name, r.branch ?: "folder, no git", copy = false, leading = (r.icon ?: pr.icon)?.let { i -> { ProjectIcon(i, GlassTokens.rowIcon) } }, trailing = { if (!other && r.path == project) Icon(Icons.Rounded.Check, "Picked", Modifier.size(GlassTokens.rowChevron), tint = p.accent) }) {
                             project = r.path; other = false; reposOf = null
                         }
                     }

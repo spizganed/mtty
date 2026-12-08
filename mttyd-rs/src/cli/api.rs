@@ -66,6 +66,7 @@ fn mcp() -> i32 {
         };
         // A dialog waits for the user: other calls go on meanwhile.
         let (agent, out) = (agent.clone(), out.clone());
+        threads.retain(|h: &std::thread::JoinHandle<()>| !h.is_finished());
         threads.push(std::thread::spawn(move || {
             let api = |c: &str, t: &str, f: &str| call(c, t, f);
             if let Some(r) = phone_tools::handle(&msg, &api, &agent) {

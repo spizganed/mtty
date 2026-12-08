@@ -77,9 +77,9 @@ Tests sit in the file of each module (`#[cfg(test)]`) or in a `tests.rs` beside 
 - `src/delegates/`: `mod.rs` (the message `subagent-stop`, the MCP `delegate` route, the `delegates` rows), `engine.rs` (the store, the command of each harness, the run, `kill_group`).
 - `src/acp_bridge/` (`mttyd acp-bridge`): `bridge.rs` (the runtime: the agent process, the turn), `pure.rs` (tool results, permissions, modes, replay, `with_http_phone`), `presets.rs` (`ACP_AGENTS`, `agent_spawn`), `agy.rs` (Antigravity transcript and subagent files), `jsx.rs` (JavaScript-like helpers).
 - `src/cli/` (`mod.rs` has `which` and `run`): `api.rs` with `phone_tools.rs` (`mtty-api`, the stdio MCP server), `svc.rs`, `run.rs`, `screen.rs`, `delegate.rs`, `browser.rs`, `help.rs` (offline guides in `mttyd/help/`), `systemctl.rs` (`systemctl` and `journalctl`), `net.rs` (the small WebSocket client of the commands).
-- Files that stay in `mttyd/`: `pi-rpc-bridge.mjs` (chat-only pi and Oh My Pi), `mtty-as-user.sh`, `modules/` (module install scripts), `desktop/` (`fb.py`, `fbauth.py`), `shell/` (shell hooks), `help/`, `fixtures/` (recorded agent output and fake agents for the tests), `prebuilt/` (`mtty-ptyhost`, `mtty-hook`). `tools/mtty-hook/mtty-hook.c` is the C hook bridge (built to `mttyd/prebuilt/mtty-hook` by `tools/mtty-hook/build.sh`).
+- Files that stay in `mttyd/`: `pi-rpc-bridge.mjs` (chat-only pi and Oh My Pi), `mtty-as-user.sh`, `modules/` (module install scripts), `desktop/` (`fb.py`, `fbauth.py`), `shell/` (shell hooks), `help/`, `fixtures/` (recorded agent output and fake agents for the tests), `prebuilt/` (`mtty-ptyhost`).
 - Tests of the Node parts: `node --test mttyd/pi-rpc-bridge.test.js mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js`.
 
 ## Other parts
 
-`term/` (own repo, `:term`): `term/docs/ARCHITECTURE.md`. `tools/fastroot/` (own repo): `tools/fastroot/docs/ARCHITECTURE.md`. `tools/mtty-hook/`: the C hook bridge. `setup/`: scripts (`pack-mttyd.sh` builds mttyd and copies it into the app).
+`term/` (own repo, `:term`): `term/docs/ARCHITECTURE.md`. `tools/fastroot/` (own repo): `tools/fastroot/docs/ARCHITECTURE.md`. `setup/`: scripts (`pack-mttyd.sh` builds mttyd and copies it into the app).

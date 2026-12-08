@@ -30,6 +30,8 @@ pub enum Ev {
     Closed,
 }
 
+const MAX_WS_FRAME: usize = 64 * 1024 * 1024;
+
 pub struct Ws {
     stream: TcpStream,
     buf: Vec<u8>,
@@ -113,41 +115,53 @@ impl Ws {
     }
 
     /// One frame out of the buffer, if it is complete: (fin, opcode, payload).
-    fn take_frame(&mut self) -> Option<(bool, u8, Vec<u8>)> {
+    fn take_frame(&mut self) -> std::io::Result<Option<(bool, u8, Vec<u8>)>> {
         let b = &self.buf;
         if b.len() < 2 {
-            return None;
+            return Ok(None);
         }
         let (fin, op, masked) = (b[0] & 0x80 != 0, b[0] & 0x0f, b[1] & 0x80 != 0);
         let (len, mut at) = match b[1] & 0x7f {
             126 if b.len() >= 4 => (u16::from_be_bytes([b[2], b[3]]) as usize, 4),
             127 if b.len() >= 10 => (u64::from_be_bytes(b[2..10].try_into().unwrap()) as usize, 10),
-            126 | 127 => return None,
+            126 | 127 => return Ok(None),
             n => (n as usize, 2),
         };
-        let mask = if masked { at += 4; b.get(at - 4..at).map(|m| [m[0], m[1], m[2], m[3]]) } else { None };
-        if b.len() < at + len {
-            return None;
+        if len > MAX_WS_FRAME {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "ws frame exceeds 64 MiB"));
         }
-        let mut payload = b[at..at + len].to_vec();
+        let mask = if masked { at += 4; b.get(at - 4..at).map(|m| [m[0], m[1], m[2], m[3]]) } else { None };
+        let end = at + len; // at <= 14 and len <= MAX_WS_FRAME: no overflow
+        if b.len() < end {
+            return Ok(None);
+        }
+        let mut payload = b[at..end].to_vec();
         if let Some(m) = mask {
             payload.iter_mut().enumerate().for_each(|(i, x)| *x ^= m[i % 4]);
         }
-        self.buf.drain(..at + len);
-        Some((fin, op, payload))
+        self.buf.drain(..end);
+        Ok(Some((fin, op, payload)))
     }
 
     /// The next text message, waiting at most [wait].
     pub fn recv(&mut self, wait: Duration) -> Ev {
         let end = Instant::now() + wait;
         loop {
-            while let Some((fin, op, payload)) = self.take_frame() {
+            loop {
+                let (fin, op, payload) = match self.take_frame() {
+                    Ok(Some(f)) => f,
+                    Ok(None) => break,
+                    Err(_) => return Ev::Closed,
+                };
                 match op {
                     8 => return Ev::Closed,
                     9 => {
                         let _ = self.write_frame(10, &payload);
                     }
                     1 | 2 | 0 => {
+                        if self.frag.len().saturating_add(payload.len()) > MAX_WS_FRAME {
+                            return Ev::Closed;
+                        }
                         self.frag.extend(payload);
                         if fin {
                             let m = std::mem::take(&mut self.frag);
@@ -271,4 +285,28 @@ pub fn pretty(v: &Value) -> String {
 /// The text of a command that cannot reach mttyd, as the Node commands printed it.
 pub fn cannot_reach(name: &str, port: &str, e: &str) -> String {
     format!("{name}: cannot reach mttyd on 127.0.0.1:{port}: {e}")
+}
+
+#[cfg(test)]
+mod ws_tests {
+    use super::*;
+
+    fn ws_with(buf: &[u8]) -> Ws {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        Ws { stream, buf: buf.to_vec(), frag: Vec::new() }
+    }
+
+    #[test]
+    fn huge_frame_length_is_an_error() {
+        let mut w = ws_with(&[0x82, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+        let e = w.take_frame().unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn short_frame_waits() {
+        let mut w = ws_with(&[0x81, 0x03, b'a']);
+        assert!(w.take_frame().unwrap().is_none());
+    }
 }

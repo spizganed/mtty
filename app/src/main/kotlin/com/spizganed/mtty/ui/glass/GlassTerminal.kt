@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.ui.layout.onSizeChanged
@@ -147,6 +148,8 @@ internal fun GlassSessionTop(
                 FadeText(title, "title", active, Modifier) { Text(it, style = GlassTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 if (sub.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     brand?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.secondary, 14.dp) }
+                    // The project icon of the chat before its folder (a shell has no brand, so no icon here).
+                    if (brand != null) ProjectIconAt(tabs.firstOrNull { it.name == current }?.path, GlassTokens.detailIcon)
                     val ink by androidx.compose.animation.animateColorAsState(subColor, GlassMotion.fade(), label = "subInk")
                     FadeText(sub, "sub", active, Modifier.weight(1f, fill = false)) { Text(it, style = GlassTokens.caption1, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
@@ -212,8 +215,8 @@ private const val DRAWER_CLOSE_SHARE = 0.33f
  * from the start edge over a dim screen; a tap on the dim part or Back closes it. On top, every open session in one flat group,
  * the ones that need you first ([activeOrder]; a tap shows one, the close button closes it on the second tap): no project to
  * open first (the user asked). Under them the newest earlier chats ([drawerRecent]; a tap resumes one).
- * The actions sit at the foot, in reach of the thumb: New Chat, New Shell, the Desktop (Settings, Appearance) and the top pages
- * of the home ([SessionNav]); [page] is the top page on screen (it is in the accent), null over a session.
+ * The shortcut grid under the header opens the top pages ([SessionNav]); [page] is the top page on screen (it is in the accent),
+ * null over a session. The foot holds New Chat and Settings, in reach of the thumb.
  */
 @Composable
 internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Session) -> Unit, page: String? = null, onClose: () -> Unit) {
@@ -252,11 +255,7 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         val density = LocalDensity.current
         var panelPx by remember { mutableStateOf(1f) }
-        var rootWidthPx by remember { mutableStateOf(0f) }
-        val marginPx = with(density) { GlassTokens.margin.toPx() }
         val gapPx = with(density) { GlassTokens.gap.toPx() }
-        val btnPx = with(density) { GlassTokens.hit.toPx() }
-        val endPadPx = with(density) { 8.dp.toPx() }
         val drag = androidx.compose.foundation.gestures.rememberDraggableState { d -> scope.launch { slide.snapTo((slide.value + d / panelPx).coerceIn(-1f, 0f)) } }
         val flingPx = with(density) { DRAWER_FLING_DP.dp.toPx() }
         // The session whose close button waits for the second tap.
@@ -271,7 +270,7 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
         androidx.compose.runtime.DisposableEffect(host) { host?.wantBackdrop = true; onDispose { host?.backdrop = 0f; host?.wantBackdrop = false } }
         val closing = LocalOverlayClosing.current
         Box(
-            Modifier.fillMaxSize().onSizeChanged { rootWidthPx = it.width.toFloat() }.then(
+            Modifier.fillMaxSize().then(
                 if (!closing) Modifier.draggable(
                     drag, androidx.compose.foundation.gestures.Orientation.Horizontal,
                     onDragStopped = { v ->
@@ -311,7 +310,7 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                     LogoHead(22, p.label)
                     Text("mtty", Modifier.weight(1f), style = GlassTokens.title2, color = p.label)
                     GlassIconButton(Icons.Rounded.Search, "Search chats", { searching = !searching; if (!searching) query = "" }, tint = if (searching) p.accent else null)
-                    GlassIconButton(Icons.Rounded.Close, "Close", close)
+                    GlassMenuIconButton("Close menu", unreadCount(tabs, current), close)
                 }
                 if (searching) GlassSearchField(query, { query = it }, Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = Space.sm), placeholder = "Search chats")
                 if (nav != null && !searching) DrawerShortcuts(nav, page, desktopRow, prefs, close)
@@ -331,6 +330,7 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                             DrawerRow(s.name == current) {
                                 GlassRow(
                                     title, detail = if (harness == null) state else "${folderName(s.path) ?: "root"} · $state", copy = false, detailColor = if (waiting) p.accent else null, compact = true,
+                                    detailIconPath = s.path.takeIf { harness != null },
                                     leading = { DrawerMark(harness, p.label) },
                                     trailing = {
                                       // The marks keep a gap: the working mark touched the unread dot and the close button.
@@ -354,6 +354,7 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                             DrawerRow(false) {
                                 GlassRow(
                                     e.title.ifBlank { "Chat" }, detail = "${folderName(e.cwd) ?: "root"} · ${groupTime(e.modified, now)}", copy = false, compact = true,
+                                    detailIconPath = e.cwd,
                                     leading = { DrawerMark(e.harness, p.secondary) },
                                 ) { close(); nav?.resume?.invoke(e) }
                             }
@@ -362,17 +363,6 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                     }
                 }
                 if (nav != null) DrawerFoot(page, nav, close)
-            }
-            // The menu button rides with the opening/closing drawer from its resting spot at the top-start edge.
-            Box(
-                Modifier.statusBarsPadding().padding(top = MENU_TOP)
-                    .graphicsLayer {
-                        val drawerRight = panelPx + slide.value * (panelPx + gapPx)
-                        val maxX = (rootWidthPx - btnPx - endPadPx).coerceAtLeast(marginPx)
-                        translationX = maxOf(marginPx, drawerRight + gapPx).coerceAtMost(maxX)
-                    },
-            ) {
-                GlassMenuIconButton("Close menu", unreadCount(tabs, current), close)
             }
         }
     }
@@ -404,7 +394,7 @@ private fun DrawerMark(harness: String?, tint: Color) {
 }
 
 /** One shortcut of the drawer grid. [id] is the key in the pinned list. */
-private class DrawerTile(val id: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val on: Boolean, val go: () -> Unit)
+private class DrawerTile(val id: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val on: Boolean, val ask: Boolean = false, val go: () -> Unit)
 
 /** The pref of the pinned shortcut ids, comma separated. Unset: the smart defaults. */
 private const val DRAWER_TILES = "drawer_tiles"
@@ -426,11 +416,14 @@ private fun DrawerShortcuts(nav: SessionNav, page: String?, desktopRow: Boolean,
             nav.settings?.let { go -> DrawerTile("scheduled", "Scheduled", Icons.Rounded.Schedule, false) { go("Schedules") } },
             DrawerTile("desktop", "Desktop", Icons.Rounded.DesktopWindows, false) { nav.desktop() },
             nav.settings?.let { go -> DrawerTile("tunnel", "Tunnel", Icons.Rounded.VpnLock, false) { go("Tunnel") } },
+            DrawerTile("quit", "Quit mtty", Icons.Rounded.PowerSettingsNew, false, ask = true) {},
         )
     }
     var pinned by remember { mutableStateOf(prefs.getString(DRAWER_TILES, null)?.split(',')?.filter { it.isNotBlank() }) }
     val shown = pinned ?: listOf("terminal", "usage", "servers", if (desktopRow) "desktop" else "storage")
     var edit by remember { mutableStateOf(false) }
+    var quitAsk by remember { mutableStateOf(false) }
+    if (quitAsk) QuitDialog { quitAsk = false }
     val tiles = if (edit) all else all.filter { it.id in shown }
     val tileEdge = if (p.content.red < 0.5f) GlassTokens.sheetBorder else p.separator
     Row(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin), verticalAlignment = Alignment.CenterVertically) {
@@ -454,7 +447,7 @@ private fun DrawerShortcuts(nav: SessionNav, page: String?, desktopRow: Boolean,
                                 if (edit) {
                                     val next = if (pin) shown - t.id else shown + t.id
                                     pinned = next; prefs.edit().putString(DRAWER_TILES, next.joinToString(",")).apply()
-                                } else { close(); t.go() }
+                                } else if (t.ask) quitAsk = true else { close(); t.go() }
                             }
                             .semantics { contentDescription = if (edit) (if (pin) "Unpin ${t.label}" else "Pin ${t.label}") else t.label }
                             .padding(vertical = 6.dp, horizontal = 2.dp),

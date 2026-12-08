@@ -28,4 +28,29 @@ class ServicesTomlTest {
         assertNull(good.error)
         assertEquals(mapOf("A_1" to "1"), good.env)
     }
+
+    @Test fun escapesAreReadOnce() {
+        val e = ServicesToml.parse("[service.a]\ncommand = \"a\\\\n b\\\\\"\n").single()
+        assertEquals("a\\n b\\", e.command)
+        assertNull(e.error)
+    }
+
+    @Test fun envValueEndingInBackslashKeepsNextKey() {
+        val e = ServicesToml.parse("[service.a]\ncommand = \"x\"\nenv = { A = \"foo\\\\\", B = \"bar\" }\n").single()
+        assertNull(e.error)
+        assertEquals(mapOf("A" to "foo\\", "B" to "bar"), e.env)
+    }
+
+    @Test fun restartAcceptsTrueAlwaysAndOnFailure() {
+        for (v in listOf("true", "\"true\"", "\"always\"", "\"on-failure\"", "\"On-Failure\"")) {
+            assertEquals(v, true, ServicesToml.parse("[service.a]\ncommand = \"x\"\nrestart = $v\n").single().restart)
+        }
+        assertEquals(false, ServicesToml.parse("[service.a]\ncommand = \"x\"\nrestart = \"no\"\n").single().restart)
+    }
+
+    @Test fun quoteRoundTrips() {
+        val raw = "a\\n\"q\"\\"
+        val e = ServicesToml.parse("[service.a]\ncommand = ${ServicesToml.quote(raw)}\n").single()
+        assertEquals(raw, e.command)
+    }
 }

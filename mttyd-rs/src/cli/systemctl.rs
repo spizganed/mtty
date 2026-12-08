@@ -136,7 +136,7 @@ pub fn entry_of(unit: &Unit, name: &str, instance: &str) -> Option<Entry> {
     }
     let pid_file = last(svc, "PIDFile");
     if typ == "forking" && pid_file.is_some() {
-        parts.push(format!("{} && sleep 1 && exec tail --pid=\"$(cat {})\" -f /dev/null", exec(start.last().unwrap()), quote(&spec(pid_file.unwrap()))));
+        parts.push(format!("{} && i=0 && while [ ! -s {pf} ] && [ \"$i\" -lt 100 ]; do sleep 0.1; i=$((i+1)); done && exec tail --pid=\"$(cat {pf})\" -f /dev/null", exec(start.last().unwrap()), pf = quote(&spec(pid_file.unwrap()))));
     } else if typ == "oneshot" {
         parts.extend(start.iter().map(|s| exec(s)));
     } else {
@@ -160,10 +160,23 @@ fn toml_str(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
+/// Byte offset of the whole-line header `[service.<id>]` (so `app` does not match `app-worker`).
+fn find_service_section(toml: &str, id: &str) -> Option<usize> {
+    let header = format!("[service.{id}]");
+    let mut offset = 0;
+    for line in toml.split_inclusive('\n') {
+        if line.trim() == header {
+            return Some(offset);
+        }
+        offset += line.len();
+    }
+    None
+}
+
 /// services.toml with the entry [e] added, or with autostart set when it is there.
 pub fn with_entry(toml: &str, e: &Entry, autostart: Option<bool>) -> String {
     let head = format!("[service.{}]", e.id);
-    if let Some(at) = toml.find(&head) {
+    if let Some(at) = find_service_section(toml, &e.id) {
         let Some(auto) = autostart else { return toml.to_string() };
         let end = toml[at + 1..].find("\n[").map(|i| i + at + 1);
         let block = &toml[at..end.unwrap_or(toml.len())];
@@ -204,7 +217,7 @@ fn svc_out(args: &[&str]) -> (i32, String) {
 }
 
 fn known(id: &str) -> bool {
-    std::fs::read_to_string(services_file()).is_ok_and(|t| t.contains(&format!("[service.{id}]")))
+    std::fs::read_to_string(services_file()).is_ok_and(|t| find_service_section(&t, id).is_some())
 }
 
 /// Makes sure a unit has its service entry. Returns the id, or None with a message when the unit is not found.
@@ -232,9 +245,9 @@ fn ensure(arg: &str, autostart: Option<bool>) -> Option<String> {
     let file = services_file();
     let _ = std::fs::create_dir_all(file.parent().unwrap());
     let toml = std::fs::read_to_string(&file).unwrap_or_default();
-    let _ = std::fs::write(&file, with_entry(&toml, &e, autostart));
+    let _ = crate::util::write_atomic(&file, with_entry(&toml, &e, autostart).as_bytes());
     // The app reads the file when it changes: wait until it knows the new service (5 s at most), so a start that follows finds it.
-    if !toml.contains(&format!("[service.{id}]")) {
+    if find_service_section(&toml, &id).is_none() {
         for _ in 0..20 {
             if svc_out(&["status", &id]).0 == 0 {
                 break;
@@ -313,8 +326,8 @@ fn systemctl(argv: &[String]) -> i32 {
         }),
         "is-enabled" => each(&mut |u| {
             let on = std::fs::read_to_string(services_file()).is_ok_and(|t| {
-                let head = format!("[service.{}]", service_id(&unit_name(u).name));
-                t.find(&head).is_some_and(|h| Regex::new(r"(?m)^autostart\s*=\s*true").unwrap().is_match(t[h..].split("\n[").next().unwrap_or("")))
+                let id = service_id(&unit_name(u).name);
+                find_service_section(&t, &id).is_some_and(|h| Regex::new(r"(?m)^autostart\s*=\s*true").unwrap().is_match(t[h..].split("\n[").next().unwrap_or("")))
             });
             if !quiet {
                 println!("{}", if on { "enabled" } else { "disabled" });
@@ -388,6 +401,12 @@ mod tests {
     use super::*;
 
     const PG: &str = "[Unit]\nDescription=PostgreSQL Cluster %i\n[Service]\nType=forking\nUser=postgres\nEnvironmentFile=-/etc/default/pg\nEnvironment=\"PGDATA=/var/lib/pg/%i\" LANG=C\nExecStartPre=-/usr/bin/pg_check %i\nExecStart=-/usr/bin/pg_ctlcluster --skip-systemctl-redirect %i start\nPIDFile=/run/postgresql/%i.pid\nRuntimeDirectory=postgresql\nRestart=on-failure\n";
+
+    #[test]
+    fn service_section_matches_whole_header() {
+        assert_eq!(find_service_section("[service.app-worker]\n", "app"), None);
+        assert!(find_service_section("[service.app-worker]\n[service.app]\n", "app").is_some());
+    }
 
     #[test]
     fn unit_name_and_service_id() {

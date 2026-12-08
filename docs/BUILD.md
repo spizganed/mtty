@@ -47,7 +47,7 @@ sh gradlew :app:testDebugUnitTest :term:testDebugUnitTest
 sh scripts/docs-lint.sh                   # each path in the docs exists
 ```
 
-The check workflow (`.github/workflows/check.yml`) runs the Rust and Node mttyd tests and the docs lint (with no path check) on each push and pull request.
+The check workflow (`.github/workflows/check.yml`) runs the Rust and Node mttyd tests, the docs lint (with no path check) and the Kotlin unit tests (`:app` and `:term`, with the host library from `tools/libghostty/build.sh host`) on each push and pull request.
 
 ## Release build
 

@@ -99,6 +99,12 @@ pub(crate) struct Feed {
     pub log: feed::Log,
     pub reader: reader::Reader,
     pub images: items::Images,
+    /// The number of the read that has the reader now (0: none). The read runs with no chat lock (`reader::tick`).
+    pub reading: u64,
+    /// The delegate ids of the reader as its last read left them: [delegate_ids] answers with it while a read runs.
+    pub delegate_ids: HashSet<String>,
+    /// A new link asked for the whole chat while a read ran: the reader forgets what it sent when it comes back.
+    pub forget: bool,
 }
 
 /// The state of all chats. All of it sits behind one lock that is never held across an await.
@@ -324,29 +330,53 @@ pub(crate) fn side(sf: &Path, x: &str) -> PathBuf {
     PathBuf::from(format!("{}.{x}", sf.display()))
 }
 
+/// What a stream file holds past `offset`: its size and at most STREAM_CHUNK bytes. None when there is nothing new or the
+/// file is gone. A file that shrank (a new run) is read from its start. Pure file I/O: the caller holds no lock.
+fn read_stream(path: &Path, offset: u64) -> Option<(u64, Vec<u8>)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let size = std::fs::metadata(path).ok()?.len();
+    let from = if size < offset { 0 } else { offset };
+    if size == from {
+        return (size < offset).then(|| (size, vec![]));
+    }
+    let mut f = std::fs::File::open(path).ok()?; // a restart removed the file
+    f.seek(SeekFrom::Start(from)).ok()?;
+    let mut buf = vec![];
+    f.take((size - from).min(STREAM_CHUNK)).read_to_end(&mut buf).ok()?;
+    Some((size, buf))
+}
+
+/// Reads the new part of the stream of the run of `sf` with no chat lock held, then gives it to the run. A run that changed
+/// in the meantime (another read, a new window) keeps its state: the stale bytes go. The run itself comes from
+/// `Inner::run_for`, which then only checks the size.
+fn sync_run(hub: &Hub, sf: &Path) {
+    let snap = lock(hub).runs.get(sf).map(|r| (r.mark, r.offset));
+    let Some((mark, offset)) = snap else { return };
+    if marker_id(&side(sf, "headless")) != Some(mark) {
+        return; // a new window: run_for starts its run again
+    }
+    let Some((size, buf)) = read_stream(&side(sf, "stream"), offset) else { return };
+    let mut g = lock(hub);
+    if let Some(r) = g.runs.get_mut(sf).filter(|r| r.mark == mark && r.offset == offset) {
+        r.apply(offset, size, buf);
+    }
+}
+
 impl Run {
     /// Reads what the process has written since the last call and updates its state.
     fn sync(&mut self) {
-        use std::io::{Read, Seek, SeekFrom};
-        let path = side(&self.sf, "stream");
-        let Ok(meta) = std::fs::metadata(&path) else { return };
-        let size = meta.len();
-        if size < self.offset {
+        let offset = self.offset;
+        if let Some((size, buf)) = read_stream(&side(&self.sf, "stream"), offset) {
+            self.apply(offset, size, buf);
+        }
+    }
+
+    /// Takes the bytes that [read_stream] read at `offset` from a file of `size` bytes.
+    fn apply(&mut self, offset: u64, size: u64, buf: Vec<u8>) {
+        if size < offset {
             self.offset = 0;
             self.rest.clear();
             self.parser = Parser::new();
-        }
-        if size == self.offset {
-            return;
-        }
-        let Ok(mut f) = std::fs::File::open(&path) else { return }; // a restart removed the file
-        let want = (size - self.offset).min(STREAM_CHUNK);
-        if f.seek(SeekFrom::Start(self.offset)).is_err() {
-            return;
-        }
-        let mut buf = vec![];
-        if f.take(want).read_to_end(&mut buf).is_err() {
-            return;
         }
         self.offset += buf.len() as u64;
         // A UTF-8 character can lie across two reads: the bytes wait in `rest` until their line ends.
@@ -421,9 +451,9 @@ async fn headless_of(hub: &Arc<Hub>, session: &str) -> Option<PathBuf> {
     if !kinds::headless_capable(&hub.cfg.conf, &window) {
         return None;
     }
-    let mut g = lock(hub);
-    let sf = g.status_file(session, &window);
-    g.run_for(&sf).map(|r| r.sf.clone())
+    let sf = hub.cfg.status.join(format!("{session}.{window}.json"));
+    sync_run(hub, &sf);
+    lock(hub).run_for(&sf).map(|r| r.sf.clone())
 }
 
 fn pipe_of(hub: &Hub, sf: &Path) -> Option<Arc<tokio::sync::Mutex<fifo::Pipe>>> {
@@ -487,7 +517,9 @@ async fn send_text(hub: &Arc<Hub>, session: &str, text: &str, uuid: Option<&str>
             return Ok(());
         }
         // Busy only after a good write: a write that fails leaves no turn that waits for ever.
-        pipe_ready(hub, &sf).await;
+        if !pipe_ready(hub, &sf).await {
+            bail!(fifo::GONE);
+        }
         headless_write(hub, &sf, &user_message(text, &[], uuid)).await?;
         mark_sent(hub, &sf, session, text);
         return Ok(());
@@ -531,8 +563,10 @@ fn local_reply(hub: &Hub, session: &str, text: &str, reply: &str) {
 async fn try_local_command(hub: &Arc<Hub>, session: &str, sf: &Path, text: &str) -> Result<bool> {
     let t = text.trim();
     let Some(rest) = t.strip_prefix('/') else { return Ok(false) };
-    let name: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == ':' || *c == '-').collect::<String>().to_lowercase();
-    if name.is_empty() || !rest[name.len()..].chars().next().is_none_or(char::is_whitespace) || !local_commands::local_commands().contains(&name.as_str()) {
+    // The length of the name in the typed text: a lowercase letter can have more bytes than its capital ("İ").
+    let raw_len = rest.char_indices().take_while(|(_, c)| c.is_alphanumeric() || *c == '_' || *c == ':' || *c == '-').map(|(i, c)| i + c.len_utf8()).last().unwrap_or(0);
+    let name = rest[..raw_len].to_lowercase();
+    if name.is_empty() || !rest[raw_len..].chars().next().is_none_or(char::is_whitespace) || !local_commands::local_commands().contains(&name.as_str()) {
         return Ok(false);
     }
     let Some((window, cwd)) = window_of(hub, session).await else { return Ok(false) };
@@ -650,22 +684,34 @@ async fn send_with_files(hub: &Arc<Hub>, session: &str, text: &str, files: &[Str
     // The file mentions go after the text: the bubble shows the message first and its files under it.
     let mut images: Vec<(String, String)> = vec![];
     let mut names: Vec<String> = vec![];
+    let sent_dir = lock(hub).sent.dir();
     for f in files {
         let abs = Path::new(&cwd).join(f);
         let mime = abs.extension().and_then(|e| attachments::image_mime(&e.to_string_lossy()));
         let small = std::fs::metadata(&abs).is_ok_and(|m| m.is_file() && m.len() <= MAX_IMAGE);
         match (mime, small) {
-            (Some(mime), true) => match lock(hub).sent.keep(&abs) {
+            (Some(mime), true) => match attachments::SentStore::keep(&sent_dir, &abs) {
                 Ok(p) => images.push((p.display().to_string(), mime.to_string())),
                 Err(_) => names.push(format!("@{f}")),
             },
             _ => names.push(format!("@{f}")),
         }
     }
+    // The record goes in before the write: the reader can see the user line of the agent at once, and the record gives it
+    // its images. A write that fails takes the record back, so no later message gets these images.
+    let record = lock(hub).sent.record(&cwd, text, images.iter().map(|(p, _)| p.clone()).collect());
+    let r = send_with_images(hub, session, hl, &kind, text, images, names, uuid).await;
+    if let (Err(_), Some(id)) = (&r, &record) {
+        lock(hub).sent.forget(id);
+    }
+    r
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn send_with_images(hub: &Arc<Hub>, session: &str, hl: Option<PathBuf>, kind: &str, text: &str, images: Vec<(String, String)>, mut names: Vec<String>, uuid: Option<&str>) -> Result<()> {
     let joined = |names: &[String]| std::iter::once(text.to_string()).chain(names.iter().cloned()).filter(|x| !x.trim().is_empty()).collect::<Vec<_>>().join(" ");
-    lock(hub).sent.record(&cwd, text, images.iter().map(|(p, _)| p.clone()).collect());
     if let Some(sf) = hl {
-        let how = kinds::attach_chat(&kind);
+        let how = kinds::attach_chat(kind);
         let blocks: Vec<headless::Image> = match how.as_deref() {
             Some("base64") => images.iter().filter_map(|(p, m)| std::fs::read(p).ok().map(|b| headless::Image { mime: m.clone(), data: Some(b64(&b)), path: None })).collect(),
             Some("path") => images.iter().map(|(p, m)| headless::Image { mime: m.clone(), data: None, path: Some(p.clone()) }).collect(),
@@ -674,7 +720,9 @@ async fn send_with_files(hub: &Arc<Hub>, session: &str, text: &str, files: &[Str
                 vec![]
             }
         };
-        pipe_ready(hub, &sf).await;
+        if !pipe_ready(hub, &sf).await {
+            bail!(fifo::GONE);
+        }
         headless_write(hub, &sf, &user_message(&joined(&names), &blocks, uuid)).await?;
         mark_sent(hub, &sf, session, text);
         return Ok(());
@@ -714,6 +762,15 @@ async fn send_message(hub: Arc<Hub>, session: String, m: Value, cid: Option<Stri
             crate::send_json(&reply, json!({ "t": "sent", "session": session, "cid": c, "queued": queued }));
         }
     };
+    // A retry of a cid whose first send ended after the check of the handler: the chain runs it after the first one, which
+    // recorded the cid. It gets the same answer and is not typed again.
+    if let Some(c) = &cid {
+        let known = lock(&hub).durable.get("sentCids", c).cloned();
+        if let Some(q) = known {
+            crate::send_json(&reply, json!({ "t": "sent", "session": session, "cid": c, "queued": q }));
+            return Ok(());
+        }
+    }
     if text.trim().is_empty() && files.is_empty() {
         done(false);
         return Ok(());
@@ -788,8 +845,9 @@ async fn send_message(hub: Arc<Hub>, session: String, m: Value, cid: Option<Stri
 }
 
 /// Sends the next queued message of a session that stopped working. The message stays in the queue file (marked
-/// "sending") until the write is done: a kill of mttyd during a long write does not lose it.
-async fn drain_queue(hub: Arc<Hub>, session: String) {
+/// "sending") until the write is done: a kill of mttyd during a long write does not lose it. The mark goes on at once (the
+/// next look does not pick it again); the write goes through the send chain of the session, after the sends before it.
+fn drain_queue(hub: Arc<Hub>, session: String) {
     let next = {
         let mut g = lock(&hub);
         let Some(q) = g.queues.get_mut(&session) else { return };
@@ -801,17 +859,34 @@ async fn drain_queue(hub: Arc<Hub>, session: String) {
         g.cids.sent(&session, next.get("cid").and_then(Value::as_str), s(&next, "text"));
         next
     };
-    // A queued message that cannot go in is not lost in silence: its bubble turns red.
-    if let Err(e) = send_queued(&hub, &session, &next).await {
-        eprintln!("mttyd: queued send failed: {e}");
-        if let Some(c) = next.get("cid") {
-            lock(&hub).to_session(&session, &json!({ "t": "send-failed", "session": session, "cid": c, "error": e.to_string() }));
+    let (job, _) = hub.chat.chain.send(&session, None, {
+        let (hub, session) = (hub.clone(), session.clone());
+        async move {
+            // A queued message that cannot go in is not lost in silence: its bubble turns red.
+            if let Err(e) = send_queued(&hub, &session, &next).await {
+                eprintln!("mttyd: queued send failed: {e}");
+                if let Some(c) = next.get("cid") {
+                    lock(&hub).to_session(&session, &json!({ "t": "send-failed", "session": session, "cid": c, "error": e.to_string() }));
+                }
+            }
+            let mut g = lock(&hub);
+            let rest: Vec<Value> = g.queues.get(&session).cloned().unwrap_or_default().into_iter().filter(|x| x.get("id") != next.get("id")).collect();
+            g.set_queue(&session, rest);
+            g.tell_queue(&session);
+            Ok(())
         }
-    }
-    let mut g = lock(&hub);
-    let rest: Vec<Value> = g.queues.get(&session).cloned().unwrap_or_default().into_iter().filter(|x| x.get("id") != next.get("id")).collect();
-    g.set_queue(&session, rest);
-    g.tell_queue(&session);
+    });
+    drop(job); // the chain runs the job by itself
+}
+
+/// Sends a text of mttyd (the resend of a limit wait, the retry of an account switch) in the order of the session: after
+/// the sends before it, never inside one (a terminal paste and its Return are two writes).
+async fn send_chained(hub: &Arc<Hub>, session: &str, text: &str) -> Result<()> {
+    let (job, _) = hub.chat.chain.send(session, None, {
+        let (hub, s, t) = (hub.clone(), session.to_string(), text.to_string());
+        async move { send_text(&hub, &s, &t, None).await.map_err(|e| e.to_string()) }
+    });
+    job.await.map_err(|e| anyhow!(e))
 }
 
 /// The queue chips of a chat-only Claude Code window go when the stream says that Claude Code took a queued message
@@ -981,10 +1056,19 @@ fn probe_claude_commands(hub: &Arc<Hub>, key: &str, config_dir: &Path, cwd: Opti
         }
         g.probing = true;
     }
+    /// Ends the probe in every case, also when its task panics or is dropped: a probe that never ends stops all probes.
+    struct Probing(Arc<Hub>);
+    impl Drop for Probing {
+        fn drop(&mut self) {
+            lock(&self.0).probing = false;
+        }
+    }
     let (hub, key, config_dir) = (hub.clone(), key.to_string(), config_dir.to_path_buf());
     let dir = cwd.map(PathBuf::from).filter(|d| d.is_dir()).unwrap_or_else(|| hub.cfg.home.clone());
+    let probing = Probing(hub.clone());
     tokio::spawn(async move {
         use tokio::io::AsyncBufReadExt;
+        let _probing = probing;
         let child = tokio::process::Command::new("claude")
             .args(["-p", "x", "--output-format", "stream-json", "--verbose", "--no-session-persistence"])
             .current_dir(dir)
@@ -1008,12 +1092,13 @@ fn probe_claude_commands(hub: &Arc<Hub>, key: &str, config_dir: &Path, cwd: Opti
             None
         };
         let names = tokio::time::timeout(Duration::from_secs(90), names).await.ok().flatten();
-        let mut g = lock(&hub);
-        g.probing = false;
         if let Some(n) = names.filter(|n| !n.is_empty()) {
-            g.commands_cache.insert(key, json!({ "at": now_ms(), "names": n }));
-            let data = Value::Object(g.commands_cache.clone()).to_string();
-            let _ = write_atomic(&g.conf.join("claude-commands.json"), data.as_bytes());
+            let (file, data) = {
+                let mut g = lock(&hub);
+                g.commands_cache.insert(key, json!({ "at": now_ms(), "names": n }));
+                (g.conf.join("claude-commands.json"), Value::Object(g.commands_cache.clone()).to_string())
+            };
+            let _ = write_atomic(&file, data.as_bytes());
         }
     });
 }
@@ -1072,6 +1157,10 @@ fn attach_path(name: &str) -> PathBuf {
 }
 
 fn upload(hub: &Hub, name: &str, data: &str) -> Result<String> {
+    // base64 holds 3 bytes in 4 characters: a longer text decodes to more than the cap, so it is refused before the decode.
+    if data.trim().len() > MAX_UPLOAD.div_ceil(3) * 4 {
+        bail!("file too large");
+    }
     let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim()).map_err(|_| anyhow!("bad base64"))?;
     if bytes.len() > MAX_UPLOAD {
         bail!("file too large");
@@ -1184,8 +1273,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
                     return Ok(true);
                 }
             }
-            let was_inflight = cid.as_deref().is_some_and(|c| hub.chat.chain.inflight(c));
-            let job = hub.chat.chain.send(&target, cid.as_deref(), {
+            let (job, was_inflight) = hub.chat.chain.send(&target, cid.as_deref(), {
                 let (hub, s, m, cid, tx) = (hub.clone(), target.clone(), m.clone(), cid.clone(), l.tx.clone());
                 async move { send_message(hub, s, m, cid, tx).await.map_err(|e| e.to_string()) }
             });
@@ -1238,29 +1326,28 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
             let (window, _) = window_of(&hub, &target).await.ok_or_else(|| anyhow!("can't find session: {target}"))?;
             let hl = headless_of(&hub, &target).await;
             kinds::set_model(&kinds::kind_of(&hub.cfg.conf, &window), hl.is_some()).map_err(|e| anyhow!(e))?;
+            let Some(sf) = hl else { bail!("Change the model in the terminal of the agent") };
             // The answer of the process sets the model (the stream keeps it, so a restart of mttyd reads it again).
-            headless_write(&hub, &hl.unwrap(), &control_request(&format!("model-{}", now_ms()), json!({ "subtype": "set_model", "model": model }))).await?;
+            headless_write(&hub, &sf, &control_request(&format!("model-{}", now_ms()), json!({ "subtype": "set_model", "model": model }))).await?;
         }
         "effort" => {
             let level = s(m, "level").to_string();
             let (window, _) = window_of(&hub, &target).await.ok_or_else(|| anyhow!("can't find session: {target}"))?;
             let hl = headless_of(&hub, &target).await;
             let how = kinds::set_effort(&kinds::kind_of(&hub.cfg.conf, &window), hl.is_some()).map_err(|e| anyhow!(e))?;
-            let sf = hl.unwrap();
+            let Some(sf) = hl else { bail!("Change the effort in the terminal of the agent") };
+            // The pill shows the new level only after a good write, as for the mode.
             if how == "control" {
-                if let Some(r) = lock(&hub).runs.get_mut(&sf) {
-                    r.parser.state.effort = Some(level.clone()); // the bridge takes it for the next turn
-                }
                 headless_write(&hub, &sf, &control_request(&format!("effort-{}", now_ms()), json!({ "subtype": "set_effort", "effort": level }))).await?;
             } else {
                 // slash: chat-only Claude Code takes `/effort` as a message.
                 if !EFFORTS.contains(&level.as_str()) {
                     bail!("unknown effort: {level}");
                 }
-                if let Some(r) = lock(&hub).runs.get_mut(&sf) {
-                    r.parser.state.effort = Some(level.clone());
-                }
                 send_text(&hub, &target, &format!("/effort {level}"), None).await?;
+            }
+            if let Some(r) = lock(&hub).runs.get_mut(&sf) {
+                r.parser.state.effort = Some(level.clone()); // the bridge takes it for the next turn
             }
         }
         // The limit card: every limit waits by itself. `on` false: Don't Continue; `on` true: continue at `resetsAt`.
@@ -1282,7 +1369,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
             switch_account(&hub, &target, s(m, "to")).await?;
             l.reply(json!({ "t": "interface", "session": target, "to": m.get("to") }));
             if !last.trim().is_empty() {
-                send(&hub, &target, &last).await?;
+                send_chained(&hub, &target, &last).await?;
             }
         }
         "commands" => {
@@ -1343,12 +1430,38 @@ pub async fn decorate(hub: &Arc<Hub>, row: &mut Map<String, Value>, host: &Value
     let window = row.get("window").and_then(Value::as_str).unwrap_or("shell").to_string();
     let path = row.get("path").and_then(Value::as_str).unwrap_or("").to_string();
     let conf = hub.cfg.conf.clone();
-    let mut g = lock(hub);
-    g.rows.insert(name.clone(), RowInfo { window: window.clone(), cwd: path.clone(), created: host.get("created").and_then(Value::as_u64).unwrap_or(0) });
-    let sf = g.status_file(&name, &window);
+    let sf = hub.cfg.status.join(format!("{name}.{window}.json"));
     let claude = kinds::is_claude(&conf, &window);
     let kind = kinds::kind_of(&conf, &window);
-    let st = if kinds::headless_capable(&conf, &window) { g.run_for(&sf).map(|r| r.parser.state.clone()) } else { None };
+    let capable = kinds::headless_capable(&conf, &window);
+    // The stream is read with no chat lock held; under the lock the run then only takes the new state.
+    if capable {
+        let (h, f) = (hub.clone(), sf.clone());
+        let _ = tokio::task::spawn_blocking(move || sync_run(&h, &f)).await;
+    }
+    let (st, prompt, limit, reply) = {
+        let mut g = lock(hub);
+        g.rows.insert(name.clone(), RowInfo { window: window.clone(), cwd: path.clone(), created: host.get("created").and_then(Value::as_u64).unwrap_or(0) });
+        let st = if capable { g.run_for(&sf).map(|r| r.parser.state.clone()) } else { None };
+        let prompt = if st.is_some() { pending_permission(&mut g, &sf).map(|(_, c)| c.prompt).unwrap_or(Value::Null) } else { Value::Null };
+        // A plan limit stops the window: when it resets, and whether the chat waits for it.
+        let limit = st.as_ref().and_then(|st| if claude { reader::limit_of(hub, &mut g, &window, st) } else { reader::other_limit(st) });
+        if let Some(lim) = &limit {
+            // Every limit waits by itself: the last message goes again after the reset, or after 15 min when no reset is known.
+            if !g.limit_declined.contains(&name) && !g.durable.has("limitWaits", &name) {
+                let at = lim.get("resetsAt").and_then(Value::as_f64).unwrap_or((now_ms() / 1000 + 15 * 60) as f64);
+                g.durable.set("limitWaits", &name, json!(at));
+                g.limit_clear.insert(name.clone(), sf.clone());
+            }
+        }
+        let limit = limit.map(|mut l| {
+            let wait = g.durable.get("limitWaits", &name).cloned();
+            l["wait"] = json!(wait.is_some());
+            l["at"] = wait.or_else(|| l.get("resetsAt").cloned()).unwrap_or(Value::Null);
+            l
+        });
+        (st, prompt, limit, g.last_replies.get(&name).cloned())
+    };
     // A terminal window is a plain terminal: its busy state is the OSC 7501 state of the program (set by the caller). A
     // chat-only window has its state from the stream of its process.
     if let Some(st) = &st {
@@ -1357,7 +1470,6 @@ pub async fn decorate(hub: &Arc<Hub>, row: &mut Map<String, Value>, host: &Value
         row.insert("shells".into(), json!(st.bg.len()));
         row.insert("shellTools".into(), Value::Array(st.bg.values().cloned().collect()));
         row.insert("cronTools".into(), json!(cron_tools(st, now_ms())));
-        let prompt = pending_permission(&mut g, &sf).map(|(_, c)| c.prompt).unwrap_or(Value::Null);
         row.insert("prompt".into(), prompt);
         // A bridge that signs its agent in over ACP names the link of the sign-in page.
         let login = st.auth.as_ref().map(|(url, _)| {
@@ -1378,34 +1490,17 @@ pub async fn decorate(hub: &Arc<Hub>, row: &mut Map<String, Value>, host: &Value
         None => crate::agents::chat_id(hub, &name),
     };
     row.insert("chat".into(), json!(chat));
-    // A plan limit stops the window: when it resets, and whether the chat waits for it.
-    let limit = st.as_ref().and_then(|st| if claude { reader::limit_of(hub, &mut g, &window, st) } else { reader::other_limit(st) });
-    if let Some(lim) = &limit {
-        // Every limit waits by itself: the last message goes again after the reset, or after 15 min when no reset is known.
-        if !g.limit_declined.contains(&name) && !g.durable.has("limitWaits", &name) {
-            let at = lim.get("resetsAt").and_then(Value::as_f64).unwrap_or((now_ms() / 1000 + 15 * 60) as f64);
-            g.durable.set("limitWaits", &name, json!(at));
-            g.limit_clear.insert(name.clone(), sf.clone());
-        }
-    }
-    let limit = limit.map(|mut l| {
-        let wait = g.durable.get("limitWaits", &name).cloned();
-        l["wait"] = json!(wait.is_some());
-        l["at"] = wait.or_else(|| l.get("resetsAt").cloned()).unwrap_or(Value::Null);
-        l
-    });
     row.insert("limit".into(), limit.unwrap_or(Value::Null));
-    // A window that follows a chat that runs outside mtty: the other process while it lives. It takes a message only after
-    // that process ended.
-    let ext = read_json(&side(&sf, "external"));
-    let ext_pid = ext.get("pid").and_then(Value::as_i64).filter(|_| ext.get("id").is_some());
-    let alive = ext_pid.is_some_and(|p| p > 0 && unsafe { libc::kill(p as i32, 0) } == 0);
+    // A window that follows a chat that runs outside mtty: the other process while it lives (the same start time, so a
+    // reused pid does not count; a Codex chat with no process counts while its rollout is new). It takes a message only
+    // after that process ended.
+    let ext = crate::agents::external_of(&hub.cfg, &name, &window);
     let mut ready = true;
-    if ext_pid.is_some() {
+    if let Some((m, alive)) = &ext {
         ready = !alive;
-        row.insert("external".into(), if alive { json!({ "pid": ext_pid, "since": ext.get("since") }) } else { Value::Null });
+        row.insert("external".into(), if *alive { json!({ "pid": m.get("pid"), "since": m.get("since") }) } else { Value::Null });
     }
-    let chat_mode = st.is_some() || ext_pid.is_some();
+    let chat_mode = st.is_some() || ext.is_some();
     row.insert("caps".into(), crate::agents::caps(&window, chat_mode));
     row.insert("headless".into(), json!(chat_mode));
     if window == "codex" && st.is_some() {
@@ -1414,9 +1509,16 @@ pub async fn decorate(hub: &Arc<Hub>, row: &mut Map<String, Value>, host: &Value
     row.insert("ready".into(), json!(ready));
     // The app shows the plain title. pi and Oh My Pi put their state in the title: they get none, so the app shows the name.
     let plain = if kind == "pi" { String::new() } else { text::plain_title(s(host, "title")) };
-    let title = reader::title_for(hub, &mut g, &plain, &name, &window, &path, chat.as_deref());
+    let snap = reader::title_snap(&lock(hub), &name, chat.as_deref());
+    let (title, live) = {
+        let (h, home, conf, window, path, chat) = (hub.clone(), hub.cfg.home.clone(), conf.clone(), window.clone(), path.clone(), chat.clone());
+        tokio::task::spawn_blocking(move || reader::title_for(&h, &home, &conf, &snap, &plain, &window, &path, chat.as_deref())).await.unwrap_or_default()
+    };
+    if let (Some(t), Some(c)) = (live, &chat) {
+        lock(hub).live_titles.insert(c.clone(), (now_ms(), t));
+    }
     row.insert("title".into(), json!(title));
-    if let Some((text, at)) = g.last_replies.get(&name) {
+    if let Some((text, at)) = reply {
         row.insert("reply".into(), json!(text));
         row.insert("replyAt".into(), json!(at));
     }
@@ -1433,7 +1535,7 @@ pub async fn on_follow(l: &mut Link, session: &str) {
             followers.push(l.tx.clone());
         }
         let fresh_feed = !g.feeds.contains_key(session);
-        let f = g.feeds.entry(session.to_string()).or_insert_with(|| Feed { links: Default::default(), log: Default::default(), reader: reader::Reader::default(), images: Default::default() });
+        let f = g.feeds.entry(session.to_string()).or_insert_with(|| Feed { links: Default::default(), log: Default::default(), reader: reader::Reader::default(), images: Default::default(), reading: 0, delegate_ids: Default::default(), forget: false });
         let joined = f.links.list.iter().any(|(t, _)| t.same_channel(&l.tx));
         if !joined {
             if !f.links.list.is_empty() {
@@ -1444,7 +1546,9 @@ pub async fn on_follow(l: &mut Link, session: &str) {
                             l.reply(m);
                         }
                     }
-                    None => f.reader.forget(), // the replay is too long: the next read sends the whole chat to every link
+                    // The replay is too long: the next read sends the whole chat to every link.
+                    None if f.reading != 0 => f.forget = true,
+                    None => f.reader.forget(),
                 }
             }
             f.links.add(l.tx.clone(), l.visible);
@@ -1531,6 +1635,12 @@ pub fn set_visible(hub: &Hub, tx: &Sender, session: Option<&str>, on: bool) {
 
 pub use subagent::feed_items;
 
+/// The ids of the delegates that the chat of `session` started, as its feed last read them: the `delegates` message of
+/// the session shows only these. During a read it gives the ids of the read before. None when no feed follows the session.
+pub fn delegate_ids(hub: &Hub, session: &str) -> Option<HashSet<String>> {
+    lock(hub).feeds.get(session).map(|f| f.delegate_ids.clone())
+}
+
 /// Adds the context windows of known models that the usage reader does not have yet (see `reader::seed_windows`).
 pub fn seed_windows(hub: &Hub, pairs: impl IntoIterator<Item = (String, f64)>) {
     reader::seed_windows(&hub.cfg.status, pairs);
@@ -1538,7 +1648,7 @@ pub fn seed_windows(hub: &Hub, pairs: impl IntoIterator<Item = (String, f64)>) {
 
 /// A message of the app (a first message of a new chat, no cid) goes in the order of the session: after the sends before it.
 pub async fn send_in_order(hub: &Arc<Hub>, session: &str, m: Value, reply: &Sender) -> std::result::Result<(), String> {
-    let job = hub.chat.chain.send(session, None, {
+    let (job, _) = hub.chat.chain.send(session, None, {
         let (hub, s, tx) = (hub.clone(), session.to_string(), reply.clone());
         async move { send_message(hub, s, m, None, tx).await.map_err(|e| e.to_string()) }
     });
@@ -1605,6 +1715,21 @@ mod tests {
             delegates: Default::default(),
             me: std::sync::OnceLock::new(),
         })
+    }
+
+    #[tokio::test]
+    async fn a_command_name_with_a_capital_that_grows_in_lowercase_does_not_panic() {
+        let hub = test_hub();
+        let sf = std::env::temp_dir().join("mttyd-test-hub").join("x.claude.json");
+        assert!(!try_local_command(&hub, "x", &sf, "/İtest").await.unwrap());
+        assert!(!try_local_command(&hub, "x", &sf, "/İ").await.unwrap());
+    }
+
+    #[test]
+    fn upload_refuses_base64_that_decodes_larger_than_the_cap_before_it_decodes() {
+        let hub = test_hub();
+        let big = "A".repeat(MAX_UPLOAD / 3 * 4 + 8);
+        assert_eq!(upload(&hub, "x.bin", &big).unwrap_err().to_string(), "file too large");
     }
 
     #[tokio::test]

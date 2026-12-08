@@ -10,6 +10,7 @@ import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.DesktopWindows
 
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -176,6 +177,12 @@ fun AppearancePanel(chatRows: GlassGroupScope.() -> Unit = {}) {
         row { GlassChoiceRow("Chat text", Icons.Rounded.FormatSize, ChatText.entries.map { it.label }, AppTheme.chatText.label) { l -> ChatText.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatText) } }
         row { GlassChoiceRow("Chat font", Icons.Rounded.FontDownload, ChatStyle.entries.map { it.label }, AppTheme.chatStyle.label) { l -> ChatStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatStyle) } }
         row { GlassChoiceRow("Tool steps", Icons.Rounded.Reorder, ToolSteps.entries.map { it.label }, AppTheme.toolSteps.label) { l -> ToolSteps.entries.firstOrNull { it.label == l }?.let(AppTheme::pickToolSteps) } }
+        row {
+            var fold by remember { mutableStateOf(prefs.getBoolean(COLLAPSE_THINKING, false)) }
+            GlassToggleRow("Collapse thinking", "Shows the thinking of the agent as one row, like a tool call. A tap opens it.", fold, icon = Icons.Rounded.Psychology) {
+                fold = it; prefs.edit().putBoolean(COLLAPSE_THINKING, it).apply()
+            }
+        }
         row {
             val userland = (context.applicationContext as App).userland
             var react by remember { mutableStateOf(userland.quickReactions) }

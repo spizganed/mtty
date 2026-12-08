@@ -96,9 +96,9 @@ pub fn env_notes(facts: &Facts, kind: &str, headless: Option<bool>) -> String {
     add("- For a Minecraft server use Paper, and ask the user to accept the Minecraft EULA before you write eula=true.");
     add("");
     add("Project icons");
-    add("- mtty shows an icon next to each project: the first of .mtty/icon.png, .idea/icon.png, icon.png, logo.png, assets/icon.png, public/favicon.png and the launcher icon of an Android app (PNG, JPEG or WebP).");
+    add(&format!("- mtty shows an icon before each project name. It takes the first of {} (a fixed list), else the best file of this kind: {}. Check the project folder with the same rule (for example `find . -maxdepth 6 -iname '*icon*' -o -iname '*logo*'` without build folders) before you decide that it has no icon.", crate::settings::projecticon::ICON_FILES.join(", "), crate::settings::projecticon::SEARCH_RULE));
     if facts.icon_offer {
-        add("- When the project folder has no icon, offer once to make one, at a natural pause, never in the middle of a task. Ask two or three quick questions (colours, style, what it shows) or ask for the user's own idea. Save a square 256 px PNG as .mtty/icon.png. If the user says no, do not ask again in this chat.");
+        add("- Only when that check finds no icon, offer once to make one, at a natural pause, never in the middle of a task. Ask two or three quick questions (colours, style, what it shows) or ask for the user's own idea. Save a square 256 px PNG as .mtty/icon.png. If the user says no, do not ask again in this chat.");
     }
     add("");
     add("Other agents");

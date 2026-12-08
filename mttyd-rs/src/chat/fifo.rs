@@ -55,6 +55,8 @@ impl Pipe {
         while at < data.len() {
             let r = self.fd(sf)?.write(&data[at..]);
             match r {
+                // A write of a pipe never takes 0 bytes of a non-empty buffer: if it does, it is a fault, not progress.
+                Ok(0) => return Err(anyhow!("The input pipe of the agent took no bytes.")),
                 Ok(n) => {
                     at += n;
                     last = Instant::now();

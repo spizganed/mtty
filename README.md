@@ -19,7 +19,7 @@
 
 ## Quick Start
 
-1.  **Install the APK** from [Releases](../../releases) (use the `beta` channel for the latest v2.0 builds).
+1.  **Install the APK** from [Releases](../../releases).
 2.  **Complete the First-Start Setup Guide:**
     *   Grant background battery & notification permissions so `mttyd` stays alive with the screen off.
     *   Initialize your Linux distro (Ubuntu 26.04 LTS recommended).
@@ -40,16 +40,16 @@
 
 ## Building from Source
 
-```bash
-# 1. Build the Rust daemon (mttyd-rs)
-cd mttyd-rs
-cargo test
-cargo build --release
+The build runs on arm64 Linux. `docs/BUILD.md` has the full guide. The short sequence:
 
-# 2. Run Android unit tests & build debug APK
-cd ..
-sh gradlew :app:testDebugUnitTest
-sh gradlew :app:assembleDebug
+```bash
+git clone --recurse-submodules https://github.com/spizganed/mtty && cd mtty
+bash tools/libghostty/build.sh android      # the terminal core (libmtty-vt.so)
+make -C tools/fastroot install-app          # fastroot libraries
+sh tools/fetch-xvfb.sh                      # the X server of the desktop
+sh tools/fetch-mtty-sync.sh                 # the mtty sync daemon
+sh setup/pack-mttyd.sh                      # builds mttyd (Rust, static) and packs it
+sh gradlew assembleDebug                    # app/build/outputs/apk/debug/mtty-debug.apk
 ```
 
 *Development happens on the `beta` branch. See `docs/DESIGN.md` for UI rules and `docs/HARNESSES.md` for supported agent CLIs.*

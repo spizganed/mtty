@@ -22,8 +22,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Keeps the app process alive in the background: the mttyd link (so alerts reach the user), the install, and
- * mttyd in the userland. A wakelock keeps the CPU on with the screen off. Exit closes the link, stops mttyd
- * in the userland and stops the service.
+ * mttyd in the userland. A wakelock keeps the CPU on with the screen off. [quit] (the notification action Quit, Settings, the
+ * drawer shortcut) ends the app: it closes every window, stops the services, the link and the userland, then ends the process.
  */
 class LinkService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
@@ -32,15 +32,7 @@ class LinkService : Service() {
         // A repeat start must not post the notification again: the user may have dismissed it.
         if (running && intent?.action != ACTION_EXIT) return START_STICKY
         if (intent?.action == ACTION_EXIT) {
-            running = false
-            // The services stop and wait until each is gone: not on the main thread.
-            val app = application as App
-            Thread {
-                app.services.stopAll()
-                app.mttyd.close()
-                app.userland.stopMttyd()
-            }.start()
-            stopSelf()
+            quit(application as App)
             return START_NOT_STICKY
         }
         val exit = PendingIntent.getService(
@@ -56,7 +48,7 @@ class LinkService : Service() {
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED)
             .setContentIntent(Notify.open(this, null))
             // Android shows the actions only when the notification is expanded, so a stray tap cannot stop the app.
-            .addAction(Notification.Action.Builder(null, "Stop mtty", exit).build())
+            .addAction(Notification.Action.Builder(null, "Quit", exit).build())
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -118,7 +110,43 @@ class LinkService : Service() {
     companion object {
         /** True while the service runs in the foreground. */
         @Volatile var running = false
-        private const val ID = 1
+        internal const val ID = 1
+        private val quitting = java.util.concurrent.atomic.AtomicBoolean(false)
+        /** The longest wait for the services and the link in [quit]: the userland stop gets its own wait after it. */
+        private const val QUIT_SERVICES_MS = 6_000L
+        /** The longest wait for the userland stop in [quit]: a hung step does not hold the quit. */
+        private const val QUIT_USERLAND_MS = 4_000L
+
+        /**
+         * Quits the app: closes every window (also bubbles), stops the services, closes the mttyd link, stops mttyd and the
+         * other userland programs (the PTY host ends the sessions), removes the notification, then ends the process.
+         * Each cleanup part has its own wait limit, so the userland stop always runs. A second call does nothing. Every entry point calls this one.
+         */
+        fun quit(app: App) {
+            if (!quitting.compareAndSet(false, true)) return
+            running = false
+            android.os.Handler(app.mainLooper).post {
+                runCatching { app.getSystemService(android.app.ActivityManager::class.java).appTasks.forEach { it.finishAndRemoveTask() } }
+                    .onFailure { Logs.w("Quit", "close the windows", it) }
+            }
+            Thread {
+                val services = Thread {
+                    runCatching { app.services.stopAll() }.onFailure { Logs.w("Quit", "stop the services", it) }
+                    runCatching { app.mttyd.close() }.onFailure { Logs.w("Quit", "close the link", it) }
+                }.apply { isDaemon = true; start() }
+                runCatching { services.join(QUIT_SERVICES_MS) }
+                val userland = Thread {
+                    runCatching { app.userland.stopAll() }.onFailure { Logs.w("Quit", "stop the userland", it) }
+                }.apply { isDaemon = true; start() }
+                runCatching { userland.join(QUIT_USERLAND_MS) }
+                runCatching {
+                    app.stopService(Intent(app, LinkService::class.java))
+                    // Every notice of the app goes: the link notice and the others (background work, the quiet link notice).
+                    app.getSystemService(android.app.NotificationManager::class.java).cancelAll()
+                }
+                android.os.Process.killProcess(android.os.Process.myPid())
+            }.start()
+        }
         private const val ACTION_EXIT = "exit"
         /** How long all must stay idle before the wake lock goes: a short pause between two turns keeps it. */
         private const val WAKE_GRACE_MS = 2 * 60 * 1000L

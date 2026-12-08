@@ -36,6 +36,7 @@ object TarExtract {
         val rootPath = root.canonicalPath
         val safe = HashSet<String>()
         val header = ByteArray(512)
+        val buf = ByteArray(1 shl 16)
         var longName: String? = null
         var longLink: String? = null
         var pax = mapOf<String, String>()
@@ -43,6 +44,11 @@ object TarExtract {
         /** Makes [dir] and checks that it stays inside [root]: an absolute symlink in the archive must not lead out. */
         fun ensureDir(dir: File) {
             if (dir.path in safe) return
+            // Check the deepest existing ancestor before mkdirs: a symlink in the archive must not make us create folders outside.
+            var anc: File = dir
+            while (!anc.exists()) anc = anc.parentFile ?: break
+            val ac = anc.canonicalPath
+            if (ac != rootPath && !ac.startsWith("$rootPath/")) throw java.io.IOException("The archive leaves its folder: ${dir.path}")
             dir.mkdirs()
             // A read-only folder of an existing system (Go modules, for example): the files in it must be replaced.
             if (!dir.canWrite()) Os.chmod(dir.path, (Os.stat(dir.path).st_mode and 511) or 448)
@@ -66,10 +72,10 @@ object TarExtract {
             val gid = number(header, 116, 8).toInt()
 
             when (type) {
-                'x' -> { pax = parsePax(readBytes(input, size)); skipPad(input, size); continue }
-                'L' -> { longName = String(readBytes(input, size), Charsets.UTF_8).trimEnd('\u0000'); skipPad(input, size); continue }
-                'K' -> { longLink = String(readBytes(input, size), Charsets.UTF_8).trimEnd('\u0000'); skipPad(input, size); continue }
-                'g' -> { skipFully(input, size + pad(size)); continue }
+                'x' -> { pax = parsePax(readBytes(input, size)); skipFully(input, buf, pad(size)); continue }
+                'L' -> { longName = String(readBytes(input, size), Charsets.UTF_8).trimEnd('\u0000'); skipFully(input, buf, pad(size)); continue }
+                'K' -> { longLink = String(readBytes(input, size), Charsets.UTF_8).trimEnd('\u0000'); skipFully(input, buf, pad(size)); continue }
+                'g' -> { skipFully(input, buf, size + pad(size)); continue }
             }
             pax["path"]?.let { name = it }
             longName?.let { name = it }
@@ -82,11 +88,11 @@ object TarExtract {
             val rel = name.removePrefix("./").trimStart('/').trimEnd('/')
             val data = if (type == '0' || type == '\u0000' || type == '7') size else 0L
             val leave = rel.isEmpty() || rel.split('/').any { it == ".." } || skip.any { rel == it || rel.startsWith("$it/") }
-            if (leave) { skipFully(input, data + pad(data)); continue }
+            if (leave) { skipFully(input, buf, data + pad(data)); continue }
 
             val f = File(root, rel)
             if (fixModes) {
-                skipFully(input, data + pad(data))
+                skipFully(input, buf, data + pad(data))
                 try {
                     val st = Os.lstat(f.path)
                     val t = st.st_mode and 0xF000
@@ -108,6 +114,8 @@ object TarExtract {
                     val linkRel = link.removePrefix("./").trimStart('/')
                     val src = File(root, linkRel)
                     if (linkRel.split('/').none { it == ".." } && src.isFile) {
+                        // The source can sit behind a symlink of the archive that leads out of the root.
+                        if (!src.canonicalPath.startsWith("$rootPath/")) throw java.io.IOException("The archive links outside its folder: $rel")
                         f.delete(); src.copyTo(f)
                         Os.chmod(f.path, Os.stat(src.path).st_mode and 511)
                     }
@@ -117,10 +125,9 @@ object TarExtract {
                     f.delete()
                     val stream = try { FileOutputStream(f) } catch (e: java.io.IOException) {
                         if (!lenient) throw e
-                        failed += "$rel: ${e.message}"; skipFully(input, size + pad(size)); continue
+                        failed += "$rel: ${e.message}"; skipFully(input, buf, size + pad(size)); continue
                     }
                     stream.use { out ->
-                        val buf = ByteArray(1 shl 16)
                         var left = size
                         while (left > 0) {
                             val r = input.read(buf, 0, minOf(left, buf.size.toLong()).toInt())
@@ -129,14 +136,14 @@ object TarExtract {
                             left -= r
                         }
                     }
-                    skipFully(input, pad(size))
+                    skipFully(input, buf, pad(size))
                     // A new file is 0600: the mode of the archive, plus u+rw so that the app can change and delete it.
                     if ((mode and 511) or 384 != 384) Os.chmod(f.path, (mode and 511) or 384)
                     if (owners) Owners.set(f, uid, gid)
                     // The time of the file: a cache that compares it (the plugin cache of VLC) stays valid after a restore.
                     if (mtime > 0) f.setLastModified(mtime * 1000)
                 }
-                else -> skipFully(input, data + pad(data))
+                else -> skipFully(input, buf, data + pad(data))
             } } catch (e: Exception) {
                 // A failure inside the data of a file (a full disk) puts the stream out of step: that one always stops.
                 if (!lenient || e is EOFException || data > 0) throw e
@@ -147,8 +154,6 @@ object TarExtract {
     }
 
     private fun pad(size: Long) = (512 - size % 512) % 512
-
-    private fun skipPad(input: InputStream, size: Long) = skipFully(input, pad(size))
 
     private fun readBlock(input: InputStream, b: ByteArray): Boolean {
         var n = 0
@@ -173,9 +178,8 @@ object TarExtract {
         return b
     }
 
-    private fun skipFully(input: InputStream, count: Long) {
+    private fun skipFully(input: InputStream, buf: ByteArray, count: Long) {
         var left = count
-        val buf = ByteArray(1 shl 16)
         while (left > 0) {
             val r = input.read(buf, 0, minOf(left, buf.size.toLong()).toInt())
             if (r < 0) throw EOFException("The archive ends inside an entry")

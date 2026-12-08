@@ -23,7 +23,7 @@ const { createRequire } = require('node:module');
 const [dir, mode, url, file] = process.argv.slice(1);
 const { chromium } = createRequire(dir + '/package.json')('playwright');
 (async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, channel: 'chromium-headless-shell', chromiumSandbox: false, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   try {
     const p = await browser.newPage();
     await p.goto(url, { timeout: 45000, waitUntil: 'load' });

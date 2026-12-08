@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 pub const HARNESSES: &[&str] = &["claude", "codex", "opencode", "antigravity", "pi", "pimono", "hermes"];
@@ -42,7 +42,8 @@ pub fn safe_id(s: &str) -> bool {
 }
 
 fn safe_model(s: &str) -> bool {
-    Regex::new(r"^[0-9A-Za-z_./:@-]{1,100}(\[1m\])?$").unwrap().is_match(s)
+    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_./:@-]{1,100}(\[1m\])?$").unwrap());
+    RE.is_match(s)
 }
 
 fn safe_effort(s: &str) -> bool {
@@ -79,8 +80,8 @@ fn uuid() -> String {
 
 /// `[mtty-delegate:<id>:<harness>]` markers in a text: (id, harness) pairs.
 fn markers(text: &str) -> Vec<(String, String)> {
-    let re = Regex::new(r"\[mtty-delegate:(del-[0-9A-Za-z_-]+):([a-z_]+)\]").unwrap();
-    re.captures_iter(text).map(|c| (c[1].to_string(), c[2].to_string())).collect()
+    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[mtty-delegate:(del-[0-9A-Za-z_-]+):([a-z_]+)\]").unwrap());
+    RE.captures_iter(text).map(|c| (c[1].to_string(), c[2].to_string())).collect()
 }
 
 /// The first marker of a tool output, or None.
@@ -122,15 +123,22 @@ pub fn delegate_ids_in<'a>(file: Option<&Path>, scan: &'a mut Scan) -> &'a HashS
     if size == scan.off {
         return &scan.ids;
     }
-    let Some(buf) = read_from(file, scan.off, (size - scan.off) as usize) else { return &scan.ids };
-    scan.off = size;
-    let text = format!("{}{}", scan.rest, String::from_utf8_lossy(&buf));
-    for (id, _) in markers(&text) {
-        scan.ids.insert(id);
+    // In chunks: the first scan of a long chat (after a restart of mttyd) must not hold all of it in memory.
+    const CHUNK: u64 = 64 * 1024;
+    while scan.off < size {
+        let Some(buf) = read_from(file, scan.off, (size - scan.off).min(CHUNK) as usize) else { break };
+        if buf.is_empty() {
+            break;
+        }
+        scan.off += buf.len() as u64;
+        let text = format!("{}{}", scan.rest, String::from_utf8_lossy(&buf));
+        for (id, _) in markers(&text) {
+            scan.ids.insert(id);
+        }
+        // A marker cut at the end of this read is found in the next one.
+        let n = text.chars().count();
+        scan.rest = text.chars().skip(n.saturating_sub(120)).collect();
     }
-    // A marker cut at the end of this read is found in the next one.
-    let n = text.chars().count();
-    scan.rest = text.chars().skip(n.saturating_sub(120)).collect();
     &scan.ids
 }
 
@@ -144,15 +152,16 @@ pub struct BashDelegate {
 
 /// Parses `mtty-delegate <harness> [--role ...] [--model ...] [--effort ...]` from a Bash command line.
 pub fn parse_delegate_bash(command: &str) -> Option<BashDelegate> {
-    let re = Regex::new(r"(?:^|[;&|(\s])mtty-delegate\s+([a-z_]+)\b([\s\S]*)").unwrap();
-    let hit = re.captures(command)?;
+    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|[;&|(\s])mtty-delegate\s+([a-z_]+)\b([\s\S]*)").unwrap());
+    static FLAGS: LazyLock<[(&str, Regex); 3]> = LazyLock::new(|| ["role", "model", "effort"].map(|n| (n, Regex::new(&format!(r#"--{n}(?:=|\s+)(?:"([^"]+)"|'([^']+)'|([^\s;|&]+))"#)).unwrap())));
+    let hit = RE.captures(command)?;
     let harness = hit[1].to_lowercase();
     if !is_harness(&harness) {
         return None;
     }
     let rest = hit.get(2).map(|m| m.as_str()).unwrap_or("");
     let flag = |name: &str| -> Option<String> {
-        let re = Regex::new(&format!(r#"--{name}(?:=|\s+)(?:"([^"]+)"|'([^']+)'|([^\s;|&]+))"#)).unwrap();
+        let re = &FLAGS.iter().find(|(n, _)| *n == name)?.1;
         let m = re.captures(rest)?;
         Some((m.get(1).or(m.get(2)).or(m.get(3)).map(|x| x.as_str()).unwrap_or("")).trim().to_string())
     };
@@ -634,7 +643,7 @@ impl Shared {
     fn set_model(&self, st: &mut St, m: &str) {
         if !m.is_empty() && st.meta.get("model").and_then(Value::as_str) != Some(m) {
             st.meta["model"] = json!(m);
-            save_delegate_meta(&self.session, &st.meta, &self.root);
+            save_run_meta(&self.session, &mut st.meta, &self.root);
         }
     }
 
@@ -735,7 +744,7 @@ pub fn run_delegate(o: RunOpts) -> Result<Run, String> {
     {
         let mut st = sh.st.lock().unwrap();
         st.meta["pid"] = json!(pid);
-        save_delegate_meta(&o.session, &st.meta, &o.root);
+        save_run_meta(&o.session, &mut st.meta, &o.root);
     }
     let stdin = Arc::new(Mutex::new(ch.stdin.take()));
     if let Some(w) = stdin.lock().unwrap().as_mut() {
@@ -814,7 +823,9 @@ pub fn run_delegate(o: RunOpts) -> Result<Run, String> {
         } else if kind != "claude" {
             error = Some(last_err());
         }
-        // stopDelegate wrote its own reason first: keep it.
+        // stopDelegate wrote its own reason first: keep it. The read and the write are one step under the lock of the meta
+        // file, so a stop in between is not lost.
+        let _lock = meta_lock(&root, &session, &id);
         let disk = crate::util::read_json(&root.join(&session).join(format!("{id}.meta.json")));
         let disk_done = disk.get("done").is_some_and(is_truthy);
         if disk_done && disk.get("error").is_some_and(is_truthy) {
@@ -1112,6 +1123,7 @@ pub fn stop_delegate(session: &str, id: &str, root: &Path, grace_ms: u64) -> boo
     if !meta_path.exists() {
         return false;
     }
+    let _lock = meta_lock(root, session, id);
     let Some(mut meta) = std::fs::read(&meta_path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return false };
     // The agent leads its own process group: its tool commands and MCP servers end with it.
     let pid = meta.get("pid").and_then(Value::as_i64).unwrap_or(0);
@@ -1125,6 +1137,31 @@ pub fn stop_delegate(session: &str, id: &str, root: &Path, grace_ms: u64) -> boo
     meta["endedAt"] = json!(now_ms());
     let _ = crate::util::write_atomic(&meta_path, meta.to_string().as_bytes());
     true
+}
+
+/// The lock of the meta file of delegate [id]: the run (in `mttyd delegate`) and a stop (in mttyd) are two processes, so
+/// it is a flock on `<id>.meta.lock`. Held until the value drops. None when the lock file cannot be opened (no lock then).
+fn meta_lock(root: &Path, session: &str, id: &str) -> Option<std::fs::File> {
+    use std::os::fd::AsRawFd;
+    if !safe_id(session) || !safe_id(id) {
+        return None;
+    }
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(root.join(session).join(format!("{id}.meta.lock"))).ok()?;
+    (unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } == 0).then_some(f)
+}
+
+/// Saves the meta of a run that works. A stop that marked it done on disk wins: its done, error and end time stay, and
+/// go into [meta] too.
+fn save_run_meta(session: &str, meta: &mut Value, root: &Path) {
+    let id = str_of(meta, "id").to_string();
+    let _lock = meta_lock(root, session, &id);
+    let disk = crate::util::read_json(&root.join(session).join(format!("{id}.meta.json")));
+    if disk.get("done").is_some_and(is_truthy) && !meta.get("done").is_some_and(is_truthy) {
+        for k in ["done", "error", "endedAt"] {
+            meta[k] = disk.get(k).cloned().unwrap_or(Value::Null);
+        }
+    }
+    save_delegate_meta(session, meta, root);
 }
 
 /// Saves initial or updated delegate metadata.

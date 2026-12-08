@@ -1,7 +1,8 @@
 //! A faster node for the Linux system. Ubuntu and Debian build node with no startup snapshot, so each start compiles the
 //! whole bootstrap: `node -e 0` takes 500-600 ms under fastroot, the official build 120-180 ms. Agents, their bridges and
 //! hooks start node often. mttyd puts the official build of the same major version (same module ABI, so native addons
-//! keep working) in /usr/local/lib/mtty-node, with a link in /usr/local/bin, which comes first in PATH.
+//! keep working) in /usr/local/lib/mtty-node-<version>, with a link in /usr/local/bin, which comes first in PATH.
+//! The link changes with one rename, so it never dangles; older versions are removed after that.
 //! The distribution's node stays installed: its packages (npm) need it, and removing the link undoes the change.
 
 use anyhow::{Result, anyhow, bail};
@@ -9,7 +10,10 @@ use serde_json::Value;
 use std::path::Path;
 use std::process::Command;
 
-const DIR: &str = "/usr/local/lib/mtty-node";
+const LIB: &str = "/usr/local/lib";
+const PREFIX: &str = "mtty-node-";
+/// The folder of an older build, before the version went into the name.
+const LEGACY_DIR: &str = "/usr/local/lib/mtty-node";
 const BIN: &str = "/usr/local/bin";
 
 fn run(cmd: &str, args: &[&str]) -> Result<String> {
@@ -33,6 +37,18 @@ pub fn sha_of(sums: &str, file: &str) -> Option<String> {
     sums.lines().find(|l| l.trim().ends_with(&end)).and_then(|l| l.split_whitespace().next()).map(str::to_string)
 }
 
+/// Removes the other `mtty-node-*` folders and the legacy one; `keep` is the folder in use.
+fn prune(keep: &str) {
+    let _ = std::fs::remove_dir_all(LEGACY_DIR);
+    let Ok(rd) = std::fs::read_dir(LIB) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if e.file_name().to_string_lossy().starts_with(PREFIX) && p != Path::new(keep) {
+            let _ = std::fs::remove_dir_all(p);
+        }
+    }
+}
+
 /// Installs the official node once (`mark` holds the version in place). A failure is only logged; the next start tries again.
 pub fn ensure(mark: &Path) -> Result<Option<String>> {
     // The system node tells whether it lacks the snapshot and runs on a CPU that nodejs.org builds for.
@@ -41,8 +57,10 @@ pub fn ensure(mark: &Path) -> Result<Option<String>> {
     if probe.is_empty() {
         return Ok(None);
     }
-    if mark.exists() && Path::new(DIR).join("bin/node").exists() {
-        return Ok(None);
+    if let Ok(v) = std::fs::read_to_string(mark) {
+        if Path::new(&format!("{LIB}/{PREFIX}{}", v.trim())).join("bin/node").exists() {
+            return Ok(None);
+        }
     }
     let (major, arch) = probe.split_once(' ').ok_or_else(|| anyhow!("bad node probe"))?;
     let index: Value = serde_json::from_str(&run("curl", &["-fsSL", "https://nodejs.org/dist/index.json"])?)?;
@@ -63,19 +81,26 @@ pub fn ensure(mark: &Path) -> Result<Option<String>> {
         // Only the program and its headers (node-gyp builds addons against them): npm comes from the system.
         let top = format!("node-{version}-linux-{arch}");
         run("tar", &["-xJf", &tar, "-C", &work, "--strip-components=1", &format!("{top}/bin/node"), &format!("{top}/include")])?;
-        let next = format!("{DIR}.new");
+        let dir = format!("{LIB}/{PREFIX}{version}");
+        let next = format!("{dir}.new");
         let _ = std::fs::remove_dir_all(&next);
         std::fs::create_dir_all(&next)?;
         std::fs::rename(format!("{work}/bin"), format!("{next}/bin"))?;
         std::fs::rename(format!("{work}/include"), format!("{next}/include"))?;
         run(&format!("{next}/bin/node"), &["-e", "0"])?; // it runs here, else the link does not change
-        let _ = std::fs::remove_dir_all(DIR);
-        std::fs::rename(&next, DIR)?;
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::rename(&next, &dir)?;
         std::fs::create_dir_all(BIN)?;
-        let link = format!("{BIN}/node");
-        let _ = std::fs::remove_file(&link);
-        std::os::unix::fs::symlink(format!("{DIR}/bin/node"), &link)?;
+        // A new link beside the old one, then one rename over it: `node` always resolves.
+        let tmp_link = format!("{BIN}/.node.tmp.{}", std::process::id());
+        let _ = std::fs::remove_file(&tmp_link);
+        std::os::unix::fs::symlink(format!("{dir}/bin/node"), &tmp_link)?;
+        if let Err(e) = std::fs::rename(&tmp_link, format!("{BIN}/node")) {
+            let _ = std::fs::remove_file(&tmp_link);
+            return Err(e.into());
+        }
         std::fs::write(mark, &version)?;
+        prune(&dir);
         Ok(version)
     })();
     let _ = std::fs::remove_dir_all(&work);

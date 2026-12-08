@@ -543,10 +543,18 @@ async fn link(hub: Arc<Hub>, ws: WebSocket) {
     let mut last_tick = tokio::time::Instant::now() - Duration::from_secs(1);
     let mut poke_due: Option<tokio::time::Instant> = None;
     let mut poke_rx = hub.poke.subscribe();
+    // Any frame from the peer (a pong too) shows the link lives. The writer pings every 30 s.
+    let mut last_seen = tokio::time::Instant::now();
+    let mut alive = tokio::time::interval(Duration::from_secs(30));
+    alive.tick().await;
     loop {
         tokio::select! {
+            _ = alive.tick() => {
+                if last_seen.elapsed() > Duration::from_secs(60) { break; }
+            }
             msg = stream.next() => {
                 let Some(Ok(msg)) = msg else { break };
+                last_seen = tokio::time::Instant::now();
                 match msg {
                     Message::Binary(b) => {
                         if let Some(t) = l.term.as_ref() { let _ = t.conn.write(&t.session, &b).await; }
@@ -671,6 +679,17 @@ fn upload_token(headers: &HeaderMap, q: &HashMap<String, String>) -> Option<Stri
 
 /// Any app on the phone and any web page can reach a loopback port: the token is the gate. A browser always sends Origin
 /// and our clients never do, so a request with Origin is refused before the upgrade.
+/// 403 for a browser request (an `Origin` header), 401 for a missing or wrong token. The app reads the 401 as "bad token".
+fn check_auth(has_origin: bool, token_ok: bool) -> Result<(), StatusCode> {
+    if has_origin {
+        Err(StatusCode::FORBIDDEN)
+    } else if !token_ok {
+        Err(StatusCode::UNAUTHORIZED)
+    } else {
+        Ok(())
+    }
+}
+
 async fn upgrade(State(hub): State<Arc<Hub>>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, req: axum::extract::Request) -> Response {
     let (mut parts, body) = req.into_parts();
     use axum::extract::FromRequestParts;
@@ -679,8 +698,8 @@ async fn upgrade(State(hub): State<Arc<Hub>>, headers: HeaderMap, Query(q): Quer
         // Streaming HTTP upload (`POST /upload`) bypasses the 1 MB body cap below.
         if parts.method == axum::http::Method::POST && parts.uri.path() == "/upload" {
             let token = upload_token(&headers, &q);
-            if headers.contains_key("origin") || !good_token(&hub, token.as_ref()) {
-                return StatusCode::FORBIDDEN.into_response();
+            if let Err(code) = check_auth(headers.contains_key("origin"), good_token(&hub, token.as_ref())) {
+                return code.into_response();
             }
             let name = q.get("name").map(String::as_str).unwrap_or("file");
             return chat::upload_http(hub, name, body).await;
@@ -689,8 +708,8 @@ async fn upgrade(State(hub): State<Arc<Hub>>, headers: HeaderMap, Query(q): Quer
         let Ok(bytes) = axum::body::to_bytes(body, 1 << 20).await else { return StatusCode::PAYLOAD_TOO_LARGE.into_response() };
         return settings::mcp_http(hub, parts.method.as_str(), parts.uri.path(), &headers, &bytes).await;
     };
-    if headers.contains_key("origin") || !good_token(&hub, q.get("token")) {
-        return StatusCode::FORBIDDEN.into_response();
+    if let Err(code) = check_auth(headers.contains_key("origin"), good_token(&hub, q.get("token"))) {
+        return code.into_response();
     }
     ws.max_message_size(64 << 20).on_upgrade(move |s| link(hub, s))
 }
@@ -742,7 +761,7 @@ async fn serve() -> Result<()> {
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(120)).await;
         match tokio::task::spawn_blocking(move || fastnode::ensure(&mark)).await {
-            Ok(Ok(Some(v))) => println!("fastnode: {v} in /usr/local/lib/mtty-node"),
+            Ok(Ok(Some(v))) => println!("fastnode: {v} in /usr/local/lib/mtty-node-{v}"),
             Ok(Err(e)) => println!("fastnode: {e}"),
             _ => {}
         }
@@ -794,5 +813,12 @@ mod tests {
         assert_eq!(upload_token(&h, &q).as_deref(), Some("btok"));
         h.insert("x-mtty-token", "htok".parse().unwrap());
         assert_eq!(upload_token(&h, &q).as_deref(), Some("htok"));
+    }
+
+    #[test]
+    fn auth_codes() {
+        assert_eq!(check_auth(true, true), Err(StatusCode::FORBIDDEN));
+        assert_eq!(check_auth(false, false), Err(StatusCode::UNAUTHORIZED));
+        assert_eq!(check_auth(false, true), Ok(()));
     }
 }

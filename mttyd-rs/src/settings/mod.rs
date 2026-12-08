@@ -15,7 +15,7 @@ mod openpath;
 pub(crate) mod phone;
 #[allow(dead_code)]
 mod procs;
-mod projecticon;
+pub(crate) mod projecticon;
 mod relay;
 mod schedules;
 #[allow(dead_code)]
@@ -41,6 +41,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::Duration;
 
+/// Most chats that `mcp_states` remembers.
+const MCP_STATES_MAX: usize = 256;
+
 /// The state of this module in the hub.
 #[derive(Default)]
 pub struct State {
@@ -49,7 +52,10 @@ pub struct State {
     api_seq: AtomicU64,
     run_seq: AtomicU64,
     /// The chat -> the name of its MCP agent (from `initialize`).
-    mcp_states: StdMutex<HashMap<String, String>>,
+    /// Capped at `MCP_STATES_MAX`: the entry used longest ago goes first.
+    mcp_states: StdMutex<HashMap<String, (std::time::Instant, String)>>,
+    /// Held over each read-modify-write of schedules.json, so two writers (two schedules due in one tick) keep each other's change.
+    schedules_lock: StdMutex<()>,
     /// The start of mttyd in ms: a schedule that never ran waits for its next time after it.
     started: AtomicU64,
     sys: StdMutex<sysops::Sys>,
@@ -109,6 +115,33 @@ fn save_schedules(hub: &Hub, list: &[Schedule]) -> Result<()> {
     Ok(())
 }
 
+/// Reads the list, lets `f` change it and writes it back, all under the lock. `f` returns what the caller needs.
+fn edit_schedules<T>(hub: &Hub, f: impl FnOnce(&mut Vec<Schedule>) -> T) -> Result<T> {
+    let _g = hub.settings.schedules_lock.lock().unwrap_or_else(|e| e.into_inner());
+    let mut list = schedules(hub);
+    let out = f(&mut list);
+    save_schedules(hub, &list)?;
+    Ok(out)
+}
+
+/// The schedules that are due at `now`, each marked as run in the same locked step: a second tick or a wake finds the mark
+/// and does not start the schedule again.
+fn claim_due(hub: &Hub, now: i64, since: i64) -> Vec<Schedule> {
+    edit_schedules(hub, |list| {
+        let mut due = Vec::new();
+        for x in list.iter_mut().filter(|x| is_due(x, now, since)) {
+            due.push(x.clone());
+            x.last = now;
+        }
+        due
+    })
+    .unwrap_or_else(|e| {
+        // Not saved: do not start them, or the next tick starts them again.
+        eprintln!("mttyd: schedules not saved: {e}");
+        Vec::new()
+    })
+}
+
 fn started(hub: &Hub) -> i64 {
     hub.settings.started.load(Ordering::SeqCst) as i64
 }
@@ -135,8 +168,12 @@ async fn tell_schedules(hub: &Arc<Hub>) {
 /// the user.
 async fn run_schedule(hub: &Arc<Hub>, s: &Schedule) -> Result<()> {
     let now = crate::util::now_ms() as i64;
-    let list: Vec<Schedule> = schedules(hub).into_iter().map(|x| if x.id == s.id { Schedule { last: now, ..x } } else { x }).collect();
-    save_schedules(hub, &list)?;
+    edit_schedules(hub, |list| list.iter_mut().filter(|x| x.id == s.id).for_each(|x| x.last = now))?;
+    start_schedule(hub, s).await
+}
+
+/// Starts the chat of a schedule that is already marked as run.
+async fn start_schedule(hub: &Arc<Hub>, s: &Schedule) -> Result<()> {
     let kind = if s.harness.starts_with("claude") { "claude" } else { s.harness.as_str() };
     let headless = crate::agents::caps(kind, false).get("chat") == Some(&json!(true));
     let mut args = json!({ "cwd": s.cwd, "harness": s.harness, "headless": headless });
@@ -154,13 +191,16 @@ async fn run_schedule(hub: &Arc<Hub>, s: &Schedule) -> Result<()> {
     }
 }
 
-fn spawn_schedule(hub: &Arc<Hub>, s: Schedule) {
-    let hub = hub.clone();
-    tokio::spawn(async move {
-        if let Err(e) = run_schedule(&hub, &s).await {
-            eprintln!("mttyd: schedule {}: {e}", s.id);
-        }
-    });
+/// Starts each schedule that is due at `now`.
+fn spawn_due(hub: &Arc<Hub>, now: i64, since: i64) {
+    for s in claim_due(hub, now, since) {
+        let hub = hub.clone();
+        tokio::spawn(async move {
+            if let Err(e) = start_schedule(&hub, &s).await {
+                eprintln!("mttyd: schedule {}: {e}", s.id);
+            }
+        });
+    }
 }
 
 fn with_t(t: &str, v: Value) -> Value {
@@ -212,18 +252,15 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
         "schedules" => l.reply(json!({ "t": "schedules", "list": schedule_view(&hub) })),
         "schedule-save" => {
             let Some(s) = m.get("schedule").and_then(clean_schedule) else { bail!("This schedule cannot run: check the prompt, the folder and the time.") };
-            let mut list = schedules(&hub);
-            match list.iter().position(|x| x.id == s.id) {
+            edit_schedules(&hub, |list| match list.iter().position(|x| x.id == s.id) {
                 Some(i) => list[i] = Schedule { last: list[i].last, ..s },
                 None => list.push(Schedule { last: 0, ..s }),
-            }
-            save_schedules(&hub, &list)?;
+            })?;
             tell_schedules(&hub).await;
         }
         "schedule-remove" => {
             let rid = m.get("id").and_then(Value::as_str).unwrap_or("");
-            let list: Vec<Schedule> = schedules(&hub).into_iter().filter(|x| x.id != rid).collect();
-            save_schedules(&hub, &list)?;
+            edit_schedules(&hub, |list| list.retain(|x| x.id != rid))?;
             tell_schedules(&hub).await;
         }
         // An alarm of the app started it at `at` (ScheduleAlarm.kt): run what is due. A schedule that never ran is due when its
@@ -231,11 +268,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
         "schedule-wake" => {
             let now = crate::util::now_ms() as i64;
             let at = m.get("at").and_then(Value::as_f64).filter(|x| *x != 0.0).map(|x| x as i64).unwrap_or(now);
-            for s in schedules(&hub) {
-                if is_due(&s, now, started(&hub).min(at - 60_000)) {
-                    spawn_schedule(&hub, s);
-                }
-            }
+            spawn_due(&hub, now, started(&hub).min(at - 60_000));
         }
         "schedule-run" => {
             let rid = m.get("id").and_then(Value::as_str).unwrap_or("").to_string();
@@ -476,7 +509,7 @@ pub async fn mcp_http(hub: Arc<Hub>, method: &str, path: &str, headers: &HeaderM
     let Ok(msg) = serde_json::from_slice::<Value>(body) else {
         return end(StatusCode::BAD_REQUEST, Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "Parse error" } })));
     };
-    let mut agent = hub.settings.mcp_states.lock().unwrap().get(&session).cloned().unwrap_or_default();
+    let mut agent = hub.settings.mcp_states.lock().unwrap().get_mut(&session).map(|e| { e.0 = std::time::Instant::now(); e.1.clone() }).unwrap_or_default();
     let h = hub.clone();
     let sess = session.clone();
     let api = move |cmd: String, text: String, from: String| -> std::pin::Pin<Box<dyn std::future::Future<Output = Value> + Send>> {
@@ -495,7 +528,15 @@ pub async fn mcp_http(hub: Arc<Hub>, method: &str, path: &str, headers: &HeaderM
         }
         m => phone::handle(m, &api, &mut agent).await,
     };
-    hub.settings.mcp_states.lock().unwrap().insert(session, agent);
+    {
+        let mut g = hub.settings.mcp_states.lock().unwrap();
+        if g.len() >= MCP_STATES_MAX && !g.contains_key(&session) {
+            if let Some(old) = g.iter().min_by_key(|(_, v)| v.0).map(|(k, _)| k.clone()) {
+                g.remove(&old);
+            }
+        }
+        g.insert(session, (std::time::Instant::now(), agent));
+    }
     match out {
         Some(o) => end(StatusCode::OK, Some(o)),
         None => end(StatusCode::ACCEPTED, None),
@@ -532,11 +573,7 @@ pub async fn start(hub: Arc<Hub>) {
         loop {
             tick.tick().await;
             let now = crate::util::now_ms() as i64;
-            for s in schedules(&h) {
-                if is_due(&s, now, started(&h)) {
-                    spawn_schedule(&h, s);
-                }
-            }
+            spawn_due(&h, now, started(&h));
         }
     });
     // The process rules, 5 s after the start and then every 30 s.

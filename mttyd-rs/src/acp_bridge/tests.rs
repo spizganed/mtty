@@ -466,3 +466,11 @@ fn the_sign_in_opener_writes_the_link_to_the_file_of_its_env_var() {
     assert_eq!(std::fs::read_to_string(&file).unwrap().trim().split('\n').collect::<Vec<_>>(), ["https://example.com/a?b=1&c=2", "https://example.com/two"]);
     assert!(!super::OPENER_SCRIPT.contains("/tmp") && !super::OPENER_SCRIPT.contains("mtty-acp-auth"));
 }
+
+#[test]
+fn the_sign_in_link_loses_colors_and_closing_punctuation() {
+    use super::bridge::auth_url_in;
+    assert_eq!(auth_url_in("Open \x1b[1mhttps://x.dev/a?code=1\x1b[0m.").as_deref(), Some("https://x.dev/a?code=1"));
+    assert_eq!(auth_url_in("(see https://x.dev/b)").as_deref(), Some("https://x.dev/b"));
+    assert_eq!(auth_url_in("no link"), None);
+}

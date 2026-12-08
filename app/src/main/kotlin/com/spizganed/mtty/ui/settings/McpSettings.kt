@@ -113,6 +113,16 @@ private class KeyValue(val key: String, val existing: Boolean) {
     var value by mutableStateOf("")
 }
 
+/** Keeps the rows over a rotation or a theme change: four strings for each row (key, existing, name, value). */
+private val KeyValueSaver = androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.snapshots.SnapshotStateList<KeyValue>, List<String>>(
+    save = { l -> l.flatMap { listOf(it.key, it.existing.toString(), it.name, it.value) } },
+    restore = { raw ->
+        mutableStateListOf<KeyValue>().apply {
+            raw.chunked(4).forEach { c -> add(KeyValue(c[0], c[1].toBoolean()).also { it.name = c[2]; it.value = c[3] }) }
+        }
+    },
+)
+
 /** A list of key and value rows. A saved row keeps its key; an untouched value shows "Keep existing". */
 @Composable
 private fun KeyValueEditor(header: String, addLabel: String, keyLabel: String, items: MutableList<KeyValue>) {
@@ -159,8 +169,8 @@ internal fun McpEditPage(mttyd: Mttyd, harness: String, name: String, onDone: ()
     var command by rememberSaveable(name) { mutableStateOf(old?.command.orEmpty()) }
     var args by rememberSaveable(name) { mutableStateOf(old?.args?.joinToString("\n").orEmpty()) }
     var url by rememberSaveable(name) { mutableStateOf(old?.url.orEmpty()) }
-    val env = remember(name) { mutableStateListOf<KeyValue>().apply { old?.env?.forEach { add(KeyValue(it, true)) } } }
-    val headers = remember(name) { mutableStateListOf<KeyValue>().apply { old?.headers?.forEach { add(KeyValue(it, true)) } } }
+    val env = rememberSaveable(name, saver = KeyValueSaver) { mutableStateListOf<KeyValue>().apply { old?.env?.forEach { add(KeyValue(it, true)) } } }
+    val headers = rememberSaveable(name, saver = KeyValueSaver) { mutableStateListOf<KeyValue>().apply { old?.headers?.forEach { add(KeyValue(it, true)) } } }
     var tried by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
     val local = transport == "stdio"
@@ -298,8 +308,8 @@ internal fun AgentConfigPage(mttyd: Mttyd, harness: String) {
                 val m = f.map()
                 @Suppress("UNCHECKED_CAST") val allow = (m["allow"] as? List<String>) ?: emptyList()
                 @Suppress("UNCHECKED_CAST") val deny = (m["deny"] as? List<String>) ?: emptyList()
-                StringListEditor("Always Allow", allow, "Rule, for example Bash(git status:*)", "Tools that run with no question.") { set(f.key to mapOf("allow" to it)) }
-                StringListEditor("Always Deny", deny, "Rule, for example Bash(rm:*)", "Tools that never run.") { set(f.key to mapOf("deny" to it)) }
+                StringListEditor("Always Allow", allow, "Rule, for example Bash(git status:*)", "Tools that run with no question.") { set(f.key to mapOf("allow" to it, "deny" to deny)) }
+                StringListEditor("Always Deny", deny, "Rule, for example Bash(rm:*)", "Tools that never run.") { set(f.key to mapOf("allow" to allow, "deny" to it)) }
             }
         }
     }

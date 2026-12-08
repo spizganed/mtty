@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{mpsc::WeakUnboundedSender, oneshot};
 
 const NO_ANSWER: &str = "The app did not answer. Open mtty and try again.";
@@ -38,10 +38,14 @@ impl Waiter {
     }
 }
 
+/// A run that waits for the app. `last` is the time of its newest output; one watchdog task reads it.
 pub struct RunWait {
     tx: WeakUnboundedSender<Out>,
-    gen_: u64,
+    last: Instant,
 }
+
+/// A run that is quiet this long ends: the app may be closed or hung.
+const RUN_IDLE: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Default)]
 pub struct Relays {
@@ -125,18 +129,15 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> bool {
                 let next = {
                     let mut g = st.relays.run.lock().unwrap();
                     match g.get_mut(&req) {
-                        Some(w) if m.get("done").is_some_and(super::mcpconf::truthy) => g.remove(&req).map(|w| (w.tx, None)),
+                        Some(w) if m.get("done").is_some_and(super::mcpconf::truthy) => g.remove(&req).map(|w| w.tx),
                         Some(w) => {
-                            w.gen_ += 1;
-                            Some((w.tx.clone(), Some(w.gen_)))
+                            w.last = Instant::now();
+                            Some(w.tx.clone())
                         }
                         None => None,
                     }
                 };
-                if let Some((tx, gen_)) = next {
-                    if let Some(g) = gen_ {
-                        arm_run_idle(&l.hub, req, g);
-                    }
+                if let Some(tx) = next {
                     Waiter::Link(tx).send(retype(m, "run-res"));
                 }
                 return true;
@@ -150,9 +151,9 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> bool {
                 return true;
             }
             let req = st.run_seq.fetch_add(1, Ordering::SeqCst) + 1;
-            st.relays.run.lock().unwrap().insert(req, RunWait { tx: l.tx.downgrade(), gen_: 0 });
+            st.relays.run.lock().unwrap().insert(req, RunWait { tx: l.tx.downgrade(), last: Instant::now() });
             // The app may never answer (it closed, or hangs): a quiet run ends after 15 minutes.
-            arm_run_idle(&l.hub, req, 0);
+            watch_run_idle(&l.hub, req);
             // The CLI closing the link cancels the run.
             let (hub, weak) = (l.hub.clone(), l.tx.downgrade());
             tokio::spawn(async move {
@@ -188,17 +189,29 @@ fn arm_api_timeout(hub: &Arc<Hub>, req: u64, dialog: bool) {
     });
 }
 
-fn arm_run_idle(hub: &Arc<Hub>, req: u64, gen_: u64) {
+/// One task for the whole run: it sleeps until the idle time could have passed, and looks at `last` again.
+fn watch_run_idle(hub: &Arc<Hub>, req: u64) {
     let hub = hub.clone();
     tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(15 * 60)).await;
-        let w = {
-            let mut g = hub.settings.relays.run.lock().unwrap();
-            if g.get(&req).is_some_and(|w| w.gen_ == gen_) { g.remove(&req) } else { None }
-        };
-        if let Some(w) = w {
-            hub.broadcast(json!({ "t": "run", "req": req, "cancel": true })).await;
-            Waiter::Link(w.tx).send(json!({ "t": "run-res", "req": req, "done": true, "code": 3, "error": "The app did not answer." }));
+        loop {
+            let idle = match hub.settings.relays.run.lock().unwrap().get(&req) {
+                Some(w) => w.last.elapsed(),
+                None => return, // the run is done or cancelled
+            };
+            if idle < RUN_IDLE {
+                tokio::time::sleep(RUN_IDLE - idle).await;
+                continue;
+            }
+            let w = {
+                let mut g = hub.settings.relays.run.lock().unwrap();
+                // Output may have come since the look above.
+                if g.get(&req).is_some_and(|w| w.last.elapsed() >= RUN_IDLE) { g.remove(&req) } else { None }
+            };
+            if let Some(w) = w {
+                hub.broadcast(json!({ "t": "run", "req": req, "cancel": true })).await;
+                Waiter::Link(w.tx).send(json!({ "t": "run-res", "req": req, "done": true, "code": 3, "error": "The app did not answer." }));
+                return;
+            }
         }
     });
 }

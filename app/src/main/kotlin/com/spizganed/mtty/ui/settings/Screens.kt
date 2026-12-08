@@ -101,6 +101,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.AccountTree
@@ -229,6 +230,19 @@ private fun RestartMttydRow() {
     }
 }
 
+/** The confirm of "Quit mtty" (Settings, the drawer shortcut): Cancel first, then the destructive Quit. */
+@Composable
+internal fun QuitDialog(onDismiss: () -> Unit) {
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as App
+    GlassAlert(
+        onDismiss = onDismiss,
+        title = { Text("Quit mtty?") },
+        text = { Text("This ends all sessions, servers and the Linux system, then closes the app.") },
+        confirm = { GlassAlertButton("Quit", destructive = true) { onDismiss(); LinkService.quit(app) } },
+        dismiss = { GlassAlertButton("Cancel", main = true, onClick = onDismiss) },
+    )
+}
+
 /**
  * Settings: a list of pages (accounts, terminal and windows, models, cloud providers, guides, about).
  * A tap opens the page; Back goes to the list.
@@ -349,6 +363,11 @@ fun SettingsScreen(
                     }
                     GlassGroup {
                         row { GlassRow("About mtty", icon = Icons.Rounded.Info, chevron = true, onClick = onAbout) }
+                    }
+                    var askQuit by remember { mutableStateOf(false) }
+                    if (askQuit) QuitDialog { askQuit = false }
+                    GlassGroup {
+                        row { GlassRow("Quit mtty", "Ends all sessions, servers and the Linux system, then closes the app", icon = Icons.Rounded.PowerSettingsNew, destructive = true, detailLines = 2) { askQuit = true } }
                     }
                 }
                 SettingsPage.Appearance -> {

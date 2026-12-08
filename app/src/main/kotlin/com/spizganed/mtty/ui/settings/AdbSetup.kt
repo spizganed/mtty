@@ -109,7 +109,7 @@ class AdbSetup(private val app: App) {
         val port = pairPort ?: return
         val digits = code.filter(Char::isDigit)
         cancelNotice()
-        if (digits.length != 6) { step.value = Step.Failed("The code has 6 digits. Tap Pair device with pairing code again."); restartPairing(); return }
+        if (digits.length != 6) { step.value = Step.Failed("The code has 6 digits. Tap Pair device with pairing code again."); return }
         step.value = Step.Pairing
         app.scope.launch {
             val paired = run("adb pair 127.0.0.1:$port $digits 2>&1").orEmpty()
@@ -130,8 +130,6 @@ class AdbSetup(private val app: App) {
             else Step.Failed(out.lines().lastOrNull { it.isNotBlank() && !it.startsWith("List") }?.take(160) ?: "ADB did not connect. Try again.")
         }
     }
-
-    private fun restartPairing() { pairPort = null; step.value = Step.Waiting }
 
     private fun discover(type: String, found: (Int) -> Unit) {
         val listener = object : NsdManager.DiscoveryListener {
