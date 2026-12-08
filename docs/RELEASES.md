@@ -2,7 +2,7 @@
 
 mtty has two release channels in one app (package `com.spizganed.mtty`). The in-app updater reads both from the GitHub releases of `spizganed/mtty`.
 
-- **Stable**: tested releases. Tag `v<x.y.z>`, a normal GitHub release, on `main`. `scripts/release.sh` makes it.
+- **Stable**: tested releases. Tag `v<x.y.z>`, a normal GitHub release, on `main`. `.github/workflows/release.yml` builds and publishes it on GitHub Actions (`gh workflow run release.yml --ref beta`); `scripts/release.sh` is the local fallback.
 - **Beta**: the newest work, built by hand. Tag `v<x.y.z>-beta.<N>`, a GitHub pre-release, on `beta`. `scripts/beta.sh` makes it. x.y.z is the next stable version: `VERSION` when it has no release yet, else `VERSION` with z + 1. N counts up from 1 for each version.
 
 No build runs on a schedule. Each release, stable or beta, starts by hand. While the app has almost no users, each batch ships as a stable release and no beta is made.
@@ -14,7 +14,7 @@ The version is `major.minor.patch`. Patch (the last number): small changes and b
 The repo has two branches, never more:
 
 - `beta`: all work. Commit and push here. It is always up to date; a beta build of it is made only by hand.
-- `main`: stable releases only. Nobody commits on it. `scripts/release.sh --publish` moves it forward to the released commit of `beta`.
+- `main`: stable releases only. Nobody commits on it. `.github/workflows/release.yml` (or `scripts/release.sh --publish`) moves it forward to the released commit of `beta`.
 
 ## Version codes
 
@@ -42,11 +42,17 @@ Examples: 1.0.10 = 100,109,999. 1.0.11-beta.1 = 100,110,001. 1.0.11 = 100,119,99
 - About shows "Beta build of commit <hash>" in a beta build (`BuildConfig.CHANNEL`).
 - The notes of a beta are the commit subjects since the release before it, and the SHA-256 of the APK.
 
+## GitHub Actions release (`.github/workflows/release.yml`)
+
+`gh workflow run release.yml --ref beta -f publish=true` (or Actions -> `release` -> Run workflow).
+
+Builds static `mttyd` (aarch64 musl) and `libmtty-vt.so` (cached) on `ubuntu-24.04-arm`, then builds `fastroot`, fetches `mtty-sync` and `xvfb`, signs `assembleRelease` with the repository Actions secrets (`MTTY_KEYSTORE_B64`, `MTTY_STORE_PASSWORD`, `MTTY_KEY_ALIAS`, `MTTY_KEY_PASSWORD`), fast-forwards `main` (when `publish=true`), and publishes `v<VERSION>` with the APK and `.dm` files.
+
 ## scripts/release.sh
 
 `sh scripts/release.sh [--publish]`
 
-Run it on `beta`. Takes the version from `VERSION` and the notes from its section in `CHANGELOG.md`. Refuses a dirty work tree, a version that has a release, a HEAD that is not on `origin/beta`, and a `main` that is not behind HEAD. Builds the release APK, pushes HEAD to `main` (with `--publish`), and creates the release at HEAD (a draft without `--publish`).
+Local fallback on `beta`. Takes the version from `VERSION` and the notes from its section in `CHANGELOG.md`. Refuses a dirty work tree, a version that has a release, a HEAD that is not on `origin/beta`, and a `main` that is not behind HEAD. Builds the release APK, pushes HEAD to `main` (with `--publish`), and creates the release at HEAD (a draft without `--publish`).
 
 ## scripts/beta.sh
 
@@ -59,7 +65,7 @@ Run it on `beta`. Takes the version from `VERSION` and the notes from its sectio
 
 `--dry-run` does steps 1 to 3 and prints the tag, the notes and the betas it would delete. It makes no release.
 
-Both scripts build on the phone with the release key, so the key never goes to GitHub.
+`scripts/release.sh` and `scripts/beta.sh` build locally with `~/.config/mtty-release/keystore.properties`; `.github/workflows/release.yml` uses the same key stored in GitHub Actions secrets.
 
 ## Changelog rules
 
