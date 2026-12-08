@@ -1,0 +1,165 @@
+# Builds and publishes a stable mtty release from beta (docs/RELEASES.md).
+# Trigger manually via Actions ("Run workflow") or `gh workflow run release.yml --ref beta`.
+# Uses VERSION and the matching "## <version>" section of CHANGELOG.md.
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish release immediately and fast-forward main (false = draft)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Validate version and changelog
+        run: |
+          V=$(tr -d ' \n' < VERSION)
+          echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "VERSION is not x.y.z: $V" >&2; exit 1; }
+          NOTES=$(awk -v v="## $V" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md | sed '/./,$!d')
+          [ -n "$NOTES" ] || { echo "CHANGELOG.md has no section \"## $V\"" >&2; exit 1; }
+          if gh release view "v$V" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "${{ github.repository }} has v$V already: raise VERSION" >&2
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install musl-tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+
+      - name: Add aarch64 musl Rust target
+        run: rustup target add aarch64-unknown-linux-musl
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            mttyd-rs/target
+          key: cargo-musl-${{ hashFiles('mttyd-rs/Cargo.lock') }}
+          restore-keys: cargo-musl-
+
+      - name: Build static mttyd (aarch64 musl)
+        run: |
+          CC_aarch64_unknown_linux_musl=musl-gcc cargo build --release \
+            --target aarch64-unknown-linux-musl \
+            --manifest-path mttyd-rs/Cargo.toml
+
+      - name: Cache libmtty-vt.so
+        id: vt-cache
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/jniLibs/arm64-v8a/libmtty-vt.so
+          key: libmtty-vt-${{ hashFiles('tools/libghostty/**') }}
+
+      - name: Build libmtty-vt.so (only on cache miss)
+        if: steps.vt-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y -qq openjdk-21-jdk-headless unzip
+          bash tools/libghostty/build.sh android
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-bins
+          path: |
+            mttyd-rs/target/aarch64-unknown-linux-musl/release/mttyd
+            app/src/main/jniLibs/arm64-v8a/libmtty-vt.so
+          retention-days: 1
+
+  release:
+    needs: native
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-bins
+          path: _native
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install arm64 cross-compiler for fastroot
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-aarch64-linux-gnu
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-release-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: gradle-release-
+
+      - name: Stage native binaries and assets
+        run: |
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp _native/app/src/main/jniLibs/arm64-v8a/libmtty-vt.so app/src/main/jniLibs/arm64-v8a/libmtty-vt.so
+          chmod 755 app/src/main/jniLibs/arm64-v8a/libmtty-vt.so
+          chmod 755 _native/mttyd-rs/target/aarch64-unknown-linux-musl/release/mttyd
+          sh tools/fetch-mtty-sync.sh
+          sh tools/fetch-xvfb.sh
+          make -C tools/fastroot install-app
+          MTTYD_BIN="$PWD/_native/mttyd-rs/target/aarch64-unknown-linux-musl/release/mttyd" sh setup/pack-mttyd.sh
+
+      - name: Configure release signing keystore
+        env:
+          MTTY_KEYSTORE_B64: ${{ secrets.MTTY_KEYSTORE_B64 }}
+          MTTY_STORE_PASSWORD: ${{ secrets.MTTY_STORE_PASSWORD }}
+          MTTY_KEY_ALIAS: ${{ secrets.MTTY_KEY_ALIAS }}
+          MTTY_KEY_PASSWORD: ${{ secrets.MTTY_KEY_PASSWORD }}
+        run: |
+          mkdir -p "$HOME/.config/mtty-release"
+          printf '%s' "$MTTY_KEYSTORE_B64" | base64 -d > "$HOME/.config/mtty-release/release.jks"
+          cat > "$HOME/.config/mtty-release/keystore.properties" <<EOF
+          storeFile=$HOME/.config/mtty-release/release.jks
+          storePassword=$MTTY_STORE_PASSWORD
+          keyAlias=$MTTY_KEY_ALIAS
+          keyPassword=$MTTY_KEY_PASSWORD
+          EOF
+
+      - name: Build signed release APK
+        run: sh gradlew assembleRelease -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" --console=plain
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          V=$(tr -d ' \n' < VERSION)
+          TAG="v$V"
+          APK="app/build/outputs/apk/release/mtty-$V.apk"
+          cp app/build/outputs/apk/release/mtty-release.apk "$APK"
+          DMS=$(sh scripts/dex-metadata.sh "${APK%.apk}")
+          awk -v v="## $V" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md | sed '/./,$!d' > app/build/release-notes.md
+          DRAFT=--draft
+          if [ "$PUBLISH" = "true" ]; then
+            DRAFT=
+            git push origin HEAD:refs/heads/main
+          fi
+          # shellcheck disable=SC2086
+          gh release create "$TAG" "$APK" $DMS \
+            --repo "${{ github.repository }}" \
+            --title "mtty $V" \
+            --notes-file app/build/release-notes.md \
+            --target "$(git rev-parse HEAD)" $DRAFT
