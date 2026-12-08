@@ -523,9 +523,10 @@ internal fun Modifier.pressScale(amount: Float = GlassMotion.PRESS_BUTTON): Modi
     }
 }
 
-/** A sleek OLED squircle icon button (44 dp hit region). [label] is the accessibility label. */
+/** A sleek OLED squircle icon button (44 dp hit region). [label] is the accessibility label. [onLongClick]: an optional long press. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color? = null, prominent: Boolean = false) {
+fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color? = null, prominent: Boolean = false, onLongClick: (() -> Unit)? = null) {
     val p = glassPaletteOf()
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
@@ -543,7 +544,7 @@ fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modif
     Box(
         modifier.pressScale().size(GlassTokens.hit)
             .clip(shape).background(fill, shape).border(1.dp, stroke, shape)
-            .clickable(src, null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+            .combinedClickable(src, null, role = Role.Button, onClick = onClick, onLongClick = onLongClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { Icon(icon, null, Modifier.size(20.dp), tint = tint ?: if (prominent) p.accentText else p.label) }
 }

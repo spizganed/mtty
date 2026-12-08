@@ -139,19 +139,10 @@ fun rememberLocalServers(items: List<ChatItem>): List<LocalServerEntry> {
     }
 }
 
-/** The round glass button of the bar: a tap and a long press. A count badge goes on top as a Box child. */
-@OptIn(ExperimentalFoundationApi::class)
+/** The Servers button of the bar: the same squircle as the other bar buttons, with a tap and a long press. */
 @Composable
-fun GlassServersButton(label: String, onClick: () -> Unit, onLongClick: () -> Unit) {
-    val src = remember { MutableInteractionSource() }
-    val pressed by src.collectIsPressedAsState()
-    Box(
-        Modifier.pressScale().size(GlassTokens.hit).glass(CircleShape, pressed)
-            .combinedClickable(src, null, role = Role.Button, onClick = onClick, onLongClick = onLongClick)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Rounded.Dns, null, Modifier.size(22.dp), tint = glassPaletteOf().label) }
-}
+fun GlassServersButton(label: String, onClick: () -> Unit, onLongClick: () -> Unit) =
+    GlassIconButton(Icons.Rounded.Dns, label, onClick, onLongClick = onLongClick)
 
 /** Every local server of the chat: status dot, name, address and the actions. Same glass alert as the subagents list. */
 @OptIn(ExperimentalLayoutApi::class)
