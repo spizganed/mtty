@@ -6,6 +6,17 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 2.1.0
+
+- Quit mtty: the Quit action of the notification, a new last row in Settings and an optional drawer shortcut end all sessions, servers and the Linux system, then close the app.
+- Collapse thinking (Settings, Appearance, off by default): the thinking of the agent shows as one row, like a tool call. A tap opens it.
+- Claude Code chats get a real title again in the drawer and the chat bar, not "New chat".
+- Project icons: mtty finds the icon a project already has (icon, logo, app launcher, favicon) and shows it in front of the project name in the drawer, Chats, the chat bar, New Chat, Schedules and Usage.
+- The menu drawer has one menu button, in its header, in place of the close button.
+- The outline of a bubble follows the rounded corners of the bubble window.
+- Safer Linux system install: the download is checked before it is unpacked, and a failed unpack leaves nothing half written.
+- Many fixes for stability: no lost or doubled messages when you send fast, no hang when the terminal host stalls, no freeze of a chat during large reads, and cleaner shutdown of servers and agent terminals.
+
 ## 2.0.1
 
 - Bottom sheets now hide the keyboard when they open.
