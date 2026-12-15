@@ -315,8 +315,8 @@ class Userland(internal val context: Context) {
         set(v) { val f = File(files, "phone-storage"); if (v) f.createNewFile() else f.delete() }
 
     /**
-     * "Quick reactions": the file `~/.config/mtty/reactions` in the Linux system. mttyd reads it when it starts a Claude Code window and
-     * adds a few lines to the prompt (see REACT_NOTES in mttyd). It costs tokens, so it is off by default. New chats use a change.
+     * "Quick reactions": the file `~/.config/mtty/reactions` in the Linux system. mttyd reads it when it starts a chat and
+     * adds a few lines to the agent notes (see REACT_NOTES in mttyd). It costs tokens, so it is off by default. New chats use a change.
      */
     var quickReactions: Boolean
         get() = installed.value?.let { File(root(it), "root/.config/mtty/reactions").exists() } ?: false

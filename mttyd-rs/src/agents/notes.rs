@@ -10,13 +10,14 @@ pub const TOOLS: [&str; 14] = ["git", "gh", "curl", "node", "npm", "tmux", "pyth
 const TOOL_PP: &str = "pp";
 
 /// The facts of the system. distro: "Ubuntu 26.04 LTS". tools: names from TOOLS (and pp). android_builds: the SDK is set up.
-/// icon_offer: agents may offer to make an icon for a project that has none.
+/// icon_offer: agents may offer to make an icon for a project that has none. reactions: quick reactions are on.
 #[derive(Default, Clone)]
 pub struct Facts {
     pub distro: String,
     pub tools: HashSet<String>,
     pub android_builds: bool,
     pub icon_offer: bool,
+    pub reactions: bool,
 }
 
 /// The web tools of each agent, by its own names.
@@ -103,10 +104,14 @@ pub fn env_notes(facts: &Facts, kind: &str, headless: Option<bool>) -> String {
     add("");
     add("Other agents");
     add("- To delegate a task to another installed and signed-in agent so the user sees it live in mtty (with its icon, model, effort and steps), use `mtty-delegate <agent> [--role \"Title\"] [--model M] [--effort E] \"<task>\"` (agents: claude, codex, opencode, antigravity, pi, pimono, hermes) or the MCP tool `delegate`.");
-    lines.join("\n") + "\n"
+    let mut out = lines.join("\n") + "\n";
+    if facts.reactions {
+        out.push_str(REACT_NOTES);
+    }
+    out
 }
 
-/// Quick reactions (Settings, Appearance; off by default, it costs tokens). Claude Code only.
+/// Quick reactions (Settings, Appearance; off by default, it costs tokens).
 pub const REACT_NOTES: &str = "
 Quick reactions
 - If a message needs no full answer (thanks, ok, a note, a yes), reply with only [react: <emoji>], as the first and only text of the reply. The app shows it as a mark on the message. If a short sentence must follow, put it after the mark.
@@ -146,11 +151,8 @@ pub fn note_facts(home: &Path, conf: &Path) -> Facts {
         tools,
         android_builds: sdk.join("cmdline-tools").join("latest").join("bin").join("sdkmanager").exists(),
         icon_offer: conf.join("project-icons").exists(),
+        reactions: conf.join("reactions").exists(),
     }
-}
-
-pub fn reactions_on(conf: &Path) -> bool {
-    conf.join("reactions").exists()
 }
 
 #[cfg(test)]
@@ -158,7 +160,7 @@ mod tests {
     use super::*;
 
     fn base() -> Facts {
-        Facts { distro: "Ubuntu 26.04 LTS".into(), tools: ["git", "node", "adb"].iter().map(|s| s.to_string()).collect(), android_builds: false, icon_offer: false }
+        Facts { distro: "Ubuntu 26.04 LTS".into(), tools: ["git", "node", "adb"].iter().map(|s| s.to_string()).collect(), android_builds: false, icon_offer: false, reactions: false }
     }
 
     #[test]
@@ -216,5 +218,16 @@ mod tests {
     fn antigravity_learns_that_stop_ends_its_tasks_and_how_to_start_a_detached_job() {
         assert!(env_notes(&base(), "antigravity", None).contains("setsid nohup"));
         assert!(!env_notes(&base(), "claude", None).contains("setsid nohup"));
+    }
+
+    #[test]
+    fn quick_reactions_go_to_every_agent_when_on() {
+        let mut f = base();
+        assert!(!env_notes(&f, "claude", Some(true)).contains("[react: <emoji>]"));
+        assert!(!env_notes(&f, "antigravity", None).contains("[react: <emoji>]"));
+        f.reactions = true;
+        for kind in ["claude", "pi", "codex", "opencode", "hermes", "antigravity"] {
+            assert!(env_notes(&f, kind, None).contains("[react: <emoji>]"), "missing for {kind}");
+        }
     }
 }

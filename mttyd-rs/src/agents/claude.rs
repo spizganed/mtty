@@ -407,7 +407,7 @@ pub fn harness_command(cfg: &Config, harness: &str, o: &Opts) -> Result<String> 
     // The notes say if this session has a terminal: chat only and the terminal mode each get their own file.
     let prompt = conf(cfg).join(if headless { "claude-prompt-headless.md" } else { "claude-prompt.md" });
     let facts = super::notes::note_facts(home(cfg), conf(cfg));
-    let text = super::notes::env_notes(&facts, "claude", Some(headless)) + if super::notes::reactions_on(conf(cfg)) { super::notes::REACT_NOTES } else { "" };
+    let text = super::notes::env_notes(&facts, "claude", Some(headless));
     std::fs::write(&prompt, text)?;
     // A chat-only run names itself: the entrypoint is `mtty`, not the SDK default `sdk-cli`.
     let entry = if headless { "CLAUDE_CODE_ENTRYPOINT=mtty " } else { "" };

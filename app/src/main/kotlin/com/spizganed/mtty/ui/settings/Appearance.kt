@@ -186,7 +186,7 @@ fun AppearancePanel(chatRows: GlassGroupScope.() -> Unit = {}) {
         row {
             val userland = (context.applicationContext as App).userland
             var react by remember { mutableStateOf(userland.quickReactions) }
-            GlassToggleRow("Quick reactions", "A message that needs no full answer gets an emoji or one short line. About 80 tokens more for each new Claude Code chat.", react, icon = Icons.Rounded.EmojiEmotions) { react = it; userland.quickReactions = it }
+            GlassToggleRow("Quick reactions", "A message that needs no full answer gets an emoji or one short line. About 80 tokens more for each new chat.", react, icon = Icons.Rounded.EmojiEmotions) { react = it; userland.quickReactions = it }
         }
         row {
             val userland = (context.applicationContext as App).userland
