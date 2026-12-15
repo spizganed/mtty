@@ -699,7 +699,11 @@ async fn send_with_files(hub: &Arc<Hub>, session: &str, text: &str, files: &[Str
     }
     // The record goes in before the write: the reader can see the user line of the agent at once, and the record gives it
     // its images. A write that fails takes the record back, so no later message gets these images.
-    let record = lock(hub).sent.record(&cwd, text, images.iter().map(|(p, _)| p.clone()).collect());
+    let record = {
+        let mut g = lock(hub);
+        let chat = g.rows.get(session).map(|r| attachments::window_key(session, &window, r.created, g.spawns.get(session).copied().unwrap_or(0))).unwrap_or_default();
+        g.sent.record(&cwd, &chat, text, images.iter().map(|(p, _)| p.clone()).collect())
+    };
     let r = send_with_images(hub, session, hl, &kind, text, images, names, uuid).await;
     if let (Err(_), Some(id)) = (&r, &record) {
         lock(hub).sent.forget(id);

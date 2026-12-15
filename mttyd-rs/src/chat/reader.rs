@@ -2,7 +2,7 @@
 //! It makes the app messages (chat, usage, working) of the feed. A terminal window is a plain terminal: it has no chat.
 //! Port of `reader`, limitOf, rememberLimits, accountLimits, liveTitle of server.js.
 
-use super::attachments::{SentState, with_sent_images};
+use super::attachments::{SentState, window_key, with_sent_images};
 use super::headless::{StreamState, plain_error};
 use super::items::{Images, chat_items};
 use super::transcript::{Followed, Tail, merge_by_time};
@@ -57,7 +57,6 @@ pub struct Reader {
     /// The text that the agent got for a skill -> the "/name args" that the user typed.
     aliases: HashMap<String, String>,
     sent_st: SentState,
-    shown_cwd: String,
     harness: String,
     usage_out: Option<String>,
     sent_usage: Option<String>,
@@ -196,7 +195,7 @@ impl Reader {
                         })
                         .collect();
                     let records: &Vec<_> = records.get_or_insert_with(|| g.sent.records());
-                    let items = with_sent_images(items, records, &self.shown_cwd, &mut self.sent_st);
+                    let items = with_sent_images(items, records, &self.key, &mut self.sent_st);
                     let kind = if self.harness.is_empty() { None } else { Some(kinds::kind_of(&g.conf, &self.harness)) };
                     m["items"] = Value::Array(tools::with_subagent_marks(items, kind.as_deref()));
                     self.named(m)
@@ -513,7 +512,6 @@ impl Reader {
     pub fn check(&mut self, hub: &Hub, cx: &Ctx, snap: Snap, images: &mut Images, plan: Plan, session: &str, harness: &str, cwd: &str) -> Vec<Raw> {
         let mut out = vec![];
         self.session = Some(session.to_string());
-        self.shown_cwd = cwd.to_string();
         self.harness = harness.to_string();
         // A new poll answer: the usage goes out again with the new limits.
         self.plan = plan;
@@ -526,7 +524,7 @@ impl Reader {
         let home = cx.home.clone();
         let sf = cx.status.join(format!("{session}.{harness}.json"));
         // A new window with the name and harness of a killed one is a new chat: its start time is part of the key.
-        let window_key = format!("{session}.{harness}.{}.{}", snap.created, snap.spawns);
+        let window_key = window_key(session, harness, snap.created, snap.spawns);
         let hl = snap.state;
         // A window that follows a chat of a process outside mtty shows the store of that chat, read only.
         if hl.is_none() {

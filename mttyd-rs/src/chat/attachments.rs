@@ -46,6 +46,8 @@ pub fn plain_text(text: &str) -> String {
 pub struct Record {
     pub id: String,
     pub cwd: String,
+    /// The chat of the send ([window_key]). A record from before this field has none and matches nothing.
+    pub chat: String,
     pub text: String,
     pub images: Vec<String>,
     pub at: i64,
@@ -56,13 +58,14 @@ impl Record {
         Some(Record {
             id: v.get("id")?.as_str()?.to_string(),
             cwd: v.get("cwd").and_then(Value::as_str).unwrap_or("").to_string(),
+            chat: v.get("chat").and_then(Value::as_str).unwrap_or("").to_string(),
             text: v.get("text").and_then(Value::as_str).unwrap_or("").to_string(),
             images: v.get("images").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
             at: v.get("at").and_then(Value::as_i64).unwrap_or(0),
         })
     }
     fn to_json(&self) -> Value {
-        json!({ "id": self.id, "cwd": self.cwd, "text": self.text, "images": self.images, "at": self.at })
+        json!({ "id": self.id, "cwd": self.cwd, "chat": self.chat, "text": self.text, "images": self.images, "at": self.at })
     }
 }
 
@@ -73,11 +76,17 @@ pub struct SentState {
     pub prev_image: bool,
 }
 
+/// The key of one chat: a window with the name and harness of a killed one is a new chat, so its start time and its count
+/// of spawns are part of it. The reader and the record of a sent image use the same key.
+pub fn window_key(session: &str, harness: &str, created: u64, spawns: u64) -> String {
+    format!("{session}.{harness}.{created}.{spawns}")
+}
+
 /// The chat items with the sent images added. A record with text matches the first user item with the same words. A
 /// record with no text (an image with no words) matches the first user item or image item after its time. An item that
 /// has image items right before it already (the agent stored the picture) gets none.
-pub fn with_sent_images(items: Vec<Value>, records: &[Record], cwd: &str, st: &mut SentState) -> Vec<Value> {
-    let open: Vec<&Record> = records.iter().filter(|r| r.cwd == cwd && !st.used.contains(&r.id)).collect();
+pub fn with_sent_images(items: Vec<Value>, records: &[Record], chat: &str, st: &mut SentState) -> Vec<Value> {
+    let open: Vec<&Record> = records.iter().filter(|r| !r.chat.is_empty() && r.chat == chat && !st.used.contains(&r.id)).collect();
     let kind = |v: &Value| v.get("kind").and_then(Value::as_str).unwrap_or("").to_string();
     if open.is_empty() {
         if let Some(l) = items.last() {
@@ -169,13 +178,13 @@ impl SentStore {
 
     /// Records a sent message with images. The oldest records and the images that no record names go. Returns the id of
     /// the record (None: no images, no record).
-    pub fn record(&mut self, cwd: &str, text: &str, images: Vec<String>) -> Option<String> {
+    pub fn record(&mut self, cwd: &str, chat: &str, text: &str, images: Vec<String>) -> Option<String> {
         if images.is_empty() {
             return None;
         }
         let now = now_ms() as i64;
         let id = format!("{now}-{:06x}", rand::random::<u32>() & 0xffffff);
-        let rec = Record { id: id.clone(), cwd: cwd.to_string(), text: plain_text(text), images, at: now };
+        let rec = Record { id: id.clone(), cwd: cwd.to_string(), chat: chat.to_string(), text: plain_text(text), images, at: now };
         let all = self.load();
         all.push(rec);
         let n = all.len().saturating_sub(MAX_RECORDS);
@@ -216,7 +225,7 @@ mod tests {
     use super::*;
 
     fn rec(id: &str, text: &str, at: i64) -> Record {
-        Record { id: id.into(), cwd: "/p".into(), text: text.into(), images: vec!["/i/a.png".into()], at }
+        Record { id: id.into(), cwd: "/p".into(), chat: "c1".into(), text: text.into(), images: vec!["/i/a.png".into()], at }
     }
 
     #[test]
@@ -228,19 +237,37 @@ mod tests {
     fn a_record_adds_its_image_before_the_matching_user_item() {
         let mut st = SentState::default();
         let items = vec![json!({ "id": "u1", "kind": "user", "text": "look at this @/tmp/x.png", "ts": 1000 }), json!({ "id": "a", "kind": "text", "text": "ok" })];
-        let out = with_sent_images(items, &[rec("r1", "look at this", 900)], "/p", &mut st);
+        let out = with_sent_images(items, &[rec("r1", "look at this", 900)], "c1", &mut st);
         assert_eq!(out[0], json!({ "id": "u1.sent0", "kind": "image", "src": "/i/a.png", "ts": 1000 }));
         assert_eq!(out.len(), 3);
         // The same record never matches twice.
-        let again = with_sent_images(vec![json!({ "id": "u2", "kind": "user", "text": "look at this", "ts": 1000 })], &[rec("r1", "look at this", 900)], "/p", &mut st);
+        let again = with_sent_images(vec![json!({ "id": "u2", "kind": "user", "text": "look at this", "ts": 1000 })], &[rec("r1", "look at this", 900)], "c1", &mut st);
         assert_eq!(again.len(), 1);
+    }
+
+    #[test]
+    fn a_record_matches_only_its_own_chat() {
+        let items = || vec![json!({ "id": "u1", "kind": "user", "text": "look at this", "ts": 1000 })];
+        let mut other = rec("r1", "look at this", 900);
+        other.chat = "c2".into();
+        // Same folder, other chat: no match, with words or without.
+        assert_eq!(with_sent_images(items(), &[other.clone()], "c1", &mut SentState::default()).len(), 1);
+        other.text.clear();
+        assert_eq!(with_sent_images(items(), &[other], "c1", &mut SentState::default()).len(), 1);
+        // Same chat: match.
+        assert_eq!(with_sent_images(items(), &[rec("r1", "look at this", 900)], "c1", &mut SentState::default()).len(), 2);
+        // A legacy record has no chat: no match, even for a reader with no key.
+        let mut old = rec("r1", "", 900);
+        old.chat.clear();
+        assert_eq!(with_sent_images(items(), &[old.clone()], "c1", &mut SentState::default()).len(), 1);
+        assert_eq!(with_sent_images(items(), &[old], "", &mut SentState::default()).len(), 1);
     }
 
     #[test]
     fn a_stored_picture_gets_no_copy() {
         let mut st = SentState::default();
         let items = vec![json!({ "id": "i", "kind": "image", "src": "tx:1", "ts": 1000 }), json!({ "id": "u1", "kind": "user", "text": "pic", "ts": 1000 })];
-        let out = with_sent_images(items, &[rec("r1", "pic", 900)], "/p", &mut st);
+        let out = with_sent_images(items, &[rec("r1", "pic", 900)], "c1", &mut st);
         assert_eq!(out.len(), 2);
     }
 }
