@@ -1,0 +1,61 @@
+# Builds Xvfb with the small DRI3 for each distro of mtty (arm64) and for Android (arm64), and puts the binaries on
+# a release.
+# Run it from a tag (v*) or by hand. Each binary links the libraries of its distro: use the one for your system.
+name: Build
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      matrix:
+        distro: [ubuntu-26.04, debian-13]
+        include:
+          - distro: ubuntu-26.04
+            image: ubuntu:26.04
+          - distro: debian-13
+            image: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build in ${{ matrix.image }}
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e OUT=/src/out/Xvfb-mtty-${{ matrix.distro }}-arm64 ${{ matrix.image }} sh /src/build.sh /tmp/xsrc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Xvfb-mtty-${{ matrix.distro }}-arm64
+          path: out/Xvfb-mtty-${{ matrix.distro }}-arm64
+  android:
+    # The NDK compiler runs on x86_64 only. The runner has an NDK (ANDROID_NDK_LATEST_HOME).
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends meson ninja-build pkg-config autoconf automake libtool xz-utils
+      - name: Build for Android
+        run: OUT=$PWD/out/Xvfb-mtty-android-arm64 sh build-android.sh "$RUNNER_TEMP/xandroid"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Xvfb-mtty-android-arm64
+          path: |
+            out/Xvfb-mtty-android-arm64
+            out/libmtty-xbuf-android-arm64.so
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [build, android]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd out && sha256sum Xvfb-mtty-* libmtty-xbuf-* > SHA256SUMS
+          gh release create "${{ github.ref_name }}" -R "${{ github.repository }}" --title "${{ github.ref_name }}" \
+            --notes "Xvfb with the small DRI3 of mtty, built from the xorg-server source of each distro, and for Android." Xvfb-mtty-* libmtty-xbuf-* SHA256SUMS
