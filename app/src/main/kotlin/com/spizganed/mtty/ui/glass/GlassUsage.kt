@@ -151,7 +151,8 @@ fun GlassUsageButton(usage: Usage?, onClick: () -> Unit) {
 @Composable
 fun GlassUsage(usage: Usage?, chat: String, window: String? = null, history: UsageHistory? = null, onClose: (() -> Unit)? = null) {
     val p = glassPaletteOf()
-    val now by rememberNow(true)
+    // The structure (which bars, their order) does not change with the clock: the 1 s tick lives in [UsageLive].
+    val now = System.currentTimeMillis() / 1000
     val context = androidx.compose.ui.platform.LocalContext.current
     val memory by rememberMemory(true)
     // RAM shows also before the harness reports usage.
@@ -206,8 +207,6 @@ fun GlassUsage(usage: Usage?, chat: String, window: String? = null, history: Usa
         GlassGroup(footer = "Tap the edit icon to reorder. The top item shows on the usage button.") {
             bars.forEachIndexed { i, b ->
                 row {
-                    val high = b.warm == null && b.key != "memory" && b.percent >= GLASS_USAGE_HIGH
-                    val fill = if (high) MaterialTheme.colorScheme.error else p.label
                     val lifted = dragKey == b.key
                     Column(
                         Modifier.fillMaxWidth().heightIn(min = GlassTokens.rowHeight)
@@ -243,32 +242,36 @@ fun GlassUsage(usage: Usage?, chat: String, window: String? = null, history: Usa
                             }
                             .padding(horizontal = USAGE_ROW_PAD, vertical = GlassTokens.gap),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(if (editing) Icons.Rounded.DragHandle else usageIcon(b.key), null, Modifier.size(24.dp), tint = if (high && !editing) fill else p.secondary)
-                            Spacer(Modifier.width(GlassTokens.gap))
-                            Column(Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(glassTitle(b.label), Modifier.weight(1f, fill = false), style = GlassTokens.body, color = p.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                    if (i == 0) { Spacer(Modifier.width(8.dp)); GlassPill("On the button", icon = Icons.Rounded.PushPin) }
+                        UsageLive(b, usage, memory) { b, tick ->
+                            val high = b.warm == null && b.key != "memory" && b.percent >= GLASS_USAGE_HIGH
+                            val fill = if (high) MaterialTheme.colorScheme.error else p.label
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(if (editing) Icons.Rounded.DragHandle else usageIcon(b.key), null, Modifier.size(24.dp), tint = if (high && !editing) fill else p.secondary)
+                                Spacer(Modifier.width(GlassTokens.gap))
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(glassTitle(b.label), Modifier.weight(1f, fill = false), style = GlassTokens.body, color = p.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                        if (i == 0) { Spacer(Modifier.width(8.dp)); GlassPill("On the button", icon = Icons.Rounded.PushPin) }
+                                    }
+                                    Text(b.detail, style = GlassTokens.footnote, color = p.secondary, softWrap = true)
                                 }
-                                Text(b.detail, style = GlassTokens.footnote, color = p.secondary, softWrap = true)
+                                Spacer(Modifier.width(GlassTokens.gap))
+                                Text(b.value ?: "${b.percent.toInt()} %", style = GlassTokens.headline, color = fill, maxLines = 1, softWrap = false)
                             }
-                            Spacer(Modifier.width(GlassTokens.gap))
-                            Text(b.value ?: "${b.percent.toInt()} %", style = GlassTokens.headline, color = fill, maxLines = 1, softWrap = false)
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        GlassBar(b.percent / 100f, color = fill, mark = b.pace?.let { it / 100f })
-                        // The pace: the used part against the part of the window that is over.
-                        b.pace?.let { pace ->
-                            val ahead = b.percent - pace
-                            Text(
-                                when {
-                                    ahead > 5 -> "${ahead.toInt()} % ahead of an even rate"
-                                    ahead < -5 -> "${(-ahead).toInt()} % under an even rate"
-                                    else -> "On an even rate"
-                                } + " · ${pace.toInt()} % of the time is over" + (b.runsOut?.let { " · at this rate it runs out ${forecastClock(it, now)}" } ?: ""),
-                                Modifier.fillMaxWidth().padding(top = 4.dp), style = GlassTokens.footnote, color = if (ahead > 5) p.label else p.secondary, softWrap = true,
-                            )
+                            Spacer(Modifier.height(8.dp))
+                            GlassBar(b.percent / 100f, color = fill, mark = b.pace?.let { it / 100f })
+                            // The pace: the used part against the part of the window that is over.
+                            b.pace?.let { pace ->
+                                val ahead = b.percent - pace
+                                Text(
+                                    when {
+                                        ahead > 5 -> "${ahead.toInt()} % ahead of an even rate"
+                                        ahead < -5 -> "${(-ahead).toInt()} % under an even rate"
+                                        else -> "On an even rate"
+                                    } + " · ${pace.toInt()} % of the time is over" + (b.runsOut?.let { " · at this rate it runs out ${forecastClock(it, tick)}" } ?: ""),
+                                    Modifier.fillMaxWidth().padding(top = 4.dp), style = GlassTokens.footnote, color = if (ahead > 5) p.label else p.secondary, softWrap = true,
+                                )
+                            }
                         }
                     }
                 }
@@ -289,6 +292,14 @@ fun GlassUsage(usage: Usage?, chat: String, window: String? = null, history: Usa
             }
         }
     }
+}
+
+/** One Usage row body: the clock ticks here, so only the countdown, the pace and the bar recompose each second. */
+@Composable
+private fun UsageLive(bar: UsageBar, usage: Usage?, memory: Pair<Long, Long>?, content: @Composable (UsageBar, Long) -> Unit) {
+    val tick by rememberNow(bar.pace != null || bar.key == "cache" || bar.detail.startsWith("resets in"))
+    val live = usage?.let { usageBars(it, tick, memory) }?.firstOrNull { it.key == bar.key } ?: bar
+    content(live, tick)
 }
 
 /** The shortest prompt cache life (Claude Code "5m"): an earlier chat last written longer ago has a cold cache. */
