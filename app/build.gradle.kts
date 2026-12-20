@@ -45,6 +45,7 @@ android {
         targetSdk = 37
         versionCode = appVersionCode
         versionName = appVersion
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
         buildConfigField("String", "COMMIT", "\"$buildCommit\"")
         buildConfigField("String", "CHANNEL", if (betaNumber != null) "\"beta\"" else "\"stable\"")
@@ -144,4 +145,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // The real org.json: the Android stub in unit tests returns empty values.
     testImplementation("org.json:json:20240303")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }

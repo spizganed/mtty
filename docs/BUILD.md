@@ -44,6 +44,7 @@ node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js   # the Nod
 bash tools/libghostty/build.sh host       # once: the host library that the terminal tests load
 sh gradlew :app:testDebugUnitTest :term:testDebugUnitTest
 sh scripts/docs-lint.sh                   # each path in the docs exists
+sh gradlew :app:connectedDebugAndroidTest # smoke tests of the mttyd client on the phone (app/src/androidTest); needs the Dev app's Linux system set up, else they skip
 ```
 
 The check workflow (`.github/workflows/check.yml`) runs the Rust and Node mttyd tests, the docs lint (with no path check) and the Kotlin unit tests (`:app` and `:term`, on x64: the terminal tests that need the arm64 host library from `tools/libghostty/build.sh host` skip there) on each push and pull request.
