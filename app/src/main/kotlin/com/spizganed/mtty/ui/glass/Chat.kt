@@ -742,7 +742,7 @@ private fun ChatImage(src: String, label: String, thumb: Boolean = false, max: D
 
 /**
  * All images of the chat, full screen. A swipe or the arrow buttons go to the next image.
- * Top right: Save (to Pictures/mtty) and Close.
+ * Top right: Save (to Pictures/mtty) and Close, as glass icon buttons.
  */
 @Composable
 internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit) {
@@ -753,7 +753,7 @@ internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit)
     // A zoomed image takes the drag for its pan, so the pager does not swipe.
     var zoomed by remember { mutableStateOf(false) }
     FadeDialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) { close ->
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed) { page ->
                 val src = sources[page]
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -784,7 +784,10 @@ internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit)
                     ViewerButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous image", enabled = pager.currentPage > 0) {
                         scope.launch { pager.animateScrollToPage(pager.currentPage - 1) }
                     }
-                    Text("${pager.currentPage + 1} / ${sources.size}", color = Color.White, fontSize = TextSize.body)
+                    Text(
+                        "${pager.currentPage + 1} / ${sources.size}", color = glassPalette().label, fontSize = TextSize.body,
+                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(glassPalette().group).padding(horizontal = Space.md, vertical = Space.sm),
+                    )
                     ViewerButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next image", enabled = pager.currentPage < sources.lastIndex) {
                         scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
                     }
@@ -863,20 +866,11 @@ private fun ZoomableImage(bitmap: ImageBitmap, label: String, active: Boolean, o
     )
 }
 
-/** A round 48 dp button on an accent disc, as the Send button: it shows on light and dark images (the user asked). */
+/** A glass squircle icon button ([GlassIconButton]); disabled it dims and takes no tap. */
 @Composable
 private fun ViewerButton(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val accent = glassPalette().accent
-    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.9f else 1f, GlassMotion.press(), label = "viewerPress")
-    val ground by androidx.compose.animation.animateColorAsState(if (enabled) accent else accent.copy(alpha = 0.35f), GlassMotion.fade(), label = "viewerGround")
-    val ink by androidx.compose.animation.animateColorAsState(if (enabled) Color.Black else Color.Black.copy(alpha = 0.5f), GlassMotion.fade(), label = "viewerInk")
-    Box(
-        Modifier.graphicsLayer { scaleX = scale; scaleY = scale }.size(48.dp).clip(CircleShape).background(ground)
-            .clickable(interaction, null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { Icon(icon, label, tint = ink) }
+    val alpha by animateFloatAsState(if (enabled) 1f else 0.35f, GlassMotion.fade(), label = "viewerAlpha")
+    GlassIconButton(icon, label, { if (enabled) onClick() }, Modifier.graphicsLayer { this.alpha = alpha })
 }
 
 /** Saves the image as PNG in Pictures/mtty. No permission is needed for the app's own files. */
