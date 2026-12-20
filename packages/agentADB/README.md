@@ -1,5 +1,7 @@
 # agentADB
 
+Lives in [github.com/spizganed/mtty](https://github.com/spizganed/mtty) under `tools/agentADB/`. The standalone repo is a read-only mirror; open issues and PRs at spizganed/mtty.
+
 **Drive an Android app from the command line, on a phone that a person also uses.**
 
 `pp` is a small shell tool on top of `adb`. It taps, types, waits, reads the screen as text and takes screenshots.

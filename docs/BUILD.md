@@ -14,7 +14,7 @@ This guide builds the app from a clean clone. The build runs on arm64 Linux: an 
 ## Steps
 
 ```sh
-git clone --recurse-submodules https://github.com/spizganed/mtty.git
+git clone https://github.com/spizganed/mtty.git
 cd mtty
 bash tools/libghostty/build.sh android   # the terminal core: app/src/main/jniLibs/arm64-v8a/libmtty-vt.so
 make -C tools/fastroot CC=gcc install-app # fastroot: libfastroot.so and the launcher
@@ -25,7 +25,6 @@ sh gradlew assembleDebug                  # app/build/outputs/apk/debug/mtty-deb
 ```
 
 With the cross compiler (`aarch64-linux-gnu-gcc`, the Makefile default), leave out `CC=gcc`.
-Cloned with no submodules? Run `git submodule update --init`.
 
 Run `sh setup/pack-mttyd.sh` again after each change in `mttyd-rs/` or `mttyd/`. `MTTYD_BIN=<file>` packs a binary built elsewhere (it must be static). Run the fastroot step again after a change in `tools/fastroot`.
 

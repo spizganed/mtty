@@ -43,7 +43,7 @@
 The build runs on arm64 Linux. `docs/BUILD.md` has the full guide. The short sequence:
 
 ```bash
-git clone --recurse-submodules https://github.com/spizganed/mtty && cd mtty
+git clone https://github.com/spizganed/mtty && cd mtty
 bash tools/libghostty/build.sh android      # the terminal core (libmtty-vt.so)
 make -C tools/fastroot install-app          # fastroot libraries
 sh tools/fetch-xvfb.sh                      # the X server of the desktop

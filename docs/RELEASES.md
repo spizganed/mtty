@@ -54,7 +54,11 @@ The Actions token cannot push a commit that changes a file in `.github/workflows
 
 `sh scripts/release.sh [--publish]`
 
-Local fallback on `beta`. Takes the version from `VERSION` and the notes from its section in `CHANGELOG.md`. Refuses a dirty work tree, a version that has a release, a HEAD that is not on `origin/beta`, and a `main` that is not behind HEAD. Builds the release APK, pushes HEAD to `main` (with `--publish`), and creates the release at HEAD (a draft without `--publish`).
+Local fallback on `beta`. Takes the version from `VERSION` and the notes from its section in `CHANGELOG.md`. Refuses a dirty work tree, a version that has a release, a HEAD that is not on `origin/beta`, and a `main` that is not behind HEAD. Builds the release APK, pushes HEAD to `main` (with `--publish`), pushes the mirrors, and creates the release at HEAD (a draft without `--publish`).
+
+## Mirrors
+
+`tools/fastroot/` and `tools/agentADB/` live in this repo. The repos `spizganed/fastroot` and `spizganed/agentADB` are read-only mirrors. With `--publish`, `scripts/release.sh` runs `git subtree split --prefix=<folder> HEAD` for each folder and pushes the result to `main` of its mirror. Only the local script does this: the Actions release pushes no mirrors, so run the script after an Actions release to update them. `term/` has no mirror: `spizganed/mtty-term` is archived. `tools/xvfb/` has none either: its releases still come from `spizganed/mtty-xvfb`, which `tools/fetch-xvfb.sh` downloads.
 
 ## scripts/beta.sh
 

@@ -14,7 +14,7 @@ files="$files $(ls local/*.md 2>/dev/null)"
 # Paths in backticks. Only a path that starts in a top-level folder or file of this repo counts (`docs/OLD.md`, `app/src/Main.kt`):
 # a runtime path, another repo or a URL is not checked. A bare name counts only when it ends in .md.
 tops=$(printf '%s\n' "$tracked" | cut -d/ -f1 | sort -u)
-# DOCS_LINT_NO_PATHS=1 (CI): no submodules and no built files are there, so the path check would fail on real paths.
+# DOCS_LINT_NO_PATHS=1 (CI): no built files are there, so the path check would fail on real paths.
 for f in $([ -n "$DOCS_LINT_NO_PATHS" ] || echo $files); do
   grep -o '`[^`]*`' "$f" | tr -d '`' | sort -u | while IFS= read -r t; do
     case "$t" in
@@ -29,7 +29,9 @@ for f in $([ -n "$DOCS_LINT_NO_PATHS" ] || echo $files); do
       *) continue ;;
     esac
     dir=$(dirname "$f")
-    if [ -e "$p" ] || [ -e "$dir/$p" ]; then continue; fi
+    # term/ and tools/<name>/ are projects with their own docs: their paths start at their own folder.
+    case "$f" in tools/*/*) proj=$(echo "$f" | cut -d/ -f1-2) ;; term/*) proj=term ;; *) proj=. ;; esac
+    if [ -e "$p" ] || [ -e "$dir/$p" ] || [ -e "$proj/$p" ]; then continue; fi
     case "$p" in */*) ;; *) printf '%s\n' "$tracked" | grep -q -E "(^|/)$(printf '%s' "$p" | sed 's/[.[\*^$/]/\\&/g')$" && continue ;; esac
     echo "docs-lint: $f: the path \`$t\` does not exist"
   done

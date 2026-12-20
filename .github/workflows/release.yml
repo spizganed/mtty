@@ -23,8 +23,6 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: false
 
       - name: Validate version and changelog
         run: |
@@ -87,7 +85,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: true
           fetch-depth: 0
 
       - uses: actions/download-artifact@v4
