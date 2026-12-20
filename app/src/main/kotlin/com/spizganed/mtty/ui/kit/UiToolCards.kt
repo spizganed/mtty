@@ -394,8 +394,9 @@ internal fun UiShells(shells: List<ChatItem.Tool>) {
     val p = uiPalette()
     val mono = UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
     val now by rememberNow(shells.isNotEmpty())
+    val hasMonitor = shells.any { isMonitorTool(it) || it.name == "CronCreate" }
     Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
-        Text("In the Background", style = UiTokens.headline, color = p.label)
+        Text(if (hasMonitor) "Monitors & Tasks" else "In the Background", style = UiTokens.headline, color = p.label)
         Text(
             if (shells.size == 1) "1 task runs now. Tap it for the whole text." else "${shells.size} tasks run now. Tap one for the whole text.",
             Modifier.padding(top = Space.xxs, bottom = UiTokens.gap), style = UiTokens.footnote, color = p.secondary,
@@ -429,7 +430,17 @@ internal fun UiShells(shells: List<ChatItem.Tool>) {
                                 Text(what, style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             // The timer: how long it runs, or the next run of a scheduled job. Tabular digits, so it does not jitter.
-                            taskClock(t, now * 1000)?.let { Text(it, style = UiTokens.footnote.copy(fontFeatureSettings = "tnum"), color = p.secondary, maxLines = 1) }
+                            taskClock(t, now * 1000)?.let { clock ->
+                                val timed = isMonitorTool(t) || t.name == "CronCreate"
+                                Text(
+                                    clock,
+                                    Modifier.clip(RoundedCornerShape(50))
+                                        .background((if (timed) p.accent else p.label).copy(alpha = 0.12f))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    style = UiTokens.caption1.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Medium),
+                                    color = if (timed) p.accent else p.secondary, maxLines = 1,
+                                )
+                            }
                             ToolState(running = true, error = false, open = open, p = p)
                         }
                         // Every text is in the same inset box; open, each one is selectable and wraps in its box.

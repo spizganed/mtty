@@ -533,12 +533,13 @@ class Mttyd(private val url: String) {
      * stay: the one used longest ago goes first ([pics]), and a screen that shows it again asks again ([rememberPic]).
      */
     val images = mutableStateMapOf<String, Pic>()
+    private val imageMtimes = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val pics = PicBudget(PIC_COUNT, PIC_BYTES)
 
     /** A decoded picture (or its error) came: it goes into [images], and the oldest pictures over the budget go out. */
     private fun putPic(src: String, pic: Pic, bytes: Long) {
         images[src] = pic
-        if (pic is Pic.Ready) pics.put(src, bytes).forEach { images.remove(it) } else pics.remove(src)
+        if (pic is Pic.Ready) pics.put(src, bytes).forEach { images.remove(it); imageMtimes.remove(it) } else { pics.remove(src); imageMtimes.remove(src) }
     }
 
     /** The storage screen: the scanned folder and the build caches. */
@@ -743,6 +744,8 @@ class Mttyd(private val url: String) {
                 // Decode images here, off the main thread.
                 if (m.optString("t") == "image") {
                     val src = m.optString("src")
+                    if (m.optBoolean("unchanged")) return
+                    if (m.has("mtime") && !m.isNull("mtime")) imageMtimes[src] = m.getLong("mtime")
                     val pic = try {
                         if (m.has("data")) decode(m.getString("data"), if (src in iconSrcs) ICON_PX else 2048) else Pic.Failed(m.optString("error"))
                     } catch (e: Exception) { Pic.Failed("not a readable image") } catch (e: OutOfMemoryError) { Pic.Failed("image too large") }
@@ -1414,9 +1417,16 @@ class Mttyd(private val url: String) {
     /** Asks mttyd for a project icon once (small decode); the result lands in [images] like [image]. */
     fun icon(src: String) { iconSrcs.add(src); image(src) }
 
-    /** Asks mttyd for an image once. The result lands in [images]. */
+    /** Asks mttyd for an image; if already cached, keeps it visible while revalidating by mtime. */
     fun image(src: String) {
-        if (src in images) { pics.touch(src); return }
+        val existing = images[src]
+        if (existing is Pic.Loading) return
+        if (existing is Pic.Ready) {
+            pics.touch(src)
+            val mt = imageMtimes[src] ?: return
+            send("image", "src" to src, "mtime" to mt)
+            return
+        }
         images[src] = Pic.Loading
         send("image", "src" to src)
     }

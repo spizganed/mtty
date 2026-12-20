@@ -9,8 +9,11 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 ## 2.2.5
 
 - Thinking row in chats, subagents, and New Chat now uses the **Wave** mark (`WorkingMark`) instead of the generic 2D loading circle.
+- Animated UI icons: rotating `Attach +`, crossfading `Send ↔ Stop` with subtle Stop pulse while running, pulsing `Subagents` badge/icon when working.
+- Monitors & Tasks sheet now labels timed monitors cleanly with an accent tabular-digit timer pill.
+- Fixed stale image cache: `Mttyd` now revalidates cached images by `mtime` so overwritten files refresh without serving old bitmaps.
 - Defaults now match the standard setup: `OLED` theme, `Compact` chat text, `Normal` chat font, `Compact` tool steps, `Collapse Thinking` off, `Quick Reactions` on, `Agents Offer Project Icons` off, and `Wave` spinner.
-- Docs: refreshed README and website screenshots (including a live chat showcase), archived legacy design docs under `docs/archive/`, and added standalone `tools/mock-acp.py`.
+- Docs: refreshed README and website screenshots (including a perfected live `chat.png`), archived legacy design docs under `docs/archive/`, and added standalone `tools/mock-acp.py`.
 
 ## 2.2.4
 

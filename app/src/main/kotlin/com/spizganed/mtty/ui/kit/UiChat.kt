@@ -19,6 +19,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -259,9 +261,19 @@ fun UiChat(
                         subagents.size == 1 -> "Open the subagent"
                         else -> "Subagents: ${subagents.size} done"
                     }
-                    Box {
-                        UiIconButton(Icons.Rounded.SmartToy, label, { if (subagents.size == 1) subagentOpen = subagents.first().tool else subagentsOpen = true })
-                        if (workingSubagents > 0) UiCountBadge(workingSubagents)
+                    val subPulse = if (workingSubagents > 0 && !Motion.reduced()) {
+                        androidx.compose.animation.core.rememberInfiniteTransition(label = "subPulse").animateFloat(
+                            0.90f, 1.06f,
+                            androidx.compose.animation.core.infiniteRepeatable(
+                                androidx.compose.animation.core.tween(850),
+                                androidx.compose.animation.core.RepeatMode.Reverse,
+                            ),
+                            label = "subScale",
+                        ).value
+                    } else 1f
+                    Box(Modifier.graphicsLayer { scaleX = subPulse; scaleY = subPulse }) {
+                        UiIconButton(Icons.Rounded.SmartToy, label, { if (subagents.size == 1) subagentOpen = subagents.first().tool else subagentsOpen = true }, tint = if (workingSubagents > 0) p.accent else null)
+                        if (workingSubagents > 0) UiCountBadge(workingSubagents, accent = true)
                     }
                 }
             }

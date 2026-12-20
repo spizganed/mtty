@@ -25,6 +25,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -159,10 +160,12 @@ internal fun UiComposer(
                 )
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            var attachTurn by remember { mutableStateOf(0f) }
+            val attachAngle by androidx.compose.animation.core.animateFloatAsState(attachTurn, UiMotion.settle(), label = "attachTurn")
             Box(
-                Modifier.pressScale().size(BOX_BUTTON).clip(CircleShape).clickable(role = Role.Button, onClick = pick).semantics { contentDescription = "Attach a file" },
+                Modifier.pressScale().size(BOX_BUTTON).clip(CircleShape).clickable(role = Role.Button) { attachTurn += 90f; pick() }.semantics { contentDescription = "Attach a file" },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Add, null, Modifier.size(22.dp), tint = p.secondary) }
+            ) { Icon(Icons.Rounded.Add, null, Modifier.size(22.dp).graphicsLayer { rotationZ = attachAngle }, tint = p.secondary) }
             // The model pill: the model, the effort, then the permission mode in a colour (bypass red).
             // The rest of the row: the pill sits at its start, so a long model name ends in "…" only when the row is full.
             Box(Modifier.weight(1f)) { androidx.compose.animation.AnimatedVisibility(
@@ -235,7 +238,22 @@ internal fun UiComposer(
                             }
                         }.semantics { contentDescription = if (stop) "Stop" else "Send" },
                     contentAlignment = Alignment.Center,
-                ) { Icon(if (stop) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = if (stop) MaterialTheme.colorScheme.error else p.accentText) }
+                ) {
+                    val stopPulse = if (stop && !Motion.reduced()) {
+                        androidx.compose.animation.core.rememberInfiniteTransition(label = "stopPulse").animateFloat(
+                            0.86f, 1.0f,
+                            androidx.compose.animation.core.infiniteRepeatable(
+                                androidx.compose.animation.core.tween(650),
+                                androidx.compose.animation.core.RepeatMode.Reverse,
+                            ),
+                            label = "stopScale",
+                        ).value
+                    } else 1f
+                    androidx.compose.animation.Crossfade(stop, animationSpec = UiMotion.fade(), label = "sendStop") { isStop ->
+                        if (isStop) Icon(Icons.Rounded.Stop, null, Modifier.size(20.dp).graphicsLayer { scaleX = stopPulse; scaleY = stopPulse }, tint = MaterialTheme.colorScheme.error)
+                        else Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = p.accentText)
+                    }
+                }
             }
             }
         }
