@@ -925,7 +925,7 @@ private fun StartingChat(text: String, images: List<String>, harness: String, mt
             )
         }
         Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "Starting ${harnessLabel(harness)}" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            WorkingSpinner(22)
+            WorkingMark(22.dp)
             ShimmerText("Starting ${harnessLabel(harness)}", style = UiTokens.subhead, color = p.secondary)
         }
     }

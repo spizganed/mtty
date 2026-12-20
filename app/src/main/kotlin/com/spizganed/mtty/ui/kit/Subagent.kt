@@ -261,7 +261,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                 }
                 if (steps != null && steps.found && !steps.done) item(key = "working") {
                     Row(uiItem().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        WorkingSpinner(18)
+                        WorkingMark(18.dp)
                         Text("Working…", style = UiTokens.footnote, color = p.secondary)
                     }
                 }

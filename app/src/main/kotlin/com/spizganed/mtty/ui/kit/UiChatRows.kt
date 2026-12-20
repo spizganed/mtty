@@ -249,7 +249,7 @@ internal fun UiWorkingRow(items: List<ChatItem>, working: Working?, busy: Boolea
             exit = fadeOut(UiMotion.fade()) + androidx.compose.animation.shrinkVertically(UiMotion.settle()),
         ) {
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) { contentDescription = "Working" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                WorkingSpinner(22)
+                WorkingMark(22.dp)
                 // Why the agent waits: a failed request that goes again, with its cause and the time to the next try. An agent
                 // that reports no retries (Antigravity, Cursor, Hermes, DeepSeek) still gets a cause while the phone is offline.
                 val online by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).syncNetwork.online.collectAsState()

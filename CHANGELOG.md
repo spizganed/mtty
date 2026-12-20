@@ -6,6 +6,12 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 2.2.5
+
+- Thinking row in chats, subagents, and New Chat now uses the **Wave** mark (`WorkingMark`) instead of the generic 2D loading circle.
+- Defaults now match the standard setup: `OLED` theme, `Compact` chat text, `Normal` chat font, `Compact` tool steps, `Collapse Thinking` off, `Quick Reactions` on, `Agents Offer Project Icons` off, and `Wave` spinner.
+- Docs: refreshed README and website screenshots (including a live chat showcase), archived legacy design docs under `docs/archive/`, and added standalone `tools/mock-acp.py`.
+
 ## 2.2.4
 
 - Thinking animation: new faster **Wave** mark is now the default, with `Sphere`, `Yarn`, `Laser`, `Knot`, `Cube`, and `Lattice` as optional choices in Settings, Appearance.
