@@ -182,6 +182,17 @@ internal fun folderInitials(name: String): String {
     }
 }
 
+/** The face of a bubble from a project icon: [pic] fills the inner two thirds of an adaptive icon (Android masks the rest) on dark. */
+fun iconBitmap(pic: android.graphics.Bitmap, size: Int): android.graphics.Bitmap {
+    val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    canvas.drawColor(0xFF111111.toInt())
+    val inset = size / 6
+    val src = minOf(pic.width, pic.height).let { s -> android.graphics.Rect((pic.width - s) / 2, (pic.height - s) / 2, (pic.width + s) / 2, (pic.height + s) / 2) }
+    canvas.drawBitmap(pic.copy(android.graphics.Bitmap.Config.ARGB_8888, false), src, android.graphics.Rect(inset, inset, size - inset, size - inset), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+    return bmp
+}
+
 /**
  * The face of a bubble: a dark circle with a ring in the colour of the folder (the user tells the projects apart by it) and the
  * mark of the agent in the middle. No text (the user asked). An agent with no mark shows the initials of the folder instead.

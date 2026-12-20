@@ -3,6 +3,7 @@ import com.spizganed.mtty.ui.glass.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.ui.settings.*
+import androidx.compose.ui.graphics.asAndroidBitmap
 import com.spizganed.mtty.daemon.*
 import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
@@ -436,7 +437,13 @@ object Notify {
     private fun bubble(context: Context, b: Notification.Builder, session: String, text: String, harness: String?, expand: Boolean = false, suppress: Boolean = expand, path: String? = null) {
         // Each session is a person of its own: the agent and its folder ("Claude Code · QuickBuds"). The face is the project (its initials
         // and colour, projectBitmap), so two bubbles of one agent differ at a glance.
-        val icon = android.graphics.drawable.Icon.createWithAdaptiveBitmap(projectBitmap(brandOfHarness(harness ?: ""), path?.let { folderName(it) }, 288))
+        // A project with its own icon (Project.icon) shows that. Not loaded yet: it loads now for the next alert, this one keeps the agent face.
+        val m = (context.applicationContext as App).mttyd
+        val src = projectIconAt(m.projects.value, path)
+        val pic = src?.let { m.images[it] } as? Pic.Ready
+        if (src != null && pic == null) m.icon(src)
+        val face = pic?.let { iconBitmap(it.bitmap.asAndroidBitmap(), 288) } ?: projectBitmap(brandOfHarness(harness ?: ""), path?.let { folderName(it) }, 288)
+        val icon = android.graphics.drawable.Icon.createWithAdaptiveBitmap(face)
         val name = sessionTitle(harness, path) ?: session
         val person = android.app.Person.Builder().setKey(session).setName(name).setIcon(icon).build()
         val shortcut = android.content.pm.ShortcutInfo.Builder(context, session)
