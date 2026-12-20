@@ -48,11 +48,11 @@ class TaskClockTest {
         assertEquals("in 3 min", taskClock(ChatItem.Tool("5", "CronCreate", mapOf("next" to (now + 180_000).toString())), now, zone))
         assertNull(taskClock(ChatItem.Tool("4", "Monitor", emptyMap()), now, zone))
         // Monitor with timeout_ms, Bash sleep, ScheduleWakeup, and one-shot agy schedule with ts + next:
-        assertEquals("10 s · ends 10:04:10", taskClock(ChatItem.Tool("6", "Monitor", mapOf("timeout_ms" to "60000"), ts = now - 10_000), now, zone))
-        assertEquals("10 s · ends 10:03:40", taskClock(ChatItem.Tool("7", "Bash", mapOf("command" to "cd /tmp && sleep 30"), ts = now - 10_000), now, zone))
-        assertEquals("10 s · ends 10:06:10", taskClock(ChatItem.Tool("10", "Bash", mapOf("command" to "cargo test", "timeout" to "180000"), ts = now - 10_000), now, zone))
-        assertEquals("10 s · ends 10:05:10", taskClock(ChatItem.Tool("8", "ScheduleWakeup", mapOf("delaySeconds" to "120"), ts = now - 10_000), now, zone))
-        assertEquals("10 s · ends 10:04:10", taskClock(ChatItem.Tool("9", "CronCreate", mapOf("next" to (now + 50_000).toString(), "recurring" to "false"), ts = now - 10_000), now, zone))
+        assertEquals("00:10/01:00", taskClock(ChatItem.Tool("6", "Monitor", mapOf("timeout_ms" to "60000"), ts = now - 10_000), now, zone))
+        assertEquals("00:10/00:30", taskClock(ChatItem.Tool("7", "Bash", mapOf("command" to "cd /tmp && sleep 30"), ts = now - 10_000), now, zone))
+        assertEquals("00:10/03:00", taskClock(ChatItem.Tool("10", "Bash", mapOf("command" to "cargo test", "timeout" to "180000"), ts = now - 10_000), now, zone))
+        assertEquals("00:10/02:00", taskClock(ChatItem.Tool("8", "ScheduleWakeup", mapOf("delaySeconds" to "120"), ts = now - 10_000), now, zone))
+        assertEquals("00:10/01:00", taskClock(ChatItem.Tool("9", "CronCreate", mapOf("next" to (now + 50_000).toString(), "recurring" to "false"), ts = now - 10_000), now, zone))
     }
 
     @Test fun sleepAndMonitorDetection() {

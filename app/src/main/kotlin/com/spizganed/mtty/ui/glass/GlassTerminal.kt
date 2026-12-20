@@ -310,7 +310,7 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                     LogoHead(22, p.label)
                     Text("mtty", Modifier.weight(1f), style = GlassTokens.title2, color = p.label)
                     GlassIconButton(Icons.Rounded.Search, "Search chats", { searching = !searching; if (!searching) query = "" }, tint = if (searching) p.accent else null)
-                    GlassMenuIconButton("Close menu", unreadCount(tabs, current), close, inDrawer = true)
+                    Spacer(Modifier.size(GlassTokens.hit))
                 }
                 if (searching) GlassSearchField(query, { query = it }, Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = Space.sm), placeholder = "Search chats")
                 if (nav != null && !searching) DrawerShortcuts(nav, page, desktopRow, prefs, close)
@@ -363,6 +363,21 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                     }
                 }
                 if (nav != null) DrawerFoot(page, nav, close)
+            }
+            // One menu button moves with the drawer from the top bar's left spot to the drawer header's right spot.
+            val marginPx = with(density) { GlassTokens.margin.toPx() }
+            val hitPx = with(density) { GlassTokens.hit.toPx() }
+            val closedY = with(density) { MENU_TOP.toPx() }
+            val openY = with(density) { (8.dp + GlassTokens.gap).toPx() }
+            Box(
+                Modifier.statusBarsPadding().graphicsLayer {
+                    val progress = (1f + slide.value).coerceIn(0f, 1f)
+                    val openX = (panelPx - marginPx - hitPx).coerceAtLeast(marginPx)
+                    translationX = marginPx + (openX - marginPx) * progress
+                    translationY = closedY + (openY - closedY) * progress
+                },
+            ) {
+                GlassMenuIconButton("Close menu", unreadCount(tabs, current), close, inDrawer = true)
             }
         }
     }

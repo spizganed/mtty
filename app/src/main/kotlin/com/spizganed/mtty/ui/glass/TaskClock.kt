@@ -70,22 +70,32 @@ internal fun formatExpiry(expiryMs: Long, now: Long, zone: ZoneId = ZoneId.syste
 }
 
 /**
- * The time of a background task or monitor (the timer of the pill, card, and sheet). A shell or a monitor shows how long it
- * runs (`42 s`, `12:05`, `1 h 05 min`) plus its expiry time (`ends 14:07:30`) when stated. A one-shot scheduled job with a
- * start time shows both elapsed and expiry; a recurring cron shows its next run (`in 3 min`, `at 14:07`, `Mon 09:00`).
+ * The time of a background task or monitor (the timer of the pill, card, and sheet). When an expiry is stated it uses the compact
+ * `01:10/02:10` form (elapsed / total); else elapsed alone (`42 s`, `12:05`, `1 h 05 min`). A recurring cron shows its next run.
  */
 internal fun taskClock(t: ChatItem.Tool, now: Long, zone: ZoneId = ZoneId.systemDefault()): String? {
     if (t.name == "CronCreate") {
         val nextMs = taskExpiryMs(t, now, zone) ?: return null
         val recurring = t.input["recurring"] == "true" || !t.input["cron"].isNullOrBlank()
-        if (t.ts != null && !recurring) {
-            return "${taskElapsed(now - t.ts)} · ${formatExpiry(nextMs, now, zone)}"
+        if (t.ts != null && !recurring && nextMs > t.ts) {
+            return "${compactDuration(now - t.ts)}/${compactDuration(nextMs - t.ts)}"
         }
         return nextRun(ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(nextMs), zone), now)
     }
-    val elapsed = t.ts?.let { taskElapsed(now - it) } ?: return null
-    val expiry = taskExpiryMs(t, now, zone)?.let { formatExpiry(it, now, zone) }
-    return if (expiry != null) "$elapsed · $expiry" else elapsed
+    val start = t.ts ?: return null
+    val expiryMs = taskExpiryMs(t, now, zone)
+    return if (expiryMs != null && expiryMs > start) {
+        "${compactDuration(now - start)}/${compactDuration(expiryMs - start)}"
+    } else {
+        taskElapsed(now - start)
+    }
+}
+
+/** Compact clock duration (`MM:SS`, or `H:MM:SS` at an hour or more) for [taskClock]. */
+private fun compactDuration(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return if (s < 3600) "%02d:%02d".format(s / 60, s % 60)
+    else "%d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60)
 }
 
 /** How long a task runs, in the form of [taskClock]. */

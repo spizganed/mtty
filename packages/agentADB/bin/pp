@@ -226,7 +226,7 @@ case "$cmd" in
           curl -fsSL -o "$jar" "https://github.com/Genymobile/scrcpy/releases/download/v$ver/scrcpy-server-v$ver" || { rm -f "$jar"; echo "pp: could not download scrcpy-server" >&2; exit 4; }
         fi
         rm -f "$OUT/display" "$OUT/display.sf"
-        nohup node "$HERE/../lib/hidden.js" "$jar" "${2:-1080x2400/420}" "$OUT" >"$OUT/hidden.log" 2>&1 &
+        setsid nohup node "$HERE/../lib/hidden.js" "$jar" "${2:-1080x2400/420}" "$OUT" >"$OUT/hidden.log" 2>&1 < /dev/null &
         echo $! > "$OUT/hidden.pid"
         for _ in $(seq 40); do [ -s "$OUT/display" ] && { : > "$OUT/display.want"; echo "display $(cat "$OUT/display")"; exit 0; }; sleep 1; done
         echo "pp: the hidden display did not start (see $OUT/hidden.log)" >&2; exit 4 ;;
@@ -248,7 +248,7 @@ case "$cmd" in
         sfs() { adb shell dumpsys SurfaceFlinger --display-id | command grep 'displayName="mtty-vd"' | command grep -o '^Display [0-9]*' | command grep -o '[0-9]*'; }
         before=$(sfs | tr '\n' ' ')
         # Flags 0x1449: public, own content only, touch, trusted, always unlocked.
-        nohup adb shell "CLASSPATH=/data/local/tmp/pp-locked.dex exec app_process / LockedDisplay $id $w $h $dpi 15449 pp-tag-${TAG:-main}" >"$OUT/locked.log" 2>&1 &
+        setsid nohup adb shell "CLASSPATH=/data/local/tmp/pp-locked.dex exec app_process / LockedDisplay $id $w $h $dpi 15449 pp-tag-${TAG:-main}" >"$OUT/locked.log" 2>&1 < /dev/null &
         echo $! > "$OUT/locked.pid"
         for _ in $(seq 30); do
           d=$(command grep -o '^display [0-9]*' "$OUT/locked.log" 2>/dev/null | command grep -o '[0-9]*')
