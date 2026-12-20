@@ -9,10 +9,10 @@
 `mtty` runs a real Linux userland on Android (no root required) paired with a fast Rust daemon (`mttyd`) and a native Jetpack Compose OLED interface. Launch, manage, and delegate work across multiple CLI coding agents—Claude Code, Antigravity, Codex, OpenCode, Oh My Pi, pi, Cursor, Grok, Hermes, and DeepSeek—from one place.
 
 <p align="center">
+  <img src="docs/img/chat.png" width="24%" alt="Real agent chat session in mtty">
   <img src="docs/img/newchat.png" width="24%" alt="New Chat home screen">
   <img src="docs/img/drawer.png" width="24%" alt="Sessions drawer">
   <img src="docs/img/appearance.png" width="24%" alt="Appearance screen with live chat preview">
-  <img src="docs/img/settings.png" width="24%" alt="Settings">
 </p>
 
 ---
