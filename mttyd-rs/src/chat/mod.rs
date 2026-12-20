@@ -1,4 +1,4 @@
-//! Chats: the `claude -p` stream-json driver (chat only), the bridges that speak the same stream (acp-bridge, pi-rpc-bridge),
+//! Chats: the `claude -p` stream-json driver (chat only), the bridges that speak the same stream (acp-bridge, pi-bridge),
 //! the queue, permissions and prompts, the chat feed of each session, and messages to terminal windows.
 //! Port of headless.js, fifo.js, permission.js, local-commands.js, chatfeed.js, transcript.js, text.js, tools.js,
 //! attachments.js, sessionstate.js, notices.js, titles.js and the chat parts of server.js.

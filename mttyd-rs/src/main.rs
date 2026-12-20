@@ -9,6 +9,7 @@ mod delegates;
 mod fastnode;
 mod harness;
 mod history;
+mod pi_bridge;
 mod ptyhost;
 mod screen;
 mod settings;

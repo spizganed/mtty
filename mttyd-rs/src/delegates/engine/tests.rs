@@ -7,9 +7,11 @@ fn tmp(name: &str) -> PathBuf {
     d
 }
 
-fn node_dir() -> Option<PathBuf> {
-    let d = PathBuf::from("/root/projects/mtty/mtty/mttyd");
-    d.join("pi-rpc-bridge.mjs").exists().then_some(d)
+/// The built mttyd (`cargo build`), when it has `pi-bridge`: a delegate runs the bridge as its own process.
+fn mttyd_bin() -> Option<PathBuf> {
+    let b = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/debug/mttyd");
+    let out = Command::new(&b).arg("pi-bridge").env_clear().output().ok()?;
+    String::from_utf8_lossy(&out.stdout).contains("needs MTTY_PI_SCRIPT").then_some(b)
 }
 
 #[test]
@@ -90,7 +92,7 @@ fn delegate_command_claude_acp_and_pi() {
     std::fs::write(&fake, "").unwrap();
     let pi = delegate_command("pi", &with("x", &|o| { o.effort = Some("high".into()); o.work = Some("/w".into()); o.program = Some(fake.display().to_string()); }), &e).unwrap();
     assert_eq!(pi.kind, "pi");
-    assert!(pi.args[0].ends_with("pi-rpc-bridge.mjs"));
+    assert_eq!(pi.args, vec!["pi-bridge"]);
     assert_eq!(pi.env["MTTY_PI_SESSIONS"], "/w/pi");
     assert_eq!(pi.env["MTTY_PI_THINKING"], "high");
 
@@ -246,8 +248,9 @@ fn run_delegate_spawn_error_ends_the_run() {
 }
 
 #[test]
-fn run_delegate_drives_pi_through_pi_rpc_bridge() {
-    let Some(dir) = node_dir() else { return };
+fn run_delegate_drives_pi_through_pi_bridge() {
+    let Some(exe) = mttyd_bin() else { return };
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../mttyd");
     if Command::new("node").arg("--version").output().is_err() {
         return;
     }
@@ -256,7 +259,7 @@ fn run_delegate_drives_pi_through_pi_rpc_bridge() {
     let mut o = RunOpts::new("s1", "del-pi", "pi", "hello", &root.display().to_string());
     o.root = root.clone();
     o.program = Some(fake.clone());
-    o.bridge_dir = Some(dir.clone());
+    o.bridge_exe = Some(exe.clone());
     o.grace_ms = 500;
     let res = run_delegate(o).unwrap().wait();
     assert_eq!(res.error, None);
@@ -268,7 +271,7 @@ fn run_delegate_drives_pi_through_pi_rpc_bridge() {
     let mut o = RunOpts::new("s1", "del-pf", "pimono", "fail now", &root.display().to_string());
     o.root = root.clone();
     o.program = Some(fake);
-    o.bridge_dir = Some(dir);
+    o.bridge_exe = Some(exe);
     o.grace_ms = 500;
     let res = run_delegate(o).unwrap().wait();
     assert!(res.error.unwrap_or_default().contains("429"));

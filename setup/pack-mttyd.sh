@@ -1,7 +1,7 @@
 #!/bin/sh
 # Packs mttyd for the app into an uncompressed tar (the APK packer unpacks .gz assets): app/src/main/assets/mttyd.tar.
-# Contents: the static Rust binary (mttyd-rs), the PTY host and the C hook (mttyd/prebuilt), pi-rpc-bridge.mjs (pi and
-# Oh My Pi chat only stay in Node), mtty-as-user.sh, and the folders shell, modules, desktop and help.
+# Contents: the static Rust binary (mttyd-rs), the PTY host and the C hook (mttyd/prebuilt),
+# mtty-as-user.sh, and the folders shell, modules, desktop and help.
 # MTTYD_BIN=<file> packs a binary built elsewhere (the CI build); else this script builds it for aarch64 musl.
 # Run it after a change to mttyd-rs or mttyd/, before the app build.
 set -eu
@@ -16,7 +16,7 @@ fi
 if file "$BIN" | grep -q dynamically; then echo "pack-mttyd: $BIN is not static" >&2; exit 1; fi
 W=$(mktemp -d)
 cp "$BIN" "$W/mttyd"
-cp mttyd/prebuilt/mtty-ptyhost mttyd/pi-rpc-bridge.mjs mttyd/mtty-as-user.sh "$W/"
+cp mttyd/prebuilt/mtty-ptyhost mttyd/mtty-as-user.sh "$W/"
 cp -r mttyd/shell mttyd/modules mttyd/desktop mttyd/help "$W/"
 # The module scripts also go into the APK assets (a build copy, not tracked: mttyd/modules is the one source).
 mkdir -p app/src/main/assets/modules

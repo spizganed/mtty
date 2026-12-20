@@ -28,7 +28,7 @@ pub fn delegates_dir() -> PathBuf {
     home().join(".local/share/mtty/delegates")
 }
 
-/// The folder of the mttyd resources: the guides, pi-rpc-bridge.mjs.
+/// The folder of the mttyd resources: the guides.
 pub fn mttyd_dir() -> PathBuf {
     std::env::var("MTTYD_DIR").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("/opt/mtty/mttyd"))
 }
@@ -225,8 +225,8 @@ pub struct CmdOpts {
     pub work: Option<PathBuf>,
     /// The program instead of the default (tests).
     pub program: Option<String>,
-    /// The folder of pi-rpc-bridge.mjs (default: `mttyd_dir()`).
-    pub bridge_dir: Option<PathBuf>,
+    /// The mttyd binary that runs a bridge (default: this one; the tests give the built binary).
+    pub bridge_exe: Option<PathBuf>,
 }
 
 /// The env of a chat-only window that a delegate must not take over from its parent.
@@ -238,7 +238,7 @@ fn bridge_env(k: &str) -> bool {
 /// Builds the command for delegating to [harness]. Each delegate talks a structured protocol, never the text of a TUI:
 /// - claude: the real `claude -p --output-format stream-json`; its stdout lines are the transcript.
 /// - acp (Antigravity, Hermes, OpenCode, Codex): `mttyd acp-bridge`, the bridge of a chat-only window.
-/// - pi (pi, Oh My Pi): pi-rpc-bridge.mjs (kept in Node).
+/// - pi (pi, Oh My Pi): `mttyd pi-bridge`.
 /// Both bridges take stream-json user messages on stdin and send stream events on stdout, as `claude -p` does.
 pub fn delegate_command(harness: &str, o: &CmdOpts, env_in: &[(String, String)]) -> Result<Cmd, String> {
     let h = harness.to_lowercase();
@@ -298,7 +298,7 @@ pub fn delegate_command(harness: &str, o: &CmdOpts, env_in: &[(String, String)])
         if let Some(l) = level {
             env.insert("MTTY_PI_THINKING".into(), l.into());
         }
-        return Ok(Cmd { kind: "pi", bin: "node".into(), args: vec![o.bridge_dir.clone().unwrap_or_else(mttyd_dir).join("pi-rpc-bridge.mjs").display().to_string()], stdin: user_line, env, source: Some(source) });
+        return Ok(Cmd { kind: "pi", bin: bridge_exe(o), args: vec!["pi-bridge".into()], stdin: user_line, env, source: Some(source) });
     }
 
     if !ACP.contains(&h.as_str()) {
@@ -322,8 +322,12 @@ pub fn delegate_command(harness: &str, o: &CmdOpts, env_in: &[(String, String)])
     if let Some(l) = level {
         env.insert("MTTY_AGY_EFFORT".into(), l.into());
     }
-    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "mttyd".into());
-    Ok(Cmd { kind: "acp", bin: exe, args: vec!["acp-bridge".into()], stdin: user_line, env, source: Some(work) })
+    Ok(Cmd { kind: "acp", bin: bridge_exe(o), args: vec!["acp-bridge".into()], stdin: user_line, env, source: Some(work) })
+}
+
+/// The program of a bridge: the running mttyd (its subcommands `acp-bridge` and `pi-bridge`).
+fn bridge_exe(o: &CmdOpts) -> String {
+    o.bridge_exe.clone().or_else(|| std::env::current_exe().ok()).map(|p| p.display().to_string()).unwrap_or_else(|| "mttyd".into())
 }
 
 // ---------------------------------------------------------------- transcript lines
@@ -563,13 +567,13 @@ pub struct RunOpts {
     pub cwd: String,
     pub root: PathBuf,
     pub program: Option<String>,
-    pub bridge_dir: Option<PathBuf>,
+    pub bridge_exe: Option<PathBuf>,
     pub grace_ms: u64,
 }
 
 impl RunOpts {
     pub fn new(session: &str, id: &str, harness: &str, prompt: &str, cwd: &str) -> RunOpts {
-        RunOpts { session: session.into(), id: id.into(), harness: harness.into(), prompt: prompt.into(), role: String::new(), model: None, effort: None, cwd: cwd.into(), root: delegates_dir(), program: None, bridge_dir: None, grace_ms: 2000 }
+        RunOpts { session: session.into(), id: id.into(), harness: harness.into(), prompt: prompt.into(), role: String::new(), model: None, effort: None, cwd: cwd.into(), root: delegates_dir(), program: None, bridge_exe: None, grace_ms: 2000 }
     }
 }
 
@@ -696,7 +700,7 @@ pub fn run_delegate(o: RunOpts) -> Result<Run, String> {
     let log_file = dir.join(format!("{}.jsonl", o.id));
     let work = dir.join(format!("{}.run", o.id));
     let env_in: Vec<(String, String)> = std::env::vars().collect();
-    let cmd = delegate_command(&o.harness, &CmdOpts { prompt: o.prompt.clone(), model: o.model.clone(), effort: o.effort.clone(), home: None, work: Some(work), program: o.program.clone(), bridge_dir: o.bridge_dir.clone() }, &env_in)?;
+    let cmd = delegate_command(&o.harness, &CmdOpts { prompt: o.prompt.clone(), model: o.model.clone(), effort: o.effort.clone(), home: None, work: Some(work), program: o.program.clone(), bridge_exe: o.bridge_exe.clone() }, &env_in)?;
     if let Some(s) = &cmd.source {
         std::fs::create_dir_all(s).map_err(|e| e.to_string())?;
     }

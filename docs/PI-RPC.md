@@ -4,13 +4,13 @@ How mtty runs pi (`pimono`) and Oh My Pi (`omp`) with no terminal screen. Source
 
 ## The parts
 
-- `mttyd/pi-rpc-bridge.mjs` runs `<omp.sh|pimono.sh> --mode rpc --session-dir "$MTTY_STATUS.pi"` (plus `--model`, `--thinking`, `-c`). It emits the Claude `stream-json` shape to mttyd (`pi_headless_command` in `agents/commands.rs`).
+- `mttyd pi-bridge` (`mttyd-rs/src/pi_bridge/`) runs `<omp.sh|pimono.sh> --mode rpc --session-dir "$MTTY_STATUS.pi"` (plus `--model`, `--thinking`, `-c`). It emits the Claude `stream-json` shape to mttyd (`pi_headless_command` in `agents/commands.rs`).
 - The chat is the session file that pi writes to the session folder of the window. History and chat only read the same store (`pi_items` in `history/items.rs`).
 - Live text and usage come from the bridge stdout stream (`StreamState` in `chat/headless.rs`). Terminal mode runs as a plain terminal with no extension.
 
 ## The stream
 
-pi writes JSON records, one for each line. Only LF ends a record: Node `readline` also ends a line at U+2028 and U+2029, which JSON allows in a string, so the bridge splits by hand (`lfRecords`).
+pi writes JSON records, one for each line. Only LF ends a record: JSON allows U+2028 and U+2029 in a string, so the bridge splits on LF bytes only (`LfRecords`).
 
 | pi event | Claude stream |
 | --- | --- |
@@ -37,6 +37,6 @@ The id is the name of the session file (`get_state` `sessionFile`). History list
 
 ## Start and failures
 
-- The bridge waits 30 s for `get_state`. Oh My Pi 19 with a model it cannot find prints "Did you mean" and waits: the bridge then ends the turn with the last lines of stderr. A pi that stops before it is ready ends the same way.
+- The bridge waits 30 s for `get_state`. Oh My Pi 19 with a model it cannot find prints "Did you mean" and waits: the bridge then ends the turn with the last lines of stderr. A pi that stops before it is ready ends the same way. The bridge sends one error result, then ends.
 - pi has no permission requests: it runs every tool. The mode pill has no mode for it.
 - The free OpenCode models answer pi with 429 ("Free models work in OpenCode"). They work in OpenCode only.

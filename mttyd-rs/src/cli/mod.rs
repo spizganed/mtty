@@ -35,6 +35,7 @@ pub fn which(argv: &[String]) -> Option<(String, Vec<String>)> {
 pub fn run(name: &str, args: &[String]) -> i32 {
     match name {
         "acp-bridge" => crate::acp_bridge::run(args),
+        "pi-bridge" => crate::pi_bridge::run(args),
         "api" => api::run(args),
         "delegate" => delegate::run(args),
         "svc" => svc::run(args),
@@ -44,7 +45,7 @@ pub fn run(name: &str, args: &[String]) -> i32 {
         "browser" => browser::run(args),
         "systemctl" | "journalctl" => systemctl::run(name, args),
         _ => {
-            eprintln!("mttyd: unknown command {name}. Commands: api, delegate, svc, screen, run, help, browser, systemctl, journalctl, acp-bridge");
+            eprintln!("mttyd: unknown command {name}. Commands: api, delegate, svc, screen, run, help, browser, systemctl, journalctl, acp-bridge, pi-bridge");
             let _ = args;
             2
         }

@@ -76,9 +76,10 @@ Tests sit in the file of each module (`#[cfg(test)]`) or in a `tests.rs` beside 
 - `src/settings/` (`mod.rs` has `handle`, `start`, `mcp_http`): `schedules.rs`, `skills.rs`, `mcpconf.rs` (user MCP servers), `agentcfg.rs` (safe agent settings), `phone.rs` (the phone tools for `POST /mcp`), `relay.rs` (`svc`, `api`, `run` between the CLI links and the app), `storage.rs` (sizes, caches, safe cleans), `tmpclean.rs` (the `/tmp` clean), `procs.rs` (process rules, fake `/proc`), `sysops.rs` (projects, tools info, system update, startup jobs, `install_cli_links`), `sysupdate.rs`, `workspaces.rs`, `files.rs` (`cat`, `save`), `openpath.rs`, `projecticon.rs`, `voice.rs` (offline speech), `installed.rs`, `common.rs`.
 - `src/delegates/`: `mod.rs` (the message `subagent-stop`, the MCP `delegate` route, the `delegates` rows), `engine.rs` (the store, the command of each harness, the run, `kill_group`).
 - `src/acp_bridge/` (`mttyd acp-bridge`): `bridge.rs` (the runtime: the agent process, the turn), `pure.rs` (tool results, permissions, modes, replay, `with_http_phone`), `presets.rs` (`ACP_AGENTS`, `agent_spawn`), `agy.rs` (Antigravity transcript and subagent files), `jsx.rs` (JavaScript-like helpers).
+- `src/pi_bridge/` (`mttyd pi-bridge`, chat-only pi and Oh My Pi): `mod.rs` (the pure maps `stream_of`, `ui_questions`, `ui_answer`, `sign_in_error`, and the runtime `main`), `tests.rs` (against `mttyd/fixtures/fake-pi.mjs`).
 - `src/cli/` (`mod.rs` has `which` and `run`): `api.rs` with `phone_tools.rs` (`mtty-api`, the stdio MCP server), `svc.rs`, `run.rs`, `screen.rs`, `delegate.rs`, `browser.rs`, `help.rs` (offline guides in `mttyd/help/`), `systemctl.rs` (`systemctl` and `journalctl`), `net.rs` (the small WebSocket client of the commands).
-- Files that stay in `mttyd/`: `pi-rpc-bridge.mjs` (chat-only pi and Oh My Pi), `mtty-as-user.sh`, `modules/` (module install scripts), `desktop/` (`fb.py`, `fbauth.py`), `shell/` (shell hooks), `help/`, `fixtures/` (recorded agent output and fake agents for the tests), `prebuilt/` (`mtty-ptyhost`).
-- Tests of the Node parts: `node --test mttyd/pi-rpc-bridge.test.js mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js`.
+- Files that stay in `mttyd/`: `mtty-as-user.sh`, `modules/` (module install scripts), `desktop/` (`fb.py`, `fbauth.py`), `shell/` (shell hooks), `help/`, `fixtures/` (recorded agent output and fake agents for the tests), `prebuilt/` (`mtty-ptyhost`).
+- Tests of the Node parts: `node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js`.
 
 ## Other parts
 

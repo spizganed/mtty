@@ -128,7 +128,7 @@ const NODES = {
   mttyd: { name: 'mttyd', files: 'mttyd-rs/src (Rust, one static binary)', text: 'The one server in the Linux system. It owns the agent sessions, reads their stores and streams, and sends chat, usage and alerts to the app. The token is in ~/.config/mtty/token. The same binary runs the mtty-* commands and the ACP bridge.' },
   ptyhost: { name: 'PTY host', files: 'tools/ptyhost/host.c · mtty-ptyhost', text: 'One session per chat: the C host owns the PTYs and the screens (libghostty-vt). A session lives on when the app closes or mttyd restarts. mttyd talks to it through src/ptyhost.rs.' },
   harness: { name: 'Agent windows', files: 'claude · codex · opencode · pi · omp · agy · hermes · cursor · grok · shell', text: 'The real, unchanged agent CLIs. A terminal window is a plain terminal: keys go straight to the PTY and mttyd reads no screen.' },
-  headless: { name: 'Chat-only bridges', files: 'chat/headless.rs · acp_bridge/ · pi-rpc-bridge.mjs', text: 'Chat only runs claude -p with stream-json in a window with no screen. mttyd acp-bridge runs the ACP agents (Codex, OpenCode, Antigravity, Hermes, Cursor, Grok, DeepSeek) and pi-rpc-bridge.mjs runs pi and Oh My Pi. Both turn their protocol into the same stream, so cards, Stop, the queue and usage are shared code.' },
+  headless: { name: 'Chat-only bridges', files: 'chat/headless.rs · acp_bridge/ · pi_bridge/', text: 'Chat only runs claude -p with stream-json in a window with no screen. mttyd acp-bridge runs the ACP agents (Codex, OpenCode, Antigravity, Hermes, Cursor, Grok, DeepSeek) and mttyd pi-bridge runs pi and Oh My Pi. Both turn their protocol into the same stream, so cards, Stop, the queue and usage are shared code.' },
   readers: { name: 'Readers', files: 'chat/transcript.rs · history/items.rs · history/usage.rs', text: 'Follow the store of the chat (JSONL, rollout, the OpenCode database, state.db). The agent stream gives the live reply and the busy state. A terminal window reports busy through OSC 7501.' },
   hooks: { name: 'Hooks and status line', files: '$MTTY_STATUS', text: 'In terminal mode Claude Code writes its status line JSON (transcript path, model, plan limits, context) to $MTTY_STATUS. A Stop hook marks a finished turn for the done alert.' },
   cli: { name: 'CLI tools for agents', files: 'mtty-svc · mtty-run · mtty-api · mtty-screen · mtty-delegate', text: 'Small commands (links to the mttyd binary) that open a WebSocket to mttyd. Services, other Linux systems and phone calls go on to the app.' },
@@ -159,7 +159,7 @@ const FLOWS = [
     'new with headless starts claude -p with stream-json in a session with no screen.',
     'mttyd writes user messages, interrupts and answers into the pipe <status>.in. The output goes to <status>.stream.',
     'chat/headless.rs parses the stream: live text grows one item, the busy state, the can_use_tool requests.',
-    'The ACP agents (Codex, OpenCode and the others) run behind mttyd acp-bridge and pi behind pi-rpc-bridge.mjs. Both speak the same stream, so the app needs one code path.' ] },
+    'The ACP agents (Codex, OpenCode and the others) run behind mttyd acp-bridge and pi behind mttyd pi-bridge. Both speak the same stream, so the app needs one code path.' ] },
   { id: 'terminal', name: 'Terminal', nodes: ['ui', 'term', 'link', 'mttyd', 'ptyhost'], wires: ['ws'], steps: [
     'The app sends attach with the size of the view.',
     'mttyd gives the view its own PTY host connection: a snapshot, then live bytes as binary frames.',

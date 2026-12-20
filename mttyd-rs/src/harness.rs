@@ -144,7 +144,7 @@ pub fn is_pi(conf: &Path, name: &str) -> bool {
     command_is_pi(&command_of(conf, name).unwrap_or_default())
 }
 
-/// Chat only (headless): Claude Code runs `claude -p`, pi and Oh My Pi run pi-rpc-bridge.mjs, the others the ACP bridge.
+/// Chat only (headless): Claude Code runs `claude -p`, pi and Oh My Pi run `mttyd pi-bridge`, the others the ACP bridge.
 pub fn headless_capable(conf: &Path, name: &str) -> bool {
     let kind = kind_of(conf, name);
     crate::agents::table::part_of(kind, "chat", None).is_ok_and(|v| !v.is_unsupported())

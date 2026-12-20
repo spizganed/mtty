@@ -141,7 +141,7 @@ fn acp(kind: &str, tui: bool, subagents: Option<&str>, tui_resume: Option<&str>,
     ])
 }
 
-/// pi and Oh My Pi. Chat only runs `--mode rpc` through pi-rpc-bridge.mjs on the session folder of the window.
+/// pi and Oh My Pi. Chat only runs `--mode rpc` through `mttyd pi-bridge` on the session folder of the window.
 fn pi() -> Parts {
     Parts(vec![
         ("terminal", Val::On),

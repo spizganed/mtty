@@ -139,8 +139,8 @@ pub fn pi_command(cfg: &Config, model: Option<&str>, effort: Option<&str>, resum
     ))
 }
 
-/// Chat only for pi and Oh My Pi: pi-rpc-bridge.mjs runs `<omp.sh|pimono.sh> --mode rpc` on the session folder of the window.
-/// The bridge stays Node: mttyd starts it with `node`. It writes only the replies to its own slash commands (notes).
+/// Chat only for pi and Oh My Pi: `mttyd pi-bridge` runs `<omp.sh|pimono.sh> --mode rpc` on the session folder of the window.
+/// It writes only the replies to its own slash commands (notes).
 pub fn pi_headless_command(cfg: &Config, model: Option<&str>, effort: Option<&str>, resume: bool, mono: bool) -> Result<String> {
     check_pi(model, effort)?;
     let sh = if mono { pimono_sh(cfg) } else { omp_sh(cfg) };
@@ -158,10 +158,10 @@ pub fn pi_headless_command(cfg: &Config, model: Option<&str>, effort: Option<&st
     .collect();
     let f = "\"$MTTY_STATUS\"";
     Ok(format!(
-        "{}rm -f {f}.in {f}.stream && mkfifo {f}.in && PATH=\"$HOME/.local/bin:$PATH:{NODE_DIR}/node/bin\" {} node {} <> {f}.in > {f}.stream 2> {f}.err",
+        "{}rm -f {f}.in {f}.stream && mkfifo {f}.in && PATH=\"$HOME/.local/bin:$PATH:{NODE_DIR}/node/bin\" {} {} <> {f}.in > {f}.stream 2> {f}.err",
         keep_prev(f),
         env.join(" "),
-        sq(&cfg.dir.join("pi-rpc-bridge.mjs").display().to_string())
+        bridge_program("pi-bridge")
     ))
 }
 
@@ -326,10 +326,10 @@ pub fn acp_models_file(cfg: &Config, row: &AcpRow) -> PathBuf {
     home(cfg).join(".cache/mtty").join(format!("{}-models.json", row.slug))
 }
 
-/// The program that runs the ACP bridge: this binary with the subcommand `acp-bridge`, in place of `node acp-bridge.mjs`.
-fn bridge_program() -> String {
+/// The program that runs a bridge: this binary with the subcommand [sub] (`acp-bridge`, `pi-bridge`).
+fn bridge_program(sub: &str) -> String {
     let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "mttyd".into());
-    format!("{} acp-bridge", sq(&exe))
+    format!("{} {sub}", sq(&exe))
 }
 
 /// The command of a chat-only window of the ACP agent [row]. The bridge takes the program, its arguments, its key files and
@@ -397,7 +397,7 @@ pub fn acp_headless_command(cfg: &Config, row: &AcpRow, model: Option<&str>, mod
         "{}rm -f {f}.in {f}.stream && mkfifo {f}.in && {setup}PATH=\"$HOME/.local/bin:$PATH:{NODE_DIR}/node/bin\" {} {} <> {f}.in > {f}.stream 2> {f}.err",
         keep_prev(f),
         env.join(" "),
-        bridge_program()
+        bridge_program("acp-bridge")
     ))
 }
 
@@ -483,7 +483,7 @@ mod tests {
         assert!(command(&c, "pi", &o()).unwrap().contains("omp.sh --allow-home --session-dir"));
         let h = command(&c, "pi", &Opts { headless: true, model: Some("a/b".into()), effort: Some("low".into()), resume: Some("r".into()), ..o() }).unwrap();
         assert!(h.contains("mkfifo") && h.contains("MTTY_PI_MODEL='a/b'") && h.contains("MTTY_PI_THINKING=low") && h.contains("MTTY_PI_CONTINUE=1"), "{h}");
-        assert!(h.contains("node /opt/mtty/mttyd/pi-rpc-bridge.mjs <>"), "{h}");
+        assert!(h.contains(" pi-bridge <> \"$MTTY_STATUS\".in") && !h.contains(" node "), "{h}");
         assert_eq!(command(&c, "pi", &Opts { effort: Some("max".into()), model: Some("a/b".into()), ..o() }).unwrap_err().to_string(), "unknown effort: max");
         assert_eq!(command(&c, "pi", &Opts { model: Some("a b".into()), ..o() }).unwrap_err().to_string(), "bad model name");
         let _ = std::fs::remove_dir_all(&c.home);

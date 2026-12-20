@@ -40,7 +40,7 @@ The debug build is the app `com.spizganed.mtty.dev` ("mtty dev"). It installs be
 
 ```sh
 cargo test --manifest-path mttyd-rs/Cargo.toml   # mttyd (Rust)
-node --test mttyd/pi-rpc-bridge.test.js mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js   # the Node parts of mttyd
+node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js   # the Node parts of mttyd
 bash tools/libghostty/build.sh host       # once: the host library that the terminal tests load
 sh gradlew :app:testDebugUnitTest :term:testDebugUnitTest
 sh scripts/docs-lint.sh                   # each path in the docs exists
