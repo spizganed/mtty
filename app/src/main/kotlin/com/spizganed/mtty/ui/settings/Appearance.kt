@@ -154,7 +154,7 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
     var blur by remember { mutableStateOf(prefs.getBoolean("glass_blur", true)) }
-    var fold by remember { mutableStateOf(prefs.getBoolean(COLLAPSE_THINKING, false)) }
+    var fold by remember { mutableStateOf(prefs.getBoolean(COLLAPSE_THINKING, true)) }
     val spinner by remember(prefs) {
         val saved = prefs.getString("thinking_spinner", null)
         SpinnerStyle.entries.firstOrNull { it.name == saved }?.let { activeSpinnerStyle.value = it }

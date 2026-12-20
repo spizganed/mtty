@@ -123,7 +123,7 @@ object Defaults {
     val theme = ThemeMode.Oled
     val chatText = ChatText.Compact
     val chatStyle = ChatStyle.Bubbles
-    val toolSteps = ToolSteps.Compact
+    val toolSteps = ToolSteps.Full
     val effortStyle = EffortStyle.Tag
     val uiScale = UiScale.Normal
     const val SHELL = "fish"
