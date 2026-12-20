@@ -124,6 +124,8 @@ const END: &str = "<!-- mtty: end -->";
 
 /// A file the user can also edit (SOUL.md of Hermes, AGENTS.md of Antigravity): the notes go in a marked block, the rest stays.
 pub fn with_block(old: &str, notes: &str) -> String {
+    // A file of an older mtty holds only the notes, with no markers: take it over, so the notes do not appear twice.
+    let old = if !old.contains(START) && old.trim_start().starts_with("You run inside mtty") { "" } else { old };
     let block = format!("{START}\n{}\n{END}", notes.trim());
     if let Some(a) = old.find(START) {
         if let Some(b) = old.find(END).filter(|b| *b > a) {
@@ -194,6 +196,14 @@ mod tests {
         assert!(with_pp.contains("Android builds are set up"));
         assert!(!with_pp.contains("install agentadb"));
         assert!(without.len() < with_pp.len());
+    }
+
+    #[test]
+    fn a_file_of_only_old_notes_is_replaced_not_doubled() {
+        let notes = env_notes(&base(), "codex", None);
+        let t = with_block(&notes, &notes);
+        assert_eq!(t.matches("You run inside mtty").count(), 1);
+        assert!(t.starts_with(START));
     }
 
     #[test]

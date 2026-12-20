@@ -7,7 +7,7 @@ What each agent (harness) can do in mtty. The feature table in `mttyd-rs/src/age
 - **Claude Code** (`claude`, accounts `claude_<id>`, and `openrouter`): chat only runs `claude -p` with `stream-json` (`chat/headless.rs`). Login: Claude account or API key.
 - **Codex** (`codex`): chat only runs the Codex ACP adapter (`@agentclientprotocol/codex-acp`) through `mttyd acp-bridge` (`ACP_AGENTS.codex`). Chat only and History read its rollout JSONL (`history/items.rs`).
 - **OpenCode** (`opencode`): chat only runs `opencode acp` through `mttyd acp-bridge` (`ACP_AGENTS.opencode`). Chat only and History read its database (`history/items.rs`).
-- **Oh My Pi** (`omp`, kind `pi`) and **pi** (`pimono`): chat only runs `--mode rpc` through `mttyd/pi-rpc-bridge.mjs` (`docs/PI-RPC.md`). pi uses `~/.config/mtty/pi-agent`, and Oh My Pi uses `~/.config/mtty/omp-agent`. mttyd writes AGENTS.md, `models.json`, and `auth.json` into both (`to_pi_dirs` in `agents/keys.rs`).
+- **Oh My Pi** (`omp`, kind `pi`) and **pi** (`pimono`): chat only runs `--mode rpc` through `mttyd/pi-rpc-bridge.mjs` (`docs/PI-RPC.md`). pi uses `~/.config/mtty/pi-agent`, and Oh My Pi uses `~/.config/mtty/omp-agent`. mttyd writes `models.json` and `auth.json` into both, and its notes into AGENTS.md as a marked block (text of the user outside the block stays) (`to_pi_dirs` in `agents/keys.rs`).
 - **Antigravity, Hermes, Cursor, Grok, DeepSeek**: chat only runs through the ACP bridge (`mttyd acp-bridge`) using one preset table (`ACP_AGENTS` in `mttyd-rs/src/acp_bridge/presets.rs`).
 - **Terminal mode**: plain terminal for every harness except DeepSeek (no terminal). mttyd reads no screen of it. Busy state comes from OSC 7501.
 - **Shell** and `harness.json` commands: plain terminal only, no chat mode.

@@ -145,11 +145,22 @@ pub fn write_agent_notes(cfg: &Config, _st: &State) {
     let go = || -> std::io::Result<()> {
         let f = session::notes_facts(cfg);
         let h = home(cfg);
-        keys::to_pi_dirs(cfg, "AGENTS.md", &notes::env_notes(&f, "pi", None), false)?; // pi and Oh My Pi read AGENTS.md in their agent folder
-        std::fs::create_dir_all(h.join(".config/opencode"))?;
-        std::fs::write(h.join(".config/opencode/AGENTS.md"), notes::env_notes(&f, "opencode", None))?;
-        std::fs::create_dir_all(h.join(".codex"))?;
-        std::fs::write(h.join(".codex/AGENTS.md"), notes::env_notes(&f, "codex", None))?; // Codex reads it as its global instructions
+        // The user can edit these files: the notes go in a marked block, the rest stays.
+        let put = |file: std::path::PathBuf, kind: &str| -> std::io::Result<()> {
+            if let Some(d) = file.parent() {
+                std::fs::create_dir_all(d)?;
+            }
+            let old = std::fs::read_to_string(&file).unwrap_or_default();
+            let next = notes::with_block(&old, &notes::env_notes(&f, kind, None));
+            if next != old {
+                std::fs::write(&file, next)?;
+            }
+            Ok(())
+        };
+        put(keys::pi_dir(cfg).join("AGENTS.md"), "pi")?; // pi and Oh My Pi read AGENTS.md in their agent folder
+        put(keys::omp_dir(cfg).join("AGENTS.md"), "pi")?;
+        put(h.join(".config/opencode/AGENTS.md"), "opencode")?;
+        put(h.join(".codex/AGENTS.md"), "codex")?; // Codex reads it as its global instructions
         // Antigravity reads ~/.gemini/AGENTS.md as global rules; Hermes reads ~/.hermes/SOUL.md in each session. The user can
         // edit both: the notes go in a marked block. SOUL.md only when Hermes made it: its installer writes the default persona.
         std::fs::create_dir_all(h.join(".gemini"))?;
