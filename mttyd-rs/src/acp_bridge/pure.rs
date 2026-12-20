@@ -101,6 +101,8 @@ pub fn tool_of(call: &Value) -> ToolUse {
         o.insert("command".into(), if truthy(command) { command.clone() } else { json!("") });
         if truthy(&raw["toolSummary"]) { o.insert("description".into(), json!(jstr(&raw["toolSummary"]))); }
         if background { o.insert("run_in_background".into(), json!(true)); }
+        let timeout_ms = super::jsx::jnum0(&raw["NotificationTimeoutSeconds"]) * 1000.0;
+        if timeout_ms > 0.0 { o.insert("timeout".into(), json!(timeout_ms as u64)); }
         return tu("Bash", Value::Object(o));
     }
     let has_diff = call["content"].as_array().is_some_and(|c| c.iter().any(|x| x["type"] == "diff"));

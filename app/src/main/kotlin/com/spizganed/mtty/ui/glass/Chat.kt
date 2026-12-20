@@ -331,13 +331,23 @@ private val MULTI_BLANK = Regex("\n{3,}")
 internal fun cleanPaste(text: String) = text.replace(PASTE_TAG, "").replace(IMAGE_TAG, "")
     .lines().joinToString("\n") { it.trimEnd() }.replace(MULTI_BLANK, "\n\n").trim()
 
+/** A compact 32 dp copy button: puts [text] on the clipboard with a brief checkmark confirmation. */
 @Composable
 internal fun CopyButton(text: String, label: String) {
     val view = LocalView.current
-    GlassIconButton(Icons.Rounded.ContentCopy, label, {
-        view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
-        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-    })
+    val p = glassPaletteOf()
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { kotlinx.coroutines.delay(1500); copied = false } }
+    Box(
+        Modifier.pressScale().size(32.dp).clip(CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = label) {
+            view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
+            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            copied = true
+        }.semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy, null, Modifier.size(16.dp), tint = if (copied) p.green else p.secondary)
+    }
 }
 
 /** One line that names what the tool does, for the folded card. */
@@ -352,6 +362,9 @@ internal fun summary(tool: ChatItem.Tool, cwd: String?): String {
         "WebSearch" -> i["query"]
         "Skill" -> i["skill"]
         "Task", "Agent" -> i["description"]
+        "Monitor" -> i["description"] ?: i["command"]
+        "ScheduleWakeup" -> i["reason"] ?: i["delaySeconds"]?.let { "in ${it}s" }
+        "CronCreate" -> i["cron"] ?: i["after"]?.let { "in $it" } ?: i["prompt"]
         else -> i.values.firstOrNull()
     }?.lineSequence()?.firstOrNull() ?: ""
 }
@@ -505,6 +518,17 @@ internal fun Markdown(md: String, live: Boolean = false, selectable: Boolean = t
  * When the columns do not fit the bubble, the widest ones get narrower, down to [Sizes.tableColumnMin]. A table that
  * still does not fit scrolls sideways. The header row is bold, and a hairline separates the rows.
  */
+/** Markdown representation of [t] for clipboard copy. */
+private fun tableMarkdown(t: Block.Table): String = buildList {
+    val cols = (listOfNotNull(t.header) + t.rows).maxOfOrNull { it.size } ?: 0
+    fun line(row: List<String>) = "| " + (0 until cols).joinToString(" | ") { row.getOrElse(it) { "" } } + " |"
+    t.header?.let { h ->
+        add(line(h))
+        add("| " + (0 until cols).joinToString(" | ") { if (t.end.getOrElse(it) { false }) "---:" else "---" } + " |")
+    }
+    t.rows.forEach { add(line(it)) }
+}.joinToString("\n")
+
 @Composable
 private fun TableBlock(t: Block.Table, color: Color) {
     val rows = listOfNotNull(t.header) + t.rows
@@ -512,6 +536,12 @@ private fun TableBlock(t: Block.Table, color: Color) {
     val line = MaterialTheme.colorScheme.outlineVariant
     // The row bottoms of the last layout, for the hairlines.
     val bottoms = remember { mutableListOf<Int>() }
+    val md = remember(t) { tableMarkdown(t) }
+    Column(Modifier.fillMaxWidth().clip(Corners.medium).background(MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxWidth().padding(start = Space.md), verticalAlignment = Alignment.CenterVertically) {
+            Text("table", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
+            CopyButton(md, "Copy table")
+        }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
     val room = constraints.maxWidth
     Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
@@ -527,7 +557,7 @@ private fun TableBlock(t: Block.Table, color: Color) {
                     )
                 }
             },
-            modifier = Modifier.clip(Corners.medium).background(MaterialTheme.colorScheme.surface).drawBehind {
+            modifier = Modifier.drawBehind {
                 val w = 1.dp.toPx()
                 for (y in bottoms.dropLast(1)) drawRect(line, Offset(0f, y - w / 2), Size(size.width, w))
             },
@@ -548,6 +578,7 @@ private fun TableBlock(t: Block.Table, color: Color) {
                 }
             }
         }
+    }
     }
     }
 }

@@ -95,7 +95,7 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (item.subagent && item.harness != null) SubagentBadge(item.harness, p)
-            else ToolBadge(toolIcon(item.name), p)
+            else ToolBadge(if (isMonitorTool(item)) Icons.Rounded.Visibility else toolIcon(item.name), p)
             val title = if (item.subagent && item.harness != null) harnessLabel(item.harness) else item.name
             val meta = if (item.subagent) subagentMeta(null, item.model, item.effort) else ""
             val collapsed = listOfNotNull(summary(item, null).ifBlank { null }, meta.ifBlank { null }).joinToString(" · ")
@@ -107,6 +107,18 @@ internal fun GlassToolCapsule(item: ChatItem.Tool, p: GlassTokens.Palette) {
                 Text("+${d.count { it.k == '+' }}", style = GlassTokens.footnote, color = p.green)
                 Text("−${d.count { it.k == '-' }}", style = GlassTokens.footnote, color = error)
             }
+            val monitorOrCron = isMonitorTool(item) || item.name == "CronCreate"
+            var longRunning by remember(item.id, item.ts) {
+                mutableStateOf(item.ts != null && System.currentTimeMillis() - item.ts >= LONG_TOOL_MS)
+            }
+            if (!monitorOrCron && !item.subagent && toolRunning(item) && item.ts != null && !longRunning) {
+                androidx.compose.runtime.LaunchedEffect(item.id, item.ts) {
+                    val wait = (item.ts + LONG_TOOL_MS - System.currentTimeMillis()).coerceAtLeast(0L)
+                    kotlinx.coroutines.delay(wait)
+                    longRunning = true
+                }
+            }
+            if (toolRunning(item) && !item.subagent && (monitorOrCron || longRunning)) GlassTaskClock(item, p)
             ToolState(toolRunning(item), item.error, open, p)
         }
         if (open) {
@@ -322,12 +334,31 @@ internal fun shellOutputFile(result: String?): String? =
     result?.let { Regex("""Output is being written to: (\S+?)\.?(?:\s|$)""").find(it)?.groupValues?.get(1) }
 
 /**
- * The background tasks that run now: shells (Bash with run_in_background), monitors (Monitor) and scheduled jobs (CronCreate).
- * mttyd names the calls ([Session.shellTools], [Session.cronTools]). A terminal has no chat, so it has no tasks here.
+ * The active background tasks, monitors, and long-running (>10s) foreground tools: shells (Bash with run_in_background),
+ * monitors (`Monitor`, `ScheduleWakeup`, `Bash` running `sleep`/`time.sleep`/`timeout`), scheduled jobs (`CronCreate`),
+ * and any non-subagent foreground tool running for at least [LONG_TOOL_MS].
  */
-internal fun backgroundTasks(items: List<ChatItem>, session: Session?): List<ChatItem.Tool> {
-    val ids = session?.let { it.shellTools.toSet() + it.cronTools } ?: return emptyList()
-    return items.filterIsInstance<ChatItem.Tool>().filter { it.id in ids }
+internal fun backgroundTasks(items: List<ChatItem>, session: Session?, now: Long = System.currentTimeMillis()): List<ChatItem.Tool> {
+    if (session == null) return emptyList()
+    val ids = session.shellTools.toSet() + session.cronTools
+    val lastTurnIdx = items.indexOfLast { it is ChatItem.User || (it is ChatItem.Reply && it.text.isNotBlank()) }
+    return items.withIndex().mapNotNull { (idx, item) ->
+        val t = item as? ChatItem.Tool ?: return@mapNotNull null
+        val fg = session.busy && !t.subagent && toolRunning(t) && t.input["run_in_background"] != "true"
+        val fgMonitor = fg && isMonitorTool(t)
+        val fgLong = fg && t.ts != null && now - t.ts >= LONG_TOOL_MS
+        val activeWakeup = t.name == "ScheduleWakeup" && idx > lastTurnIdx && (taskExpiryMs(t, now)?.let { it > now } == true)
+        if (t.id in ids || fgMonitor || fgLong || activeWakeup) t else null
+    }
+}
+
+/** Next timestamp (ms) when a running foreground non-subagent tool reaches [LONG_TOOL_MS], or null. */
+internal fun nextLongToolAt(items: List<ChatItem>, session: Session?, now: Long = System.currentTimeMillis()): Long? {
+    if (session?.busy != true) return null
+    val ids = session.shellTools.toSet() + session.cronTools
+    return items.filterIsInstance<ChatItem.Tool>()
+        .filter { !it.subagent && toolRunning(it) && it.id !in ids && !isMonitorTool(it) && it.ts != null && now - it.ts < LONG_TOOL_MS }
+        .minOfOrNull { it.ts!! + LONG_TOOL_MS }
 }
 
 /** The job id of a CronCreate result and whether it repeats, or null for any other text. */
@@ -338,17 +369,18 @@ internal fun cronJob(result: String?): Pair<String, Boolean>? =
 private fun cronSchedule(t: ChatItem.Tool) =
     t.result?.let { Regex("""job \w+ \(([^)]*)\)""").find(it)?.groupValues?.get(1) } ?: t.input["cron"].orEmpty()
 
-/** The name of a background task in one line, for the chip and the sheet. */
+/** The name of a background task or monitor in one line, for the chip and the sheet. */
 internal fun taskTitle(t: ChatItem.Tool) = when (t.name) {
     "Monitor" -> t.input["description"]?.lineSequence()?.firstOrNull()?.trim()?.ifBlank { null } ?: "Monitor"
+    "ScheduleWakeup" -> t.input["reason"]?.lineSequence()?.firstOrNull()?.trim()?.ifBlank { null } ?: "Monitor"
     "CronCreate" -> cronSchedule(t).ifBlank { "Scheduled job" }
     else -> shellName(t)
 }
 
-internal fun taskIcon(t: ChatItem.Tool) = when (t.name) {
-    "Monitor" -> Icons.Rounded.Visibility
-    "CronCreate" -> Icons.Rounded.Schedule
-    else -> Icons.Rounded.Terminal
+internal fun taskIcon(t: ChatItem.Tool) = when {
+    isMonitorTool(t) -> Icons.Rounded.Visibility
+    t.name == "CronCreate" -> Icons.Rounded.Schedule
+    else -> toolIcon(t.name)
 }
 
 /**
@@ -377,9 +409,11 @@ internal fun GlassShells(shells: List<ChatItem.Tool>) {
                     val (dir, command) = if (cron) null to t.input["prompt"].orEmpty() else shellParts(t.input["command"].orEmpty())
                     val file = if (cron) null else shellOutputFile(t.result)
                     val output = t.result?.takeIf { t.name == "Bash" && file == null && it.isNotBlank() }
-                    val what = when (t.name) {
-                        "Monitor" -> "Monitor · watches the output"
-                        "CronCreate" -> if (cronJob(t.result)?.second == false) "Scheduled once" else "Scheduled job · repeats"
+                    val what = when {
+                        t.name == "Monitor" -> "Monitor · watches the output"
+                        t.name == "ScheduleWakeup" -> "Monitor · scheduled wakeup"
+                        isMonitorTool(t) -> "Monitor · waiting"
+                        t.name == "CronCreate" -> if (cronJob(t.result)?.second == false) "Scheduled once" else "Scheduled job · repeats"
                         else -> listOfNotNull(dir?.trimEnd('/')?.substringAfterLast('/')?.ifEmpty { dir }, "Shell · running").joinToString(" · ")
                     }
                     Column(
@@ -408,6 +442,7 @@ internal fun GlassShells(shells: List<ChatItem.Tool>) {
                         }
                         if (open) {
                             dir?.let { ShellFact("Folder", it, mono, p) }
+                            taskExpiryMs(t, now * 1000)?.let { ShellFact("Expires", formatExpiry(it, now * 1000), mono, p) }
                             file?.let { ShellFact("Output file", it, mono, p) }
                             cronJob(t.result)?.let { ShellFact("Job", it.first, mono, p) }
                             output?.let { ShellFact("Output", it.lines().takeLast(12).joinToString("\n"), mono, p) }

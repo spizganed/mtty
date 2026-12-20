@@ -13,16 +13,80 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
+internal const val LONG_TOOL_MS = 10_000L
+
+private val SLEEP_RE = Regex("""(?:^|[;&|(\n]\s*)sleep\s+([0-9]+(?:\.[0-9]+)?)\s*([smhd]?)(?=\s|[;&|)]|$)""")
+private val PY_SLEEP_RE = Regex("""time\.sleep\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)""")
+private val TIMEOUT_RE = Regex("""(?:^|[;&|(\n]\s*)timeout\s+(?:-[a-zA-Z]+\s+)*([0-9]+(?:\.[0-9]+)?)\s*([smhd]?)(?=\s|[;&|)]|$)""")
+
+private fun unitMs(unit: String): Double? = when (unit) {
+    "", "s" -> 1_000.0
+    "m" -> 60_000.0
+    "h" -> 3_600_000.0
+    "d" -> 86_400_000.0
+    else -> null
+}
+
+/** Duration in ms of a wait command (`sleep`, `time.sleep(...)`, `timeout ...`) in [command], or null. */
+internal fun sleepDurationMs(command: String): Long? {
+    val trimmed = command.trim()
+    (SLEEP_RE.find(trimmed) ?: TIMEOUT_RE.find(trimmed))?.let { m ->
+        val n = m.groupValues[1].toDoubleOrNull() ?: return@let
+        val mult = unitMs(m.groupValues[2]) ?: return@let
+        return (n * mult).toLong().takeIf { it > 0 }
+    }
+    PY_SLEEP_RE.find(trimmed)?.let { m ->
+        val n = m.groupValues[1].toDoubleOrNull() ?: return@let
+        return (n * 1_000.0).toLong().takeIf { it > 0 }
+    }
+    return null
+}
+
+/** True for tools that wait or monitor (`Monitor`, `ScheduleWakeup`, or `Bash` running `sleep`). */
+internal fun isMonitorTool(t: ChatItem.Tool): Boolean =
+    t.name == "Monitor" || t.name == "ScheduleWakeup" || (t.name == "Bash" && sleepDurationMs(t.input["command"].orEmpty()) != null)
+
+/** Expiry timestamp in ms of [t] when stated in its arguments, or null. */
+internal fun taskExpiryMs(t: ChatItem.Tool, now: Long, zone: ZoneId = ZoneId.systemDefault()): Long? = when (t.name) {
+    "Monitor" -> t.ts?.let { ts -> t.input["timeout_ms"]?.toLongOrNull()?.takeIf { it > 0 }?.let { ts + it } }
+    "ScheduleWakeup" -> t.ts?.let { ts ->
+        (t.input["delaySeconds"] ?: t.input["delay_seconds"])?.toDoubleOrNull()?.takeIf { it > 0 }?.let { ts + (it * 1000).toLong() }
+    }
+    "Bash" -> t.ts?.let { ts -> (sleepDurationMs(t.input["command"].orEmpty()) ?: t.input["timeout"]?.toLongOrNull()?.takeIf { it > 0 })?.let { ts + it } }
+    "CronCreate" -> t.input["next"]?.toLongOrNull()
+        ?: t.input["cron"]?.let { cronNext(it, ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(now), zone))?.toInstant()?.toEpochMilli() }
+    else -> null
+}
+
+/** Formats an expiry timestamp [expiryMs] relative to [now] (`ends HH:MM:SS` within an hour, `ends HH:MM` today, else `Mon HH:MM`). */
+internal fun formatExpiry(expiryMs: Long, now: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    val at = ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(expiryMs), zone)
+    val today = ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(now), zone).toLocalDate()
+    return when {
+        at.toLocalDate() != today -> "%s %02d:%02d".format(at.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH), at.hour, at.minute)
+        expiryMs - now < 3_600_000 -> "ends %02d:%02d:%02d".format(at.hour, at.minute, at.second)
+        else -> "ends %02d:%02d".format(at.hour, at.minute)
+    }
+}
+
 /**
- * The time of a background task (the timer of the tasks pill and sheet). A shell or a monitor shows how long it runs: seconds
- * under a minute ("42 s"), minutes and seconds under an hour ("12:05", it ticks each second), then hours and minutes
- * ("1 h 05 min", seconds do not help there). A scheduled job shows its next run (`next`, ms, of an agent that names the time, else its cron): "in 3 min" within the hour, else the hour
- * ("at 14:07"), or the day too ("Mon 09:00"). Null when the time is not known (no start time, a cron the app cannot read).
+ * The time of a background task or monitor (the timer of the pill, card, and sheet). A shell or a monitor shows how long it
+ * runs (`42 s`, `12:05`, `1 h 05 min`) plus its expiry time (`ends 14:07:30`) when stated. A one-shot scheduled job with a
+ * start time shows both elapsed and expiry; a recurring cron shows its next run (`in 3 min`, `at 14:07`, `Mon 09:00`).
  */
-internal fun taskClock(t: ChatItem.Tool, now: Long, zone: ZoneId = ZoneId.systemDefault()): String? =
-    if (t.name == "CronCreate") (t.input["next"]?.toLongOrNull()?.let { ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(it), zone) }
-        ?: t.input["cron"]?.let { cronNext(it, ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(now), zone)) })?.let { nextRun(it, now) }
-    else t.ts?.let { taskElapsed(now - it) }
+internal fun taskClock(t: ChatItem.Tool, now: Long, zone: ZoneId = ZoneId.systemDefault()): String? {
+    if (t.name == "CronCreate") {
+        val nextMs = taskExpiryMs(t, now, zone) ?: return null
+        val recurring = t.input["recurring"] == "true" || !t.input["cron"].isNullOrBlank()
+        if (t.ts != null && !recurring) {
+            return "${taskElapsed(now - t.ts)} · ${formatExpiry(nextMs, now, zone)}"
+        }
+        return nextRun(ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(nextMs), zone), now)
+    }
+    val elapsed = t.ts?.let { taskElapsed(now - it) } ?: return null
+    val expiry = taskExpiryMs(t, now, zone)?.let { formatExpiry(it, now, zone) }
+    return if (expiry != null) "$elapsed · $expiry" else elapsed
+}
 
 /** How long a task runs, in the form of [taskClock]. */
 internal fun taskElapsed(ms: Long): String {

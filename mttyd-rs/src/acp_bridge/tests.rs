@@ -578,3 +578,34 @@ createInterface({ input: process.stdin }).on('line', l => {
         assert_eq!((c2["used"].clone(), c2["size"].clone()), (json!(0.0), json!(100.0)));
     });
 }
+
+#[test]
+fn interleaved_thought_does_not_split_reply() {
+    block(async {
+        let agent = tmp("acp-agent-").join("think-mid.mjs");
+        std::fs::write(&agent, r#"import { createInterface } from 'node:readline';
+const w = o => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
+const upd = u => w({ method: 'session/update', params: { sessionId: 's1', update: u } });
+createInterface({ input: process.stdin }).on('line', l => {
+  const m = JSON.parse(l);
+  if (m.method === 'initialize') w({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'think' }, agentCapabilities: {} } });
+  else if (m.method === 'session/new') w({ id: m.id, result: { sessionId: 's1' } });
+  else if (m.method === 'session/prompt') {
+    upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Part 1 `' } });
+    upd({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'checking' } });
+    upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'code` part 2.' } });
+    w({ id: m.id, result: { stopReason: 'end_turn' } });
+  } else if (m.id !== undefined && m.method) w({ id: m.id, result: {} });
+});
+"#).unwrap();
+        let b = start(&[("MTTY_AGY_COMMAND", &agent.to_string_lossy())]);
+        b.wait(is_init).await;
+        b.user("hi");
+        b.wait(is_result).await;
+        let texts: Vec<String> = b.lines("s1").iter().filter_map(|l| {
+            let c = &l["message"]["content"];
+            if c.is_array() && c[0]["type"] == "text" { c[0]["text"].as_str().map(str::to_string) } else { None }
+        }).collect();
+        assert_eq!(texts, vec!["Part 1 `code` part 2.".to_string()]);
+    });
+}

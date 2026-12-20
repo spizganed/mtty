@@ -528,15 +528,8 @@ private fun GlassReadAloud(key: String, text: String, p: GlassTokens.Palette, re
 
 /** A small copy button under a reply: it puts the text on the clipboard. */
 @Composable
-private fun GlassCopy(text: String, p: GlassTokens.Palette) {
-    val view = androidx.compose.ui.platform.LocalView.current
-    Box(
-        Modifier.pressScale().size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Copy the reply") {
-            view.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Reply", text))
-            view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
-        }.semantics { contentDescription = "Copy the reply" },
-        contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Rounded.ContentCopy, null, Modifier.size(16.dp), tint = p.secondary) }
+private fun GlassCopy(text: String, @Suppress("UNUSED_PARAMETER") p: GlassTokens.Palette) {
+    CopyButton(text, "Copy the reply")
 }
 
 /** The ChatMotionMemory key of the reaction on the bubble of [rowKey]. */

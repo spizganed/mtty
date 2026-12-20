@@ -6,6 +6,12 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 2.2.1
+
+- Monitors, `sleep` / `time.sleep` / `timeout` waits, and any foreground tool running over 10 s now show in the monitor pill above the composer and on inline tool cards, with a live timer and expiry time when stated.
+- Code blocks and Markdown tables now use a compact 32 dp copy button with a brief checkmark confirmation, and tables can be copied as Markdown.
+- Antigravity replies no longer split mid-sentence when thinking chunks arrive between text chunks.
+
 ## 2.2.0
 
 - Landscape: the app follows the auto-rotate of the phone.

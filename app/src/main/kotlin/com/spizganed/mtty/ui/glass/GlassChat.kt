@@ -200,7 +200,13 @@ fun GlassChat(
         // Local servers: ports of this chat and registered services that answer now. The pill shows for one or more live ones.
         val localServers = rememberLocalServers(items)
         val liveServers = remember(localServers) { localServers.filter { it.running } }
-        val shells = remember(items, session) { backgroundTasks(items, session) }
+        var longTick by remember { mutableStateOf(0) }
+        LaunchedEffect(items, session, longTick) {
+            val at = nextLongToolAt(items, session) ?: return@LaunchedEffect
+            kotlinx.coroutines.delay((at - System.currentTimeMillis()).coerceAtLeast(0L))
+            longTick++
+        }
+        val shells = remember(items, session, longTick) { backgroundTasks(items, session) }
         var serversOpen by remember { mutableStateOf(false) }
         val serversContext = androidx.compose.ui.platform.LocalContext.current
         var subagentsOpen by remember { mutableStateOf(false) }
@@ -326,7 +332,8 @@ fun GlassChat(
                     ) {
                         val kinds = shells.map { taskIcon(it) }.distinct()
                         Icon(kinds.singleOrNull() ?: Icons.Rounded.Layers, null, Modifier.size(16.dp), tint = p.label)
-                        Text(if (shells.size == 1) taskTitle(shells.first()).take(SESSION_TAB_MAX) else "${shells.size} tasks", style = GlassTokens.footnote, color = p.label, maxLines = 1)
+                        val countLabel = if (shells.all { isMonitorTool(it) }) "${shells.size} monitors" else "${shells.size} tasks"
+                        Text(if (shells.size == 1) taskTitle(shells.first()).take(SESSION_TAB_MAX) else countLabel, style = GlassTokens.footnote, color = p.label, maxLines = 1)
                         // One task: its timer next to its name (how long it runs, or when a scheduled job runs next). With more,
                         // the count alone keeps the pill short; the sheet has the timer of each.
                         if (shells.size == 1) GlassTaskClock(shells.first(), p)
@@ -400,7 +407,7 @@ fun GlassChat(
  * tick never changes the height of the composer column (bottomBar) and never moves the chat list.
  */
 @Composable
-private fun GlassTaskClock(task: ChatItem.Tool, p: GlassTokens.Palette) {
+internal fun GlassTaskClock(task: ChatItem.Tool, p: GlassTokens.Palette) {
     val now by rememberNow(true)
     val line = with(androidx.compose.ui.platform.LocalDensity.current) { GlassTokens.footnote.lineHeight.toDp() }
     taskClock(task, now * 1000)?.let { Text(it, Modifier.height(line), style = GlassTokens.footnote.copy(fontFeatureSettings = "tnum"), color = p.secondary, maxLines = 1) }

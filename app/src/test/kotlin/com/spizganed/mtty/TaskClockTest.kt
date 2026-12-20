@@ -12,7 +12,9 @@ import com.spizganed.mtty.platform.*
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TaskClockTest {
@@ -45,6 +47,46 @@ class TaskClockTest {
         // An agent that names the time of the run (Antigravity `schedule`): no cron needed.
         assertEquals("in 3 min", taskClock(ChatItem.Tool("5", "CronCreate", mapOf("next" to (now + 180_000).toString())), now, zone))
         assertNull(taskClock(ChatItem.Tool("4", "Monitor", emptyMap()), now, zone))
+        // Monitor with timeout_ms, Bash sleep, ScheduleWakeup, and one-shot agy schedule with ts + next:
+        assertEquals("10 s · ends 10:04:10", taskClock(ChatItem.Tool("6", "Monitor", mapOf("timeout_ms" to "60000"), ts = now - 10_000), now, zone))
+        assertEquals("10 s · ends 10:03:40", taskClock(ChatItem.Tool("7", "Bash", mapOf("command" to "cd /tmp && sleep 30"), ts = now - 10_000), now, zone))
+        assertEquals("10 s · ends 10:06:10", taskClock(ChatItem.Tool("10", "Bash", mapOf("command" to "cargo test", "timeout" to "180000"), ts = now - 10_000), now, zone))
+        assertEquals("10 s · ends 10:05:10", taskClock(ChatItem.Tool("8", "ScheduleWakeup", mapOf("delaySeconds" to "120"), ts = now - 10_000), now, zone))
+        assertEquals("10 s · ends 10:04:10", taskClock(ChatItem.Tool("9", "CronCreate", mapOf("next" to (now + 50_000).toString(), "recurring" to "false"), ts = now - 10_000), now, zone))
+    }
+
+    @Test fun sleepAndMonitorDetection() {
+        assertEquals(30_000L, sleepDurationMs("sleep 30"))
+        assertEquals(120_000L, sleepDurationMs("cd /app && sleep 2m"))
+        assertEquals(5_400_000L, sleepDurationMs("sleep 1.5h && echo done"))
+        assertEquals(45_000L, sleepDurationMs("python3 -c \"import time; time.sleep(45)\""))
+        assertEquals(120_000L, sleepDurationMs("timeout 2m make test"))
+        assertNull(sleepDurationMs("echo \"sleep 10\""))
+        assertNull(sleepDurationMs("npm test"))
+
+        assertTrue(isMonitorTool(ChatItem.Tool("1", "Monitor", emptyMap())))
+        assertTrue(isMonitorTool(ChatItem.Tool("2", "ScheduleWakeup", emptyMap())))
+        assertTrue(isMonitorTool(ChatItem.Tool("3", "Bash", mapOf("command" to "sleep 15"))))
+        assertTrue(isMonitorTool(ChatItem.Tool("5", "Bash", mapOf("command" to "python3 -c 'import time; time.sleep(20)'"))))
+        assertFalse(isMonitorTool(ChatItem.Tool("4", "Bash", mapOf("command" to "cargo test"))))
+    }
+
+    @Test fun backgroundTasksIncludesForegroundMonitorsAndWakeups() {
+        val now = from.toInstant().toEpochMilli()
+        val busySession = Session("a", "/", "claude", "", busy = true, mode = null, prompt = null, login = null)
+        val idleSession = busySession.copy(busy = false)
+        val sleepTool = ChatItem.Tool("1", "Bash", mapOf("command" to "sleep 30"), ts = now - 5_000)
+        val doneSleep = ChatItem.Tool("2", "Bash", mapOf("command" to "sleep 5"), result = "", ts = now - 10_000)
+        val wakeup = ChatItem.Tool("3", "ScheduleWakeup", mapOf("delaySeconds" to "60"), result = "ok", ts = now - 5_000)
+        val fastBuild = ChatItem.Tool("4", "Bash", mapOf("command" to "cargo build"), ts = now - 4_000)
+        val slowBuild = ChatItem.Tool("5", "Bash", mapOf("command" to "cargo test"), ts = now - 12_000)
+        val active = backgroundTasks(listOf(sleepTool, doneSleep, wakeup, fastBuild, slowBuild), busySession, now)
+        assertEquals(listOf("1", "3", "5"), active.map { it.id })
+        assertEquals(now - 4_000 + LONG_TOOL_MS, nextLongToolAt(listOf(fastBuild), busySession, now))
+
+        // Once the user speaks or the agent replies after ScheduleWakeup, it is no longer waiting.
+        val afterReply = backgroundTasks(listOf(wakeup, ChatItem.Reply("r1", "woke up", ts = now)), idleSession, now)
+        assertEquals(emptyList<String>(), afterReply.map { it.id })
     }
 }
 

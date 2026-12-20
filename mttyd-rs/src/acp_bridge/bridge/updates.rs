@@ -22,13 +22,6 @@ impl B {
             }
             "agent_thought_chunk" => {
                 let t = jstr0(&u["content"]["text"]);
-                let text = self.st(|s| s.text.clone());
-                if !text.is_empty() {
-                    // the text came first: write it before the thought
-                    if !text.trim().is_empty() { self.assistant(json!([{ "type": "text", "text": text }])); }
-                    self.end_live();
-                    self.st(|s| { s.text.clear(); s.live_block = false; });
-                }
                 self.st(|s| s.thought.push_str(&t));
                 self.out(json!({ "type": "stream_event", "event": { "type": "content_block_delta", "delta": { "type": "thinking_delta", "thinking": t } } }));
             }
