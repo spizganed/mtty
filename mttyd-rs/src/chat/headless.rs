@@ -424,6 +424,13 @@ impl Parser {
                         _ => {}
                     }
                 }
+                // A bridge says the context at once (ACP usage_update), not only at the end of the turn.
+                if sub == "context" {
+                    if let (Some(used), Some(size), Some(model)) = (e.get("used").and_then(Value::as_f64), e.get("size").and_then(Value::as_f64), s(&e, "model")) {
+                        st.last_usage = Some(json!({ "input_tokens": used }));
+                        st.model_usage = Some(json!({ model: { "contextWindow": size } }));
+                    }
+                }
                 // A bridge names the slash commands of its agent later (ACP available_commands_update): they join the hints.
                 if sub == "commands" {
                     let more = e.get("slash_commands").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -925,6 +932,15 @@ mod tests {
         assert_eq!(p.state.model.as_deref(), Some("claude-opus-5-5"));
         p.feed(&line(json!({ "type": "control_response", "response": { "subtype": "error", "request_id": "model-2", "error": "no" } })), &mut items);
         assert_eq!(p.state.model.as_deref(), Some("claude-opus-5-5"));
+    }
+
+    #[test]
+    fn a_context_line_gives_the_context_before_the_turn_ends() {
+        let mut p = Parser::new();
+        p.feed(&line(json!({ "type": "system", "subtype": "init", "session_id": "s1", "model": "m1" })), &mut items);
+        p.feed(&line(json!({ "type": "system", "subtype": "context", "model": "m1", "used": 25.0, "size": 100.0 })), &mut items);
+        let c = crate::chat::usage::headless_usage(&p.state)["context"].clone();
+        assert_eq!((c["used_percentage"].as_f64(), c["context_window_size"].as_f64()), (Some(25.0), Some(100.0)));
     }
 
     #[test]

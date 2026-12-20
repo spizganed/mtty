@@ -541,3 +541,40 @@ createInterface({ input: process.stdin }).on('line', l => {
         assert_eq!(starts, 1, "a pause mid-reply does not split it");
     });
 }
+
+#[test]
+fn usage_update_shows_the_context_at_once_and_the_next_start_knows_the_window() {
+    block(async {
+        let agent = tmp("acp-agent-").join("ctx.mjs");
+        std::fs::write(&agent, r#"import { createInterface } from 'node:readline';
+const w = o => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
+const upd = u => w({ method: 'session/update', params: { sessionId: 's1', update: u } });
+createInterface({ input: process.stdin }).on('line', l => {
+  const m = JSON.parse(l);
+  if (m.method === 'initialize') w({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'ctx' }, agentCapabilities: {} } });
+  else if (m.method === 'session/new') w({ id: m.id, result: { sessionId: 's1', models: { currentModelId: 'm1', availableModels: [{ modelId: 'm1', name: 'M1' }] } } });
+  else if (m.method === 'session/prompt') {
+    upd({ sessionUpdate: 'usage_update', used: 5, size: 100 });
+    setTimeout(() => w({ id: m.id, result: { stopReason: 'end_turn' } }), 1500);
+  } else if (m.id !== undefined && m.method) w({ id: m.id, result: {} });
+});
+"#).unwrap();
+        let dir = tmp("acp-");
+        let models = dir.join("models.json");
+        let cmd = agent.to_string_lossy().into_owned();
+        let extra = [("MTTY_AGY_COMMAND", cmd.as_str()), ("MTTY_AGY_MODELS", models.to_str().unwrap())];
+        let b = start_in(dir.clone(), tmp("acp-home-"), &extra);
+        b.wait(is_init).await;
+        assert_eq!(b.count(|m| m["subtype"] == "context"), 0, "no size known on the first start");
+        b.user("hi");
+        let (ci, c) = b.wait(|m| m["subtype"] == "context").await;
+        assert_eq!((c["used"].clone(), c["size"].clone(), c["model"].clone()), (json!(5.0), json!(100.0), json!("m1")));
+        assert!(b.find(&is_result).is_none_or(|(ri, _)| ri > ci), "before the end of the turn");
+        b.until(|| std::fs::read_to_string(&models).is_ok_and(|s| s.contains("contextWindow"))).await;
+        let saved: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(&models).unwrap()).unwrap();
+        assert_eq!(saved[0]["contextWindow"], json!(100.0));
+        let b2 = start_in(dir, tmp("acp-home-"), &extra);
+        let (_, c2) = b2.wait(|m| m["subtype"] == "context").await;
+        assert_eq!((c2["used"].clone(), c2["size"].clone()), (json!(0.0), json!(100.0)));
+    });
+}

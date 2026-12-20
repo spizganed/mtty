@@ -309,11 +309,13 @@ impl B {
     /// The model list goes to a file: mttyd reads it for the model list of the app (there is no other way to ask agy for it).
     fn save_models(&self) {
         let Some(file) = self.var("MTTY_AGY_MODELS").filter(|f| !f.is_empty()) else { return };
-        let (models, effort) = self.st(|s| (s.models.clone(), s.effort_opt.clone()));
+        let (models, effort, windows) = self.st(|s| (s.models.clone(), s.effort_opt.clone(), s.windows.clone()));
         if models.is_empty() { return; }
         let list: Vec<Value> = models.iter().map(|m| {
             let mut o = json!({ "id": m["modelId"], "name": if truthy(&m["name"]) { m["name"].clone() } else { m["modelId"].clone() } });
             if m["efforts"].is_array() { o["efforts"] = m["efforts"].clone(); } else if let Some(e) = &effort { o["efforts"] = json!(e.values); }
+            // The window size last seen: the next start knows it before a turn runs.
+            if let Some((_, w)) = windows.iter().find(|(k, _)| m["modelId"].as_str() == Some(k.as_str())) { o["contextWindow"] = json!(w); }
             o
         }).collect();
         let file = Path::new(file);
@@ -488,6 +490,11 @@ impl B {
             if !cat.models.is_empty() { s.models = cat.models.clone(); }
             for (k, w) in windows_of(&r["models"]["availableModels"]) { set_window(s, k, w); }
         });
+        // The sizes of the last run fill what the agent does not say (Antigravity gives a size only in usage_update).
+        if let Some(file) = self.var("MTTY_AGY_MODELS").filter(|f| !f.is_empty()) {
+            let saved = std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).map(|v| saved_windows(&v)).unwrap_or_default();
+            self.st(|s| for (k, w) in saved { if !s.windows.iter().any(|(x, _)| *x == k) { s.windows.push((k, w)); } });
+        }
         self.save_models();
         let current = cat.current;
         let (model, models) = self.st(|s| (s.model.clone(), s.models.clone()));
@@ -517,7 +524,16 @@ impl B {
         init["tools"] = json!([]);
         init["mcp_servers"] = json!(self.servers().iter().map(|s| json!({ "name": s["name"], "status": "connected" })).collect::<Vec<_>>());
         self.out(init);
+        // A new chat with a known window shows 0 % at once.
+        if resume.is_none() { self.context(0.0); }
         Ok(())
+    }
+
+    /// The context of the chat for the app: used tokens of the window of the model, when its size is known.
+    fn context(&self, used: f64) {
+        let (model, size) = self.st(|s| (s.model.clone(), s.model.as_ref().and_then(|m| s.windows.iter().find(|(k, _)| k == m)).map(|(_, w)| *w).filter(|w| *w > 0.0).or(s.ctx.map(|c| c.1).filter(|w| *w > 0.0))));
+        let (Some(model), Some(size)) = (model, size) else { return };
+        self.out(json!({ "type": "system", "subtype": "context", "model": model, "used": used, "size": size }));
     }
 
     /// The agent is not signed in: try its sign-in methods of `initialize` (authMethods) in their order, but not one that needs a
@@ -776,7 +792,17 @@ impl B {
             }
             "usage_update" => {
                 if let (Some(used), Some(size)) = (u["used"].as_f64(), u["size"].as_f64()) {
-                    if used >= 0.0 && size > 0.0 { self.st(|s| s.ctx = Some((used, size))); }
+                    if used >= 0.0 && size > 0.0 {
+                        let (new, model) = self.st(|s| {
+                            s.ctx = Some((used, size));
+                            let model = s.model.clone().filter(|m| !m.is_empty());
+                            let new = model.clone().is_some_and(|m| s.windows.iter().find(|(k, _)| *k == m).map(|(_, w)| *w) != Some(size));
+                            if let (true, Some(m)) = (new, model.clone()) { set_window(s, m, size); }
+                            (new, model)
+                        });
+                        if new && model.is_some() { self.save_models(); }
+                        self.context(used);
+                    }
                 }
             }
             // The agent names the chat (Antigravity): History reads the title line of the transcript (`claudeTitle`).

@@ -144,6 +144,12 @@ fn windows_of_and_grok_context_used() {
 }
 
 #[test]
+fn saved_windows_reads_the_models_file() {
+    assert_eq!(saved_windows(&json!([{ "id": "a", "contextWindow": 1000000.0 }, { "id": "b" }, { "id": "c", "contextWindow": 0 }])), [("a".to_string(), 1000000.0)]);
+    assert!(saved_windows(&json!({})).is_empty());
+}
+
+#[test]
 fn keep_tail_cuts_at_a_character() {
     assert_eq!(keep_tail("abcdef", 3), "def");
     assert_eq!(keep_tail("aé", 2), "é");

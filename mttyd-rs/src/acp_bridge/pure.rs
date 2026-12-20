@@ -512,6 +512,13 @@ pub fn windows_of(models: &Value) -> Vec<(String, f64)> {
     }).collect()
 }
 
+/// The window sizes of the models file that the bridge saved (`contextWindow` of each entry).
+pub fn saved_windows(models: &Value) -> Vec<(String, f64)> {
+    models.as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter().filter_map(|m| {
+        Some((m["id"].as_str().filter(|s| !s.is_empty())?.to_string(), m["contextWindow"].as_f64().filter(|w| *w > 0.0)?))
+    }).collect()
+}
+
 /// The tokens in the context after one model call of Grok (its response_completed): the prompt of that call, cached or not.
 pub fn grok_context_used(update: &Value) -> Option<f64> {
     let u = update.get("usage").filter(|u| truthy(u))?;
