@@ -51,6 +51,31 @@ fn dirname(p: &str) -> String {
 /// a phone storage path in `sdcard`; the folders above `base`; the nearest match of the name or path end under `base`, then
 /// under `home` and `sdcard`.
 pub fn resolve_named(raw: &str, base: &str, home: &str, fs: &dyn Fs, sdcard: &str) -> Option<String> {
+    let found = resolve_exact(raw, base, home, fs, sdcard);
+    // A word tapped in a sentence: "usage." is "usage"; a bare name can also be a project folder.
+    let bare = raw.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', '"', '\'']);
+    if found.is_some() || bare.is_empty() {
+        return found;
+    }
+    if bare != raw {
+        if let Some(p) = resolve_exact(bare, base, home, fs, sdcard) {
+            return Some(p);
+        }
+    }
+    project_folder(bare, home, fs)
+}
+
+/// A folder of ~/projects (or ~/projects/<group>) named `name`, any case.
+fn project_folder(name: &str, home: &str, fs: &dyn Fs) -> Option<String> {
+    if name.contains('/') {
+        return None;
+    }
+    let root = join(home, "projects");
+    let hit = |d: &str| fs.list(d).into_iter().find(|n| n.eq_ignore_ascii_case(name)).map(|n| join(d, &n)).filter(|p| fs.is_dir(p));
+    hit(&root).or_else(|| fs.list(&root).into_iter().map(|g| join(&root, &g)).filter(|g| fs.is_dir(g)).find_map(|g| hit(&g)))
+}
+
+fn resolve_exact(raw: &str, base: &str, home: &str, fs: &dyn Fs, sdcard: &str) -> Option<String> {
     let first = if let Some(r) = raw.strip_prefix("~/") { join(home, r) } else if raw == "~" { home.to_string() } else { resolve(base, raw) };
     if fs.exists(&first) {
         return Some(first);
@@ -147,6 +172,20 @@ mod tests {
         let fs = tree(vec![("/p/app", Node::Dir(vec!["a.kt"])), ("/p/app/a.kt", Node::File), ("/root/x", Node::File)]);
         assert_eq!(find("app/a.kt", "/p", &fs).as_deref(), Some("/p/app/a.kt"));
         assert_eq!(find("~/x", "/p", &fs).as_deref(), Some("/root/x"));
+    }
+
+    #[test]
+    fn trailing_punctuation_is_cut_and_a_project_name_finds_its_folder() {
+        let fs = tree(vec![
+            ("/root", Node::Dir(vec!["projects"])), ("/root/projects", Node::Dir(vec!["Revry", "mtty"])), ("/root/projects/Revry", Node::Dir(vec![])),
+            ("/root/projects/mtty", Node::Dir(vec!["mtty", "x.md"])), ("/root/projects/mtty/mtty", Node::Dir(vec![])), ("/root/projects/mtty/x.md", Node::File),
+            ("/p", Node::Dir(vec!["usage"])), ("/p/usage", Node::File),
+        ]);
+        assert_eq!(find("usage.", "/p", &fs).as_deref(), Some("/p/usage"));
+        assert_eq!(find("revry,", "/p", &fs).as_deref(), Some("/root/projects/Revry"));
+        assert_eq!(find("MTTY:", "/p", &fs).as_deref(), Some("/root/projects/mtty"));
+        assert_eq!(find("x.md.", "/p", &fs).as_deref(), Some("/root/projects/mtty/x.md"));
+        assert_eq!(find("nothing.", "/p", &fs), None);
     }
 
     #[test]
