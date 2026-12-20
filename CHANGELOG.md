@@ -6,6 +6,10 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 2.2.3
+
+- Updated the app icon, project icon, and website/README icon with the new gunmetal + orange cat-ear terminal mark on OLED black.
+
 ## 2.2.2
 
 - Drawer: the screen's menu button now fades out as the drawer slides in, so two menu buttons never show at once.

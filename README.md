@@ -1,5 +1,9 @@
 # mtty
 
+<p align="center">
+  <img src="docs/img/icon.png" width="96" alt="mtty logo">
+</p>
+
 **A Linux computer in your pocket, with a native Android interface for AI coding agents.**
 
 `mtty` runs a real Linux userland on Android (no root required) paired with a fast Rust daemon (`mttyd`) and a native Jetpack Compose OLED interface. Launch, manage, and delegate work across multiple CLI coding agents—Claude Code, Antigravity, Codex, OpenCode, Oh My Pi, pi, Cursor, Grok, Hermes, and DeepSeek—from one place.
