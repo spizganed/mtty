@@ -58,8 +58,9 @@ static PROVIDER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_.-]
 static BRACKET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[.*\]$").unwrap());
 static MAKER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(Claude|Gemini) (\S)").unwrap());
 static TIERED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^gemini-([0-9]+(?:\.[0-9]+)?)-([a-z]+)-tiered(?:-[a-z]+)?$").unwrap());
+static GEMINI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^gemini-(.+)$").unwrap());
 static CLAUDE_START: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^claude-|^(opus|sonnet|haiku|fable)\b").unwrap());
-static CLAUDE_VER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-([0-9]+)-([0-9]+)(?:-[0-9]+)?$").unwrap());
+static CLAUDE_VER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-([0-9]+)-([0-9]+)(?:-[0-9]{8})?(?:-(low|medium|high|xhigh))?$").unwrap());
 
 /// "claude-opus-4-1-20250805" shows as "Opus 4.1" (usage.js prettyModel). A "provider/model" id shows the model only; a
 /// display name drops its maker prefix. Only a Claude id gets a made name; another id keeps its spelling.
@@ -71,11 +72,16 @@ pub fn pretty_model(id: &str) -> String {
     if let Some(c) = TIERED.captures(&bare) {
         return format!("{} {}", upper_first(&c[2]), &c[1]);
     }
+    // Any other Gemini id: its words, the version kept where it stands ("gemini-helium-high" shows "Helium High", "gemini-4-neon-low" "4 Neon Low").
+    if let Some(c) = GEMINI.captures(&bare) {
+        return c[1].split('-').map(upper_first).collect::<Vec<_>>().join(" ");
+    }
     if !CLAUDE_START.is_match(&bare) {
         return bare;
     }
     let a = bare.strip_prefix("claude-").unwrap_or(&bare).to_string();
-    upper_first(&CLAUDE_VER.replace(&a, " $1.$2"))
+    let a = CLAUDE_VER.replace(&a, |c: &regex::Captures| format!(" {}.{}{}", &c[1], &c[2], c.get(3).map(|e| format!(" {}", upper_first(e.as_str()))).unwrap_or_default()));
+    upper_first(&a)
 }
 
 #[cfg(test)]
@@ -116,5 +122,13 @@ mod tests {
         assert_eq!(pretty_model("opencode/minimax-m3"), "minimax-m3");
         assert_eq!(pretty_model("gemini-4-hydrogen-tiered-high"), "Hydrogen 4");
         assert_eq!(pretty_model("claude-opus-5-5"), "Opus 5.5");
+        assert_eq!(pretty_model("claude-opus-5-5-high"), "Opus 5.5 High");
+        assert_eq!(pretty_model("claude-sonnet-5-5-low"), "Sonnet 5.5 Low");
+        assert_eq!(pretty_model("gemini-helium-xhigh"), "Helium Xhigh");
+        assert_eq!(pretty_model("gemini-4-neon-high"), "4 Neon High");
+        assert_eq!(pretty_model("gemini-4-carbon-medium"), "4 Carbon Medium");
+        assert_eq!(pretty_model("gemini-pro-orchestrator-neon"), "Pro Orchestrator Neon");
+        assert_eq!(pretty_model("gemini-2.5-pro"), "2.5 Pro");
+        assert_eq!(pretty_model("Gemini Helium (High)"), "Helium (High)");
     }
 }

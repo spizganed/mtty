@@ -120,7 +120,7 @@ fun brandOfModel(text: String): String? {
     val t = text.lowercase()
     return when {
         "claude" in t || "anthropic" in t || Regex("\\b(opus|sonnet|haiku|fable)\\b").containsMatchIn(t) -> "claude"
-        "gemini" in t || "gemma" in t || "google" in t || Regex("\\b4 (neon|carbon|hydrogen|argon)\\b").containsMatchIn(t) -> "gemini"
+        "gemini" in t || "gemma" in t || "google" in t -> "gemini"
         "deepseek" in t -> "deepseek"
         "qwen" in t -> "qwen"
         "kimi" in t || "moonshot" in t -> "kimi"

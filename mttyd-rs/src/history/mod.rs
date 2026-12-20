@@ -348,7 +348,9 @@ async fn usage_all(hub: &Arc<Hub>) -> Vec<Value> {
     let e2 = env.clone();
     let accounts = blocking(move || e2.claude_accounts()).await;
     let tasks: Vec<_> = accounts.iter().filter(|a| a.signed_in).map(|a| { let h = hub.clone(); let n = a.harness.clone(); async move { poll_plan_usage(&h, &n).await } }).collect();
-    let agy = { let h = hub.clone(); async move { crate::agents::agy_refresh(&h, false).await } };
+    // A kept Antigravity answer shows at once; the refresh runs in the background.
+    let agy = { let h = hub.clone(); let kept = hub.history.agy_plan.lock_ok().as_ref().is_some_and(|a| a.data.is_some());
+        async move { if kept { tokio::spawn(async move { crate::agents::agy_refresh(&h, false).await }); } else { crate::agents::agy_refresh(&h, false).await } } };
     let _ = tokio::time::timeout(USAGE_ALL_WAIT, async { futures_util::future::join(futures_util::future::join_all(tasks), agy).await }).await;
     let kept = kept_limits(hub);
     let mut list: Vec<Value> = accounts.iter().map(|a| {

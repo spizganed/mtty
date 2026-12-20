@@ -18,36 +18,7 @@ fn re(cell: &'static OnceLock<Regex>, p: &str) -> &'static Regex {
 /// "claude-opus-4-1-20250805" shows as "Opus 4.1". The prefix of the Hermes plugin goes ("claude-subscription-directsdk-experimental:haiku"
 /// shows as "Haiku"). A "provider/model" id shows the model only. A display name drops its maker prefix ("Claude Haiku 5.5" shows
 /// as "Haiku 5.5"). Only a Claude id gets a made name; another id keeps its spelling.
-pub fn pretty_model(id: &str) -> String {
-    static A: OnceLock<Regex> = OnceLock::new();
-    static B: OnceLock<Regex> = OnceLock::new();
-    static C: OnceLock<Regex> = OnceLock::new();
-    static D: OnceLock<Regex> = OnceLock::new();
-    static T: OnceLock<Regex> = OnceLock::new();
-    static K: OnceLock<Regex> = OnceLock::new();
-    static V: OnceLock<Regex> = OnceLock::new();
-    let bare = re(&A, r"^claude-subscription[0-9A-Za-z_-]*:").replace(id, "claude-").into_owned();
-    let bare = re(&B, r"^[0-9A-Za-z_.-]+/").replace(&bare, "").into_owned();
-    let bare = re(&C, r"\[.*\]$").replace(&bare, "").into_owned();
-    let bare = re(&D, r"^(Claude|Gemini) (\S)").replace(&bare, "$2").into_owned();
-    // Gemini ids of the tiered, internal line ("gemini-4-hydrogen-tiered-high") show the code name and the version: "Hydrogen 4".
-    if let Some(t) = re(&T, r"^gemini-([0-9]+(?:\.[0-9]+)?)-([a-z]+)-tiered(?:-[a-z]+)?$").captures(&bare) {
-        let name = &t[2];
-        let mut c = name.chars();
-        let first = c.next().map(|x| x.to_uppercase().collect::<String>()).unwrap_or_default();
-        return format!("{first}{} {}", c.as_str(), &t[1]);
-    }
-    if !re(&K, r"^claude-|^(opus|sonnet|haiku|fable)\b").is_match(&bare) {
-        return bare;
-    }
-    let s = bare.strip_prefix("claude-").unwrap_or(&bare).to_string();
-    let s = re(&V, r"-([0-9]+)-([0-9]+)(?:-[0-9]+)?$").replace(&s, " $1.$2").into_owned();
-    let mut c = s.chars();
-    match c.next() {
-        Some(f) => format!("{}{}", f.to_uppercase(), c.as_str()),
-        None => s,
-    }
-}
+pub use crate::agents::pretty_model;
 
 fn nz(v: &Value) -> f64 {
     v.as_f64().unwrap_or(0.0)

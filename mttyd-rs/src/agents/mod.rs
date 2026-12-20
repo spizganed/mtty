@@ -21,6 +21,7 @@ mod session;
 pub use install::OC_PATH;
 #[allow(unused_imports)]
 pub use agy::refresh as agy_refresh;
+pub use models::pretty_model;
 pub use install::agent_login_start;
 pub use session::{Switch, external_of, forget_open, refuse_outside, switch_account, take_over, uuid};
 
@@ -187,6 +188,7 @@ pub fn write_agent_notes(cfg: &Config, _st: &State) {
 /// sessions is kept in a file. Started once (main.rs: `tokio::spawn(agents::start(hub.clone()))`).
 pub async fn start(hub: Arc<Hub>) {
     ensure_setup(&hub);
+    agy::load_cache(&hub);
     session::restore_open_sessions(&hub).await;
     // The Antigravity plan poll runs every 5 s like pollPlanAll, only while an app is connected.
     let mut tick = 0u32;

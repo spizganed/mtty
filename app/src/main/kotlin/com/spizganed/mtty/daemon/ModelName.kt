@@ -28,6 +28,8 @@ internal fun modelName(id: String): String {
     }
     if (!Regex("^claude-|^(opus|sonnet|haiku|fable)\\b", RegexOption.IGNORE_CASE).containsMatchIn(bare)) return bare
     return bare.replace(Regex("^claude-", RegexOption.IGNORE_CASE), "")
-        .replace(Regex("-(\\d+)-(\\d+)(?:-\\d+)?$"), " $1.$2")
+        .replace(Regex("-(\\d+)-(\\d+)(?:-\\d{8})?(?:-(low|medium|high|xhigh))?$")) { m ->
+            " ${m.groupValues[1]}.${m.groupValues[2]}" + m.groupValues[3].let { e -> if (e.isEmpty()) "" else " " + e.replaceFirstChar { c -> c.uppercase() } }
+        }
         .replaceFirstChar { it.uppercase() }
 }

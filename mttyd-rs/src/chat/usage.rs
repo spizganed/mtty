@@ -2,39 +2,9 @@
 //! the chat reader uses (headlessUsage, headlessWorking, prettyModel, seedLimits, claudeSeedUsage).
 
 use super::headless::StreamState;
-use regex::Regex;
 use serde_json::{Value, json};
-use std::sync::LazyLock;
 
-/// "claude-opus-4-1-20250805" shows as "Opus 4.1". A "provider/model" id shows the model only. Only a Claude id gets a made
-/// name; another id keeps its spelling.
-pub fn pretty_model(id: &str) -> String {
-    static SUB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^claude-subscription[0-9A-Za-z_-]*:").unwrap());
-    static PROV: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_.-]+/").unwrap());
-    static BRACKET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[.*\]$").unwrap());
-    static MAKER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(Claude|Gemini) (\S)").unwrap());
-    static TIERED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^gemini-([0-9]+(?:\.[0-9]+)?)-([a-z]+)-tiered(?:-[a-z]+)?$").unwrap());
-    static CLAUDE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^claude-|^(opus|sonnet|haiku|fable)\b").unwrap());
-    static VER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-([0-9]+)-([0-9]+)(?:-[0-9]+)?$").unwrap());
-    let a = SUB.replace(id, "claude-");
-    let b = PROV.replace(&a, "");
-    let c = BRACKET.replace(&b, "");
-    let bare = MAKER.replace(&c, "$2").to_string();
-    if let Some(t) = TIERED.captures(&bare) {
-        let name = &t[2];
-        return format!("{}{} {}", name[..1].to_uppercase(), &name[1..], &t[1]);
-    }
-    if !CLAUDE.is_match(&bare) {
-        return bare;
-    }
-    let x = bare.strip_prefix("claude-").unwrap_or(&bare);
-    let x = VER.replace(x, " $1.$2").to_string();
-    let mut ch = x.chars();
-    match ch.next() {
-        Some(f) => f.to_uppercase().collect::<String>() + ch.as_str(),
-        None => x,
-    }
-}
+pub use crate::agents::pretty_model;
 
 fn context_window_of(st: &StreamState) -> Option<Value> {
     let all = st.model_usage.as_ref()?.as_object()?;

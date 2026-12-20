@@ -15,7 +15,7 @@ import org.junit.Test
 
 class BrandsTest {
     @Test fun shortGemini4Names() {
-        for (n in listOf("4 neon", "4 Carbon", "4 HYDROGEN", "4 argon", "Gemini 4 Neon")) assertEquals(n, "gemini", brandOfModel(n))
+        for (n in listOf("gemini-4-neon-high", "gemini-helium-low", "gemini-pro-orchestrator", "Gemini 4 Neon")) assertEquals(n, "gemini", brandOfModel(n))
     }
 
     @Test fun knownModels() {

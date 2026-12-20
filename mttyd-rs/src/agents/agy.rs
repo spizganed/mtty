@@ -52,6 +52,7 @@ pub async fn usage(hub: &Hub, force: bool) -> Value {
             p.raw = Some(json!({ "account": parsed["account"], "groups": parsed["groups"] }));
             p.at = now;
             p.fresh = true;
+            let _ = crate::util::write_atomic(&cache_file(cfg), json!({ "data": p.data, "raw": p.raw, "at": p.at }).to_string().as_bytes());
             with_ok(p.raw.clone().unwrap())
         } else {
             p.fresh = false;
@@ -60,6 +61,26 @@ pub async fn usage(hub: &Hub, force: bool) -> Value {
     };
     share_plan(hub);
     reply
+}
+
+fn cache_file(cfg: &Config) -> PathBuf {
+    cfg.conf.join("agy-usage.json")
+}
+
+/// Daemon start: loads the last saved answer (shown as stale) and asks `agy usage` once in the background.
+pub fn load_cache(hub: &Arc<Hub>) {
+    let v = crate::util::read_json(&cache_file(&hub.cfg));
+    if v["data"].is_object() && v["raw"].is_object() {
+        let mut p = hub.agents.agy.lock_ok();
+        p.data = Some(v["data"].clone());
+        p.raw = Some(v["raw"].clone());
+        p.at = v["at"].as_i64().unwrap_or(0);
+    }
+    if conf_home(&hub.cfg).join(".local/bin/agy").exists() {
+        let h = hub.clone();
+        tokio::spawn(async move { refresh(&h, true).await });
+    }
+    share_plan(hub);
 }
 
 /// Hands the poll state to the Usage page (`usage-all`), with the login state of now.
