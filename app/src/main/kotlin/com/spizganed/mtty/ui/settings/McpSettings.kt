@@ -1,6 +1,6 @@
 package com.spizganed.mtty.ui.settings
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.daemon.*
@@ -56,8 +56,8 @@ internal fun AgentMcpRow(mttyd: Mttyd, harness: String, onOpen: () -> Unit) {
     val all by mttyd.mcpServers.collectAsState()
     val s = all?.takeIf { it.harness == harness }
     if (s != null && !s.supported) return
-    GlassGroup(footer = "Extra tools for the agent: a program on this phone, or a web address.") {
-        row { GlassRow("MCP Servers", icon = Icons.Rounded.Dns, value = s?.servers?.size?.toString(), chevron = true, onClick = onOpen) }
+    UiGroup(footer = "Extra tools for the agent: a program on this phone, or a web address.") {
+        row { UiRow("MCP Servers", icon = Icons.Rounded.Dns, value = s?.servers?.size?.toString(), chevron = true, onClick = onOpen) }
     }
 }
 
@@ -68,8 +68,8 @@ internal fun AgentConfigRow(mttyd: Mttyd, harness: String, onOpen: () -> Unit) {
     val c = all?.takeIf { it.harness == harness }
     LaunchedEffect(harness) { mttyd.loadAgentConfig(harness) }
     if (c != null && !c.supported) return
-    GlassGroup(footer = "The settings file of the agent itself.") {
-        row { GlassRow("CLI Settings", icon = Icons.Rounded.Tune, chevron = true, onClick = onOpen) }
+    UiGroup(footer = "The settings file of the agent itself.") {
+        row { UiRow("CLI Settings", icon = Icons.Rounded.Tune, chevron = true, onClick = onOpen) }
     }
 }
 
@@ -85,26 +85,26 @@ internal fun McpListPage(mttyd: Mttyd, harness: String, onEdit: (String) -> Unit
     LaunchedEffect(harness) { mttyd.listMcp(harness) }
     val all by mttyd.mcpServers.collectAsState()
     val s = all?.takeIf { it.harness == harness }
-    if (s == null) { GlassSkeletonRows(); return }
-    s.error?.let { GlassNote(it, error = true) }
-    if (!s.supported) { GlassNote("This agent has no MCP page."); return }
-    if (s.servers.isEmpty()) GlassNote("No MCP servers yet. Add one to give the agent more tools.")
-    else GlassGroup(footer = "A change applies to new chats. A running chat keeps its tools.") {
+    if (s == null) { UiSkeletonRows(); return }
+    s.error?.let { UiNote(it, error = true) }
+    if (!s.supported) { UiNote("This agent has no MCP page."); return }
+    if (s.servers.isEmpty()) UiNote("No MCP servers yet. Add one to give the agent more tools.")
+    else UiGroup(footer = "A change applies to new chats. A running chat keeps its tools.") {
         s.servers.forEach { k ->
             row {
-                GlassRow(
+                UiRow(
                     k.name, detail = k.summary().ifBlank { null }, copy = false, chevron = !k.builtin,
                     trailing = {
-                        GlassPill(k.transport.uppercase())
-                        if (k.builtin) { Spacer(Modifier.width(Space.sm)); GlassPill("Built-in") }
-                        else { Spacer(Modifier.width(Space.sm)); GlassSwitch(k.enabled) { mttyd.toggleMcp(harness, k.name, it) } }
+                        UiPill(k.transport.uppercase())
+                        if (k.builtin) { Spacer(Modifier.width(Space.sm)); UiPill("Built-in") }
+                        else { Spacer(Modifier.width(Space.sm)); UiSwitch(k.enabled) { mttyd.toggleMcp(harness, k.name, it) } }
                     },
                     onClick = if (k.builtin) null else ({ onEdit(k.name) }),
                 )
             }
         }
     }
-    GlassGroup { row { GlassActionRow("Add Server", icon = Icons.Rounded.Add) { onEdit("") } } }
+    UiGroup { row { UiActionRow("Add Server", icon = Icons.Rounded.Add) { onEdit("") } } }
 }
 
 /** One env variable or header of the edit page: [existing] keys come from mttyd and show no value. */
@@ -126,17 +126,17 @@ private val KeyValueSaver = androidx.compose.runtime.saveable.Saver<androidx.com
 /** A list of key and value rows. A saved row keeps its key; an untouched value shows "Keep existing". */
 @Composable
 private fun KeyValueEditor(header: String, addLabel: String, keyLabel: String, items: MutableList<KeyValue>) {
-    GlassGroup(header = header, footer = if (items.any { it.existing }) "Saved values stay hidden. Leave a value empty to keep it." else null) {
+    UiGroup(header = header, footer = if (items.any { it.existing }) "Saved values stay hidden. Leave a value empty to keep it." else null) {
         items.forEach { e ->
             row {
-                Column(Modifier.padding(horizontal = GlassTokens.margin, vertical = GlassTokens.rowPad)) {
+                Column(Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        GlassField(e.name, { e.name = it.trim() }, Modifier.weight(1f), readOnly = e.existing, singleLine = true, placeholder = { Text(keyLabel) })
+                        UiField(e.name, { e.name = it.trim() }, Modifier.weight(1f), readOnly = e.existing, singleLine = true, placeholder = { Text(keyLabel) })
                         Spacer(Modifier.width(Space.sm))
-                        GlassIconButton(Icons.Rounded.Close, "Remove ${e.key.ifBlank { "row" }}", { items.remove(e) })
+                        UiIconButton(Icons.Rounded.Close, "Remove ${e.key.ifBlank { "row" }}", { items.remove(e) })
                     }
                     Spacer(Modifier.height(Space.sm))
-                    GlassField(
+                    UiField(
                         e.value, { e.value = it }, Modifier.fillMaxWidth(), singleLine = true,
                         placeholder = { Text(if (e.existing) "Keep existing" else "Value") },
                         visualTransformation = PasswordVisualTransformation(),
@@ -145,7 +145,7 @@ private fun KeyValueEditor(header: String, addLabel: String, keyLabel: String, i
                 }
             }
         }
-        row { GlassActionRow(addLabel, icon = Icons.Rounded.Add) { items.add(KeyValue("", false)) } }
+        row { UiActionRow(addLabel, icon = Icons.Rounded.Add) { items.add(KeyValue("", false)) } }
     }
 }
 
@@ -159,10 +159,10 @@ internal fun McpEditPage(mttyd: Mttyd, harness: String, name: String, onDone: ()
     LaunchedEffect(harness) { mttyd.listMcp(harness) }
     val all by mttyd.mcpServers.collectAsState()
     val s = all?.takeIf { it.harness == harness }
-    if (s == null && name.isNotEmpty()) { GlassSkeletonRows(); return }
+    if (s == null && name.isNotEmpty()) { UiSkeletonRows(); return }
     val old = s?.servers?.firstOrNull { it.name == name }
-    if (name.isNotEmpty() && old == null) { GlassNote("This server is gone."); return }
-    if (old?.builtin == true) { GlassNote("${old.name} is part of mtty. It cannot be changed here."); return }
+    if (name.isNotEmpty() && old == null) { UiNote("This server is gone."); return }
+    if (old?.builtin == true) { UiNote("${old.name} is part of mtty. It cannot be changed here."); return }
 
     var newName by rememberSaveable(name) { mutableStateOf(name) }
     var transport by rememberSaveable(name) { mutableStateOf(old?.transport ?: "stdio") }
@@ -177,31 +177,31 @@ internal fun McpEditPage(mttyd: Mttyd, harness: String, name: String, onDone: ()
     val nameBad = newName.isBlank()
     val targetBad = if (local) command.isBlank() else url.isBlank()
 
-    GlassGroup(header = "Server") {
+    UiGroup(header = "Server") {
         row {
-            Column(Modifier.padding(horizontal = GlassTokens.margin, vertical = GlassTokens.rowPad)) {
-                GlassField(newName, { newName = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, isError = tried && nameBad, placeholder = { Text("Name") })
+            Column(Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
+                UiField(newName, { newName = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, isError = tried && nameBad, placeholder = { Text("Name") })
                 Spacer(Modifier.height(Space.sm))
-                GlassSegmented(listOf("stdio", "http", "sse"), transport, copy = false) { transport = it }
+                UiSegmented(listOf("stdio", "http", "sse"), transport, copy = false) { transport = it }
             }
         }
     }
     if (local) {
-        GlassGroup(header = "Program", footer = "The command that starts the server. One argument on each line.") {
+        UiGroup(header = "Program", footer = "The command that starts the server. One argument on each line.") {
             row {
-                Column(Modifier.padding(horizontal = GlassTokens.margin, vertical = GlassTokens.rowPad)) {
-                    GlassField(command, { command = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, isError = tried && targetBad, placeholder = { Text("Command, for example npx") })
+                Column(Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
+                    UiField(command, { command = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, isError = tried && targetBad, placeholder = { Text("Command, for example npx") })
                     Spacer(Modifier.height(Space.sm))
-                    GlassField(args, { args = it }, Modifier.fillMaxWidth(), minLines = 2, placeholder = { Text("Arguments") })
+                    UiField(args, { args = it }, Modifier.fillMaxWidth(), minLines = 2, placeholder = { Text("Arguments") })
                 }
             }
         }
         KeyValueEditor("Environment", "Add Variable", "Name", env)
     } else {
-        GlassGroup(header = "Address") {
+        UiGroup(header = "Address") {
             row {
-                Column(Modifier.padding(horizontal = GlassTokens.margin, vertical = GlassTokens.rowPad)) {
-                    GlassField(
+                Column(Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
+                    UiField(
                         url, { url = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, isError = tried && targetBad, placeholder = { Text("https://example.com/mcp") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     )
@@ -210,10 +210,10 @@ internal fun McpEditPage(mttyd: Mttyd, harness: String, name: String, onDone: ()
         }
         KeyValueEditor("Headers", "Add Header", "Name", headers)
     }
-    if (tried && (nameBad || targetBad)) GlassNote(if (nameBad) "Enter a name." else if (local) "Enter the command." else "Enter the address.", error = true)
-    GlassButton("Save", Modifier.fillMaxWidth(), prominent = true, small = true) {
+    if (tried && (nameBad || targetBad)) UiNote(if (nameBad) "Enter a name." else if (local) "Enter the command." else "Enter the address.", error = true)
+    UiButton("Save", Modifier.fillMaxWidth(), prominent = true, small = true) {
         tried = true
-        if (nameBad || targetBad) return@GlassButton
+        if (nameBad || targetBad) return@UiButton
         mttyd.saveMcp(
             harness, "name" to newName, "oldName" to name.takeIf { it.isNotEmpty() && it != newName }, "transport" to transport, "enabled" to (old?.enabled ?: true),
             *(if (local) arrayOf("command" to command, "args" to JSONArray(args.lines().map { it.trim() }.filter { it.isNotEmpty() }), "env" to env.toJson())
@@ -221,11 +221,11 @@ internal fun McpEditPage(mttyd: Mttyd, harness: String, name: String, onDone: ()
         )
         onDone()
     }
-    if (old != null) GlassGroup { row { GlassActionRow("Remove Server", icon = Icons.Rounded.Delete, destructive = true) { removing = true } } }
-    if (removing) GlassAlert(
+    if (old != null) UiGroup { row { UiActionRow("Remove Server", icon = Icons.Rounded.Delete, destructive = true) { removing = true } } }
+    if (removing) UiAlert(
         { removing = false }, { Text("Remove ${old?.name}?") }, { Text("The agent loses its tools. Its saved keys and values are deleted.") },
-        { GlassAlertButton("Remove", destructive = true, main = true) { mttyd.removeMcp(harness, name); removing = false; onDone() } },
-        { GlassAlertButton("Cancel") { removing = false } },
+        { UiAlertButton("Remove", destructive = true, main = true) { mttyd.removeMcp(harness, name); removing = false; onDone() } },
+        { UiAlertButton("Cancel") { removing = false } },
     )
 }
 
@@ -247,9 +247,9 @@ private fun ConfigField.map(): Map<String, Any?> = (value as? Map<String, Any?>)
 @Composable
 private fun TextAlert(title: String, initial: String, hint: String, saveLabel: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf(initial) }
-    GlassAlert(
-        onDismiss, { Text(title) }, { GlassField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(hint) }) },
-        { GlassAlertButton(saveLabel, main = true) { onSave(text.trim()); onDismiss() } }, { GlassAlertButton("Cancel", onClick = onDismiss) },
+    UiAlert(
+        onDismiss, { Text(title) }, { UiField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(hint) }) },
+        { UiAlertButton(saveLabel, main = true) { onSave(text.trim()); onDismiss() } }, { UiAlertButton("Cancel", onClick = onDismiss) },
     )
 }
 
@@ -257,11 +257,11 @@ private fun TextAlert(title: String, initial: String, hint: String, saveLabel: S
 @Composable
 private fun StringListEditor(header: String, items: List<String>, hint: String, footer: String? = null, onChange: (List<String>) -> Unit) {
     var adding by remember { mutableStateOf(false) }
-    GlassGroup(header = header, footer = footer) {
+    UiGroup(header = header, footer = footer) {
         items.forEach { v ->
-            row { GlassRow(v, copy = false, mono = true, trailing = { GlassButton("Remove", small = true, destructive = true) { onChange(items - v) } }) }
+            row { UiRow(v, copy = false, mono = true, trailing = { UiButton("Remove", small = true, destructive = true) { onChange(items - v) } }) }
         }
-        row { GlassActionRow("Add", icon = Icons.Rounded.Add) { adding = true } }
+        row { UiActionRow("Add", icon = Icons.Rounded.Add) { adding = true } }
     }
     if (adding) TextAlert(header, "", hint, "Add", { if (it.isNotEmpty() && it !in items) onChange(items + it) }) { adding = false }
 }
@@ -275,34 +275,34 @@ internal fun AgentConfigPage(mttyd: Mttyd, harness: String) {
     var pending by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
     LaunchedEffect(c) { if (pending && c != null) { pending = false; saved = c.error == null } }
-    if (c == null) { GlassSkeletonRows(); return }
-    if (!c.supported) { GlassNote("This agent has no settings page."); return }
+    if (c == null) { UiSkeletonRows(); return }
+    if (!c.supported) { UiNote("This agent has no settings page."); return }
     fun set(vararg v: Pair<String, Any?>) { saved = false; pending = true; mttyd.setAgentConfig(harness, v.toMap()) }
     var editing by remember { mutableStateOf<ConfigField?>(null) }
     var entry by remember { mutableStateOf<String?>(null) } // the key of a map value in [editing]
 
     // One note on top keeps its place: the hint, "Saved" or the error.
-    GlassNote(c.error ?: if (saved) "Saved." else "A change saves at once and applies to new chats. A running chat is not touched.", error = c.error != null)
+    UiNote(c.error ?: if (saved) "Saved." else "A change saves at once and applies to new chats. A running chat is not touched.", error = c.error != null)
     val simple = c.fields.filter { it.type == "bool" || it.type == "string" }
-    if (simple.isNotEmpty()) GlassGroup {
+    if (simple.isNotEmpty()) UiGroup {
         simple.forEach { f ->
             when {
-                f.type == "bool" -> row { GlassToggleRow(f.title(), checked = f.value == true) { set(f.key to it) } }
-                f.options.isNotEmpty() -> row { GlassChoiceRow(f.title(), null, f.options, f.value as? String) { set(f.key to it) } }
-                else -> row { GlassRow(f.title(), value = (f.value as? String)?.ifBlank { null } ?: "Default", chevron = true) { entry = null; editing = f } }
+                f.type == "bool" -> row { UiToggleRow(f.title(), checked = f.value == true) { set(f.key to it) } }
+                f.options.isNotEmpty() -> row { UiChoiceRow(f.title(), null, f.options, f.value as? String) { set(f.key to it) } }
+                else -> row { UiRow(f.title(), value = (f.value as? String)?.ifBlank { null } ?: "Default", chevron = true) { entry = null; editing = f } }
             }
         }
     }
     c.fields.filter { it.type !in listOf("bool", "string") }.forEach { f ->
         when (f.type) {
-            "flags", "plugins" -> if (f.map().isNotEmpty()) GlassGroup(header = f.title()) {
+            "flags", "plugins" -> if (f.map().isNotEmpty()) UiGroup(header = f.title()) {
                 f.map().forEach { (k, on) ->
-                    row { GlassRow(k, copy = false, trailing = { GlassSwitch(on == true) { v -> set(f.key to f.map() + (k to v)) } }) }
+                    row { UiRow(k, copy = false, trailing = { UiSwitch(on == true) { v -> set(f.key to f.map() + (k to v)) } }) }
                 }
             }
             "list" -> StringListEditor(f.title(), f.list(), "Path", null) { set(f.key to it) }
-            "strings" -> if (f.map().isNotEmpty()) GlassGroup(header = f.title()) {
-                f.map().forEach { (k, v) -> row { GlassRow(k, value = v?.toString(), copy = false, chevron = true) { entry = k; editing = f } } }
+            "strings" -> if (f.map().isNotEmpty()) UiGroup(header = f.title()) {
+                f.map().forEach { (k, v) -> row { UiRow(k, value = v?.toString(), copy = false, chevron = true) { entry = k; editing = f } } }
             }
             "permissions" -> {
                 val m = f.map()
@@ -313,8 +313,8 @@ internal fun AgentConfigPage(mttyd: Mttyd, harness: String) {
             }
         }
     }
-    if (c.hooks.isNotEmpty()) GlassGroup(header = "Hooks", footer = "Read only. Edit hooks in the settings file.") {
-        c.hooks.forEach { (event, n) -> row { GlassRow(event, value = "$n", copy = false) } }
+    if (c.hooks.isNotEmpty()) UiGroup(header = "Hooks", footer = "Read only. Edit hooks in the settings file.") {
+        c.hooks.forEach { (event, n) -> row { UiRow(event, value = "$n", copy = false) } }
     }
     editing?.let { f ->
         val k = entry

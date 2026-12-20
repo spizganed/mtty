@@ -1,6 +1,6 @@
 package com.spizganed.mtty.ui.settings
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.daemon.*
@@ -211,56 +211,56 @@ internal fun BackupSettings() {
             else -> backUp(f, null)
         }
     }
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
 
     // The status group: the last backup and the main action. A running job shows its progress here.
-    GlassGroup(footer = "One file with everything of the app: the Linux systems, projects, chats, logins and settings. A new phone restores it with no download.") {
+    UiGroup(footer = "One file with everything of the app: the Linux systems, projects, chats, logins and settings. A new phone restores it with no download.") {
         row {
-            GlassRow(
+            UiRow(
                 when { job.busy -> job.text ?: "Working"; lastFull > 0 -> "Last backup ${backupTime(lastFull)}"; else -> "No backup yet" },
                 detail = when { distro == null -> "Install a Linux system first."; canWrite -> "To $folderName"; else -> "Pick a folder for the backup file." },
                 icon = if (job.busy) Icons.Rounded.Sync else if (job.failed) Icons.Rounded.ErrorOutline else Icons.Rounded.SettingsBackupRestore,
                 copy = false,
-                trailing = if (job.busy) ({ GlassSpinner() }) else null,
+                trailing = if (job.busy) ({ UiSpinner() }) else null,
             )
         }
         if (job.busy) {
-            if (job.canCancel) row { GlassActionRow("Cancel", icon = Icons.Rounded.Close, destructive = true) { BackupJob.cancel() } }
+            if (job.canCancel) row { UiActionRow("Cancel", icon = Icons.Rounded.Close, destructive = true) { BackupJob.cancel() } }
         } else {
-            row { GlassActionRow("Back Up Now", icon = Icons.Rounded.Save, enabled = distro != null) { start() } }
+            row { UiActionRow("Back Up Now", icon = Icons.Rounded.Save, enabled = distro != null) { start() } }
         }
         if (job.restored) {
-            row { GlassActionRow("Restart App", icon = Icons.Rounded.RestartAlt) { restartApp(context) } }
+            row { UiActionRow("Restart App", icon = Icons.Rounded.RestartAlt) { restartApp(context) } }
         }
     }
     // The result of the last job, under the group.
     val resultText = rememberKept(job.text)
-    GlassReveal(!job.busy && job.text != null) { GlassNote(resultText, error = job.failed) }
+    UiReveal(!job.busy && job.text != null) { UiNote(resultText, error = job.failed) }
 
-    GlassGroup(header = "Options", footer = if (encrypt) "You type the passphrase when the backup starts. Keep it: nobody can recover it." else "Without encryption, anyone who gets the file can read your logins and keys.") {
-        row { GlassRow("Folder", icon = Icons.Rounded.Folder, value = if (canWrite) folderName else "None yet", chevron = true, enabled = !job.busy) { pickFolder.launch(null) } }
+    UiGroup(header = "Options", footer = if (encrypt) "You type the passphrase when the backup starts. Keep it: nobody can recover it." else "Without encryption, anyone who gets the file can read your logins and keys.") {
+        row { UiRow("Folder", icon = Icons.Rounded.Folder, value = if (canWrite) folderName else "None yet", chevron = true, enabled = !job.busy) { pickFolder.launch(null) } }
         row {
-            GlassToggleRow("Encrypt", "With a passphrase. Recommended: the file holds your logins.", encrypt, icon = Icons.Rounded.Lock, enabled = !job.busy) {
+            UiToggleRow("Encrypt", "With a passphrase. Recommended: the file holds your logins.", encrypt, icon = Icons.Rounded.Lock, enabled = !job.busy) {
                 encrypt = it; prefs.edit().putBoolean("backupEncrypt", it).apply()
             }
         }
     }
 
-    GlassGroup(header = "Nightly", footer = "A small file with settings, chats and unpushed work, in the same folder, while the phone charges. No logins and no keys. The newest ${SmallBackup.KEEP} stay.") {
+    UiGroup(header = "Nightly", footer = "A small file with settings, chats and unpushed work, in the same folder, while the phone charges. No logins and no keys. The newest ${SmallBackup.KEEP} stay.") {
         row {
-            GlassToggleRow("Nightly backup", if (lastSmall > 0) "Last ${backupTime(lastSmall)}" else null, small == SmallBackup.Mode.Auto, icon = Icons.Rounded.NightsStay, enabled = canWrite) { on ->
+            UiToggleRow("Nightly backup", if (lastSmall > 0) "Last ${backupTime(lastSmall)}" else null, small == SmallBackup.Mode.Auto, icon = Icons.Rounded.NightsStay, enabled = canWrite) { on ->
                 small = if (on) SmallBackup.Mode.Auto else SmallBackup.Mode.Manual; SmallBackup.setMode(context, small)
             }
         }
     }
 
-    GlassGroup(
+    UiGroup(
         header = "Cloud",
         footer = if (!rcloneHere) "Cloud backup uses rclone in the Linux system. Set up a remote with rclone config in a terminal; mtty never reads its login."
         else "Any rclone remote works. Back Up Now sends the full backup (encrypted if you chose it). The overnight job sends the small backup: no logins, no keys. The newest ${CloudBackup.KEEP} stay.",
     ) {
         if (!rcloneHere) row {
-            GlassActionRow("Install rclone", icon = Icons.Rounded.CloudUpload, enabled = distro != null && !job.busy) {
+            UiActionRow("Install rclone", icon = Icons.Rounded.CloudUpload, enabled = distro != null && !job.busy) {
                 BackupJob.start(app, "Installing rclone") {
                     CloudBackup.install(context) { BackupJob.progress("Installing rclone · ${it.take(80)}") }?.let { error(it) }
                     rcloneHere = true
@@ -271,34 +271,34 @@ internal fun BackupSettings() {
             val list = remotes
             row {
                 Box {
-                    GlassRow("Remote", icon = Icons.Rounded.Cloud, value = remote ?: if (list == null) "Looking" else "None found", chevron = true, enabled = !list.isNullOrEmpty() && !job.busy) { remoteMenu = true }
-                    GlassDropdownMenu(remoteMenu, { remoteMenu = false }) {
-                        list?.forEach { r -> GlassMenuItem(r, Icons.Rounded.Cloud, trailing = if (r == remote) ({ Icon(Icons.Rounded.Check, null, Modifier.size(GlassTokens.pillIcon), tint = p.accent) }) else null) {
+                    UiRow("Remote", icon = Icons.Rounded.Cloud, value = remote ?: if (list == null) "Looking" else "None found", chevron = true, enabled = !list.isNullOrEmpty() && !job.busy) { remoteMenu = true }
+                    UiDropdownMenu(remoteMenu, { remoteMenu = false }) {
+                        list?.forEach { r -> UiMenuItem(r, Icons.Rounded.Cloud, trailing = if (r == remote) ({ Icon(Icons.Rounded.Check, null, Modifier.size(UiTokens.pillIcon), tint = p.accent) }) else null) {
                             remote = r; CloudBackup.setRemote(context, r); remoteMenu = false
                         } }
                     }
                 }
             }
             row {
-                GlassField(cloudDir, { cloudDir = it; CloudBackup.setDir(context, it) }, Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap),
+                UiField(cloudDir, { cloudDir = it; CloudBackup.setDir(context, it) }, Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.gap),
                     placeholder = { Text("Folder, for example ${CloudBackup.DEFAULT_DIR}") }, singleLine = true, enabled = !job.busy)
             }
-            row { GlassToggleRow("Sync Repos", "~/projects without .git/objects/tmp, build, node_modules and .venv*.", cloudRepos, icon = Icons.Rounded.Folder, enabled = !job.busy) { cloudRepos = it; CloudBackup.setRepos(context, it) } }
+            row { UiToggleRow("Sync Repos", "~/projects without .git/objects/tmp, build, node_modules and .venv*.", cloudRepos, icon = Icons.Rounded.Folder, enabled = !job.busy) { cloudRepos = it; CloudBackup.setRepos(context, it) } }
             row {
-                GlassToggleRow("Auto Backup Overnight", "Wi-Fi and charging.${if (lastCloud > 0) " Last ${backupTime(lastCloud)}." else ""}", cloudAuto, icon = Icons.Rounded.NightsStay, enabled = remote != null) {
+                UiToggleRow("Auto Backup Overnight", "Wi-Fi and charging.${if (lastCloud > 0) " Last ${backupTime(lastCloud)}." else ""}", cloudAuto, icon = Icons.Rounded.NightsStay, enabled = remote != null) {
                     cloudAuto = it; CloudBackup.schedule(context, it)
                 }
             }
             row {
-                GlassActionRow("Back Up Now", icon = Icons.Rounded.CloudUpload, enabled = remote != null && distro != null && !job.busy) {
+                UiActionRow("Back Up Now", icon = Icons.Rounded.CloudUpload, enabled = remote != null && distro != null && !job.busy) {
                     if (encrypt) { toCloud = true; asking = true } else backUpToCloud(null)
                 }
             }
         }
     }
 
-    GlassGroup(header = "Restore", footer = "A full or a nightly backup. All sessions stop, files with the same name are replaced, and the app starts again.") {
-        row { GlassActionRow("Restore From File", icon = Icons.Rounded.SettingsBackupRestore, enabled = !job.busy) { pickFile.launch(arrayOf("*/*")) } }
+    UiGroup(header = "Restore", footer = "A full or a nightly backup. All sessions stop, files with the same name are replaced, and the app starts again.") {
+        row { UiActionRow("Restore From File", icon = Icons.Rounded.SettingsBackupRestore, enabled = !job.busy) { pickFile.launch(arrayOf("*/*")) } }
     }
 
     if (asking) PassphraseDialog(onCancel = { asking = false; toCloud = false }) { secret ->
@@ -322,7 +322,7 @@ internal fun BackupSettings() {
                         blocked != null -> {}
                         restoreKind == RestoreKind.Small -> Text("Settings, agent files and chats go back into the Linux system. The file has no logins and no keys: sign in to the agents again.", Modifier.padding(top = Space.sm))
                         restoreKind == RestoreKind.Plain -> Text("This backup has no passphrase.", Modifier.padding(top = Space.sm))
-                        else -> GlassField(
+                        else -> UiField(
                             restorePass, { restorePass = it; restoreError = null }, Modifier.fillMaxWidth().padding(top = Space.lg),
                             placeholder = { Text("Passphrase of the backup") }, singleLine = true, isError = restoreError != null,
                             supportingText = restoreError?.let { e -> { Text(e) } },
@@ -332,7 +332,7 @@ internal fun BackupSettings() {
                 }
             },
             confirmButton = {
-                GlassAlertButton("Restore", main = true, enabled = blocked == null && (restoreKind != RestoreKind.Encrypted || restorePass.isNotEmpty()), onClick = {
+                UiAlertButton("Restore", main = true, enabled = blocked == null && (restoreKind != RestoreKind.Encrypted || restorePass.isNotEmpty()), onClick = {
                     val kind = restoreKind
                     val typedPass = restorePass
                     restoreUri = null
@@ -357,7 +357,7 @@ internal fun BackupSettings() {
                     }
                 })
             },
-            dismissButton = { GlassAlertButton("Cancel") { restoreUri = null } },
+            dismissButton = { UiAlertButton("Cancel") { restoreUri = null } },
         )
     }
 }
@@ -381,20 +381,20 @@ private fun PassphraseDialog(onCancel: () -> Unit, onOk: (CharArray) -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Text("It encrypts the backup. Nobody can recover it.")
-                GlassField(
+                UiField(
                     pass, { pass = it }, Modifier.fillMaxWidth(), placeholder = { Text("Passphrase") }, singleLine = true, visualTransformation = look, isError = short,
-                    trailingIcon = { GlassIconButton(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide the passphrase" else "Show the passphrase", { show = !show }) },
+                    trailingIcon = { UiIconButton(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide the passphrase" else "Show the passphrase", { show = !show }) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                     supportingText = if (short) { { Text("At least ${Backup.MIN_PASS} characters.") } } else null,
                 )
-                GlassField(
+                UiField(
                     again, { again = it }, Modifier.fillMaxWidth(), placeholder = { Text("Passphrase again") }, singleLine = true, visualTransformation = look, isError = differs,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
                     supportingText = if (differs) { { Text("The two differ.") } } else null,
                 )
             }
         },
-        confirmButton = { GlassAlertButton("Back Up", main = true, enabled = ok) { onOk(typed.toCharArray()) } },
-        dismissButton = { GlassAlertButton("Cancel", onClick = onCancel) },
+        confirmButton = { UiAlertButton("Back Up", main = true, enabled = ok) { onOk(typed.toCharArray()) } },
+        dismissButton = { UiAlertButton("Cancel", onClick = onCancel) },
     )
 }

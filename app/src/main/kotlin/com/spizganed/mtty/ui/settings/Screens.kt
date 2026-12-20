@@ -1,6 +1,6 @@
 package com.spizganed.mtty.ui.settings
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.daemon.*
@@ -153,13 +153,13 @@ enum class Screen(val depth: Int) { Glass(1), Main(2), Viewer(3), About(4), Keys
 @Composable
 internal fun ScreenFrame(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null, icon: ImageVector? = null, menu: (() -> Unit)? = null, copy: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     // Glass: a large title under a bar with a back arrow ([onBack]), or the menu button on a top page of the home.
-    GlassFrame(title, copy = copy, actions = action?.let { a -> { a() } }, menu = menu, onBack = onBack) { content() }
+    UiFrame(title, copy = copy, actions = action?.let { a -> { a() } }, menu = menu, onBack = onBack) { content() }
 }
 
 @Composable
 internal fun SectionTitle(text: String) {
     // A group header of Apple, small and grey, over its group.
-    Text(glassTitle(text), Modifier.padding(start = GlassTokens.margin, top = Space.xl, bottom = Space.sm), style = GlassTokens.footnote, color = glassPaletteOf().secondary)
+    Text(uiTitle(text), Modifier.padding(start = UiTokens.margin, top = Space.xl, bottom = Space.sm), style = UiTokens.footnote, color = uiPaletteOf().secondary)
 }
 
 /** Alerts and chat bubbles. Android must allow bubbles for the app too: the page says so and opens the system page. */
@@ -182,21 +182,21 @@ private fun NotificationSettings(launch: LaunchPrefs) {
     var notify by remember { mutableStateOf(nm.areNotificationsEnabled()) }
     ResumeCheck { notify = nm.areNotificationsEnabled() }
     val I = androidx.compose.material.icons.Icons.Rounded
-    GlassGroup(header = "Alerts", footer = "An alert shows when an agent finishes or asks you something, also with the screen off.") {
+    UiGroup(header = "Alerts", footer = "An alert shows when an agent finishes or asks you something, also with the screen off.") {
         row {
-            GlassRow("Notifications", icon = I.Notifications, value = if (notify) "Allowed" else "Blocked", destructive = !notify,
+            UiRow("Notifications", icon = I.Notifications, value = if (notify) "Allowed" else "Blocked", destructive = !notify,
                 detail = if (notify) null else "Allow them, or you miss the end of a long job.", chevron = true, detailLines = 1) { openSystem(false) }
         }
     }
-    GlassGroup(header = "Bubbles", footer = if (bubblesOn && !allowed) "Android blocks bubbles for mtty. Allow them, or turn chat bubbles off." else "Tap an alert to open the chat as a floating window over other apps.") {
-        row { GlassToggleRow("Chat bubbles", "An alert can open as a floating chat.", bubblesOn, icon = I.ChatBubble) { launch.setBubbles(it); if (it && !allowed) openSystem(true) } }
-        if (bubblesOn && !allowed) row { GlassActionRow("Allow Bubbles in Android", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.OpenInNew) { openSystem(true) } }
+    UiGroup(header = "Bubbles", footer = if (bubblesOn && !allowed) "Android blocks bubbles for mtty. Allow them, or turn chat bubbles off." else "Tap an alert to open the chat as a floating window over other apps.") {
+        row { UiToggleRow("Chat bubbles", "An alert can open as a floating chat.", bubblesOn, icon = I.ChatBubble) { launch.setBubbles(it); if (it && !allowed) openSystem(true) } }
+        if (bubblesOn && !allowed) row { UiActionRow("Allow Bubbles in Android", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.OpenInNew) { openSystem(true) } }
     }
 }
 
 /** The way to the Voice page: voice mode, dictation and the voice that reads aloud. */
-private fun GlassGroupScope.voiceRows(launch: LaunchPrefs, onOpen: () -> Unit) {
-    row { GlassRow("Voice", detail = "Voice mode, dictation and the Doosha voice.", icon = Icons.Rounded.RecordVoiceOver, chevron = true, detailLines = 1, onClick = onOpen) }
+private fun UiGroupScope.voiceRows(launch: LaunchPrefs, onOpen: () -> Unit) {
+    row { UiRow("Voice", detail = "Voice mode, dictation and the Doosha voice.", icon = Icons.Rounded.RecordVoiceOver, chevron = true, detailLines = 1, onClick = onOpen) }
 }
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
@@ -219,8 +219,8 @@ private fun RestartMttydRow() {
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as App
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var state by remember { mutableStateOf<String?>(null) }
-    GlassRow("Restart mttyd", detail = "The service behind every chat. Sessions keep running.", icon = Icons.Rounded.Refresh, value = state, detailLines = 1) {
-        if (state == "Restarting…") return@GlassRow
+    UiRow("Restart mttyd", detail = "The service behind every chat. Sessions keep running.", icon = Icons.Rounded.Refresh, value = state, detailLines = 1) {
+        if (state == "Restarting…") return@UiRow
         state = "Restarting…"
         scope.launch {
             val token = app.userland.restartMttyd()
@@ -234,12 +234,12 @@ private fun RestartMttydRow() {
 @Composable
 internal fun QuitDialog(onDismiss: () -> Unit) {
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as App
-    GlassAlert(
+    UiAlert(
         onDismiss = onDismiss,
         title = { Text("Quit mtty?") },
         text = { Text("This ends all sessions, servers and the Linux system, then closes the app.") },
-        confirm = { GlassAlertButton("Quit", destructive = true) { onDismiss(); LinkService.quit(app) } },
-        dismiss = { GlassAlertButton("Cancel", main = true, onClick = onDismiss) },
+        confirm = { UiAlertButton("Quit", destructive = true) { onDismiss(); LinkService.quit(app) } },
+        dismiss = { UiAlertButton("Cancel", main = true, onClick = onDismiss) },
     )
 }
 
@@ -304,7 +304,7 @@ fun SettingsScreen(
         page,
         transitionSpec = {
             val fwd = targetState != null && (initialState == null || forward)
-            GlassMotion.push(fwd, reduced)
+            UiMotion.push(fwd, reduced)
         },
         label = "settings-page",
     ) { shown ->
@@ -322,21 +322,21 @@ fun SettingsScreen(
         else -> shown?.title ?: "Settings"
     }, { if (shown != null) back() else onBack() }, icon = shown?.icon ?: Icons.Rounded.Settings, menu = onMenu.takeIf { shown == null },
         copy = shown != SettingsPage.Skill && shown != SettingsPage.McpServer) { // a skill or server name stays as it is written
-        Column(Modifier.padding(horizontal = GlassTokens.margin).scrollFaded(if (shown == null) listScroll else pageScrolls.getOrPut(shown) { androidx.compose.foundation.ScrollState(0) }).padding(bottom = Space.xxl)) {
+        Column(Modifier.padding(horizontal = UiTokens.margin).scrollFaded(if (shown == null) listScroll else pageScrolls.getOrPut(shown) { androidx.compose.foundation.ScrollState(0) }).padding(bottom = Space.xxl)) {
             when (shown) {
                 null -> {
                     val have = agents.filter { it.installed }.size
-                    GlassGroup {
-                        row { GlassRow("Appearance", "Theme, UI scale, glass blur, effort style", icon = Icons.Rounded.Palette, value = AppTheme.mode.label, chevron = true, detailLines = 1) { page = SettingsPage.Appearance } }
-                        row { GlassRow("Terminal", icon = Icons.Rounded.Terminal, chevron = true) { page = SettingsPage.Windows } }
-                        row { GlassRow("Alerts and bubbles", icon = Icons.Rounded.Notifications, chevron = true) { page = SettingsPage.Notifications } }
+                    UiGroup {
+                        row { UiRow("Appearance", "Theme, UI scale, glass blur, effort style", icon = Icons.Rounded.Palette, value = AppTheme.mode.label, chevron = true, detailLines = 1) { page = SettingsPage.Appearance } }
+                        row { UiRow("Terminal", icon = Icons.Rounded.Terminal, chevron = true) { page = SettingsPage.Windows } }
+                        row { UiRow("Alerts and bubbles", icon = Icons.Rounded.Notifications, chevron = true) { page = SettingsPage.Notifications } }
                     }
-                    GlassGroup {
-                        row { GlassRow("Agents", "Install, update, and sign in to CLI agents", icon = Icons.Rounded.SmartToy, value = if (have > 0) "$have" else null, chevron = true, detailLines = 1) { page = SettingsPage.Agents } }
-                        row { GlassRow("Accounts", icon = Icons.Rounded.Key, chevron = true) { page = SettingsPage.AllAccounts } }
-                        row { GlassRow("Models", "Choose which models appear in the picker", icon = Icons.Rounded.AutoAwesome, chevron = true, detailLines = 1) { modelsOf = null; page = SettingsPage.Models } }
-                        row { GlassRow("Scheduled chats", icon = Icons.Rounded.Schedule, chevron = true) { page = SettingsPage.Schedules } }
-                        row { GlassRow("Voice", icon = Icons.Rounded.RecordVoiceOver, chevron = true) { page = SettingsPage.Voice } }
+                    UiGroup {
+                        row { UiRow("Agents", "Install, update, and sign in to CLI agents", icon = Icons.Rounded.SmartToy, value = if (have > 0) "$have" else null, chevron = true, detailLines = 1) { page = SettingsPage.Agents } }
+                        row { UiRow("Accounts", icon = Icons.Rounded.Key, chevron = true) { page = SettingsPage.AllAccounts } }
+                        row { UiRow("Models", "Choose which models appear in the picker", icon = Icons.Rounded.AutoAwesome, chevron = true, detailLines = 1) { modelsOf = null; page = SettingsPage.Models } }
+                        row { UiRow("Scheduled chats", icon = Icons.Rounded.Schedule, chevron = true) { page = SettingsPage.Schedules } }
+                        row { UiRow("Voice", icon = Icons.Rounded.RecordVoiceOver, chevron = true) { page = SettingsPage.Voice } }
                     }
                     // Each row shows the state in use, as the Usage page: the theme, the system, the last backup.
                     val ctx = LocalContext.current
@@ -344,30 +344,30 @@ fun SettingsScreen(
                     val lastBackup = remember(page) { ctx.getSharedPreferences("mtty", Context.MODE_PRIVATE).getLong("lastFullBackup", 0L) }
                     // Only with the agentADB module: ADB is for pp, and the module install opens its page.
                     val adbModule = remember(page) { MODULES.firstOrNull { it.id == "agentadb" }?.let { (ctx.applicationContext as App).userland.moduleInstalled(it) } == true }
-                    GlassGroup {
-                        row { GlassRow("Linux Systems", "Manage distros and root filesystem", icon = Icons.Rounded.Layers, value = userlandNow?.label?.substringBefore(' '), chevron = true, detailLines = 1) { page = SettingsPage.Linux } }
-                        row { GlassRow("Permissions & Setup", "Battery, notifications, and First-Start Guide", icon = Icons.Rounded.Lock, chevron = true, detailLines = 1) { page = SettingsPage.Permissions } }
-                        if (adbModule) row { GlassRow("Always-on ADB", icon = Icons.Rounded.Adb, chevron = true) { page = SettingsPage.Adb } }
-                        row { GlassRow("Servers", "Background services and local web servers", icon = Icons.Rounded.Dns, chevron = true, detailLines = 1, onClick = onServices) }
-                        row { GlassRow("Tunnel", "Tailscale, WireGuard, and remote access", icon = Icons.Rounded.VpnLock, chevron = true, detailLines = 1) { page = SettingsPage.Tunnel } }
-                        row { GlassRow("Desktop", "Launch KDE Plasma or XFCE on-device", icon = Icons.Rounded.DesktopWindows, chevron = true, detailLines = 1) { page = SettingsPage.Desktop } }
-                        row { GlassRow("Developer Tools", "Android SDK builds and agentADB", icon = Icons.Rounded.Build, chevron = true, detailLines = 1) { page = SettingsPage.Tools } }
+                    UiGroup {
+                        row { UiRow("Linux Systems", "Manage distros and root filesystem", icon = Icons.Rounded.Layers, value = userlandNow?.label?.substringBefore(' '), chevron = true, detailLines = 1) { page = SettingsPage.Linux } }
+                        row { UiRow("Permissions & Setup", "Battery, notifications, and First-Start Guide", icon = Icons.Rounded.Lock, chevron = true, detailLines = 1) { page = SettingsPage.Permissions } }
+                        if (adbModule) row { UiRow("Always-on ADB", icon = Icons.Rounded.Adb, chevron = true) { page = SettingsPage.Adb } }
+                        row { UiRow("Servers", "Background services and local web servers", icon = Icons.Rounded.Dns, chevron = true, detailLines = 1, onClick = onServices) }
+                        row { UiRow("Tunnel", "Tailscale, WireGuard, and remote access", icon = Icons.Rounded.VpnLock, chevron = true, detailLines = 1) { page = SettingsPage.Tunnel } }
+                        row { UiRow("Desktop", "Launch KDE Plasma or XFCE on-device", icon = Icons.Rounded.DesktopWindows, chevron = true, detailLines = 1) { page = SettingsPage.Desktop } }
+                        row { UiRow("Developer Tools", "Android SDK builds and agentADB", icon = Icons.Rounded.Build, chevron = true, detailLines = 1) { page = SettingsPage.Tools } }
                     }
-                    GlassGroup {
-                        row { GlassRow("mtty sync", icon = Icons.Rounded.Sync, chevron = true) { page = SettingsPage.MttySync } }
-                        row { GlassRow("Backup and Restore", "Encrypted local and cloud backups", icon = Icons.Rounded.Save, value = if (lastBackup > 0) backupTime(lastBackup) else "Never", chevron = true, detailLines = 1) { page = SettingsPage.Backup } }
+                    UiGroup {
+                        row { UiRow("mtty sync", icon = Icons.Rounded.Sync, chevron = true) { page = SettingsPage.MttySync } }
+                        row { UiRow("Backup and Restore", "Encrypted local and cloud backups", icon = Icons.Rounded.Save, value = if (lastBackup > 0) backupTime(lastBackup) else "Never", chevron = true, detailLines = 1) { page = SettingsPage.Backup } }
                     }
-                    GlassGroup {
-                        row { GlassRow("Errors and logs", icon = Icons.Rounded.Warning, chevron = true) { page = SettingsPage.ErrorLogs } }
+                    UiGroup {
+                        row { UiRow("Errors and logs", icon = Icons.Rounded.Warning, chevron = true) { page = SettingsPage.ErrorLogs } }
                         row { RestartMttydRow() }
                     }
-                    GlassGroup {
-                        row { GlassRow("About mtty", icon = Icons.Rounded.Info, chevron = true, onClick = onAbout) }
+                    UiGroup {
+                        row { UiRow("About mtty", icon = Icons.Rounded.Info, chevron = true, onClick = onAbout) }
                     }
                     var askQuit by remember { mutableStateOf(false) }
                     if (askQuit) QuitDialog { askQuit = false }
-                    GlassGroup {
-                        row { GlassRow("Quit mtty", "Ends all sessions, servers and the Linux system, then closes the app", icon = Icons.Rounded.PowerSettingsNew, destructive = true, detailLines = 2) { askQuit = true } }
+                    UiGroup {
+                        row { UiRow("Quit mtty", "Ends all sessions, servers and the Linux system, then closes the app", icon = Icons.Rounded.PowerSettingsNew, destructive = true, detailLines = 2) { askQuit = true } }
                     }
                 }
                 SettingsPage.Appearance -> {
@@ -377,17 +377,17 @@ fun SettingsScreen(
                     // Every login in one place. A section shows only when its tool is installed.
                     val installedAgents = agents.filter { it.installed }.map { it.id }.toSet()
                     // A hub, as the chat sheet: one row for each agent or service with its mark and its state; a tap opens its page.
-                    val ink = glassPaletteOf().label
+                    val ink = uiPaletteOf().label
                     fun mark(b: String): (@Composable () -> Unit)? = if (hasBrandIcon(b)) ({ BrandIcon(b, ink, 24.dp) }) else null
                     val claudeRow = "claude" in installedAgents || agents.isEmpty()
-                    if (claudeRow || "opencode" in installedAgents) GlassGroup(header = "Agents", footer = "Each agent keeps its own logins and keys.") {
+                    if (claudeRow || "opencode" in installedAgents) UiGroup(header = "Agents", footer = "Each agent keeps its own logins and keys.") {
                         if (claudeRow) row {
                             val on = claudeAccounts.count { it.signedIn }
-                            GlassRow("Claude Code", copy = false, leading = mark("claude"), chevron = true,
+                            UiRow("Claude Code", copy = false, leading = mark("claude"), chevron = true,
                                 detail = if (claudeAccounts.isEmpty()) "No account yet" else "$on of ${claudeAccounts.size} accounts signed in", detailLines = 1) { openFrom(SettingsPage.AllAccounts, SettingsPage.Claude) }
                         }
                         if ("opencode" in installedAgents) row {
-                            GlassRow("OpenCode", copy = false, leading = mark("opencode"), chevron = true, detail = "Connected services and keys", detailLines = 1) { openFrom(SettingsPage.AllAccounts, SettingsPage.OpenCode) }
+                            UiRow("OpenCode", copy = false, leading = mark("opencode"), chevron = true, detail = "Connected services and keys", detailLines = 1) { openFrom(SettingsPage.AllAccounts, SettingsPage.OpenCode) }
                         }
                     }
                 }
@@ -420,35 +420,35 @@ fun SettingsScreen(
                 SettingsPage.OpenCode -> OpenCodeAccounts(mttyd)
                 SettingsPage.Windows -> {
                     val shell by launch.shell.collectAsState()
-                    if (shells.isNotEmpty()) GlassGroup(header = "Shell", footer = "For your own terminal windows. Agents always use bash.") {
+                    if (shells.isNotEmpty()) UiGroup(header = "Shell", footer = "For your own terminal windows. Agents always use bash.") {
                         row {
-                            Box(Modifier.padding(GlassTokens.gap)) {
+                            Box(Modifier.padding(UiTokens.gap)) {
                                 val ordered = shells.sortedBy { it != Defaults.SHELL }
-                                GlassSegmented(ordered, shell?.takeIf { it in shells } ?: ordered.first()) { launch.setShell(it) }
+                                UiSegmented(ordered, shell?.takeIf { it in shells } ?: ordered.first()) { launch.setShell(it) }
                             }
                         }
                     }
-                    GlassGroup(header = "Keys row", footer = "The keys under the terminal. Tap the row to change them.") {
-                        row { GlassRow("Edit the keys row", icon = androidx.compose.material.icons.Icons.Rounded.Keyboard, chevron = true, onClick = onKeys) }
-                        row { Box(Modifier.padding(GlassTokens.gap)) { KeysTray(launch.keys.keys.collectAsState().value) { onKeys() } } }
+                    UiGroup(header = "Keys row", footer = "The keys under the terminal. Tap the row to change them.") {
+                        row { UiRow("Edit the keys row", icon = androidx.compose.material.icons.Icons.Rounded.Keyboard, chevron = true, onClick = onKeys) }
+                        row { Box(Modifier.padding(UiTokens.gap)) { KeysTray(launch.keys.keys.collectAsState().value) { onKeys() } } }
                     }
-                    GlassGroup(header = "Font", footer = "The font of the terminal.") { row { Box(Modifier.padding(GlassTokens.gap)) { TermFontList() } } }
+                    UiGroup(header = "Font", footer = "The font of the terminal.") { row { Box(Modifier.padding(UiTokens.gap)) { TermFontList() } } }
                 }
                 SettingsPage.Notifications -> NotificationSettings(launch)
                 SettingsPage.Schedules -> SchedulesSettings(mttyd)
                 SettingsPage.Voice -> VoiceSettingsPage(mttyd)
-                SettingsPage.Chat -> GlassGroup { voiceRows(launch) { page = SettingsPage.Voice } }
+                SettingsPage.Chat -> UiGroup { voiceRows(launch) { page = SettingsPage.Voice } }
                 SettingsPage.Linux -> LinuxSystemsPanel()
                 SettingsPage.Permissions -> {
                     // Step 1 of the first-start guide shows the same items.
                     KeepAliveItems(childRow = false)
                     val off = childLimitOff(androidx.compose.ui.platform.LocalContext.current)
                     if (Build.VERSION.SDK_INT >= 31) {
-                        GlassGroup { row { GlassRow("Child process limit", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, value = if (off) "Off" else "On", chevron = true) { openFrom(SettingsPage.Permissions, SettingsPage.ChildLimit) } } }
+                        UiGroup { row { UiRow("Child process limit", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, value = if (off) "Off" else "On", chevron = true) { openFrom(SettingsPage.Permissions, SettingsPage.ChildLimit) } } }
                     }
-                    GlassGroup(header = "Setup") {
-                        row { GlassRow("First-Start Guide", "Permissions, Linux system, and first agent", icon = Icons.Rounded.Checklist, chevron = true, detailLines = 1) { openFrom(SettingsPage.Permissions, SettingsPage.Guide) } }
-                        row { GlassRow("More guides", icon = Icons.Rounded.MenuBook, chevron = true, onClick = onGuides) }
+                    UiGroup(header = "Setup") {
+                        row { UiRow("First-Start Guide", "Permissions, Linux system, and first agent", icon = Icons.Rounded.Checklist, chevron = true, detailLines = 1) { openFrom(SettingsPage.Permissions, SettingsPage.Guide) } }
+                        row { UiRow("More guides", icon = Icons.Rounded.MenuBook, chevron = true, onClick = onGuides) }
                     }
                 }
                 SettingsPage.ChildLimit -> ChildLimitPanel()
@@ -494,7 +494,7 @@ private class BuildInfo(context: Context) {
 fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val links = LocalUriHandler.current
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     val muted = p.secondary
     val build = remember { BuildInfo(context) }
     ScreenFrame("About", onBack, icon = Icons.Rounded.Info) {
@@ -503,13 +503,13 @@ fun AboutScreen(onBack: () -> Unit) {
             // The mark of the app as on the launcher: the black head on an orange disc. It pops in once when the screen opens.
             val reduced = Motion.reduced()
             val pop = remember { androidx.compose.animation.core.Animatable(if (reduced) 1f else 0.6f) }
-            val settle = GlassMotion.settle<Float>()
+            val settle = UiMotion.settle<Float>()
             LaunchedEffect(Unit) { pop.animateTo(1f, settle) }
             Box(
                 Modifier.size(120.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }.clip(androidx.compose.foundation.shape.CircleShape).background(androidx.compose.ui.res.colorResource(R.color.cat_orange)),
                 contentAlignment = Alignment.Center,
             ) { LogoHead(58, androidx.compose.ui.res.colorResource(R.color.cat_black)) }
-            Text("mtty", Modifier.padding(top = Space.md), style = GlassTokens.title2, color = p.label)
+            Text("mtty", Modifier.padding(top = Space.md), style = UiTokens.title2, color = p.label)
             Text("Version ${build.version} (${build.code})", color = muted)
             // A beta says so, with its commit: a bug report then names the exact code.
             if (BuildConfig.CHANNEL == "beta") Text("Beta build of commit ${build.commit}", color = muted)
@@ -519,12 +519,12 @@ fun AboutScreen(onBack: () -> Unit) {
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
             Spacer(Modifier.height(Space.xl))
-            GlassGroup(footer = "Agents belong to their makers: Claude Code, Codex, OpenCode, Oh My Pi, pi, Hermes, Cursor, DeepSeek Harness, Antigravity.\nBuilt ${build.date} · ${build.commit} · ${build.size}") {
-                row { GlassRow("Source", icon = androidx.compose.material.icons.Icons.Rounded.Code, chevron = true) { links.openUri("https://github.com/spizganed/mtty") } }
-                row { GlassRow("Ko-fi", icon = androidx.compose.material.icons.Icons.Rounded.Favorite, chevron = true) { links.openUri("https://ko-fi.com/spizganed") } }
+            UiGroup(footer = "Agents belong to their makers: Claude Code, Codex, OpenCode, Oh My Pi, pi, Hermes, Cursor, DeepSeek Harness, Antigravity.\nBuilt ${build.date} · ${build.commit} · ${build.size}") {
+                row { UiRow("Source", icon = androidx.compose.material.icons.Icons.Rounded.Code, chevron = true) { links.openUri("https://github.com/spizganed/mtty") } }
+                row { UiRow("Ko-fi", icon = androidx.compose.material.icons.Icons.Rounded.Favorite, chevron = true) { links.openUri("https://ko-fi.com/spizganed") } }
                 appUpdateRows()
-                row { GlassRow("Changelog", icon = androidx.compose.material.icons.Icons.Rounded.NewReleases, chevron = true) { links.openUri("https://github.com/spizganed/mtty/releases") } }
-                row { GlassRow("GNU AGPL v3.0 only", icon = androidx.compose.material.icons.Icons.Rounded.Gavel, detail = "Free and open source. Read the full text.", chevron = true) { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") } }
+                row { UiRow("Changelog", icon = androidx.compose.material.icons.Icons.Rounded.NewReleases, chevron = true) { links.openUri("https://github.com/spizganed/mtty/releases") } }
+                row { UiRow("GNU AGPL v3.0 only", icon = androidx.compose.material.icons.Icons.Rounded.Gavel, detail = "Free and open source. Read the full text.", chevron = true) { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") } }
             }
         }
     }
@@ -560,7 +560,7 @@ internal fun Modifier.scrollFaded(state: androidx.compose.foundation.ScrollState
 /** A setting with a title, one line about it, and a switch. The whole row toggles. */
 @Composable
 internal fun SwitchRow(title: String, summary: String, on: Boolean, busy: Boolean = false, change: (Boolean) -> Unit) {
-    GlassToggleRow(title, summary, on, busy, onChange = change)
+    UiToggleRow(title, summary, on, busy, onChange = change)
 }
 
 /** Tailscale in the app's Linux system: install, switch on, sign in, and the address. Programs in the Linux system use it through a proxy. */
@@ -601,11 +601,11 @@ internal fun TailscaleSettings(embedded: Boolean = false) {
         }
     }
     val I = androidx.compose.material.icons.Icons.Rounded
-    if (distro == null) { GlassNote("Install a Linux system first."); return }
+    if (distro == null) { UiNote("Install a Linux system first."); return }
     if (!installedNow) {
-        GlassGroup(footer = "Tailscale puts the Linux system on your tailnet: your other devices reach it, and it reaches them. About 30 MB.") {
+        UiGroup(footer = "Tailscale puts the Linux system on your tailnet: your other devices reach it, and it reaches them. About 30 MB.") {
             row {
-                GlassActionRow("Install Tailscale", icon = I.Download, enabled = !busy) {
+                UiActionRow("Install Tailscale", icon = I.Download, enabled = !busy) {
                     busy = true; failed = false; line = "Installing"
                     scope.launch {
                         val error = userland.installTailscale { line = it }
@@ -617,7 +617,7 @@ internal fun TailscaleSettings(embedded: Boolean = false) {
                 }
             }
         }
-        line?.let { GlassNote(it, error = failed) }
+        line?.let { UiNote(it, error = failed) }
         return
     }
     val runState = when {
@@ -630,26 +630,26 @@ internal fun TailscaleSettings(embedded: Boolean = false) {
     }
     val proxyNote = "Programs in the Linux system reach the tailnet through the proxy socks5://127.0.0.1:$TS_SOCKS. Other apps need the Tailscale app."
     // On the page of the service, its state card and its Start with the app row do this: only the note stays.
-    if (embedded) GlassNote(proxyNote)
-    else GlassGroup(footer = proxyNote) {
+    if (embedded) UiNote(proxyNote)
+    else UiGroup(footer = proxyNote) {
         row {
-            GlassToggleRow("Run Tailscale", runState, wanted, icon = I.VpnLock) { on ->
+            UiToggleRow("Run Tailscale", runState, wanted, icon = I.VpnLock) { on ->
                 wanted = on
                 if (on) app.services.start(tsId) else { userland.stopTailscaleLogin(); app.services.stop(tsId) }
             }
         }
         row {
-            GlassToggleRow("Start with the app", "Tailscale starts each time mtty starts.", autoStart, icon = I.RocketLaunch) { on ->
+            UiToggleRow("Start with the app", "Tailscale starts each time mtty starts.", autoStart, icon = I.RocketLaunch) { on ->
                 autoStart = on
                 prefs.edit().putBoolean("ts", on).apply()
                 app.services.refreshFeatures()
             }
         }
     }
-    if (wanted && status?.state == "NeedsLogin") GlassGroup(header = "Sign In", footer = "Open the link, sign in, and approve this device.") {
+    if (wanted && status?.state == "NeedsLogin") UiGroup(header = "Sign In", footer = "Open the link, sign in, and approve this device.") {
         val url = loginUrl
         if (url == null) row {
-            GlassActionRow("Sign In", icon = I.Login) {
+            UiActionRow("Sign In", icon = I.Login) {
                 failed = false; line = "Waiting for the sign-in link"
                 scope.launch {
                     val error = userland.tailscaleLogin { loginUrl = it; line = null }
@@ -657,19 +657,19 @@ internal fun TailscaleSettings(embedded: Boolean = false) {
                 }
             }
         } else {
-            row { GlassActionRow("Sign In", icon = I.OpenInBrowser) { openLink(context, url) } }
-            row { GlassRow("Copy the Link", icon = I.ContentCopy, detail = url, detailLines = 1) { copy("Sign-in link", url) } }
+            row { UiActionRow("Sign In", icon = I.OpenInBrowser) { openLink(context, url) } }
+            row { UiRow("Copy the Link", icon = I.ContentCopy, detail = url, detailLines = 1) { copy("Sign-in link", url) } }
         }
     }
     status?.takeIf { it.state == "Running" }?.let { st ->
-        GlassGroup(header = "This Device", footer = "A tap copies.") {
-            st.name?.let { n -> row { GlassRow("Name", icon = I.Badge, detail = n, detailLines = 1, copy = false) { copy("Name", n) } } }
-            st.ip?.let { ip -> row { GlassRow("Address", icon = I.Lan, value = ip, copy = false) { copy("Address", ip) } } }
+        UiGroup(header = "This Device", footer = "A tap copies.") {
+            st.name?.let { n -> row { UiRow("Name", icon = I.Badge, detail = n, detailLines = 1, copy = false) { copy("Name", n) } } }
+            st.ip?.let { ip -> row { UiRow("Address", icon = I.Lan, value = ip, copy = false) { copy("Address", ip) } } }
         }
         val host = st.name?.substringBefore('.') ?: BuildConfig.TS_HOSTNAME
-        GlassGroup(header = "SSH", footer = "Your other devices on the tailnet log in with no password.") {
+        UiGroup(header = "SSH", footer = "Your other devices on the tailnet log in with no password.") {
             row {
-                GlassToggleRow("Tailscale SSH", if (st.ssh) "On" else "Off", st.ssh, busy = sshBusy, icon = I.Terminal) { on ->
+                UiToggleRow("Tailscale SSH", if (st.ssh) "On" else "Off", st.ssh, busy = sshBusy, icon = I.Terminal) { on ->
                     sshBusy = true
                     scope.launch {
                         userland.tailscaleSsh(on)?.let { failed = true; line = it }
@@ -679,15 +679,15 @@ internal fun TailscaleSettings(embedded: Boolean = false) {
                 }
             }
             row {
-                GlassToggleRow("Turn on at start", "SSH is on each time Tailscale starts with the app.", sshAuto, icon = I.RocketLaunch) { on ->
+                UiToggleRow("Turn on at start", "SSH is on each time Tailscale starts with the app.", sshAuto, icon = I.RocketLaunch) { on ->
                     sshAuto = on
                     prefs.edit().putBoolean("ts.ssh", on).apply()
                 }
             }
-            row { GlassRow("Copy the SSH Command", icon = I.ContentCopy, detail = "ssh root@$host", detailLines = 1) { copy("SSH command", "ssh root@$host") } }
+            row { UiRow("Copy the SSH Command", icon = I.ContentCopy, detail = "ssh root@$host", detailLines = 1) { copy("SSH command", "ssh root@$host") } }
         }
     }
-    line?.let { GlassNote(it, error = failed) }
+    line?.let { UiNote(it, error = failed) }
 }
 
 /** The labs that the Curated view of an OpenRouter list keeps (brands of [brandOfModel]). */
@@ -713,7 +713,7 @@ internal fun isLegacyModel(m: Model) = LEGACY.containsMatchIn(m.id.substringAfte
  */
 @Composable
 private fun ModelsGroup(harness: String, m: Models, hidden: Set<String>, shownAll: Boolean, onOpen: () -> Unit, onToggle: (String) -> Unit) {
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     val prefs = LocalContext.current.getSharedPreferences("mtty", Context.MODE_PRIVATE)
     val pi = isPiHarness(harness)
     var curated by remember { mutableStateOf(prefs.getBoolean(MODELS_CURATED, true)) }
@@ -724,33 +724,33 @@ private fun ModelsGroup(harness: String, m: Models, hidden: Set<String>, shownAl
     }
     val on = m.list.count { it.id !in hidden }
     val footer = listOf(m.info, "Models with a checkmark show in the model sheet.").filter { it.isNotBlank() }.joinToString(" ").takeIf { shownAll }
-    GlassGroup(footer = footer) {
+    UiGroup(footer = footer) {
         row {
-            GlassRow(
+            UiRow(
                 harnessLabel(harness), copy = false, detail = if (shownAll) "Tap to hide the list" else "Tap to show all ${m.list.size} models", value = "$on on", detailLines = 1,
-                leading = brandOfHarness(harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, GlassTokens.rowIcon) } },
-                trailing = { Icon(if (shownAll) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, Modifier.size(GlassTokens.rowChevron), tint = p.secondary) },
+                leading = brandOfHarness(harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, UiTokens.rowIcon) } },
+                trailing = { Icon(if (shownAll) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.rowChevron), tint = p.secondary) },
                 onClick = onOpen,
             )
         }
         if (shownAll && pi) {
             row {
-                Box(Modifier.padding(horizontal = GlassTokens.margin, vertical = GlassTokens.rowPad)) {
-                    GlassSegmented(listOf("Curated", "All"), if (curated) "Curated" else "All", copy = false) { curated = it == "Curated"; prefs.edit().putBoolean(MODELS_CURATED, curated).apply() }
+                Box(Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
+                    UiSegmented(listOf("Curated", "All"), if (curated) "Curated" else "All", copy = false) { curated = it == "Curated"; prefs.edit().putBoolean(MODELS_CURATED, curated).apply() }
                 }
             }
             if (curated) {
-                row { GlassToggleRow("Top labs", "Anthropic, OpenAI, Google, DeepSeek, xAI, Meta, Qwen, Mistral", topLabs) { topLabs = it; prefs.edit().putBoolean(MODELS_TOP_LABS, it).apply() } }
-                row { GlassToggleRow("Hide legacy", "Leave out older model lines", hideLegacy) { hideLegacy = it; prefs.edit().putBoolean(MODELS_HIDE_LEGACY, it).apply() } }
+                row { UiToggleRow("Top labs", "Anthropic, OpenAI, Google, DeepSeek, xAI, Meta, Qwen, Mistral", topLabs) { topLabs = it; prefs.edit().putBoolean(MODELS_TOP_LABS, it).apply() } }
+                row { UiToggleRow("Hide legacy", "Leave out older model lines", hideLegacy) { hideLegacy = it; prefs.edit().putBoolean(MODELS_HIDE_LEGACY, it).apply() } }
             }
         }
         if (shownAll) list.forEach { model ->
             row {
                 val picked = model.id !in hidden
-                GlassRow(
+                UiRow(
                     model.name, copy = false, detail = listOf(model.group, model.note, if (model.usable) "" else "OpenCode harness only").filter { it.isNotEmpty() }.joinToString(" · "), detailLines = 1,
                     enabled = model.usable || picked, onClick = { onToggle(model.id) },
-                    trailing = { if (picked) Icon(Icons.Rounded.Check, "In the model sheet", Modifier.size(GlassTokens.rowChevron), tint = p.accent) },
+                    trailing = { if (picked) Icon(Icons.Rounded.Check, "In the model sheet", Modifier.size(UiTokens.rowChevron), tint = p.accent) },
                 )
             }
         }

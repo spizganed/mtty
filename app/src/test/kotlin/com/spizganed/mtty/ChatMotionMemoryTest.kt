@@ -1,5 +1,5 @@
 package com.spizganed.mtty
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

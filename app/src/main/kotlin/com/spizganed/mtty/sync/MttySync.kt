@@ -1,6 +1,6 @@
 package com.spizganed.mtty.sync
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.ui.settings.*

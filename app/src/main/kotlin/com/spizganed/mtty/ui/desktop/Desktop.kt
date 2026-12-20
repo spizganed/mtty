@@ -1,6 +1,6 @@
 package com.spizganed.mtty.ui.desktop
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.settings.*
 import com.spizganed.mtty.daemon.*
@@ -435,27 +435,27 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
     var lastBusy by remember { mutableStateOf("") }
     if (busy.isNotEmpty()) lastBusy = busy
     Column {
-        androidx.compose.animation.Crossfade(loaded, animationSpec = GlassMotion.fade(), label = "desktopLoaded") { ready ->
+        androidx.compose.animation.Crossfade(loaded, animationSpec = UiMotion.fade(), label = "desktopLoaded") { ready ->
         val k = kind
-        if (!ready) GlassSkeletonRows(2)
-        else if (k == null) GlassNote("No desktop fits this Linux system. Add a folder in ~/.config/mtty/desktops (see README.txt there).")
+        if (!ready) UiSkeletonRows(2)
+        else if (k == null) UiNote("No desktop fits this Linux system. Add a folder in ~/.config/mtty/desktops (see README.txt there).")
         else Column {
-            if (defs.size > 1) GlassGroup(header = "Desktop", footer = k.line) {
-                defs.forEach { def -> row { GlassRow(def.label, leading = brandMark(def.id), value = if (userland.desktopInstalled(def)) "Installed" else null, trailing = { if (def.id == k.id) Icon(Icons.Rounded.Check, "Picked", tint = glassPaletteOf().accent) }) { pick(def) } } }
+            if (defs.size > 1) UiGroup(header = "Desktop", footer = k.line) {
+                defs.forEach { def -> row { UiRow(def.label, leading = brandMark(def.id), value = if (userland.desktopInstalled(def)) "Installed" else null, trailing = { if (def.id == k.id) Icon(Icons.Rounded.Check, "Picked", tint = uiPaletteOf().accent) }) { pick(def) } } }
             }
-            GlassGroup {
+            UiGroup {
                 row {
-                    if (installed) GlassActionRow("Open Desktop", icon = Icons.Rounded.DesktopWindows, enabled = busy.isEmpty()) { start(k) }
-                    else GlassActionRow("Install ${k.label}", icon = Icons.Rounded.Download, enabled = busy.isEmpty()) { install(k) }
+                    if (installed) UiActionRow("Open Desktop", icon = Icons.Rounded.DesktopWindows, enabled = busy.isEmpty()) { start(k) }
+                    else UiActionRow("Install ${k.label}", icon = Icons.Rounded.Download, enabled = busy.isEmpty()) { install(k) }
                 }
-                if (running) row { GlassActionRow("Stop Desktop", icon = Icons.Rounded.Stop, destructive = true) { running = false; scope.launch { userland.stopDesktop() } } }
+                if (running) row { UiActionRow("Stop Desktop", icon = Icons.Rounded.Stop, destructive = true) { running = false; scope.launch { userland.stopDesktop() } } }
             }
-            GlassReveal(busy.isNotEmpty() && lines.isEmpty()) { GlassNote(lastBusy) }
-            error?.let { GlassNote(it, error = true) }
-            GlassReveal(lines.isNotEmpty()) { LogBox(lines, Modifier.padding(bottom = GlassTokens.margin)) }
+            UiReveal(busy.isNotEmpty() && lines.isEmpty()) { UiNote(lastBusy) }
+            error?.let { UiNote(it, error = true) }
+            UiReveal(lines.isNotEmpty()) { LogBox(lines, Modifier.padding(bottom = UiTokens.margin)) }
         }
         }
-        GlassNote("A Linux desktop on this phone. It opens in landscape. More desktops: ~/.config/mtty/desktops (see README.txt).")
+        UiNote("A Linux desktop on this phone. It opens in landscape. More desktops: ~/.config/mtty/desktops (see README.txt).")
     }
     if (open) {
         var link by remember { mutableStateOf<DesktopLink?>(null) }
@@ -677,14 +677,14 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
                 // The keys row of the terminal floats over the bottom of the desktop. It shows and hides with the button at the side.
                 androidx.compose.animation.AnimatedVisibility(
                     keysShown, Modifier.align(Alignment.BottomCenter).padding(end = SIDE_BAR),
-                    enter = androidx.compose.animation.fadeIn(GlassMotion.fade()), exit = androidx.compose.animation.fadeOut(GlassMotion.fade()),
+                    enter = androidx.compose.animation.fadeIn(UiMotion.fade()), exit = androidx.compose.animation.fadeOut(UiMotion.fade()),
                 ) {
                     val ctrl = client.ctrl; val alt = client.alt; val shift = client.shift
                     KeysTray(keys, latched = { k -> (k.latch == "ctrl" && ctrl) || (k.latch == "alt" && alt) || (k.latch == "shift" && shift) }, hold = { k -> holdKeysym(k)?.let { sym -> { down: Boolean -> client.key(sym, down) } } }) { k -> desktopKey(client, k) }
                 }
                 androidx.compose.animation.AnimatedVisibility(
                     padShown, Modifier.fillMaxSize(),
-                    enter = androidx.compose.animation.fadeIn(GlassMotion.fade()), exit = androidx.compose.animation.fadeOut(GlassMotion.fade()),
+                    enter = androidx.compose.animation.fadeIn(UiMotion.fade()), exit = androidx.compose.animation.fadeOut(UiMotion.fade()),
                 ) {
                   Box(Modifier.fillMaxSize()) {
                     // The camera: a drag anywhere (under the buttons) moves the pointer by the finger's change, as a mouse does.
@@ -747,13 +747,13 @@ private fun GamePad(client: DesktopLink, modifier: Modifier) {
 /** A round gamepad button: [hold] gets true when a finger goes down and false when it lifts. */
 @Composable
 private fun PadButton(label: String, hold: (Boolean) -> Unit) {
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     val view = androidx.compose.ui.platform.LocalView.current
     var down by remember { mutableStateOf(false) }
-    val fill by androidx.compose.animation.animateColorAsState(if (down) p.accent.copy(alpha = GlassTokens.FILL) else Color.Transparent, GlassMotion.press(), label = "padFill")
+    val fill by androidx.compose.animation.animateColorAsState(if (down) p.accent.copy(alpha = UiTokens.FILL) else Color.Transparent, UiMotion.press(), label = "padFill")
     val shape = androidx.compose.foundation.shape.CircleShape
     Box(
-        Modifier.pressScale(GlassMotion.PRESS_BUTTON).size(56.dp).clip(shape).background(Color(0xFF16161A).copy(alpha = 0.85f)).background(fill).border(1.dp, Color(0xFF242428), shape)
+        Modifier.pressScale(UiMotion.PRESS_BUTTON).size(56.dp).clip(shape).background(Color(0xFF16161A).copy(alpha = 0.85f)).background(fill).border(1.dp, Color(0xFF242428), shape)
             .pointerInput(hold) {
                 detectTapGestures(onPress = {
                     down = true
@@ -764,7 +764,7 @@ private fun PadButton(label: String, hold: (Boolean) -> Unit) {
             }
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Text(label, style = GlassTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = if (down) p.accentText else p.label, maxLines = 1) }
+    ) { Text(label, style = UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = if (down) p.accentText else p.label, maxLines = 1) }
 }
 
 /** The width of the column of buttons at the right edge of the desktop. */
@@ -773,14 +773,14 @@ private val SIDE_BAR = 56.dp
 /** A round button at the side of the desktop, on a dim disc so it shows on any picture. [on]: filled with the accent. */
 @Composable
 private fun SideButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val fill by androidx.compose.animation.animateColorAsState(if (on) p.accent.copy(alpha = GlassTokens.FILL) else Color.Transparent, GlassMotion.fade(), label = "sideFill")
-    val ink by androidx.compose.animation.animateColorAsState(if (on) p.accentText else p.label, GlassMotion.fade(), label = "sideInk")
+    val fill by androidx.compose.animation.animateColorAsState(if (on) p.accent.copy(alpha = UiTokens.FILL) else Color.Transparent, UiMotion.fade(), label = "sideFill")
+    val ink by androidx.compose.animation.animateColorAsState(if (on) p.accentText else p.label, UiMotion.fade(), label = "sideInk")
     val shape = androidx.compose.foundation.shape.CircleShape
     Box(
-        Modifier.pressScale(GlassMotion.PRESS_BUTTON).size(48.dp).clip(shape).background(Color(0xFF16161A).copy(alpha = 0.85f)).background(fill).border(1.dp, Color(0xFF242428), shape)
+        Modifier.pressScale(UiMotion.PRESS_BUTTON).size(48.dp).clip(shape).background(Color(0xFF16161A).copy(alpha = 0.85f)).background(fill).border(1.dp, Color(0xFF242428), shape)
             .clickable(interaction, null, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, label, tint = ink) }
@@ -866,35 +866,35 @@ fun ToolsSettings() {
         scope.launch { error = userland.installModule(m) { line = it }; done = MODULES.filter { userland.moduleInstalled(it) }.map { it.id }.toSet(); busy = null }
     }
     Column {
-        GlassGroup(header = "Modules", footer = "Big optional installs for the Linux system in use. Run an installed one again to update it.") {
+        UiGroup(header = "Modules", footer = "Big optional installs for the Linux system in use. Run an installed one again to update it.") {
             MODULES.forEach { m ->
                 val fits = distro?.let { it in m.distros } ?: false
                 row {
-                    GlassRow(
+                    UiRow(
                         m.label,
                         icon = moduleIcon(m),
                         detail = when { busy == m.id -> line; !fits -> "Needs ${m.distros.joinToString(" or ") { it.label }}."; else -> "${m.line} About ${m.sizeMb} MB." },
                         trailing = {
                             when {
                                 busy == m.id -> WorkingSpinner()
-                                fits -> { if (m.id in done) { InstalledMark(); Spacer(Modifier.width(Space.sm)) }; GlassButton(if (m.id in done) "Update" else "Install", icon = if (m.id in done) Icons.Rounded.Refresh else Icons.Rounded.Download, small = true, enabled = busy == null) { install(m) } }
+                                fits -> { if (m.id in done) { InstalledMark(); Spacer(Modifier.width(Space.sm)) }; UiButton(if (m.id in done) "Update" else "Install", icon = if (m.id in done) Icons.Rounded.Refresh else Icons.Rounded.Download, small = true, enabled = busy == null) { install(m) } }
                             }
                         },
                     )
                 }
             }
         }
-        error?.let { GlassNote(it, error = true) }
+        error?.let { UiNote(it, error = true) }
         // The output of the install, live and after a failure.
-        GlassReveal(liveLog.isNotEmpty() && (busy != null || error != null)) { LogBox(liveLog, Modifier.padding(bottom = GlassTokens.margin)) }
-        GlassGroup { row { GlassRow("Install log", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Article, chevron = true) { log = userland.moduleLog() } } }
+        UiReveal(liveLog.isNotEmpty() && (busy != null || error != null)) { LogBox(liveLog, Modifier.padding(bottom = UiTokens.margin)) }
+        UiGroup { row { UiRow("Install log", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Article, chevron = true) { log = userland.moduleLog() } } }
     }
     log?.let { text ->
         AlertDialog(
             onDismissRequest = { log = null },
             title = { Text("Install log") },
-            text = { Text(text, style = GlassTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, textAlign = androidx.compose.ui.text.style.TextAlign.Start)) },
-            confirmButton = { GlassAlertButton("Close", main = true) { log = null } },
+            text = { Text(text, style = UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, textAlign = androidx.compose.ui.text.style.TextAlign.Start)) },
+            confirmButton = { UiAlertButton("Close", main = true) { log = null } },
         )
     }
 }

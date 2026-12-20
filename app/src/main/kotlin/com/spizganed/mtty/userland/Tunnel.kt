@@ -1,6 +1,6 @@
 package com.spizganed.mtty.userland
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.ui.settings.*
@@ -43,13 +43,13 @@ internal fun TunnelSettings() {
         found = if (d == null) emptySet() else Tunnel.entries.filter { t -> t.probes.any { File(userland.root(d), it).exists() } }.toSet()
     }
     TailscaleSettings()
-    GlassGroup(
+    UiGroup(
         header = "Other Tunnels",
         footer = "mtty finds these in the Linux system. To run one, add it in Servers with its own start command; its sign-in stays in its own tool.",
     ) {
         Tunnel.entries.forEach { t ->
             val here = t in found
-            row { GlassRow(t.label, icon = if (t == Tunnel.WireGuard) Icons.Rounded.Lan else Icons.Rounded.VpnLock, value = if (here) "Installed" else "Not found", copy = false) }
+            row { UiRow(t.label, icon = if (t == Tunnel.WireGuard) Icons.Rounded.Lan else Icons.Rounded.VpnLock, value = if (here) "Installed" else "Not found", copy = false) }
         }
     }
 }

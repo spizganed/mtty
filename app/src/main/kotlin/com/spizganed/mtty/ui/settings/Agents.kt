@@ -1,6 +1,6 @@
 package com.spizganed.mtty.ui.settings
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.daemon.*
@@ -61,14 +61,14 @@ fun AgentsPanel(mttyd: Mttyd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
     val system by mttyd.agentSetup.system.collectAsState()
     LaunchedEffect(Unit) { mttyd.agentSetup.refreshSystem() }
     var removing by remember { mutableStateOf<Agent?>(null) }
-    GlassAgents(mttyd, agents, system, onOpen, onRemove = { removing = it })
+    UiAgents(mttyd, agents, system, onOpen, onRemove = { removing = it })
     removing?.let { a ->
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${a.name}?") },
             text = { Text("The program is deleted from the Linux system. Your chats and settings stay. You can install it again later.") },
-            confirmButton = { GlassAlertButton("Remove", destructive = true) { mttyd.agentSetup.remove(a.id); removing = null } },
-            dismissButton = { GlassAlertButton("Cancel") { removing = null } },
+            confirmButton = { UiAlertButton("Remove", destructive = true) { mttyd.agentSetup.remove(a.id); removing = null } },
+            dismissButton = { UiAlertButton("Cancel") { removing = null } },
         )
     }
 }
@@ -81,12 +81,12 @@ internal fun LogBox(lines: List<String>, modifier: Modifier = Modifier) {
     androidx.compose.runtime.DisposableEffect(term) { onDispose { term.close() } }
     androidx.compose.runtime.LaunchedEffect(lines) { term.show(lines) }
     // The padding keeps the first and last column away from the rounded corners; the ground is the terminal ground.
-    val p = glassPaletteOf()
-    val edge = if (p.content.red < 0.5f) GlassTokens.sheetBorder else p.separator
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(GlassTokens.groupRadius)
+    val p = uiPaletteOf()
+    val edge = if (p.content.red < 0.5f) UiTokens.sheetBorder else p.separator
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(UiTokens.groupRadius)
     androidx.compose.foundation.layout.Box(
         modifier.fillMaxWidth().height(180.dp).clip(shape).background(LocalAppColors.current.terminal)
-            .border(GlassTokens.sheetBorderWidth, edge, shape).padding(Space.sm),
+            .border(UiTokens.sheetBorderWidth, edge, shape).padding(Space.sm),
     ) {
         androidx.compose.ui.viewinterop.AndroidView({ term.view }, Modifier.fillMaxWidth().height(180.dp - Space.lg))
     }
@@ -116,13 +116,13 @@ fun AgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> Un
         if (a.busy == null && a.installed) mttyd.agentSetup.refreshTools()
     }
     val version = tools[a.id]?.let { it.version ?: "unknown" } ?: "…"
-    GlassAgentPage(mttyd, a, launch, version, onAccounts, onModels, onSkills, afterSkills, onRemove = { removing = true })
+    UiAgentPage(mttyd, a, launch, version, onAccounts, onModels, onSkills, afterSkills, onRemove = { removing = true })
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
         title = { Text("Remove ${a.name}?") },
         text = { Text("The program is deleted from the Linux system. Your chats and settings stay. You can install it again later.") },
-        confirmButton = { GlassAlertButton("Remove", destructive = true) { mttyd.agentSetup.remove(a.id); removing = false; onRemoved() } },
-        dismissButton = { GlassAlertButton("Cancel") { removing = false } },
+        confirmButton = { UiAlertButton("Remove", destructive = true) { mttyd.agentSetup.remove(a.id); removing = false; onRemoved() } },
+        dismissButton = { UiAlertButton("Cancel") { removing = false } },
     )
 }
 
@@ -131,19 +131,19 @@ fun AgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> Un
  */
 @Composable
 private fun AntigravityCard(mttyd: Mttyd, launch: LaunchPrefs) {
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     val usage by mttyd.agentSetup.agyUsage.collectAsState()
     val loading by mttyd.agentSetup.agyLoading.collectAsState()
     val orch by mttyd.agentSetup.agyOrchestrator.collectAsState()
     var orchPart by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { mttyd.agentSetup.loadAgyOrchestrator() }
     orch?.let { o ->
-        GlassGroup(header = "Orchestrator", footer = "Planner and Executor models saved in ~/.gemini/antigravity-cli/settings.json.") {
+        UiGroup(header = "Orchestrator", footer = "Planner and Executor models saved in ~/.gemini/antigravity-cli/settings.json.") {
             row {
-                GlassExpandRow("Planner", o.planner, orchPart == "planner", { orchPart = if (orchPart == "planner") null else "planner" }, Icons.Rounded.Psychology) {
+                UiExpandRow("Planner", o.planner, orchPart == "planner", { orchPart = if (orchPart == "planner") null else "planner" }, Icons.Rounded.Psychology) {
                     o.planners.forEach { opt ->
                         val on = opt == o.planner
-                        GlassRow(opt, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
+                        UiRow(opt, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
                             if (!on) mttyd.agentSetup.setAgyOrchestrator(planner = opt)
                             orchPart = null
                         }
@@ -151,10 +151,10 @@ private fun AntigravityCard(mttyd: Mttyd, launch: LaunchPrefs) {
                 }
             }
             row {
-                GlassExpandRow("Executor", o.executor, orchPart == "executor", { orchPart = if (orchPart == "executor") null else "executor" }, Icons.Rounded.Settings) {
+                UiExpandRow("Executor", o.executor, orchPart == "executor", { orchPart = if (orchPart == "executor") null else "executor" }, Icons.Rounded.Settings) {
                     o.executors.forEach { opt ->
                         val on = opt == o.executor
-                        GlassRow(opt, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
+                        UiRow(opt, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
                             if (!on) mttyd.agentSetup.setAgyOrchestrator(executor = opt)
                             orchPart = null
                         }
@@ -163,28 +163,28 @@ private fun AntigravityCard(mttyd: Mttyd, launch: LaunchPrefs) {
             }
         }
     }
-    GlassGroup(header = "Usage", footer = "The quotas of your Google account. A Google Gemini key in Oh My Pi accounts needs no sign-in.") {
+    UiGroup(header = "Usage", footer = "The quotas of your Google account. A Google Gemini key in Oh My Pi accounts needs no sign-in.") {
         row {
-            if (loading) GlassRow("Checking Usage", trailing = { GlassSpinner() })
-            else GlassActionRow("Check Usage", icon = androidx.compose.material.icons.Icons.Rounded.Refresh) { mttyd.agentSetup.checkAgyUsage() }
+            if (loading) UiRow("Checking Usage", trailing = { UiSpinner() })
+            else UiActionRow("Check Usage", icon = androidx.compose.material.icons.Icons.Rounded.Refresh) { mttyd.agentSetup.checkAgyUsage() }
         }
         usage?.let { u ->
-            u.error?.let { e -> row { GlassRow(e, destructive = true, copy = false) } }
-            if (u.account.isNotBlank()) row { GlassRow(u.account, icon = androidx.compose.material.icons.Icons.Rounded.Person, copy = false) }
+            u.error?.let { e -> row { UiRow(e, destructive = true, copy = false) } }
+            if (u.account.isNotBlank()) row { UiRow(u.account, icon = androidx.compose.material.icons.Icons.Rounded.Person, copy = false) }
             u.groups.forEach { g ->
                 row {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap)) {
-                        Text(g.name, style = GlassTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+                    Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.gap)) {
+                        Text(g.name, style = UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.label)
                         g.limits.forEach { l ->
                             Row(Modifier.fillMaxWidth().padding(top = Space.sm)) {
-                                Text(l.label, Modifier.weight(1f), style = GlassTokens.footnote, color = p.secondary)
-                                Text(l.pct?.let { "%.1f %% left".format(it) } ?: "", style = GlassTokens.footnote, color = p.label)
+                                Text(l.label, Modifier.weight(1f), style = UiTokens.footnote, color = p.secondary)
+                                Text(l.pct?.let { "%.1f %% left".format(it) } ?: "", style = UiTokens.footnote, color = p.label)
                             }
                             l.pct?.let { pct ->
-                                val shown by androidx.compose.animation.core.animateFloatAsState((pct / 100.0).toFloat().coerceIn(0f, 1f), GlassMotion.settle(), label = "agyLimit")
-                                GlassBar(shown, Modifier.padding(top = Space.xs), color = p.accent)
+                                val shown by androidx.compose.animation.core.animateFloatAsState((pct / 100.0).toFloat().coerceIn(0f, 1f), UiMotion.settle(), label = "agyLimit")
+                                UiBar(shown, Modifier.padding(top = Space.xs), color = p.accent)
                             }
-                            if (l.note.isNotBlank()) Text(l.note, style = GlassTokens.caption1, color = p.secondary)
+                            if (l.note.isNotBlank()) Text(l.note, style = UiTokens.caption1, color = p.secondary)
                         }
                     }
                 }
@@ -195,38 +195,38 @@ private fun AntigravityCard(mttyd: Mttyd, launch: LaunchPrefs) {
 
 /** Agents in the Glass style: Updates as the first group, then one group of every agent with its state and its action. */
 @Composable
-private fun GlassAgents(mttyd: Mttyd, agents: List<Agent>, system: SystemUpdate, onOpen: (Agent) -> Unit, onRemove: (Agent) -> Unit) {
+private fun UiAgents(mttyd: Mttyd, agents: List<Agent>, system: SystemUpdate, onOpen: (Agent) -> Unit, onRemove: (Agent) -> Unit) {
     var showLog by remember { mutableStateOf(false) }
-    GlassGroup(header = "Updates", footer = "Updates the Linux system and every installed agent.") {
+    UiGroup(header = "Updates", footer = "Updates the Linux system and every installed agent.") {
         row {
-            if (system.running) GlassRow(
+            if (system.running) UiRow(
                 "Update all", detail = if (system.steps > 0) "Step ${system.step.coerceAtMost(system.steps)} of ${system.steps}" else "Starting", detailLines = 1,
                 trailing = { WorkingSpinner() }, enabled = false,
             )
-            else GlassActionRow("Update all", icon = Icons.Rounded.Refresh) { showLog = true; mttyd.agentSetup.updateAll() }
+            else UiActionRow("Update all", icon = Icons.Rounded.Refresh) { showLog = true; mttyd.agentSetup.updateAll() }
         }
-        if (system.running) row { GlassBar(if (system.steps > 0) system.step.toFloat() / system.steps else 0f, Modifier.padding(GlassTokens.margin)) }
+        if (system.running) row { UiBar(if (system.steps > 0) system.step.toFloat() / system.steps else 0f, Modifier.padding(UiTokens.margin)) }
     }
-    system.error?.let { GlassNote(it, error = true) }
-    GlassReveal(system.log.isNotEmpty() && (system.running || showLog || system.error != null)) { LogBox(system.log, Modifier.padding(bottom = GlassTokens.margin)) }
-    GlassGroup(header = "Agents", footer = "Tap an installed agent for its version, accounts and models. Hold it to remove it.") {
+    system.error?.let { UiNote(it, error = true) }
+    UiReveal(system.log.isNotEmpty() && (system.running || showLog || system.error != null)) { LogBox(system.log, Modifier.padding(bottom = UiTokens.margin)) }
+    UiGroup(header = "Agents", footer = "Tap an installed agent for its version, accounts and models. Hold it to remove it.") {
         agents.forEach { a ->
             row {
                 Column {
-                    GlassRow(
+                    UiRow(
                         a.name, detail = a.about.substringBefore(". ").trimEnd('.') + ".", detailLines = 1, copy = false,
-                        leading = brandOfHarness(a.id)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, glassPaletteOf().label, 24.dp) } },
+                        leading = brandOfHarness(a.id)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, uiPaletteOf().label, 24.dp) } },
                         chevron = a.installed && a.busy == null,
                         onLongClick = if (a.installed && a.busy == null) ({ onRemove(a) }) else null,
                         onClick = if (a.installed && a.busy == null) ({ onOpen(a) }) else null,
                         trailing = when {
                             a.busy != null -> ({ WorkingSpinner() })
-                            !a.installed -> ({ GlassButton("Install", icon = Icons.Rounded.Download, small = true) { mttyd.agentSetup.install(a.id) } })
+                            !a.installed -> ({ UiButton("Install", icon = Icons.Rounded.Download, small = true) { mttyd.agentSetup.install(a.id) } })
                             else -> ({ InstalledMark() })
                         },
                     )
-                    GlassReveal(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.gap)) }
-                    a.error?.let { GlassNote(it, error = true) }
+                    UiReveal(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.gap)) }
+                    a.error?.let { UiNote(it, error = true) }
                 }
             }
         }
@@ -235,23 +235,23 @@ private fun GlassAgents(mttyd: Mttyd, agents: List<Agent>, system: SystemUpdate,
 
 /** The page of one agent in the Glass style: about and version, then account and models, then Remove in red at the end. */
 @Composable
-private fun GlassAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version: String, onAccounts: (() -> Unit)?, onModels: () -> Unit, onSkills: () -> Unit, afterSkills: @Composable () -> Unit, onRemove: () -> Unit) {
-    GlassGroup(footer = a.about) {
-        row { GlassRow("Version", value = if (a.installed) version else "Not installed") }
+private fun UiAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version: String, onAccounts: (() -> Unit)?, onModels: () -> Unit, onSkills: () -> Unit, afterSkills: @Composable () -> Unit, onRemove: () -> Unit) {
+    UiGroup(footer = a.about) {
+        row { UiRow("Version", value = if (a.installed) version else "Not installed") }
         row {
-            if (a.busy != null) GlassRow(if (a.busy == "install") "Installing" else "Removing", trailing = { WorkingSpinner() })
-            else GlassActionRow(if (a.installed) "Update" else "Install", icon = if (a.installed) androidx.compose.material.icons.Icons.Rounded.Refresh else androidx.compose.material.icons.Icons.Rounded.Download) { mttyd.agentSetup.install(a.id) }
+            if (a.busy != null) UiRow(if (a.busy == "install") "Installing" else "Removing", trailing = { WorkingSpinner() })
+            else UiActionRow(if (a.installed) "Update" else "Install", icon = if (a.installed) androidx.compose.material.icons.Icons.Rounded.Refresh else androidx.compose.material.icons.Icons.Rounded.Download) { mttyd.agentSetup.install(a.id) }
         }
     }
-    GlassReveal(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(bottom = GlassTokens.margin)) }
-    a.error?.let { GlassNote(it, error = true) }
+    UiReveal(a.log.isNotEmpty() && (a.busy != null || a.error != null)) { LogBox(a.log, Modifier.padding(bottom = UiTokens.margin)) }
+    a.error?.let { UiNote(it, error = true) }
     if (!a.installed) return
     if (a.login || a.key != null) {
         // The sign-in sheet (SignInSheet.kt), the same for every agent. An agent with no sign-in asks for its API key.
         var signing by remember(a.id) { mutableStateOf(false) }
-        GlassGroup(header = "Account", footer = if (a.key != null) null else "Opens the sign-in of ${a.name}. A page opens in your browser where it needs one.") {
+        UiGroup(header = "Account", footer = if (a.key != null) null else "Opens the sign-in of ${a.name}. A page opens in your browser where it needs one.") {
             row {
-                GlassActionRow(
+                UiActionRow(
                     when { a.key == null -> "Sign In"; a.hasKey -> "Change the API Key"; else -> "Add an API Key" },
                     icon = if (a.key != null) androidx.compose.material.icons.Icons.Rounded.Key else androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Login,
                 ) { signing = true }
@@ -262,15 +262,15 @@ private fun GlassAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version:
     if (a.id == "antigravity") AntigravityCard(mttyd, launch)
     val changes by launch.defaultsChanged.collectAsState()
     val d = remember(a.id, changes) { launch.agentDefault(a.id) }
-    GlassGroup(header = "Account and models", footer = if (onAccounts == null) signInHint(a.id) else if (d == null) "No default model. Pick one in New chat and tap \"Make this the default\"." else null) {
-        if (onAccounts != null) row { GlassRow("Accounts and keys", icon = androidx.compose.material.icons.Icons.Rounded.Key, chevron = true, onClick = onAccounts) }
-        row { GlassRow("Models in the list", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ViewList, chevron = true, onClick = onModels) }
+    UiGroup(header = "Account and models", footer = if (onAccounts == null) signInHint(a.id) else if (d == null) "No default model. Pick one in New chat and tap \"Make this the default\"." else null) {
+        if (onAccounts != null) row { UiRow("Accounts and keys", icon = androidx.compose.material.icons.Icons.Rounded.Key, chevron = true, onClick = onAccounts) }
+        row { UiRow("Models in the list", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ViewList, chevron = true, onClick = onModels) }
         if (d != null) {
-            row { GlassRow("Default model", icon = androidx.compose.material.icons.Icons.Rounded.Psychology, value = d.model + (d.effort?.let { " · $it" } ?: "")) }
-            row { GlassActionRow("Clear Default", icon = androidx.compose.material.icons.Icons.Rounded.Close) { launch.setAgentDefault(a.id, null) } }
+            row { UiRow("Default model", icon = androidx.compose.material.icons.Icons.Rounded.Psychology, value = d.model + (d.effort?.let { " · $it" } ?: "")) }
+            row { UiActionRow("Clear Default", icon = androidx.compose.material.icons.Icons.Rounded.Close) { launch.setAgentDefault(a.id, null) } }
         }
     }
     AgentSkillsRow(mttyd, a.id, onSkills)
     afterSkills()
-    GlassGroup { row { GlassActionRow("Remove ${a.name}", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true, onClick = onRemove) } }
+    UiGroup { row { UiActionRow("Remove ${a.name}", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true, onClick = onRemove) } }
 }

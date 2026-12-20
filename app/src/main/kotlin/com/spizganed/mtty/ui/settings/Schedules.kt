@@ -1,6 +1,6 @@
 package com.spizganed.mtty.ui.settings
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.daemon.*
@@ -93,7 +93,7 @@ private fun nextText(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.
  */
 @Composable
 fun SchedulesSettings(mttyd: Mttyd) {
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     val list by Schedules.list.collectAsState()
     val agents by mttyd.agentSetup.agents.collectAsState()
     LaunchedEffect(Unit) { mttyd.send("schedules"); mttyd.agentSetup.refreshAgents() }
@@ -116,41 +116,41 @@ fun SchedulesSettings(mttyd: Mttyd) {
     val reduced = Motion.reduced()
     androidx.compose.animation.AnimatedContent(
         edit != null,
-        transitionSpec = { GlassMotion.push(targetState, reduced) },
+        transitionSpec = { UiMotion.push(targetState, reduced) },
         label = "schedule-page",
     ) { editorShown ->
     if (editorShown) lastEdit?.let { e -> Column { ScheduleEditor(e, installed, onSave = { mttyd.send("schedule-save", "schedule" to it.json()); editing = null }) { editing = null } } }
     else Column {
-        GlassGroup(footer = if (exact) "A scheduled chat runs on time also when mtty is closed. After a restart of the phone, open mtty once. A run that was missed runs once when the app is back."
+        UiGroup(footer = if (exact) "A scheduled chat runs on time also when mtty is closed. After a restart of the phone, open mtty once. A run that was missed runs once when the app is back."
             else "Without exact alarms Android can start a scheduled chat some minutes late when mtty is closed. After a restart of the phone, open mtty once.") {
             row {
-                GlassActionRow("Schedule a Chat", icon = Icons.Rounded.Schedule, enabled = installed.isNotEmpty()) {
+                UiActionRow("Schedule a Chat", icon = Icons.Rounded.Schedule, enabled = installed.isNotEmpty()) {
                     editing = Schedule("", "", "/root/projects", installed.firstOrNull()?.id ?: "claude", "", "daily", "08:00", null, true, 0, null)
                 }
             }
             if (!exact) row {
-                GlassActionRow("Allow Exact Alarms", icon = Icons.Rounded.Alarm) {
+                UiActionRow("Allow Exact Alarms", icon = Icons.Rounded.Alarm) {
                     runCatching { context.startActivity(ScheduleAlarm.settingsIntent(context)) }
                 }
             }
         }
-        androidx.compose.animation.Crossfade(if (installed.isEmpty()) 0 else if (list?.isEmpty() == true) 1 else 2, animationSpec = GlassMotion.fade(), label = "schedule-empty") { state ->
-        if (state == 0) GlassNote("Install an agent first (Settings, Agents).")
-        else if (state == 1) GlassNote("No scheduled chats yet. A scheduled chat sends a prompt to an agent at the time you pick: for example a check of your repos each morning, or a summary every 3 hours.")
-        else if (!list.isNullOrEmpty()) GlassGroup(header = "Scheduled") {
+        androidx.compose.animation.Crossfade(if (installed.isEmpty()) 0 else if (list?.isEmpty() == true) 1 else 2, animationSpec = UiMotion.fade(), label = "schedule-empty") { state ->
+        if (state == 0) UiNote("Install an agent first (Settings, Agents).")
+        else if (state == 1) UiNote("No scheduled chats yet. A scheduled chat sends a prompt to an agent at the time you pick: for example a check of your repos each morning, or a summary every 3 hours.")
+        else if (!list.isNullOrEmpty()) UiGroup(header = "Scheduled") {
             list!!.forEach { s ->
                 row {
                     Box {
-                        GlassRow(
+                        UiRow(
                             s.name, copy = false, chevron = true,
                             detail = listOfNotNull(s.whenText(), agentLabel(s.harness), s.cwd.substringAfterLast('/').ifEmpty { "root" }, s.next?.let { "next ${nextText(it)}" }).joinToString(" · "), detailLines = 1, detailIconPath = s.cwd,
                             leading = brandOfHarness(s.harness)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 24.dp) } },
-                            trailing = { GlassSwitch(s.on) { on -> mttyd.send("schedule-save", "schedule" to s.copy(on = on).json()) } },
+                            trailing = { UiSwitch(s.on) { on -> mttyd.send("schedule-save", "schedule" to s.copy(on = on).json()) } },
                         ) { menu = s.id }
-                        GlassDropdownMenu(menu == s.id, { menu = null }) {
-                            GlassMenuItem("Run Now", Icons.Rounded.PlayArrow) { menu = null; mttyd.send("schedule-run", "id" to s.id) }
-                            GlassMenuItem("Edit…", Icons.Rounded.Edit) { menu = null; editing = s }
-                            GlassMenuItem("Remove", Icons.Rounded.Delete, destructive = true) { menu = null; mttyd.send("schedule-remove", "id" to s.id) }
+                        UiDropdownMenu(menu == s.id, { menu = null }) {
+                            UiMenuItem("Run Now", Icons.Rounded.PlayArrow) { menu = null; mttyd.send("schedule-run", "id" to s.id) }
+                            UiMenuItem("Edit…", Icons.Rounded.Edit) { menu = null; editing = s }
+                            UiMenuItem("Remove", Icons.Rounded.Delete, destructive = true) { menu = null; mttyd.send("schedule-remove", "id" to s.id) }
                         }
                     }
                 }
@@ -179,24 +179,24 @@ private fun ScheduleEditor(start: Schedule, agents: List<Agent>, onSave: (Schedu
     }
     val ok = s.prompt.isNotBlank() && s.cwd.startsWith("/") && timeOk
     fun pickTime(h: Int, m: Int, set: (Int, Int) -> Unit) = android.app.TimePickerDialog(context, { _, hh, mm -> set(hh, mm) }, h, m, true).show()
-    val field = Modifier.fillMaxWidth().padding(horizontal = GlassTokens.gap, vertical = Space.sm)
-    GlassGroup(header = "Chat", footer = "The prompt goes to a new chat of the agent, in the folder.") {
-        row { GlassField(s.name, { s = s.copy(name = it) }, field, placeholder = { Text("Name (optional)") }, singleLine = true) }
+    val field = Modifier.fillMaxWidth().padding(horizontal = UiTokens.gap, vertical = Space.sm)
+    UiGroup(header = "Chat", footer = "The prompt goes to a new chat of the agent, in the folder.") {
+        row { UiField(s.name, { s = s.copy(name = it) }, field, placeholder = { Text("Name (optional)") }, singleLine = true) }
         row {
             Box {
                 var pick by remember { mutableStateOf(false) }
-                GlassRow("Agent", icon = Icons.Rounded.SmartToy, value = agents.firstOrNull { it.id == s.harness }?.name ?: agentLabel(s.harness), chevron = true) { pick = true }
-                GlassDropdownMenu(pick, { pick = false }) {
-                    agents.forEach { a -> GlassMenuItem(a.name, Icons.Rounded.SmartToy, trailing = if (a.id == s.harness) ({ androidx.compose.material3.Icon(Icons.Rounded.Check, null, tint = glassPaletteOf().accent) }) else null) { s = s.copy(harness = a.id); pick = false } }
+                UiRow("Agent", icon = Icons.Rounded.SmartToy, value = agents.firstOrNull { it.id == s.harness }?.name ?: agentLabel(s.harness), chevron = true) { pick = true }
+                UiDropdownMenu(pick, { pick = false }) {
+                    agents.forEach { a -> UiMenuItem(a.name, Icons.Rounded.SmartToy, trailing = if (a.id == s.harness) ({ androidx.compose.material3.Icon(Icons.Rounded.Check, null, tint = uiPaletteOf().accent) }) else null) { s = s.copy(harness = a.id); pick = false } }
                 }
             }
         }
-        row { GlassField(s.cwd, { s = s.copy(cwd = it.trim()) }, field, placeholder = { Text("Folder, for example /root/projects") }, singleLine = true, isError = s.cwd.isNotEmpty() && !s.cwd.startsWith("/")) }
-        row { GlassField(s.prompt, { s = s.copy(prompt = it) }, field, placeholder = { Text("Prompt") }, minLines = 3) }
+        row { UiField(s.cwd, { s = s.copy(cwd = it.trim()) }, field, placeholder = { Text("Folder, for example /root/projects") }, singleLine = true, isError = s.cwd.isNotEmpty() && !s.cwd.startsWith("/")) }
+        row { UiField(s.prompt, { s = s.copy(prompt = it) }, field, placeholder = { Text("Prompt") }, minLines = 3) }
     }
-    GlassGroup(header = "When", footer = "It runs only while mtty runs. A missed run runs once when the app is back.") {
+    UiGroup(header = "When", footer = "It runs only while mtty runs. A missed run runs once when the app is back.") {
         row {
-            GlassChoiceRow("Repeat", Icons.Rounded.Repeat, repeats.map { it.second }, (repeats.firstOrNull { it.first == s.repeat } ?: repeats[1]).second) { label ->
+            UiChoiceRow("Repeat", Icons.Rounded.Repeat, repeats.map { it.second }, (repeats.firstOrNull { it.first == s.repeat } ?: repeats[1]).second) { label ->
                 val r = repeats.first { it.second == label }.first
                 s = s.copy(repeat = r, at = if (r == "once") java.time.LocalDateTime.now().plusHours(1).withSecond(0).withNano(0).toString().take(16) else if (s.repeat == "once" || s.at.isBlank()) "08:00" else s.at, every = if (r == "hours") s.every ?: 3 else null)
             }
@@ -204,22 +204,22 @@ private fun ScheduleEditor(start: Schedule, agents: List<Agent>, onSave: (Schedu
         when (s.repeat) {
             "hours" -> row {
                 val n = s.every ?: 3
-                GlassRow("Every", icon = Icons.Rounded.Schedule, value = "$n hours", trailing = {
-                    GlassStepper(canDown = n > 1, canUp = n < 168, onDown = { s = s.copy(every = n - 1) }, onUp = { s = s.copy(every = n + 1) })
+                UiRow("Every", icon = Icons.Rounded.Schedule, value = "$n hours", trailing = {
+                    UiStepper(canDown = n > 1, canUp = n < 168, onDown = { s = s.copy(every = n - 1) }, onUp = { s = s.copy(every = n + 1) })
                 })
             }
             "once" -> {
                 val at = onceAt ?: java.time.LocalDateTime.now().plusHours(1).withSecond(0).withNano(0)
                 row {
-                    GlassRow("Date", icon = Icons.Rounded.Event, value = at.toLocalDate().toString(), chevron = true) {
+                    UiRow("Date", icon = Icons.Rounded.Event, value = at.toLocalDate().toString(), chevron = true) {
                         android.app.DatePickerDialog(context, { _, y, mo, d -> s = s.copy(at = at.withYear(y).withMonth(mo + 1).withDayOfMonth(d).toString().take(16)) }, at.year, at.monthValue - 1, at.dayOfMonth).show()
                     }
                 }
-                row { GlassRow("Time", icon = Icons.Rounded.Schedule, value = "%02d:%02d".format(at.hour, at.minute), chevron = true) { pickTime(at.hour, at.minute) { hh, mm -> s = s.copy(at = at.withHour(hh).withMinute(mm).toString().take(16)) } } }
+                row { UiRow("Time", icon = Icons.Rounded.Schedule, value = "%02d:%02d".format(at.hour, at.minute), chevron = true) { pickTime(at.hour, at.minute) { hh, mm -> s = s.copy(at = at.withHour(hh).withMinute(mm).toString().take(16)) } } }
             }
             else -> row {
                 val (h, m) = s.at.split(':').mapNotNull { it.toIntOrNull() }.let { (it.getOrNull(0) ?: 8) to (it.getOrNull(1) ?: 0) }
-                GlassRow("Time", icon = Icons.Rounded.Schedule, value = "%02d:%02d".format(h, m), chevron = true) { pickTime(h, m) { hh, mm -> s = s.copy(at = "%02d:%02d".format(hh, mm)) } }
+                UiRow("Time", icon = Icons.Rounded.Schedule, value = "%02d:%02d".format(h, m), chevron = true) { pickTime(h, m) { hh, mm -> s = s.copy(at = "%02d:%02d".format(hh, mm)) } }
             }
         }
     }
@@ -229,9 +229,9 @@ private fun ScheduleEditor(start: Schedule, agents: List<Agent>, onSave: (Schedu
         !timeOk -> if (s.repeat == "once") "Pick a time in the future." else "Check the time."
         else -> null
     }
-    why?.let { GlassNote(it) }
+    why?.let { UiNote(it) }
     Row(Modifier.fillMaxWidth().padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        GlassButton("Cancel", Modifier.weight(1f), icon = Icons.Rounded.Close, small = true) { onClose() }
-        GlassButton("Save", Modifier.weight(1f), icon = Icons.Rounded.Check, prominent = true, small = true, enabled = ok) { onSave(s) }
+        UiButton("Cancel", Modifier.weight(1f), icon = Icons.Rounded.Close, small = true) { onClose() }
+        UiButton("Save", Modifier.weight(1f), icon = Icons.Rounded.Check, prominent = true, small = true, enabled = ok) { onSave(s) }
     }
 }

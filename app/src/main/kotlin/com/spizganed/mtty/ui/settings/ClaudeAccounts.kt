@@ -1,6 +1,6 @@
 package com.spizganed.mtty.ui.settings
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.daemon.*
@@ -43,24 +43,24 @@ fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
     var name by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf<ClaudeAccount?>(null) }
     var signing by remember { mutableStateOf<ClaudeAccount?>(null) }
-    GlassGroup(footer = "More Claude subscriptions. Pick one in New chat. Sign In opens the Claude sign-in page in your browser.") {
+    UiGroup(footer = "More Claude subscriptions. Pick one in New chat. Sign In opens the Claude sign-in page in your browser.") {
         accounts.forEach { a ->
             row {
-                GlassRow(
+                UiRow(
                     a.name, copy = false, leading = brandMark("claude"), detail = if (a.signedIn) "Signed in" else "Not signed in", onLongClick = if (a.id != "main") ({ removing = a }) else null,
                     trailing = when {
-                        !a.signedIn -> ({ GlassButton("Sign In", small = true) { signing = a } })
-                        a.id != "main" -> ({ GlassButton("Remove", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true, small = true) { removing = a } })
+                        !a.signedIn -> ({ UiButton("Sign In", small = true) { signing = a } })
+                        a.id != "main" -> ({ UiButton("Remove", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true, small = true) { removing = a } })
                         else -> null
                     },
                 )
             }
         }
         row {
-            Row(Modifier.padding(horizontal = GlassTokens.gap, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { GlassField(name, { name = it }, Modifier.fillMaxWidth(), placeholder = { Text("Name of a new account") }, singleLine = true) }
+            Row(Modifier.padding(horizontal = UiTokens.gap, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { UiField(name, { name = it }, Modifier.fillMaxWidth(), placeholder = { Text("Name of a new account") }, singleLine = true) }
                 Spacer(Modifier.width(8.dp))
-                GlassButton("Add", enabled = name.isNotBlank()) { mttyd.accountSetup.addClaude(name.trim()); name = "" }
+                UiButton("Add", enabled = name.isNotBlank()) { mttyd.accountSetup.addClaude(name.trim()); name = "" }
             }
         }
     }
@@ -75,9 +75,9 @@ fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
             title = { Text("Remove ${a.name}?") },
             text = { Text("This signs the account out of this phone and deletes its chats here. Your subscription stays. Close its sessions first.") },
             confirmButton = {
-                GlassAlertButton("Remove", destructive = true) { mttyd.accountSetup.removeClaude(a.id); removing = null }
+                UiAlertButton("Remove", destructive = true) { mttyd.accountSetup.removeClaude(a.id); removing = null }
             },
-            dismissButton = { GlassAlertButton("Cancel") { removing = null } },
+            dismissButton = { UiAlertButton("Cancel") { removing = null } },
         )
     }
 }

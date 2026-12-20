@@ -1,6 +1,6 @@
 package com.spizganed.mtty.ui.settings
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.daemon.*
 import com.spizganed.mtty.userland.*
 
@@ -82,21 +82,21 @@ internal fun FirstStartGuide(mttyd: Mttyd, onDone: () -> Unit) {
     fun go(to: Int) { forward = to > step; step = to }
     BackHandler { if (step > 0) go(step - 1) else finish() }
     val reduced = Motion.reduced()
-    GlassFrame(
+    UiFrame(
         GUIDE_STEPS[step], subtitle = "Step ${step + 1} of ${GUIDE_STEPS.size}",
         onBack = { if (step > 0) go(step - 1) else finish() },
-        actions = { GlassButton("Skip", small = true) { finish() } },
+        actions = { UiButton("Skip", small = true) { finish() } },
     ) {
-        AnimatedContent(step, Modifier.weight(1f), transitionSpec = { GlassMotion.push(forward, reduced) }, label = "guideStep") { s ->
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.margin)) {
+        AnimatedContent(step, Modifier.weight(1f), transitionSpec = { UiMotion.push(forward, reduced) }, label = "guideStep") { s ->
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.margin)) {
                 when (s) {
                     0 -> KeepAliveItems()
                     1 -> {
                         Spacer(Modifier.height(Space.sm))
                         LinuxSystemsPanel()
                         val free = remember { context.filesDir.usableSpace shr 30 }
-                        GlassGroup(header = "Storage") {
-                            row { GlassRow("Free space", value = "$free GB", copy = false) }
+                        UiGroup(header = "Storage") {
+                            row { UiRow("Free space", value = "$free GB", copy = false) }
                             row { PhoneStorageToggle() }
                         }
                     }
@@ -105,12 +105,12 @@ internal fun FirstStartGuide(mttyd: Mttyd, onDone: () -> Unit) {
             }
         }
         Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(GlassTokens.margin),
-            horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(UiTokens.margin),
+            horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
         ) {
-            if (step > 0) GlassButton("Back", Modifier.weight(1f)) { go(step - 1) }
+            if (step > 0) UiButton("Back", Modifier.weight(1f)) { go(step - 1) }
             val last = step == GUIDE_STEPS.lastIndex
-            GlassButton(if (last) "Finish" else "Next", Modifier.weight(1f), prominent = true) { if (last) finish() else go(step + 1) }
+            UiButton(if (last) "Finish" else "Next", Modifier.weight(1f), prominent = true) { if (last) finish() else go(step + 1) }
         }
     }
 }
@@ -120,17 +120,17 @@ internal fun FirstStartGuide(mttyd: Mttyd, onDone: () -> Unit) {
 private fun GuideAgents(mttyd: Mttyd) {
     val agents by mttyd.agentSetup.agents.collectAsState()
     LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents() }
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     val shown = GUIDE_AGENTS.mapNotNull { id -> agents.firstOrNull { it.id == id } }
     if (shown.isEmpty()) {
-        GlassGroup { row { GlassRow("Loading agents", detail = "mttyd starts with the Linux system.", copy = false) } }
+        UiGroup { row { UiRow("Loading agents", detail = "mttyd starts with the Linux system.", copy = false) } }
         return
     }
-    GlassGroup(footer = "Install 1 agent now. You can add more in Settings, Agents. Sign in when the first chat starts.") {
+    UiGroup(footer = "Install 1 agent now. You can add more in Settings, Agents. Sign in when the first chat starts.") {
         shown.forEach { a ->
             val brand = brandOfHarness(a.id)?.takeIf { hasBrandIcon(it) }
             row {
-                GlassInfoRow(
+                UiInfoRow(
                     a.name,
                     detail = when { a.busy != null -> a.line.ifBlank { "Installing" }; else -> a.about },
                     leading = brand?.let { b -> { BrandIcon(b, p.label, 24.dp) } },
@@ -141,7 +141,7 @@ private fun GuideAgents(mttyd: Mttyd) {
                     actions = if (a.installed || a.busy != null) emptyList() else listOf(RowAction("Install", Icons.Rounded.Download) { mttyd.agentSetup.install(a.id) }),
                 )
             }
-            if (a.log.isNotEmpty() && (a.busy != null || a.error != null)) row { LogBox(a.log, Modifier.padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap)) }
+            if (a.log.isNotEmpty() && (a.busy != null || a.error != null)) row { LogBox(a.log, Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.gap)) }
         }
     }
 }

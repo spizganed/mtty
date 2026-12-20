@@ -1,6 +1,6 @@
 package com.spizganed.mtty.ui.settings
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.daemon.*
@@ -103,12 +103,12 @@ internal fun StorageSpace(mttyd: Mttyd) {
     LaunchedEffect(Unit) { mttyd.storage.scanSafe(); mttyd.storage.tmpCleanState(); mttyd.storage.scanCaches() }
     var asking by remember { mutableStateOf<CleanAsk?>(null) }
 
-    GlassGroup(header = "Phone") {
+    UiGroup(header = "Phone") {
         row {
-            Column(Modifier.padding(horizontal = GlassTokens.margin, vertical = GlassTokens.gap)) {
-                GlassRowText("${bytesText(disk.availableBytes)} free", "of ${bytesText(disk.totalBytes)}")
+            Column(Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.gap)) {
+                UiRowText("${bytesText(disk.availableBytes)} free", "of ${bytesText(disk.totalBytes)}")
                 Spacer(Modifier.height(Space.sm))
-                GlassBar(1f - disk.availableBytes.toFloat() / disk.totalBytes)
+                UiBar(1f - disk.availableBytes.toFloat() / disk.totalBytes)
             }
         }
     }
@@ -123,36 +123,36 @@ internal fun StorageSpace(mttyd: Mttyd) {
     }.sortedByDescending { it.bytes }
     val looking = safe?.done != true || caches?.done != true
     val totalBytes = items.sumOf { it.bytes }
-    GlassGroup(
+    UiGroup(
         header = if (items.isEmpty()) "Clean Up" else "Clean Up · ${bytesText(totalBytes)}",
         footer = cleaned?.let { "Freed ${bytesText(it.second)}." } ?: "Builds and installs make these again when they need them.",
     ) {
         if (items.isNotEmpty()) row {
-            GlassActionRow("Clean All · ${bytesText(totalBytes)}", icon = Icons.Rounded.DeleteSweep, destructive = true) {
+            UiActionRow("Clean All · ${bytesText(totalBytes)}", icon = Icons.Rounded.DeleteSweep, destructive = true) {
                 asking = CleanAsk("Clean all (${items.size} items, ${bytesText(totalBytes)})?", items.joinToString("\n") { "${it.label} (${bytesText(it.bytes)})" }) { items.forEach { it.ask.go() } }
             }
         }
         items.forEach { c ->
             row {
-                GlassRow(c.label, detail = c.detail, copy = false, trailing = {
-                    Text(bytesText(c.bytes), style = GlassTokens.subhead, color = glassPaletteOf().secondary)
+                UiRow(c.label, detail = c.detail, copy = false, trailing = {
+                    Text(bytesText(c.bytes), style = UiTokens.subhead, color = uiPaletteOf().secondary)
                     Spacer(Modifier.width(Space.sm))
-                    GlassButton("Clean", small = true) { asking = c.ask }
+                    UiButton("Clean", small = true) { asking = c.ask }
                 })
             }
         }
         // The two states share one row and cross-fade; the group animates its size when rows leave.
         if (looking || items.isEmpty()) row {
-            androidx.compose.animation.Crossfade(looking, animationSpec = GlassMotion.fade(), label = "cleanState") { l ->
-                if (l) GlassRow("Looking for more", trailing = { GlassSpinner() }) else GlassRow("Nothing to clean", icon = Icons.Rounded.Check)
+            androidx.compose.animation.Crossfade(looking, animationSpec = UiMotion.fade(), label = "cleanState") { l ->
+                if (l) UiRow("Looking for more", trailing = { UiSpinner() }) else UiRow("Nothing to clean", icon = Icons.Rounded.Check)
             }
         }
     }
 
     // The auto clean of /tmp (mttyd tmpclean.js): this Linux system never empties /tmp by a boot, so mttyd does it.
-    GlassGroup(footer = "Each hour: files in /tmp unused for 6 h, Claude Code temp folders, logs of chats closed a week ago, apt downloads. Open files stay.") {
+    UiGroup(footer = "Each hour: files in /tmp unused for 6 h, Claude Code temp folders, logs of chats closed a week ago, apt downloads. Open files stay.") {
         row {
-            GlassToggleRow(
+            UiToggleRow(
                 "Auto Clean", checked = tmp?.off != true, busy = tmp == null || tmp?.running == true,
                 detail = tmp?.last?.let { "Last: ${bytesText(it.bytes)} ${ago(it.at)}" } ?: "Not run yet",
             ) { mttyd.storage.tmpCleanOff(!it) }
@@ -164,8 +164,8 @@ internal fun StorageSpace(mttyd: Mttyd) {
     asking?.let { a ->
         AlertDialog(
             onDismissRequest = { asking = null }, title = { Text(a.title) }, text = { Text("${a.detail}\nThis cannot be undone.") },
-            confirmButton = { GlassAlertButton("Clean", destructive = true) { a.go(); asking = null } },
-            dismissButton = { GlassAlertButton("Cancel") { asking = null } },
+            confirmButton = { UiAlertButton("Clean", destructive = true) { a.go(); asking = null } },
+            dismissButton = { UiAlertButton("Cancel") { asking = null } },
         )
     }
 }
@@ -173,37 +173,37 @@ internal fun StorageSpace(mttyd: Mttyd) {
 /** The folders of one place by size, each with a bar against the biggest. A folder change slides like a push. */
 @Composable
 private fun StorageFolders(scan: StorageDir?, onPath: (String) -> Unit) {
-    if (scan == null) { GlassSkeletonRows(5, "Folders"); return }
+    if (scan == null) { UiSkeletonRows(5, "Folders"); return }
     val reduced = Motion.reduced()
     androidx.compose.animation.AnimatedContent(
         scan, label = "spaceFolder", contentKey = { it.path },
-        transitionSpec = { GlassMotion.push(forward = targetState.path.length > initialState.path.length, reduced) },
+        transitionSpec = { UiMotion.push(forward = targetState.path.length > initialState.path.length, reduced) },
     ) { d ->
         Column {
             val sorted = d.entries.sortedByDescending { it.bytes }
             val biggest = sorted.firstOrNull()?.bytes?.coerceAtLeast(1L) ?: 1L
-            if (sorted.isEmpty() && !d.done) { GlassSkeletonRows(5, "Folders"); return@Column }
-            GlassGroup(header = "Folders in ${shortPath(d.path)}", footer = if (d.done) scannedText(d.at) else null) {
-                if (d.parent != null) row { GlassRow("Up to ${shortPath(d.parent).ifEmpty { "/" }}", copy = false, icon = Icons.Rounded.ArrowUpward, onClick = { onPath(d.parent) }) }
+            if (sorted.isEmpty() && !d.done) { UiSkeletonRows(5, "Folders"); return@Column }
+            UiGroup(header = "Folders in ${shortPath(d.path)}", footer = if (d.done) scannedText(d.at) else null) {
+                if (d.parent != null) row { UiRow("Up to ${shortPath(d.parent).ifEmpty { "/" }}", copy = false, icon = Icons.Rounded.ArrowUpward, onClick = { onPath(d.parent) }) }
                 sorted.forEach { e ->
                     row {
                         Column(if (e.dir) Modifier.clickable { onPath(e.path) } else Modifier) {
-                            GlassRow(e.name, copy = false, icon = if (e.dir) Icons.Rounded.Folder else Icons.Rounded.InsertDriveFile, value = bytesText(e.bytes), chevron = e.dir)
-                            GlassBar(e.bytes.toFloat() / biggest, Modifier.padding(start = GlassTokens.margin, end = GlassTokens.margin, bottom = GlassTokens.gap))
+                            UiRow(e.name, copy = false, icon = if (e.dir) Icons.Rounded.Folder else Icons.Rounded.InsertDriveFile, value = bytesText(e.bytes), chevron = e.dir)
+                            UiBar(e.bytes.toFloat() / biggest, Modifier.padding(start = UiTokens.margin, end = UiTokens.margin, bottom = UiTokens.gap))
                         }
                     }
                 }
-                if (!d.done) row { GlassRow("Measuring", trailing = { GlassSpinner() }) }
+                if (!d.done) row { UiRow("Measuring", trailing = { UiSpinner() }) }
             }
-            d.error?.let { GlassNote(it, error = true) }
+            d.error?.let { UiNote(it, error = true) }
         }
     }
 }
 
 /** Two lines of a Glass row: a title and a grey detail. */
 @Composable
-private fun GlassRowText(title: String, detail: String) {
-    Text(title, style = GlassTokens.body, color = glassPaletteOf().label)
-    Text(detail, style = GlassTokens.footnote, color = glassPaletteOf().secondary)
+private fun UiRowText(title: String, detail: String) {
+    Text(title, style = UiTokens.body, color = uiPaletteOf().label)
+    Text(detail, style = UiTokens.footnote, color = uiPaletteOf().secondary)
 }
 

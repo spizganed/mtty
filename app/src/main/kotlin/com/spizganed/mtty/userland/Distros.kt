@@ -1,6 +1,6 @@
 package com.spizganed.mtty.userland
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.ui.settings.*
@@ -96,76 +96,76 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     var changes by remember { mutableIntStateOf(0) }
     val installedSet = remember(changes, running) { Distro.entries.filter { userland.isInstalled(it) }.toSet() }
 
-    GlassGroup(footer = if (filesMissing) "No Files app can open it. Install one, or open mtty Linux from the menu of any app that picks files." else null) {
+    UiGroup(footer = if (filesMissing) "No Files app can open it. Install one, or open mtty Linux from the menu of any app that picks files." else null) {
         row {
-            GlassRow("Open in System Files", icon = Icons.Rounded.FolderOpen, detail = "The Linux system and its home folder in the Files app.", chevron = true, enabled = inUse != null) {
+            UiRow("Open in System Files", icon = Icons.Rounded.FolderOpen, detail = "The Linux system and its home folder in the Files app.", chevron = true, enabled = inUse != null) {
                 filesMissing = !openSystemFiles(context, "linux")
             }
         }
     }
 
-    GlassGroup(header = "Systems") {
+    UiGroup(header = "Systems") {
         Distro.ordered.filter { it.listed || it in installedSet }.forEach { d ->
             val installed = d in installedSet
             val now = d == inUse
             row {
                 Column {
-                    GlassRow(
+                    UiRow(
                         d.label + if (d == Distro.RECOMMENDED) " (recommended)" else "", copy = false, leading = brandMark(d.brand),
                         detail = when { now -> "In use"; installing == d && running -> "Installing"; installed -> d.line; else -> "${d.size} MB" },
                         onLongClick = if (installed && !now && !running && !copyBusy) ({ ask = DistroAsk.Remove(d) }) else null,
                         trailing = {
                             val kind = when { now -> 0; installing == d && running -> 1; installed -> 2; else -> 3 }
-                            androidx.compose.animation.Crossfade(kind, animationSpec = GlassMotion.fade(), label = "distroState") { k ->
+                            androidx.compose.animation.Crossfade(kind, animationSpec = UiMotion.fade(), label = "distroState") { k ->
                                 when (k) {
                                     0 -> InstalledMark()
                                     1 -> WorkingSpinner()
-                                    2 -> GlassButton("Use", small = true, enabled = !running && !copyBusy) { ask = DistroAsk.Use(d) }
-                                    else -> GlassButton("Install", icon = Icons.Rounded.Download, small = true, enabled = !running) { ask = DistroAsk.Install(d) }
+                                    2 -> UiButton("Use", small = true, enabled = !running && !copyBusy) { ask = DistroAsk.Use(d) }
+                                    else -> UiButton("Install", icon = Icons.Rounded.Download, small = true, enabled = !running) { ask = DistroAsk.Install(d) }
                                 }
                             }
                         },
                     )
                     val needsFix = installed && !(fixing == d && running) && remember(changes, running) { userland.needsModeFix(d) }
-                    GlassReveal(needsFix) { Column {
-                        GlassNote("An older version installed this system with wrong file modes. Fix them so that other users in it get the access of Linux. Downloads ${d.size} MB.")
-                        Box(Modifier.padding(start = GlassTokens.margin, bottom = GlassTokens.gap)) {
-                            GlassButton("Fix file modes", small = true, enabled = !running && !copyBusy) {
+                    UiReveal(needsFix) { Column {
+                        UiNote("An older version installed this system with wrong file modes. Fix them so that other users in it get the access of Linux. Downloads ${d.size} MB.")
+                        Box(Modifier.padding(start = UiTokens.margin, bottom = UiTokens.gap)) {
+                            UiButton("Fix file modes", small = true, enabled = !running && !copyBusy) {
                                 fixing = d; fixDone = null
                                 scope.launch { val n = userland.fixModes(d); if (n != null) { fixDone = d to "Fixed $n files. New sessions use the new modes."; fixing = null }; changes++ }
                             }
                         }
                     } }
-                    GlassReveal((fixing == d || installing == d) && steps.isNotEmpty() && (running || steps.any { it.state == Step.State.Failed })) {
-                        Column(Modifier.padding(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it, detail = log.isEmpty()) }; if (log.isNotEmpty()) LogBox(log) }
+                    UiReveal((fixing == d || installing == d) && steps.isNotEmpty() && (running || steps.any { it.state == Step.State.Failed })) {
+                        Column(Modifier.padding(UiTokens.margin), verticalArrangement = Arrangement.spacedBy(Space.md)) { steps.forEach { StepRow(it, detail = log.isEmpty()) }; if (log.isNotEmpty()) LogBox(log) }
                     }
                     val doneText = rememberKept(fixDone?.takeIf { it.first == d }?.second)
-                    GlassReveal(fixDone?.first == d) { GlassNote(doneText) }
+                    UiReveal(fixDone?.first == d) { UiNote(doneText) }
                 }
             }
             // Apple: a hidden action (the hold) also lives in the main interface.
-            if (installed && !now) row { GlassActionRow("Remove ${d.label}", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true, enabled = !running && !copyBusy) { ask = DistroAsk.Remove(d) } }
+            if (installed && !now) row { UiActionRow("Remove ${d.label}", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true, enabled = !running && !copyBusy) { ask = DistroAsk.Remove(d) } }
         }
     }
     val others = installedSet.filter { it != inUse }
     val target = inUse
     if (others.isNotEmpty() && target != null) {
         others.forEach { from ->
-            GlassGroup(header = "Copy from ${from.label}", footer = if (from == others.last()) "Copies the home folder, the projects, the agent logins and the settings into ${target.label}. Programs of the package manager are not copied." else null) {
+            UiGroup(header = "Copy from ${from.label}", footer = if (from == others.last()) "Copies the home folder, the projects, the agent logins and the settings into ${target.label}. Programs of the package manager are not copied." else null) {
                 listOf(CopyWhat.Everything to "The whole setup", CopyWhat.Projects to "Projects only", CopyWhat.Logins to "Agent logins only").forEach { (what, label) ->
-                    row { GlassActionRow(label, enabled = !copyBusy) { ask = DistroAsk.Copy(from, what) } }
+                    row { UiActionRow(label, enabled = !copyBusy) { ask = DistroAsk.Copy(from, what) } }
                 }
             }
         }
-        GlassReveal(copyBusy) {
+        UiReveal(copyBusy) {
             val sec = ((copyNow - copyStarted) / 1000).coerceAtLeast(0)
-            GlassGroup {
-                row { GlassRow("Copying", detail = "%d:%02d, %d files".format(sec / 60, sec % 60, copyFiles), trailing = { WorkingSpinner() }) }
-                row { GlassActionRow("Cancel", icon = androidx.compose.material.icons.Icons.Rounded.Close) { userland.cancelCopy() } }
+            UiGroup {
+                row { UiRow("Copying", detail = "%d:%02d, %d files".format(sec / 60, sec % 60, copyFiles), trailing = { WorkingSpinner() }) }
+                row { UiActionRow("Cancel", icon = androidx.compose.material.icons.Icons.Rounded.Close) { userland.cancelCopy() } }
             }
         }
         val copyText = rememberKept(copyLine)
-        GlassReveal(copyLine != null) { GlassNote(copyText) }
+        UiReveal(copyLine != null) { UiNote(copyText) }
     }
     ask?.let { a ->
         val (title, text, ok) = when (a) {
@@ -193,7 +193,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
             title = { Text(title) },
             text = { Text(text) },
             confirmButton = {
-                GlassAlertButton(ok, destructive = a is DistroAsk.Remove, main = a !is DistroAsk.Remove) {
+                UiAlertButton(ok, destructive = a is DistroAsk.Remove, main = a !is DistroAsk.Remove) {
                     ask = null
                     when (a) {
                         is DistroAsk.Install -> { installing = a.d; app.install(a.d) }
@@ -208,7 +208,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                         }
                         is DistroAsk.Remove -> scope.launch { userland.remove(a.d)?.let { fixDone = a.d to it }; changes++ }
                         is DistroAsk.Copy -> {
-                            val to = inUse ?: return@GlassAlertButton
+                            val to = inUse ?: return@UiAlertButton
                             copyBusy = true
                             copyFiles = 0
                             copyStarted = System.currentTimeMillis(); copyNow = copyStarted
@@ -238,7 +238,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                     }
                 }
             },
-            dismissButton = { GlassAlertButton("Cancel") { ask = null } },
+            dismissButton = { UiAlertButton("Cancel") { ask = null } },
         )
     }
 }
@@ -269,7 +269,7 @@ internal fun PhoneStorageToggle() {
         scope.launch { withContext(Dispatchers.IO) { app.services.stopAll(); app.mttyd.close(); userland.stopAll(); userland.phoneStorage = on }; restartApp(context) }
     }
     val askAccess = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { if (hasAllFilesAccess()) apply(true) }
-    GlassToggleRow("Agents can use phone storage", detail = "Files in /sdcard: photos, downloads. Android asks for All files access.", checked = storage, icon = androidx.compose.material.icons.Icons.Rounded.SdStorage) { on ->
+    UiToggleRow("Agents can use phone storage", detail = "Files in /sdcard: photos, downloads. Android asks for All files access.", checked = storage, icon = androidx.compose.material.icons.Icons.Rounded.SdStorage) { on ->
         if (on && !hasAllFilesAccess() && Build.VERSION.SDK_INT >= 30)
             try { askAccess.launch(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))) }
             catch (_: android.content.ActivityNotFoundException) { openSystemPage(context, Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }

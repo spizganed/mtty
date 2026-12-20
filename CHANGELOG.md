@@ -6,6 +6,16 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 2.2.4
+
+- Thinking animation: new faster **Wave** mark is now the default, with `Sphere`, `Yarn`, `Laser`, `Knot`, `Cube`, and `Lattice` as optional choices in Settings, Appearance.
+- Tool & status marks: animated swinging hammer for running tools, animated green checkmark and red shaking X for tool results, bobbing down arrow for update downloads, and a clean 2D circle spinner for generic loading.
+- Settings, Appearance: added a live chat preview card reflecting theme, UI scale, effort style, chat text/font, tool steps, collapse thinking, and animated marks with replay.
+- Drawer: single `≡` menu button now rides cleanly inside the drawer header as it slides, with a more responsive swipe gesture (`56 dp` / `500 dp/s`).
+- Timer pill: compact durations (`20/30s`, `10s/3m`, `1m30s/5m`, `1h10m/2h`).
+- Icons: centered cat-ear terminal mark in true `#FF9F0A` orange with a dark gunmetal card backing and rim so it stays crisp on OLED black.
+- Internal: renamed `ui/glass` (`Glass*`) to `ui/kit` (`Ui*`), and made `pp display hidden` persist across shell calls.
+
 ## 2.2.3
 
 - Updated the app icon, project icon, and website/README icon with the new gunmetal + orange cat-ear terminal mark on OLED black.

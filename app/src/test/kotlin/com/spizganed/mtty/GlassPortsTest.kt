@@ -1,5 +1,5 @@
 package com.spizganed.mtty
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.ui.settings.*
@@ -14,7 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The parts of the Classic chat that moved to the Glass chat: every prompt choice, the background shells. */
-class GlassPortsTest {
+class UiPortsTest {
     @Test fun everyPromptChoiceStaysInReach() {
         val (buttons, rest) = promptLayout(listOf("Yes", "Yes, and allow ls", "Yes, and allow all", "No"))
         assertEquals(listOf(0, 1, 3), buttons.map { it.first })

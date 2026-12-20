@@ -1,6 +1,6 @@
 package com.spizganed.mtty.ui.settings
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.daemon.*
@@ -101,27 +101,27 @@ private val GUIDES = listOf(
 /** The guides: what each tool is and why, the steps, and a copy button for the prompt that an agent can follow. */
 @Composable
 fun GuidesScreen(onBack: () -> Unit) {
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     val view = LocalView.current
     ScreenFrame("Guides", onBack, icon = Icons.Rounded.MenuBook) {
-        Column(Modifier.padding(horizontal = GlassTokens.margin).scrollFaded().padding(bottom = glassFoot())) {
+        Column(Modifier.padding(horizontal = UiTokens.margin).scrollFaded().padding(bottom = uiFoot())) {
             GUIDES.forEach { g ->
-                GlassGroup(header = g.title) {
+                UiGroup(header = g.title) {
                     row {
-                        Column(Modifier.fillMaxWidth().padding(GlassTokens.margin)) {
-                            Text(g.what, style = GlassTokens.body, color = p.label)
+                        Column(Modifier.fillMaxWidth().padding(UiTokens.margin)) {
+                            Text(g.what, style = UiTokens.body, color = p.label)
                             Spacer(Modifier.height(Space.sm))
-                            Text("Why: ${g.why}", style = GlassTokens.footnote, color = p.secondary)
-                            g.notes.forEach { Text(it, Modifier.padding(top = Space.sm), style = GlassTokens.footnote, color = p.secondary) }
+                            Text("Why: ${g.why}", style = UiTokens.footnote, color = p.secondary)
+                            g.notes.forEach { Text(it, Modifier.padding(top = Space.sm), style = UiTokens.footnote, color = p.secondary) }
                             if (g.steps.isNotEmpty()) {
-                                Text("Steps", Modifier.padding(top = Space.md, bottom = Space.xs), style = GlassTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.accentText)
-                                g.steps.forEachIndexed { i, step -> Text("${i + 1}. $step", Modifier.padding(vertical = Space.xxs), style = GlassTokens.subhead, color = p.label) }
+                                Text("Steps", Modifier.padding(top = Space.md, bottom = Space.xs), style = UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.accentText)
+                                g.steps.forEachIndexed { i, step -> Text("${i + 1}. $step", Modifier.padding(vertical = Space.xxs), style = UiTokens.subhead, color = p.label) }
                             }
                         }
                     }
                     g.prompt?.let { prompt ->
                         row {
-                            GlassActionRow("Copy prompt", icon = Icons.Rounded.ContentCopy) {
+                            UiActionRow("Copy prompt", icon = Icons.Rounded.ContentCopy) {
                                 view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Copy prompt", prompt))
                                 view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                             }

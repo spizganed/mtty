@@ -1,6 +1,6 @@
 package com.spizganed.mtty.ui.settings
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.daemon.*
@@ -27,21 +27,21 @@ import androidx.compose.ui.platform.LocalContext
  * (phone storage, caches, cleaning). [active]: only the tab in view takes Back.
  */
 @Composable
-internal fun GlassStorage(mttyd: Mttyd, active: Boolean, onBack: () -> Unit, onMenu: () -> Unit) {
+internal fun UiStorage(mttyd: Mttyd, active: Boolean, onBack: () -> Unit, onMenu: () -> Unit) {
     val context = LocalContext.current
     var filesMissing by remember { mutableStateOf(false) }
     BackHandler(enabled = active, onBack = onBack)
-    GlassPage(
+    UiPage(
         "Storage", menu = onMenu,
-        actions = { GlassIconButton(Icons.Rounded.Refresh, "Scan Again", { rescanSpace(mttyd) }) },
+        actions = { UiIconButton(Icons.Rounded.Refresh, "Scan Again", { rescanSpace(mttyd) }) },
     ) {
-        GlassGroup(
+        UiGroup(
             header = "Open in Files",
             footer = if (filesMissing) "No Files app can open it. Install one, or open mtty Linux from the menu of any app that picks files." else null,
         ) {
-            row { GlassRow("Home folder", icon = Icons.Rounded.Home, detail = "Your projects and notes.", chevron = true) { filesMissing = !openSystemFiles(context, "home") } }
-            row { GlassRow("Linux system", icon = Icons.Rounded.FolderOpen, detail = "Every folder of the Linux system.", chevron = true) { filesMissing = !openSystemFiles(context, "linux") } }
-            row { GlassRow("Logs", icon = Icons.Rounded.Description, detail = "The logs of the app.", chevron = true) { filesMissing = !openSystemFiles(context, "logs") } }
+            row { UiRow("Home folder", icon = Icons.Rounded.Home, detail = "Your projects and notes.", chevron = true) { filesMissing = !openSystemFiles(context, "home") } }
+            row { UiRow("Linux system", icon = Icons.Rounded.FolderOpen, detail = "Every folder of the Linux system.", chevron = true) { filesMissing = !openSystemFiles(context, "linux") } }
+            row { UiRow("Logs", icon = Icons.Rounded.Description, detail = "The logs of the app.", chevron = true) { filesMissing = !openSystemFiles(context, "logs") } }
         }
         StorageSpace(mttyd)
     }

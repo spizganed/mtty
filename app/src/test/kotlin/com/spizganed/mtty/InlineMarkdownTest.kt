@@ -1,5 +1,5 @@
 package com.spizganed.mtty
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.ui.settings.*
@@ -30,10 +30,10 @@ class InlineMarkdownTest {
     }
 
     @Test fun fileLinksRenderLabelAndOpenInFiles() {
-        assertEquals("Updated Subagent.kt and GlassChat.kt", render("Updated [Subagent.kt](file:///root/projects/mtty/mtty/app/Subagent.kt) and [`GlassChat.kt`](file:///root/projects/mtty/mtty/app/GlassChat.kt#L10-L20)"))
+        assertEquals("Updated Subagent.kt and UiChat.kt", render("Updated [Subagent.kt](file:///root/projects/mtty/mtty/app/Subagent.kt) and [`UiChat.kt`](file:///root/projects/mtty/mtty/app/UiChat.kt#L10-L20)"))
         assertEquals(
-            listOf("mtty-file:/root/projects/mtty/mtty/app/Subagent.kt", "mtty-file:/root/projects/mtty/mtty/app/GlassChat.kt:10"),
-            urls("Updated [Subagent.kt](file:///root/projects/mtty/mtty/app/Subagent.kt) and [`GlassChat.kt`](file:///root/projects/mtty/mtty/app/GlassChat.kt#L10-L20)"),
+            listOf("mtty-file:/root/projects/mtty/mtty/app/Subagent.kt", "mtty-file:/root/projects/mtty/mtty/app/UiChat.kt:10"),
+            urls("Updated [Subagent.kt](file:///root/projects/mtty/mtty/app/Subagent.kt) and [`UiChat.kt`](file:///root/projects/mtty/mtty/app/UiChat.kt#L10-L20)"),
         )
         assertEquals("See README.md", render("See [README.md](docs/README.md#L5)"))
         assertEquals(listOf("mtty-file:docs/README.md:5"), urls("See [README.md](docs/README.md#L5)"))

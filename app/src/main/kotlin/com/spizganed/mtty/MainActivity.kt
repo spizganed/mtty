@@ -1,5 +1,5 @@
 package com.spizganed.mtty
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.ui.settings.*
@@ -211,8 +211,8 @@ internal fun rememberBackPreview(enabled: Boolean, current: Any?, onBack: () -> 
     val b = remember { BackPreview() }
     val scope = rememberCoroutineScope()
     val back by androidx.compose.runtime.rememberUpdatedState(onBack)
-    val closeSpec = GlassMotion.collapse<Float>()
-    val cancelSpec = GlassMotion.fade<Float>()
+    val closeSpec = UiMotion.collapse<Float>()
+    val cancelSpec = UiMotion.fade<Float>()
     val now by androidx.compose.runtime.rememberUpdatedState(current)
     androidx.activity.compose.PredictiveBackHandler(enabled) { events ->
         try {
@@ -434,23 +434,23 @@ private fun Main(
     val home = Screen.Glass
     // Glass: the page of the tab bar. It lives here, so it stays while a shared screen (About, Servers) covers Glass.
     // Saved state: a new activity (a font size or dark mode change) keeps the page and the open chat.
-    // GlassNav keeps the back stack of these places: Back goes where the user came from.
-    val nav = androidx.compose.runtime.saveable.rememberSaveable(saver = GlassNav.Saver) { GlassNav(0, null) }
-    var glassTab by nav::tab
-    var glassChat by nav::chat
+    // UiNav keeps the back stack of these places: Back goes where the user came from.
+    val nav = androidx.compose.runtime.saveable.rememberSaveable(saver = UiNav.Saver) { UiNav(0, null) }
+    var uiTab by nav::tab
+    var uiChat by nav::chat
     // The first screen is the home: after the first install its empty state shows the first steps (choose agents, accounts).
     var screen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(home) }
     // The new chat page of Glass, and the sessions before a start (the new one opens when it shows up).
-    val glassNewChat = nav.newChatState
-    val glassOpening = remember { mutableStateOf<Set<String>?>(null) }
-    val glassResume = remember { mutableStateOf<HistoryEntry?>(null) }
+    val uiNewChat = nav.newChatState
+    val uiOpening = remember { mutableStateOf<Set<String>?>(null) }
+    val uiResume = remember { mutableStateOf<HistoryEntry?>(null) }
     // Android ended the app for memory: say so once. The agents' chats are saved; the user starts them again.
     var killedNotice by remember { mutableStateOf(LowMemory.consume(appContext)) }
     if (killedNotice) AlertDialog(
         onDismissRequest = { killedNotice = false },
         title = { Text("Android stopped mtty") },
         text = { Text("The phone ran low on memory and ended the app. Your open chats start again on their saved conversations. Close other apps to avoid this.") },
-        confirmButton = { GlassAlertButton("OK", main = true) { killedNotice = false } },
+        confirmButton = { UiAlertButton("OK", main = true) { killedNotice = false } },
     )
     // Linux does not start on this phone (the fastroot self test, Userland.selfTest): say why, and how to get the logs.
     val userland = (appContext as App).userland
@@ -460,7 +460,7 @@ private fun Main(
             onDismissRequest = { userland.startProblem.value = null },
             title = { Text("Linux did not start") },
             text = { Text("$problem\n\nAn Android update can cause this. Send the logs from Settings, Errors and logs, so it can be fixed.") },
-            confirmButton = { GlassAlertButton("Close", main = true) { userland.startProblem.value = null } },
+            confirmButton = { UiAlertButton("Close", main = true) { userland.startProblem.value = null } },
         )
     }
     // A newer release on GitHub: offered once, at most every 6 hours (AppUpdate). The Dev build does not check.
@@ -502,7 +502,7 @@ private fun Main(
             override fun openPath(opened: Event.Opened) {
                 if (opened.dir) openSystemFiles(appContext, "linux") else { filesTarget = opened; screen = Screen.Viewer }
             }
-            override fun openSettings(page: String) { settingsStart = page; glassTab = GLASS_SETTINGS_TAB; screen = Screen.Glass }
+            override fun openSettings(page: String) { settingsStart = page; uiTab = GLASS_SETTINGS_TAB; screen = Screen.Glass }
         }
     }
     SessionGoneEffect(mttyd, wanted, host::onGone)
@@ -539,28 +539,28 @@ private fun Main(
     // The sessions drawer of the chat and the terminal bars: a new chat or shell and the home pages open over any screen.
     val sessionNav = remember(mttyd, launch) {
         SessionNav(
-            newChat = { glassChat = null; glassNewChat.value = true; screen = Screen.Glass },
+            newChat = { uiChat = null; uiNewChat.value = true; screen = Screen.Glass },
             newShell = {
-                glassOpening.value = mttyd.sessions.value.map { it.name }.toSet()
+                uiOpening.value = mttyd.sessions.value.map { it.name }.toSet()
                 mttyd.send("new", "harness" to "shell", *launch.fields())
-                glassChat = null; screen = Screen.Glass
+                uiChat = null; screen = Screen.Glass
             },
-            openNew = { start -> glassOpening.value = mttyd.sessions.value.map { it.name }.toSet(); start(); screen = Screen.Glass },
-            page = { id -> glassChat = null; glassNewChat.value = false; glassTab = glassTabIndex(id); screen = Screen.Glass },
+            openNew = { start -> uiOpening.value = mttyd.sessions.value.map { it.name }.toSet(); start(); screen = Screen.Glass },
+            page = { id -> uiChat = null; uiNewChat.value = false; uiTab = uiTabIndex(id); screen = Screen.Glass },
             // The Desktop row (Settings, Appearance): Settings, Desktop starts it.
             desktop = {
                 DesktopLaunch.request.value = true
-                settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB
-                glassChat = null; glassNewChat.value = false; screen = Screen.Glass
+                settingsStart = "Desktop"; uiTab = GLASS_SETTINGS_TAB
+                uiChat = null; uiNewChat.value = false; screen = Screen.Glass
             },
             // Back from Servers shows the Glass shell again, with the chat that was open.
             services = { screen = Screen.Services },
             close = { s -> mttyd.kill(s.name) },
             history = mttyd.history,
             // The Glass home resumes it: a big chat asks first, a failed run opens read only.
-            resume = { e -> glassChat = null; glassNewChat.value = false; glassResume.value = e; screen = Screen.Glass },
+            resume = { e -> uiChat = null; uiNewChat.value = false; uiResume.value = e; screen = Screen.Glass },
             // The drawer tiles Scheduled and Tunnel: that Settings page, as the Desktop row.
-            settings = { page -> settingsStart = page; glassTab = GLASS_SETTINGS_TAB; glassChat = null; glassNewChat.value = false; screen = Screen.Glass },
+            settings = { page -> settingsStart = page; uiTab = GLASS_SETTINGS_TAB; uiChat = null; uiNewChat.value = false; screen = Screen.Glass },
             // The Usage tile: the usage screen of the session in front, over any screen (SessionSheets).
             usage = { window.usageOpen = true },
         )
@@ -570,9 +570,9 @@ private fun Main(
     var terminalEver by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     if (screen == Screen.Main || screens.targetState == Screen.Main) terminalEver = true
     // Before that, only its snackbar host is here: the errors with no chat open show on it.
-    if (!terminalEver) Box(Modifier.fillMaxSize().sessionInsets(false)) { GlassTheme(keepAccent = true) { GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter)) } }
+    if (!terminalEver) Box(Modifier.fillMaxSize().sessionInsets(false)) { UiTheme(keepAccent = true) { UiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter)) } }
     else androidx.compose.runtime.CompositionLocalProvider(LocalSessionNav provides sessionNav) {
-    GlassTheme(keepAccent = true) {
+    UiTheme(keepAccent = true) {
     Column(Modifier.fillMaxSize().then(if (screen != Screen.Main) Modifier.clearAndSetSemantics { } else Modifier).background(MaterialTheme.colorScheme.background).sessionInsets(terminalOnScreen)) {
         SessionColumnContent(
             mttyd, term, launch, window, wanted, terminal, snackbar, host,
@@ -581,7 +581,7 @@ private fun Main(
             onTab = { s ->
                 if (!s.headless && terminalOnScreen && s.name != current?.name) window.switch.startTermSwitch(term.view, sessions.indexOf(s) > sessions.indexOfFirst { it.name == current?.name })
                 // Only a chat-only tab becomes the Glass chat.
-                if (s.headless) glassChat = s.name; mttyd.attach(s.name); if (s.headless) screen = Screen.Glass
+                if (s.headless) uiChat = s.name; mttyd.attach(s.name); if (s.headless) screen = Screen.Glass
             },
             covered = covered,
         )
@@ -601,7 +601,7 @@ private fun Main(
     val wantedHeadless = sessions.firstOrNull { it.name == wanted }?.headless == true
     LaunchedEffect(screen, wanted, terminalWanted, wantedHeadless) {
         if (screen == Screen.Main && (wanted == null || !terminalWanted)) screen = Screen.Glass
-        else if (screen == Screen.Main && wantedHeadless) { glassChat = wanted; screen = Screen.Glass }
+        else if (screen == Screen.Main && wantedHeadless) { uiChat = wanted; screen = Screen.Glass }
     }
     // A bubble asked for the terminal of its chat: the shell window of that chat opens here.
     LaunchedEffect(wantShell, sessions) {
@@ -639,11 +639,11 @@ private fun Main(
     LaunchedEffect(screens.currentState, screens.targetState) { if (screens.currentState == screens.targetState) window.switch.tapped = null }
     // The chat box is open to every screen: Files and the file viewer use it.
     val askAgent: ((String) -> Unit)? = wanted?.takeIf { w -> sessions.any { it.name == w && it.window != "shell" } }?.let { w ->
-        { text: String -> window.of(w).draft = joinDraft(window.of(w).draft, text); glassChat = w; filesTarget = null; screen = Screen.Glass }
+        { text: String -> window.of(w).draft = joinDraft(window.of(w).draft, text); uiChat = w; filesTarget = null; screen = Screen.Glass }
     }
     // The saved state of the Glass screen (the open Settings page, its scroll) stays while Files or Servers covers
     // it: Back from a file that a Settings page opened returns to that page.
-    val glassState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val uiState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     androidx.compose.runtime.CompositionLocalProvider(LocalAskAgent provides askAgent, LocalSessionNav provides sessionNav) {
     screens.AnimatedContent(
         // Between two screens the ground is opaque: the push fades the old screen, and the session must not show through.
@@ -653,22 +653,22 @@ private fun Main(
             // A chat to its terminal and back: the Glass screen opens a hole from the tapped button (switchReveal), no slide.
             if (switchOrigin != null) (androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None)
                 .apply { targetContentZIndex = if (targetState == Screen.Glass) 1f else -1f }
-            else if (targetState == Screen.Main || initialState == Screen.Main) GlassMotion.pushTerminal(targetState == Screen.Main, reducedMotion)
-            else GlassMotion.push(fwd, reducedMotion)
+            else if (targetState == Screen.Main || initialState == Screen.Main) UiMotion.pushTerminal(targetState == Screen.Main, reducedMotion)
+            else UiMotion.push(fwd, reducedMotion)
         },
     ) { s ->
         // The hole grows while the Glass screen leaves for the terminal, and shrinks while it comes back. It extends the
         // screen change: the leaving screen stays until the hole is full.
         val reveal = if (s == Screen.Glass && switchOrigin != null) {
-            val hole = transition.animateFloat({ GlassMotion.reveal() }, label = "reveal") { if (it == androidx.compose.animation.EnterExitState.Visible) 0f else 1f }
+            val hole = transition.animateFloat({ UiMotion.reveal() }, label = "reveal") { if (it == androidx.compose.animation.EnterExitState.Visible) 0f else 1f }
             Modifier.switchReveal(switchOrigin, window.switch) { hole.value }
         } else Modifier
         // Only the active screen takes touches: an exiting screen must never block taps to the incoming screen underneath.
         Box(if (s == Screen.Main) Modifier else Modifier.fillMaxSize().then(reveal).backPreview(screenBack, s).then(if (s == screen) Modifier.blockTouches() else Modifier)) {
         when (s) {
             Screen.Main -> Box(Modifier.fillMaxSize())
-            Screen.Glass -> glassState.SaveableStateProvider("glass") { GlassShell(
-                mttyd, launch, glassTab, onTab = { glassTab = it }, chat = glassChat, onChat = { glassChat = it }, nav = nav,
+            Screen.Glass -> uiState.SaveableStateProvider("glass") { UiShell(
+                mttyd, launch, uiTab, onTab = { uiTab = it }, chat = uiChat, onChat = { uiChat = it }, nav = nav,
                 onTerminal = { name ->
                     // A chat-only window has no terminal: a new shell window in its folder opens (openShellOf), and the chat
                     // stays. A terminal window shows its own terminal.
@@ -676,10 +676,10 @@ private fun Main(
                     if (s?.headless == true) sessionNav.openNew { openShellOf(mttyd, s) }
                     else { mttyd.attach(name); terminalWanted = true; screen = Screen.Main }
                 },
-                onDesktop = { settingsStart = "Desktop"; glassTab = GLASS_SETTINGS_TAB },
-                onSettings = { settingsStart = it; glassTab = GLASS_SETTINGS_TAB },
-                window = window, snackbar = snackbar, newChatState = glassNewChat, opening = glassOpening, resuming = glassResume,
-                storage = { active, back, menu -> GlassStorage(mttyd, active, back, menu) },
+                onDesktop = { settingsStart = "Desktop"; uiTab = GLASS_SETTINGS_TAB },
+                onSettings = { settingsStart = it; uiTab = GLASS_SETTINGS_TAB },
+                window = window, snackbar = snackbar, newChatState = uiNewChat, opening = uiOpening, resuming = uiResume,
+                storage = { active, back, menu -> UiStorage(mttyd, active, back, menu) },
             ) { menu -> settingsScreen(menu) } }
             Screen.Services -> ServicesScreen(appContext.let { (it as App).services }, onBack = { screen = home })
             Screen.About -> AboutScreen(onBack = { screen = home })
@@ -707,10 +707,10 @@ internal fun Modifier.sessionMenu(label: String, onOpen: () -> Unit) = clickable
  */
 @Composable
 internal fun SessionMenu(open: Boolean, onDismiss: () -> Unit, closeLabel: String, onClose: () -> Unit, onSearch: (() -> Unit)? = null) {
-    GlassDropdownMenu(open, onDismiss) {
+    UiDropdownMenu(open, onDismiss) {
         // Only while the terminal shows: the search finds text in its history.
-        if (onSearch != null) GlassMenuItem("Find", androidx.compose.material.icons.Icons.Rounded.Search) { onDismiss(); onSearch() }
-        GlassMenuItem(closeLabel, androidx.compose.material.icons.Icons.Rounded.Close, destructive = true) { onDismiss(); onClose() }
+        if (onSearch != null) UiMenuItem("Find", androidx.compose.material.icons.Icons.Rounded.Search) { onDismiss(); onSearch() }
+        UiMenuItem(closeLabel, androidx.compose.material.icons.Icons.Rounded.Close, destructive = true) { onDismiss(); onClose() }
     }
 }
 
@@ -738,7 +738,7 @@ internal fun shortPath(path: String?): String = when {
 
 @Composable
 internal fun Chip(label: String, selected: Boolean, brand: String? = null, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onClick: () -> Unit) {
-    GlassChip(label, selected, brand, icon, onClick = onClick)
+    UiChip(label, selected, brand, icon, onClick = onClick)
 }
 
 /**
@@ -764,13 +764,13 @@ internal fun KeysRow(term: Term, keys: List<KeyDef>) {
 @Composable
 internal fun KeysTray(keys: List<KeyDef>, latched: (KeyDef) -> Boolean = { false }, hold: (KeyDef) -> ((Boolean) -> Unit)? = { null }, onKey: (KeyDef) -> Unit) {
     // Solid elevated OLED card (#131315) with 1 dp #242428 border (docs/DESIGN.md), never translucent glass.
-    val p = glassPaletteOf()
-    val dark = p != GlassTokens.light
-    val top = RoundedCornerShape(topStart = GlassTokens.groupRadius, topEnd = GlassTokens.groupRadius)
+    val p = uiPaletteOf()
+    val dark = p != UiTokens.light
+    val top = RoundedCornerShape(topStart = UiTokens.groupRadius, topEnd = UiTokens.groupRadius)
     val trayBg = if (dark) Color(0xFF131315) else p.group
-    val trayEdge = if (dark) GlassTokens.sheetBorder else p.separator
+    val trayEdge = if (dark) UiTokens.sheetBorder else p.separator
     Column(
-        Modifier.fillMaxWidth().clip(top).background(trayBg, top).border(GlassTokens.sheetBorderWidth, trayEdge, top)
+        Modifier.fillMaxWidth().clip(top).background(trayBg, top).border(UiTokens.sheetBorderWidth, trayEdge, top)
             .padding(horizontal = 6.dp, vertical = Space.sm),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -800,12 +800,12 @@ private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolea
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     // OLED card key cap (#16161A) with 1 dp #242428 border; latched/pressed highlights in #FF9F0A amber (docs/DESIGN.md).
-    val p = glassPaletteOf()
-    val dark = p != GlassTokens.light
+    val p = uiPaletteOf()
+    val dark = p != UiTokens.light
     val cap = if (dark) p.group else capColor()
-    val restEdge = if (dark) GlassTokens.sheetBorder else p.separator
+    val restEdge = if (dark) UiTokens.sheetBorder else p.separator
     val fill by androidx.compose.animation.animateColorAsState(
-        when { latched -> p.accent.copy(alpha = GlassTokens.FILL); pressed -> p.accent.copy(alpha = GlassTokens.TINT); else -> cap },
+        when { latched -> p.accent.copy(alpha = UiTokens.FILL); pressed -> p.accent.copy(alpha = UiTokens.TINT); else -> cap },
         tween(if (pressed) Motion.PRESS else Motion.SMALL), label = "key",
     )
     val edge by androidx.compose.animation.animateColorAsState(
@@ -814,8 +814,8 @@ private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolea
     )
     val ink = if (latched) p.accentText else p.label
     Box(
-        Modifier.weight(1f).height(KeysLayout.height.dp).pressScale(GlassMotion.PRESS_BUTTON).clip(Corners.medium).background(fill)
-            .border(GlassTokens.sheetBorderWidth, edge, Corners.medium)
+        Modifier.weight(1f).height(KeysLayout.height.dp).pressScale(UiMotion.PRESS_BUTTON).clip(Corners.medium).background(fill)
+            .border(UiTokens.sheetBorderWidth, edge, Corners.medium)
             .then(
                 // A hold key (the desktop): the key goes down with the finger and up with it, so a game sees a held key.
                 if (hold != null) Modifier.pointerInput(hold) {
@@ -876,18 +876,18 @@ internal fun RepoSheet(mttyd: Mttyd, have: Set<String>, onDismiss: () -> Unit) {
         kotlinx.coroutines.delay(if (reduced) 0L else Motion.SCREEN.toLong())
         onDismiss()
     }
-    GlassSheet(shown, onDismiss = { closing = true }) { _ ->
-        Column(Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.margin).verticalScroll(rememberScrollState())) {
-            Text("Clone from GitHub", Modifier.padding(bottom = GlassTokens.gap), style = GlassTokens.headline, color = glassPaletteOf().label)
-            GlassField(filter, { filter = it }, Modifier.fillMaxWidth(), label = { Text("Filter") }, singleLine = true)
-            Spacer(Modifier.height(GlassTokens.gap))
-            androidx.compose.animation.Crossfade(repos, animationSpec = GlassMotion.fade(), label = "repos") { list ->
-                if (list == null) GlassSkeletonRows()
-                else GlassGroup {
+    UiSheet(shown, onDismiss = { closing = true }) { _ ->
+        Column(Modifier.padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.margin).verticalScroll(rememberScrollState())) {
+            Text("Clone from GitHub", Modifier.padding(bottom = UiTokens.gap), style = UiTokens.headline, color = uiPaletteOf().label)
+            UiField(filter, { filter = it }, Modifier.fillMaxWidth(), label = { Text("Filter") }, singleLine = true)
+            Spacer(Modifier.height(UiTokens.gap))
+            androidx.compose.animation.Crossfade(repos, animationSpec = UiMotion.fade(), label = "repos") { list ->
+                if (list == null) UiSkeletonRows()
+                else UiGroup {
                     list.filter { it.name.contains(filter, ignoreCase = true) }.forEach { r ->
                         row {
                             val cloned = r.name.substringAfter('/') in have
-                            GlassRow(
+                            UiRow(
                                 r.name,
                                 detail = listOfNotNull(
                                     if (r.private) "private" else "public",

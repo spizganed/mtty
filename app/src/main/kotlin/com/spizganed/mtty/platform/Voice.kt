@@ -1,6 +1,6 @@
 package com.spizganed.mtty.platform
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.ui.settings.*
@@ -216,12 +216,12 @@ fun VoiceSettingsPage(mttyd: Mttyd) {
     // Voice mode first: the user did not find how to start it.
     val launch = remember { LaunchPrefs(prefs) }
     val voiceOn by launch.voice.collectAsState()
-    GlassGroup(header = "Voice mode", footer = "In a chat, tap the wave button at the end of the empty message box: you talk, the agent answers aloud, and it listens again. The microphone button next to it types what you say, with the speech service of the phone.") {
-        row { GlassToggleRow("Voice buttons", "The microphone and the wave button in the message box.", voiceOn, icon = androidx.compose.material.icons.Icons.Rounded.GraphicEq) { launch.setVoice(it) } }
+    UiGroup(header = "Voice mode", footer = "In a chat, tap the wave button at the end of the empty message box: you talk, the agent answers aloud, and it listens again. The microphone button next to it types what you say, with the speech service of the phone.") {
+        row { UiToggleRow("Voice buttons", "The microphone and the wave button in the message box.", voiceOn, icon = androidx.compose.material.icons.Icons.Rounded.GraphicEq) { launch.setVoice(it) } }
     }
-    GlassGroup(header = "Speech engine", footer = "Only Piper and VITS voices need it (sherpa-onnx, Apache-2.0). Doosha runs without it. Dictation and voice mode use the speech service of the phone.") {
+    UiGroup(header = "Speech engine", footer = "Only Piper and VITS voices need it (sherpa-onnx, Apache-2.0). Doosha runs without it. Dictation and voice mode use the speech service of the phone.") {
         row {
-            GlassRow(
+            UiRow(
                 "Speech engine", copy = false, icon = androidx.compose.material.icons.Icons.Rounded.GraphicEq,
                 detail = s?.installing ?: s?.error ?: if (s == null) "Waiting for the chat service" else if (s.ready) "Installed · ${sizeText(s.bytes)}" else "About 40 MB",
                 value = if (s?.installing != null) "…" else null,
@@ -229,9 +229,9 @@ fun VoiceSettingsPage(mttyd: Mttyd) {
         }
         if (s != null) row {
             when {
-                s.installing != null -> GlassRow("Installing…", enabled = false, copy = false)
-                s.ready -> GlassActionRow("Remove Speech Engine", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true) { mttyd.send("voice-remove") }
-                else -> GlassActionRow("Download", icon = androidx.compose.material.icons.Icons.Rounded.Download) { mttyd.send("voice-install") }
+                s.installing != null -> UiRow("Installing…", enabled = false, copy = false)
+                s.ready -> UiActionRow("Remove Speech Engine", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true) { mttyd.send("voice-remove") }
+                else -> UiActionRow("Download", icon = androidx.compose.material.icons.Icons.Rounded.Download) { mttyd.send("voice-install") }
             }
         }
     }
@@ -241,27 +241,27 @@ fun VoiceSettingsPage(mttyd: Mttyd) {
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { speaker.stop() } }
     val found = s?.voices.orEmpty()
     val inUse = dir.ifEmpty { found.firstOrNull()?.dir.orEmpty() }
-    GlassGroup(header = "Voice", footer = "The voice of voice mode and of the speaker button under a reply. Doosha runs offline in the Linux system (github.com/spizganed/doosha). Another voice is a folder: a Piper or VITS voice (one .onnx file, tokens.txt and espeak-ng-data) or a Doosha runtime folder.") {
+    UiGroup(header = "Voice", footer = "The voice of voice mode and of the speaker button under a reply. Doosha runs offline in the Linux system (github.com/spizganed/doosha). Another voice is a folder: a Piper or VITS voice (one .onnx file, tokens.txt and espeak-ng-data) or a Doosha runtime folder.") {
         found.forEach { v ->
             row {
-                GlassRow(v.name, detail = v.dir, copy = false, icon = androidx.compose.material.icons.Icons.Rounded.RecordVoiceOver,
-                    trailing = { if (inUse == v.dir) androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Check, "In use", androidx.compose.ui.Modifier.size(22.dp), tint = glassPaletteOf().accent) }) {
+                UiRow(v.name, detail = v.dir, copy = false, icon = androidx.compose.material.icons.Icons.Rounded.RecordVoiceOver,
+                    trailing = { if (inUse == v.dir) androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Check, "In use", androidx.compose.ui.Modifier.size(22.dp), tint = uiPaletteOf().accent) }) {
                     dir = v.dir; prefs.edit().putString(VoicePrefs.TTS_DIR, v.dir).apply()
                 }
             }
         }
-        if (found.isEmpty()) row { GlassRow("No Doosha voice found", detail = "Put the Doosha runtime in ~/projects/doosha/runtime, or type a voice folder below.", copy = false, enabled = false) }
+        if (found.isEmpty()) row { UiRow("No Doosha voice found", detail = "Put the Doosha runtime in ~/projects/doosha/runtime, or type a voice folder below.", copy = false, enabled = false) }
         row {
-            GlassField(
+            UiField(
                 dir, { dir = it.trim(); prefs.edit().putString(VoicePrefs.TTS_DIR, dir).apply() },
-                androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = GlassTokens.gap, vertical = Space.sm),
+                androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = UiTokens.gap, vertical = Space.sm),
                 placeholder = { androidx.compose.material3.Text("Other voice folder, for example /root/voices/my-voice") }, singleLine = true,
                 isError = dir.isNotEmpty() && !dir.startsWith("/"),
             )
         }
         row {
-            if (playing == "test") GlassActionRow("Stop", icon = androidx.compose.material.icons.Icons.Rounded.Stop) { speaker.stop() }
-            else GlassActionRow("Test the Voice", icon = androidx.compose.material.icons.Icons.Rounded.PlayArrow, enabled = inUse.startsWith("/")) {
+            if (playing == "test") UiActionRow("Stop", icon = androidx.compose.material.icons.Icons.Rounded.Stop) { speaker.stop() }
+            else UiActionRow("Test the Voice", icon = androidx.compose.material.icons.Icons.Rounded.PlayArrow, enabled = inUse.startsWith("/")) {
                 speaker.say("test", "This is the voice that reads replies aloud in mtty.", inUse, prefs.getFloat(VoicePrefs.TTS_SPEED, 1f))
             }
         }

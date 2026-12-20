@@ -1,6 +1,6 @@
 package com.spizganed.mtty.ui.settings
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.daemon.*
@@ -35,8 +35,8 @@ internal fun AgentSkillsRow(mttyd: Mttyd, harness: String, onOpen: () -> Unit) {
     val all by mttyd.skills.collectAsState()
     val s = all?.takeIf { it.harness == harness } ?: return
     if (s.list.isEmpty() && !s.shared) return
-    GlassGroup(header = "Skills", footer = if (s.list.isEmpty()) "The Claude Code skills work here by /name: mtty sends their text." else null) {
-        row { GlassRow("Skills", icon = Icons.Rounded.AutoAwesome, value = "${s.list.size}", chevron = true, onClick = onOpen) }
+    UiGroup(header = "Skills", footer = if (s.list.isEmpty()) "The Claude Code skills work here by /name: mtty sends their text." else null) {
+        row { UiRow("Skills", icon = Icons.Rounded.AutoAwesome, value = "${s.list.size}", chevron = true, onClick = onOpen) }
     }
 }
 
@@ -47,11 +47,11 @@ internal fun SkillsPage(mttyd: Mttyd, harness: String, onSkill: (SkillInfo) -> U
     val all by mttyd.skills.collectAsState()
     val s = all?.takeIf { it.harness == harness }
     // Loading, empty and the list cross-fade.
-    androidx.compose.animation.Crossfade(if (s == null) 0 else if (s.list.isEmpty()) 1 else 2, animationSpec = GlassMotion.fade(), label = "skillsState") { _ ->
-    if (s == null) GlassSkeletonRows()
-    else if (s.list.isEmpty()) GlassNote("No skills. A skill is a folder with a SKILL.md file in the skill folder of the agent.")
+    androidx.compose.animation.Crossfade(if (s == null) 0 else if (s.list.isEmpty()) 1 else 2, animationSpec = UiMotion.fade(), label = "skillsState") { _ ->
+    if (s == null) UiSkeletonRows()
+    else if (s.list.isEmpty()) UiNote("No skills. A skill is a folder with a SKILL.md file in the skill folder of the agent.")
     else Column { s.list.groupBy { it.group }.forEach { (group, list) ->
-        GlassGroup(
+        UiGroup(
             header = group ?: "Skills",
             footer = if (group == s.list.last().group) listOfNotNull(
                 "Auto: the agent starts the skill when the task fits its description; you can also type /name. Only /name: only you start it.",
@@ -60,7 +60,7 @@ internal fun SkillsPage(mttyd: Mttyd, harness: String, onSkill: (SkillInfo) -> U
         ) {
             list.forEach { k ->
                 row {
-                    GlassRow(
+                    UiRow(
                         k.name, detail = k.description.ifBlank { null }, copy = false, chevron = true,
                         value = if (k.commandOnly) "Only /${k.name}" else "Auto",
                     ) { onSkill(k) }
@@ -79,26 +79,26 @@ internal fun SkillsPage(mttyd: Mttyd, harness: String, onSkill: (SkillInfo) -> U
 internal fun SkillPage(mttyd: Mttyd, harness: String, path: String) {
     val all by mttyd.skills.collectAsState()
     val s = all?.takeIf { it.harness == harness }
-    val k = s?.list?.firstOrNull { it.path == path } ?: run { GlassSkeletonRows(); return }
+    val k = s?.list?.firstOrNull { it.path == path } ?: run { UiSkeletonRows(); return }
     LaunchedEffect(path, k.modified) { mttyd.send("skill-text", "path" to path) }
     val text by mttyd.skillText.collectAsState()
-    if (k.description.isNotBlank()) GlassNote(k.description)
-    s.error?.let { GlassNote(it, error = true) }
+    if (k.description.isNotBlank()) UiNote(k.description)
+    s.error?.let { UiNote(it, error = true) }
     if (s.canCommandOnly) {
-        GlassGroup(header = "Who Starts It", footer = "Changed ${ago(k.modified)}. The switch writes disable-model-invocation in the SKILL.md.") {
+        UiGroup(header = "Who Starts It", footer = "Changed ${ago(k.modified)}. The switch writes disable-model-invocation in the SKILL.md.") {
             row { InvocationChoice("The agent and /${k.name}", "The agent starts it when the task fits the description.", !k.commandOnly) { set(mttyd, harness, k, false) } }
             row { InvocationChoice("Only /${k.name}", "The agent never starts it on its own.", k.commandOnly) { set(mttyd, harness, k, true) } }
         }
-    } else GlassNote("This agent starts a skill when the task fits its description; type /${k.name} to start it yourself. It has no setting for only /name. Changed ${ago(k.modified)}.")
-    GlassGroup {
-        row { GlassActionRow("Edit file", icon = Icons.Rounded.Edit) { mttyd.events.tryEmit(Event.Opened(path, false)) } }
+    } else UiNote("This agent starts a skill when the task fits its description; type /${k.name} to start it yourself. It has no setting for only /name. Changed ${ago(k.modified)}.")
+    UiGroup {
+        row { UiActionRow("Edit file", icon = Icons.Rounded.Edit) { mttyd.events.tryEmit(Event.Opened(path, false)) } }
     }
     val body = text?.takeIf { it.first == path }
-    androidx.compose.animation.Crossfade(body, animationSpec = GlassMotion.fade(), label = "skillBody") { b ->
+    androidx.compose.animation.Crossfade(body, animationSpec = UiMotion.fade(), label = "skillBody") { b ->
         when {
-            b == null -> GlassSkeletonRows(2)
-            b.second == null -> GlassNote("Cannot read ${path.substringAfterLast("/skills/")}.", error = true)
-            else -> Column(Modifier.padding(top = GlassTokens.margin)) { MarkdownDocument(b.second!!.replace(Regex("^---\\n[\\s\\S]*?\\n---\\n?"), "")) }
+            b == null -> UiSkeletonRows(2)
+            b.second == null -> UiNote("Cannot read ${path.substringAfterLast("/skills/")}.", error = true)
+            else -> Column(Modifier.padding(top = UiTokens.margin)) { MarkdownDocument(b.second!!.replace(Regex("^---\\n[\\s\\S]*?\\n---\\n?"), "")) }
         }
     }
 }
@@ -110,5 +110,5 @@ private fun set(mttyd: Mttyd, harness: String, k: SkillInfo, on: Boolean) {
 /** One option of the choice "who starts it": a row with a check on the picked one. */
 @Composable
 private fun InvocationChoice(title: String, detail: String, on: Boolean, onClick: () -> Unit) {
-    GlassRow(title, detail = detail, copy = false, trailing = if (on) ({ Icon(Icons.Rounded.Check, "Picked", tint = glassPaletteOf().accent) }) else null, onClick = onClick)
+    UiRow(title, detail = detail, copy = false, trailing = if (on) ({ Icon(Icons.Rounded.Check, "Picked", tint = uiPaletteOf().accent) }) else null, onClick = onClick)
 }

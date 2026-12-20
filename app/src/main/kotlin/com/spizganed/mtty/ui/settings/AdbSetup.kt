@@ -1,6 +1,6 @@
 package com.spizganed.mtty.ui.settings
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.daemon.*
@@ -184,20 +184,20 @@ internal fun AdbSettings() {
     ResumeCheck { devOn = adb.developerOptions() }
     fun open(action: String) = Logs.tryLog("adb", "open $action") { context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     val working = step == AdbSetup.Step.Waiting || step == AdbSetup.Step.Code || step == AdbSetup.Step.Pairing || step == AdbSetup.Step.Connecting
-    GlassGroup(footer = "ADB lets agents install, test and read logs of Android apps on this phone, with no PC and no cable (pp of agentADB). " +
+    UiGroup(footer = "ADB lets agents install, test and read logs of Android apps on this phone, with no PC and no cable (pp of agentADB). " +
         "It uses port 5555 on the phone itself: no Wi-Fi needed after the setup. Only a restart of the phone stops it.") {
         row {
-            GlassRow("ADB", value = when (connected) { true -> "Connected"; false -> "Not connected"; null -> "Checking" },
+            UiRow("ADB", value = when (connected) { true -> "Connected"; false -> "Not connected"; null -> "Checking" },
                 trailing = if (connected == true) ({ InstalledMark() }) else null)
         }
     }
-    GlassGroup(header = "Before You Start") {
+    UiGroup(header = "Before You Start") {
         row {
-            GlassRow("Developer Options", detail = if (devOn) null else "Tap Build number 7 times in About phone.", icon = androidx.compose.material.icons.Icons.Rounded.Build,
+            UiRow("Developer Options", detail = if (devOn) null else "Tap Build number 7 times in About phone.", icon = androidx.compose.material.icons.Icons.Rounded.Build,
                 value = if (devOn) "On" else "Off", chevron = !devOn) { if (!devOn) open(Settings.ACTION_DEVICE_INFO_SETTINGS) }
         }
         row {
-            GlassRow("Wi-Fi", detail = "Wireless debugging needs Wi-Fi once, for the setup.", icon = androidx.compose.material.icons.Icons.Rounded.Wifi, chevron = true) { open(Settings.ACTION_WIFI_SETTINGS) }
+            UiRow("Wi-Fi", detail = "Wireless debugging needs Wi-Fi once, for the setup.", icon = androidx.compose.material.icons.Icons.Rounded.Wifi, chevron = true) { open(Settings.ACTION_WIFI_SETTINGS) }
         }
     }
     val detail = when (val s = step) {
@@ -209,13 +209,13 @@ internal fun AdbSettings() {
         AdbSetup.Step.Done -> "Done. ADB stays on until the phone restarts."
         is AdbSetup.Step.Failed -> s.why
     }
-    GlassGroup(header = "Set Up", footer = "After a restart of the phone, turn on Wireless debugging again. pp then connects by itself.") {
+    UiGroup(header = "Set Up", footer = "After a restart of the phone, turn on Wireless debugging again. pp then connects by itself.") {
         row {
-            GlassRow(if (connected == true) "Pair Again" else "Pair and Connect", detail = detail, icon = androidx.compose.material.icons.Icons.Rounded.Link,
+            UiRow(if (connected == true) "Pair Again" else "Pair and Connect", detail = detail, icon = androidx.compose.material.icons.Icons.Rounded.Link,
                 trailing = {
                     when {
-                        working -> { GlassSpinner(); Spacer(Modifier.width(Space.sm)); GlassButton("Cancel", icon = androidx.compose.material.icons.Icons.Rounded.Close, small = true) { adb.cancel() } }
-                        else -> GlassButton("Start", icon = androidx.compose.material.icons.Icons.Rounded.PlayArrow, prominent = connected != true, small = true, enabled = devOn) { adb.start(context) }
+                        working -> { UiSpinner(); Spacer(Modifier.width(Space.sm)); UiButton("Cancel", icon = androidx.compose.material.icons.Icons.Rounded.Close, small = true) { adb.cancel() } }
+                        else -> UiButton("Start", icon = androidx.compose.material.icons.Icons.Rounded.PlayArrow, prominent = connected != true, small = true, enabled = devOn) { adb.start(context) }
                     }
                 })
         }

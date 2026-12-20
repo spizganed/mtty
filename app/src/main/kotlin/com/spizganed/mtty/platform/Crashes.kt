@@ -1,6 +1,6 @@
 package com.spizganed.mtty.platform
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.ui.settings.*
@@ -110,11 +110,11 @@ internal fun CrashDialog() {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Text("An error stopped the app. The report stays on this phone. Share it to report the bug.")
-                Text(cause, style = GlassTokens.caption1, fontFamily = FontFamily.Monospace, maxLines = 4)
+                Text(cause, style = UiTokens.caption1, fontFamily = FontFamily.Monospace, maxLines = 4)
             }
         },
         confirmButton = {
-            GlassAlertButton("Share", main = true) {
+            UiAlertButton("Share", main = true) {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "mtty crash report").putExtra(Intent.EXTRA_TEXT, text)
                 context.startActivity(Intent.createChooser(send, null))
                 close()
@@ -123,12 +123,12 @@ internal fun CrashDialog() {
         dismissButton = {
             Row {
                 Box(Modifier.weight(1f)) {
-                    GlassAlertButton("Copy") {
+                    UiAlertButton("Copy") {
                         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("mtty crash report", text))
                         close()
                     }
                 }
-                Box(Modifier.weight(1f)) { GlassAlertButton("Close") { close() } }
+                Box(Modifier.weight(1f)) { UiAlertButton("Close") { close() } }
             }
         },
     )

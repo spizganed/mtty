@@ -1,6 +1,6 @@
 package com.spizganed.mtty.ui.settings
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.daemon.*
@@ -119,7 +119,7 @@ private fun entryText(e: LogEntry) = "${e.at} ${e.level} ${e.source}: ${e.text}"
 internal fun LogsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as App
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     val distro = app.userland.installed.collectAsState().value
     val errorsFile = remember(distro) { distro?.let { File(app.userland.root(it), "root/.config/mtty/errors.log") } }
     var entries by remember { mutableStateOf<List<LogEntry>?>(null) }
@@ -141,43 +141,43 @@ internal fun LogsScreen(onBack: () -> Unit) {
         title = { Text("Clear Logs?") },
         text = { Text("This deletes the log files of the app, mttyd and fastroot.") },
         confirmButton = {
-            GlassAlertButton("Clear", destructive = true) {
+            UiAlertButton("Clear", destructive = true) {
                 clearing = false
                 for ((_, f) in LOG_FILES) { Logs.file(context, f).delete(); Logs.file(context, "$f.1").delete() }
                 errorsFile?.takeIf { it.exists() }?.writeText("")
                 reload++
             }
         },
-        dismissButton = { GlassAlertButton("Cancel") { clearing = false } },
+        dismissButton = { UiAlertButton("Cancel") { clearing = false } },
     )
-    GlassFrame(
+    UiFrame(
         "Logs", subtitle = entries?.let { "${shown.size} of ${it.size}" }, onBack = onBack,
         actions = {
-            GlassIconButton(Icons.Rounded.ContentCopy, "Copy all", {
+            UiIconButton(Icons.Rounded.ContentCopy, "Copy all", {
                 val text = shown.joinToString("\n") { entryText(it) }
                 context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("mtty logs", text))
             })
-            GlassIconButton(Icons.Rounded.Share, "Share logs", { Logs.share(context, distro?.label, errorsFile) })
-            GlassIconButton(Icons.Rounded.Delete, "Clear", { clearing = true }, tint = MaterialTheme.colorScheme.error)
+            UiIconButton(Icons.Rounded.Share, "Share logs", { Logs.share(context, distro?.label, errorsFile) })
+            UiIconButton(Icons.Rounded.Delete, "Clear", { clearing = true }, tint = MaterialTheme.colorScheme.error)
         },
     ) {
-        Column(Modifier.padding(horizontal = GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
-            GlassField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search logs") }, singleLine = true, leadingIcon = { androidx.compose.material3.Icon(Icons.Rounded.Search, null, tint = p.secondary) })
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
-                LEVELS.forEach { GlassChip(it, level == it, null, null) { level = it } }
+        Column(Modifier.padding(horizontal = UiTokens.margin), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+            UiField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search logs") }, singleLine = true, leadingIcon = { androidx.compose.material3.Icon(Icons.Rounded.Search, null, tint = p.secondary) })
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+                LEVELS.forEach { UiChip(it, level == it, null, null) { level = it } }
             }
-            if (sources.size > 2) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
-                sources.forEach { GlassChip(it, source == it, null, null) { source = it } }
+            if (sources.size > 2) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+                sources.forEach { UiChip(it, source == it, null, null) { source = it } }
             }
         }
         when {
-            entries == null -> Column(Modifier.fillMaxSize().padding(GlassTokens.margin), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) { GlassSpinner() }
+            entries == null -> Column(Modifier.fillMaxSize().padding(UiTokens.margin), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) { UiSpinner() }
             shown.isEmpty() -> Text(
                 if (entries.orEmpty().isEmpty()) "No log lines yet." else "No line matches. Change the filter or the search.",
-                Modifier.padding(GlassTokens.margin), style = GlassTokens.footnote, color = p.secondary,
+                Modifier.padding(UiTokens.margin), style = UiTokens.footnote, color = p.secondary,
             )
             else -> LazyColumn(
-                Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(GlassTokens.margin), verticalArrangement = Arrangement.spacedBy(GlassTokens.gap),
+                Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(UiTokens.margin), verticalArrangement = Arrangement.spacedBy(UiTokens.gap),
             ) { items(shown, key = { "${it.file}:${it.seq}" }) { LogCard(it) } }
         }
     }
@@ -186,20 +186,20 @@ internal fun LogsScreen(onBack: () -> Unit) {
 /** One entry: the level, the source and the time on a line, then the text in monospace (selectable). */
 @Composable
 private fun LogCard(e: LogEntry) {
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     val tone = when (e.level) { 'E' -> PillTone.Bad; 'W' -> PillTone.Act; else -> PillTone.Neutral }
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(GlassTokens.fieldRadius)
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(UiTokens.fieldRadius)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(p.group, shape).border(BorderStroke(GlassTokens.hairline, p.label.copy(alpha = 0.10f)), shape).padding(GlassTokens.margin),
+        Modifier.fillMaxWidth().clip(shape).background(p.group, shape).border(BorderStroke(UiTokens.hairline, p.label.copy(alpha = 0.10f)), shape).padding(UiTokens.margin),
         verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            GlassPill(when (e.level) { 'E' -> "Error"; 'W' -> "Warn"; else -> "Info" }, tone)
-            Text(e.source, Modifier.weight(1f), style = GlassTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (e.at.isNotEmpty()) Text(timeOf(e.at), style = GlassTokens.caption1.copy(fontFeatureSettings = "tnum"), color = p.secondary)
+        Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.gap), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            UiPill(when (e.level) { 'E' -> "Error"; 'W' -> "Warn"; else -> "Info" }, tone)
+            Text(e.source, Modifier.weight(1f), style = UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (e.at.isNotEmpty()) Text(timeOf(e.at), style = UiTokens.caption1.copy(fontFeatureSettings = "tnum"), color = p.secondary)
         }
         SelectionContainer {
-            Text(e.text, style = GlassTokens.caption1.copy(fontFamily = FontFamily.Monospace), color = p.label)
+            Text(e.text, style = UiTokens.caption1.copy(fontFamily = FontFamily.Monospace), color = p.label)
         }
     }
 }

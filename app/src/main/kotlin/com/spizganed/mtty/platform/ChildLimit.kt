@@ -1,6 +1,6 @@
 package com.spizganed.mtty.platform
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.ui.settings.*
@@ -89,20 +89,20 @@ internal fun ChildLimitPanel() {
         ChildLimit.readable -> "On. Android can stop mttyd, tmux and every job of the agents."
         else -> "Android 12 does not let apps read this setting. Use the adb commands below."
     }
-    GlassGroup(footer = "Android stops the child processes of apps when all apps together have more than 32. The sessions and jobs then end.") {
-        row { GlassRow("Child process limit", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, detail = state, value = when { sdk < 31 -> null; off -> "Off"; ChildLimit.readable -> "On"; else -> "Unknown" }) }
+    UiGroup(footer = "Android stops the child processes of apps when all apps together have more than 32. The sessions and jobs then end.") {
+        row { UiRow("Child process limit", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, detail = state, value = when { sdk < 31 -> null; off -> "Off"; ChildLimit.readable -> "On"; else -> "Unknown" }) }
         if (last > 0L) row {
-            GlassRow("Last stop by Android", icon = androidx.compose.material.icons.Icons.Rounded.History, value = android.text.format.DateFormat.getDateFormat(context).format(last) + " " + android.text.format.DateFormat.getTimeFormat(context).format(last))
+            UiRow("Last stop by Android", icon = androidx.compose.material.icons.Icons.Rounded.History, value = android.text.format.DateFormat.getDateFormat(context).format(last) + " " + android.text.format.DateFormat.getTimeFormat(context).format(last))
         }
     }
     if (sdk < 31 || off) return
-    if (sdk >= 34) GlassGroup(
+    if (sdk >= 34) UiGroup(
         header = "On the phone",
         footer = "No Developer options? Open Settings, About phone, and tap Build number 7 times.",
     ) {
-        row { GlassRow("Disable child process restrictions", icon = androidx.compose.material.icons.Icons.Rounded.DeveloperMode, detail = "Switch it on in Developer options.", chevron = true) { openSystemPage(context, Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) } }
+        row { UiRow("Disable child process restrictions", icon = androidx.compose.material.icons.Icons.Rounded.DeveloperMode, detail = "Switch it on in Developer options.", chevron = true) { openSystemPage(context, Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) } }
     }
-    GlassGroup(header = if (sdk >= 34) "Or from a PC with adb" else "From a PC with adb", footer = "The change stays after a restart of the phone.") {
+    UiGroup(header = if (sdk >= 34) "Or from a PC with adb" else "From a PC with adb", footer = "The change stays after a restart of the phone.") {
         ChildLimit.commands.forEach { cmd -> row { CommandRow(cmd) } }
     }
 }
@@ -111,9 +111,9 @@ internal fun ChildLimitPanel() {
 @Composable
 private fun CommandRow(command: String) {
     val context = LocalContext.current
-    val p = glassPaletteOf()
-    GlassRow(
+    val p = uiPaletteOf()
+    UiRow(
         command, copy = false, mono = true,
-        trailing = { GlassButton("Copy", icon = androidx.compose.material.icons.Icons.Rounded.ContentCopy, small = true) { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("adb", command)) } },
+        trailing = { UiButton("Copy", icon = androidx.compose.material.icons.Icons.Rounded.ContentCopy, small = true) { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("adb", command)) } },
     )
 }

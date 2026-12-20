@@ -1,6 +1,6 @@
 package com.spizganed.mtty.ui.settings
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.daemon.*
@@ -141,50 +141,50 @@ fun rememberLocalServers(items: List<ChatItem>): List<LocalServerEntry> {
 
 /** The Servers button of the bar: the same squircle as the other bar buttons, with a tap and a long press. */
 @Composable
-fun GlassServersButton(label: String, onClick: () -> Unit, onLongClick: () -> Unit) =
-    GlassIconButton(Icons.Rounded.Dns, label, onClick, onLongClick = onLongClick)
+fun UiServersButton(label: String, onClick: () -> Unit, onLongClick: () -> Unit) =
+    UiIconButton(Icons.Rounded.Dns, label, onClick, onLongClick = onLongClick)
 
 /** Every local server of the chat: status dot, name, address and the actions. Same glass alert as the subagents list. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LocalServersDialog(servers: List<LocalServerEntry>, onClose: () -> Unit) {
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     val context = LocalContext.current
     val services = (context.applicationContext as App).services
     val stoppable = servers.filter { it.running && it.serviceId != null }
     LaunchedEffect(servers.isEmpty()) { if (servers.isEmpty()) onClose() }
-    GlassAlert(
+    UiAlert(
         onDismiss = onClose, title = { Text(if (servers.size == 1) "1 Local Server" else "${servers.size} Local Servers") },
         text = {
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(GlassTokens.gap)) {
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
                 servers.forEach { s ->
                     Column {
-                        GlassRow(
+                        UiRow(
                             s.label, detail = "127.0.0.1:${s.port}" + if (s.running) "" else " · Stopped", copy = false,
                             leading = { Box(Modifier.size(10.dp).background(if (s.running) p.green else p.secondary, CircleShape)) },
                         )
                         FlowRow(
-                            Modifier.padding(start = GlassTokens.margin), horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
+                            Modifier.padding(start = UiTokens.margin), horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
                         ) {
-                            if (s.running) GlassButton("Open", icon = Icons.Rounded.OpenInBrowser, small = true) { openLink(context, s.url) }
-                            GlassButton("Copy URL", icon = Icons.Rounded.ContentCopy, small = true) {
+                            if (s.running) UiButton("Open", icon = Icons.Rounded.OpenInBrowser, small = true) { openLink(context, s.url) }
+                            UiButton("Copy URL", icon = Icons.Rounded.ContentCopy, small = true) {
                                 context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("url", s.url))
                             }
                             val id = s.serviceId
                             if (id != null) {
                                 if (s.running) {
-                                    GlassButton("Restart", icon = Icons.Rounded.Refresh, small = true) { services.restart(id) }
-                                    GlassButton("Stop", icon = Icons.Rounded.Stop, small = true, destructive = true) { services.stop(id) }
-                                } else GlassButton("Start", icon = Icons.Rounded.PlayArrow, small = true) { services.start(id) }
+                                    UiButton("Restart", icon = Icons.Rounded.Refresh, small = true) { services.restart(id) }
+                                    UiButton("Stop", icon = Icons.Rounded.Stop, small = true, destructive = true) { services.stop(id) }
+                                } else UiButton("Start", icon = Icons.Rounded.PlayArrow, small = true) { services.start(id) }
                             }
                         }
                     }
                 }
             }
         },
-        confirm = { GlassAlertButton("Close") { onClose() } },
+        confirm = { UiAlertButton("Close") { onClose() } },
         dismiss = if (stoppable.size >= 2) {
-            { GlassAlertButton("Stop All", destructive = true) { stoppable.forEach { services.stop(it.serviceId!!) } } }
+            { UiAlertButton("Stop All", destructive = true) { stoppable.forEach { services.stop(it.serviceId!!) } } }
         } else null,
     )
 }

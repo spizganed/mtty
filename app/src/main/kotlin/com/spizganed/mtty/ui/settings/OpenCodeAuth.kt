@@ -1,6 +1,6 @@
 package com.spizganed.mtty.ui.settings
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.daemon.*
@@ -80,30 +80,30 @@ fun OpenCodeAccounts(mttyd: Mttyd) {
             onDone = { mttyd.ocAuth.listAccounts() }, onDismiss = { target = null },
             extra = SERVICES.firstOrNull { it.name == current }?.keyPage?.takeIf { !signOut }?.let { page -> {
                 val context = androidx.compose.ui.platform.LocalContext.current
-                GlassButton("Get a Key for $current", androidx.compose.ui.Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Rounded.OpenInNew) { openLink(context, page) }
+                UiButton("Get a Key for $current", androidx.compose.ui.Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Rounded.OpenInNew) { openLink(context, page) }
             } },
         )
         val list = accounts
         val none = list != null && (list.isEmpty() || list.all { it.startsWith("No authenticated") })
-        GlassGroup(header = "Connected", footer = "Free models need no account. Connect a service for its models.") {
+        UiGroup(header = "Connected", footer = "Free models need no account. Connect a service for its models.") {
             when {
-                list == null -> row { GlassEnter { GlassRow("Looking for services", trailing = { WorkingSpinner() }) } }
-                none -> row { GlassRow("Nothing is connected yet", enabled = false) }
+                list == null -> row { UiEnter { UiRow("Looking for services", trailing = { WorkingSpinner() }) } }
+                none -> row { UiRow("Nothing is connected yet", enabled = false) }
                 else -> list.forEach { line ->
                     val cols = line.split(Regex("\\s{2,}"))
-                    row { GlassRow(cols.first(), copy = false, leading = brandMark(cols.first()), detail = cols.drop(1).joinToString(" · ").ifBlank { null }, trailing = { GlassButton("Sign out", destructive = true, small = true) { start(cols.first(), out = true) } }) }
+                    row { UiRow(cols.first(), copy = false, leading = brandMark(cols.first()), detail = cols.drop(1).joinToString(" · ").ifBlank { null }, trailing = { UiButton("Sign out", destructive = true, small = true) { start(cols.first(), out = true) } }) }
                 }
             }
         }
-        GlassGroup(header = "Connect") {
-            SERVICES.forEach { sv -> row { GlassRow(sv.name, leading = brandMark(sv.name), detail = sv.about, chevron = true) { start(sv.name) } } }
+        UiGroup(header = "Connect") {
+            SERVICES.forEach { sv -> row { UiRow(sv.name, leading = brandMark(sv.name), detail = sv.about, chevron = true) { start(sv.name) } } }
         }
-        GlassGroup(header = "Another service", footer = "OpenCode knows about 300 services. Type the name, for example Groq or Mistral.") {
+        UiGroup(header = "Another service", footer = "OpenCode knows about 300 services. Type the name, for example Groq or Mistral.") {
             row {
-                Row(Modifier.padding(horizontal = GlassTokens.gap, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { GlassField(other, { other = it }, Modifier.fillMaxWidth(), placeholder = { Text("Service name") }, singleLine = true) }
+                Row(Modifier.padding(horizontal = UiTokens.gap, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { UiField(other, { other = it }, Modifier.fillMaxWidth(), placeholder = { Text("Service name") }, singleLine = true) }
                     Spacer(Modifier.width(8.dp))
-                    GlassButton("Connect", enabled = other.isNotBlank()) { start(other.trim()) }
+                    UiButton("Connect", enabled = other.isNotBlank()) { start(other.trim()) }
                 }
             }
         }
@@ -115,10 +115,10 @@ fun OpenCodeAccounts(mttyd: Mttyd) {
  * decides when it shows; it leaves with its group, which animates its size.
  */
 @Composable
-private fun GlassEnter(content: @Composable () -> Unit) {
+private fun UiEnter(content: @Composable () -> Unit) {
     val shown = androidx.compose.runtime.remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
     androidx.compose.animation.AnimatedVisibility(
         shown,
-        enter = androidx.compose.animation.fadeIn(GlassMotion.fade()) + androidx.compose.animation.expandVertically(GlassMotion.settle()),
+        enter = androidx.compose.animation.fadeIn(UiMotion.fade()) + androidx.compose.animation.expandVertically(UiMotion.settle()),
     ) { content() }
 }

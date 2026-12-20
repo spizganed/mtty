@@ -1,6 +1,6 @@
 package com.spizganed.mtty.ui.settings
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.daemon.*
@@ -49,15 +49,15 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
         while (true) { mttyd.send("usage-all"); kotlinx.coroutines.delay(USAGE_ALL_POLL_MS) }
     }
     FadeDialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), page = true) { close ->
-        val p = glassPaletteOf()
+        val p = uiPaletteOf()
         val now by rememberNow(true)
         // The skeleton shows while it loads; the content fades in.
-        val shown by androidx.compose.animation.core.animateFloatAsState(if (list != null) 1f else 0f, GlassMotion.fade(), label = "usageIn")
-        GlassFrame("All Usage", subtitle = "Every account, no chat needed", onBack = close) {
-            Column(Modifier.fillMaxSize().graphicsLayer { alpha = if (list == null) 1f else shown }.verticalScroll(rememberScrollState()).padding(horizontal = GlassTokens.margin).padding(bottom = glassFoot())) {
+        val shown by androidx.compose.animation.core.animateFloatAsState(if (list != null) 1f else 0f, UiMotion.fade(), label = "usageIn")
+        UiFrame("All Usage", subtitle = "Every account, no chat needed", onBack = close) {
+            Column(Modifier.fillMaxSize().graphicsLayer { alpha = if (list == null) 1f else shown }.verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = uiFoot())) {
                 when {
-                    list == null -> GlassSkeletonRows(3, "Asking each account")
-                    list!!.isEmpty() -> GlassNote("No account reports limits. Claude Code, Antigravity and Codex do, after you sign in.")
+                    list == null -> UiSkeletonRows(3, "Asking each account")
+                    list!!.isEmpty() -> UiNote("No account reports limits. Claude Code, Antigravity and Codex do, after you sign in.")
                     else -> list!!.forEach { a ->
                         // A kept limit whose window ended since says nothing now: it has reset. resetsAt == 0 means untouched quota (no active timer).
                         val live = a.usage.copy(
@@ -76,9 +76,9 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
                         }
                         val agentName = agentLabel(a.harness)
                         val header = if (a.name.isBlank() || a.name.equals(agentName, ignoreCase = true)) agentName else "$agentName · ${a.name}"
-                        GlassGroup(header = header, footer = footer) {
-                            if (bars.isEmpty()) row { GlassRow(if (expired > 0) "Reset since the last numbers" else "No limits reported", copy = false, leading = { BrandIcon(a.agent, p.secondary, 24.dp) }) }
-                            else if (expired > 0) row { GlassRow("Some limits reset since these numbers", copy = false) }
+                        UiGroup(header = header, footer = footer) {
+                            if (bars.isEmpty()) row { UiRow(if (expired > 0) "Reset since the last numbers" else "No limits reported", copy = false, leading = { BrandIcon(a.agent, p.secondary, 24.dp) }) }
+                            else if (expired > 0) row { UiRow("Some limits reset since these numbers", copy = false) }
                             bars.forEach { b -> row { LimitRow(b, now) } }
                         }
                     }
@@ -92,15 +92,15 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
 /** One limit of an account: its icon, name, reset, the percent, and a bar with the even-rate mark. Red at a high use. */
 @Composable
 private fun LimitRow(b: UsageBar, now: Long) {
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     val high = b.percent >= GLASS_USAGE_HIGH
     val fill = if (high) MaterialTheme.colorScheme.error else p.label
     Column {
-        GlassRow(
+        UiRow(
             b.label, detail = b.detail + (b.runsOut?.let { " · runs out ${forecastClock(it, now)}" } ?: ""),
-            leading = { Icon(usageIcon(b.key), null, Modifier.size(GlassTokens.rowIcon), tint = if (high) fill else p.secondary) },
-            trailing = { Text("${b.percent.toInt()} %", style = GlassTokens.title2, color = fill) },
+            leading = { Icon(usageIcon(b.key), null, Modifier.size(UiTokens.rowIcon), tint = if (high) fill else p.secondary) },
+            trailing = { Text("${b.percent.toInt()} %", style = UiTokens.title2, color = fill) },
         )
-        GlassBar(b.percent / 100f, Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = GlassTokens.rowPad), color = fill, mark = b.pace?.let { it / 100f })
+        UiBar(b.percent / 100f, Modifier.padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.rowPad), color = fill, mark = b.pace?.let { it / 100f })
     }
 }

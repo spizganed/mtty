@@ -1,5 +1,5 @@
 package com.spizganed.mtty
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.ui.settings.*
@@ -264,12 +264,19 @@ private fun UpdateDialog(ui: UpdateUi) {
                     ui.progress != null -> "Downloading: ${ui.progress} %."
                     else -> "This phone has ${BuildConfig.VERSION_NAME}. Your chats and the Linux system stay."
                 }
-                Text(line)
+                if (downloading) {
+                    androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                        DownloadArrowMark(20.dp, uiPaletteOf().accent)
+                        Text(line)
+                    }
+                } else {
+                    Text(line)
+                }
                 if (ui.progress == null && release.notes.isNotBlank()) Text(release.notes.take(1500), Modifier.heightIn(min = 0.dp))
             }
         },
         confirmButton = {
-            if (!downloading) GlassAlertButton(if (ui.error != null) "Try Again" else "Download", main = true) {
+            if (!downloading) UiAlertButton(if (ui.error != null) "Try Again" else "Download", main = true) {
                 ui.error = null
                 ui.progress = 0
                 scope.launch {
@@ -282,17 +289,17 @@ private fun UpdateDialog(ui: UpdateUi) {
                 }
             }
         },
-        dismissButton = { if (!downloading) GlassAlertButton("Not Now", onClick = close) },
+        dismissButton = { if (!downloading) UiAlertButton("Not Now", onClick = close) },
     )
 }
 
 /** The rows of About: the update channel, the switch for the start check, and a check now. */
-fun GlassGroupScope.appUpdateRows() {
+fun UiGroupScope.appUpdateRows() {
     row {
         val context = LocalContext.current
         val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
         var beta by remember { mutableStateOf(AppUpdate.betaChannel(context)) }
-        GlassChoiceRow(
+        UiChoiceRow(
             "Update Channel", Icons.Rounded.Update, listOf("Stable", "Beta"), if (beta) "Beta" else "Stable",
             detail = if (beta) "The newest work, before it is tested. It can break. It offers a stable release when that is newer."
             else "Tested releases only.",
@@ -305,7 +312,7 @@ fun GlassGroupScope.appUpdateRows() {
         val context = LocalContext.current
         val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
         var auto by remember { mutableStateOf(prefs.getBoolean(AppUpdate.KEY_AUTO, true)) }
-        GlassToggleRow("Check for Updates on Start", detail = "Asks GitHub every 6 hours at most. Nothing else is sent.", checked = auto, icon = Icons.Rounded.Update) {
+        UiToggleRow("Check for Updates on Start", detail = "Asks GitHub every 6 hours at most. Nothing else is sent.", checked = auto, icon = Icons.Rounded.Update) {
             auto = it
             prefs.edit().putBoolean(AppUpdate.KEY_AUTO, it).apply()
         }
@@ -315,8 +322,8 @@ fun GlassGroupScope.appUpdateRows() {
         val ui = remember { UpdateUi() }
         val co = rememberCoroutineScope()
         var state by remember { mutableStateOf<String?>(null) }
-        GlassRow("Check Now", icon = Icons.Rounded.Refresh, detail = state, trailing = { if (state == CHECKING) GlassSpinner() }) {
-            if (state == CHECKING) return@GlassRow
+        UiRow("Check Now", icon = Icons.Rounded.Refresh, detail = state, trailing = { if (state == CHECKING) UiSpinner() }) {
+            if (state == CHECKING) return@UiRow
             state = CHECKING
             co.launch {
                 val beta = AppUpdate.betaChannel(context)

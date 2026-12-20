@@ -1,5 +1,5 @@
 package com.spizganed.mtty
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.ui.settings.*
@@ -91,11 +91,11 @@ class BubbleActivity : ComponentActivity() {
                 if (!terminal) {
                     val haze = remember { dev.chrisbanes.haze.HazeState() }
                     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blur && !rememberPhoneHot()) haze else null)) {
-                        GlassChat(mttyd, sessionWindow.of(session), snackbar, onClosed = host::onClosed, onTerminal = {
+                        UiChat(mttyd, sessionWindow.of(session), snackbar, onClosed = host::onClosed, onTerminal = {
                             openApp { it.putExtra(EXTRA_OPEN_SHELL, true) }
                         }, onOpenApp = host.onOpenApp, onAccounts = { host.openSettings("opencode") })
                     }
-                } else GlassTheme(keepAccent = true) {
+                } else UiTheme(keepAccent = true) {
                     Box(Modifier.fillMaxSize().fastVote().background(MaterialTheme.colorScheme.background)) {
                         Column(Modifier.fillMaxSize().sessionInsets(terminal)) {
                             SessionColumnContent(mttyd, term, launch, sessionWindow, session, terminal, snackbar, host)
@@ -142,8 +142,8 @@ class BubbleActivity : ComponentActivity() {
 private fun BubbleBorder(content: @androidx.compose.runtime.Composable () -> Unit) {
     val view = androidx.compose.ui.platform.LocalView.current
     var radius by remember { mutableStateOf(0f) }
-    val color = glassPaletteOf().label.copy(alpha = 0.16f)
-    val width = GlassTokens.windowBorder
+    val color = uiPaletteOf().label.copy(alpha = 0.16f)
+    val width = UiTokens.windowBorder
     androidx.compose.foundation.layout.Box(
         Modifier.fillMaxSize()
             .onGloballyPositioned { radius = roundedCornerRadius(view) }

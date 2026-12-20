@@ -1,6 +1,6 @@
 package com.spizganed.mtty.daemon
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.ui.settings.*
@@ -55,7 +55,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 
 /**
  * The body of one session: the terminal with its slider, zoom lock, search and keys row. The main screen and the bubble show it
- * for the terminal of a chat or a shell; the chat is [GlassChat].
+ * for the terminal of a chat or a shell; the chat is [UiChat].
  */
 @Composable
 internal fun ColumnScope.SessionPane(mttyd: Mttyd, term: Term, launch: LaunchPrefs, wanted: String?, terminal: Boolean, snackbar: SnackbarHostState, covered: Boolean = false) {
@@ -115,11 +115,11 @@ internal fun ColumnScope.SessionPane(mttyd: Mttyd, term: Term, launch: LaunchPre
                 }
             }
         }
-        GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        UiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
     // The keys row belongs to a shown terminal: the empty screen has none (a window with no session counts as terminal).
     // Only a fade: a height animation would resize the terminal on each frame, and tmux would redraw each time.
-    AnimatedVisibility(terminal && wanted != null, enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade(Motion.PRESS))) {
+    AnimatedVisibility(terminal && wanted != null, enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade(Motion.PRESS))) {
         KeysRow(term, launch.keys.keys.collectAsState().value)
     }
 }
@@ -131,8 +131,8 @@ private fun ZoomLock(term: Term, modifier: Modifier) {
     val stamp by term.zoomStamp.collectAsState()
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(stamp) { if (stamp > 0) { shown = true; kotlinx.coroutines.delay(3000); shown = false } }
-    androidx.compose.animation.AnimatedVisibility(shown, modifier.padding(Space.md), enter = fadeIn(GlassMotion.fade()), exit = fadeOut(GlassMotion.fade())) {
-        GlassButton(if (locked) "Zoom locked" else "Lock zoom", Modifier.glass(Corners.pill), icon = androidx.compose.material.icons.Icons.Rounded.Lock) { term.lockZoom(!locked) }
+    androidx.compose.animation.AnimatedVisibility(shown, modifier.padding(Space.md), enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade())) {
+        UiButton(if (locked) "Zoom locked" else "Lock zoom", Modifier.glass(Corners.pill), icon = androidx.compose.material.icons.Icons.Rounded.Lock) { term.lockZoom(!locked) }
     }
 }
 
@@ -149,7 +149,7 @@ private fun TermSwitchSlide(term: Term, modifier: Modifier) {
     val shot = memory.shot
     LaunchedEffect(memory.serial) {
         if (memory.shot == null) return@LaunchedEffect
-        if (!reduced) { slide.snapTo(0f); slide.animateTo(1f, GlassMotion.reveal()) }
+        if (!reduced) { slide.snapTo(0f); slide.animateTo(1f, UiMotion.reveal()) }
         term.view.translationX = 0f
         memory.shot = null
     }

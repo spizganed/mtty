@@ -1,6 +1,6 @@
 package com.spizganed.mtty.sync
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.ui.settings.*
@@ -86,9 +86,9 @@ internal fun MobileDataRow() {
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as App
     var on by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(app.syncNetwork.mobileData) }
     val metered by app.syncNetwork.metered.collectAsState()
-    GlassGroup(footer = if (on) "It syncs on mobile data too: that can use much of your data plan." else if (metered) "On mobile data now: the sync waits for Wi-Fi." else "Off: the sync runs on Wi-Fi only, and waits on mobile data.") {
+    UiGroup(footer = if (on) "It syncs on mobile data too: that can use much of your data plan." else if (metered) "On mobile data now: the sync waits for Wi-Fi." else "Off: the sync runs on Wi-Fi only, and waits on mobile data.") {
         row {
-            GlassToggleRow("Use mobile data", checked = on, icon = androidx.compose.material.icons.Icons.Rounded.SignalCellularAlt) {
+            UiToggleRow("Use mobile data", checked = on, icon = androidx.compose.material.icons.Icons.Rounded.SignalCellularAlt) {
                 on = it; app.syncNetwork.mobileData = it
             }
         }

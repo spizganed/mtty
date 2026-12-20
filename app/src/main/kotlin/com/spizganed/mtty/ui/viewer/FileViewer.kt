@@ -1,6 +1,6 @@
 package com.spizganed.mtty.ui.viewer
 import com.spizganed.mtty.*
-import com.spizganed.mtty.ui.glass.*
+import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.ui.settings.*
 import com.spizganed.mtty.daemon.*
@@ -138,7 +138,7 @@ internal val LocalAskAgent = staticCompositionLocalOf<((String) -> Unit)?> { nul
 internal val ListFoot = 128.dp
 
 /** Ours: the style of code lines in the file viewer and the edit cards. */
-internal val CodeStyle @Composable get() = GlassTokens.footnote.copy(fontFamily = FontFamily.Monospace, lineHeight = 18.sp)
+internal val CodeStyle @Composable get() = UiTokens.footnote.copy(fontFamily = FontFamily.Monospace, lineHeight = 18.sp)
 
 /** The width of [chars] characters in the monospace [style], so a list of lines can scroll sideways as one block. */
 @Composable
@@ -197,7 +197,7 @@ internal fun CopyText(label: String, text: String, wide: Boolean = false) {
         view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
     }
-    GlassButton(label, if (wide) Modifier.fillMaxWidth() else Modifier, icon = Icons.Rounded.ContentCopy, onClick = copy)
+    UiButton(label, if (wide) Modifier.fillMaxWidth() else Modifier, icon = Icons.Rounded.ContentCopy, onClick = copy)
 }
 
 /** The page of one file that a chat link or an agent named: it asks mttyd for the file, shows the viewer, Back returns to [onBack]. */
@@ -210,7 +210,7 @@ internal fun FileViewerScreen(mttyd: Mttyd, path: String, line: Int?, onBack: ()
     val tail = path.removePrefix("~/").removePrefix("./")
     val f = file?.takeIf { it.path == path || (!path.startsWith("/") && it.path.endsWith("/$tail")) }
     if (f != null) FileViewer(mttyd, f, startLine = line)
-    else GlassFrame(path.substringAfterLast('/'), copy = false, onBack = onBack) { GlassSkeletonRows(6) }
+    else UiFrame(path.substringAfterLast('/'), copy = false, onBack = onBack) { UiSkeletonRows(6) }
 }
 
 /**
@@ -221,7 +221,7 @@ internal fun FileViewerScreen(mttyd: Mttyd, path: String, line: Int?, onBack: ()
  */
 @Composable
 internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     val view = LocalView.current
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
@@ -313,8 +313,8 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
     // Not UTF-8: a save would write a replacement mark for each bad byte. Such a file stays read only.
     val canEditThis = !f.binary && !f.truncated && f.utf8 && f.size <= EDIT_MAX && mode == ViewMode.Code
 
-    val fade = GlassMotion.fade<Float>()
-    GlassFrame(
+    val fade = UiMotion.fade<Float>()
+    UiFrame(
         f.path.substringAfterLast('/'), copy = false,
         subtitle = when {
             editing -> if (changed) "Edited" else "No changes"
@@ -325,23 +325,23 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
             AnimatedContent(editing, transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) }, label = "fileActions") { isEditing ->
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
                     if (isEditing) {
-                        GlassIconButton(Icons.AutoMirrored.Rounded.Undo, "Undo", { undo.removeLastOrNull()?.let { redo += value; value = it } })
-                        GlassIconButton(Icons.AutoMirrored.Rounded.Redo, "Redo", { redo.removeLastOrNull()?.let { undo += value; value = it } })
-                        GlassReveal(saving) { GlassSpinner() }
-                        GlassButton("Save", prominent = true, enabled = changed && !saving) { saving = true; mttyd.viewer.saveError.value = null; mttyd.send("save", "path" to f.path, "text" to value.text, "mtime" to f.mtime) }
+                        UiIconButton(Icons.AutoMirrored.Rounded.Undo, "Undo", { undo.removeLastOrNull()?.let { redo += value; value = it } })
+                        UiIconButton(Icons.AutoMirrored.Rounded.Redo, "Redo", { redo.removeLastOrNull()?.let { undo += value; value = it } })
+                        UiReveal(saving) { UiSpinner() }
+                        UiButton("Save", prominent = true, enabled = changed && !saving) { saving = true; mttyd.viewer.saveError.value = null; mttyd.send("save", "path" to f.path, "text" to value.text, "mtime" to f.mtime) }
                     } else {
-                        if (!f.binary) GlassIconButton(Icons.Rounded.Search, if (finding) "Close find" else "Find in the file", { finding = !finding; if (!finding) query = "" })
+                        if (!f.binary) UiIconButton(Icons.Rounded.Search, if (finding) "Close find" else "Find in the file", { finding = !finding; if (!finding) query = "" })
                         Box {
-                            GlassIconButton(Icons.Rounded.MoreVert, "More actions", { menu = true })
-                            GlassDropdownMenu(menu, { menu = false }) {
-                                if (!f.binary && mode != ViewMode.Rendered) GlassMenuItem("Wrap Lines", Icons.AutoMirrored.Rounded.WrapText, trailing = if (wrap) ({ Icon(Icons.Rounded.Check, "On", tint = p.accent) }) else null) {
+                            UiIconButton(Icons.Rounded.MoreVert, "More actions", { menu = true })
+                            UiDropdownMenu(menu, { menu = false }) {
+                                if (!f.binary && mode != ViewMode.Rendered) UiMenuItem("Wrap Lines", Icons.AutoMirrored.Rounded.WrapText, trailing = if (wrap) ({ Icon(Icons.Rounded.Check, "On", tint = p.accent) }) else null) {
                                     menu = false; wrap = !wrap; prefs.edit().putBoolean("files_wrap", wrap).apply()
                                 }
-                                if (!f.binary && mode != ViewMode.Rendered) GlassMenuItem("Go to Line", Icons.Rounded.FormatListNumbered) { menu = false; goTo = true }
-                                GlassMenuItem("Copy Path", Icons.Rounded.ContentCopy) { menu = false; copy("Path", f.path) }
-                                if (!f.binary) GlassMenuItem("Copy All", Icons.Rounded.ContentCopy) { menu = false; copy("File", f.text) }
-                                if (ask != null) GlassMenuItem("Ask the Agent", Icons.Rounded.ChatBubbleOutline) { menu = false; ask("About ${shortPath(f.path)}: ") }
-                                if (canEditThis) GlassMenuItem("Edit", Icons.Rounded.Edit) { menu = false; startEdit() }
+                                if (!f.binary && mode != ViewMode.Rendered) UiMenuItem("Go to Line", Icons.Rounded.FormatListNumbered) { menu = false; goTo = true }
+                                UiMenuItem("Copy Path", Icons.Rounded.ContentCopy) { menu = false; copy("Path", f.path) }
+                                if (!f.binary) UiMenuItem("Copy All", Icons.Rounded.ContentCopy) { menu = false; copy("File", f.text) }
+                                if (ask != null) UiMenuItem("Ask the Agent", Icons.Rounded.ChatBubbleOutline) { menu = false; ask("About ${shortPath(f.path)}: ") }
+                                if (canEditThis) UiMenuItem("Edit", Icons.Rounded.Edit) { menu = false; startEdit() }
                             }
                         }
                     }
@@ -354,16 +354,16 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
         // The path bar stays at the top while the lines scroll. A tap copies the path.
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Copy the path") { copy("Path", f.path) }
-                .padding(horizontal = GlassTokens.margin, vertical = Space.xs),
+                .padding(horizontal = UiTokens.margin, vertical = Space.xs),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
-            Text(shortPath(f.path), Modifier.weight(1f), style = GlassTokens.caption1.copy(fontFamily = CodeStyle.fontFamily), color = p.secondary, maxLines = 1, overflow = TextOverflow.StartEllipsis)
-            Icon(Icons.Rounded.ContentCopy, null, Modifier.size(GlassTokens.pillIcon), tint = p.secondary)
+            Text(shortPath(f.path), Modifier.weight(1f), style = UiTokens.caption1.copy(fontFamily = CodeStyle.fontFamily), color = p.secondary, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+            Icon(Icons.Rounded.ContentCopy, null, Modifier.size(UiTokens.pillIcon), tint = p.secondary)
         }
         if ((markdown || pretty != null) && !f.binary) {
-            Box(Modifier.padding(horizontal = GlassTokens.margin, vertical = Space.xs)) {
+            Box(Modifier.padding(horizontal = UiTokens.margin, vertical = Space.xs)) {
                 val other = if (markdown) "Rendered" else "Pretty"
-                GlassSegmented(listOf(other, "Source"), if (mode == ViewMode.Code) "Source" else other) {
+                UiSegmented(listOf(other, "Source"), if (mode == ViewMode.Code) "Source" else other) {
                     anchor = anchorNow()
                     mode = if (it == "Source") ViewMode.Code else if (markdown) ViewMode.Rendered else ViewMode.Pretty
                     query = ""
@@ -371,7 +371,7 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
                 }
             }
         }
-        GlassReveal(finding) {
+        UiReveal(finding) {
             FindBar(query, { query = it; hit = 0 }, hits.size, hit, caseSensitive, { caseSensitive = it; hit = 0 }, onMove = { d -> if (hits.isNotEmpty()) hit = (hit + d + hits.size) % hits.size })
         }
         // A change of view fades through: the old body fades out, then the new one fades in. Only one body is in the
@@ -379,8 +379,8 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
         val bodyKind = when { image -> 0; f.binary -> 1; mode == ViewMode.Rendered -> 2; else -> 3 }
         var shownKind by remember { mutableIntStateOf(bodyKind) }
         val bodyAlpha = remember { Animatable(1f) }
-        val outSpec = GlassMotion.fade<Float>(Motion.PRESS)
-        val inSpec = GlassMotion.fade<Float>()
+        val outSpec = UiMotion.fade<Float>(Motion.PRESS)
+        val inSpec = UiMotion.fade<Float>()
         LaunchedEffect(bodyKind) {
             if (bodyKind != shownKind) {
                 bodyAlpha.animateTo(0f, outSpec)
@@ -391,8 +391,8 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
         Box(Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = bodyAlpha.value }) {
         when (shownKind) {
             0 -> ImagePreview(mttyd, f.path)
-            1 -> GlassNote("This file is not text: ${sizeText(f.size)}. Open it from the Files app.")
-            2 -> Column(Modifier.fillMaxSize().verticalScroll(mdScroll).padding(horizontal = GlassTokens.margin)) {
+            1 -> UiNote("This file is not text: ${sizeText(f.size)}. Open it from the Files app.")
+            2 -> Column(Modifier.fillMaxSize().verticalScroll(mdScroll).padding(horizontal = UiTokens.margin)) {
                 MarkdownDocument(f.text); Spacer(Modifier.height(ListFoot))
             }
             else -> Column(Modifier.fillMaxSize()) {
@@ -416,19 +416,19 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
                     modifier = Modifier.weight(1f),
                 )
                 val picked = rangeStart?.let { s -> val e = rangeEnd ?: s; minOf(s, e)..maxOf(s, e) }
-                GlassReveal(picked != null) {
+                UiReveal(picked != null) {
                     val r = picked ?: 0..0
                     val label = if (r.first == r.last) "Line ${r.first + 1}" else "Lines ${r.first + 1}–${r.last + 1}"
                     val text = lines.subList(r.first.coerceIn(0, lines.size), (r.last + 1).coerceIn(0, lines.size)).joinToString("\n")
-                    val barEdge = if (p.content.red < 0.5f) GlassTokens.sheetBorder else p.separator
+                    val barEdge = if (p.content.red < 0.5f) UiTokens.sheetBorder else p.separator
                     Row(
-                        Modifier.fillMaxWidth().padding(GlassTokens.margin).clip(Corners.pill).background(p.group, Corners.pill).border(GlassTokens.sheetBorderWidth, barEdge, Corners.pill).padding(horizontal = GlassTokens.margin, vertical = Space.xs),
+                        Modifier.fillMaxWidth().padding(UiTokens.margin).clip(Corners.pill).background(p.group, Corners.pill).border(UiTokens.sheetBorderWidth, barEdge, Corners.pill).padding(horizontal = UiTokens.margin, vertical = Space.xs),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
                     ) {
-                        Text(label, Modifier.weight(1f), style = GlassTokens.subhead, color = p.label)
-                        GlassButton("Copy") { copy("Lines", text) }
-                        if (ask != null) GlassButton("Ask", prominent = true) { ask("About ${shortPath(f.path)}:${r.first + 1}${if (r.last != r.first) "-${r.last + 1}" else ""}\n```\n$text\n```\n") }
-                        GlassIconButton(Icons.Rounded.Close, "Clear the lines", { rangeStart = null; rangeEnd = null })
+                        Text(label, Modifier.weight(1f), style = UiTokens.subhead, color = p.label)
+                        UiButton("Copy") { copy("Lines", text) }
+                        if (ask != null) UiButton("Ask", prominent = true) { ask("About ${shortPath(f.path)}:${r.first + 1}${if (r.last != r.first) "-${r.last + 1}" else ""}\n```\n$text\n```\n") }
+                        UiIconButton(Icons.Rounded.Close, "Clear the lines", { rangeStart = null; rangeEnd = null })
                     }
                 }
             }
@@ -438,10 +438,10 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
         }
     }
     if (goTo) GoToLine(lines.size, onDismiss = { goTo = false }) { n -> goTo = false; rangeStart = n - 1; rangeEnd = null }
-    if (leave) GlassAlert(
+    if (leave) UiAlert(
         { leave = false }, title = { Text("Discard Changes?") }, text = { Text("Your edits of ${f.path.substringAfterLast('/')} are not saved.") },
-        confirm = { GlassAlertButton("Discard", destructive = true) { leave = false; editing = false } },
-        dismiss = { GlassAlertButton("Keep Editing") { leave = false } },
+        confirm = { UiAlertButton("Discard", destructive = true) { leave = false; editing = false } },
+        dismiss = { UiAlertButton("Keep Editing") { leave = false } },
     )
     LaunchedEffect(rangeStart) { rangeStart?.takeIf { rangeEnd == null }?.let { s -> if (list.layoutInfo.visibleItemsInfo.none { it.index == s }) list.centerOn(s.coerceIn(0, (lines.size - 1).coerceAtLeast(0))) } }
 }
@@ -456,17 +456,17 @@ private suspend fun LazyListState.centerOn(index: Int) {
 /** The find bar: the field, the count ("3 of 12"), Aa for the case, and the previous and next hit. */
 @Composable
 private fun FindBar(query: String, onQuery: (String) -> Unit, count: Int, at: Int, caseSensitive: Boolean, onCase: (Boolean) -> Unit, onMove: (Int) -> Unit) {
-    val p = glassPaletteOf()
-    Row(Modifier.fillMaxWidth().padding(horizontal = GlassTokens.margin, vertical = Space.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-        GlassSearchField(query, onQuery, Modifier.weight(1f), placeholder = "Find in the file")
+    val p = uiPaletteOf()
+    Row(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = Space.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+        UiSearchField(query, onQuery, Modifier.weight(1f), placeholder = "Find in the file")
         Text(
             when { query.isEmpty() -> ""; count == 0 -> "None"; else -> "${at + 1} of ${if (count >= DiffText.FIND_MAX) "${DiffText.FIND_MAX}+" else count}" },
-            style = GlassTokens.footnote, color = if (query.isNotEmpty() && count == 0) MaterialTheme.colorScheme.error else p.secondary,
+            style = UiTokens.footnote, color = if (query.isNotEmpty() && count == 0) MaterialTheme.colorScheme.error else p.secondary,
         )
-        GlassButton("Aa", prominent = caseSensitive) { onCase(!caseSensitive) }
-        val moveAlpha by androidx.compose.animation.core.animateFloatAsState(if (count > 0) 1f else GlassTokens.INSET, GlassMotion.fade(), label = "findMove")
-        GlassIconButton(Icons.Rounded.KeyboardArrowUp, "Previous match", { if (count > 0) onMove(-1) }, Modifier.alpha(moveAlpha))
-        GlassIconButton(Icons.Rounded.KeyboardArrowDown, "Next match", { if (count > 0) onMove(1) }, Modifier.alpha(moveAlpha))
+        UiButton("Aa", prominent = caseSensitive) { onCase(!caseSensitive) }
+        val moveAlpha by androidx.compose.animation.core.animateFloatAsState(if (count > 0) 1f else UiTokens.INSET, UiMotion.fade(), label = "findMove")
+        UiIconButton(Icons.Rounded.KeyboardArrowUp, "Previous match", { if (count > 0) onMove(-1) }, Modifier.alpha(moveAlpha))
+        UiIconButton(Icons.Rounded.KeyboardArrowDown, "Next match", { if (count > 0) onMove(1) }, Modifier.alpha(moveAlpha))
     }
 }
 
@@ -483,7 +483,7 @@ private fun CodeLines(
     hits: List<Pair<Int, Int>>, hit: Int, len: Int, range: IntRange?, onNumber: (Int) -> Unit, onNumberLong: (Int) -> Unit,
     codeSize: Float, onZoom: (Float, Boolean) -> Unit, foot: String?, modifier: Modifier,
 ) {
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     val density = LocalDensity.current
     val base = CodeStyle
     val style = remember(base, codeSize) { base.atSize(codeSize) }
@@ -493,12 +493,12 @@ private fun CodeLines(
     // Plain text shows until it is done. The result names its lines, so the colours of another text never show on this one.
     val scanned by produceState<Pair<List<String>, List<List<SyntaxSpan>>>?>(null, lines, ext) { value = lines to lineSpansOffMain(lines, ext) }
     val spans = scanned?.takeIf { it.first === lines }?.second ?: emptyList()
-    val gutter = maxOf(monoWidth(lines.size.toString().length, style) + Space.md + Space.sm, GlassTokens.hit)
+    val gutter = maxOf(monoWidth(lines.size.toString().length, style) + Space.md + Space.sm, UiTokens.hit)
     val widest = remember(lines) { lines.maxOfOrNull { it.length } ?: 0 }
     val textWidth = monoWidth(widest + 2, style)
-    val found = p.accent.copy(alpha = GlassTokens.TINT)
-    val current = p.accent.copy(alpha = GlassTokens.SELECTION_ALPHA)
-    val picked = p.accent.copy(alpha = GlassTokens.SELECTED)
+    val found = p.accent.copy(alpha = UiTokens.TINT)
+    val current = p.accent.copy(alpha = UiTokens.SELECTION_ALPHA)
+    val picked = p.accent.copy(alpha = UiTokens.SELECTED)
     val zoom by rememberUpdatedState(onZoom)
     BoxWithConstraints(
         modifier.fillMaxWidth().pointerInput(Unit) {
@@ -520,7 +520,7 @@ private fun CodeLines(
         },
     ) {
         // The sideways scroll of the code: our own offset, read only when a row draws, so a swipe does not recompose.
-        val maxX = with(density) { (gutter + textWidth + GlassTokens.margin - maxWidth).toPx().coerceAtLeast(0f) }
+        val maxX = with(density) { (gutter + textWidth + UiTokens.margin - maxWidth).toPx().coerceAtLeast(0f) }
         var hx by remember { mutableFloatStateOf(0f) }
         val sideways = rememberScrollableState { d -> val before = hx; hx = (hx + d).coerceIn(0f, maxX); hx - before }
         LaunchedEffect(maxX) { if (hx > maxX) hx = maxX }
@@ -544,11 +544,11 @@ private fun CodeLines(
                             }
                         }
                         val inRange = range != null && i in range
-                        val ground by androidx.compose.animation.animateColorAsState(if (inRange) picked else Color.Transparent, GlassMotion.fade(), label = "lineGround")
+                        val ground by androidx.compose.animation.animateColorAsState(if (inRange) picked else Color.Transparent, UiMotion.fade(), label = "lineGround")
                         val shown = if (text.isEmpty()) androidx.compose.ui.text.AnnotatedString(" ") else text
                         if (wrap) Row(Modifier.fillMaxWidth().background(ground)) {
                             LineNumber(i + 1, gutter, style, inRange, { onNumber(i) }, { onNumberLong(i) })
-                            Text(shown, Modifier.weight(1f).padding(end = GlassTokens.margin), style = style, color = p.label, softWrap = true)
+                            Text(shown, Modifier.weight(1f).padding(end = UiTokens.margin), style = style, color = p.label, softWrap = true)
                         } else Box(Modifier.fillMaxWidth().background(ground)) {
                             Text(
                                 shown, Modifier.padding(start = gutter).wrapContentWidth(Alignment.Start, unbounded = true).graphicsLayer { translationX = -minOf(hx, maxX) },
@@ -558,7 +558,7 @@ private fun CodeLines(
                             LineNumber(i + 1, gutter, style, inRange, { onNumber(i) }, { onNumberLong(i) }, Modifier.background(p.content).background(ground))
                         }
                     }
-                    foot?.let { item(key = "foot") { GlassNote(it) } }
+                    foot?.let { item(key = "foot") { UiNote(it) } }
                     item(key = "end") { Spacer(Modifier.height(ListFoot)) }
                 }
             }
@@ -568,12 +568,12 @@ private fun CodeLines(
 }
 
 /**
- * The number of a line, and the target that picks it. The target is [GlassTokens.hit] wide at least. A tap picks the line or ends
+ * The number of a line, and the target that picks it. The target is [UiTokens.hit] wide at least. A tap picks the line or ends
  * the range; a long press starts a range here. Both give a tick under the finger, and the glass press wash shows the touch.
  */
 @Composable
 private fun LineNumber(n: Int, width: Dp, style: TextStyle, picked: Boolean, onTap: () -> Unit, onLong: () -> Unit, modifier: Modifier = Modifier) {
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     val view = LocalView.current
     Text(
         "$n",
@@ -593,7 +593,7 @@ private fun LineNumber(n: Int, width: Dp, style: TextStyle, picked: Boolean, onT
  */
 @Composable
 private fun BoxScope.ScrollThumb(list: LazyListState) {
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val long by remember { derivedStateOf { val v = list.layoutInfo.visibleItemsInfo.size; v > 0 && list.layoutInfo.totalItemsCount > v * LONG_FILE_SCREENS } }
@@ -609,15 +609,15 @@ private fun BoxScope.ScrollThumb(list: LazyListState) {
     LaunchedEffect(list.isScrollInProgress, dragging) {
         if (list.isScrollInProgress || dragging) active = true else { delay(THUMB_IDLE_MS); active = false }
     }
-    val fade = GlassMotion.fade<Float>()
+    val fade = UiMotion.fade<Float>()
     val thumbHeight = Space.xxl * 2
     AnimatedVisibility(long && active, Modifier.align(Alignment.CenterEnd), enter = fadeIn(fade), exit = fadeOut(fade)) {
-        BoxWithConstraints(Modifier.fillMaxHeight().width(GlassTokens.hit).padding(bottom = GlassTokens.hit + Space.sm)) {
+        BoxWithConstraints(Modifier.fillMaxHeight().width(UiTokens.hit).padding(bottom = UiTokens.hit + Space.sm)) {
             val range = with(density) { (constraints.maxHeight - thumbHeight.toPx()).coerceAtLeast(1f) }
             val currentRange by rememberUpdatedState(range)
             Box(
                 Modifier.align(Alignment.TopEnd).offset { IntOffset(0, ((dragFraction ?: fraction) * range).roundToInt()) }
-                    .size(GlassTokens.hit, thumbHeight)
+                    .size(UiTokens.hit, thumbHeight)
                     .pointerInput(Unit) {
                         detectVerticalDragGestures(
                             onDragStart = { dragging = true; dragFraction = fraction },
@@ -637,7 +637,7 @@ private fun BoxScope.ScrollThumb(list: LazyListState) {
     }
     AnimatedVisibility(long && active, Modifier.align(Alignment.BottomEnd).padding(Space.sm), enter = fadeIn(fade), exit = fadeOut(fade)) {
         val up = fraction > 0.5f
-        GlassIconButton(
+        UiIconButton(
             if (up) Icons.Rounded.VerticalAlignTop else Icons.Rounded.VerticalAlignBottom, if (up) "Jump to the top" else "Jump to the bottom",
             { scope.launch { list.scrollToItem(if (up) 0 else list.layoutInfo.totalItemsCount - 1) } },
         )
@@ -647,24 +647,24 @@ private fun BoxScope.ScrollThumb(list: LazyListState) {
 /** An image file: fit to the width. A tap opens the full screen viewer (zoom, save). */
 @Composable
 internal fun ImagePreview(mttyd: Mttyd, path: String) {
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     var open by remember { mutableStateOf(false) }
     val pic = rememberPic(mttyd, path)
     // The loading box has the 4:3 shape of the chat pictures and the same margin and corners as the picture. The size of the
     // picture is known only after the load, so the height eases to it instead of jumping.
-    androidx.compose.animation.Crossfade(pic, Modifier.animateContentSize(GlassMotion.settle()), animationSpec = GlassMotion.fade(), label = "imagePreview") { state ->
+    androidx.compose.animation.Crossfade(pic, Modifier.animateContentSize(UiMotion.settle()), animationSpec = UiMotion.fade(), label = "imagePreview") { state ->
         when (state) {
             Pic.Loading -> Box(
-                Modifier.fillMaxWidth().padding(GlassTokens.margin).aspectRatio(PICTURE_RATIO).clip(RoundedCornerShape(GlassTokens.groupRadius))
-                    .background(p.label.copy(alpha = GlassTokens.TINT_OFF)),
+                Modifier.fillMaxWidth().padding(UiTokens.margin).aspectRatio(PICTURE_RATIO).clip(RoundedCornerShape(UiTokens.groupRadius))
+                    .background(p.label.copy(alpha = UiTokens.TINT_OFF)),
                 contentAlignment = Alignment.Center,
-            ) { GlassSpinner() }
-            is Pic.Failed -> GlassNote("Cannot show the image: ${state.error}", error = true)
+            ) { UiSpinner() }
+            is Pic.Failed -> UiNote("Cannot show the image: ${state.error}", error = true)
             is Pic.Ready -> androidx.compose.foundation.Image(
                 state.bitmap, "The image ${path.substringAfterLast('/')}",
                 // The aspect ratio makes a small picture grow to the width too, not only shrink a big one.
-                Modifier.fillMaxWidth().padding(GlassTokens.margin).aspectRatio(state.bitmap.width.toFloat() / state.bitmap.height.coerceAtLeast(1))
-                    .clip(RoundedCornerShape(GlassTokens.groupRadius))
+                Modifier.fillMaxWidth().padding(UiTokens.margin).aspectRatio(state.bitmap.width.toFloat() / state.bitmap.height.coerceAtLeast(1))
+                    .clip(RoundedCornerShape(UiTokens.groupRadius))
                     .clickable(role = Role.Button, onClickLabel = "Open the image") { open = true },
                 contentScale = ContentScale.Fit,
             )
@@ -678,17 +678,17 @@ internal fun ImagePreview(mttyd: Mttyd, path: String) {
 private fun GoToLine(count: Int, onDismiss: () -> Unit, onGo: (Int) -> Unit) {
     var text by remember { mutableStateOf("") }
     val n = text.toIntOrNull()?.takeIf { it in 1..count }
-    GlassAlert(
+    UiAlert(
         onDismiss, title = { Text("Go to Line") },
         text = {
-            GlassField(
+            UiField(
                 text, { t -> text = t.filter { it.isDigit() }.take(9) }, singleLine = true, label = { Text("Line, 1 to $count") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 isError = text.isNotEmpty() && n == null,
             )
         },
-        confirm = { GlassAlertButton("Go", main = true, enabled = n != null) { n?.let(onGo) } },
-        dismiss = { GlassAlertButton("Cancel", onClick = onDismiss) },
+        confirm = { UiAlertButton("Go", main = true, enabled = n != null) { n?.let(onGo) } },
+        dismiss = { UiAlertButton("Cancel", onClick = onDismiss) },
     )
 }
 
@@ -698,13 +698,13 @@ private fun GoToLine(count: Int, onDismiss: () -> Unit, onGo: (Int) -> Unit) {
  */
 @Composable
 private fun EditorBody(value: TextFieldValue, onValue: (TextFieldValue) -> Unit, saveError: String?) {
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     val errorText = rememberKept(saveError)
     Column(Modifier.fillMaxSize()) {
-        GlassReveal(saveError != null) { GlassNote(errorText, error = true) }
+        UiReveal(saveError != null) { UiNote(errorText, error = true) }
         BasicTextField(
             value, onValue,
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = GlassTokens.margin),
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = UiTokens.margin),
             textStyle = CodeStyle.copy(color = p.label),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent),
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Text),
@@ -719,12 +719,12 @@ private fun EditorBody(value: TextFieldValue, onValue: (TextFieldValue) -> Unit,
  */
 @Composable
 internal fun MarkdownDocument(text: String) {
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     // YAML front matter (a SKILL.md, a blog post): one grey line for each field, not one run-on paragraph.
     val head = FRONT_MATTER.find(text)
     if (head != null) {
-        Column(Modifier.padding(bottom = GlassTokens.gap)) {
-            head.groupValues[1].lines().filter { it.isNotBlank() }.forEach { Text(it, style = GlassTokens.footnote, color = p.secondary) }
+        Column(Modifier.padding(bottom = UiTokens.gap)) {
+            head.groupValues[1].lines().filter { it.isNotBlank() }.forEach { Text(it, style = UiTokens.footnote, color = p.secondary) }
         }
     }
     MarkdownBody(if (head != null) text.substring(head.range.last + 1) else text)
@@ -735,15 +735,15 @@ private val FRONT_MATTER = Regex("^---\\n([\\s\\S]*?)\\n---\\n?")
 
 @Composable
 private fun MarkdownBody(text: String) {
-    val p = glassPaletteOf()
+    val p = uiPaletteOf()
     val code: @Composable (String, String?, androidx.compose.ui.text.TextStyle) -> Unit = { c, lang, _ -> CodeBlock(c.trimEnd('\n'), lang.orEmpty()) }
-    val body = GlassTokens.subhead.copy(color = p.label)
+    val body = UiTokens.subhead.copy(color = p.label)
     val strong = body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
     com.mikepenz.markdown.m3.Markdown(
         content = text,
-        colors = com.mikepenz.markdown.m3.markdownColor(text = p.label, codeBackground = p.label.copy(alpha = GlassTokens.BADGE), dividerColor = p.separator, tableBackground = p.label.copy(alpha = GlassTokens.TINT_OFF)),
+        colors = com.mikepenz.markdown.m3.markdownColor(text = p.label, codeBackground = p.label.copy(alpha = UiTokens.BADGE), dividerColor = p.separator, tableBackground = p.label.copy(alpha = UiTokens.TINT_OFF)),
         typography = com.mikepenz.markdown.m3.markdownTypography(
-            h1 = GlassTokens.title2.copy(color = p.label), h2 = GlassTokens.headline.copy(color = p.label), h3 = GlassTokens.headline.copy(color = p.label),
+            h1 = UiTokens.title2.copy(color = p.label), h2 = UiTokens.headline.copy(color = p.label), h3 = UiTokens.headline.copy(color = p.label),
             h4 = strong, h5 = strong, h6 = strong, text = body, paragraph = body, ordered = body, bullet = body, list = body, table = body,
             code = CodeStyle.copy(color = p.label), quote = body.copy(color = p.secondary, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
             textLink = androidx.compose.ui.text.TextLinkStyles(style = androidx.compose.ui.text.SpanStyle(color = p.accentText)),

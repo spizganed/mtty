@@ -1,0 +1,605 @@
+package com.spizganed.mtty.ui.kit
+import com.spizganed.mtty.*
+import com.spizganed.mtty.ui.viewer.*
+import com.spizganed.mtty.ui.desktop.*
+import com.spizganed.mtty.ui.settings.*
+import com.spizganed.mtty.daemon.*
+import com.spizganed.mtty.userland.*
+import com.spizganed.mtty.backup.*
+import com.spizganed.mtty.sync.*
+import com.spizganed.mtty.platform.*
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Login
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Done
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.gestures.scrollBy
+import kotlinx.coroutines.launch
+
+/**
+ * The rows of one chat in [UiChat]. UiChat keeps one bar and one composer for every chat, and a switch slides only this
+ * list.
+ * mttyd sends only the chat of the attached session: the list that slides out keeps its last rows.
+ */
+@Composable
+internal fun UiChatRows(
+    mttyd: Mttyd, state: SessionScreenState, attached: String?, shownItems: List<ChatItem>, current: Boolean, working: Working?, busy: Boolean,
+    topBar: androidx.compose.ui.unit.Dp, bottomBar: androidx.compose.ui.unit.Dp, window: String? = null,
+) {
+    val name = state.name
+    // The agent of the chat, when mttyd has a sign-in page for it: a "not signed in" error then gets a Sign In button.
+    val agents by mttyd.agentSetup.agents.collectAsState()
+    val signInAgent = agents.firstOrNull { it.id == window && (it.login || it.key != null) }
+    var signingIn by remember { mutableStateOf(false) }
+    signInAgent?.let { a ->
+        AgentSignInSheet(mttyd, signingIn, a.id, a.name, keyName = a.key, onDone = { mttyd.agentSetup.refreshAgents() }, onDismiss = { signingIn = false })
+    }
+    val p = uiPalette()
+    // [shownItems] already went through steadyItems in UiChat.
+    var kept by remember { mutableStateOf(shownItems) }
+    if (current) SideEffect { kept = shownItems }
+    val items = if (current) shownItems else kept
+    MarkDrawn("switch:$name", "first rows drawn (${items.size})", attached == name && items.isNotEmpty())
+    val list = state.uiScroll.list
+    // Compact tool steps (Settings, Appearance): a run of two or more tool calls in a row shows as one capsule.
+    val compact = AppTheme.toolSteps == ToolSteps.Compact
+    val runs = remember(items, compact) { toolRuns(items, compact) }
+    // Images sent one after another show in one row. The first image of a run holds the whole run. The transcript puts the
+    // images of a message right before its line: that run shows with the message, under its bubble ([bubbleImages]), not as a row.
+    val (imageRuns, bubbleImages) = remember(items) {
+        val runs = mutableMapOf<String, List<String>>()
+        val inBubble = mutableMapOf<String, List<String>>()
+        var first: String? = null
+        for (item in items) {
+            if (item is ChatItem.Image) { val f = first ?: item.key.also { first = it }; runs[f] = runs[f].orEmpty() + item.src; continue }
+            val f = first
+            if (item is ChatItem.User && f != null) inBubble[item.key] = runs.remove(f).orEmpty()
+            first = null
+        }
+        runs to inBubble
+    }
+    // A quick reaction of the agent ("[react: 👍]") sits on the bubble of the message it answers, as in a messenger: the key of
+    // that message to the emoji. The reaction gets no row of its own. Thinking steps and tool calls may sit between the message and the reaction.
+    // The agent also answers a system line (a background task that ended) with no message of yours: the reaction goes on that line.
+    val reactions = remember(items) {
+        val out = mutableMapOf<String, String>()
+        var last: ChatItem? = null
+        for (item in items) when {
+            item is ChatItem.User || item is ChatItem.Notice -> last = item
+            item is ChatItem.Reply && item.id != "live" -> {
+                val r = splitReaction(item.text).first
+                if (r != null && last != null) out[last.key] = r
+                last = null
+            }
+            item is ChatItem.Thinking || item is ChatItem.Tool -> {}
+            else -> last = null
+        }
+        out
+    }
+    // Read once for the list, not in each row: the queued message of each pending bubble, and the Read Aloud voice.
+    val queue by mttyd.queue.collectAsState()
+    val queuedFor = remember(queue, items) {
+        items.mapNotNull { item -> mttyd.queuedOf(item)?.let { item.key to it } }.toMap()
+    }
+    val readAloud = rememberReadAloud()
+    val rows = remember(items, runs, imageRuns, reactions) {
+        val hidden = runs.values.flatMap { r -> r.drop(1).map { it.key } }.toSet()
+        // imageRuns lists only the runs that show as their own row: the others are in a bubble.
+        var after: String? = null // the user message or system line that the next reaction belongs to
+        items.filter { item ->
+            val placed = item is ChatItem.Reply && after != null && reactions.containsKey(after) && splitReaction(item.text).let { it.first != null && it.second.isBlank() }
+            if (item is ChatItem.User || item is ChatItem.Notice) after = item.key else if (item !is ChatItem.Thinking && item !is ChatItem.Tool) after = null
+            !placed && item.key !in hidden && (item !is ChatItem.Image || item.key in imageRuns)
+        }
+    }
+    // The chat follows the end while it is pinned. A drag unpins it at once. A scroll of the user that rests at the
+    // end pins it again. A send pins it. A scroll of the app does not change the flag.
+    var pinned by state.uiScroll::pinned
+    LaunchedEffect(list) {
+        var dragged = false
+        launch { list.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) { dragged = true; pinned = false } } }
+        snapshotFlow { list.isScrollInProgress }.collect { moving -> if (!moving && dragged) { dragged = false; pinned = !list.canScrollForward } }
+    }
+    // Follow only when the list can scroll forward. A scroll of the user that rests at the end does not jump again.
+    LaunchedEffect(list) {
+        // Scroll by the gap, not to an item: a jump to an item lays out every row again, and the rows fade in (a flash).
+        snapshotFlow { list.canScrollForward && pinned && !list.isScrollInProgress }.collect { if (it) list.scrollBy(1_000_000f) }
+    }
+    // A new message (yours or the agent's) glides into view; a bulk load (more than 3 rows) jumps.
+    var count by remember { mutableStateOf(rows.size) }
+    LaunchedEffect(rows.size) {
+        val added = rows.size - count
+        count = rows.size
+        if (pinned && added in 1..3) list.animateScrollToItem(rows.size)
+    }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // The keyboard opens: the composer rises, and the list rises with it, so the message you answer stays in view.
+    var lastBottom by remember { mutableStateOf(bottomBar) }
+    LaunchedEffect(bottomBar) {
+        val grow = bottomBar - lastBottom
+        lastBottom = bottomBar
+        if (grow > 0.dp && !pinned) list.scrollBy(with(density) { grow.toPx() })
+    }
+    // Only a row that arrives after the first load pops in. A bulk load (a history reload: more than 3 new rows) never does, and
+    // a row of a reset batch (a tab switch, a reload: Mttyd.resetIds) never does. The rows of the first load are also seen in
+    // ChatMotionMemory, so they do not pop when the chat opens again; a row pops at most once (firstPop), also after a scroll.
+    val seenIds = remember(name) { HashSet<String>() }
+    val liveIds = remember(name) { HashSet<String>() }
+    if (seenIds.isEmpty()) {
+        items.mapTo(seenIds) { it.id }
+        ChatMotionMemory.seen(name, items.map { it.key } + reactions.keys.map { reactionKey(it) })
+    } else items.filter { it.id !in seenIds }.let { fresh ->
+        if (fresh.size <= 3) { val reset = mttyd.resetIds; fresh.filter { it.id !in reset }.mapTo(liveIds) { it.id } }
+        fresh.mapTo(seenIds) { it.id }
+    }
+    traceBegin("UiChat:list")
+    androidx.compose.runtime.CompositionLocalProvider(LocalChatSession provides name) {
+    ChatTextScale {
+    LazyColumn(
+        Modifier.fillMaxSize().markInFrame("switch:$name", "rows in a frame (${items.size})", attached == name && items.isNotEmpty()), list,
+        contentPadding = PaddingValues(start = UiTokens.margin, end = UiTokens.margin, top = topBar + UiTokens.gap, bottom = bottomBar + UiTokens.gap),
+        verticalArrangement = Arrangement.spacedBy(UiTokens.gap),
+    ) {
+        items(rows, key = { it.key }, contentType = { it::class }) { item ->
+            // No fade out or placement glide (placementSpec = null, fadeOutSpec = null): placement gliding caused shifted rows
+            // to ghost over neighboring thinking/tool blocks when rows inserted, collapsed, or changed key on a loaded phone.
+            Box(Modifier.animateItem(fadeInSpec = UiMotion.fade(Motion.SCREEN), placementSpec = null, fadeOutSpec = null)) {
+                traceBegin("UiChat:row")
+                val run = runs[item.key]
+                // Once for each row: the answer stays while the row is on screen, and firstPop is false when it comes back.
+                val popped = remember(item.key) { item.id == items.lastOrNull()?.id && item.id in liveIds && ChatMotionMemory.firstPop(name, item.key) }
+                if (item is ChatItem.Image) UiUserImages(imageRuns[item.key].orEmpty(), mttyd)
+                else if (item is ChatItem.Tool) {
+                    if (run != null) UiToolRun(run, p) else UiChatItem(item, p, mttyd, popped = popped)
+                } else if (item is ChatItem.Failure && signInAgent != null && needsSignIn(item.text)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+                        UiChatItem(item, p, mttyd, popped = popped)
+                        UiButton("Sign In", icon = Icons.AutoMirrored.Rounded.Login, prominent = true) { signingIn = true }
+                    }
+                } else UiChatItem(
+                    item, p, mttyd, popped = popped, reaction = reactions[item.key], images = bubbleImages[item.key].orEmpty(),
+                    queuedNow = queuedFor[item.key], readAloud = if (item is ChatItem.Reply) readAloud else ReadAloud.Off,
+                    thinkingLive = busy && item.id == items.lastOrNull()?.id,
+                )
+                traceEnd()
+            }
+        }
+        item(key = "working", contentType = "working") {
+            UiWorkingRow(items, working, busy, Modifier.fillMaxWidth())
+        }
+    }
+    }
+    }
+    traceEnd()
+}
+
+/**
+ * The working row: "Thinking" with a spinner, or the reason when the agent waits. Rendered at the bottom of the chat list
+ * so it scrolls with the conversation instead of floating over earlier messages.
+ * The agent works and no tool call of this turn spins. A running tool call shows its own spinner, so the chat never shows two
+ * (the user asked). A queued message (a pending User row) does not start a turn.
+ */
+@Composable
+internal fun UiWorkingRow(items: List<ChatItem>, working: Working?, busy: Boolean, modifier: Modifier) {
+    val p = uiPalette()
+    val toolSpins = items.asReversed().takeWhile { it !is ChatItem.User || it.id.startsWith(PENDING) }
+        .any { it is ChatItem.Tool && it.result == null }
+    Box(modifier) {
+        androidx.compose.animation.AnimatedVisibility(
+            (working != null || busy) && (!toolSpins || working?.detail != null),
+            enter = fadeIn(UiMotion.fade()) + androidx.compose.animation.expandVertically(UiMotion.settle()),
+            exit = fadeOut(UiMotion.fade()) + androidx.compose.animation.shrinkVertically(UiMotion.settle()),
+        ) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) { contentDescription = "Working" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WorkingSpinner(22)
+                // Why the agent waits: a failed request that goes again, with its cause and the time to the next try. An agent
+                // that reports no retries (Antigravity, Cursor, Hermes, DeepSeek) still gets a cause while the phone is offline.
+                val online by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).syncNetwork.online.collectAsState()
+                val why = working?.detail ?: if (!online) "No internet. The agent waits for the network." else null
+                androidx.compose.animation.Crossfade(why, Modifier.weight(1f), animationSpec = UiMotion.fade(), label = "workingWhy") { w ->
+                    if (w != null) Text(w, style = UiTokens.footnote, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    else ShimmerText("Thinking", style = UiTokens.subhead, color = p.secondary)
+                }
+            }
+        }
+    }
+}
+
+/** How far the reaction mark hangs below the bubble. The mark is about 26 dp high: it overlaps the 10 dp edge padding by 8 dp. */
+private val REACTION_DROP = 18.dp
+
+@Composable
+internal fun UiChatItem(
+    item: ChatItem, p: UiTokens.Palette, mttyd: Mttyd, popped: Boolean = false, reaction: String? = null, images: List<String> = emptyList(),
+    queuedNow: Queued? = null, readAloud: ReadAloud = ReadAloud.Off, thinkingLive: Boolean = false,
+) {
+    CountRedraws("UiChatItem")
+    when (item) {
+        // Mine: the accent, with dark text (contrast above 7:1). Yours: grey. The bubble is how a person sees whose turn it is.
+        // A message that waits for the running turn ([queuedNow], read once for the list): its bubble says "Queued", and a tap
+        // takes it back to the box.
+        is ChatItem.User -> {
+            val failed = item.send == Send.Failed
+            Column(
+                Modifier.fillMaxWidth().let { m ->
+                    when {
+                        failed -> m.clickable(role = Role.Button, onClickLabel = "Send again") { mttyd.retry(item) }
+                        queuedNow != null -> m.clickable(role = Role.Button, onClickLabel = "Edit the queued message") { mttyd.takeBack(queuedNow) }
+                        else -> m
+                    }
+                },
+                horizontalAlignment = Alignment.End,
+            ) {
+            // The pictures show under the bubble, with no bubble around them (the user asked): those of the transcript, else those of
+            // a message on its way or queued.
+            val pics = images.ifEmpty { item.images }
+            val text = remember(item.text) { cleanPaste(item.text) }
+            // On the accent tint the default accent wash of a selection would vanish: a wash of the label colour shows.
+            androidx.compose.runtime.CompositionLocalProvider(LocalTextSelectionColors provides TextSelectionColors(p.label, p.label.copy(alpha = 0.3f))) {
+                // The reaction of the agent hangs from the lower edge of the bubble, near its right corner, as WhatsApp and Slack
+                // show it. It covers only the edge padding of the bubble, never the text, also on a bubble of one short word.
+                if (text.isNotBlank()) Box(Modifier.padding(bottom = if (reaction != null) REACTION_DROP else 0.dp)) {
+                    Box(Modifier.widthIn(max = 300.dp).popIn(popped).clip20().background(p.accent.copy(alpha = UiTokens.FILL)).animateContentSize(UiMotion.settle())) {
+                        SelectionContainer {
+                            Text(
+                                text, Modifier.padding(horizontal = UiTokens.margin, vertical = 10.dp),
+                                style = UiTokens.subhead, color = p.label, // the size of a reply
+                            )
+                        }
+                    }
+                    if (reaction != null) ReactionMark(reaction, reactionKey(item.key), p)
+                }
+                // The text first, the pictures under it (the user asked).
+                if (pics.isNotEmpty()) Box(Modifier.padding(top = if (text.isNotBlank()) 6.dp else 0.dp).popIn(popped)) { UiImageRow(pics, mttyd) }
+            }
+            // A clock while the message is on its way, a check when the window or its queue has it, then the time.
+            // A failed message is red and a tap sends it again.
+            val sending = item.send == Send.Sending || (item.send == null && item.id.startsWith(PENDING))
+            val error = MaterialTheme.colorScheme.error
+            Row(Modifier.padding(top = 2.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(
+                    when { failed -> Icons.Rounded.ErrorOutline; sending -> Icons.Rounded.Schedule; else -> Icons.Rounded.Done },
+                    null, Modifier.size(12.dp), tint = if (failed) error else p.secondary,
+                )
+                Text(
+                    when {
+                        failed -> "Not sent · tap to send again" + (item.error?.let { " · $it" } ?: "")
+                        queuedNow != null -> "Queued · tap to edit"
+                        sending -> "Sending"
+                        item.send == Send.Sent -> "Sent"
+                        else -> item.ts?.let { formatTime(it) } ?: "Delivered"
+                    },
+                    style = UiTokens.caption1, color = when { failed -> error; queuedNow != null -> p.accentText; else -> p.secondary },
+                )
+            }
+            }
+        }
+        is ChatItem.Reply -> splitReaction(item.text).takeIf { it.first != null && it.second.isBlank() }?.let { (r, _) ->
+            // A quick reaction of the agent: a small pill under your bubble, on its side.
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                Text(r!!, Modifier.popIn(popped).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.gap, vertical = 4.dp), style = UiTokens.body)
+            }
+        } ?: Column(Modifier.fillMaxWidth(LocalCardWidth.current), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // A quick reaction before the text sits on your message, not in this bubble.
+            val body = splitReaction(item.text).second
+            // A streaming reply shows at a steady pace (smoothReveal), for every agent; the final reply finishes it.
+            val shown = smoothReveal(ChatMotionMemory.rowKey(LocalChatSession.current, item.key), body, item.id == "live")
+            val live = item.id == "live" || shown.length < body.length
+            // Text goes in bubbles. Images go in their own row between them, with no bubble around them.
+            val parts = remember(shown) { replyParts(shown) }
+            parts.forEachIndexed { i, part -> when (part) {
+                is ReplyPart.Pictures -> Box(Modifier.popIn(popped)) { UiImageRow(part.srcs, mttyd, start = true) }
+                // The bubble is as wide as its text, up to the column (a code block or a table fills it).
+                is ReplyPart.Text -> Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp)) {
+                    // Inline code, file names and links take the accent,. The Glass theme keeps `primary` neutral for controls.
+                    // Remember the scheme: a new one on each recomposition rebuilt every reply on each key, keyboard frame and tool call.
+                    // One scheme while the theme and accent stay.
+                    val base = MaterialTheme.colorScheme
+                    val scheme = remember(base, p.accentText) { base.copy(primary = p.accentText) }
+                    // MaterialTheme sets the selection colours from `primary`: keep the neutral selection of the app theme.
+                    val selection = LocalTextSelectionColors.current
+                    MaterialTheme(colorScheme = scheme) {
+                        androidx.compose.runtime.CompositionLocalProvider(LocalTextSelectionColors provides selection) {
+                            SelectionContainer { Markdown(part.md, live = live && i == parts.lastIndex, selectable = false) }
+                        }
+                    }
+                }
+            } }
+            // The copy button and the time, under a finished reply.
+            if (item.id != "live") Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                UiCopy(body, p)
+                UiReadAloud(item.key, body, p, readAloud)
+                item.ts?.let { Text(formatTime(it), style = UiTokens.caption1, color = p.secondary) }
+            }
+        }
+        // What the agent writes between tool calls: shown whole, as a response, in the grey of the agent bubble (dimmer text: it is not the answer).
+        // With Settings, Appearance, Collapse thinking on, it folds into one row like a tool call.
+        is ChatItem.Thinking -> {
+            val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
+            val fold = rememberPref(prefs, COLLAPSE_THINKING) { it.getBoolean(COLLAPSE_THINKING, false) }
+            if (fold) Box(Modifier.popIn(popped)) { UiThinkingCapsule(item, thinkingLive || item.id == "live-think", p) }
+            else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp)) {
+                // Trimmed: the thinking text can end in blank lines.
+                SelectionContainer { Text(item.text.trim().ifBlank { "Thinking" }, style = UiTokens.subhead, color = p.secondary) }
+            } }
+        }
+        // A new call pops in, as a new bubble does.
+        is ChatItem.Tool -> Box(Modifier.popIn(popped)) { planSteps(item)?.let { UiPlanCard(it, p) } ?: UiToolCapsule(item, p) }
+        is ChatItem.Failure -> Text(item.text, style = UiTokens.subhead, color = Color(0xFFFF453A))
+        // A system line (a recap, a finished task, a scheduled prompt): a full message, in grey text, so it reads whole.
+        // A short line (a finished task) is a small grey caption, not a bubble. A recap or a long text reads whole, as below.
+        // A reaction of the agent to the line hangs from its lower edge, as on your bubble.
+        is ChatItem.Notice -> Box(Modifier.padding(bottom = if (reaction != null) REACTION_DROP else 0.dp)) {
+            if (item.task) UiTaskNotice(item, Modifier.popIn(popped), p)
+            else if (item.text.length <= 110) Text(item.text, Modifier.popIn(popped).padding(horizontal = 4.dp, vertical = if (reaction != null) 4.dp else 0.dp), style = UiTokens.caption1, color = p.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.06f)).padding(horizontal = UiTokens.margin, vertical = 10.dp)) {
+                Text(item.text, style = UiTokens.subhead, color = p.secondary)
+            } }
+            if (reaction != null) ReactionMark(reaction, reactionKey(item.key), p)
+        }
+        is ChatItem.Image -> UiUserImages(listOf(item.src), mttyd)
+    }
+}
+
+/**
+ * The folded thinking of the agent: one capsule like a tool call (the label, the first line, the line count). A tap opens the
+ * whole text, selectable. While the text still streams ([live]) the capsule shows its last 2 lines, so the newest thought shows.
+ */
+@Composable
+private fun UiThinkingCapsule(item: ChatItem.Thinking, live: Boolean, p: UiTokens.Palette) {
+    var open by remember(item.key) { mutableStateOf(false) }
+    val text = item.text.trim().ifBlank { "Thinking" }
+    val lines = remember(text) { text.lines().filter { it.isNotBlank() } }
+    val peek = if (live) lines.takeLast(THINK_LIVE_LINES).joinToString("\n") else lines.firstOrNull().orEmpty()
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, UiMotion.settle(), label = "thinkChevron")
+    Column(
+        Modifier.fillMaxWidth(LocalCardWidth.current).animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse())
+            .clip(if (open || live) RoundedCornerShape(UiTokens.groupRadius) else Corners.pill)
+            .background(p.label.copy(alpha = 0.08f)).heightIn(min = UiTokens.capsuleMin)
+            .padding(horizontal = UiTokens.margin, vertical = Space.sm),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        // Only the header folds the capsule: the open text takes a long press to select it.
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Close the thinking" else "Open the thinking") { open = !open }
+                .semantics { contentDescription = if (open) "Thinking, open" else "Thinking, folded" },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
+        ) {
+            Text("Thinking", style = UiTokens.subhead.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = p.label)
+            if (!open) Text(peek, Modifier.weight(1f), style = UiTokens.footnote, color = p.secondary, maxLines = if (live) THINK_LIVE_LINES else 1, overflow = TextOverflow.Ellipsis)
+            else Spacer(Modifier.weight(1f))
+            Text(if (lines.size == 1) "1 line" else "${lines.size} lines", style = UiTokens.caption1, color = p.secondary, maxLines = 1)
+            Icon(Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.toolIcon).graphicsLayer { rotationZ = turn }, tint = p.secondary)
+        }
+        if (open) SelectionContainer {
+            Text(text, Modifier.padding(top = Space.sm, bottom = Space.xs), style = UiTokens.subhead, color = p.secondary)
+        }
+    }
+}
+
+/** The lines of a live thinking that a folded capsule shows. */
+private const val THINK_LIVE_LINES = 2
+
+/**
+ * A task notification: a background task ended, or a monitor saw an event. Its own row, not a bubble: an icon that says how
+ * (green done, red failed, grey stopped, a bell for an event), the summary, and the event text in a code box.
+ */
+@Composable
+private fun UiTaskNotice(item: ChatItem.Notice, modifier: Modifier, p: UiTokens.Palette) {
+    val (icon, tint, said) = when (item.status) {
+        null, "" -> Triple(Icons.Rounded.Notifications, p.accent, "Event")
+        "completed" -> Triple(Icons.Rounded.CheckCircle, p.green, "Done")
+        "failed" -> Triple(Icons.Rounded.ErrorOutline, MaterialTheme.colorScheme.error, "Failed")
+        else -> Triple(Icons.Rounded.Stop, p.secondary, "Stopped")
+    }
+    Row(
+        modifier.fillMaxWidth(LocalCardWidth.current).clip(RoundedCornerShape(UiTokens.fieldRadius)).background(p.label.copy(alpha = 0.06f))
+            .semantics(mergeDescendants = true) {}.padding(horizontal = UiTokens.gap, vertical = Space.sm),
+        horizontalArrangement = Arrangement.spacedBy(Space.sm),
+    ) {
+        Icon(icon, said, Modifier.padding(top = 2.dp).size(16.dp), tint = tint)
+        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            Text(item.text, style = UiTokens.footnote, color = p.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            item.event?.let {
+                Text(
+                    it, Modifier.clip(RoundedCornerShape(Space.xs)).background(p.label.copy(alpha = 0.06f)).padding(horizontal = Space.sm, vertical = Space.xxs),
+                    style = UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = p.label, maxLines = 6, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** The reaction of the agent on a bubble: a small pill at the lower edge, near the right corner. Call it in the Box of the bubble. */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.ReactionMark(reaction: String, key: String, p: UiTokens.Palette) {
+    val session = LocalChatSession.current
+    val pop = remember(key) { ChatMotionMemory.firstPop(session, key) }
+    Text(
+        reaction,
+        Modifier.align(Alignment.BottomEnd).offset(x = -UiTokens.margin, y = REACTION_DROP).popIn(pop).clip(RoundedCornerShape(50))
+            .background(p.group).border(1.dp, p.content, RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 2.dp)
+            .semantics { contentDescription = "The agent reacted $reaction" },
+        style = UiTokens.subhead,
+    )
+}
+
+/**
+ * What Read Aloud needs, read once for a whole list of rows ([rememberReadAloud]): [dir] is the voice folder ("" with no voice),
+ * [speaking] is the key of the reply that plays now.
+ */
+@androidx.compose.runtime.Immutable
+internal data class ReadAloud(val dir: String, val speaking: String?) {
+    companion object { val Off = ReadAloud("", null) }
+}
+
+/** The voice of Settings, Voice (the set one, else the first found) and the reply that plays. One read for the list, not one per row. */
+@Composable
+internal fun rememberReadAloud(): ReadAloud {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val app = context.applicationContext as App
+    val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
+    val status by app.mttyd.voiceStatus.collectAsState()
+    val set = rememberPref(prefs, VoicePrefs.TTS_DIR) { it.getString(VoicePrefs.TTS_DIR, "").orEmpty() }
+    val speaking by app.speaker.speaking.collectAsState()
+    val dir = set.ifEmpty { status?.voices?.firstOrNull()?.dir.orEmpty() }
+    return remember(dir, speaking) { ReadAloud(dir, speaking) }
+}
+
+/** Read Aloud under a reply, when a voice is set or found (Settings, Voice): mttyd speaks it offline; a second tap stops it. */
+@Composable
+private fun UiReadAloud(key: String, text: String, p: UiTokens.Palette, readAloud: ReadAloud) {
+    val dir = readAloud.dir
+    if (!dir.startsWith("/")) return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val speaker = (context.applicationContext as App).speaker
+    val playing = readAloud.speaking == key
+    val label = if (playing) "Stop reading" else "Read aloud"
+    Box(
+        Modifier.pressScale().size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label) {
+            val speed = context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE).getFloat(VoicePrefs.TTS_SPEED, 1f)
+            if (playing) speaker.stop() else speaker.say(key, text, dir, speed)
+        }.semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.animation.Crossfade(playing, label = "readAloud") { on ->
+            Icon(if (on) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(16.dp), tint = p.secondary)
+        }
+    }
+}
+
+/** A small copy button under a reply: it puts the text on the clipboard. */
+@Composable
+private fun UiCopy(text: String, @Suppress("UNUSED_PARAMETER") p: UiTokens.Palette) {
+    CopyButton(text, "Copy the reply")
+}
+
+/** The ChatMotionMemory key of the reaction on the bubble of [rowKey]. */
+private fun reactionKey(rowKey: String) = "$rowKey:reaction"
+
+/**
+ * A new bubble grows in from 92 % with a small overshoot (a spring). With Reduce Motion it just appears. [newest] must be true
+ * only once for a row (ChatMotionMemory.firstPop): this state goes when the row leaves the screen.
+ */
+@Composable
+private fun Modifier.popIn(newest: Boolean): Modifier {
+    val reduced = Motion.reduced()
+    val scale = remember { androidx.compose.animation.core.Animatable(if (newest && !reduced) 0.92f else 1f) }
+    LaunchedEffect(Unit) { if (scale.value != 1f) scale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 500f)) }
+    return this.graphicsLayer { scaleX = scale.value; scaleY = scale.value; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f) }
+}
+
+private fun Modifier.clip20() = this.then(Modifier.clip(RoundedCornerShape(UiTokens.groupRadius)))
+
+/** The pictures of a message with no words, at the right, with no bubble around them. */
+@Composable
+private fun UiUserImages(srcs: List<String>, mttyd: Mttyd) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        UiImageRow(srcs, mttyd)
+    }
+}
+
+/**
+ * The images of one message. One image fits in a box of [Sizes.image] on each side and keeps its shape. Two or more are square
+ * thumbnails ([Sizes.thumbnail]) in one row, as many as fit the width; when more are left, the last thumbnail shows "+N" for the
+ * rest. A tap opens the viewer (zoom and drag), which holds every image of the chat, so the rest are a swipe away there.
+ * [start]: at the left, for the images of an agent reply; else at the right.
+ */
+@Composable
+internal fun UiImageRow(srcs: List<String>, mttyd: Mttyd, start: Boolean = false) {
+    val open = LocalOpenImage.current
+    val p = uiPalette()
+    val corner = RoundedCornerShape(UiTokens.groupRadius)
+    val gap = 6.dp
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = if (start) Alignment.CenterStart else Alignment.CenterEnd) {
+        val fit = ((maxWidth + gap) / (Sizes.thumbnail + gap)).toInt().coerceAtLeast(1)
+        val shown = if (srcs.size > fit) srcs.take(fit) else srcs
+        val rest = srcs.size - shown.size
+        // One picture is as wide as most of the chat, whatever the screen: the loading box has the shape the picture takes,
+        // so the row does not jump when the picture arrives (user, Read of an image, user bubble, reply).
+        val single = maxWidth * SINGLE_IMAGE_FRACTION
+        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            shown.forEachIndexed { i, src ->
+                val thumb = srcs.size > 1
+                val more = if (i == shown.lastIndex && rest > 0) rest + 1 else 0
+                val label = when { more > 0 -> "Open the images, $more more"; start -> "Image from the agent"; else -> "Image you sent" }
+                val tap = Modifier.clip(corner).clickable(role = Role.Button, onClickLabel = "Open the image") { open(src) }.semantics { contentDescription = label }
+                Box(if (thumb) Modifier.size(Sizes.thumbnail) else Modifier.sizeIn(maxWidth = single, maxHeight = single), contentAlignment = Alignment.Center) {
+                    when (val pic = rememberPic(mttyd, src)) {
+                        Pic.Loading -> Box((if (thumb) Modifier.fillMaxSize() else Modifier.width(single).aspectRatio(SINGLE_IMAGE_ASPECT)).clip(corner).background(p.label.copy(alpha = 0.08f)))
+                        is Pic.Failed -> Text("Cannot show the image", style = UiTokens.footnote, color = p.secondary)
+                        is Pic.Ready -> androidx.compose.foundation.Image(
+                            pic.bitmap, null, (if (thumb) Modifier.fillMaxSize() else Modifier).then(tap),
+                            contentScale = if (thumb) androidx.compose.ui.layout.ContentScale.Crop else androidx.compose.ui.layout.ContentScale.Fit,
+                        )
+                    }
+                    if (more > 0) Box(Modifier.matchParentSize().clip(corner).background(UiTokens.scrim), contentAlignment = Alignment.Center) {
+                        Text("+$more", style = UiTokens.title2, color = UiTokens.onScrim)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Ours: a single picture in the chat is this share of the chat width; its loading box is this shape (width / height). */
+private const val SINGLE_IMAGE_FRACTION = 0.7f
+private const val SINGLE_IMAGE_ASPECT = 4f / 3f
