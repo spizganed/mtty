@@ -437,8 +437,13 @@ pub async fn switch_account(hub: &Arc<Hub>, session: &str, win: &str, to: &str, 
         return Ok(());
     }
     let err = PathBuf::from(format!("{}.err", status_file(cfg, session, to).display()));
-    for _ in 0..16 {
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    // Ready: claude -p wrote its first stream-json line (the init event). A refused resume writes to .err and no stream.
+    let stream = PathBuf::from(format!("{}.stream", status_file(cfg, session, to).display()));
+    for _ in 0..80 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        if std::fs::metadata(&stream).is_ok_and(|m| m.len() > 0) {
+            break;
+        }
         let out = std::fs::read_to_string(&err).unwrap_or_default();
         if let Some(m) = RESUME_FAILED.find(&out) {
             eprintln!("mttyd: account switch: {}", m.as_str());
