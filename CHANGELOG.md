@@ -19,6 +19,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - Tapping a word in a reply opens the right file or project, also with a trailing period.
 - The Usage page no longer redraws every second.
 - The image viewer has glass buttons.
+- A chat bubble shows the icon of its project, or the agent face when the project has none.
 - pi and Oh My Pi chats run on a bridge built into mttyd (no Node script).
 - mttyd no longer cascades one crash into others through a locked mutex.
 - The terminal core, fastroot, agentADB and the X server source now live in this repo.
