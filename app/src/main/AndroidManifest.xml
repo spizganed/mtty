@@ -44,7 +44,6 @@
         android:name=".MainActivity"
         android:exported="true"
         android:launchMode="singleTop"
-        android:screenOrientation="portrait"
         android:windowSoftInputMode="adjustResize"
         android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|smallestScreenSize|density|uiMode">
       <intent-filter>

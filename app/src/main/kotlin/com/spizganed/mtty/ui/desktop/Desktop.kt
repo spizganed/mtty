@@ -526,7 +526,7 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
         while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
         val activity = c as? android.app.Activity
         activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        onDispose { activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+        onDispose { activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     }
     val focus = remember { FocusRequester() }
     val ime = LocalSoftwareKeyboardController.current

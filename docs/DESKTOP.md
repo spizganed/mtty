@@ -67,7 +67,7 @@ It is TCP, not a Unix socket: under fastroot a Unix socket client dies right aft
 - Two fingers drag: scroll. Two fingers tap: right click.
 - Three round buttons at the right edge: Close, the Android keyboard and the keys row (the one of the terminal, Settings, Terminal; Ctrl and Alt latch; a key holds down with the finger). The keyboard is a hidden text field.
 - A side button shows a gamepad with a camera drag (message `R` of `fb.py`).
-- The desktop opens in landscape only. It flips between the two landscape sides (`SCREEN_ORIENTATION_SENSOR_LANDSCAPE`), takes the screen size at open (RFB ExtendedDesktopSize) and goes back to portrait on close.
+- The desktop opens in landscape only. It flips between the two landscape sides (`SCREEN_ORIENTATION_SENSOR_LANDSCAPE`), takes the screen size at open (RFB ExtendedDesktopSize) and hands the orientation back to the phone (auto-rotate) on close.
 - Not done: open the keyboard when a text field gets focus (needs a focus signal from the guest, for example AT-SPI), and hardware keys.
 
 ## A desktop is a folder
