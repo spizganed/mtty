@@ -1146,8 +1146,17 @@ internal val MENU_TOP = 8.dp
  * sessions with a reply not seen yet, as an accent count.
  */
 @Composable
-fun GlassMenuIconButton(label: String, unread: Int, onClick: () -> Unit) {
-    Box {
+fun GlassMenuIconButton(label: String, unread: Int, onClick: () -> Unit, inDrawer: Boolean = false) {
+    val host = LocalOverlay.current
+    Box(
+        Modifier.graphicsLayer {
+            val a = if (inDrawer || host == null) 1f else (1f - host.backdrop * 2.5f).coerceIn(0f, 1f)
+            alpha = a
+            val s = 0.85f + 0.15f * a
+            scaleX = s
+            scaleY = s
+        },
+    ) {
         GlassIconButton(Icons.Rounded.Menu, if (unread == 0) label else "$label, $unread new", onClick)
         if (unread > 0) GlassCountBadge(unread, accent = true)
     }

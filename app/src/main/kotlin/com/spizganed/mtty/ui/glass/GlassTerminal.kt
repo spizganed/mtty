@@ -121,7 +121,7 @@ internal fun GlassSessionTop(
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GlassTokens.gap),
     ) {
         val swipe = with(LocalDensity.current) { GlassTokens.hit.toPx() }
-        if (onTab != null && tabs.isNotEmpty()) GlassMenuIconButton("Open sessions", unreadCount(tabs, current)) { drawer = true }
+        if (onTab != null && tabs.isNotEmpty()) GlassMenuIconButton("Open sessions", unreadCount(tabs, current), { drawer = true })
         leading()
         val barShape = RoundedCornerShape(12.dp)
         val barBorder = if (p.content.red < 0.5f) GlassTokens.sheetBorder else p.separator
@@ -310,7 +310,7 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                     LogoHead(22, p.label)
                     Text("mtty", Modifier.weight(1f), style = GlassTokens.title2, color = p.label)
                     GlassIconButton(Icons.Rounded.Search, "Search chats", { searching = !searching; if (!searching) query = "" }, tint = if (searching) p.accent else null)
-                    GlassMenuIconButton("Close menu", unreadCount(tabs, current), close)
+                    GlassMenuIconButton("Close menu", unreadCount(tabs, current), close, inDrawer = true)
                 }
                 if (searching) GlassSearchField(query, { query = it }, Modifier.padding(horizontal = GlassTokens.margin).padding(bottom = Space.sm), placeholder = "Search chats")
                 if (nav != null && !searching) DrawerShortcuts(nav, page, desktopRow, prefs, close)

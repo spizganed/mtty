@@ -6,6 +6,12 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 2.2.2
+
+- Drawer: the screen's menu button now fades out as the drawer slides in, so two menu buttons never show at once.
+- Chat: scrolled messages no longer bleed behind the floating top header bar.
+- Local Servers: added a "Stop All" button when two or more registered services are running.
+
 ## 2.2.1
 
 - Monitors, `sleep` / `time.sleep` / `timeout` waits, and any foreground tool running over 10 s now show in the monitor pill above the composer and on inline tool cards, with a live timer and expiry time when stated.

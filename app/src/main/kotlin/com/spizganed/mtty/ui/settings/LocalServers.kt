@@ -151,6 +151,7 @@ fun LocalServersDialog(servers: List<LocalServerEntry>, onClose: () -> Unit) {
     val p = glassPaletteOf()
     val context = LocalContext.current
     val services = (context.applicationContext as App).services
+    val stoppable = servers.filter { it.running && it.serviceId != null }
     LaunchedEffect(servers.isEmpty()) { if (servers.isEmpty()) onClose() }
     GlassAlert(
         onDismiss = onClose, title = { Text(if (servers.size == 1) "1 Local Server" else "${servers.size} Local Servers") },
@@ -181,6 +182,9 @@ fun LocalServersDialog(servers: List<LocalServerEntry>, onClose: () -> Unit) {
                 }
             }
         },
-        confirm = { GlassAlertButton("Close") { onClose() } }, dismiss = null,
+        confirm = { GlassAlertButton("Close") { onClose() } },
+        dismiss = if (stoppable.size >= 2) {
+            { GlassAlertButton("Stop All", destructive = true) { stoppable.forEach { services.stop(it.serviceId!!) } } }
+        } else null,
     )
 }

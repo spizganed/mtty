@@ -187,8 +187,9 @@ fun GlassChat(
         ) {
             GlassIconButton(Icons.Rounded.ArrowDownward, "Back to the newest message", { pinned = true; scrollScope.launch { list.animateScrollToItem(Int.MAX_VALUE) } })
         }
-        // The scroll edge effect under the bars (Apple: instead of a solid color under controls). The top one covers the whole top bar, so no text shows above the title.
-        val topFade = remember(p.content) { Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f))) }
+        // The scroll edge effect under the bars (Apple: instead of a solid color under controls). Opaque over the top bar so
+        // scrolled text never bleeds behind the floating header pill, then fades over the gap below it.
+        val topFade = remember(p.content) { Brush.verticalGradient(0f to p.content, 0.72f to p.content, 1f to p.content.copy(alpha = 0f)) }
         val bottomFade = remember(p.content) { Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content.copy(alpha = 0.85f))) }
         Box(Modifier.fillMaxWidth().height(topBar + GlassTokens.gap).align(Alignment.TopCenter).background(topFade))
         Box(Modifier.fillMaxWidth().height(bottomBar + GlassTokens.gap).align(Alignment.BottomCenter).background(bottomFade))
