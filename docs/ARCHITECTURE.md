@@ -1,6 +1,6 @@
 # Architecture
 
-How mtty is built: the parts, the main flows and the reasons. The terminal core has `term/docs/ARCHITECTURE.md`, fastroot has `tools/fastroot/docs/ARCHITECTURE.md`.
+How mtty is built: the parts, the main flows and the reasons. The terminal core has `packages/term/docs/ARCHITECTURE.md`, fastroot has `packages/fastroot/docs/ARCHITECTURE.md`.
 `docs/architecture.html` draws the same facts as a map: update it in the same commit. To find code, use `docs/CODEMAP.md`. For the messages, use `docs/PROTOCOL.md`.
 
 ## Overview
@@ -37,7 +37,7 @@ The Linux system is a real ARM64 distribution in the app folder. fastroot lets i
   - Node stays for `mttyd/pi-rpc-bridge.mjs` (pi and Oh My Pi chat only), the voice runners (sherpa-onnx, Doosha: `settings/voice.rs`), Playwright of `mtty-browser`, and the npm packages of the agents.
   - The protocol suite runs against a debug build with `MTTYD_BIN=mttyd-rs/target/debug/mttyd node ~/projects/agentADB/mtty/tests/run.mjs`.
 - **Harnesses**: Claude Code, Codex, OpenCode, pi, Oh My Pi, Antigravity, Hermes, Cursor, Grok, DeepSeek Harness, and a shell. A terminal window runs a plain terminal in a PTY host session. A chat-only window runs `claude -p` or a protocol bridge (`mttyd acp-bridge`, `mttyd/pi-rpc-bridge.mjs`) with no screen.
-- **Terminal core** (`term/`, Gradle module `:term`): one core, `GhosttyTerminal`, behind `TermCore`. `Term.kt` joins it to the mttyd link.
+- **Terminal core** (`packages/term/`, Gradle module `:term`): one core, `GhosttyTerminal`, behind `TermCore`. `Term.kt` joins it to the mttyd link.
 - **CLI tools** for agents: `mtty-svc`, `mtty-run`, `mtty-api`, `mtty-screen`, `mtty-delegate`, `mtty-browser` (`mttyd-rs/src/cli/`, links to the one `mttyd` binary). The first four open a WebSocket to mttyd. `mtty-delegate` runs another signed-in agent over a structured protocol (`claude -p`, `mttyd acp-bridge`, or `pi-rpc-bridge.mjs`) in its own process group (`delegates/engine.rs`) and writes its stream to `~/.local/share/mtty/delegates/<session>/`. Stopping a delegate sends `SIGTERM` to its process group, then `SIGKILL` after 2 s. `mtty-help` prints the guides in `mttyd/help/<topic>.md` (`cli/help.rs`). mttyd passes `mtty-svc`, `mtty-run`, and `mtty-api` to the app (`ApiCommand.kt`).
 - **Home screen**: `ServicesWidget.kt` and `ScriptsWidget.kt` (the files of `~/.shortcuts`). There is no start at boot (Play Protect).
 

@@ -1,6 +1,6 @@
 # Antigravity CLI (agy): notes for the chat view
 
-How mtty drives `agy`: the two ways to talk to it, sign-in and the chat bridge. Source: the official docs at antigravity.google/docs/cli (headless, ACP). `agy` 1.5.13 runs on fastroot (`tools/fastroot/docs/GAPS.md`). Sign-in: Google account (`oauth-personal`).
+How mtty drives `agy`: the two ways to talk to it, sign-in and the chat bridge. Source: the official docs at antigravity.google/docs/cli (headless, ACP). `agy` 1.5.13 runs on fastroot (`packages/fastroot/docs/GAPS.md`). Sign-in: Google account (`oauth-personal`).
 
 ## Two ways to drive it
 

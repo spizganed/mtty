@@ -9,7 +9,7 @@ The folder is outside the Linux system, so the logs stay when the system is brok
 |---|---|---|
 | `app.log` | the app (`Logs.kt`: `Logs.e`, `Logs.w`, `Logs.i`) | errors of the app, uncaught exceptions (with `Crashes.kt`), mttyd start and end |
 | `mttyd.log` | mttyd (its stdout and stderr; the app appends them, `Userland.startMttydOnce`) | everything mttyd prints: the start line, `fastnode:` lines and errors (`eprintln!`), as plain lines with no time or level |
-| `fastroot.log` | fastroot (`FR_LOG`, `fr_log` in `tools/fastroot/translate.c`) | each call that the app filter blocked (ENOSYS), each failed launch |
+| `fastroot.log` | fastroot (`FR_LOG`, `fr_log` in `packages/fastroot/translate.c`) | each call that the app filter blocked (ENOSYS), each failed launch |
 
 Settings, Errors and logs also reads `~/.config/mtty/errors.log` of the Linux system when the file exists. mttyd (Rust) does not write it.
 

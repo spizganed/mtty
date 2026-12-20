@@ -29,7 +29,7 @@ px 'apt-get -v | head -1; id -u'   # any shell line: quotes, pipes and $ pass as
 PX_DISTRO=debian PX_MODE=proot px 'uname -a'
 ```
 
-It runs the system as the app does: fastroot for `files/ubuntu`, through `tools/fastroot/bench/run-in.sh` of the mtty repo (copied to the cache of the app). `PX_RUNIN` names another copy of that script. Debug build only (run-as).
+It runs the system as the app does: fastroot for `files/ubuntu`, through `packages/fastroot/bench/run-in.sh` of the mtty repo (copied to the cache of the app). `PX_RUNIN` names another copy of that script. Debug build only (run-as).
 
 ## `tests/claude-canary.mjs`: a real Claude Code through mttyd
 

@@ -1,6 +1,6 @@
 # agentADB
 
-Lives in [github.com/spizganed/mtty](https://github.com/spizganed/mtty) under `tools/agentADB/`. The standalone repo is a read-only mirror; open issues and PRs at spizganed/mtty.
+Lives in [github.com/spizganed/mtty](https://github.com/spizganed/mtty) under `packages/agentADB/`. The standalone repo is a read-only mirror; open issues and PRs at spizganed/mtty.
 
 **Drive an Android app from the command line, on a phone that a person also uses.**
 

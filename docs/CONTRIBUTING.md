@@ -23,7 +23,7 @@ Open an [issue](https://github.com/spizganed/mtty/issues) with the Bug form. Giv
 - [HARNESSES.md](HARNESSES.md): what each agent can do, and how to give every agent the same features.
 - [DESIGN.md](DESIGN.md): the theme tokens and the UI rules.
 
-The terminal core (`term/`), fastroot (`tools/fastroot/`) and agentADB (`tools/agentADB/`) live in this repo. Send changes here. The standalone fastroot and agentADB repos are read-only mirrors.
+The terminal core (`packages/term/`), fastroot (`packages/fastroot/`) and agentADB (`packages/agentADB/`) live in this repo. Send changes here. The standalone fastroot and agentADB repos are read-only mirrors.
 
 ## Rules that matter
 

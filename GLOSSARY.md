@@ -37,7 +37,7 @@ The program that runs a Linux system on Android: fastroot.
 _Avoid_: runtime, emulator
 
 **Terminal core**:
-The part of the app that reads terminal output and keeps the screen state: libghostty-vt (`term/`).
+The part of the app that reads terminal output and keeps the screen state: libghostty-vt (`packages/term/`).
 _Avoid_: engine, emulator
 
 **User**:

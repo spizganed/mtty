@@ -58,7 +58,7 @@ Local fallback on `beta`. Takes the version from `VERSION` and the notes from it
 
 ## Mirrors
 
-`tools/fastroot/` and `tools/agentADB/` live in this repo. The repos `spizganed/fastroot` and `spizganed/agentADB` are read-only mirrors. With `--publish`, `scripts/release.sh` runs `git subtree split --prefix=<folder> HEAD` for each folder and pushes the result to `main` of its mirror. Only the local script does this: the Actions release pushes no mirrors, so run the script after an Actions release to update them. `term/` has no mirror: `spizganed/mtty-term` is archived. `tools/xvfb/` has none either: its releases still come from `spizganed/mtty-xvfb`, which `tools/fetch-xvfb.sh` downloads.
+`packages/fastroot/` and `packages/agentADB/` live in this repo. The repos `spizganed/fastroot` and `spizganed/agentADB` are read-only mirrors. With `--publish`, `scripts/release.sh` runs `git subtree split --prefix=<folder> HEAD` for each folder and pushes the result to `main` of its mirror. Only the local script does this: the Actions release pushes no mirrors, so run the script after an Actions release to update them. `packages/term/` has no mirror: `spizganed/mtty-term` is archived. `packages/xvfb/` has none either: its releases still come from `spizganed/mtty-xvfb`, which `tools/fetch-xvfb.sh` downloads.
 
 ## scripts/beta.sh
 

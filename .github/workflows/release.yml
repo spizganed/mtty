@@ -116,7 +116,7 @@ jobs:
           chmod 755 _native/mttyd-rs/target/aarch64-unknown-linux-musl/release/mttyd
           sh tools/fetch-mtty-sync.sh
           sh tools/fetch-xvfb.sh
-          make -C tools/fastroot install-app
+          make -C packages/fastroot install-app
           MTTYD_BIN="$PWD/_native/mttyd-rs/target/aarch64-unknown-linux-musl/release/mttyd" sh setup/pack-mttyd.sh
 
       - name: Configure release signing keystore

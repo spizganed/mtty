@@ -22,7 +22,7 @@ Some programs refuse or warn at uid 0. List built on 2026-11-10 from web results
 ## What `mtty-as-user` gives
 
 - A user with a home folder and the same files as root where the program needs them. Done: the app sets `/` to 0755 at each start.
-- `sudo` that works: done (setuid at `execve` in `tools/fastroot/translate.c`).
+- `sudo` that works: done (setuid at `execve` in `packages/fastroot/translate.c`).
 - A desktop session of that user: X auth and `XDG_RUNTIME_DIR` must belong to the user, or the program cannot open the screen.
 - One entry point for the agent too: done (`mtty-as-user <program>`, a line in the agent notes). Open: a desktop session of the user.
 

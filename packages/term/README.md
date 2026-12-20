@@ -1,6 +1,6 @@
 # mtty-term
 
-Lives in [github.com/spizganed/mtty](https://github.com/spizganed/mtty) under `term/`.
+Lives in [github.com/spizganed/mtty](https://github.com/spizganed/mtty) under `packages/term/`.
 
 The terminal core of [mtty](https://github.com/spizganed/mtty): an Android view on libghostty-vt (the VT core), and the
 key encoding. It is an Android library (Gradle module `:term`, package `com.spizganed.mtty.term`) with no import of app
@@ -8,7 +8,7 @@ code. New features come from the specs only (xterm ctlseqs, vt100.net, the Kitty
 
 ## Use and build
 
-This code builds only inside mtty: it is the folder `term/` and the Gradle module `:term`, used as
+This code builds only inside mtty: it is the folder `packages/term/` and the Gradle module `:term`, used as
 `implementation(project(":term"))`. The JNI shim of libghostty-vt (`tools/libghostty/` in mtty) and the script that
 makes the box drawing table (`tools/gen-box.py` in mtty) also live in mtty.
 

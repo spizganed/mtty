@@ -101,7 +101,7 @@ def main():
     for cp, b in zip(range(0x2580, 0x25A0), blocks):
         out.append(f'        intArrayOf({", ".join(map(str, b))}), // U+{cp:04X} {names[cp].lower()}')
     out += ['    )', '}', '']
-    dest = Path(__file__).resolve().parent.parent / 'app/src/main/kotlin/com/spizganed/mtty/term/BoxTable.kt'
+    dest = Path(__file__).resolve().parent.parent / 'packages/term/src/main/kotlin/com/spizganed/mtty/term/BoxTable.kt'
     dest.write_text('\n'.join(out))
     print(dest)
 

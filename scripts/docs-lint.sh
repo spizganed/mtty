@@ -29,8 +29,8 @@ for f in $([ -n "$DOCS_LINT_NO_PATHS" ] || echo $files); do
       *) continue ;;
     esac
     dir=$(dirname "$f")
-    # term/ and tools/<name>/ are projects with their own docs: their paths start at their own folder.
-    case "$f" in tools/*/*) proj=$(echo "$f" | cut -d/ -f1-2) ;; term/*) proj=term ;; *) proj=. ;; esac
+    # packages/<name>/ are projects with their own docs: their paths start at their own folder.
+    case "$f" in packages/*/*) proj=$(echo "$f" | cut -d/ -f1-2) ;; *) proj=. ;; esac
     if [ -e "$p" ] || [ -e "$dir/$p" ] || [ -e "$proj/$p" ]; then continue; fi
     case "$p" in */*) ;; *) printf '%s\n' "$tracked" | grep -q -E "(^|/)$(printf '%s' "$p" | sed 's/[.[\*^$/]/\\&/g')$" && continue ;; esac
     echo "docs-lint: $f: the path \`$t\` does not exist"

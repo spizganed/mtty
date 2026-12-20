@@ -82,4 +82,4 @@ Tests sit in the file of each module (`#[cfg(test)]`) or in a `tests.rs` beside 
 
 ## Other parts
 
-`term/` (Gradle module `:term`): `term/docs/ARCHITECTURE.md`. `tools/fastroot/`: `tools/fastroot/docs/ARCHITECTURE.md`. `tools/agentADB/`: `pp` (phone driver, `bin/pp`) and `pt` (mttyd test client, `mtty/`). `tools/xvfb/`: source of the native X server; `tools/fetch-xvfb.sh` downloads its built release. `setup/`: scripts (`pack-mttyd.sh` builds mttyd and copies it into the app).
+`packages/term/` (Gradle module `:term`): `packages/term/docs/ARCHITECTURE.md`. `packages/fastroot/`: `packages/fastroot/docs/ARCHITECTURE.md`. `packages/agentADB/`: `pp` (phone driver, `bin/pp`) and `pt` (mttyd test client, `mtty/`). `packages/xvfb/`: source of the native X server; `tools/fetch-xvfb.sh` downloads its built release. `setup/`: scripts (`pack-mttyd.sh` builds mttyd and copies it into the app).

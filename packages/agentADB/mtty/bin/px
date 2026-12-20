@@ -3,10 +3,10 @@
 #   px 'ls /root | head'     px 'tailscaled --version'
 # The command goes through base64, so quotes, pipes and $ work as you type them. Set PP_PKG for another app id.
 # It runs the system the way the app does: fastroot for files/ubuntu, through run-in.sh of the mtty repo
-# (tools/fastroot/bench/run-in.sh), copied to the cache of the app. PX_DISTRO=debian|fedora|arch and PX_MODE=proot pick
+# (packages/fastroot/bench/run-in.sh), copied to the cache of the app. PX_DISTRO=debian|fedora|arch and PX_MODE=proot pick
 # another system or the old engine. Was: proot on files/debian only, which the dev app no longer has.
 PKG=${PP_PKG:-com.spizganed.mtty.dev}
-RUNIN=${PX_RUNIN:-$HOME/projects/mtty/mtty/tools/fastroot/bench/run-in.sh}
+RUNIN=${PX_RUNIN:-$HOME/projects/mtty/mtty/packages/fastroot/bench/run-in.sh}
 [ -f "$RUNIN" ] || { echo "px: no run-in.sh at $RUNIN (set PX_RUNIN)" >&2; exit 1; }
 NLD=$(adb shell pm path "$PKG" | sed 's|package:||; s|/base.apk||' | tr -d '\r')/lib/arm64
 DISTRO=${PX_DISTRO:-}

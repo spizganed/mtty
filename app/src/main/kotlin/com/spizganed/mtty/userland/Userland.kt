@@ -191,7 +191,7 @@ class Userland(internal val context: Context) {
             done
             echo "Copying: ${'$'}*"
             # --hard-dereference stores each hard link as a file, symlinks stay links. fastroot keeps a hard link as a symlink
-            # to a hidden .l2s.* file (tools/fastroot/docs/GAPS.md): those helper files stay out.
+            # to a hidden .l2s.* file (packages/fastroot/docs/GAPS.md): those helper files stay out.
             if [ ${'$'}# -gt 0 ]; then
               # tar exits 1 when a file changed while it read it (an agent writes): the copy is still good. 2 and more fail.
               { r=0; tar --hard-dereference --exclude='.l2s.*' -cvf - "${'$'}@" || r=${'$'}?; [ ${'$'}r -le 1 ]; } | tar -xpf - -C /mnt/mtty-to
@@ -348,7 +348,7 @@ class Userland(internal val context: Context) {
         .firstOrNull { File(root(d), it).exists() }
 
     /**
-     * The command line that runs [cmd] in [d] under fastroot (tools/fastroot, tools/fastroot/docs/ARCHITECTURE.md).
+     * The command line that runs [cmd] in [d] under fastroot (packages/fastroot, packages/fastroot/docs/ARCHITECTURE.md).
      * [extra] are "host:guest" folders. Every system of [Distro] is glibc, so it has a loader.
      */
     internal fun linuxCmd(d: Distro, vararg cmd: String, extra: List<String> = emptyList()): List<String> {

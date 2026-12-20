@@ -19,7 +19,7 @@ import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
 
 /**
- * The stored owners of fastroot and the mark of a system that keeps the modes of its files (tools/fastroot/docs/GAPS.md).
+ * The stored owners of fastroot and the mark of a system that keeps the modes of its files (packages/fastroot/docs/GAPS.md).
  * fastroot keeps the owner that chown sets in the xattr user.fr.owner. A file with one has the shared group of the app
  * (all_aNNN) as its group. toybox tar keeps no xattrs, and TarExtract leaves owners out: a backup writes the stored owners
  * to a list in the system, and a restore puts them back.

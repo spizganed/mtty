@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build libghostty-vt and the JNI shim. Usage: build.sh android|host [WORKDIR]
 #   android: libmtty-vt.so for arm64 Android, into app/src/main/jniLibs/arm64-v8a (the app loads it).
-#   host:    libmtty-vt-host.so for arm64 glibc, into term/build/native (the JVM unit tests load it).
+#   host:    libmtty-vt-host.so for arm64 glibc, into packages/term/build/native (the JVM unit tests load it).
 # Runs on the phone (arm64 Linux). Needs curl, tar, unzip, python3, strip. About 700 MB download, 7 min for each target.
 set -euo pipefail
 WHAT=${1:?android|host}
@@ -67,7 +67,7 @@ if [ "$WHAT" = android ]; then
   EXTRA="-Wl,-z,max-page-size=16384"
 else
   JNI=$(find /usr/lib/jvm -name jni.h | head -1); JNID=$(dirname "$JNI")
-  DEST=$REPO/term/build/native; NAME=libmtty-vt-host.so; EXTRA=
+  DEST=$REPO/packages/term/build/native; NAME=libmtty-vt-host.so; EXTRA=
 fi
 mkdir -p "$DEST"
 "$ZIG" cc -target $TARGET -O2 -shared -fPIC -fvisibility=hidden -Wall -I $OUT/include -I "$JNID" -I "$JNID/linux" \

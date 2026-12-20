@@ -28,7 +28,7 @@ git merge-base --is-ancestor origin/main HEAD || { echo "origin/main has commits
 # The binaries that git does not hold: the pinned mtty sync and X server, the fastroot libraries.
 sh tools/fetch-mtty-sync.sh
 sh tools/fetch-xvfb.sh
-make -C tools/fastroot install-app
+make -C packages/fastroot install-app
 sh setup/pack-mttyd.sh
 sh gradlew assembleRelease
 APK="app/build/outputs/apk/release/mtty-$V.apk"
@@ -38,12 +38,13 @@ DMS=$(sh scripts/dex-metadata.sh "${APK%.apk}")
 printf '%s\n' "$NOTES" > app/build/release-notes.md
 # main is the stable branch: it moves to the released commit, only forward.
 if [ -z "$DRAFT" ]; then git push -q origin HEAD:refs/heads/main && git branch -f main HEAD; fi
-# fastroot and agentADB live in this repo; their own repos are read-only mirrors of the folders, pushed at each release.
-if [ -z "$DRAFT" ]; then
-  for m in tools/fastroot:fastroot tools/agentADB:agentADB; do
-    git push -q "https://github.com/spizganed/${m#*:}.git" "$(git subtree split -q --prefix="${m%%:*}" HEAD):refs/heads/main"
-  done
-fi
 # shellcheck disable=SC2086 # DMS holds one path a line, with no spaces
 gh release create "$TAG" "$APK" $DMS --repo "$REPO" --title "mtty $V" --notes-file app/build/release-notes.md --target "$(git rev-parse HEAD)" $DRAFT
+# fastroot and agentADB live in this repo; their own repos are read-only mirrors of the folders. Pushed after the release, so a mirror problem cannot stop it.
+if [ -z "$DRAFT" ]; then
+  for m in packages/fastroot:fastroot packages/agentADB:agentADB; do
+    sha=$(git subtree split -q --prefix="${m%%:*}" HEAD) && [ -n "$sha" ] || { echo "subtree split of ${m%%:*} failed: mirror ${m#*:} not pushed" >&2; exit 1; }
+    git push -q "https://github.com/spizganed/${m#*:}.git" "$sha:refs/heads/main"
+  done
+fi
 echo "Release $TAG made${DRAFT:+ as a draft}. Raise VERSION and add a CHANGELOG.md section for the next one."
