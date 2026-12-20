@@ -19,9 +19,9 @@ This file wins over `docs/LIQUID-GLASS.md` and `docs/APPLE-HIG.md` where they di
 ---
 
 ## 2. Navigation & Layout Hierarchy
-*   **Default Launch Screen:** Welcome (`GlassNewChat`)—never the legacy Chats list.
+*   **Default Launch Screen:** Welcome (`UiNewChat`)—never the legacy Chats list.
 *   **Top Bar Consistency:**
-    *   Top-level, Welcome, and Settings screens always use the 3-line Menu button (`GlassMenuIconButton`) on the left, not back arrows.
+    *   Top-level, Welcome, and Settings screens always use the 3-line Menu button (`UiMenuIconButton`) on the left, not back arrows.
     *   All floating top-bar pills share identical height (`44dp`) and vertical alignment.
     *   Chat message lists must apply `top contentPadding = topBarHeight + 12dp`.
     *   **No Terminal button in Chat:** Terminal lives exclusively in the Drawer shortcut grid.
@@ -35,10 +35,10 @@ This file wins over `docs/LIQUID-GLASS.md` and `docs/APPLE-HIG.md` where they di
 
 ## 3. Components & Density
 *   **Icon-First Pills:** Render `[Harness Icon] [Model Family Icon] ModelName` + compact effort tag (`min`/`low`/`med`/`high`/`xhigh`/`ultra`) or optional signal bars (configurable in Appearance alongside UI Scale).
-*   **Buttons:** Use flat tinted `GlassButton` (`glassButtonSurface`) across Settings—no circular `+` action buttons.
+*   **Buttons:** Use flat tinted `UiButton` (`uiButtonSurface`) across Settings—no circular `+` action buttons.
 *   **Subtitles:** Cap helper text on Settings, Agents, Models, and Tunnel rows to `maxLines = 1` with ellipsis. Remove copy that repeats the row title.
 *   **Models Screen:** All providers (`Claude Code`, `OpenCode`, `Codex`, `Antigravity`, `Oh My Pi`, `pi`) use the same collapsed provider row. OpenRouter-backed providers (`pi`, `Oh My Pi`) default to a **Curated** tab (**Top labs** and **Hide legacy** switches) with an **All** tab.
-*   **Thinking rows:** a full grey bubble; with Collapse thinking on (Appearance, off by default) a capsule like a tool call (`GlassThinkingCapsule`, `GlassTokens.capsuleMin`): label, first line (last 2 lines while live), line count; a tap opens it.
+*   **Thinking rows:** a full grey bubble; with Collapse thinking on (Appearance, off by default) a capsule like a tool call (`UiThinkingCapsule`, `UiTokens.capsuleMin`): label, first line (last 2 lines while live), line count; a tap opens it.
 *   **Subagents:** Show the Chat top-bar button only when the chat spawned ≥ 1 subagent; show numeric badge only while ≥ 1 are active.
 *   **Usage:** Keep the clock-face button (optional `%` inside the clock outline), **Edit** jiggle-to-reorder mode, Prompt Cache warmth + Cold-Cache Resume Warning, and wrap all rate/hint text inside `16dp` horizontal padding.
 
