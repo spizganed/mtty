@@ -46,7 +46,7 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `claude-accounts` | | Replies `claude-accounts`: `main` and the extra accounts, each with `harness` (`claude`, `claude_<id>`), `name`, `signedIn` |
 | `claude-account-add` | `name` | Makes an account: folder `~/.claude-<id>`, harness `claude_<id>`, stored in `~/.config/mtty/claude-accounts.json`. Every client gets `claude-accounts` |
 | `claude-account-remove` | `id` | Deletes the account and its folder (login and chats). Refused while a session of it runs |
-| `agent-key` | `id`, `key` | Saves the API key of an agent with no sign-in (`AGENT_KEYS`: DeepSeek Harness, `DEEPSEEK_API_KEY` in `~/.dsh/.env`, mode 600). Replies `agent-key` (`ok`, `error`), then `agents` |
+| `agent-key` | `id`, `key` | Saves the API key of an agent with no sign-in (`agent_key_info` in `agents/install.rs`: DeepSeek Harness, `DEEPSEEK_API_KEY` in `~/.dsh/.env`, mode 600). Replies `agent-key` (`ok`, `error`), then `agents` |
 | `projects` | | Replies `projects`: the folders in `~/projects`, newest first, each `{ name, path, git, modified, saved, icon? }` (`icon`: the picture file of the project, `settings/projecticon.rs`). A folder with no git of its own that holds git repos is a group: `path` is its main repo (the repo with the name of the folder, else the folder), `dir` is the folder, `repos` lists the other repos `{ name, path, git }` |
 | `project-new` | `name` | Makes `~/projects/<name>`. Replies `projects` |
 | `repos` | | Replies `repos`: the user's GitHub repos (`gh repo list`) |

@@ -9,7 +9,7 @@ decoders in `Mttyd.kt` and `StorageClient.kt`.
 | --- | --- | --- |
 | `system-update` | | Runs the update of the Linux system, then of each installed agent. Progress comes as `system` (running, line, step, steps, log). |
 | `agent-install`, `agent-remove` | `id` | Installs or removes one agent. Progress comes as `agents`. |
-| `agent-login-start` | `id`, `target`, `action` | Starts the sign-in of an agent (`AGENT_LOGIN`: Codex, Grok, Cursor, Antigravity, Hermes, Oh My Pi `pi`, pi `pimono`, OpenCode) or of a Claude Code account (`claude`, `claude_<id>`) in a terminal window, then sends `created` and `agent-login`. OpenCode takes the service as `target` and `login` or `logout` as `action`. |
+| `agent-login-start` | `id`, `target`, `action` | Starts the sign-in of an agent (`agent_login` in `agents/install.rs`: Codex, Grok, Cursor, Antigravity, Hermes, Oh My Pi `pi`, pi `pimono`, OpenCode) or of a Claude Code account (`claude`, `claude_<id>`) in a terminal window, then sends `created` and `agent-login`. OpenCode takes the service as `target` and `login` or `logout` as `action`. |
 | `oc-auth-list` | | Lists the OpenCode accounts: `ocauth-list`. |
 | `agy-usage` | | Runs `agy -p "/usage" --output-format json` and answers `agy-usage`. Also cached for `usage-all` and live chat usage. |
 | `agy-orchestrator` | | Reads Antigravity Orchestrator `planner` and `executor` from `~/.gemini/antigravity-cli/settings.json` and answers `agy-orchestrator`. |
