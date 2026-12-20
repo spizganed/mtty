@@ -6,6 +6,23 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 2.2.0
+
+- Landscape: the app follows the auto-rotate of the phone.
+- Antigravity: the context window shows from the first update of a turn, not only at its end, and new chats of a known model start at 0 %.
+- Antigravity: Gemini 4 and Gemini Helium models get proper names and the Gemini icon.
+- Antigravity: Usage shows the last known quota at once after a restart and refreshes in the background.
+- Antigravity: a reply no longer stays hidden while a background command of the agent runs.
+- A chat no longer loses its live reply after mttyd restarts or the chat reopens.
+- Your own text in the global AGENTS.md of Codex, OpenCode and pi stays: mtty keeps its notes in a marked block.
+- Switching the Claude account in a chat is faster.
+- Tapping a word in a reply opens the right file or project, also with a trailing period.
+- The Usage page no longer redraws every second.
+- The image viewer has glass buttons.
+- pi and Oh My Pi chats run on a bridge built into mttyd (no Node script).
+- mttyd no longer cascades one crash into others through a locked mutex.
+- The terminal core, fastroot, agentADB and the X server source now live in this repo.
+
 ## 2.1.0
 
 - Quit mtty: the Quit action of the notification, a new last row in Settings and an optional drawer shortcut end all sessions, servers and the Linux system, then close the app.
