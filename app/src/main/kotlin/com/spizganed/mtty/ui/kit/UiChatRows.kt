@@ -374,7 +374,7 @@ internal fun UiChatItem(
         // With Settings, Appearance, Collapse thinking on, it folds into one row like a tool call.
         is ChatItem.Thinking -> {
             val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
-            val fold = rememberPref(prefs, COLLAPSE_THINKING) { it.getBoolean(COLLAPSE_THINKING, true) }
+            val fold = rememberPref(prefs, COLLAPSE_THINKING) { it.getBoolean(COLLAPSE_THINKING, false) }
             if (fold) Box(Modifier.popIn(popped)) { UiThinkingCapsule(item, thinkingLive || item.id == "live-think", p) }
             else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp)) {
                 // Trimmed: the thinking text can end in blank lines.
