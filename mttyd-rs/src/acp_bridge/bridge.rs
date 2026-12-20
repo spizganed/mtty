@@ -790,14 +790,17 @@ impl B {
             }
             _ => {}
         }
-        // agy answers on its own when a subagent ends: text between turns, then a usage_update, and no turn end. And while a
-        // background command runs, session/prompt stays open after the reply. The bridge writes the text after a quiet
-        // IDLE_FLUSH_MS, also in a turn (a later chunk starts a new item), or at a usage_update between turns.
+        // agy answers on its own when a subagent ends: text between turns, then a usage_update, and no turn end. The bridge
+        // writes that text after a quiet IDLE_FLUSH_MS, or at the usage_update. In a turn a slow provider can pause mid-reply,
+        // so only a usage_update (agy sends it when its message ends) arms the quiet flush: while a background command runs,
+        // session/prompt stays open after the reply (a later chunk starts a new item). An agent with its own store writes
+        // the reply itself, maybe only at the turn end: its live text stays until then.
         if self.st(|s| !s.text.is_empty() || !s.thought.is_empty()) {
             let gn = self.st(|s| { s.idle_gen += 1; s.idle_gen });
-            if kind == "usage_update" && !self.st(|s| s.busy) {
+            let busy = self.st(|s| s.busy);
+            if kind == "usage_update" && !busy {
                 self.flush();
-            } else {
+            } else if !busy || (kind == "usage_update" && !self.notes_only) {
                 let me = Rc::clone(self);
                 spawn_local(async move {
                     tokio::time::sleep(Duration::from_millis(IDLE_FLUSH_MS)).await;

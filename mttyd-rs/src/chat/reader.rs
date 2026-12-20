@@ -64,6 +64,9 @@ pub struct Reader {
     usage_src_at: u64,
     hl_working: Option<String>,
     hl_live: Option<String>,
+    /// The text and thinking items after the last user message of a reset in this read: the store has them, so the live
+    /// text that one of them holds is not sent again (OpenCode resets on each change; a final reply plus "live" is a twin).
+    reset_tail: Vec<Value>,
     hl_start_error: Option<String>,
     turn_error: Option<Value>,
     /// The last usage message of the agent and the time of its numbers: a new poll answer sends it again with new limits.
@@ -153,7 +156,10 @@ impl Reader {
             if let Some(e) = &self.turn_error {
                 notes.push(e.clone());
             }
-            merge_by_time(items, &notes)
+            let items = merge_by_time(items, &notes);
+            let from = items.iter().rposition(|i| i["kind"] == "user").map_or(0, |p| p + 1);
+            self.reset_tail = items[from..].iter().filter(|i| i["kind"] == "text" || i["kind"] == "thinking").cloned().collect();
+            items
         } else {
             items
         };
@@ -296,15 +302,18 @@ impl Reader {
     }
 
     /// The live text, thinking and command output of the stream. It runs after the reads of the store: a reset there
-    /// drops every item in the app and in the replay log, "live" too, and clears `hl_live`, so this sends it again.
+    /// drops every item in the app and in the replay log, "live" too, and clears `hl_live`, so this sends it again, unless
+    /// the reset already holds that text.
     fn send_live(&mut self, cx: &Ctx, st: &StreamState, out: &mut Vec<Raw>) {
         let live_sig = format!("{}|{}|{:?}|{:?}", st.live.len(), st.think.len(), st.tool_live.as_ref().map(|t| &t.id), st.tool_live.as_ref().map(|t| t.text.len()));
+        let tail = std::mem::take(&mut self.reset_tail);
+        let stored = |kind: &str, live: &str| tail.iter().any(|i| i["kind"] == kind && i["text"].as_str().is_some_and(|t| t.contains(live.trim())));
         if self.hl_live.as_ref() != Some(&live_sig) {
             self.hl_live = Some(live_sig);
-            if !st.think.is_empty() {
+            if !st.think.is_empty() && !stored("thinking", &st.think) {
                 self.send(cx, json!({ "t": "chat", "items": [{ "id": "live-think", "kind": "thinking", "text": st.think }] }), out);
             }
-            if !st.live.is_empty() {
+            if !st.live.is_empty() && !stored("text", &st.live) {
                 self.send(cx, json!({ "t": "chat", "items": [{ "id": "live", "kind": "text", "text": st.live }] }), out);
             }
             // The output of a command that runs now: the result of its tool card, marked running, until the real result.
@@ -978,6 +987,29 @@ mod tests {
         assert_eq!(live_ids(&out), ["live"], "live follows the reset in the same read");
         out.clear();
         r.forget();
+        r.send_live(&cx, &st, &mut out);
+        assert_eq!(live_ids(&out), ["live"]);
+    }
+
+    /// OpenCode resets on each change of its database: a reset that already holds the final reply must not bring "live"
+    /// back after it (a twin bubble that nothing removes).
+    #[test]
+    fn a_reset_with_the_live_text_does_not_send_live_again() {
+        let cx = Ctx { home: PathBuf::new(), conf: PathBuf::new(), status: PathBuf::new() };
+        let st = StreamState { live: "Hello there".into(), ..Default::default() };
+        let mut r = Reader::default();
+        let mut out = vec![];
+        r.send_live(&cx, &st, &mut out);
+        assert_eq!(live_ids(&out), ["live"]);
+        out.clear();
+        let items = json!([{ "id": "u1", "kind": "user", "text": "hi" }, { "id": "a1", "kind": "text", "text": "Hello there\n" }]);
+        r.send(&cx, json!({ "t": "chat", "reset": true, "items": items, "available": true }), &mut out);
+        r.send_live(&cx, &st, &mut out);
+        assert!(live_ids(&out).is_empty(), "the store has the text");
+        // The same text in an older turn is no reason to skip it.
+        out.clear();
+        let items = json!([{ "id": "a0", "kind": "text", "text": "Hello there" }, { "id": "u1", "kind": "user", "text": "hi" }]);
+        r.send(&cx, json!({ "t": "chat", "reset": true, "items": items, "available": true }), &mut out);
         r.send_live(&cx, &st, &mut out);
         assert_eq!(live_ids(&out), ["live"]);
     }

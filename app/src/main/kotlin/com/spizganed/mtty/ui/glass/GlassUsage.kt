@@ -242,7 +242,8 @@ fun GlassUsage(usage: Usage?, chat: String, window: String? = null, history: Usa
                             }
                             .padding(horizontal = USAGE_ROW_PAD, vertical = GlassTokens.gap),
                     ) {
-                        UsageLive(b, usage, memory) { b, tick ->
+                        // A waiting row has no live numbers: usageBars would make it "0 of 0".
+                        UsageLive(b, usage.takeIf { b !in waiting }, memory) { b, tick ->
                             val high = b.warm == null && b.key != "memory" && b.percent >= GLASS_USAGE_HIGH
                             val fill = if (high) MaterialTheme.colorScheme.error else p.label
                             Row(verticalAlignment = Alignment.CenterVertically) {

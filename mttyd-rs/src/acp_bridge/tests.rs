@@ -512,3 +512,32 @@ createInterface({ input: process.stdin }).on('line', l => {
         assert_eq!(starts, 2, "the later chunk starts a new block");
     });
 }
+
+#[test]
+fn a_slow_reply_in_a_turn_stays_one_item() {
+    block(async {
+        let agent = tmp("acp-agent-").join("slow.mjs");
+        std::fs::write(&agent, r#"import { createInterface } from 'node:readline';
+const w = o => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
+const upd = u => w({ method: 'session/update', params: { sessionId: 's1', update: u } });
+createInterface({ input: process.stdin }).on('line', l => {
+  const m = JSON.parse(l);
+  if (m.method === 'initialize') w({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'slow' }, agentCapabilities: {} } });
+  else if (m.method === 'session/new') w({ id: m.id, result: { sessionId: 's1' } });
+  else if (m.method === 'session/prompt') {
+    upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '**Half' } });
+    setTimeout(() => upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' and half.**' } }), 1900);
+    setTimeout(() => w({ id: m.id, result: { stopReason: 'end_turn' } }), 2000);
+  } else if (m.id !== undefined && m.method) w({ id: m.id, result: {} });
+});
+"#).unwrap();
+        let b = start(&[("MTTY_AGY_COMMAND", &agent.to_string_lossy())]);
+        b.wait(is_init).await;
+        b.user("go slow");
+        b.wait(is_result).await;
+        let texts: Vec<Value> = b.lines("s1").iter().map(|l| if l["message"]["content"].is_string() { l["message"]["content"].clone() } else { l["message"]["content"][0]["text"].clone() }).collect();
+        assert_eq!(texts, ["go slow", "**Half and half.**"]);
+        let starts = b.count(|m| m["type"] == "stream_event" && m["event"]["type"] == "content_block_start");
+        assert_eq!(starts, 1, "a pause mid-reply does not split it");
+    });
+}
