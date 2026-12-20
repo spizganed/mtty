@@ -2,6 +2,7 @@
 //! Plain threads and std I/O only: the `mttyd delegate` command (no async runtime) and the daemon both use it.
 //! Port of delegates.js.
 
+use crate::util::LockExt;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use sha1::{Digest, Sha1};
@@ -650,7 +651,7 @@ impl Shared {
     /// Reads what the bridge wrote to its transcript since the last call into the log.
     fn pull(&self) {
         let Some(src) = &self.source else { return };
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock_ok();
         let raws = jsonl_tail(src, &mut st.tail);
         let mut lines = Vec::new();
         for raw in raws {
@@ -730,7 +731,7 @@ pub fn run_delegate(o: RunOpts) -> Result<Run, String> {
         Ok(c) => c,
         Err(e) => {
             let msg = e.to_string();
-            let mut st = sh.st.lock().unwrap();
+            let mut st = sh.st.lock_ok();
             if let Some(m) = st.meta.as_object_mut() {
                 m.extend([("done".to_string(), json!(true)), ("endedAt".into(), json!(now_ms())), ("error".into(), json!(msg.clone()))]);
             }
@@ -742,16 +743,16 @@ pub fn run_delegate(o: RunOpts) -> Result<Run, String> {
     let ch = &mut child;
     let pid = ch.id() as i32;
     {
-        let mut st = sh.st.lock().unwrap();
+        let mut st = sh.st.lock_ok();
         st.meta["pid"] = json!(pid);
         save_run_meta(&o.session, &mut st.meta, &o.root);
     }
     let stdin = Arc::new(Mutex::new(ch.stdin.take()));
-    if let Some(w) = stdin.lock().unwrap().as_mut() {
+    if let Some(w) = stdin.lock_ok().as_mut() {
         let _ = w.write_all(cmd.stdin.as_bytes());
     }
     if cmd.kind == "claude" {
-        stdin.lock().unwrap().take();
+        stdin.lock_ok().take();
     }
     let run = Run { pid, stopping: stopping.clone(), grace_ms: o.grace_ms, done: rx };
     let finished = Arc::new(AtomicBool::new(false));
@@ -778,7 +779,7 @@ pub fn run_delegate(o: RunOpts) -> Result<Run, String> {
             if n == 0 {
                 break;
             }
-            let mut st = err_sh.st.lock().unwrap();
+            let mut st = err_sh.st.lock_ok();
             st.stderr.push_str(&String::from_utf8_lossy(&buf[..n]));
             let len = st.stderr.chars().count();
             if len > 4000 {
@@ -810,7 +811,7 @@ pub fn run_delegate(o: RunOpts) -> Result<Run, String> {
             Err(_) => (Some(1), None),
         };
         done_sh.pull();
-        let mut st = done_sh.st.lock().unwrap();
+        let mut st = done_sh.st.lock_ok();
         if st.reply.is_empty() {
             st.reply = if !st.live.trim().is_empty() { st.live.trim().to_string() } else { st.live_last.trim().to_string() };
         }
@@ -864,7 +865,7 @@ fn signal_name(s: i32) -> String {
 fn out_sh_line(sh: &Arc<Shared>, stdin: &Arc<Mutex<Option<std::process::ChildStdin>>>, stopping: &Arc<AtomicBool>, grace: u64, pid: i32, line: &str) {
     if sh.kind == "claude" {
         let p = claude_stream_line(line);
-        let mut st = sh.st.lock().unwrap();
+        let mut st = sh.st.lock_ok();
         if let Some(m) = &p.model {
             sh.set_model(&mut st, m);
         }
@@ -881,7 +882,7 @@ fn out_sh_line(sh: &Arc<Shared>, stdin: &Arc<Mutex<Option<std::process::ChildStd
     }
     let typ = str_of(&o, "type");
     {
-        let mut st = sh.st.lock().unwrap();
+        let mut st = sh.st.lock_ok();
         if typ == "system" && !str_of(&o, "model").is_empty() {
             sh.set_model(&mut st, str_of(&o, "model"));
         }
@@ -899,13 +900,13 @@ fn out_sh_line(sh: &Arc<Shared>, stdin: &Arc<Mutex<Option<std::process::ChildStd
     // A question of the agent (a pi extension dialog, a permission): no one is there to answer it.
     if typ == "control_request" && o.get("request_id").is_some_and(|v| !v.is_null()) {
         let r = json!({ "type": "control_response", "response": { "request_id": o["request_id"], "response": { "behavior": "deny", "message": "A delegate cannot ask the user." } } });
-        if let Some(w) = stdin.lock().unwrap().as_mut() {
+        if let Some(w) = stdin.lock_ok().as_mut() {
             let _ = w.write_all(format!("{r}\n").as_bytes());
         }
     }
     if typ == "result" {
         let first = {
-            let mut st = sh.st.lock().unwrap();
+            let mut st = sh.st.lock_ok();
             if st.outcome.is_none() {
                 let err = if o.get("is_error").is_some_and(is_truthy) { Some(Some(str_of(&o, "result").trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Error".into())) } else { None };
                 st.outcome = Some(err);

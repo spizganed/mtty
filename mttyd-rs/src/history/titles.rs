@@ -3,6 +3,7 @@
 //! Port of titles.js and `queueTitles` of server.js. The title goes to session-titles.json (chat id to title), which
 //! History, Recent and the window read.
 
+use crate::util::LockExt;
 use super::env::Env;
 use crate::Hub;
 use regex::Regex;
@@ -49,7 +50,7 @@ fn kept(env: &Env) -> Value {
 static WRITE: Mutex<()> = Mutex::new(());
 
 fn save_title(env: &Env, id: &str, title: &str) {
-    let _g = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    let _g = WRITE.lock_ok();
     let mut all = kept(env);
     all[id] = json!(title);
     let _ = crate::util::write_atomic(&env.cache_dir().join("session-titles.json"), all.to_string().as_bytes());
@@ -74,7 +75,7 @@ pub fn queue_titles(hub: &Arc<Hub>, list: &[Value]) {
     let st = &hub.history.titles;
     let saved = kept(&env);
     let mut todo: Vec<(String, String)> = {
-        let tried = st.tried.lock().unwrap();
+        let tried = st.tried.lock_ok();
         list.iter()
             // An open chat (`open`) of any harness gets a title; History asks only for the harnesses without titles of their own.
             .filter(|h| h["open"].as_bool() == Some(true) || h["harness"].as_str().is_some_and(|k| TITLE_KINDS.contains(&k)))
@@ -88,7 +89,7 @@ pub fn queue_titles(hub: &Arc<Hub>, list: &[Value]) {
         return;
     }
     {
-        let mut busy = st.busy.lock().unwrap();
+        let mut busy = st.busy.lock_ok();
         if *busy {
             return;
         }
@@ -104,13 +105,13 @@ pub fn queue_titles(hub: &Arc<Hub>, list: &[Value]) {
         let account = env.claude_accounts().into_iter().find(|a| a.signed_in);
         if let Some(account) = account {
             for (id, first) in todo.drain(..) {
-                hub.history.titles.tried.lock().unwrap().insert(id.clone());
+                hub.history.titles.tried.lock_ok().insert(id.clone());
                 if let Some(t) = ask(&env, &account.harness, &first).await {
                     save_title(&env, &id, &t);
                 }
             }
         }
-        *hub.history.titles.busy.lock().unwrap() = false;
+        *hub.history.titles.busy.lock_ok() = false;
     });
 }
 

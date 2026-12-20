@@ -1,6 +1,7 @@
 //! The paths and the harness table that the readers of this module need. A `Env` is cheap to clone: it goes into the
 //! blocking jobs. Port of the path constants and the harness helpers of server.js (CONFIG_DIR, isClaude, kindOf, claudeAccounts ...).
 
+use crate::util::LockExt;
 use crate::Hub;
 use regex::Regex;
 use serde_json::Value;
@@ -273,7 +274,7 @@ pub fn codex_resume_file(home: &Path, id: &str) -> Option<PathBuf> {
     if id.is_empty() {
         return None;
     }
-    if let Some(p) = KNOWN.lock().unwrap().get_or_insert_with(Default::default).get(id) {
+    if let Some(p) = KNOWN.lock_ok().get_or_insert_with(Default::default).get(id) {
         if p.exists() {
             return Some(p.clone());
         }
@@ -291,7 +292,7 @@ pub fn codex_resume_file(home: &Path, id: &str) -> Option<PathBuf> {
     let mut found = None;
     walk(&home.join(".codex/sessions"), 0, &format!("{id}.jsonl"), &mut found);
     if let Some(p) = &found {
-        KNOWN.lock().unwrap().get_or_insert_with(Default::default).insert(id.to_string(), p.clone());
+        KNOWN.lock_ok().get_or_insert_with(Default::default).insert(id.to_string(), p.clone());
     }
     found
 }

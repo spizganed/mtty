@@ -1,6 +1,7 @@
 //! Antigravity: the usage card (`agy usage --json`) and the Orchestrator settings (planner and executor).
 //! The poll keeps the five-hour and weekly numbers for the Usage page of the history module.
 
+use crate::util::LockExt;
 use super::{conf_home, run_out};
 use crate::acp_bridge::agy_usage_json;
 use crate::{Config, Hub};
@@ -22,7 +23,7 @@ const ACTIVE_POLL_MS: i64 = 60_000;
 pub async fn usage(hub: &Hub, force: bool) -> Value {
     let cfg = &hub.cfg;
     {
-        let mut p = hub.agents.agy.lock().unwrap();
+        let mut p = hub.agents.agy.lock_ok();
         if p.busy {
             return match &p.raw {
                 Some(r) => with_ok(r.clone()),
@@ -43,7 +44,7 @@ pub async fn usage(hub: &Hub, force: bool) -> Value {
     let parsed = agy_usage_json(&out);
     let now = crate::util::now_ms() as i64;
     let reply = {
-        let mut p = hub.agents.agy.lock().unwrap();
+        let mut p = hub.agents.agy.lock_ok();
         p.busy = false;
         p.next = now + ACTIVE_POLL_MS;
         if parsed["ok"] == json!(true) {
@@ -64,7 +65,7 @@ pub async fn usage(hub: &Hub, force: bool) -> Value {
 /// Hands the poll state to the Usage page (`usage-all`), with the login state of now.
 fn share_plan(hub: &Hub) {
     let signed = signed_in(&hub.cfg);
-    let p = hub.agents.agy.lock().unwrap();
+    let p = hub.agents.agy.lock_ok();
     crate::history::set_agy_plan(hub, crate::history::AgyPlan { signed_in: signed, data: p.data.clone(), stale: !p.fresh, at: p.at });
 }
 
@@ -90,7 +91,7 @@ pub async fn poll_plan(hub: &Arc<Hub>, force: bool) {
         let rows = hub.sessions().await;
         let ag = |r: &&Value| r["window"] == json!("antigravity");
         let (busy, open) = (rows.iter().filter(ag).any(|r| r["busy"] == json!(true)), rows.iter().any(|r| ag(&r)));
-        let p = hub.agents.agy.lock().unwrap();
+        let p = hub.agents.agy.lock_ok();
         (busy && (crate::util::now_ms() as i64) >= p.next) || (p.at == 0 && open)
     };
     if due {

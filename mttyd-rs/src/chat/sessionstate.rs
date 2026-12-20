@@ -1,6 +1,7 @@
 //! The state that the chat keeps for each session: the queue file, the drain rule, the send chain, the cid matcher and the
 //! maps that live on after a restart. Port of sessionstate.js.
 
+use crate::util::LockExt;
 use super::headless::truthy;
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared};
@@ -124,11 +125,11 @@ impl SendChain {
     where
         F: std::future::Future<Output = Result<(), String>> + Send + 'static,
     {
-        let mut inflight = self.inflight.lock().unwrap();
+        let mut inflight = self.inflight.lock_ok();
         if let Some(j) = cid.and_then(|c| inflight.get(c)) {
             return (j.clone(), true);
         }
-        let mut chains = self.chains.lock().unwrap();
+        let mut chains = self.chains.lock_ok();
         let prev = chains.get(session).cloned();
         let job: Job = async move {
             if let Some(p) = prev {
@@ -150,7 +151,7 @@ impl SendChain {
         tokio::spawn(async move {
             let _ = j.await;
             if let Some(c) = c {
-                inflight.lock().unwrap().remove(&c);
+                inflight.lock_ok().remove(&c);
             }
         });
         (job, false)
@@ -158,12 +159,12 @@ impl SendChain {
 
     #[cfg(test)]
     pub fn inflight(&self, cid: &str) -> bool {
-        self.inflight.lock().unwrap().contains_key(cid)
+        self.inflight.lock_ok().contains_key(cid)
     }
 
     /// A session that ends forgets its chain.
     pub fn forget(&self, session: &str) {
-        self.chains.lock().unwrap().remove(session);
+        self.chains.lock_ok().remove(session);
     }
 }
 
@@ -404,8 +405,8 @@ mod tests {
         let log: &'static Mutex<Vec<String>> = Box::leak(Box::default());
         let busy: &'static Mutex<bool> = Box::leak(Box::default());
         let job = |text: &'static str, ms: u64| async move {
-            let b = std::mem::replace(&mut *busy.lock().unwrap(), true);
-            log.lock().unwrap().push(format!("s:{text}:{}", if b { "saw busy" } else { "idle" }));
+            let b = std::mem::replace(&mut *busy.lock_ok(), true);
+            log.lock_ok().push(format!("s:{text}:{}", if b { "saw busy" } else { "idle" }));
             nap(ms).await;
             Ok(())
         };
@@ -417,7 +418,7 @@ mod tests {
         let _ = a.await;
         let _ = b.await;
         nap(10).await;
-        assert_eq!(*log.lock().unwrap(), vec!["s:one:idle", "s:two:saw busy"]);
+        assert_eq!(*log.lock_ok(), vec!["s:one:idle", "s:two:saw busy"]);
         assert!(!chain.inflight("c1"));
         let (bad, joined) = chain.send("s", Some("c3"), async { Err("no".to_string()) });
         assert!(!joined);

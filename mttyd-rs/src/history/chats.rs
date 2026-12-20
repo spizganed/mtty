@@ -1,6 +1,7 @@
 //! The saved chats of every agent: the list for History, the preview, the search and the size. Port of chatFiles, chatHistory,
 //! chatHead, claudeTitle, withOpenCodeChats, hermesChats, agyChats, peekChat, searchChats and chatSize of server.js.
 
+use crate::util::LockExt;
 use super::db::{oc_session_table, with_db};
 use super::env::{BRIDGE_AGENTS, Env, LIST_AGENTS, pi_files};
 use super::items::codex_hidden;
@@ -244,7 +245,7 @@ static TITLES_CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(std::path::Pat
 
 pub fn saved_titles_file(path: &std::path::Path) -> Value {
     let stamp = crate::util::file_stamp(path);
-    let mut g = TITLES_CACHE.get_or_init(|| std::sync::Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = TITLES_CACHE.get_or_init(|| std::sync::Mutex::new(None)).lock_ok();
     if let Some((p, s, v)) = g.as_ref() {
         if p == path && *s == stamp {
             return v.clone();
@@ -258,7 +259,7 @@ pub fn saved_titles_file(path: &std::path::Path) -> Value {
 
 pub fn saved_title_of(path: &std::path::Path, id: &str) -> Option<String> {
     let stamp = crate::util::file_stamp(path);
-    let mut g = TITLES_CACHE.get_or_init(|| std::sync::Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = TITLES_CACHE.get_or_init(|| std::sync::Mutex::new(None)).lock_ok();
     let map = match g.as_ref() {
         Some((p, s, v)) if p == path && *s == stamp => v,
         _ => {
@@ -424,7 +425,7 @@ pub fn chat_history(env: &Env, index_mem: &std::sync::Mutex<Option<Value>>, limi
     let unique = chat_files(env);
     let index_file = env.cache_dir().join("history-index.json");
     let old = {
-        let mut g = index_mem.lock().unwrap();
+        let mut g = index_mem.lock_ok();
         g.get_or_insert_with(|| crate::util::read_json(&index_file)).clone()
     };
     let mut index = serde_json::Map::new();
@@ -471,7 +472,7 @@ pub fn chat_history(env: &Env, index_mem: &std::sync::Mutex<Option<Value>>, limi
     let index = Value::Object(index);
     let _ = std::fs::create_dir_all(env.cache_dir());
     if crate::util::write_atomic(&index_file, index.to_string().as_bytes()).is_ok() {
-        *index_mem.lock().unwrap() = Some(index);
+        *index_mem.lock_ok() = Some(index);
     }
     list
 }

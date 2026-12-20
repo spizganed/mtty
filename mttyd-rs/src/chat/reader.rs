@@ -2,6 +2,7 @@
 //! It makes the app messages (chat, usage, working) of the feed. A terminal window is a plain terminal: it has no chat.
 //! Port of `reader`, limitOf, rememberLimits, accountLimits, liveTitle of server.js.
 
+use crate::util::LockExt;
 use super::attachments::{SentState, window_key, with_sent_images};
 use super::headless::{StreamState, plain_error};
 use super::items::{Images, chat_items};
@@ -444,7 +445,7 @@ impl Reader {
     /// finished items. The database is cheap to read; the CLI is not, so it runs apart and the next look takes its answer.
     fn read_opencode(&mut self, cx: &Ctx, cwd: &str, id: Option<&str>, out: &mut Vec<Raw>) {
         let Some(id) = id else { return };
-        let answer = self.oc.inbox.lock().unwrap().take();
+        let answer = self.oc.inbox.lock_ok().take();
         if let Some(r) = answer {
             self.oc.running = false;
             match r {
@@ -496,7 +497,7 @@ impl Reader {
                         Ok(Err(e)) => Err(e.to_string()),
                         Err(_) => Err("opencode session export timed out".to_string()),
                     };
-                    *inbox.lock().unwrap() = Some(r);
+                    *inbox.lock_ok() = Some(r);
                 });
             }
         }
@@ -819,7 +820,7 @@ fn load_windows(cache: &mut Option<(PathBuf, crate::util::FileStamp, Value)>, f:
 
 /// Adds known windows (`(model id, size)`) that the file does not have yet. A window from a turn end stays the truth.
 pub fn seed_windows(status: &std::path::Path, pairs: impl IntoIterator<Item = (String, f64)>) {
-    let mut cache = WINDOWS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = WINDOWS_CACHE.lock_ok();
     let f = windows_file(status);
     let mut known = load_windows(&mut cache, &f);
     let mut changed = false;
@@ -837,7 +838,7 @@ pub fn seed_windows(status: &std::path::Path, pairs: impl IntoIterator<Item = (S
 /// The context window of each model, from the last turn end that named it. A chat-only session learns its window only at
 /// the end of a turn: until then this file gives it, so the context ring shows from the first reply.
 fn model_windows(status: &std::path::Path, model_usage: Option<&Value>) -> Value {
-    let mut cache = WINDOWS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = WINDOWS_CACHE.lock_ok();
     let f = windows_file(status);
     let mut known = load_windows(&mut cache, &f);
     let mut changed = false;

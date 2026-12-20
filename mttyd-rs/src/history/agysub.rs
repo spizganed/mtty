@@ -7,6 +7,7 @@
 //!   its parent a system message: "Subagent <sub id> has gone idle. This was the subagent's most recent response: <text>".
 //! - `logs/transcript.jsonl`: the steps (SYSTEM_MESSAGE, PLANNER_RESPONSE with content, thinking and tool_calls, ERROR_MESSAGE).
 
+use crate::util::LockExt;
 use super::items::AgyTranscript;
 use super::timeutil::parse_ts;
 use regex::Regex;
@@ -59,7 +60,7 @@ static CACHE: Mutex<Option<HashMap<String, HashMap<PathBuf, Cached>>>> = Mutex::
 /// The message and subagent files of agy never change once written, so each is read and parsed once. Size and mtime guard
 /// against a rewrite. A file that does not parse (maybe half written) is not cached.
 fn scoped<T>(key: String, f: impl FnOnce(&mut dyn FnMut(&Path) -> Option<Value>) -> T) -> T {
-    let mut prev = CACHE.lock().unwrap().get_or_insert_with(HashMap::new).remove(&key).unwrap_or_default();
+    let mut prev = CACHE.lock_ok().get_or_insert_with(HashMap::new).remove(&key).unwrap_or_default();
     let mut next: HashMap<PathBuf, Cached> = HashMap::new();
     let out = {
         let mut read = |file: &Path| -> Option<Value> {
@@ -79,7 +80,7 @@ fn scoped<T>(key: String, f: impl FnOnce(&mut dyn FnMut(&Path) -> Option<Value>)
         f(&mut read)
     };
     if !next.is_empty() {
-        CACHE.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, next);
+        CACHE.lock_ok().get_or_insert_with(HashMap::new).insert(key, next);
     }
     out
 }

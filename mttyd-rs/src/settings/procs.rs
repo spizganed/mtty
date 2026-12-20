@@ -5,6 +5,7 @@
 //! as the first ones for the kernel OOM killer, stops a build daemon that is idle, and acts before Android kills the app for
 //! low memory. Port of procs.js.
 
+use crate::util::LockExt;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
@@ -164,7 +165,7 @@ fn fixed() -> &'static Mutex<HashMap<String, Fixed>> {
 pub fn read_procs(proc: &str) -> Vec<Proc> {
     let mut out = Vec::new();
     let mut live: HashSet<String> = HashSet::new();
-    let mut cache = fixed().lock().unwrap();
+    let mut cache = fixed().lock_ok();
     for pid in crate::util::safe_list(Path::new(proc)).into_iter().filter(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_digit())) {
         let Some(stat) = read(format!("{proc}/{pid}/stat")) else { continue };
         let s = parse_stat(&stat);

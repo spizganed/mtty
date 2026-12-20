@@ -1,6 +1,7 @@
 //! The phone as MCP tools for `mtty-api mcp` (stdio). Port of mcp-phone.mjs. The tool table and the shape of the answers are
 //! in `settings::phone` (one copy, also served over `POST /mcp`); this file is the blocking JSON-RPC loop of the stdio server.
 
+use crate::util::LockExt;
 use crate::settings::phone::{agent_name, call_result, initialize_result, tool_call, tools_list_result, unknown_tool};
 use serde_json::{Value, json};
 
@@ -14,14 +15,14 @@ pub fn handle(msg: &Value, api: &dyn Fn(&str, &str, &str) -> Value, agent: &std:
     let error = |code: i64, message: String| Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }));
     match method {
         "initialize" => {
-            *agent.lock().unwrap() = agent_name(params["clientInfo"].get("name").and_then(Value::as_str).unwrap_or(""));
+            *agent.lock_ok() = agent_name(params["clientInfo"].get("name").and_then(Value::as_str).unwrap_or(""));
             result(initialize_result(&params))
         }
         "ping" => result(json!({})),
         "tools/list" => result(tools_list_result()),
         "tools/call" => {
             let Some((cmd, text)) = tool_call(&params) else { return error(-32602, unknown_tool(&params)) };
-            let from = agent.lock().unwrap().clone();
+            let from = agent.lock_ok().clone();
             result(call_result(&api(&cmd, &text, &from)))
         }
         _ => error(-32601, format!("Unknown method: {method}")),

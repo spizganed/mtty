@@ -1,5 +1,6 @@
 //! Helpers of the settings parts: running programs, JSON text, JavaScript-like coercions.
 
+use crate::util::LockExt;
 use anyhow::{Result, anyhow};
 use serde::Serialize;
 use serde_json::Value;
@@ -71,7 +72,7 @@ pub async fn capture(cmd: &str, args: &[&str], input: Option<&str>, env: &[(&str
                 if n == 0 {
                     break;
                 }
-                b.lock().unwrap().extend_from_slice(&chunk[..n]);
+                b.lock_ok().extend_from_slice(&chunk[..n]);
             }
         }));
     }
@@ -83,7 +84,7 @@ pub async fn capture(cmd: &str, args: &[&str], input: Option<&str>, env: &[(&str
                 if n == 0 {
                     break;
                 }
-                b.lock().unwrap().extend_from_slice(&chunk[..n]);
+                b.lock_ok().extend_from_slice(&chunk[..n]);
             }
         }));
     }
@@ -94,7 +95,7 @@ pub async fn capture(cmd: &str, args: &[&str], input: Option<&str>, env: &[(&str
     for r in readers {
         let _ = r.await;
     }
-    let text = String::from_utf8_lossy(&buf.lock().unwrap()).trim().to_string();
+    let text = String::from_utf8_lossy(&buf.lock_ok()).trim().to_string();
     Cap { code: status.ok().and_then(|s| s.code()).unwrap_or(-1), text }
 }
 

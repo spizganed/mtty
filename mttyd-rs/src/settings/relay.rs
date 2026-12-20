@@ -2,6 +2,7 @@
 //! the MCP server. A request without `req` comes from the CLI; the answer with `req` comes from the app.
 //! Port of those parts of server.js.
 
+use crate::util::LockExt;
 use super::State;
 use crate::{Hub, Link, Out, Sender};
 use serde_json::{Map, Value, json};
@@ -85,18 +86,18 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> bool {
     match t {
         "svc" => {
             if let Some(req) = has_req(m) {
-                if let Some(w) = st.relays.svc.lock().unwrap().remove(&req) {
+                if let Some(w) = st.relays.svc.lock_ok().remove(&req) {
                     w.send(retype(m, "svc-res"));
                 }
                 return true;
             }
             let req = st.svc_seq.fetch_add(1, Ordering::SeqCst) + 1;
-            st.relays.svc.lock().unwrap().insert(req, Waiter::link(&l.tx));
+            st.relays.svc.lock_ok().insert(req, Waiter::link(&l.tx));
             // The app answers when the service really started or stopped: a stop can wait 5 s, a restart 10 s.
             let hub = l.hub.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_secs(20)).await;
-                if let Some(w) = hub.settings.relays.svc.lock().unwrap().remove(&req) {
+                if let Some(w) = hub.settings.relays.svc.lock_ok().remove(&req) {
                     w.send(json!({ "t": "svc-res", "req": req, "ok": false, "error": NO_ANSWER }));
                 }
             });
@@ -105,7 +106,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> bool {
         }
         "api" => {
             if let Some(req) = has_req(m) {
-                if let Some(w) = st.relays.api.lock().unwrap().remove(&req) {
+                if let Some(w) = st.relays.api.lock_ok().remove(&req) {
                     w.send(retype(m, "api-res"));
                 }
                 return true;
@@ -117,7 +118,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> bool {
                 return false;
             }
             let req = st.api_seq.fetch_add(1, Ordering::SeqCst) + 1;
-            st.relays.api.lock().unwrap().insert(req, Waiter::link(&l.tx));
+            st.relays.api.lock_ok().insert(req, Waiter::link(&l.tx));
             arm_api_timeout(&l.hub, req, cmd == "dialog");
             // from: the agent that asks (MCP); session: its chat. The app names both when the call asks the user or reads the location.
             let from: String = m.get("from").and_then(Value::as_str).unwrap_or("").chars().take(40).collect();
@@ -127,7 +128,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> bool {
         "run" => {
             if let Some(req) = has_req(m) {
                 let next = {
-                    let mut g = st.relays.run.lock().unwrap();
+                    let mut g = st.relays.run.lock_ok();
                     match g.get_mut(&req) {
                         Some(w) if m.get("done").is_some_and(super::mcpconf::truthy) => g.remove(&req).map(|w| w.tx),
                         Some(w) => {
@@ -151,7 +152,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> bool {
                 return true;
             }
             let req = st.run_seq.fetch_add(1, Ordering::SeqCst) + 1;
-            st.relays.run.lock().unwrap().insert(req, RunWait { tx: l.tx.downgrade(), last: Instant::now() });
+            st.relays.run.lock_ok().insert(req, RunWait { tx: l.tx.downgrade(), last: Instant::now() });
             // The app may never answer (it closed, or hangs): a quiet run ends after 15 minutes.
             watch_run_idle(&l.hub, req);
             // The CLI closing the link cancels the run.
@@ -162,11 +163,11 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> bool {
                     if weak.upgrade().is_none_or(|t| t.is_closed()) {
                         break;
                     }
-                    if !hub.settings.relays.run.lock().unwrap().contains_key(&req) {
+                    if !hub.settings.relays.run.lock_ok().contains_key(&req) {
                         return;
                     }
                 }
-                if hub.settings.relays.run.lock().unwrap().remove(&req).is_some() {
+                if hub.settings.relays.run.lock_ok().remove(&req).is_some() {
                     hub.broadcast(json!({ "t": "run", "req": req, "cancel": true })).await;
                 }
             });
@@ -183,7 +184,7 @@ fn arm_api_timeout(hub: &Arc<Hub>, req: u64, dialog: bool) {
     let secs = if dialog { 310 } else { 18 };
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(secs)).await;
-        if let Some(w) = hub.settings.relays.api.lock().unwrap().remove(&req) {
+        if let Some(w) = hub.settings.relays.api.lock_ok().remove(&req) {
             w.send(json!({ "t": "api-res", "req": req, "ok": false, "error": NO_ANSWER }));
         }
     });
@@ -194,7 +195,7 @@ fn watch_run_idle(hub: &Arc<Hub>, req: u64) {
     let hub = hub.clone();
     tokio::spawn(async move {
         loop {
-            let idle = match hub.settings.relays.run.lock().unwrap().get(&req) {
+            let idle = match hub.settings.relays.run.lock_ok().get(&req) {
                 Some(w) => w.last.elapsed(),
                 None => return, // the run is done or cancelled
             };
@@ -203,7 +204,7 @@ fn watch_run_idle(hub: &Arc<Hub>, req: u64) {
                 continue;
             }
             let w = {
-                let mut g = hub.settings.relays.run.lock().unwrap();
+                let mut g = hub.settings.relays.run.lock_ok();
                 // Output may have come since the look above.
                 if g.get(&req).is_some_and(|w| w.last.elapsed() >= RUN_IDLE) { g.remove(&req) } else { None }
             };
@@ -225,7 +226,7 @@ pub async fn phone_api(hub: &Arc<Hub>, cmd: &str, text: &str, from: &str, sessio
     let st = &hub.settings;
     let req = st.api_seq.fetch_add(1, Ordering::SeqCst) + 1;
     let (tx, rx) = oneshot::channel();
-    st.relays.api.lock().unwrap().insert(req, Waiter::Once(tx));
+    st.relays.api.lock_ok().insert(req, Waiter::Once(tx));
     arm_api_timeout(hub, req, cmd == "dialog");
     hub.broadcast(json!({ "t": "api", "req": req, "cmd": cmd, "text": text, "from": from.chars().take(40).collect::<String>(), "session": session })).await;
     rx.await.unwrap_or_else(|_| json!({ "ok": false, "error": NO_ANSWER }))

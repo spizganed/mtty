@@ -30,6 +30,7 @@ pub mod titles;
 pub mod usage;
 pub mod usagehistory;
 
+use crate::util::LockExt;
 use crate::{Hub, Link};
 use anyhow::Result;
 use env::Env;
@@ -128,7 +129,7 @@ async fn with_external(hub: &Arc<Hub>, list: Vec<Value>) -> Vec<Value> {
 /// the host sessions. A shell window is no root: a `claude` that the user starts in it is not the agent of a mtty chat. Kept
 /// for 2 s: History and the session list both ask.
 pub async fn external_now(hub: &Arc<Hub>) -> Arc<HashMap<String, Outside>> {
-    if let Some((at, m)) = hub.history.external.lock().unwrap().as_ref() {
+    if let Some((at, m)) = hub.history.external.lock_ok().as_ref() {
         if at.elapsed() < Duration::from_secs(2) {
             return m.clone();
         }
@@ -146,7 +147,7 @@ pub async fn external_now(hub: &Arc<Hub>) -> Arc<HashMap<String, Outside>> {
         external::external_chats(&dirs, &roots, &shells, std::path::Path::new("/proc"))
     }).await;
     let map = Arc::new(map);
-    *hub.history.external.lock().unwrap() = Some((Instant::now(), map.clone()));
+    *hub.history.external.lock_ok() = Some((Instant::now(), map.clone()));
     map
 }
 
@@ -181,7 +182,7 @@ fn limits_file(env: &Env) -> std::path::PathBuf {
 
 /// The last limits of each account, kept on disk: a chat only window writes no status line file, and a restart of mttyd keeps them.
 pub fn kept_limits(hub: &Hub) -> Value {
-    let mut g = hub.history.limits.lock().unwrap();
+    let mut g = hub.history.limits.lock_ok();
     g.get_or_insert_with(|| { let v = crate::util::read_json(&limits_file(&Env::of(hub))); if v.is_object() { v } else { json!({}) } }).clone()
 }
 
@@ -194,9 +195,9 @@ pub fn remember_limits(hub: &Hub, harness: &str, five: &Value, seven: &Value, at
     let env = Env::of(hub);
     // The writers of limits.json take turns, and each one takes its copy of the limits in its turn: a write of an older
     // copy never comes after a write of a newer one (the poll runs for each account at the same time).
-    let mut last = hub.history.limits_written.lock().unwrap();
+    let mut last = hub.history.limits_written.lock_ok();
     let snapshot = {
-        let mut g = hub.history.limits.lock().unwrap();
+        let mut g = hub.history.limits.lock_ok();
         let all = g.get_or_insert_with(|| {
             let v = crate::util::read_json(&limits_file(&env));
             if v.is_object() { v } else { json!({}) }
@@ -252,9 +253,9 @@ pub fn account_limits(hub: &Hub, harness: &str, except: Option<&std::path::Path>
 pub fn plan_view(hub: &Hub, harness: &str) -> Option<(Option<Value>, i64, bool)> {
     // Antigravity has its own poll (agents::agy).
     if harness == "antigravity" {
-        return hub.history.agy_plan.lock().unwrap().as_ref().map(|p| (p.data.clone(), p.at, p.stale));
+        return hub.history.agy_plan.lock_ok().as_ref().map(|p| (p.data.clone(), p.at, p.stale));
     }
-    let g = hub.history.plan.lock().unwrap();
+    let g = hub.history.plan.lock_ok();
     let s = g.get(harness)?.state.as_ref()?;
     Some((s.data.clone(), s.at, s.stale))
 }
@@ -266,7 +267,7 @@ pub fn plan_version(hub: &Hub) -> u64 {
 
 /// The agents module hands over the Antigravity plan usage (its own poll) for the Usage page.
 pub fn set_agy_plan(hub: &Hub, plan: AgyPlan) {
-    let old = hub.history.agy_plan.lock().unwrap().replace(plan.clone());
+    let old = hub.history.agy_plan.lock_ok().replace(plan.clone());
     // A new answer (or a failed one) changes what a usage message shows: each reader sends its usage again.
     if old.as_ref().is_none_or(|o| o.at != plan.at || o.stale != plan.stale) {
         hub.history.plan_version.fetch_add(1, Ordering::Relaxed);
@@ -277,7 +278,7 @@ pub fn set_agy_plan(hub: &Hub, plan: AgyPlan) {
 /// Polls the usage API for one account. The token is read inside `planusage::fetch_plan_usage` and goes nowhere else.
 async fn poll_plan_usage(hub: &Arc<Hub>, harness: &str) {
     let old = {
-        let mut g = hub.history.plan.lock().unwrap();
+        let mut g = hub.history.plan.lock_ok();
         let e = g.entry(harness.to_string()).or_default();
         if e.busy {
             return;
@@ -290,7 +291,7 @@ async fn poll_plan_usage(hub: &Arc<Hub>, harness: &str) {
     impl Drop for Busy<'_> {
         fn drop(&mut self) {
             if self.2 {
-                if let Some(e) = self.0.history.plan.lock().unwrap_or_else(|e| e.into_inner()).get_mut(self.1) {
+                if let Some(e) = self.0.history.plan.lock_ok().get_mut(self.1) {
                     e.busy = false;
                 }
             }
@@ -301,7 +302,7 @@ async fn poll_plan_usage(hub: &Arc<Hub>, harness: &str) {
     let (status, data) = blocking(move || planusage::fetch_plan_usage(&dir, &planusage::call_usage_api)).await;
     let next = planusage::poll_step(old.as_ref(), status, data, crate::util::now_ms() as i64);
     {
-        let mut g = hub.history.plan.lock().unwrap();
+        let mut g = hub.history.plan.lock_ok();
         g.insert(harness.to_string(), PollEntry { state: Some(next.clone()), busy: false });
         busy.2 = false; // the entry says it already; a new poll may run from now on
     }
@@ -331,7 +332,7 @@ async fn poll_plan_all(hub: &Arc<Hub>, force: bool) {
     let env = Env::of(hub);
     let now = crate::util::now_ms() as i64;
     for a in blocking(move || env.claude_accounts()).await {
-        let due = hub.history.plan.lock().unwrap().get(&a.harness).and_then(|e| e.state.as_ref().map(|s| s.next)).unwrap_or(0);
+        let due = hub.history.plan.lock_ok().get(&a.harness).and_then(|e| e.state.as_ref().map(|s| s.next)).unwrap_or(0);
         if a.signed_in && (force || now >= due) {
             let h = hub.clone();
             tokio::spawn(async move { poll_plan_usage(&h, &a.harness).await });
@@ -351,7 +352,7 @@ async fn usage_all(hub: &Arc<Hub>) -> Vec<Value> {
     let _ = tokio::time::timeout(USAGE_ALL_WAIT, async { futures_util::future::join(futures_util::future::join_all(tasks), agy).await }).await;
     let kept = kept_limits(hub);
     let mut list: Vec<Value> = accounts.iter().map(|a| {
-        let poll = hub.history.plan.lock().unwrap().get(&a.harness).and_then(|e| e.state.clone());
+        let poll = hub.history.plan.lock_ok().get(&a.harness).and_then(|e| e.state.clone());
         let k = &kept[&a.harness];
         let pdata = poll.as_ref().and_then(|p| p.data.clone());
         let data = pdata.clone().unwrap_or_else(|| k.clone());
@@ -360,7 +361,7 @@ async fn usage_all(hub: &Arc<Hub>) -> Vec<Value> {
             "windows": pdata.as_ref().map(|d| d["windows"].clone()).filter(|w| w.is_array()).unwrap_or(json!([])),
             "at": poll.as_ref().map(|p| p.at).filter(|a| *a != 0).or(k["at"].as_i64()).unwrap_or(0) })
     }).collect();
-    let agy = hub.history.agy_plan.lock().unwrap().clone();
+    let agy = hub.history.agy_plan.lock_ok().clone();
     if let Some(a) = agy.filter(|a| a.signed_in || a.data.is_some()) {
         let d = a.data.clone().unwrap_or(Value::Null);
         list.push(json!({ "harness": "antigravity", "agent": "antigravity", "name": "Antigravity", "signedIn": a.signed_in, "stale": a.stale || a.data.is_none(),

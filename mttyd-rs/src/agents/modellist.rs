@@ -1,6 +1,7 @@
 //! The model lists of the agents as the app shows them (`models`, modelList of server.js): one adapter for each kind.
 //! A list is `{ list, efforts, ready, info? }`; the handler adds `t` and `harness`.
 
+use crate::util::LockExt;
 use super::claude;
 use super::commands::{Adapter, CODEX_EFFORTS, OC_EFFORTS, PI_EFFORTS, adapter_of, codex_own_models, omp_sh, pimono_sh};
 use super::models::{acp_model_label, parse_pi_model_table};
@@ -118,7 +119,7 @@ pub async fn go_models(hub: &Arc<Hub>) -> Vec<Value> {
 async fn go_models_list(hub: &Arc<Hub>) -> Vec<Value> {
     let cfg = &hub.cfg;
     {
-        let mut c = hub.agents.caches.lock().unwrap();
+        let mut c = hub.agents.caches.lock_ok();
         if !c.go_loaded {
             c.go_loaded = true;
             let saved = read_json(&go_cache_file(cfg));
@@ -171,10 +172,10 @@ async fn go_models_list(hub: &Arc<Hub>) -> Vec<Value> {
         if !list.is_empty() {
             let at = crate::util::now_ms();
             let _ = write_atomic(&go_cache_file(cfg), json!({ "at": at, "list": list }).to_string().as_bytes());
-            hub.agents.caches.lock().unwrap().go = Some((at, list));
+            hub.agents.caches.lock_ok().go = Some((at, list));
         }
     }
-    hub.agents.caches.lock().unwrap().go.as_ref().map(|(_, l)| l.clone()).unwrap_or_else(go_fallback)
+    hub.agents.caches.lock_ok().go.as_ref().map(|(_, l)| l.clone()).unwrap_or_else(go_fallback)
 }
 
 const OR_FIRST: [&str; 5] = ["poolside/laguna-s-2.1:free", "cohere/north-mini-code:free", "poolside/laguna-xs-2.1:free", "liquid/lfm-2.5-2.6b:free", "google/gemma-4-31b-it:free"];
@@ -184,7 +185,7 @@ const OR_CHEAP: [&str; 1] = ["liquid/lfm-2.5-24b-a2b"];
 /// The coding models come first, then the biggest context. Cached for an hour.
 async fn or_models(hub: &Arc<Hub>) -> Vec<Value> {
     {
-        let c = hub.agents.caches.lock().unwrap();
+        let c = hub.agents.caches.lock_ok();
         if let Some((at, list)) = &c.or {
             if at.elapsed() < Duration::from_secs(3600) && !list.is_empty() {
                 return list.clone();
@@ -210,16 +211,16 @@ async fn or_models(hub: &Arc<Hub>) -> Vec<Value> {
             let per = num(m, "prompt").unwrap_or(0.0) * 1e6;
             list.push(json!({ "id": m["id"], "name": format!("{} (paid)", strip_free(m["name"].as_str().unwrap_or(""))), "group": "Cheap", "note": format!("${per:.2} per million tokens in · {}", ctx(m)), "usable": true }));
         }
-        hub.agents.caches.lock().unwrap().or = Some((Instant::now(), list));
+        hub.agents.caches.lock_ok().or = Some((Instant::now(), list));
     }
-    hub.agents.caches.lock().unwrap().or.as_ref().map(|(_, l)| l.clone()).unwrap_or_default()
+    hub.agents.caches.lock_ok().or.as_ref().map(|(_, l)| l.clone()).unwrap_or_default()
 }
 
 /// The models OpenCode can use with the accounts that are connected: `opencode models`, one "provider/model" id on each
 /// line. It is slow (seconds), so the answer is kept for 2 minutes; a finished sign-in clears it.
 async fn oc_model_ids(hub: &Arc<Hub>) -> Option<Vec<String>> {
     {
-        let c = hub.agents.caches.lock().unwrap();
+        let c = hub.agents.caches.lock_ok();
         if let Some((at, ids)) = &c.oc_ids {
             if at.elapsed() < Duration::from_secs(120) {
                 return Some(ids.clone());
@@ -229,10 +230,10 @@ async fn oc_model_ids(hub: &Arc<Hub>) -> Option<Vec<String>> {
     if let Some(out) = run_out("sh", &["-c", &format!("{OC_PATH}; opencode models 2>/dev/null")], Duration::from_secs(45)).await {
         let ids: Vec<String> = out.1.lines().map(str::trim).filter(|l| l.contains('/') && !l.starts_with('/') && !l.contains(char::is_whitespace) && l.split('/').next().is_some_and(|p| !p.is_empty() && p.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.' || c == '-'))).map(str::to_string).collect();
         if !ids.is_empty() {
-            hub.agents.caches.lock().unwrap().oc_ids = Some((Instant::now(), ids));
+            hub.agents.caches.lock_ok().oc_ids = Some((Instant::now(), ids));
         }
     }
-    hub.agents.caches.lock().unwrap().oc_ids.as_ref().map(|(_, i)| i.clone())
+    hub.agents.caches.lock_ok().oc_ids.as_ref().map(|(_, i)| i.clone())
 }
 
 fn oc_group(p: &str) -> String {
@@ -325,16 +326,16 @@ fn acp_info(kind: &str) -> &'static str {
 async fn memo_models(hub: &Arc<Hub>, name: &'static str, mono: bool) -> Vec<Value> {
     let _g = hub.agents.memo_lock.lock().await;
     {
-        let c = hub.agents.caches.lock().unwrap();
+        let c = hub.agents.caches.lock_ok();
         if let Some((at, gen_, list)) = c.memo.get(name) {
             if *gen_ == c.gen_ && at.elapsed() < Duration::from_secs(600) {
                 return list.clone();
             }
         }
     }
-    let gen_ = hub.agents.caches.lock().unwrap().gen_;
+    let gen_ = hub.agents.caches.lock_ok().gen_;
     let list = if mono { pimono_models_now(&hub.cfg).await } else { pi_models_now(&hub.cfg).await };
-    let mut c = hub.agents.caches.lock().unwrap();
+    let mut c = hub.agents.caches.lock_ok();
     if !list.is_empty() {
         c.memo.insert(name, (Instant::now(), gen_, list.clone()));
     } else {

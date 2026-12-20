@@ -30,6 +30,7 @@ mod transcript;
 mod usage;
 mod watch;
 
+use crate::util::LockExt;
 use crate::util::{now_ms, read_json, s, write_atomic};
 use crate::{Hub, Link, Out, Sender};
 use anyhow::{Result, anyhow, bail};
@@ -427,7 +428,7 @@ impl std::ops::DerefMut for Guard<'_> {
 
 /// The chat state, made on first use from the paths of the hub.
 pub(crate) fn lock(hub: &Hub) -> Guard<'_> {
-    let mut g: MutexGuard<'_, Option<Inner>> = hub.chat.inner.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g: MutexGuard<'_, Option<Inner>> = hub.chat.inner.lock_ok();
     if g.is_none() {
         *g = Some(Inner::new(&hub.cfg.home, &hub.cfg.conf, &hub.cfg.status));
     }

@@ -1,6 +1,7 @@
 //! Projects, the system update, the Tools page, the /tmp clean loop, the process rules and the work at the start of mttyd.
 //! Port of those parts of server.js.
 
+use crate::util::LockExt;
 use super::common::{RunOpts, capture, num, run, run_simple};
 use super::installed::{Probe, agent_installed};
 use super::storage::{first_version, is_newer};
@@ -208,14 +209,14 @@ pub struct Sys {
 }
 
 pub fn system_state(hub: &Hub) -> Value {
-    let s = hub.settings.sys.lock().unwrap();
+    let s = hub.settings.sys.lock_ok();
     json!({ "t": "system", "running": s.running, "line": if s.running { s.line.clone() } else { String::new() }, "error": s.error, "step": if s.running { s.step } else { 0 }, "steps": if s.running { s.steps } else { 0 }, "log": s.log })
 }
 
 /// Update everything in the Linux system: the distro packages, then each installed agent.
 pub async fn system_update(hub: &Arc<Hub>) {
     {
-        let mut s = hub.settings.sys.lock().unwrap();
+        let mut s = hub.settings.sys.lock_ok();
         if s.running {
             return;
         }
@@ -226,12 +227,12 @@ pub async fn system_update(hub: &Arc<Hub>) {
     let (script, labels) = update_script(&have, &Installs { opencode_install: OPENCODE_INSTALL, omp_install: OMP_INSTALL, npm: NPM, pi_pkg: PI_PKG });
     // pacman and dnf have one step, apt two: count the steps of the package manager in use.
     let apt = capture("sh", &["-c", "command -v apt-get"], None, &[]).await.code == 0;
-    hub.settings.sys.lock().unwrap().steps = step_count(&labels, apt);
+    hub.settings.sys.lock_ok().steps = step_count(&labels, apt);
     let spawned = Command::new("sh").args(["-c", &script]).env("NO_COLOR", "1").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true).spawn();
     let mut child = match spawned {
         Ok(c) => c,
         Err(e) => {
-            *hub.settings.sys.lock().unwrap() = Sys { error: Some(e.to_string()), ..Default::default() };
+            *hub.settings.sys.lock_ok() = Sys { error: Some(e.to_string()), ..Default::default() };
             hub.broadcast(system_state(hub)).await;
             return;
         }
@@ -248,9 +249,9 @@ pub async fn system_update(hub: &Arc<Hub>) {
                     break;
                 }
                 let last = {
-                    let mut g = out.lock().unwrap();
+                    let mut g = out.lock_ok();
                     let ended = g.0.push(&String::from_utf8_lossy(&b[..n]));
-                    let mut s = hub.settings.sys.lock().unwrap();
+                    let mut s = hub.settings.sys.lock_ok();
                     if !s.running {
                         continue;
                     }
@@ -262,7 +263,7 @@ pub async fn system_update(hub: &Arc<Hub>) {
                 if last.is_empty() {
                     continue;
                 }
-                hub.settings.sys.lock().unwrap().line = last.chars().take(120).collect();
+                hub.settings.sys.lock_ok().line = last.chars().take(120).collect();
                 // Many lines come at once: tell the app at most 4 times a second.
                 if !timer.swap(true, Ordering::SeqCst) {
                     let (hub, timer) = (hub.clone(), timer.clone());
@@ -279,9 +280,9 @@ pub async fn system_update(hub: &Arc<Hub>) {
     for r in readers {
         let _ = r.await;
     }
-    let last = out.lock().unwrap().1.clone();
+    let last = out.lock_ok().1.clone();
     {
-        let mut s = hub.settings.sys.lock().unwrap();
+        let mut s = hub.settings.sys.lock_ok();
         s.running = false;
         s.error = if status.ok().and_then(|s| s.code()) == Some(0) { None } else { Some(if last.is_empty() { "The update failed".into() } else { last }) };
     }
@@ -355,7 +356,7 @@ fn claude_signed_in(config_dir: &Path) -> bool {
 }
 
 pub async fn tool_agent_info(hub: &Arc<Hub>, id: &str, fresh: bool) -> Value {
-    if let Some((at, v)) = hub.settings.tool_memo.lock().unwrap().get(id) {
+    if let Some((at, v)) = hub.settings.tool_memo.lock_ok().get(id) {
         if !fresh && crate::util::now_ms() - at < 600_000 {
             return v.clone();
         }
@@ -376,7 +377,7 @@ pub async fn tool_agent_info(hub: &Arc<Hub>, id: &str, fresh: bool) -> Value {
     let version = first_version(&ver);
     let latest = first_version(&newest);
     let info = json!({ "kind": "agent", "id": id, "version": version, "latest": latest, "update": is_newer(latest.as_deref(), version.as_deref()), "signedIn": tool_signed_in(home, id), "bytes": bytes });
-    hub.settings.tool_memo.lock().unwrap().insert(id.to_string(), (crate::util::now_ms(), info.clone()));
+    hub.settings.tool_memo.lock_ok().insert(id.to_string(), (crate::util::now_ms(), info.clone()));
     info
 }
 
@@ -513,7 +514,7 @@ pub async fn proc_rules(hub: &Arc<Hub>) {
         use super::procs::{lower, mem_info, plan, stop};
         let mem = mem_info(&std::fs::read_to_string("/proc/meminfo").unwrap_or_default());
         let mut notes: Vec<String> = Vec::new();
-        let mut g = h.settings.procs.lock().unwrap();
+        let mut g = h.settings.procs.lock_ok();
         let Some(ps) = g.as_mut() else { return notes };
         proc_sample(ps);
         let acts = plan(&ps.list, &mem, &ps.done);
@@ -571,7 +572,7 @@ pub fn fake_proc_live(hub: &Arc<Hub>) {
             let h = hub.clone();
             fake = match tokio::task::spawn_blocking(move || {
                 let t = {
-                    let mut gd = h.settings.procs.lock().unwrap();
+                    let mut gd = h.settings.procs.lock_ok();
                     match gd.as_mut() {
                         Some(ps) => {
                             if crate::util::now_ms() - ps.at >= 5000 {

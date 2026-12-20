@@ -28,6 +28,7 @@ mod tmpclean;
 mod voice;
 mod workspaces;
 
+use crate::util::LockExt;
 use crate::{Hub, Link, Sender};
 use anyhow::{Result, anyhow, bail};
 use axum::http::{HeaderMap, StatusCode};
@@ -88,7 +89,7 @@ impl State {
 
     /// The scan counter of this link for kind 0 (folders), 1 (caches) or 2 (safe cleans).
     fn scan_counter(&self, tx: &Sender, kind: usize) -> Arc<AtomicU64> {
-        let mut g = self.scans.lock().unwrap();
+        let mut g = self.scans.lock_ok();
         g.retain(|(s, _)| !s.is_closed());
         if let Some((_, c)) = g.iter().find(|(s, _)| s.same_channel(tx)) {
             return c[kind].clone();
@@ -117,7 +118,7 @@ fn save_schedules(hub: &Hub, list: &[Schedule]) -> Result<()> {
 
 /// Reads the list, lets `f` change it and writes it back, all under the lock. `f` returns what the caller needs.
 fn edit_schedules<T>(hub: &Hub, f: impl FnOnce(&mut Vec<Schedule>) -> T) -> Result<T> {
-    let _g = hub.settings.schedules_lock.lock().unwrap_or_else(|e| e.into_inner());
+    let _g = hub.settings.schedules_lock.lock_ok();
     let mut list = schedules(hub);
     let out = f(&mut list);
     save_schedules(hub, &list)?;
@@ -509,7 +510,7 @@ pub async fn mcp_http(hub: Arc<Hub>, method: &str, path: &str, headers: &HeaderM
     let Ok(msg) = serde_json::from_slice::<Value>(body) else {
         return end(StatusCode::BAD_REQUEST, Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "Parse error" } })));
     };
-    let mut agent = hub.settings.mcp_states.lock().unwrap().get_mut(&session).map(|e| { e.0 = std::time::Instant::now(); e.1.clone() }).unwrap_or_default();
+    let mut agent = hub.settings.mcp_states.lock_ok().get_mut(&session).map(|e| { e.0 = std::time::Instant::now(); e.1.clone() }).unwrap_or_default();
     let h = hub.clone();
     let sess = session.clone();
     let api = move |cmd: String, text: String, from: String| -> std::pin::Pin<Box<dyn std::future::Future<Output = Value> + Send>> {
@@ -529,7 +530,7 @@ pub async fn mcp_http(hub: Arc<Hub>, method: &str, path: &str, headers: &HeaderM
         m => phone::handle(m, &api, &mut agent).await,
     };
     {
-        let mut g = hub.settings.mcp_states.lock().unwrap();
+        let mut g = hub.settings.mcp_states.lock_ok();
         if g.len() >= MCP_STATES_MAX && !g.contains_key(&session) {
             if let Some(old) = g.iter().min_by_key(|(_, v)| v.0).map(|(k, _)| k.clone()) {
                 g.remove(&old);
@@ -556,7 +557,7 @@ pub async fn start(hub: Arc<Hub>) {
     sysops::install_cli_links(&hub);
     sysops::ensure_desktop_shell(&hub);
     sysops::ensure_fast_command();
-    *st.procs.lock().unwrap() = Some(sysops::ProcState { table: procs::Table::new(std::process::id(), "/proc"), done: Default::default(), list: vec![], at: 0, little: procs::small_cores("/sys/devices/system/cpu"), actions: vec![] });
+    *st.procs.lock_ok() = Some(sysops::ProcState { table: procs::Table::new(std::process::id(), "/proc"), done: Default::default(), list: vec![], at: 0, little: procs::small_cores("/sys/devices/system/cpu"), actions: vec![] });
     sysops::fake_proc_live(&hub);
     let h = hub.clone();
     tokio::spawn(async move {

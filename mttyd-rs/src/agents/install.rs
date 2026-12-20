@@ -1,6 +1,7 @@
 //! The agents a person can install or remove (AGENTS of server.js): the list with its install state, the install and remove
 //! jobs with their output, and the sign-in commands. A fresh app ships none: the first-run card and Settings, Agents do it.
 
+use crate::util::LockExt;
 use super::scripts::{self, from_url};
 use super::{NODE_DIR, conf, home, session};
 use crate::{Config, Hub};
@@ -286,8 +287,8 @@ pub fn agent_key_set(cfg: &Config, id: &str) -> bool {
 pub fn agent_list(hub: &Arc<Hub>) -> Vec<Value> {
     let cfg = &hub.cfg;
     let path = std::env::var("PATH").unwrap_or_default();
-    let jobs = hub.agents.jobs.lock().unwrap();
-    let pi_line = hub.agents.pi_install.lock().unwrap().clone();
+    let jobs = hub.agents.jobs.lock_ok();
+    let pi_line = hub.agents.pi_install.lock_ok().clone();
     agents(cfg)
         .iter()
         .map(|a| {
@@ -369,11 +370,11 @@ async fn pump<R: AsyncRead + Unpin>(mut r: R, mut f: impl FnMut(&str)) {
 pub async fn agent_run(hub: &Arc<Hub>, id: &str, what: &str) -> Result<()> {
     let defs = agents(&hub.cfg);
     let Some(a) = defs.iter().find(|a| a.id == id) else { bail!("unknown agent: {id}") };
-    let busy = hub.agents.jobs.lock().unwrap().job.contains_key(id) || (id == "pi" && hub.agents.pi_install.lock().unwrap().is_some());
+    let busy = hub.agents.jobs.lock_ok().job.contains_key(id) || (id == "pi" && hub.agents.pi_install.lock_ok().is_some());
     if busy {
         return Ok(());
     }
-    hub.agents.jobs.lock().unwrap().error.remove(id);
+    hub.agents.jobs.lock_ok().error.remove(id);
     if id == "pi" && what == "install" {
         install_pi(hub);
         let hub2 = hub.clone();
@@ -381,7 +382,7 @@ pub async fn agent_run(hub: &Arc<Hub>, id: &str, what: &str) -> Result<()> {
             loop {
                 tokio::time::sleep(Duration::from_secs(2)).await;
                 tell_agents(&hub2).await;
-                if hub2.agents.pi_install.lock().unwrap().is_none() {
+                if hub2.agents.pi_install.lock_ok().is_none() {
                     break;
                 }
             }
@@ -390,7 +391,7 @@ pub async fn agent_run(hub: &Arc<Hub>, id: &str, what: &str) -> Result<()> {
         return Ok(());
     }
     {
-        let mut j = hub.agents.jobs.lock().unwrap();
+        let mut j = hub.agents.jobs.lock_ok();
         j.job.insert(id.to_string(), (what.to_string(), "Starting".into()));
         j.log.insert(id.to_string(), vec![]);
     }
@@ -400,7 +401,7 @@ pub async fn agent_run(hub: &Arc<Hub>, id: &str, what: &str) -> Result<()> {
         Ok(c) => c,
         Err(e) => {
             {
-                let mut j = hub.agents.jobs.lock().unwrap();
+                let mut j = hub.agents.jobs.lock_ok();
                 j.job.remove(id);
                 j.error.insert(id.to_string(), e.to_string());
             }
@@ -414,8 +415,8 @@ pub async fn agent_run(hub: &Arc<Hub>, id: &str, what: &str) -> Result<()> {
     let read = {
         let (hub, out, timer, id) = (hub.clone(), out.clone(), timer.clone(), id_s.clone());
         move |d: &str| {
-            let mut o = out.lock().unwrap();
-            let mut j = hub.agents.jobs.lock().unwrap();
+            let mut o = out.lock_ok();
+            let mut j = hub.agents.jobs.lock_ok();
             if !j.job.contains_key(&id) {
                 return;
             }
@@ -447,8 +448,8 @@ pub async fn agent_run(hub: &Arc<Hub>, id: &str, what: &str) -> Result<()> {
         tokio::join!(a, b);
         let code = child.wait().await.ok().and_then(|s| s.code());
         {
-            let last = out.lock().unwrap().last();
-            let mut j = hub2.agents.jobs.lock().unwrap();
+            let last = out.lock_ok().last();
+            let mut j = hub2.agents.jobs.lock_ok();
             j.job.remove(&id_s);
             if code != Some(0) {
                 j.error.insert(id_s.clone(), if last.is_empty() { format!("{what_s} failed") } else { last });
@@ -464,10 +465,10 @@ pub async fn agent_run(hub: &Arc<Hub>, id: &str, what: &str) -> Result<()> {
 
 /// Runs the pi install script. The last output line is shown; the app hears each line.
 pub fn install_pi(hub: &Arc<Hub>) {
-    if hub.agents.pi_install.lock().unwrap().is_some() || super::modellist::pi_installed(&hub.cfg) {
+    if hub.agents.pi_install.lock_ok().is_some() || super::modellist::pi_installed(&hub.cfg) {
         return;
     }
-    *hub.agents.pi_install.lock().unwrap() = Some("Starting".into());
+    *hub.agents.pi_install.lock_ok() = Some("Starting".into());
     let script = conf(&hub.cfg).join("pi-install.sh");
     let hub = hub.clone();
     tokio::spawn(async move {
@@ -481,7 +482,7 @@ pub fn install_pi(hub: &Arc<Hub>) {
                     move |d: &str| {
                         // Progress bars use carriage returns: the last non-empty piece is the current line.
                         if let Some(line) = d.split(['\r', '\n']).map(str::trim).filter(|l| !l.is_empty()).next_back() {
-                            *hub.agents.pi_install.lock().unwrap() = Some(line.chars().take(160).collect());
+                            *hub.agents.pi_install.lock_ok() = Some(line.chars().take(160).collect());
                         }
                     }
                 };
@@ -498,10 +499,10 @@ pub fn install_pi(hub: &Arc<Hub>) {
         }
         // The error goes in before the job ends: the poll in agent_run sends the list once more when it sees the end.
         if let Some(f) = failed {
-            let last = hub.agents.pi_install.lock().unwrap().clone().filter(|l| l != "Starting");
-            hub.agents.jobs.lock().unwrap().error.insert("pi".into(), last.map_or(f.clone(), |l| format!("{f}: {l}")));
+            let last = hub.agents.pi_install.lock_ok().clone().filter(|l| l != "Starting");
+            hub.agents.jobs.lock_ok().error.insert("pi".into(), last.map_or(f.clone(), |l| format!("{f}: {l}")));
         }
-        *hub.agents.pi_install.lock().unwrap() = None;
+        *hub.agents.pi_install.lock_ok() = None;
     });
 }
 

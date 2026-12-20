@@ -1,5 +1,6 @@
 //! The keys of the agents: the pi agent folders, omp.env, and the keys of agents with no sign-in of their own (DeepSeek). A key goes into a file that the agent reads, never back to the app.
 
+use crate::util::LockExt;
 use super::claude::write_private;
 use super::install::{agent_key_info};
 use super::{conf, home};
@@ -42,7 +43,7 @@ pub fn write_omp_env(cfg: &crate::Config, st: &State) -> std::io::Result<()> {
         .filter_map(|(id, v)| keys.get(id).and_then(|k| k.get("key")).and_then(Value::as_str).filter(|k| !k.is_empty()).map(|k| format!("{v}='{}'", k.replace('\'', "'\\''"))))
         .collect();
     write_private(&conf(cfg).join("omp.env"), (lines.join("\n") + if lines.is_empty() { "" } else { "\n" }).as_bytes())?;
-    st.caches.lock().unwrap().clear_memo(); // a new key can add models
+    st.caches.lock_ok().clear_memo(); // a new key can add models
     Ok(())
 }
 

@@ -1,6 +1,7 @@
 //! New sessions (newSessionNow of server.js): the window of an agent in the PTY host, a resume of a saved chat, a window that
 //! follows a chat that runs outside mtty, the status files of a window, and the open sessions that survive a restart.
 
+use crate::util::LockExt;
 use super::claude::{self, Opts};
 use super::{commands, conf, home, notes, opensessions};
 use crate::util::{read_json, write_atomic};
@@ -330,14 +331,14 @@ pub async fn take_over(hub: &Arc<Hub>, session: &str, harness: &str, marker: &Va
     let ext = format!("{}.external", status_file(cfg, session, harness).display());
     let kept = format!("{ext}.keep");
     let moved = std::fs::rename(&ext, &kept).is_ok();
-    let old_id = hub.agents.chat_ids.lock().unwrap().insert(session.to_string(), id.clone());
+    let old_id = hub.agents.chat_ids.lock_ok().insert(session.to_string(), id.clone());
     let restore = crate::harness::is_pi(c, harness).then_some(id.as_str());
     let r = respawn_fresh(hub, session, harness, &cwd, &command, restore, session_id.as_deref(), o.mode.as_deref(), used.0.as_deref(), used.1.as_deref()).await;
     if r.is_err() {
         if moved {
             let _ = std::fs::rename(&kept, &ext);
         }
-        let mut ids = hub.agents.chat_ids.lock().unwrap();
+        let mut ids = hub.agents.chat_ids.lock_ok();
         match old_id {
             Some(o) => ids.insert(session.to_string(), o),
             None => ids.remove(session),
@@ -552,9 +553,9 @@ async fn start_session(hub: &Arc<Hub>, a: NewArgs) -> Result<String> {
     // One program for each host session: a resumed chat gets its own session, not a window in the session of its project.
     let id = pick(&taken(hub).await);
     if let Some(r) = &resume {
-        hub.agents.chat_ids.lock().unwrap().insert(id.clone(), r.clone());
+        hub.agents.chat_ids.lock_ok().insert(id.clone(), r.clone());
     } else {
-        hub.agents.chat_ids.lock().unwrap().remove(&id);
+        hub.agents.chat_ids.lock_ok().remove(&id);
     }
     let status = if harness == "shell" { fresh_status(cfg, &id, harness, None)? } else { fresh(cfg, &id, harness, restore.as_deref(), session_id.as_deref(), a.mode.as_deref(), model.as_deref(), effort.as_deref())? };
     // The marker goes in before the spawn: the readers never see the window of an outside chat as a normal one.
@@ -581,7 +582,7 @@ async fn chat_open_in(hub: &Arc<Hub>, id: &str) -> Option<String> {
     if let Some(n) = rows.iter().find(|x| x["chat"] == json!(id)).and_then(|x| x["name"].as_str()) {
         return Some(n.to_string());
     }
-    let ids = hub.agents.chat_ids.lock().unwrap();
+    let ids = hub.agents.chat_ids.lock_ok();
     rows.iter().filter_map(|x| x["name"].as_str()).find(|n| ids.get(*n).is_some_and(|c| c == id)).map(str::to_string)
 }
 
@@ -605,7 +606,7 @@ fn open_file(cfg: &Config) -> PathBuf {
 /// has opened the saved ones: an empty first list must not clear the file. Writes only when the serialized entries change.
 /// Skips saving if `forget_open` ran while `all` was being fetched (stale snapshot).
 pub fn save_open_sessions(hub: &Arc<Hub>, all: &[Value], epoch: u64) {
-    let mut st = hub.agents.open.lock().unwrap();
+    let mut st = hub.agents.open.lock_ok();
     if st.epoch != epoch {
         return;
     }
@@ -623,12 +624,12 @@ pub fn save_open_sessions(hub: &Arc<Hub>, all: &[Value], epoch: u64) {
         .filter(|s| s["external"].is_null()) // a chat of another process is not ours to start
         .map(|s| {
             // The conversation id: the chat-only process names it; a terminal window has the chat that it resumed.
-            let id = s["chat"].as_str().map(str::to_string).or_else(|| hub.agents.chat_ids.lock().unwrap().get(s["name"].as_str().unwrap_or("")).cloned());
+            let id = s["chat"].as_str().map(str::to_string).or_else(|| hub.agents.chat_ids.lock_ok().get(s["name"].as_str().unwrap_or("")).cloned());
             opensessions::entry_of(s, id.as_deref(), Map::new())
         })
         .collect();
     let entries_json = Value::Array(entries.clone()).to_string();
-    let mut st = hub.agents.open.lock().unwrap();
+    let mut st = hub.agents.open.lock_ok();
     if st.epoch != epoch || st.last_entries == entries_json {
         return;
     }
@@ -640,7 +641,7 @@ pub fn save_open_sessions(hub: &Arc<Hub>, all: &[Value], epoch: u64) {
 
 /// A closed session leaves the file at once.
 pub fn forget_open(hub: &Arc<Hub>, name: &str) {
-    let mut st = hub.agents.open.lock().unwrap();
+    let mut st = hub.agents.open.lock_ok();
     st.epoch = st.epoch.wrapping_add(1);
     let f = open_file(&hub.cfg);
     let saved = opensessions::read_open(&f);
@@ -674,7 +675,7 @@ pub async fn restore_open_sessions(hub: &Arc<Hub>) {
             eprintln!("reopen {name}: {err}");
         }
     }
-    hub.agents.open.lock().unwrap().ready = true;
+    hub.agents.open.lock_ok().ready = true;
 }
 
 pub fn notes_facts(cfg: &Config) -> notes::Facts {

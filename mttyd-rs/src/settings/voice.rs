@@ -6,6 +6,7 @@
 //! The two engines are JavaScript programs: the daemon starts `node` for them (a Rust daemon cannot load a Node package), the
 //! same way the Node daemon started the Doosha runner.
 
+use crate::util::LockExt;
 use anyhow::{Result, anyhow, bail};
 use base64::Engine;
 use serde_json::{Value, json};
@@ -245,7 +246,7 @@ struct Doosha {
 
 impl Doosha {
     fn stop(&self) {
-        let r = self.s.lock().unwrap().running.take();
+        let r = self.s.lock_ok().running.take();
         if let Some(r) = r {
             tokio::spawn(async move {
                 let _ = r.stdin.lock().await.write_all(format!("{}\n", json!({ "op": "quit" })).as_bytes()).await;
@@ -255,14 +256,14 @@ impl Doosha {
 
     fn arm(&self) {
         let gen_ = {
-            let mut s = self.s.lock().unwrap();
+            let mut s = self.s.lock_ok();
             s.idle_gen += 1;
             s.idle_gen
         };
         let me = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep(DOOSHA_IDLE).await;
-            let idle = { let s = me.s.lock().unwrap(); s.idle_gen == gen_ && s.jobs.is_empty() };
+            let idle = { let s = me.s.lock_ok(); s.idle_gen == gen_ && s.jobs.is_empty() };
             if idle {
                 me.stop();
             }
@@ -272,7 +273,7 @@ impl Doosha {
     /// The running child for `voice_dir`, started when needed. Waits until it says ready.
     async fn start(&self, voice_dir: &str) -> Result<(Arc<Mutex<ChildStdin>>, ())> {
         let existing = {
-            let s = self.s.lock().unwrap();
+            let s = self.s.lock_ok();
             s.running.as_ref().filter(|r| r.dir == voice_dir).map(|r| (r.stdin.clone(), r.ready.clone()))
         };
         let (stdin, mut ready) = match existing {
@@ -302,18 +303,18 @@ impl Doosha {
                             if n == 0 {
                                 break;
                             }
-                            tail(&mut et.lock().unwrap(), &String::from_utf8_lossy(&b[..n]), 2000);
+                            tail(&mut et.lock_ok(), &String::from_utf8_lossy(&b[..n]), 2000);
                         }
                     });
                 }
                 let child_id = {
-                    let mut s = self.s.lock().unwrap();
+                    let mut s = self.s.lock_ok();
                     s.next_child += 1;
                     s.next_child
                 };
                 let shared = Arc::new(Mutex::new(child));
                 {
-                    let mut s = self.s.lock().unwrap();
+                    let mut s = self.s.lock_ok();
                     s.running = Some(Running { dir: voice_dir.to_string(), stdin: stdin.clone(), ready: rx.clone(), _child: shared.clone(), id: child_id });
                 }
                 let me = self.clone();
@@ -334,14 +335,14 @@ impl Doosha {
                     // The child ended.
                     let code = shared.lock().await.wait().await.ok().and_then(|s| s.code());
                     {
-                        let mut s = me.s.lock().unwrap();
+                        let mut s = me.s.lock_ok();
                         if s.running.as_ref().is_some_and(|r| r.id == child_id) {
                             s.running = None;
                         }
                     }
-                    let why = Some(last_line(&err_text.lock().unwrap())).filter(|l| !l.is_empty()).unwrap_or_else(|| format!("The Doosha voice stopped ({})", code.map(|c| c.to_string()).unwrap_or_else(|| "null".into())));
+                    let why = Some(last_line(&err_text.lock_ok())).filter(|l| !l.is_empty()).unwrap_or_else(|| format!("The Doosha voice stopped ({})", code.map(|c| c.to_string()).unwrap_or_else(|| "null".into())));
                     let _ = tx.send_if_modified(|v| if v.is_none() { *v = Some(Err(why.clone())); true } else { false });
-                    let jobs: Vec<Job> = me.s.lock().unwrap().jobs.drain().map(|(_, j)| j).collect();
+                    let jobs: Vec<Job> = me.s.lock_ok().jobs.drain().map(|(_, j)| j).collect();
                     for mut j in jobs {
                         if let Some(d) = j.done.take() {
                             let _ = d.send(Err(why.clone()));
@@ -367,7 +368,7 @@ impl Doosha {
                 return;
             }
             let seq = u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]) as i64;
-            let out = self.s.lock().unwrap().jobs.values().find(|j| j.seq == seq).map(|j| j.out.clone());
+            let out = self.s.lock_ok().jobs.values().find(|j| j.seq == seq).map(|j| j.out.clone());
             if let Some(out) = out {
                 out(json!({ "pcm": base64::engine::general_purpose::STANDARD.encode(&payload[4..]), "rate": 24000, "last": false }));
             }
@@ -382,12 +383,12 @@ impl Doosha {
         let id = e.get("id").and_then(Value::as_str).unwrap_or("").to_string();
         match ev {
             "start" => {
-                if let Some(j) = self.s.lock().unwrap().jobs.get_mut(&id) {
+                if let Some(j) = self.s.lock_ok().jobs.get_mut(&id) {
                     j.seq = e.get("seq").and_then(Value::as_i64).unwrap_or(-1);
                 }
             }
             "done" | "cancelled" => {
-                let job = self.s.lock().unwrap().jobs.remove(&id);
+                let job = self.s.lock_ok().jobs.remove(&id);
                 if let Some(mut j) = job {
                     (j.out)(json!({ "pcm": "", "rate": 24000, "last": true }));
                     if let Some(d) = j.done.take() {
@@ -397,7 +398,7 @@ impl Doosha {
                 }
             }
             "error" => {
-                let job = self.s.lock().unwrap().jobs.remove(&id);
+                let job = self.s.lock_ok().jobs.remove(&id);
                 if let Some(mut j) = job {
                     if let Some(d) = j.done.take() {
                         let _ = d.send(Err(e.get("message").and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or("Doosha failed").to_string()));
@@ -417,7 +418,7 @@ impl Doosha {
         }
         let (stdin, _) = self.start(voice_dir).await?;
         let (id, old) = {
-            let mut s = self.s.lock().unwrap();
+            let mut s = self.s.lock_ok();
             s.next_id += 1;
             (format!("s{}", s.next_id), s.jobs.keys().cloned().collect::<Vec<_>>())
         };
@@ -428,7 +429,7 @@ impl Doosha {
             }
         }
         let (tx, rx) = oneshot::channel();
-        self.s.lock().unwrap().jobs.insert(id.clone(), Job { out, done: Some(tx), seq: -1 });
+        self.s.lock_ok().jobs.insert(id.clone(), Job { out, done: Some(tx), seq: -1 });
         stdin.lock().await.write_all(format!("{}\n", json!({ "op": "speak", "id": id, "text": said, "speed": clamp_speed(speed) })).as_bytes()).await?;
         rx.await.map_err(|_| anyhow!("The Doosha voice stopped"))?.map_err(|e| anyhow!("{e}"))
     }
@@ -476,18 +477,18 @@ impl Voice {
     }
 
     pub fn status(&self) -> Value {
-        json!({ "t": "voice-status", "ready": self.package_ready(), "installing": self.st.lock().unwrap().installing, "bytes": self.size(), "voices": doosha_voices(&self.home) })
+        json!({ "t": "voice-status", "ready": self.package_ready(), "installing": self.st.lock_ok().installing, "bytes": self.size(), "voices": doosha_voices(&self.home) })
     }
 
     /// Installs the sherpa-onnx package (Piper and VITS voices need it; Doosha does not). Every app gets `voice-status` at each step.
     pub async fn install(self: &Arc<Self>) {
-        if self.st.lock().unwrap().installing.is_some() {
+        if self.st.lock_ok().installing.is_some() {
             return;
         }
         let res: Result<()> = async {
             std::fs::create_dir_all(&self.dir)?;
             if !self.package_ready() {
-                self.st.lock().unwrap().installing = Some("Installing the speech engine (about 40 MB)".into());
+                self.st.lock_ok().installing = Some("Installing the speech engine (about 40 MB)".into());
                 (self.say)(self.status());
                 let out = Command::new("npm")
                     .args(["install", "--prefix"])
@@ -509,7 +510,7 @@ impl Voice {
             Ok(())
         }
         .await;
-        self.st.lock().unwrap().installing = None;
+        self.st.lock_ok().installing = None;
         match res {
             Ok(()) => (self.say)(self.status()),
             Err(e) => {

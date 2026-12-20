@@ -2,6 +2,7 @@
 //! storageinfo.js. du is slow on a big home folder, so a scan sends each folder as soon as it has its size. The sizes stay in a
 //! file until a scan asks for fresh ones ("Scan again"): the page opens on the last scan at once.
 
+use crate::util::LockExt;
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -154,14 +155,14 @@ impl Storage {
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(2)).await;
             me.saving.store(false, Ordering::SeqCst);
-            let o: serde_json::Map<String, Value> = me.du.lock().unwrap().iter().map(|(k, (at, b))| (k.clone(), json!({ "at": at, "bytes": b }))).collect();
+            let o: serde_json::Map<String, Value> = me.du.lock_ok().iter().map(|(k, (at, b))| (k.clone(), json!({ "at": at, "bytes": b }))).collect();
             let _ = crate::util::write_atomic(&me.du_file, &serde_json::to_vec(&Value::Object(o)).unwrap_or_default());
         });
     }
 
     /// The size of a folder in bytes, from the last scan unless `fresh`.
     pub async fn du_bytes(self: &Arc<Self>, p: &str, fresh: bool) -> u64 {
-        let hit = self.du.lock().unwrap().get(p).copied();
+        let hit = self.du.lock_ok().get(p).copied();
         if let (Some(h), false) = (hit, fresh) {
             return h.1;
         }
@@ -183,14 +184,14 @@ impl Storage {
         // No size (killed, timeout, no du): do not cache a false 0.
         let Ok(kb) = first.parse::<u64>() else { return hit.map(|h| h.1).unwrap_or(0) };
         let bytes = kb * 1024;
-        self.du.lock().unwrap().insert(p.to_string(), (now(), bytes));
+        self.du.lock_ok().insert(p.to_string(), (now(), bytes));
         self.save_du();
         bytes
     }
 
     /// The time of the oldest size in a list: the page says how old the scan is.
     fn oldest_at(&self, paths: &[String]) -> u64 {
-        let du = self.du.lock().unwrap();
+        let du = self.du.lock_ok();
         paths.iter().fold(now(), |m, p| m.min(du.get(p).map(|x| x.0).unwrap_or_else(now)))
     }
 
@@ -222,7 +223,7 @@ impl Storage {
         let push = {
             let (me, entries, send, dir, parent) = (self.clone(), entries.clone(), send.clone(), dir.clone(), parent.clone());
             move |done: bool| {
-                let mut e = entries.lock().unwrap().clone();
+                let mut e = entries.lock_ok().clone();
                 e.sort_by(|a, b| b["bytes"].as_u64().cmp(&a["bytes"].as_u64()));
                 let dirs: Vec<String> = e.iter().filter(|x| x["dir"] == true).filter_map(|x| x["path"].as_str().map(str::to_string)).collect();
                 send(json!({ "path": dir, "parent": parent, "entries": e, "done": done, "total": total, "free": free, "at": me.oldest_at(&dirs) }));
@@ -232,7 +233,7 @@ impl Storage {
             if !is_dir {
                 let p = format!("{}/{name}", dir.trim_end_matches('/'));
                 if let Ok(m) = std::fs::symlink_metadata(&p) {
-                    entries.lock().unwrap().push(json!({ "name": name, "path": p, "bytes": m.size(), "dir": false }));
+                    entries.lock_ok().push(json!({ "name": name, "path": p, "bytes": m.size(), "dir": false }));
                 }
             }
         }
@@ -252,7 +253,7 @@ impl Storage {
                     if !live() {
                         return;
                     }
-                    entries.lock().unwrap().push(json!({ "name": name, "path": p, "bytes": bytes, "dir": true }));
+                    entries.lock_ok().push(json!({ "name": name, "path": p, "bytes": bytes, "dir": true }));
                     push(false);
                 }
             }
@@ -269,7 +270,7 @@ impl Storage {
         let push = {
             let (me, items, send) = (self.clone(), items.clone(), send.clone());
             move |done: bool| {
-                let mut e = items.lock().unwrap().clone();
+                let mut e = items.lock_ok().clone();
                 e.sort_by(|a, b| b["bytes"].as_u64().cmp(&a["bytes"].as_u64()));
                 let paths: Vec<String> = e.iter().filter_map(|x| x["path"].as_str().map(str::to_string)).collect();
                 send(json!({ "items": e, "done": done, "at": me.oldest_at(&paths) }));
@@ -323,7 +324,7 @@ impl Storage {
                     if bytes > 0 {
                         let mut it = f.clone();
                         it["bytes"] = json!(bytes);
-                        items.lock().unwrap().push(it);
+                        items.lock_ok().push(it);
                     }
                     push(false);
                 }
@@ -336,7 +337,7 @@ impl Storage {
     }
 
     fn forget(self: &Arc<Self>, matches: impl Fn(&str) -> bool) {
-        self.du.lock().unwrap().retain(|k, _| !matches(k));
+        self.du.lock_ok().retain(|k, _| !matches(k));
         self.save_du();
     }
 
@@ -356,7 +357,7 @@ impl Storage {
         if !parent_inside(Path::new(root), Path::new(&p))? {
             bail!("mtty does not delete {p}.");
         }
-        let bytes = self.du.lock().unwrap().get(&p).map(|x| x.1).unwrap_or(0);
+        let bytes = self.du.lock_ok().get(&p).map(|x| x.1).unwrap_or(0);
         if p == "/var/cache/apt/archives" {
             for f in crate::util::safe_list(Path::new(&p)) {
                 if f.ends_with(".deb") {
@@ -564,7 +565,7 @@ mod tests {
     fn collect() -> (Arc<StdMutex<Vec<Value>>>, Send_) {
         let got = Arc::new(StdMutex::new(Vec::new()));
         let g = got.clone();
-        (got, Arc::new(move |v| g.lock().unwrap().push(v)))
+        (got, Arc::new(move |v| g.lock_ok().push(v)))
     }
 
     #[tokio::test]
@@ -572,7 +573,7 @@ mod tests {
         let (home, _, s) = setup();
         let (got, send) = collect();
         s.storage_scan(&home.display().to_string(), send, Arc::new(|| true), true).await;
-        let got = got.lock().unwrap();
+        let got = got.lock_ok();
         let last = got.last().unwrap();
         assert_eq!(last["done"], true);
         let e = last["entries"].as_array().unwrap();
@@ -585,7 +586,7 @@ mod tests {
         let (home, _, s) = setup();
         let (got, send) = collect();
         s.storage_scan(&home.display().to_string(), send, Arc::new(|| false), true).await;
-        assert!(!got.lock().unwrap().iter().any(|m| m["done"] == true));
+        assert!(!got.lock_ok().iter().any(|m| m["done"] == true));
     }
 
     #[tokio::test]
@@ -593,7 +594,7 @@ mod tests {
         let (_, _, s) = setup();
         let (got, send) = collect();
         s.storage_caches(send, Arc::new(|| true), true).await;
-        let got = got.lock().unwrap();
+        let got = got.lock_ok();
         assert!(got.last().unwrap()["items"].as_array().unwrap().iter().any(|i| i["label"] == "node_modules" && i["project"] == "app"));
     }
 
@@ -625,7 +626,7 @@ mod tests {
         let s = Storage::new(&home, &home.join("c"), &tmp, false);
         let (got, send) = collect();
         s.storage_safe(send, Arc::new(|| true)).await;
-        let items = got.lock().unwrap().last().unwrap()["items"].as_array().unwrap().clone();
+        let items = got.lock_ok().last().unwrap()["items"].as_array().unwrap().clone();
         assert!(items.iter().find(|i| i["id"] == "pip").unwrap()["bytes"].as_u64().unwrap() >= 3000);
         assert_eq!(items.iter().find(|i| i["id"] == "claude-tmp").unwrap()["count"], 1);
         s.storage_clean("claude-tmp").await.unwrap();

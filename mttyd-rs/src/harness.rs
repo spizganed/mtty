@@ -1,6 +1,7 @@
 //! The harnesses: the window name of each agent and the command it runs. `harness.json` in the config folder adds or
 //! overrides commands. Claude Code accounts add `claude_<id>` harnesses.
 
+use crate::util::LockExt;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -25,7 +26,7 @@ pub fn table(conf: &Path) -> Vec<(String, String)> {
     let a_stamp = crate::util::file_stamp(&accounts_path);
     let cache = CACHE.get_or_init(|| Mutex::new(None));
     {
-        let g = cache.lock().unwrap_or_else(|e| e.into_inner());
+        let g = cache.lock_ok();
         if let Some((p, hs, as_, t)) = g.as_ref() {
             if p == conf && *hs == h_stamp && *as_ == a_stamp {
                 return t.clone();
@@ -79,7 +80,7 @@ pub fn table(conf: &Path) -> Vec<(String, String)> {
             t.push((k.to_string(), v));
         }
     }
-    *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some((conf.to_path_buf(), h_stamp, a_stamp, t.clone()));
+    *cache.lock_ok() = Some((conf.to_path_buf(), h_stamp, a_stamp, t.clone()));
     t
 }
 

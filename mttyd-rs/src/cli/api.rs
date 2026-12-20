@@ -1,6 +1,7 @@
 //! mtty-api: the phone from a shell. The app does the work; mttyd passes the request. Port of mtty-api.mjs.
 //! Exit code 0 on success, 1 when the app says no, 2 for a wrong command, 3 when mttyd or the app does not answer.
 
+use crate::util::LockExt;
 use super::net::{self, Ev, Ws, js_str, pretty};
 use super::phone_tools;
 use serde_json::{Value, json};
@@ -59,7 +60,7 @@ fn mcp() -> i32 {
         let msg: Value = match serde_json::from_str(&line) {
             Ok(m) => m,
             Err(_) => {
-                let _g = out.lock().unwrap();
+                let _g = out.lock_ok();
                 println!("{}", json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "Parse error" } }));
                 continue;
             }
@@ -70,7 +71,7 @@ fn mcp() -> i32 {
         threads.push(std::thread::spawn(move || {
             let api = |c: &str, t: &str, f: &str| call(c, t, f);
             if let Some(r) = phone_tools::handle(&msg, &api, &agent) {
-                let _g = out.lock().unwrap();
+                let _g = out.lock_ok();
                 let mut so = std::io::stdout().lock();
                 let _ = writeln!(so, "{r}");
                 let _ = so.flush();

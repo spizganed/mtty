@@ -24,6 +24,7 @@ pub use agy::refresh as agy_refresh;
 pub use install::agent_login_start;
 pub use session::{Switch, external_of, forget_open, refuse_outside, switch_account, take_over, uuid};
 
+use crate::util::LockExt;
 use crate::{Config, Hub, Link, harness};
 use anyhow::Result;
 use regex::Regex;
@@ -121,7 +122,7 @@ pub struct State {
 
 /// The conversation id that the window [name] resumed, if any.
 pub fn chat_id(hub: &Hub, name: &str) -> Option<String> {
-    hub.agents.chat_ids.lock().unwrap().get(name).cloned()
+    hub.agents.chat_ids.lock_ok().get(name).cloned()
 }
 
 /// Writes the scripts, the keys and the notes of the agents once. Each start of a session checks it; `start` runs it first.
@@ -190,7 +191,7 @@ pub async fn start(hub: Arc<Hub>) {
     // The Antigravity plan poll runs every 5 s like pollPlanAll, only while an app is connected.
     let mut tick = 0u32;
     loop {
-        let epoch = hub.agents.open.lock().unwrap().epoch;
+        let epoch = hub.agents.open.lock_ok().epoch;
         let rows = hub.sessions().await;
         session::save_open_sessions(&hub, &rows, epoch);
         tokio::time::sleep(Duration::from_secs(2)).await;

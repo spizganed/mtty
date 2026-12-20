@@ -14,6 +14,7 @@ mod screen;
 mod settings;
 mod util;
 
+use crate::util::LockExt;
 use anyhow::{Result, anyhow, bail};
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -254,7 +255,7 @@ fn project_of(home: &Path, dir: &str) -> Value {
     let pdir = home.join("projects");
     let stamp = util::file_stamp(&pdir);
     static CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(PathBuf, util::FileStamp, Vec<String>)>>> = std::sync::OnceLock::new();
-    let mut g = CACHE.get_or_init(|| std::sync::Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = CACHE.get_or_init(|| std::sync::Mutex::new(None)).lock_ok();
     let names = match g.as_ref() {
         Some((p, s, names)) if *p == pdir && *s == stamp => names,
         _ => {

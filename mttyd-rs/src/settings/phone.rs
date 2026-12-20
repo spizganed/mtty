@@ -2,6 +2,7 @@
 //! (`POST /mcp`, see mod.rs) to each agent that takes MCP servers. The app shows the name of the agent (from `initialize`) and
 //! the chat when a tool asks the user or reads the location. Port of mcp-phone.mjs.
 
+use crate::util::LockExt;
 use super::common::jstr_nullish;
 use serde_json::{Value, json};
 use std::future::Future;
@@ -188,20 +189,20 @@ mod tests {
         let calls: Arc<Mutex<Vec<(String, String, String)>>> = Arc::new(Mutex::new(vec![]));
         let c = calls.clone();
         let api = move |cmd: String, text: String, from: String| -> Pin<Box<dyn Future<Output = Value> + Send>> {
-            c.lock().unwrap().push((cmd.clone(), text, from));
+            c.lock_ok().push((cmd.clone(), text, from));
             Box::pin(async move { if cmd == "location" { json!({ "ok": false, "error": "no access" }) } else { json!({ "ok": true, "text": "yes" }) } })
         };
         let mut agent = "Codex".to_string();
         let call = |id: i64, name: &str, args: Value| json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": name, "arguments": args } });
         let r = handle(&call(3, "ask_user", json!({ "question": "Go?" })), &api, &mut agent).await.unwrap();
         assert_eq!(r["result"]["content"], json!([{ "type": "text", "text": "yes" }]));
-        let first: Value = serde_json::from_str(&calls.lock().unwrap()[0].1).unwrap();
+        let first: Value = serde_json::from_str(&calls.lock_ok()[0].1).unwrap();
         assert_eq!(first, json!({ "kind": "confirm", "question": "Go?", "options": [] }));
-        assert_eq!(calls.lock().unwrap()[0].2, "Codex");
+        assert_eq!(calls.lock_ok()[0].2, "Codex");
         let loc = handle(&json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "location" } }), &api, &mut agent).await.unwrap();
         assert_eq!(loc["result"]["isError"], true);
         handle(&call(5, "notify", json!({ "title": "a\nb", "text": "c" })), &api, &mut agent).await.unwrap();
-        assert_eq!(calls.lock().unwrap()[2].1, "a b\nc");
+        assert_eq!(calls.lock_ok()[2].1, "a b\nc");
         let bad = handle(&json!({ "jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": { "name": "nope" } }), &api, &mut agent).await.unwrap();
         assert_eq!(bad["error"]["code"], -32602);
         assert_eq!(agent_name("codex-mcp-client"), "Codex");
@@ -212,12 +213,12 @@ mod tests {
         let calls: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(vec![]));
         let c = calls.clone();
         let api = move |cmd: String, text: String, _: String| -> Pin<Box<dyn Future<Output = Value> + Send>> {
-            c.lock().unwrap().push((cmd, text));
+            c.lock_ok().push((cmd, text));
             Box::pin(async { json!({ "ok": true, "text": "ok" }) })
         };
         let mut agent = String::new();
         handle(&json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": "delegate", "arguments": { "harness": "codex", "prompt": "hi", "role": "R" } } }), &api, &mut agent).await;
-        let c = calls.lock().unwrap();
+        let c = calls.lock_ok();
         assert_eq!(c[0].0, "delegate");
         assert_eq!(serde_json::from_str::<Value>(&c[0].1).unwrap(), json!({ "harness": "codex", "prompt": "hi", "role": "R" }));
     }
