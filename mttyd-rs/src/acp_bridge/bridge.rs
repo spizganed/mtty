@@ -790,11 +790,12 @@ impl B {
             }
             _ => {}
         }
-        // agy answers on its own when a subagent ends: text between turns, then a usage_update, and no turn end. The bridge
-        // writes that text after a quiet second (or at the usage_update).
-        if self.st(|s| !s.busy && (!s.text.is_empty() || !s.thought.is_empty())) {
+        // agy answers on its own when a subagent ends: text between turns, then a usage_update, and no turn end. And while a
+        // background command runs, session/prompt stays open after the reply. The bridge writes the text after a quiet
+        // IDLE_FLUSH_MS, also in a turn (a later chunk starts a new item), or at a usage_update between turns.
+        if self.st(|s| !s.text.is_empty() || !s.thought.is_empty()) {
             let gn = self.st(|s| { s.idle_gen += 1; s.idle_gen });
-            if kind == "usage_update" {
+            if kind == "usage_update" && !self.st(|s| s.busy) {
                 self.flush();
             } else {
                 let me = Rc::clone(self);

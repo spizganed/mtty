@@ -474,3 +474,41 @@ fn the_sign_in_link_loses_colors_and_closing_punctuation() {
     assert_eq!(auth_url_in("(see https://x.dev/b)").as_deref(), Some("https://x.dev/b"));
     assert_eq!(auth_url_in("no link"), None);
 }
+
+/// agy keeps session/prompt open while a background command runs: the reply must reach the transcript after a quiet
+/// IDLE_FLUSH_MS, not at the end of the turn. A later chunk of the same turn is a new item; nothing doubles.
+#[test]
+fn a_reply_in_a_turn_that_stays_open_reaches_the_transcript_when_quiet() {
+    block(async {
+        let agent = tmp("acp-agent-").join("held.mjs");
+        std::fs::write(&agent, r#"import { createInterface } from 'node:readline';
+const w = o => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
+const upd = u => w({ method: 'session/update', params: { sessionId: 's1', update: u } });
+createInterface({ input: process.stdin }).on('line', l => {
+  const m = JSON.parse(l);
+  if (m.method === 'initialize') w({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'held' }, agentCapabilities: {} } });
+  else if (m.method === 'session/new') w({ id: m.id, result: { sessionId: 's1' } });
+  else if (m.method === 'session/prompt') {
+    upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Started' } });
+    upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' it.' } });
+    setTimeout(() => upd({ sessionUpdate: 'usage_update', used: 5, size: 100 }), 100);
+    setTimeout(() => upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Finished.' } }), 2600);
+    setTimeout(() => w({ id: m.id, result: { stopReason: 'end_turn' } }), 2800);
+  } else if (m.id !== undefined && m.method) w({ id: m.id, result: {} });
+});
+"#).unwrap();
+        let b = start(&[("MTTY_AGY_COMMAND", &agent.to_string_lossy())]);
+        b.wait(is_init).await;
+        b.user("run it in the background");
+        let texts = |b: &Bridge| -> Vec<Value> { b.lines("s1").iter().map(|l| if l["message"]["content"].is_string() { l["message"]["content"].clone() } else { l["message"]["content"][0]["text"].clone() }).collect() };
+        // The turn is still open, and the reply is in the transcript once quiet; the live text ended.
+        b.until(|| std::fs::read_to_string(b.dir.join("s1.jsonl")).is_ok_and(|s| s.contains("Started it."))).await;
+        assert_eq!(b.count(is_result), 0);
+        assert_eq!(texts(&b), ["run it in the background", "Started it."]);
+        assert!(b.find(&|m: &Value| m["type"] == "assistant" && m["message"]["content"] == json!([])).is_some(), "the live item ends");
+        b.wait(is_result).await;
+        assert_eq!(texts(&b), ["run it in the background", "Started it.", "Finished."]);
+        let starts = b.count(|m| m["type"] == "stream_event" && m["event"]["type"] == "content_block_start");
+        assert_eq!(starts, 2, "the later chunk starts a new block");
+    });
+}

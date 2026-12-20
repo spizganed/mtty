@@ -115,6 +115,7 @@ impl Reader {
     /// After a new attach: the app dropped its chat, so the next read sends everything again.
     pub fn forget(&mut self) {
         self.key.clear();
+        self.hl_live = None;
     }
 
     /// The chat, usage and working messages name the session that they belong to. The app drops a message of a session
@@ -142,6 +143,9 @@ impl Reader {
             return self.emit(m, out);
         }
         let reset = m.get("reset") == Some(&json!(true));
+        if reset {
+            self.hl_live = None;
+        }
         let items: Vec<Value> = m["items"].as_array().cloned().unwrap_or_default();
         let items = if reset {
             let mut notes = self.notes.clone();
@@ -288,6 +292,11 @@ impl Reader {
                 self.send(cx, json!({ "t": "chat", "items": [e] }), out);
             }
         }
+    }
+
+    /// The live text, thinking and command output of the stream. It runs after the reads of the store: a reset there
+    /// drops every item in the app and in the replay log, "live" too, and clears `hl_live`, so this sends it again.
+    fn send_live(&mut self, cx: &Ctx, st: &StreamState, out: &mut Vec<Raw>) {
         let live_sig = format!("{}|{}|{:?}|{:?}", st.live.len(), st.think.len(), st.tool_live.as_ref().map(|t| &t.id), st.tool_live.as_ref().map(|t| t.text.len()));
         if self.hl_live.as_ref() != Some(&live_sig) {
             self.hl_live = Some(live_sig);
@@ -598,6 +607,7 @@ impl Reader {
                 self.follow(cx, want, &mut |l| chat_items(l, images, false), true, &mut out);
             }
         }
+        self.send_live(cx, &st, &mut out);
         out
     }
 }
@@ -931,4 +941,43 @@ pub fn title_for(hub: &Arc<Hub>, home_dir: &std::path::Path, conf: &std::path::P
     };
     let t = super::text::head(&title.split_whitespace().collect::<Vec<_>>().join(" "), 120).to_string();
     (t.clone(), Some(t))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn live_ids(out: &[Raw]) -> Vec<String> {
+        out.iter()
+            .filter_map(|r| match r {
+                Raw::Chat(m, _) | Raw::Ready(m) => m.get("items").and_then(Value::as_array).cloned(),
+            })
+            .flatten()
+            .filter_map(|i| i["id"].as_str().map(str::to_string))
+            .filter(|id| id == "live")
+            .collect()
+    }
+
+    /// A reset (a reopen, an mttyd restart) drops "live" in the app: the next live send must carry it again, also when the
+    /// live text did not change.
+    #[test]
+    fn live_text_goes_out_again_after_a_reset() {
+        let cx = Ctx { home: PathBuf::new(), conf: PathBuf::new(), status: PathBuf::new() };
+        let st = StreamState { live: "Hello".into(), ..Default::default() };
+        let mut r = Reader::default();
+        let mut out = vec![];
+        r.send_live(&cx, &st, &mut out);
+        assert_eq!(live_ids(&out), ["live"]);
+        out.clear();
+        r.send_live(&cx, &st, &mut out);
+        assert!(live_ids(&out).is_empty(), "unchanged live text is not sent twice");
+        r.send(&cx, json!({ "t": "chat", "reset": true, "items": [], "available": true }), &mut out);
+        r.send_live(&cx, &st, &mut out);
+        assert!(matches!(out.first(), Some(Raw::Chat(_, true))));
+        assert_eq!(live_ids(&out), ["live"], "live follows the reset in the same read");
+        out.clear();
+        r.forget();
+        r.send_live(&cx, &st, &mut out);
+        assert_eq!(live_ids(&out), ["live"]);
+    }
 }
