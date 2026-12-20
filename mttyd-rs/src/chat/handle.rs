@@ -163,19 +163,10 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
         }
         "image" => {
             let src = s(m, "src");
-            let mtime = std::fs::metadata(src)
-                .ok()
-                .and_then(|md| md.modified().ok())
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_millis() as u64);
-            if let (Some(want), Some(have)) = (m.get("mtime").and_then(|v| v.as_u64()), mtime) {
-                if want == have {
-                    l.reply(json!({ "t": "image", "src": src, "unchanged": true }));
-                    return Ok(true);
-                }
-            }
-            match image(&hub, src, l.session.as_deref()).await {
-                Ok((mime, data)) => l.reply(json!({ "t": "image", "src": src, "mime": mime, "data": data, "mtime": mtime })),
+            let if_mtime = m.get("mtime").and_then(|v| v.as_u64());
+            match image(&hub, src, l.session.as_deref(), if_mtime).await {
+                Ok(ImageResult::Unchanged) => l.reply(json!({ "t": "image", "src": src, "unchanged": true })),
+                Ok(ImageResult::Data { mime, data, mtime }) => l.reply(json!({ "t": "image", "src": src, "mime": mime, "data": data, "mtime": mtime })),
                 Err(e) => l.reply(json!({ "t": "image", "src": src, "error": e.to_string() })),
             }
         }

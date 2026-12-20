@@ -2,24 +2,34 @@
 
 use super::*;
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ImageResult {
+    Unchanged,
+    Data { mime: String, data: String, mtime: Option<u64> },
+}
+
 /// An image from the transcript ("tx:<id>"), or an image file named in a reply, relative to the session folder.
-pub(super) async fn image(hub: &Arc<Hub>, src: &str, session: Option<&str>) -> Result<(String, String)> {
+pub(super) async fn image(hub: &Arc<Hub>, src: &str, session: Option<&str>, if_mtime: Option<u64>) -> Result<ImageResult> {
     if let Some(id) = src.strip_prefix("tx:") {
         let g = lock(hub);
-        let img = session.and_then(|s| g.feeds.get(s)).and_then(|f| f.images.get(id)).cloned();
-        return img.ok_or_else(|| anyhow!("image no longer in memory"));
+        let (mime, data) = session.and_then(|s| g.feeds.get(s)).and_then(|f| f.images.get(id)).cloned().ok_or_else(|| anyhow!("image no longer in memory"))?;
+        return Ok(ImageResult::Data { mime, data, mtime: None });
     }
+    let cwd = match session {
+        Some(s) => window_of(hub, s).await.map(|(_, c)| PathBuf::from(c)),
+        None => None,
+    };
+    image_file(src, &hub.cfg.home, cwd.as_deref(), if_mtime)
+}
+
+pub(super) fn image_file(src: &str, home: &Path, cwd: Option<&Path>, if_mtime: Option<u64>) -> Result<ImageResult> {
     let mime = Path::new(src).extension().and_then(|e| attachments::image_mime(&e.to_string_lossy())).ok_or_else(|| anyhow!("not an image file"))?;
     let file = if src.starts_with('/') {
         PathBuf::from(src)
     } else if let Some(r) = src.strip_prefix("~/") {
-        hub.cfg.home.join(r)
+        home.join(r)
     } else {
-        let base = match session {
-            Some(s) => window_of(hub, s).await.map(|(_, c)| PathBuf::from(c)).unwrap_or_else(|| hub.cfg.home.clone()),
-            None => hub.cfg.home.clone(),
-        };
-        base.join(src)
+        cwd.unwrap_or(home).join(src)
     };
     let meta = std::fs::metadata(&file)?;
     if !meta.is_file() {
@@ -28,7 +38,13 @@ pub(super) async fn image(hub: &Arc<Hub>, src: &str, session: Option<&str>) -> R
     if meta.len() > MAX_IMAGE {
         bail!("image larger than 15 MB");
     }
-    Ok((mime.to_string(), b64(&std::fs::read(&file)?)))
+    let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64);
+    if let (Some(want), Some(have)) = (if_mtime, mtime) {
+        if want == have {
+            return Ok(ImageResult::Unchanged);
+        }
+    }
+    Ok(ImageResult::Data { mime: mime.to_string(), data: b64(&std::fs::read(&file)?), mtime })
 }
 
 /// Attachments live in the temp folder, never in a project. A file stays for 10 min: the agent reads an image when it is
@@ -122,4 +138,41 @@ pub(super) async fn upload_http_with_limit(hub: Arc<Hub>, name: &str, body: axum
         return json_resp(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": e.to_string() }));
     }
     json_resp(StatusCode::OK, json!({ "path": file.display().to_string() }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_if_mtime_revalidates_relative_session_cwd_path() {
+        let root = std::env::temp_dir().join(format!("mttyd-img-mtime-{}", std::process::id()));
+        let home = root.join("home");
+        let cwd = root.join("session");
+        let rel = "shots/pic.png";
+        let file = cwd.join(rel);
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let bytes = b"\x89PNG\r\n\x1a\nfake";
+        std::fs::write(&file, bytes).unwrap();
+
+        let first = image_file(rel, &home, Some(&cwd), None).unwrap();
+        let mtime = match first {
+            ImageResult::Data { mime, data, mtime } => {
+                assert_eq!(mime, "image/png");
+                assert_eq!(data, b64(bytes));
+                mtime.expect("mtime should be present")
+            }
+            ImageResult::Unchanged => panic!("expected Data on initial fetch"),
+        };
+
+        // Matching mtime hits Unchanged.
+        assert_eq!(image_file(rel, &home, Some(&cwd), Some(mtime)).unwrap(), ImageResult::Unchanged);
+
+        // Stale mtime returns full payload again.
+        let miss = image_file(rel, &home, Some(&cwd), Some(mtime.saturating_sub(1))).unwrap();
+        assert_eq!(miss, ImageResult::Data { mime: "image/png".into(), data: b64(bytes), mtime: Some(mtime) });
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

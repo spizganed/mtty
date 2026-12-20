@@ -77,7 +77,7 @@ internal fun formatExpiry(expiryMs: Long, now: Long, zone: ZoneId = ZoneId.syste
 internal fun taskClock(t: ChatItem.Tool, now: Long, zone: ZoneId = ZoneId.systemDefault()): String? {
     if (t.name == "CronCreate") {
         val nextMs = taskExpiryMs(t, now, zone) ?: return null
-        val recurring = t.input["recurring"] == "true" || !t.input["cron"].isNullOrBlank()
+        val recurring = t.input["recurring"] == "true" || (t.input["recurring"] != "false" && !t.input["cron"].isNullOrBlank())
         if (t.ts != null && !recurring && nextMs > t.ts) {
             return compactPair(now - t.ts, nextMs - t.ts)
         }

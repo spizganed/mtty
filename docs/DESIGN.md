@@ -2,7 +2,7 @@
 
 > **SELF-UPDATING CONTRACT:** Any commit that changes UI tokens, sheets, navigation, or shared components **MUST** update this file in the same commit. Keep this file under 80 lines.
 
-This file wins over `docs/LIQUID-GLASS.md` and `docs/APPLE-HIG.md` where they differ.
+This file wins over `docs/archive/LIQUID-GLASS.md` and `docs/archive/APPLE-HIG.md` where they differ.
 
 ---
 

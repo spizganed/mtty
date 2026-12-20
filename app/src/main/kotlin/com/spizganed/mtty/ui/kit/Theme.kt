@@ -163,6 +163,7 @@ object AppTheme {
         effortStyle = EffortStyle.entries.firstOrNull { it.key == p.getString(EFFORT_STYLE, null) } ?: Defaults.effortStyle
         // The pref keeps the factor; a factor that is not in the list gets the nearest step.
         uiScale = p.getFloat(UI_SCALE, Defaults.uiScale.factor).let { f -> UiScale.entries.minBy { kotlin.math.abs(it.factor - f) } }
+        SpinnerStyle.entries.firstOrNull { it.name == p.getString("thinking_spinner", null) }?.let { activeSpinnerStyle.value = it }
     }
 
     fun pickMode(m: ThemeMode) { mode = m; prefs?.edit()?.putString(MODE, m.name)?.apply() }

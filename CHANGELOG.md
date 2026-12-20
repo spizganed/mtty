@@ -13,7 +13,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 - Monitors & Tasks sheet now labels timed monitors cleanly with an accent tabular-digit timer pill.
 - Fixed stale image cache: `Mttyd` now revalidates cached images by `mtime` so overwritten files refresh without serving old bitmaps.
 - Defaults now match the standard setup: `OLED` theme, `Compact` chat text, `Normal` chat font, `Compact` tool steps, `Collapse Thinking` off, `Quick Reactions` on, `Agents Offer Project Icons` off, and `Wave` spinner.
-- Docs: refreshed README and website screenshots (including a perfected live `chat.png`), archived legacy design docs under `docs/archive/`, and added standalone `tools/mock-acp.py`.
+- Docs: refreshed README and website screenshots (including a perfected live `chat.png`), and archived legacy design docs under `docs/archive/`.
 
 ## 2.2.4
 

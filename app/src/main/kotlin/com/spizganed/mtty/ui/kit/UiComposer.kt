@@ -161,11 +161,12 @@ internal fun UiComposer(
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             var attachTurn by remember { mutableStateOf(0f) }
-            val attachAngle by androidx.compose.animation.core.animateFloatAsState(attachTurn, UiMotion.settle(), label = "attachTurn")
+            val reduced = Motion.reduced()
+            val attachAngle = androidx.compose.animation.core.animateFloatAsState(if (reduced) 0f else attachTurn, UiMotion.settle(), label = "attachTurn")
             Box(
-                Modifier.pressScale().size(BOX_BUTTON).clip(CircleShape).clickable(role = Role.Button) { attachTurn += 90f; pick() }.semantics { contentDescription = "Attach a file" },
+                Modifier.pressScale().size(BOX_BUTTON).clip(CircleShape).clickable(role = Role.Button) { if (!reduced) attachTurn += 90f; pick() }.semantics { contentDescription = "Attach a file" },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Add, null, Modifier.size(22.dp).graphicsLayer { rotationZ = attachAngle }, tint = p.secondary) }
+            ) { Icon(Icons.Rounded.Add, null, Modifier.size(22.dp).graphicsLayer { rotationZ = attachAngle.value }, tint = p.secondary) }
             // The model pill: the model, the effort, then the permission mode in a colour (bypass red).
             // The rest of the row: the pill sits at its start, so a long model name ends in "…" only when the row is full.
             Box(Modifier.weight(1f)) { androidx.compose.animation.AnimatedVisibility(
@@ -247,10 +248,10 @@ internal fun UiComposer(
                                 androidx.compose.animation.core.RepeatMode.Reverse,
                             ),
                             label = "stopScale",
-                        ).value
-                    } else 1f
+                        )
+                    } else null
                     androidx.compose.animation.Crossfade(stop, animationSpec = UiMotion.fade(), label = "sendStop") { isStop ->
-                        if (isStop) Icon(Icons.Rounded.Stop, null, Modifier.size(20.dp).graphicsLayer { scaleX = stopPulse; scaleY = stopPulse }, tint = MaterialTheme.colorScheme.error)
+                        if (isStop) Icon(Icons.Rounded.Stop, null, Modifier.size(20.dp).graphicsLayer { val s = stopPulse?.value ?: 1f; scaleX = s; scaleY = s }, tint = MaterialTheme.colorScheme.error)
                         else Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = p.accentText)
                     }
                 }

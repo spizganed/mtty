@@ -117,10 +117,10 @@ const LAYERS = [
 ];
 
 const NODES = {
-  ui: { name: 'Screens', files: 'MainActivity.kt · ui/settings/Screens.kt · ui/glass/Chat.kt · ui/glass/GlassChat.kt', text: 'The chat, the terminal and Settings. Glass is the only style. GlassChat.kt draws the chat; Chat.kt has Markdown, the image viewer and the usage bars.' },
+  ui: { name: 'Screens', files: 'MainActivity.kt · ui/settings/Screens.kt · ui/kit/Chat.kt · ui/kit/UiChat.kt', text: 'The chat, the terminal and Settings. Glass is the only style. UiChat.kt draws the chat; Chat.kt has Markdown, the image viewer and the usage bars.' },
   link: { name: 'Mttyd link', files: 'daemon/Mttyd.kt · OkHttp', text: 'One WebSocket to mttyd. It turns mttyd messages into state flows (chat, usage, sessions, working). A dropped link connects again after 2 s.' },
   userland: { name: 'Userland', files: 'userland/Userland.kt · Pgp.kt · TarExtract.kt · platform/Owners.kt', text: 'Downloads the distro image, checks its signature or hash, unpacks it with plain file calls, keeps the file modes and owners. Starts mttyd under fastroot.' },
-  term: { name: 'Terminal', files: 'ui/glass/Term.kt · packages/term/ (GhosttyTerminal, libghostty-vt)', text: 'Our own terminal view. The VT core is libghostty-vt through a JNI shim. It gets the bytes of its PTY host session over the link.' },
+  term: { name: 'Terminal', files: 'ui/kit/Term.kt · packages/term/ (GhosttyTerminal, libghostty-vt)', text: 'Our own terminal view. The VT core is libghostty-vt through a JNI shim. It gets the bytes of its PTY host session over the link.' },
   services: { name: 'Services, sync, backup', files: 'ui/settings/Services.kt · backup/Backup.kt · sync/MttySync.kt', text: 'Runs the entries of ~/.config/mtty/services.toml in the Linux system, plus Tailscale as a built-in row. Backup writes one encrypted .mttybak file.' },
   api: { name: 'Phone tools', files: 'daemon/ApiCommand.kt', text: 'Answers mtty-api: clipboard, toast, vibrate, battery, open a link. The app owns the phone, so mttyd passes these requests to it.' },
   home: { name: 'Home screen and service', files: 'ServicesWidget.kt · ScriptsWidget.kt · LinkService.kt', text: 'The services widget and the scripts widget for ~/.shortcuts. There is no start at boot (Play Protect). LinkService is the foreground service with a wakelock that keeps it all alive.' },
@@ -154,7 +154,7 @@ const FLOWS = [
     'The reader (chat/reader.rs) follows the store of each chat-only window: Claude Code JSONL, the Codex rollout, the OpenCode database, the pi session, Hermes state.db, the bridge transcript.',
     'A transcript holds a text block only when it ends, so the live reply comes from the stdout stream of the agent.',
     'Each line becomes chat items (user, text, thinking, tool, result, image, error), sent as chat.',
-    'Mttyd.kt turns them into ChatItems. GlassChat.kt draws them.' ] },
+    'Mttyd.kt turns them into ChatItems. UiChat.kt draws them.' ] },
   { id: 'chatonly', name: 'Chat only', nodes: ['ui', 'link', 'mttyd', 'headless', 'ptyhost', 'harness'], wires: ['ws'], steps: [
     'new with headless starts claude -p with stream-json in a session with no screen.',
     'mttyd writes user messages, interrupts and answers into the pipe <status>.in. The output goes to <status>.stream.',

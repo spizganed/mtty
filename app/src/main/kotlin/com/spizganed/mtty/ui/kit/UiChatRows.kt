@@ -198,7 +198,7 @@ internal fun UiChatRows(
         contentPadding = PaddingValues(start = UiTokens.margin, end = UiTokens.margin, top = topBar + UiTokens.gap, bottom = bottomBar + UiTokens.gap),
         verticalArrangement = Arrangement.spacedBy(UiTokens.gap),
     ) {
-        items(rows, key = { it.key }, contentType = { it::class }) { item ->
+        items(rows, key = { it.key }, contentType = { if (it.key in runs) "toolRun" else it::class }) { item ->
             // No fade out or placement glide (placementSpec = null, fadeOutSpec = null): placement gliding caused shifted rows
             // to ghost over neighboring thinking/tool blocks when rows inserted, collapsed, or changed key on a loaded phone.
             Box(Modifier.animateItem(fadeInSpec = UiMotion.fade(Motion.SCREEN), placementSpec = null, fadeOutSpec = null)) {
@@ -207,9 +207,8 @@ internal fun UiChatRows(
                 // Once for each row: the answer stays while the row is on screen, and firstPop is false when it comes back.
                 val popped = remember(item.key) { item.id == items.lastOrNull()?.id && item.id in liveIds && ChatMotionMemory.firstPop(name, item.key) }
                 if (item is ChatItem.Image) UiUserImages(imageRuns[item.key].orEmpty(), mttyd)
-                else if (item is ChatItem.Tool) {
-                    if (run != null) UiToolRun(run, p) else UiChatItem(item, p, mttyd, popped = popped)
-                } else if (item is ChatItem.Failure && signInAgent != null && needsSignIn(item.text)) {
+                else if (run != null) UiToolRun(run, p)
+                else if (item is ChatItem.Failure && signInAgent != null && needsSignIn(item.text)) {
                     Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
                         UiChatItem(item, p, mttyd, popped = popped)
                         UiButton("Sign In", icon = Icons.AutoMirrored.Rounded.Login, prominent = true) { signingIn = true }
@@ -404,7 +403,7 @@ internal fun UiChatItem(
  * whole text, selectable. While the text still streams ([live]) the capsule shows its last 2 lines, so the newest thought shows.
  */
 @Composable
-private fun UiThinkingCapsule(item: ChatItem.Thinking, live: Boolean, p: UiTokens.Palette) {
+internal fun UiThinkingCapsule(item: ChatItem.Thinking, live: Boolean, p: UiTokens.Palette) {
     var open by remember(item.key) { mutableStateOf(false) }
     val text = item.text.trim().ifBlank { "Thinking" }
     val lines = remember(text) { text.lines().filter { it.isNotBlank() } }

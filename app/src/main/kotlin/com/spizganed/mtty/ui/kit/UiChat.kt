@@ -269,9 +269,9 @@ fun UiChat(
                                 androidx.compose.animation.core.RepeatMode.Reverse,
                             ),
                             label = "subScale",
-                        ).value
-                    } else 1f
-                    Box(Modifier.graphicsLayer { scaleX = subPulse; scaleY = subPulse }) {
+                        )
+                    } else null
+                    Box(Modifier.graphicsLayer { val s = subPulse?.value ?: 1f; scaleX = s; scaleY = s }) {
                         UiIconButton(Icons.Rounded.SmartToy, label, { if (subagents.size == 1) subagentOpen = subagents.first().tool else subagentsOpen = true }, tint = if (workingSubagents > 0) p.accent else null)
                         if (workingSubagents > 0) UiCountBadge(workingSubagents, accent = true)
                     }

@@ -537,9 +537,15 @@ class Mttyd(private val url: String) {
     private val pics = PicBudget(PIC_COUNT, PIC_BYTES)
 
     /** A decoded picture (or its error) came: it goes into [images], and the oldest pictures over the budget go out. */
-    private fun putPic(src: String, pic: Pic, bytes: Long) {
+    private fun putPic(src: String, pic: Pic, bytes: Long, mtime: Long? = null) {
         images[src] = pic
-        if (pic is Pic.Ready) pics.put(src, bytes).forEach { images.remove(it); imageMtimes.remove(it) } else { pics.remove(src); imageMtimes.remove(src) }
+        if (pic is Pic.Ready) {
+            if (mtime != null) imageMtimes[src] = mtime else imageMtimes.remove(src)
+            pics.put(src, bytes).forEach { images.remove(it); imageMtimes.remove(it) }
+        } else {
+            pics.remove(src)
+            imageMtimes.remove(src)
+        }
     }
 
     /** The storage screen: the scanned folder and the build caches. */
@@ -745,14 +751,14 @@ class Mttyd(private val url: String) {
                 if (m.optString("t") == "image") {
                     val src = m.optString("src")
                     if (m.optBoolean("unchanged")) return
-                    if (m.has("mtime") && !m.isNull("mtime")) imageMtimes[src] = m.getLong("mtime")
+                    val mtime = if (m.has("mtime") && !m.isNull("mtime")) m.getLong("mtime") else null
                     val pic = try {
                         if (m.has("data")) decode(m.getString("data"), if (src in iconSrcs) ICON_PX else 2048) else Pic.Failed(m.optString("error"))
                     } catch (e: Exception) { Pic.Failed("not a readable image") } catch (e: OutOfMemoryError) { Pic.Failed("image too large") }
                     val bytes = (pic as? Pic.Ready)?.bitmap?.asAndroidBitmap()?.allocationByteCount?.toLong() ?: 0L
                     main.post {
                         if (webSocket !== ws) return@post
-                        putPic(src, pic, bytes)
+                        putPic(src, pic, bytes, mtime)
                     }
                 } else if (m.optString("t") == "run") {
                     // A cancel goes at once: the lane can be full of commands that run for long.
@@ -1409,7 +1415,7 @@ class Mttyd(private val url: String) {
     }
 
     /** Drops the decoded images (each up to 2048 px, about 16 MB). A screen that shows one asks again ([rememberPic]). */
-    fun dropImages() { images.clear(); pics.clear() }
+    fun dropImages() { images.clear(); pics.clear(); imageMtimes.clear() }
 
     /** The sources that are project icons: they decode to [ICON_PX] at most, so many icons stay inside the [pics] budget. */
     private val iconSrcs: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()

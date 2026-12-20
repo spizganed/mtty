@@ -363,7 +363,7 @@ internal fun summary(tool: ChatItem.Tool, cwd: String?): String {
         "Skill" -> i["skill"]
         "Task", "Agent" -> i["description"]
         "Monitor" -> i["description"] ?: i["command"]
-        "ScheduleWakeup" -> i["reason"] ?: i["delaySeconds"]?.let { "in ${it}s" }
+        "ScheduleWakeup" -> i["reason"] ?: (i["delaySeconds"] ?: i["delay_seconds"])?.let { "in ${it}s" }
         "CronCreate" -> i["cron"] ?: i["after"]?.let { "in $it" } ?: i["prompt"]
         else -> i.values.firstOrNull()
     }?.lineSequence()?.firstOrNull() ?: ""

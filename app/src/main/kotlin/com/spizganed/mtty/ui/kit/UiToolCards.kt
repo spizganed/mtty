@@ -173,11 +173,13 @@ private fun SubagentBadge(harness: String, p: UiTokens.Palette) {
 private fun ToolState(running: Boolean, error: Boolean, open: Boolean, p: UiTokens.Palette) {
     val red = MaterialTheme.colorScheme.error
     val spec = UiMotion.fade<Float>()
+    var wasRunning by remember { mutableStateOf(running) }
+    if (running) wasRunning = true
     androidx.compose.animation.Crossfade(when { error -> 2; running -> 0; else -> 1 }, animationSpec = spec, label = "toolState") { st ->
         when (st) {
             0 -> ToolHammerMark(UiTokens.toolIcon)
-            1 -> AnimatedCheckMark(UiTokens.toolIcon, p.green)
-            else -> AnimatedErrorXMark(UiTokens.toolIcon, red)
+            1 -> AnimatedCheckMark(UiTokens.toolIcon, p.green, animate = wasRunning)
+            else -> AnimatedErrorXMark(UiTokens.toolIcon, red, animate = wasRunning)
         }
     }
     val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, UiMotion.settle(), label = "toolChevron")
@@ -195,16 +197,9 @@ private fun ToolInset(text: String, style: androidx.compose.ui.text.TextStyle, c
 /** The label above an argument or the result of an open tool call, with a small Copy button for its [text] (null: no button). */
 @Composable
 private fun ToolLabel(label: String, text: String?, p: UiTokens.Palette) {
-    val view = androidx.compose.ui.platform.LocalView.current
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = UiTokens.caption1, color = p.secondary)
-        if (!text.isNullOrEmpty()) Box(
-            Modifier.pressScale().size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Copy $label") {
-                view.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(label, text))
-                view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
-            }.semantics { contentDescription = "Copy $label" },
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.ContentCopy, null, Modifier.size(UiTokens.toolIcon), tint = p.secondary) }
+        if (!text.isNullOrEmpty()) CopyButton(text, "Copy $label")
     }
 }
 
@@ -289,11 +284,12 @@ private const val TOOL_TEXT_MAX = 4000
 /** A file name that mttyd pastes as an image. */
 internal val GLASS_IMAGE = Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNORE_CASE)
 
-/** A run of tool calls in Compact mode: one capsule with the count. A tap opens it and shows each call; each opens on its own. */
+/** A run of tool calls and interleaved thinking in Compact mode: one capsule with the step count. A tap opens it and shows each item in order. */
 @Composable
-internal fun UiToolRun(run: List<ChatItem.Tool>, p: UiTokens.Palette) {
-    var open by remember(run.first().id) { mutableStateOf(false) }
-    val names = run.map { it.name }.distinct().take(3).joinToString(", ")
+internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette) {
+    var open by remember(run.first().key) { mutableStateOf(false) }
+    val tools = run.filterIsInstance<ChatItem.Tool>()
+    val names = tools.map { it.name }.distinct().take(3).joinToString(", ")
     val fadeSpec = UiMotion.fade<Float>()
     // It opens with the settle spring and closes faster, with no overshoot.
     Column(Modifier.animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -305,15 +301,21 @@ internal fun UiToolRun(run: List<ChatItem.Tool>, p: UiTokens.Palette) {
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ToolBadge(Icons.Rounded.Layers, p)
-            androidx.compose.animation.AnimatedContent(run.size, transitionSpec = { fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec) }, label = "runCount") { n ->
-                Text("$n steps", style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+            androidx.compose.animation.AnimatedContent(tools.size, transitionSpec = { fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec) }, label = "runCount") { n ->
+                Text(if (n == 1) "1 step" else "$n steps", style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
             }
             Text(names, Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // The pictures that the steps read, as thumbnails: they show without a tap.
-            if (!open) run.mapNotNull(::pictureOf).take(RUN_THUMBS).forEach { ToolThumb(it, p) }
-            ToolState(run.any(::toolRunning), run.any { it.error }, open, p)
+            if (!open) tools.mapNotNull(::pictureOf).take(RUN_THUMBS).forEach { ToolThumb(it, p) }
+            ToolState(tools.any(::toolRunning), tools.any { it.error }, open, p)
         }
-        if (open) run.forEach { UiToolCapsule(it, p) }
+        if (open) run.forEach { item ->
+            when (item) {
+                is ChatItem.Tool -> UiToolCapsule(item, p)
+                is ChatItem.Thinking -> UiThinkingCapsule(item, item.id == "live-think", p)
+                else -> {}
+            }
+        }
     }
 }
 
@@ -346,19 +348,26 @@ internal fun backgroundTasks(items: List<ChatItem>, session: Session?, now: Long
         val t = item as? ChatItem.Tool ?: return@mapNotNull null
         val fg = session.busy && !t.subagent && toolRunning(t) && t.input["run_in_background"] != "true"
         val fgMonitor = fg && isMonitorTool(t)
-        val fgLong = fg && t.ts != null && now - t.ts >= LONG_TOOL_MS
+        val fgLong = fg && idx > lastTurnIdx && t.ts != null && now - t.ts >= LONG_TOOL_MS
         val activeWakeup = t.name == "ScheduleWakeup" && idx > lastTurnIdx && (taskExpiryMs(t, now)?.let { it > now } == true)
         if (t.id in ids || fgMonitor || fgLong || activeWakeup) t else null
     }
 }
 
-/** Next timestamp (ms) when a running foreground non-subagent tool reaches [LONG_TOOL_MS], or null. */
+/** Next timestamp (ms) when a running foreground non-subagent tool reaches [LONG_TOOL_MS] or an active `ScheduleWakeup` expires, or null. */
 internal fun nextLongToolAt(items: List<ChatItem>, session: Session?, now: Long = System.currentTimeMillis()): Long? {
-    if (session?.busy != true) return null
+    if (session == null) return null
     val ids = session.shellTools.toSet() + session.cronTools
-    return items.filterIsInstance<ChatItem.Tool>()
-        .filter { !it.subagent && toolRunning(it) && it.id !in ids && !isMonitorTool(it) && it.ts != null && now - it.ts < LONG_TOOL_MS }
-        .minOfOrNull { it.ts!! + LONG_TOOL_MS }
+    val lastTurnIdx = items.indexOfLast { it is ChatItem.User || (it is ChatItem.Reply && it.text.isNotBlank()) }
+    return items.withIndex().mapNotNull { (idx, item) ->
+        val t = item as? ChatItem.Tool ?: return@mapNotNull null
+        when {
+            t.name == "ScheduleWakeup" && idx > lastTurnIdx -> taskExpiryMs(t, now)?.takeIf { it > now }
+            session.busy && idx > lastTurnIdx && !t.subagent && toolRunning(t) && t.input["run_in_background"] != "true" && t.id !in ids && !isMonitorTool(t) && t.ts != null && now - t.ts < LONG_TOOL_MS ->
+                t.ts + LONG_TOOL_MS
+            else -> null
+        }
+    }.minOrNull()
 }
 
 /** The job id of a CronCreate result and whether it repeats, or null for any other text. */
@@ -374,7 +383,8 @@ internal fun taskTitle(t: ChatItem.Tool) = when (t.name) {
     "Monitor" -> t.input["description"]?.lineSequence()?.firstOrNull()?.trim()?.ifBlank { null } ?: "Monitor"
     "ScheduleWakeup" -> t.input["reason"]?.lineSequence()?.firstOrNull()?.trim()?.ifBlank { null } ?: "Monitor"
     "CronCreate" -> cronSchedule(t).ifBlank { "Scheduled job" }
-    else -> shellName(t)
+    "Bash" -> shellName(t)
+    else -> t.name
 }
 
 internal fun taskIcon(t: ChatItem.Tool) = when {
@@ -415,7 +425,8 @@ internal fun UiShells(shells: List<ChatItem.Tool>) {
                         t.name == "ScheduleWakeup" -> "Monitor · scheduled wakeup"
                         isMonitorTool(t) -> "Monitor · waiting"
                         t.name == "CronCreate" -> if (cronJob(t.result)?.second == false) "Scheduled once" else "Scheduled job · repeats"
-                        else -> listOfNotNull(dir?.trimEnd('/')?.substringAfterLast('/')?.ifEmpty { dir }, "Shell · running").joinToString(" · ")
+                        t.name == "Bash" -> listOfNotNull(dir?.trimEnd('/')?.substringAfterLast('/')?.ifEmpty { dir }, "Shell · running").joinToString(" · ")
+                        else -> "Tool · running"
                     }
                     Column(
                         Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Show less" else "Show the whole text") { open = !open }
@@ -525,21 +536,25 @@ internal fun UiPlanCard(steps: List<PlanStep>, p: UiTokens.Palette) {
 }
 
 /**
- * Compact tool steps: each run of 2 or more tool calls in a row, by the key of its first call. The chat and the subagent steps
- * show a run as one capsule ([UiToolRun]). A checklist (TodoWrite) and any other item end a run.
+ * Compact tool steps: each run of 2 or more consecutive tool calls and interleaved thinking blocks (with at least one
+ * tool call), keyed by its first item. The chat and subagent steps show a run as one capsule ([UiToolRun]).
+ * Standalone thinking blocks, checklists (TodoWrite), and other items stay outside a run.
  */
-internal fun toolRuns(items: List<ChatItem>, compact: Boolean): Map<String, List<ChatItem.Tool>> {
-    val out = mutableMapOf<String, List<ChatItem.Tool>>()
+internal fun toolRuns(items: List<ChatItem>, compact: Boolean): Map<String, List<ChatItem>> {
+    val out = mutableMapOf<String, List<ChatItem>>()
     if (!compact) return out
-    var run = mutableListOf<ChatItem.Tool>()
-    fun close() { if (run.size >= 2) out[run.first().key] = run; run = mutableListOf() }
-    for (item in items) if (item is ChatItem.Tool && planSteps(item) == null) run += item else close()
+    var run = mutableListOf<ChatItem>()
+    fun close() { if (run.size >= 2 && run.any { it is ChatItem.Tool }) out[run.first().key] = run; run = mutableListOf() }
+    for (item in items) {
+        if ((item is ChatItem.Tool && planSteps(item) == null) || item is ChatItem.Thinking) run += item
+        else close()
+    }
     close()
     return out
 }
 
-/** The rows of a list with [runs]: the first call of a run stands for the whole run, the other calls of it go. */
-internal fun withoutRunMembers(items: List<ChatItem>, runs: Map<String, List<ChatItem.Tool>>): List<ChatItem> {
+/** The rows of a list with [runs]: the first item of a run stands for the whole run, the other items of it go. */
+internal fun withoutRunMembers(items: List<ChatItem>, runs: Map<String, List<ChatItem>>): List<ChatItem> {
     val hidden = runs.values.flatMap { r -> r.drop(1).map { it.key } }.toSet()
     return items.filter { it.key !in hidden }
 }

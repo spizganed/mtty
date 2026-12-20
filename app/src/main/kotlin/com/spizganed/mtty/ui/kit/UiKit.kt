@@ -425,7 +425,7 @@ fun UiSwitch(checked: Boolean, enabled: Boolean = true, interaction: MutableInte
     }
 }
 
-/** The activity indicator: the working mark ([WorkingMark]), one style for every busy place. */
+/** The activity indicator: the 3D circle spinner ([CircleSpinner3D]), one style for every busy place. */
 @Composable
 fun UiSpinner(size: Dp = 20.dp) = CircleSpinner3D(size)
 

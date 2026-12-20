@@ -56,7 +56,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.WindowInsets
@@ -396,15 +395,14 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
- * The mark of the app: the cat head as a terminal window, the prompt cut out (art/icon.py). It is the same shape on the
- * launcher icon and in the notifications. The height sets the size; the width follows the picture.
+ * The mark of the app: the cat-ear terminal window with prompt (art/icon.py). Matches the launcher, splash, and
+ * notification icons.
  */
 @Composable
 internal fun LogoHead(height: Int, tint: Color = MaterialTheme.colorScheme.onSurface) {
     Image(
         painterResource(R.drawable.logo_head_cut), null,
-        // The picture is 46 x 56.5: the width follows the height.
-        Modifier.height(height.dp).aspectRatio(46f / 56.5f),
+        Modifier.size(height.dp),
         colorFilter = ColorFilter.tint(tint),
     )
 }

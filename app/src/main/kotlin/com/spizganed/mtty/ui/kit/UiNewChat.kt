@@ -366,7 +366,7 @@ fun UiNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCance
                     }
                 }
                 ModelSection(choice, harness, models, hidden, launch, expanded = true)
-                if (harness == "claude" || harness == "antigravity") UiGroup(header = "Permission mode", footer = PERMISSION_HELP[mode]) {
+                if (harness == "claude" || harness == "antigravity" || harness == "opencode") UiGroup(header = "Permission mode", footer = PERMISSION_HELP[mode]) {
                     PERMISSION_MODES.filter { harness != "antigravity" || it.first != "auto" }.forEach { (id, label) -> row { PickRow(label, null, mode == id, null) { launch.setMode(id); if (id == "bypassPermissions") launch.setBypass(true) } } }
                 }
             }
@@ -456,7 +456,7 @@ fun UiNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCance
                 }
             }
             ModelSection(choice, harness, models, hidden, launch)
-            if (harness == "claude" || harness == "antigravity") {
+            if (harness == "claude" || harness == "antigravity" || harness == "opencode") {
                 UiGroup(header = "Permission mode", footer = PERMISSION_HELP[mode]) {
                     PERMISSION_MODES.filter { harness != "antigravity" || it.first != "auto" }.forEach { (id, label) ->
                         row { PickRow(label, null, mode == id, null) { launch.setMode(id); if (id == "bypassPermissions") launch.setBypass(true) } }

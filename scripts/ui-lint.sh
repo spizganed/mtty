@@ -10,7 +10,7 @@ problems=0
 say() { echo "ui-lint: $*"; problems=$((problems + 1)); }
 
 # The shared files define these parts.
-shared="UiKit.kt Glass.kt UiSheet.kt"
+shared="UiKit.kt Ui.kt UiSheet.kt"
 # Left on purpose: Theme.kt holds TextSize; Chat.kt scales the text of replies; Keys.kt and MainActivity.kt draw the key caps.
 fontok="Theme.kt Chat.kt Keys.kt MainActivity.kt"
 

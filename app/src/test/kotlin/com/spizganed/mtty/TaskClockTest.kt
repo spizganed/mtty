@@ -53,6 +53,7 @@ class TaskClockTest {
         assertEquals("10s/3m", taskClock(ChatItem.Tool("10", "Bash", mapOf("command" to "cargo test", "timeout" to "180000"), ts = now - 10_000), now, zone))
         assertEquals("10s/2m", taskClock(ChatItem.Tool("8", "ScheduleWakeup", mapOf("delaySeconds" to "120"), ts = now - 10_000), now, zone))
         assertEquals("10s/1m", taskClock(ChatItem.Tool("9", "CronCreate", mapOf("next" to (now + 50_000).toString(), "recurring" to "false"), ts = now - 10_000), now, zone))
+        assertEquals("20s/2m", taskClock(ChatItem.Tool("11", "CronCreate", mapOf("cron" to "*/5 * * * *", "recurring" to "false"), ts = now - 20_000), now, zone))
     }
 
     @Test fun sleepAndMonitorDetection() {
@@ -83,10 +84,50 @@ class TaskClockTest {
         val active = backgroundTasks(listOf(sleepTool, doneSleep, wakeup, fastBuild, slowBuild), busySession, now)
         assertEquals(listOf("1", "3", "5"), active.map { it.id })
         assertEquals(now - 4_000 + LONG_TOOL_MS, nextLongToolAt(listOf(fastBuild), busySession, now))
+        assertEquals(now - 5_000 + 60_000, nextLongToolAt(listOf(wakeup), idleSession, now))
+        assertEquals(now - 4_000 + LONG_TOOL_MS, nextLongToolAt(listOf(wakeup, fastBuild), busySession, now))
+        assertNull(nextLongToolAt(listOf(wakeup, ChatItem.Reply("r1", "woke up", ts = now)), idleSession, now))
 
         // Once the user speaks or the agent replies after ScheduleWakeup, it is no longer waiting.
         val afterReply = backgroundTasks(listOf(wakeup, ChatItem.Reply("r1", "woke up", ts = now)), idleSession, now)
         assertEquals(emptyList<String>(), afterReply.map { it.id })
+
+        // An interrupted/stale running foreground tool from an earlier turn must not be pinned in backgroundTasks or nextLongToolAt.
+        val staleLong = ChatItem.Tool("6", "Bash", mapOf("command" to "cargo test"), ts = now - 20_000)
+        val staleFast = ChatItem.Tool("7", "Bash", mapOf("command" to "cargo build"), ts = now - 3_000)
+        val userTurn = ChatItem.User("u1", "next question", ts = now)
+        val replyTurn = ChatItem.Reply("r2", "answer", ts = now)
+        assertEquals(emptyList<String>(), backgroundTasks(listOf(staleLong, userTurn), busySession, now).map { it.id })
+        assertEquals(emptyList<String>(), backgroundTasks(listOf(staleLong, replyTurn), busySession, now).map { it.id })
+        assertNull(nextLongToolAt(listOf(staleFast, userTurn), busySession, now))
+        assertNull(nextLongToolAt(listOf(staleFast, replyTurn), busySession, now))
+        // A running tool after the latest turn still counts.
+        val currentLong = ChatItem.Tool("8", "Bash", mapOf("command" to "cargo test"), ts = now - 15_000)
+        val currentFast = ChatItem.Tool("9", "Bash", mapOf("command" to "cargo build"), ts = now - 2_000)
+        assertEquals(listOf("8"), backgroundTasks(listOf(staleLong, userTurn, currentLong), busySession, now).map { it.id })
+        assertEquals(now - 2_000 + LONG_TOOL_MS, nextLongToolAt(listOf(staleFast, userTurn, currentFast), busySession, now))
+    }
+
+    @Test fun toolRunsFoldsInterleavedThinking() {
+        val t1 = ChatItem.Thinking("th1", "Let me check the file")
+        val c1 = ChatItem.Tool("c1", "Read", mapOf("file_path" to "a.kt"), result = "ok")
+        val t2 = ChatItem.Thinking("th2", "Now let me edit it")
+        val c2 = ChatItem.Tool("c2", "Edit", mapOf("file_path" to "a.kt"), result = "ok")
+        val reply = ChatItem.Reply("r1", "Done")
+        val loneThink = ChatItem.Thinking("th3", "Standalone thought")
+
+        val items = listOf(t1, c1, t2, c2, reply, loneThink)
+        val runs = toolRuns(items, compact = true)
+        assertEquals(setOf(t1.key), runs.keys)
+        assertEquals(listOf(t1, c1, t2, c2), runs[t1.key])
+        assertEquals(listOf(t1, reply, loneThink), withoutRunMembers(items, runs))
+
+        // Standalone thinking blocks (even consecutive ones) with no tool stay untouched.
+        val onlyThinking = listOf(t1, t2)
+        assertTrue(toolRuns(onlyThinking, compact = true).isEmpty())
+
+        // Compact off disables folding.
+        assertTrue(toolRuns(items, compact = false).isEmpty())
     }
 }
 

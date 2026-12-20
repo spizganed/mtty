@@ -68,31 +68,50 @@ fun WorkingMark(size: Dp, modifier: Modifier = Modifier, style: SpinnerStyle = a
     val rail = Color(0xFF6E7681)
     val accent = p.accent
     val rim = remember(accent) { lerp(accent, Color.White, MARK_RIM) }
-    val count = if (size < MARK_SMALL) MARK_EMBERS_SMALL else MARK_EMBERS
-    val segments = if (size >= MARK_BIG) MARK_SEGMENTS_BIG else MARK_SEGMENTS
-    val sphereSeeds = remember(count) { fibonacciSphere(count) }
-    val spherePoses = remember(count, segments) { Array(segments + 1) { FloatArray(count * 3) } }
-    val sphereOrder = remember(count) { IntArray(count) }
-    val yarnSteps = if (size >= MARK_BIG) YARN_STEPS_BIG else if (size < MARK_SMALL) YARN_STEPS_SMALL else YARN_STEPS
-    val yarnSeeds = remember(yarnSteps) { yarnBallStrands(yarnSteps) }
-    val yarnPts = remember(yarnSeeds.size) { FloatArray(yarnSeeds.size) }
-    val yarnSegs = remember(yarnSeeds.size) { IntArray(yarnSeeds.size / 3) }
-    val knotSteps = if (size >= MARK_BIG) KNOT_STEPS_BIG else if (size < MARK_SMALL) KNOT_STEPS_SMALL else KNOT_STEPS
-    val knotSeeds = remember(knotSteps) { trefoilKnot(knotSteps) }
-    val knotPts = remember(knotSteps) { FloatArray(knotSteps * 3) }
-    val knotOrder = remember(knotSteps) { IntArray(knotSteps) }
-    val cubeSeeds = remember { cubeVertices() }
-    val cubePts = remember { FloatArray(cubeSeeds.size) }
-    Canvas(modifier.size(size).semantics { contentDescription = "Working" }) {
-        val t = if (reduced) MARK_STILL else clock.floatValue
-        when (style) {
-            SpinnerStyle.SPHERE -> drawEmberSphere(t, sphereSeeds, spherePoses, sphereOrder, count, segments, accent, rail, rim)
-            SpinnerStyle.YARN -> drawYarnBall(t, yarnSeeds, yarnPts, yarnSegs, yarnSteps, size >= MARK_BIG, accent, rail, rim)
-            SpinnerStyle.LASER -> drawLaserGrid(t, size >= MARK_BIG, accent, rail, rim)
-            SpinnerStyle.KNOT -> drawTrefoilKnot(t, knotSeeds, knotPts, knotOrder, knotSteps, accent, rail, rim)
-            SpinnerStyle.CUBE -> drawPulseCube(t, cubeSeeds, cubePts, accent, rail, rim)
-            SpinnerStyle.WAVE -> drawTokenWave(t, accent, rail, rim)
-            SpinnerStyle.LATTICE -> drawAttentionLattice(t, cubeSeeds, cubePts, accent, rail, rim)
+    val mod = modifier.size(size).semantics { contentDescription = "Working" }
+    when (style) {
+        SpinnerStyle.WAVE -> Canvas(mod) {
+            drawTokenWave(if (reduced) MARK_STILL else clock.floatValue, accent, rail, rim)
+        }
+        SpinnerStyle.LASER -> Canvas(mod) {
+            drawLaserGrid(if (reduced) MARK_STILL else clock.floatValue, size >= MARK_BIG, accent, rail, rim)
+        }
+        SpinnerStyle.SPHERE -> {
+            val count = if (size < MARK_SMALL) MARK_EMBERS_SMALL else MARK_EMBERS
+            val segments = if (size >= MARK_BIG) MARK_SEGMENTS_BIG else MARK_SEGMENTS
+            val seeds = remember(count) { fibonacciSphere(count) }
+            val poses = remember(count, segments) { Array(segments + 1) { FloatArray(count * 3) } }
+            val order = remember(count) { IntArray(count) }
+            Canvas(mod) {
+                drawEmberSphere(if (reduced) MARK_STILL else clock.floatValue, seeds, poses, order, count, segments, accent, rail, rim)
+            }
+        }
+        SpinnerStyle.YARN -> {
+            val steps = if (size >= MARK_BIG) YARN_STEPS_BIG else if (size < MARK_SMALL) YARN_STEPS_SMALL else YARN_STEPS
+            val seeds = remember(steps) { yarnBallStrands(steps) }
+            val pts = remember(seeds.size) { FloatArray(seeds.size) }
+            val segs = remember(seeds.size) { IntArray(seeds.size / 3) }
+            Canvas(mod) {
+                drawYarnBall(if (reduced) MARK_STILL else clock.floatValue, seeds, pts, segs, steps, size >= MARK_BIG, accent, rail, rim)
+            }
+        }
+        SpinnerStyle.KNOT -> {
+            val steps = if (size >= MARK_BIG) KNOT_STEPS_BIG else if (size < MARK_SMALL) KNOT_STEPS_SMALL else KNOT_STEPS
+            val seeds = remember(steps) { trefoilKnot(steps) }
+            val pts = remember(steps) { FloatArray(steps * 3) }
+            val order = remember(steps) { IntArray(steps) }
+            Canvas(mod) {
+                drawTrefoilKnot(if (reduced) MARK_STILL else clock.floatValue, seeds, pts, order, steps, accent, rail, rim)
+            }
+        }
+        SpinnerStyle.CUBE, SpinnerStyle.LATTICE -> {
+            val seeds = remember { cubeVertices() }
+            val pts = remember { FloatArray(seeds.size) }
+            Canvas(mod) {
+                val t = if (reduced) MARK_STILL else clock.floatValue
+                if (style == SpinnerStyle.CUBE) drawPulseCube(t, seeds, pts, accent, rail, rim)
+                else drawAttentionLattice(t, seeds, pts, accent, rail, rim)
+            }
         }
     }
 }
@@ -347,13 +366,17 @@ fun ToolHammerMark(size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
-/** Animated green checkmark that draws itself left -> corner -> right once. */
+/** Animated green checkmark that draws itself left -> corner -> right once when [animate] is true. */
 @Composable
-fun AnimatedCheckMark(size: Dp, color: Color, modifier: Modifier = Modifier) {
+fun AnimatedCheckMark(size: Dp, color: Color, modifier: Modifier = Modifier, animate: Boolean = false) {
     val reduced = Motion.reduced()
-    val prog = remember { androidx.compose.animation.core.Animatable(if (reduced) 1f else 0f) }
+    val played = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(!animate || reduced) }
+    val prog = remember { androidx.compose.animation.core.Animatable(if (played.value) 1f else 0f) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (!reduced) prog.animateTo(1f, tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        if (!played.value) {
+            played.value = true
+            prog.animateTo(1f, tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        }
     }
     Canvas(modifier.size(size).semantics { contentDescription = "Done" }) {
         val v = prog.value
@@ -369,13 +392,17 @@ fun AnimatedCheckMark(size: Dp, color: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** Animated red X that draws both strokes and gives a quick shake once. */
+/** Animated red X that draws both strokes and gives a quick shake once when [animate] is true. */
 @Composable
-fun AnimatedErrorXMark(size: Dp, color: Color, modifier: Modifier = Modifier) {
+fun AnimatedErrorXMark(size: Dp, color: Color, modifier: Modifier = Modifier, animate: Boolean = false) {
     val reduced = Motion.reduced()
-    val prog = remember { androidx.compose.animation.core.Animatable(if (reduced) 1f else 0f) }
+    val played = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(!animate || reduced) }
+    val prog = remember { androidx.compose.animation.core.Animatable(if (played.value) 1f else 0f) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (!reduced) prog.animateTo(1f, tween(360, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        if (!played.value) {
+            played.value = true
+            prog.animateTo(1f, tween(360, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        }
     }
     Canvas(modifier.size(size).semantics { contentDescription = "Failed" }) {
         val v = prog.value
