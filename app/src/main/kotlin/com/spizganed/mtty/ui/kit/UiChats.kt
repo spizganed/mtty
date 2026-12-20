@@ -62,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.hazeSource
 
@@ -80,6 +81,7 @@ private val CONTINUE_AGENTS = listOf("claude", "opencode", "pi", "pimono", "code
 fun UiChatList(
     mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit, onOpen: (String) -> Unit, onResume: (HistoryEntry) -> Unit, onStarted: () -> Unit,
     snackbar: androidx.compose.material3.SnackbarHostState? = null,
+    bottomBarHeight: Dp = 0.dp,
 ) {
     val p = uiPaletteOf()
     // A close from this page (a swipe, the menu) says so with Undo: Undo resumes the saved chat. A shell has no chat to resume.
@@ -128,12 +130,12 @@ fun UiChatList(
     val installed = remember(agents) { CONTINUE_AGENTS.filter { a -> agents.isEmpty() || agents.firstOrNull { it.id == a }?.installed == true } }
     val nav = LocalSessionNav.current
     traceBegin("Chats:page")
-    UiFrame("Chats", menu = onMenu, actions = if (nav != null) {
+    UiFrame("Chats", menu = onMenu, actions = if (nav != null && bottomBarHeight <= 0.dp) {
         { UiIconButton(Icons.Rounded.Add, "New Chat", { nav.newChat() }) }
     } else null) {
         LazyColumn(
             Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m },
-            contentPadding = PaddingValues(start = UiTokens.margin, end = UiTokens.margin, bottom = uiFoot()),
+            contentPadding = PaddingValues(start = UiTokens.margin, end = UiTokens.margin, bottom = uiFoot() + bottomBarHeight),
             verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap),
         ) {
             item(key = "search") { UiSearchField(query, { query = it }, Modifier.padding(top = 8.dp, bottom = 4.dp), placeholder = "Search, or codex: text") }

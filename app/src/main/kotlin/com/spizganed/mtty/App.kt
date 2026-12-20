@@ -152,7 +152,11 @@ class App : Application() {
         // after 30 s with no link a mttyd that holds the port but does not answer (a hung event loop) is stopped first.
         scope.launch {
             mttyd.connected.collectLatest { up ->
-                if (up) return@collectLatest
+                if (up) {
+                    val mins = getSharedPreferences("mtty", MODE_PRIVATE).getInt("subagent_perm_timeout_mins", 0)
+                    mttyd.setSubagentTimeout(mins)
+                    return@collectLatest
+                }
                 var waited = 0L
                 while (true) {
                     kotlinx.coroutines.delay(500)
@@ -198,8 +202,8 @@ fun agentName(harness: String?): String = when (brandOfHarness(harness ?: "") ?:
     else -> "The agent"
 }
 
-/** The folder of a session as a name: "QuickBuds", or "Linux system" for "/". */
-fun projectName(path: String?): String? = path?.trimEnd('/')?.let { if (it.isEmpty()) "Linux system" else it.substringAfterLast('/') }
+/** The folder of a session as a name: "QuickBuds", or "Linux System" for "/". */
+fun projectName(path: String?): String? = path?.trimEnd('/')?.let { if (it.isEmpty()) "Linux System" else it.substringAfterLast('/') }
 
 /** "Claude Code · QuickBuds": the title of a session outside the app. Null when the harness is not known. */
 fun sessionTitle(harness: String?, path: String?): String? =
@@ -381,10 +385,12 @@ object Notify {
     const val EXTRA_PICK = "pick"
     const val KEY_REPLY = "reply"
     const val EXTRA_INDEX = "index"
+    const val EXTRA_REQUEST_ID = "request_id"
 
     /** A broadcast to [NotifyReceiver]. [code] makes each button of a session its own PendingIntent. */
-    private fun receiver(context: Context, session: String, action: String, code: Int, extra: Int = 0, mutable: Boolean = false): PendingIntent {
+    private fun receiver(context: Context, session: String, action: String, code: Int, extra: Int = 0, mutable: Boolean = false, requestId: String? = null): PendingIntent {
         val intent = Intent(context, NotifyReceiver::class.java).setAction(action).putExtra(EXTRA_SESSION, session).putExtra(EXTRA_INDEX, extra)
+        if (requestId != null) intent.putExtra(EXTRA_REQUEST_ID, requestId)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (mutable) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE
         return PendingIntent.getBroadcast(context, session.hashCode() * 31 + code, intent, flags)
     }
@@ -394,15 +400,25 @@ object Notify {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         // The agent is the sender, by its own name ("Claude", never the window name "claude_2"). The folder is the sub text.
         val waiting = a.kind == "waiting"
-        val agent = agentName(harness)
+        val sessionLabel = agentName(harness)
+        val subAgent = a.agent ?: prompt?.agent
+        val detail = a.detail.ifBlank { prompt?.detail.orEmpty() }
+        val reason = a.reason ?: prompt?.reason
+        val options = a.options.ifEmpty { prompt?.options.orEmpty() }
+        val requestId = a.id ?: prompt?.id
         val heading = when {
-            waiting && prompt != null -> "$agent needs an answer"
-            waiting -> "$agent needs your OK"
-            else -> "$agent is done"
+            waiting && subAgent != null -> "$sessionLabel: $subAgent waits for approval"
+            waiting -> "$sessionLabel: Approval needed"
+            else -> "$sessionLabel is done"
         }
         // The window title of a done alert is the task: "Fix the login bug". With no title, the state words of the background bubbles.
         // A done alert shows the reply when mttyd sends it (Claude Code): the user reads and answers it from the shade (T-30).
-        val body = (if (waiting) null else a.reply) ?: a.title.ifBlank { if (waiting) "Waiting for you" else "Done" }
+        val body = if (waiting) {
+            val main = detail.ifBlank { a.title.ifBlank { "Waiting for you" } }
+            if (!reason.isNullOrBlank()) "$reason\n$main" else main
+        } else {
+            a.reply ?: a.title.ifBlank { "Done" }
+        }
         val b = Notification.Builder(context, ALERTS)
             .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
             .setContentTitle(heading)
@@ -411,13 +427,14 @@ object Notify {
             .setCategory(if (waiting) Notification.CATEGORY_REMINDER else Notification.CATEGORY_STATUS)
             .setContentIntent(open(context, a.session))
             .setAutoCancel(true)
+        if (waiting) b.setStyle(Notification.BigTextStyle().bigText(body))
         // Buttons: a typed reply, and for a question the first and the last answer (the rest are in the app).
         val reply = Notification.Action.Builder(null, "Reply", receiver(context, a.session, ACTION_REPLY, 0, mutable = true))
-            .addRemoteInput(android.app.RemoteInput.Builder(KEY_REPLY).setLabel("Reply to $agent").build()).build()
-        if (waiting && prompt != null && prompt.options.isNotEmpty()) {
-            val picks = listOf(0, prompt.options.lastIndex).distinct()
-            picks.forEachIndexed { n, i ->
-                b.addAction(Notification.Action.Builder(null, prompt.options[i].take(20), receiver(context, a.session, ACTION_ANSWER, i + 1, extra = i)).build())
+            .addRemoteInput(android.app.RemoteInput.Builder(KEY_REPLY).setLabel("Reply to $sessionLabel").build()).build()
+        if (waiting && options.isNotEmpty()) {
+            val picks = listOf(0, options.lastIndex).distinct()
+            picks.forEach { i ->
+                b.addAction(Notification.Action.Builder(null, options[i].take(20), receiver(context, a.session, ACTION_ANSWER, i + 1, extra = i, requestId = requestId)).build())
             }
         }
         b.addAction(reply)

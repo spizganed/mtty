@@ -164,7 +164,7 @@ internal fun SectionTitle(text: String) {
 
 /** Alerts and chat bubbles. Android must allow bubbles for the app too: the page says so and opens the system page. */
 @Composable
-private fun NotificationSettings(launch: LaunchPrefs) {
+private fun NotificationSettings(launch: LaunchPrefs, mttyd: Mttyd) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val nm = remember { context.getSystemService(android.app.NotificationManager::class.java) }
     val bubblesOn by launch.bubbles.collectAsState()
@@ -191,6 +191,26 @@ private fun NotificationSettings(launch: LaunchPrefs) {
     UiGroup(header = "Bubbles", footer = if (bubblesOn && !allowed) "Android blocks bubbles for mtty. Allow them, or turn chat bubbles off." else "Tap an alert to open the chat as a floating window over other apps.") {
         row { UiToggleRow("Chat bubbles", "An alert can open as a floating chat.", bubblesOn, icon = I.ChatBubble) { launch.setBubbles(it); if (it && !allowed) openSystem(true) } }
         if (bubblesOn && !allowed) row { UiActionRow("Allow Bubbles in Android", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.OpenInNew) { openSystem(true) } }
+    }
+    val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
+    var timeoutMins by remember { mutableStateOf(prefs.getInt("subagent_perm_timeout_mins", 0)) }
+    val timeoutOptions = listOf(0 to "Off", 2 to "2 min", 5 to "5 min", 10 to "10 min")
+    val selectedTimeout = timeoutOptions.firstOrNull { it.first == timeoutMins }?.second ?: "Off"
+    UiGroup(header = "Subagent approvals") {
+        row {
+            UiChoiceRow(
+                "Auto-deny subagent prompts",
+                I.Schedule,
+                timeoutOptions.map { it.second },
+                selectedTimeout,
+                detail = "Automatically denies a waiting subagent prompt with 'the user did not answer'.",
+            ) { label ->
+                val mins = timeoutOptions.firstOrNull { it.second == label }?.first ?: 0
+                timeoutMins = mins
+                prefs.edit().putInt("subagent_perm_timeout_mins", mins).apply()
+                mttyd.setSubagentTimeout(mins)
+            }
+        }
     }
 }
 
@@ -434,7 +454,7 @@ fun SettingsScreen(
                     }
                     UiGroup(header = "Font", footer = "The font of the terminal.") { row { Box(Modifier.padding(UiTokens.gap)) { TermFontList() } } }
                 }
-                SettingsPage.Notifications -> NotificationSettings(launch)
+                SettingsPage.Notifications -> NotificationSettings(launch, mttyd)
                 SettingsPage.Schedules -> SchedulesSettings(mttyd)
                 SettingsPage.Voice -> VoiceSettingsPage(mttyd)
                 SettingsPage.Chat -> UiGroup { voiceRows(launch) { page = SettingsPage.Voice } }

@@ -9,7 +9,10 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +21,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
@@ -37,13 +43,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -206,15 +215,16 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
     // A screen over the chat: the shared menu button of the home hides while it shows.
     val mttyd = LocalMttyd.current ?: return
     val answer by mttyd.subagent.collectAsState()
+    val session by mttyd.wanted.collectAsState()
     val queryId = tool.delegateId ?: tool.id
-    val steps = answer?.takeIf { it.tool == queryId || it.tool == tool.id }
-    LaunchedEffect(queryId) {
+    val steps = answer?.takeIf { (it.tool == queryId || it.tool == tool.id) && (it.session == null || it.session == session) }
+    LaunchedEffect(queryId, session) {
         mttyd.subagent.value = null
         while (true) {
-            mttyd.askSubagent(queryId)
+            mttyd.askSubagent(queryId, session)
             delay(SUBAGENT_POLL_MS)
             val now = mttyd.subagent.value
-            if (now != null && (now.tool == queryId || now.tool == tool.id) && now.done) break
+            if (now != null && (now.tool == queryId || now.tool == tool.id) && (now.session == null || now.session == session) && now.found && now.done) break
         }
     }
     FadeDialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), page = true) { close ->
@@ -240,12 +250,28 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
         val density = androidx.compose.ui.platform.LocalDensity.current
         var topBar by remember { mutableStateOf(104.dp) }
         var details by remember { mutableStateOf(false) }
+        var shellsOpen by remember { mutableStateOf(false) }
         val readAloud = rememberReadAloud()
+        val subBusy = steps != null && steps.found && !steps.done
+        val subSession = remember(queryId, harness, subBusy, all) {
+            val bgIds = if (subBusy) all.filterIsInstance<ChatItem.Tool>().filter { toolRunning(it) && it.input["run_in_background"] == "true" }.map { it.id } else emptyList()
+            Session(name = queryId, path = "", window = harness ?: "", title = "", busy = subBusy, mode = null, prompt = null, login = null, shellTools = bgIds)
+        }
+        var longTick by remember(queryId) { mutableIntStateOf(0) }
+        LaunchedEffect(all, subSession, longTick) {
+            val due = nextLongToolAt(all, subSession) ?: return@LaunchedEffect
+            val wait = (due - System.currentTimeMillis()).coerceAtLeast(50L)
+            delay(wait)
+            longTick++
+        }
+        val shells = remember(all, subSession, longTick) { backgroundTasks(all, subSession) }
+        val pillShape = RoundedCornerShape(50)
+        val pillBorder = p.separator
         androidx.compose.runtime.CompositionLocalProvider(LocalCardWidth provides 1f) {
         Box(Modifier.fillMaxSize().background(p.content)) {
             LazyColumn(
                 Modifier.fillMaxSize(), list,
-                contentPadding = PaddingValues(start = UiTokens.margin, end = UiTokens.margin, top = topBar + UiTokens.gap, bottom = UiTokens.margin * 2),
+                contentPadding = PaddingValues(start = UiTokens.margin, end = UiTokens.margin, top = topBar + UiTokens.gap, bottom = UiTokens.margin * 2 + if (shells.isNotEmpty()) 52.dp else 0.dp),
                 verticalArrangement = Arrangement.spacedBy(UiTokens.gap),
             ) {
                 item(key = "numbers") { UiReveal(details && steps?.stats != null) { steps?.stats?.let { Box(Modifier.padding(start = UiTokens.margin)) { SubagentStatsLine(it, steps.done, p.secondary) } } } }
@@ -284,6 +310,22 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                     UiIconButton(Icons.Rounded.Stop, "Stop subagent", { mttyd.stopSubagent(stopId) }, tint = MaterialTheme.colorScheme.error)
                 }
             }
+            UiReveal(shells.isNotEmpty(), Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(horizontal = UiTokens.margin, vertical = UiTokens.gap)) {
+                Row(Modifier.animateContentSize(UiMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (shells.isNotEmpty()) Row(
+                        Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.chip).clip(pillShape).background(p.group, pillShape).border(1.dp, pillBorder, pillShape)
+                            .clickable(role = Role.Button, onClickLabel = "Show the background tasks") { shellsOpen = true }.padding(horizontal = Space.md),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                    ) {
+                        val kinds = shells.map { taskIcon(it) }.distinct()
+                        Icon(kinds.singleOrNull() ?: Icons.Rounded.Layers, null, Modifier.size(16.dp), tint = p.label)
+                        val countLabel = if (shells.all { isMonitorTool(it) }) "${shells.size} monitors" else "${shells.size} tasks"
+                        Text(if (shells.size == 1) taskTitle(shells.first()).take(SESSION_TAB_MAX) else countLabel, style = UiTokens.footnote, color = p.label, maxLines = 1)
+                        if (shells.size == 1) UiTaskClock(shells.first(), p)
+                    }
+                }
+            }
+            UiSheet(shellsOpen, onDismiss = { shellsOpen = false }) { UiShells(shells) }
         }
         }
     }

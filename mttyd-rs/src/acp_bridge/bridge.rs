@@ -32,6 +32,11 @@ mod updates;
 
 const SUBAGENT_POLL_MS: u64 = 3000;
 const IDLE_FLUSH_MS: u64 = 1500;
+const RPC_TIMEOUT_MS: u64 = 30_000;
+const CANCEL_TIMEOUT_MS: u64 = 10_000;
+const LOAD_IDLE_TIMEOUT_MS: u64 = 5_000;
+const STDERR_TAIL_BYTES: usize = 4096;
+const STDERR_DRAIN_MS: u64 = 250;
 
 /// The environment of one bridge: what `process.env` and `process.cwd()` are for the Node bridge.
 pub struct Env {
@@ -140,6 +145,8 @@ struct S {
     want_effort: Option<String>,
     busy: bool,
     in_flight: i64,
+    turn_gen: u64,
+    cancel_watch: Option<JoinHandle<()>>,
     text: String,
     thought: String,
     live_block: bool,
@@ -210,6 +217,10 @@ pub struct B {
     backlog: RefCell<Vec<Value>>,
     /// True while a /new has taken the old session and the new one is not set: control frames of the old turn do not queue.
     renewing: Cell<bool>,
+    agent_pid: Cell<Option<u32>>,
+    stderr_tail: RefCell<TailBuffer>,
+    stderr_done: watch::Sender<bool>,
+    replay_seq: watch::Sender<u64>,
     exit: watch::Sender<Option<i32>>,
     s: RefCell<S>,
 }
@@ -251,6 +262,62 @@ impl B {
             self.write(json!({ "id": id, "method": method, "params": params }));
         }
         async move { rx.await.unwrap_or_else(|_| Err(err_of("the agent ended"))) }
+    }
+
+    pub(super) fn timeout_ms(&self, var: &str, default_ms: u64) -> Duration {
+        let ms = self.var(var).and_then(|v| v.parse::<u64>().ok()).filter(|&n| n > 0).unwrap_or(default_ms);
+        Duration::from_millis(ms)
+    }
+
+    /// Sends a request to the agent and fails with a timeout error if no response arrives within `limit`.
+    pub(super) async fn call_timeout(&self, method: &str, params: Value, limit: Duration) -> Result<Value, RpcErr> {
+        let id = self.seq.get() + 1;
+        self.seq.set(id);
+        let (tx, rx) = oneshot::channel();
+        if self.stdout_closed.get() {
+            return Err(err_of("the agent closed its output"));
+        }
+        self.pending.borrow_mut().insert(id, tx);
+        self.write(json!({ "id": id, "method": method, "params": params }));
+        match tokio::time::timeout(limit, rx).await {
+            Ok(Ok(r)) => r,
+            Ok(Err(_)) => Err(err_of("the agent ended")),
+            Err(_) => {
+                self.pending.borrow_mut().remove(&id);
+                Err(err_of(format!("{method} timed out after {}ms", limit.as_millis())))
+            }
+        }
+    }
+
+    /// Sends a startup/session RPC bounded by the default 30s RPC timeout.
+    pub(super) async fn call_rpc(&self, method: &str, params: Value) -> Result<Value, RpcErr> {
+        self.call_timeout(method, params, self.timeout_ms("MTTY_ACP_RPC_TIMEOUT_MS", RPC_TIMEOUT_MS)).await
+    }
+
+    /// Drains stderr up to 250ms when the agent has exited, returning the sanitized rolling tail.
+    pub(super) async fn drain_stderr(&self) -> String {
+        if self.stdout_closed.get() {
+            let mut rx = self.stderr_done.subscribe();
+            if !*rx.borrow() {
+                let _ = tokio::time::timeout(Duration::from_millis(STDERR_DRAIN_MS), rx.wait_for(|&done| done)).await;
+            }
+        }
+        redact_tokens(&self.stderr_tail.borrow().text(None)).trim().to_string()
+    }
+
+    /// Terminates the agent's process group (SIGTERM, then SIGKILL after 200ms if still alive).
+    pub(super) async fn kill_agent_group(&self) {
+        let Some(pid) = self.agent_pid.get().filter(|&p| p > 0) else { return };
+        let pgid = pid as i32;
+        #[cfg(unix)]
+        {
+            if unsafe { libc::kill(-pgid, 0) } != 0 { return; }
+            unsafe { libc::kill(-pgid, libc::SIGTERM) };
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            if unsafe { libc::kill(-pgid, 0) } == 0 {
+                unsafe { libc::kill(-pgid, libc::SIGKILL) };
+            }
+        }
     }
 
 }
@@ -342,6 +409,8 @@ pub async fn main(env: Env, io: Io) -> i32 {
     let mut cmd = Command::new(&spawned.command);
     cmd.args(&spawned.args).current_dir(&env.cwd).env_clear().envs(agent_env.iter().map(|(k, v)| (k, v)))
         .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(env.kill_agent_on_drop);
+    #[cfg(unix)]
+    cmd.process_group(0);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
@@ -349,8 +418,11 @@ pub async fn main(env: Env, io: Io) -> i32 {
             return 1;
         }
     };
+    let agent_pid = child.id();
     let (agent_tx, mut agent_rx) = mpsc::unbounded_channel::<String>();
     let (exit_tx, mut exit_rx) = watch::channel::<Option<i32>>(None);
+    let (stderr_done, _) = watch::channel::<bool>(false);
+    let (replay_seq, _) = watch::channel::<u64>(0);
     let notes_only = env.vars.get("MTTY_AGY_NOTES_ONLY").map(String::as_str) == Some("1");
     let state = S {
         model: env.vars.get("MTTY_AGY_MODEL").filter(|m| !m.is_empty()).cloned(), bypass, want_mode,
@@ -359,7 +431,8 @@ pub async fn main(env: Env, io: Io) -> i32 {
     let b = Rc::new(B {
         kind, row, cwd: env.cwd.clone(), home, dir, notes_only, auth_url_file, mcp_servers, phone, out_tx: out, err: err.clone(), agent_tx,
         pending: RefCell::new(HashMap::new()), stdout_closed: Cell::new(false), seq: Cell::new(0), terms: RefCell::new(vec![]), term_seq: Cell::new(0), live_tools: RefCell::new(HashSet::new()),
-        backlog: RefCell::new(vec![]), renewing: Cell::new(false), exit: exit_tx, s: RefCell::new(state), env,
+        backlog: RefCell::new(vec![]), renewing: Cell::new(false), agent_pid: Cell::new(agent_pid), stderr_tail: RefCell::new(TailBuffer::new(STDERR_TAIL_BYTES)),
+        stderr_done, replay_seq, exit: exit_tx, s: RefCell::new(state), env,
     });
     // The agent: its stdin gets our lines, its stderr goes to ours, its stdout is the JSON-RPC.
     let mut stdin = child.stdin.take().expect("piped");
@@ -376,6 +449,7 @@ pub async fn main(env: Env, io: Io) -> i32 {
             match stderr.read(&mut buf).await {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
+                    me.stderr_tail.borrow_mut().push(&buf[..n]);
                     let t = String::from_utf8_lossy(&buf[..n]).into_owned();
                     (me.err)(&t);
                     me.st(|s| if s.authing {
@@ -386,6 +460,7 @@ pub async fn main(env: Env, io: Io) -> i32 {
                 }
             }
         }
+        let _ = me.stderr_done.send(true);
     });
     let stdout = child.stdout.take().expect("piped");
     let me = Rc::clone(&b);
@@ -409,8 +484,18 @@ pub async fn main(env: Env, io: Io) -> i32 {
     let me = Rc::clone(&b);
     let waiter = spawn_local(async move {
         let code = match child.wait().await { Ok(st) => st.code().unwrap_or(1), Err(_) => 1 };
-        // Give the last lines of the agent a moment to go through before the bridge ends.
+        // Give the last lines of stdout and stderr a moment to drain before the bridge ends.
         let _ = tokio::time::timeout(Duration::from_millis(300), reader).await;
+        let mut rx = me.stderr_done.subscribe();
+        if !*rx.borrow() {
+            let _ = tokio::time::timeout(Duration::from_millis(STDERR_DRAIN_MS), rx.wait_for(|&done| done)).await;
+        }
+        // Reap any orphaned child processes left in the agent's process group.
+        me.kill_agent_group().await;
+        // If the agent crashed during boot, give boot() a moment to emit the formatted error result before exiting.
+        if me.s.borrow().session.is_none() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
         me.exit(code);
     });
     let boot = { let me = Rc::clone(&b); spawn_local(async move { me.boot().await }) };
@@ -432,7 +517,7 @@ pub async fn main(env: Env, io: Io) -> i32 {
     waiter.abort();
     writer.abort();
     errs.abort();
-    for h in [b.st(|s| s.watch.take()), b.st(|s| s.bg_watch.take())].into_iter().flatten() { h.abort(); }
+    for h in [b.st(|s| s.watch.take()), b.st(|s| s.bg_watch.take()), b.st(|s| s.cancel_watch.take())].into_iter().flatten() { h.abort(); }
     code
 }
 
@@ -471,11 +556,14 @@ fn kill_groups(pids: &[i32]) {
     }
 }
 
-/// The terminals run in their own process groups (`term_create`), so the signals of the window do not reach them: the
+/// The agent and client terminals run in their own process groups, so the signals of the window do not reach them: the
 /// bridge ends them when it ends, also after a signal.
 impl Drop for B {
     fn drop(&mut self) {
-        let pids: Vec<i32> = self.terms.borrow().iter().filter_map(|(_, t)| t.try_borrow().ok().filter(|g| g.exit.is_none()).and_then(|g| g.pid)).map(|p| p as i32).collect();
+        let mut pids: Vec<i32> = self.terms.borrow().iter().filter_map(|(_, t)| t.try_borrow().ok().filter(|g| g.exit.is_none()).and_then(|g| g.pid)).map(|p| p as i32).collect();
+        if let Some(pid) = self.agent_pid.get().filter(|&p| p > 0) {
+            pids.push(pid as i32);
+        }
         kill_groups(&pids);
     }
 }

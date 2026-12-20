@@ -1,18 +1,26 @@
 //! mtty-delegate: run another installed CLI agent (claude, codex, opencode, antigravity, pi, pimono, hermes) as a tracked
 //! subagent of the current mtty session ($MTTY_SESSION). mtty shows it live in the Subagents UI with its harness icon,
 //! model, effort and streaming steps. Port of mtty-delegate.mjs.
-//! Usage: mtty-delegate <harness> [--role "Title"] [--model M] [--effort E] [--cwd DIR] [--bg] [prompt...]
+//! Usage:
+//!   mtty-delegate <harness> [--role "Title"] [--model M] [--effort E] [--cwd DIR] [--bg] [prompt...]
+//!   mtty-delegate list [--all] | status <id> | result <id> | wait <id> [--timeout S] | stop <id>
 
+use super::net::{self, Ws};
 use crate::delegates::engine::{self, HARNESSES, RunOpts, delegates_dir};
+use serde_json::{Value, json};
 use std::io::Read;
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 fn usage() {
-    eprint!("Usage: mtty-delegate <harness> [--role \"Title\"] [--model M] [--effort E] [--cwd DIR] [--bg] <prompt>\nHarnesses: {}\n", HARNESSES.join(", "));
+    eprint!(
+        "Usage:\n  mtty-delegate <harness> [--role \"Title\"] [--model M] [--effort E] [--cwd DIR] [--bg] <prompt>\n  mtty-delegate list [--all]\n  mtty-delegate status <id>\n  mtty-delegate result <id>\n  mtty-delegate wait <id> [--timeout S]\n  mtty-delegate stop <id>\nHarnesses: {}\n",
+        HARNESSES.join(", ")
+    );
 }
 
 struct Opts {
@@ -90,6 +98,179 @@ fn parse_args(argv: &[String]) -> Option<Opts> {
     Some(o)
 }
 
+/// Best-effort WebSocket notification to the local mttyd. Never fails the delegate if mttyd is unreachable.
+fn notify_mttyd(msg: &Value) {
+    let Ok(token) = net::token() else { return };
+    let port = net::port();
+    if let Ok(mut ws) = Ws::connect(&port, &token) {
+        let _ = ws.send(msg);
+        ws.close();
+    }
+}
+
+fn fmt_ts(v: Option<&Value>) -> String {
+    match v.and_then(Value::as_u64).filter(|&ms| ms > 0) {
+        Some(ms) => engine::iso(ms),
+        None => "-".into(),
+    }
+}
+
+fn format_list_row(meta: &Value) -> String {
+    let s = |k: &str| meta.get(k).and_then(Value::as_str).unwrap_or("");
+    let id = s("id");
+    let agent = s("harness");
+    let role = s("role");
+    let cwd = s("cwd");
+    let state = engine::delegate_state(meta);
+    let started = fmt_ts(meta.get("startedAt"));
+    let ended = fmt_ts(meta.get("endedAt"));
+    format!("{id}\t{agent}\t{role}\t{cwd}\t{state}\t{started}\t{ended}")
+}
+
+fn print_text(text: &str) {
+    if text.ends_with('\n') {
+        print!("{text}");
+    } else if !text.is_empty() {
+        println!("{text}");
+    }
+}
+
+fn run_subcommand(sub: &str, rest: &[String], session: Option<&str>, root: &Path) -> i32 {
+    match sub {
+        "list" => {
+            let mut all = false;
+            for a in rest {
+                if a == "--all" {
+                    all = true;
+                } else if a == "-h" || a == "--help" {
+                    usage();
+                    return 0;
+                }
+            }
+            let list = engine::list_all_delegates(if all { None } else { session }, root);
+            if list.is_empty() {
+                println!("No delegates.");
+            } else {
+                for meta in &list {
+                    println!("{}", format_list_row(meta));
+                }
+            }
+            0
+        }
+        "status" => {
+            let Some(id) = rest.first().filter(|s| !s.is_empty()) else {
+                usage();
+                return 2;
+            };
+            let Some((_, meta)) = engine::find_delegate(id, session, root) else {
+                eprintln!("mtty-delegate: delegate not found: {id}");
+                return 1;
+            };
+            println!("{}", engine::format_status_line(&meta));
+            0
+        }
+        "result" => {
+            let Some(id) = rest.first().filter(|s| !s.is_empty()) else {
+                usage();
+                return 2;
+            };
+            let Some((text, _)) = engine::delegate_result(id, session, root) else {
+                eprintln!("mtty-delegate: delegate not found: {id}");
+                return 1;
+            };
+            print_text(&text);
+            0
+        }
+        "wait" => {
+            let mut id: Option<&str> = None;
+            let mut timeout_secs: Option<u64> = None;
+            let mut i = 0;
+            while i < rest.len() {
+                let a = rest[i].as_str();
+                if a == "-h" || a == "--help" {
+                    usage();
+                    return 0;
+                } else if a == "--timeout" && i + 1 < rest.len() {
+                    i += 1;
+                    match rest[i].parse::<u64>() {
+                        Ok(s) => timeout_secs = Some(s),
+                        Err(_) => {
+                            eprintln!("mtty-delegate: invalid --timeout: {}", rest[i]);
+                            return 2;
+                        }
+                    }
+                } else if let Some(v) = a.strip_prefix("--timeout=") {
+                    match v.parse::<u64>() {
+                        Ok(s) => timeout_secs = Some(s),
+                        Err(_) => {
+                            eprintln!("mtty-delegate: invalid --timeout: {v}");
+                            return 2;
+                        }
+                    }
+                } else if id.is_none() && !a.starts_with('-') {
+                    id = Some(a);
+                }
+                i += 1;
+            }
+            let Some(id) = id else {
+                usage();
+                return 2;
+            };
+            let deadline = timeout_secs.map(|s| Instant::now() + Duration::from_secs(s));
+            loop {
+                let Some((_, meta)) = engine::find_delegate(id, session, root) else {
+                    eprintln!("mtty-delegate: delegate not found: {id}");
+                    return 1;
+                };
+                if meta.get("done").is_some_and(engine::is_truthy) {
+                    if let Some((text, _)) = engine::delegate_result(id, session, root) {
+                        print_text(&text);
+                    }
+                    return if engine::delegate_state(&meta) == "ok" { 0 } else { 1 };
+                }
+                if let Some(end) = deadline {
+                    if Instant::now() >= end {
+                        eprintln!("mtty-delegate: timed out waiting for {id}");
+                        return 1;
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        }
+        "stop" => {
+            let Some(id) = rest.first().filter(|s| !s.is_empty()) else {
+                usage();
+                return 2;
+            };
+            let Some((meta_path, meta)) = engine::find_delegate(id, session, root) else {
+                eprintln!("mtty-delegate: delegate not found: {id}");
+                return 1;
+            };
+            let del_session = meta
+                .get("session")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .or_else(|| meta_path.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()))
+                .or_else(|| session.map(String::from))
+                .unwrap_or_else(|| "standalone".into());
+            let pid = meta.get("pid").and_then(Value::as_i64).unwrap_or(0);
+            let was_done = meta.get("done").is_some_and(engine::is_truthy);
+            engine::stop_delegate(&del_session, id, root, 2000);
+            // stop_delegate kills the group on a detached thread; run it synchronously too so CLI exit does not cut it short.
+            if pid != 0 && !was_done {
+                engine::kill_group(pid, 2000);
+            }
+            println!("Stopped {id}");
+            0
+        }
+        _ => {
+            usage();
+            2
+        }
+    }
+}
+
 /// The signal that reached this process, or 0.
 static SIGNAL: AtomicI32 = AtomicI32::new(0);
 
@@ -100,6 +281,12 @@ extern "C" fn on_signal(sig: libc::c_int) {
 }
 
 pub fn run(args: &[String]) -> i32 {
+    if let Some(sub) = args.first().map(String::as_str) {
+        if matches!(sub, "list" | "status" | "result" | "wait" | "stop") {
+            let session = std::env::var("MTTY_SESSION").ok().filter(|s| !s.is_empty());
+            return run_subcommand(sub, &args[1..], session.as_deref(), &delegates_dir());
+        }
+    }
     let Some(o) = parse_args(args) else { return 0 };
     let harness = match &o.harness {
         Some(h) if engine::is_harness(h) && !o.prompt.is_empty() => h.clone(),
@@ -146,6 +333,7 @@ pub fn run(args: &[String]) -> i32 {
         };
     }
 
+    let is_bg = std::env::var("MTTY_DELEGATE_BG").ok().as_deref() == Some("1");
     let session = std::env::var("MTTY_SESSION").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "standalone".into());
     let id = std::env::var("MTTY_DELEGATE_ID").ok().filter(|s| !s.is_empty()).unwrap_or_else(engine::new_delegate_id);
     let mut ro = RunOpts::new(&session, &id, &harness, &o.prompt, &o.cwd);
@@ -153,6 +341,18 @@ pub fn run(args: &[String]) -> i32 {
     ro.model = o.model.clone();
     ro.effort = o.effort.clone();
     ro.root = delegates_dir();
+    if is_bg {
+        let (id_c, sess_c) = (id.clone(), session.clone());
+        ro.on_waiting = Some(Box::new(move |w: &str| {
+            notify_mttyd(&json!({
+                "t": "delegate-notify",
+                "event": "waiting",
+                "id": id_c,
+                "session": sess_c,
+                "waiting": w,
+            }));
+        }));
+    }
     let run = match engine::run_delegate(ro) {
         Ok(r) => r,
         Err(e) => {
@@ -167,7 +367,7 @@ pub fn run(args: &[String]) -> i32 {
     }
     // A foreground run belongs to its caller (mttyd, or the Bash tool of an agent). When the caller is gone (this process
     // got a new parent), the agent ends too. A --bg run is meant to go on alone.
-    let watch_parent = std::env::var("MTTY_DELEGATE_BG").ok().as_deref() != Some("1");
+    let watch_parent = !is_bg;
     let parent = unsafe { libc::getppid() };
     let mut last_check = Instant::now();
     let mut stopped = false;
@@ -189,6 +389,14 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
     };
+    if is_bg {
+        notify_mttyd(&json!({
+            "t": "delegate-notify",
+            "event": "finished",
+            "id": id,
+            "session": session,
+        }));
+    }
     let stopped = stopped || SIGNAL.load(Ordering::SeqCst) != 0;
     let marker = format!("[mtty-delegate:{id}:{harness}]");
     if !outcome.reply.is_empty() {
@@ -220,5 +428,37 @@ mod tests {
         let o = parse_args(&a(&["codex", "--bg", "x", "--role"])).unwrap();
         assert!(o.bg);
         assert_eq!(o.prompt, "x --role");
+    }
+
+    #[test]
+    fn subcommands_handle_list_status_result_wait_stop() {
+        let dir = std::env::temp_dir().join(format!("mtty-del-cli-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("s1")).unwrap();
+        let meta = json!({
+            "id": "del-1", "session": "s1", "harness": "codex", "role": "Test",
+            "cwd": "/tmp", "done": true, "stopped": false, "waiting": null, "error": null,
+            "startedAt": 1_700_000_000_000u64, "endedAt": 1_700_000_010_000u64, "pid": 0,
+            "result": "all good", "resultFile": null,
+        });
+        engine::save_delegate_meta("s1", &meta, &dir);
+
+        let row = format_list_row(&meta);
+        assert!(row.starts_with("del-1\tcodex\tTest\t/tmp\tok\t"));
+
+        assert_eq!(run_subcommand("list", &a(&[]), Some("s1"), &dir), 0);
+        assert_eq!(run_subcommand("list", &a(&["--all"]), Some("other"), &dir), 0);
+        assert_eq!(run_subcommand("status", &a(&["del-1"]), Some("s1"), &dir), 0);
+        assert_eq!(run_subcommand("status", &a(&["del-missing"]), Some("s1"), &dir), 1);
+        assert_eq!(run_subcommand("result", &a(&["del-1"]), Some("s1"), &dir), 0);
+        assert_eq!(run_subcommand("result", &a(&["del-missing"]), Some("s1"), &dir), 1);
+        assert_eq!(run_subcommand("wait", &a(&["del-1", "--timeout", "1"]), Some("s1"), &dir), 0);
+        assert_eq!(run_subcommand("wait", &a(&["del-missing"]), Some("s1"), &dir), 1);
+        assert_eq!(run_subcommand("stop", &a(&["del-1"]), Some("s1"), &dir), 0);
+        assert_eq!(run_subcommand("stop", &a(&["del-missing"]), Some("s1"), &dir), 1);
+        // After stop, wait returns 1 because state is "stopped" != "ok".
+        assert_eq!(run_subcommand("wait", &a(&["del-1"]), Some("s1"), &dir), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

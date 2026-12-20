@@ -87,10 +87,21 @@ data class AgentUpdate(val agent: String, val name: String, val version: String,
 
 /**
  * A usage limit that stops a chat, of any agent. [resetsAt] and [LimitAccount.resetsAt] are seconds since 1970. [wait]: mttyd sends
- * the last message again at [at] (every limit waits by itself until the user taps Don't Continue). [retry]: the agent named no
- * reset, so [at] is a try again in 15 minutes. [accounts]: the other Claude Code accounts (empty for other agents).
+ * the last message again at [at] (every limit waits by itself until turned off). [retry]: the agent named no reset, so [at] is a
+ * try again in 15 minutes. [mode]: `"auto"`, `"same"`, or `"new"`. [willHandOff]: true when auto-resume will start a fresh chat
+ * with a summary instead of continuing in place. [coldTokens]: estimated prompt-cache tokens that will be cold at reset.
+ * [accounts]: the other Claude Code accounts (empty for other agents).
  */
-data class UsageLimit(val resetsAt: Long?, val accounts: List<LimitAccount>, val wait: Boolean = false, val at: Long? = null, val retry: Boolean = false)
+data class UsageLimit(
+    val resetsAt: Long?,
+    val accounts: List<LimitAccount>,
+    val wait: Boolean = false,
+    val at: Long? = null,
+    val retry: Boolean = false,
+    val mode: String = "auto",
+    val willHandOff: Boolean = false,
+    val coldTokens: Long? = null,
+)
 /** Another Claude Code account: [used] is the last seen use in percent (null: never seen), [resetsAt] is set while it is at a limit. */
 data class LimitAccount(val harness: String, val name: String, val signedIn: Boolean, val used: Int?, val resetsAt: Long?)
 
@@ -107,6 +118,7 @@ data class Prompt(
     val question: String, val detail: String, val options: List<String>, val selected: Int,
     /** "permission": a tool asks to run (mttyd holds it in a hook). "form": the questions of Claude Code. Empty: a choice read from the screen. */
     val kind: String = "", val form: List<FormQuestion> = emptyList(),
+    val id: String? = null, val agent: String? = null, val tool: String? = null, val reason: String? = null, val expiresAt: Long? = null,
 )
 data class FormOption(val label: String, val description: String)
 data class FormQuestion(val question: String, val header: String, val multi: Boolean, val options: List<FormOption>)
@@ -200,6 +212,7 @@ data class DelegateRun(
 data class Subagent(
     val tool: String, val title: String, val found: Boolean, val done: Boolean, val items: List<ChatItem>,
     val stats: SubagentStats? = null, val harness: String? = null, val model: String? = null, val effort: String? = null, val delegateId: String? = null,
+    val session: String? = null,
 )
 
 /** What mttyd knows of a subagent (null fields: no data). Times are epoch ms. [cacheTtl] is "5m" or "1h". */
@@ -425,7 +438,11 @@ sealed interface Event {
     data class Opened(val path: String, val dir: Boolean, val line: Int? = null) : Event
 
     /** [kind] is "done" or "waiting". */
-    data class Alert(val session: String, val kind: String, val title: String, val text: String, val reply: String? = null) : Event
+    data class Alert(
+        val session: String, val kind: String, val title: String, val text: String, val reply: String? = null,
+        val detail: String = "", val options: List<String> = emptyList(),
+        val id: String? = null, val agent: String? = null, val tool: String? = null, val reason: String? = null,
+    ) : Event
 }
 
 /**
@@ -479,9 +496,11 @@ class Mttyd(private val url: String) {
     val delegates = MutableStateFlow<List<DelegateRun>>(emptyList())
 
     /** Asks mttyd for the steps of the subagent that the tool call [tool] started. The answer lands in [subagent]. */
-    fun askSubagent(tool: String) = send("subagent", "tool" to tool)
+    fun askSubagent(tool: String, session: String? = wanted.value) = send("subagent", "tool" to tool, "session" to session?.takeIf { it.isNotEmpty() })
     /** Stops a running cross-harness delegate by id. */
     fun stopSubagent(id: String) = send("subagent-stop", "id" to id)
+    /** Sets the auto-deny timeout for waiting subagent permission prompts (0 = off). */
+    fun setSubagentTimeout(minutes: Int) { send("set-subagent-timeout", "minutes" to minutes) }
     // Until mttyd sends its list.
     val harness = MutableStateFlow(listOf("claude", "opencode", "shell"))
     /** The attached session as mttyd last reported it. */
@@ -898,7 +917,7 @@ class Mttyd(private val url: String) {
 
     private fun handle(m: JSONObject, decoded: DecodedPayload?) {
         val type = m.optString("t")
-        if (type == "chat" || type == "usage" || type == "working" || type == "delegates") {
+        if (type == "chat" || type == "usage" || type == "working" || type == "delegates" || type == "subagent") {
             // mttyd names the session of each such message: one of a session that this screen no longer shows is dropped.
             if (m.has("session")) {
                 if (m.optString("session") != wanted.value) return
@@ -960,6 +979,7 @@ class Mttyd(private val url: String) {
                 subagent.value = Subagent(
                     m.getString("tool"), m.optString("title"), m.optBoolean("found"), m.optBoolean("done", true), items,
                     SubagentStats.from(m.optJSONObject("stats")), m.text("harness"), m.text("model"), m.text("effort"), m.text("delegateId"),
+                    m.text("session"),
                 )
             }
             "delegates" -> {
@@ -1108,7 +1128,11 @@ class Mttyd(private val url: String) {
             "workspace-found" -> foundRepos.value = m.getJSONArray("list").let { a -> List(a.length()) { a.getString(it) } }
             "cloned" -> events.tryEmit(Event.Cloned(m.getString("name")))
             "alert" -> {
-                val a = Event.Alert(m.getString("session"), m.getString("kind"), m.optString("title"), m.optString("text"), m.optString("reply").ifBlank { null })
+                val opts = m.optJSONArray("options")?.let { arr -> List(arr.length()) { arr.getString(it) } }.orEmpty()
+                val a = Event.Alert(
+                    m.getString("session"), m.getString("kind"), m.optString("title"), m.optString("text"), m.optString("reply").ifBlank { null },
+                    m.optString("detail"), opts, m.text("id"), m.text("agent"), m.text("tool"), m.text("reason"),
+                )
                 // The end of a turn: the session rows show the new reply now, not at the next session list.
                 if (a.kind == "done") sessions.value = sessions.value.map { if (it.name == a.session) it.copy(reply = a.reply, replyAt = System.currentTimeMillis()) else it }
                 events.tryEmit(a)
@@ -1148,6 +1172,7 @@ class Mttyd(private val url: String) {
                             (0 until opts.length()).map { j -> opts.getJSONObject(j).let { FormOption(it.optString("label"), it.optString("description")) } })
                     }
                 }.orEmpty(),
+                p.text("id"), p.text("agent"), p.text("tool"), p.text("reason"), p.optLong("expiresAt").takeIf { it > 0 },
             )
         },
         o.optJSONObject("login")?.let {
@@ -1166,7 +1191,12 @@ class Mttyd(private val url: String) {
                     val x = a!!.getJSONObject(i)
                     LimitAccount(x.getString("harness"), x.getString("name"), x.optBoolean("signedIn"), if (x.isNull("used")) null else x.optInt("used"), x.optLong("resetsAt").takeIf { it > 0 })
                 },
-                l.optBoolean("wait"), l.optLong("at").takeIf { it > 0 }, l.optBoolean("retry"),
+                l.optBoolean("wait"),
+                l.optLong("at").takeIf { it > 0 },
+                l.optBoolean("retry"),
+                l.optString("mode").ifBlank { "auto" },
+                l.optBoolean("willHandOff"),
+                l.optLong("coldTokens").takeIf { it > 0 },
             )
         },
         o.optJSONObject("update")?.let { u -> AgentUpdate(u.getString("agent"), u.getString("name"), u.getString("version"), u.optString("have")) },
@@ -1195,7 +1225,7 @@ class Mttyd(private val url: String) {
     fun attach(name: String) {
         // The chat and the usage on screen belong to the session before: drop them, so they do not show under the new one.
         if (wanted.value != name) {
-            chat.value = chatCache[name].orEmpty(); usage.value = null; working.value = null; delegates.value = emptyList()
+            chat.value = chatCache[name].orEmpty(); usage.value = null; working.value = null; delegates.value = emptyList(); subagent.value = null
             // A chat that New Chat started: its first message shows as a bubble on its way until the transcript line replaces it
             // (merge matches it by its words). Only attach it to the session that `created` named — never an unrelated chat.
             firstMessage?.takeIf { it.session == name }?.let { f -> firstMessage = null; chat.value = chat.value + ChatItem.User("${PENDING}first", f.shown, System.currentTimeMillis(), send = Send.Sending, images = f.images) }

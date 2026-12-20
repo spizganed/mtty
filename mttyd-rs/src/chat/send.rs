@@ -51,11 +51,17 @@ pub(super) async fn pipe_ready(hub: &Hub, sf: &Path) -> bool {
 }
 
 pub(super) fn mark_sent(hub: &Hub, sf: &Path, session: &str, text: &str) {
+    mark_sent_inner(hub, sf, session, text, true);
+}
+
+fn mark_sent_inner(hub: &Hub, sf: &Path, session: &str, text: &str, record_last_sent: bool) {
     let mut g = lock(hub);
     if let Some(r) = g.runs.get_mut(sf) {
         r.mark_sent();
     }
-    g.durable.set("lastSent", session, json!(text));
+    if record_last_sent {
+        g.durable.set("lastSent", session, json!(text));
+    }
 }
 
 /// Types text into a terminal window as one bracketed paste: its line breaks do not send it. A key right after the paste
@@ -73,11 +79,17 @@ pub async fn send(hub: &Arc<Hub>, session: &str, text: &str) -> Result<()> {
 }
 
 pub(super) async fn send_text(hub: &Arc<Hub>, session: &str, text: &str, uuid: Option<&str>) -> Result<()> {
+    send_text_inner(hub, session, text, uuid, true).await
+}
+
+async fn send_text_inner(hub: &Arc<Hub>, session: &str, text: &str, uuid: Option<&str>, record_last_sent: bool) -> Result<()> {
     let Some((window, _)) = window_of(hub, session).await else { bail!("can't find session: {session}") };
     // A shell has no paste box: the text and a Return go as typed.
     if window == "shell" {
         hub.host().await?.write(session, format!("{text}\r").as_bytes()).await?;
-        lock(hub).durable.set("lastSent", session, json!(text));
+        if record_last_sent {
+            lock(hub).durable.set("lastSent", session, json!(text));
+        }
         return Ok(());
     }
     if let Some(sf) = headless_of(hub, session).await {
@@ -89,7 +101,7 @@ pub(super) async fn send_text(hub: &Arc<Hub>, session: &str, text: &str, uuid: O
             bail!(fifo::GONE);
         }
         headless_write(hub, &sf, &user_message(text, &[], uuid)).await?;
-        mark_sent(hub, &sf, session, text);
+        mark_sent_inner(hub, &sf, session, text, record_last_sent);
         return Ok(());
     }
     // An empty text (an image with no words) has no paste: only the Return goes.
@@ -97,7 +109,9 @@ pub(super) async fn send_text(hub: &Arc<Hub>, session: &str, text: &str, uuid: O
         paste_text(hub, session, text).await?;
     }
     hub.host().await?.write(session, b"\r").await?;
-    lock(hub).durable.set("lastSent", session, json!(text));
+    if record_last_sent {
+        lock(hub).durable.set("lastSent", session, json!(text));
+    }
     Ok(())
 }
 
@@ -461,6 +475,16 @@ pub(super) async fn send_chained(hub: &Arc<Hub>, session: &str, text: &str) -> R
     job.await.map_err(|e| anyhow!(e))
 }
 
+/// Sends an automated note (e.g. a background delegate notification) in the send chain of `session`
+/// without overwriting `durable["lastSent"]`.
+pub async fn send_chained_note(hub: &Arc<Hub>, session: &str, text: &str) -> Result<()> {
+    let (job, _) = hub.chat.chain.send(session, None, {
+        let (hub, s, t) = (hub.clone(), session.to_string(), text.to_string());
+        async move { send_text_inner(&hub, &s, &t, None, false).await.map_err(|e| e.to_string()) }
+    });
+    job.await.map_err(|e| anyhow!(e))
+}
+
 /// The queue chips of a chat-only Claude Code window go when the stream says that Claude Code took a queued message
 /// (started) or dropped it (cancelled). A message from the queue file whose uuid the stream does not know belongs to an
 /// earlier run.
@@ -486,23 +510,49 @@ pub(super) fn claude_queue_check(g: &mut Inner, session: &str, sf: Option<&Path>
 }
 
 /// The card of the permission request that a chat-only process asks the app (`can_use_tool`), with its request id, tool
-/// and input. A terminal window asks in its own terminal.
-pub(super) fn pending_permission(g: &mut Inner, sf: &Path) -> Option<(headless::Pending, permission::Card)> {
+/// and input. When `id` is Some, looks up that exact request id without falling back to another prompt.
+pub(super) fn pending_permission(g: &mut Inner, sf: &Path, timeout_mins: u64, id: Option<&str>) -> Option<(headless::Pending, permission::Card)> {
     let r = g.run_for(sf)?;
-    let p = r.parser.state.pending.values().next()?.clone();
-    let card = permission::permission_card(&p.tool, &p.input, &p.suggestions);
+    let st = &r.parser.state;
+    let p = match id {
+        Some(req_id) => st.pending.get(req_id)?.clone(),
+        None => st.pending.values().next()?.clone(),
+    };
+    let agent = p.agent_id.as_deref().map(|aid| st.agents.get(aid).map(String::as_str).unwrap_or("Subagent"));
+    let expires_at = (p.agent_id.is_some() && timeout_mins > 0).then(|| p.at.saturating_add(timeout_mins.saturating_mul(60_000)));
+    let card = permission::permission_card_for(&p, agent, expires_at);
     Some((p, card))
 }
 
 /// Answers the permission request or the question form of a chat-only window: option `index` of its card, or the
-/// `answers` of the form.
-pub(super) async fn answer(hub: &Arc<Hub>, session: &str, index: Option<usize>, answers: Option<&Value>) -> Result<()> {
-    let Some((window, _)) = window_of(hub, session).await else { bail!("no question in this chat") };
-    let (sf, p, out) = {
+/// `answers` of the form. When `id` is provided and no longer pending, returns cleanly without popping another request.
+pub(super) async fn answer(hub: &Arc<Hub>, session: &str, index: Option<usize>, answers: Option<&Value>, id: Option<&str>) -> Result<()> {
+    let Some((window, _)) = window_of(hub, session).await else {
+        if id.is_some() {
+            return Ok(());
+        }
+        bail!("no question in this chat");
+    };
+    if !kinds::headless_capable(&hub.cfg.conf, &window) {
+        if id.is_some() {
+            return Ok(());
+        }
+        bail!("no question in this chat");
+    }
+    let sf = lock(hub).status_file(session, &window);
+    answer_headless(hub, &sf, index, answers, id).await
+}
+
+pub(super) async fn answer_headless(hub: &Arc<Hub>, sf: &Path, index: Option<usize>, answers: Option<&Value>, id: Option<&str>) -> Result<()> {
+    let timeout_mins = hub.subagent_perm_timeout_mins();
+    let (p, out) = {
         let mut g = lock(hub);
-        let sf = g.status_file(session, &window);
-        let perm = if kinds::headless_capable(&hub.cfg.conf, &window) { pending_permission(&mut g, &sf) } else { None };
-        let Some((p, card)) = perm else { bail!("no question in this chat") };
+        let Some((p, card)) = pending_permission(&mut g, sf, timeout_mins, id) else {
+            if id.is_some() {
+                return Ok(());
+            }
+            bail!("no question in this chat");
+        };
         let out = if p.tool == "AskUserQuestion" {
             match answers.filter(|a| a.is_object()) {
                 Some(a) => {
@@ -520,10 +570,10 @@ pub(super) async fn answer(hub: &Arc<Hub>, session: &str, index: Option<usize>, 
             }
             a
         };
-        if let Some(r) = g.runs.get_mut(&sf) {
+        if let Some(r) = g.runs.get_mut(sf) {
             r.parser.state.pending.shift_remove(&p.id);
         }
-        (sf, p, out)
+        (p, out)
     };
-    headless_write(hub, &sf, &permission_answer(&p.id, &out)).await
+    headless_write(hub, sf, &permission_answer(&p.id, &out)).await
 }

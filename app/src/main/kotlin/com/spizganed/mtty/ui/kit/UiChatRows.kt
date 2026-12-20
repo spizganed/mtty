@@ -83,6 +83,7 @@ import kotlinx.coroutines.launch
 internal fun UiChatRows(
     mttyd: Mttyd, state: SessionScreenState, attached: String?, shownItems: List<ChatItem>, current: Boolean, working: Working?, busy: Boolean,
     topBar: androidx.compose.ui.unit.Dp, bottomBar: androidx.compose.ui.unit.Dp, window: String? = null,
+    pendingApproval: Boolean = false, workingSubagents: Int = 0, onOpenSubagents: (() -> Unit)? = null,
 ) {
     val name = state.name
     // The agent of the chat, when mttyd has a sign-in page for it: a "not signed in" error then gets a Sign In button.
@@ -222,7 +223,7 @@ internal fun UiChatRows(
             }
         }
         item(key = "working", contentType = "working") {
-            UiWorkingRow(items, working, busy, Modifier.fillMaxWidth())
+            UiWorkingRow(items, working, busy, Modifier.fillMaxWidth(), pendingApproval, workingSubagents, onOpenSubagents)
         }
     }
     }
@@ -237,25 +238,50 @@ internal fun UiChatRows(
  * (the user asked). A queued message (a pending User row) does not start a turn.
  */
 @Composable
-internal fun UiWorkingRow(items: List<ChatItem>, working: Working?, busy: Boolean, modifier: Modifier) {
+internal fun UiWorkingRow(
+    items: List<ChatItem>, working: Working?, busy: Boolean, modifier: Modifier,
+    pendingApproval: Boolean = false, workingSubagents: Int = 0, onOpenSubagents: (() -> Unit)? = null,
+) {
     val p = uiPalette()
     val toolSpins = items.asReversed().takeWhile { it !is ChatItem.User || it.id.startsWith(PENDING) }
         .any { it is ChatItem.Tool && it.result == null }
+    val showSubagents = !pendingApproval && workingSubagents > 0 && !toolSpins
+    val visible = pendingApproval || showSubagents || ((working != null || busy) && (!toolSpins || working?.detail != null))
     Box(modifier) {
         androidx.compose.animation.AnimatedVisibility(
-            (working != null || busy) && (!toolSpins || working?.detail != null),
+            visible,
             enter = fadeIn(UiMotion.fade()) + androidx.compose.animation.expandVertically(UiMotion.settle()),
             exit = fadeOut(UiMotion.fade()) + androidx.compose.animation.shrinkVertically(UiMotion.settle()),
         ) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) { contentDescription = "Working" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .let { m -> if (showSubagents && onOpenSubagents != null) m.clickable(role = Role.Button, onClickLabel = "Show subagents") { onOpenSubagents() } else m }
+                    .padding(vertical = 4.dp)
+                    .semantics(mergeDescendants = true) { contentDescription = "Working" },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 WorkingMark(22.dp)
                 // Why the agent waits: a failed request that goes again, with its cause and the time to the next try. An agent
                 // that reports no retries (Antigravity, Cursor, Hermes, DeepSeek) still gets a cause while the phone is offline.
                 val online by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).syncNetwork.online.collectAsState()
                 val why = working?.detail ?: if (!online) "No internet. The agent waits for the network." else null
-                androidx.compose.animation.Crossfade(why, Modifier.weight(1f), animationSpec = UiMotion.fade(), label = "workingWhy") { w ->
-                    if (w != null) Text(w, style = UiTokens.footnote, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    else ShimmerText("Thinking", style = UiTokens.subhead, color = p.secondary)
+                val statusKey = when {
+                    pendingApproval -> "approval"
+                    why != null -> "why:$why"
+                    showSubagents -> "sub:$workingSubagents"
+                    else -> "thinking"
+                }
+                androidx.compose.animation.Crossfade(statusKey, Modifier.weight(1f), animationSpec = UiMotion.fade(), label = "workingWhy") { key ->
+                    when {
+                        key == "approval" -> ShimmerText("Waiting for approval", style = UiTokens.subhead, color = p.accent)
+                        key.startsWith("why:") -> Text(key.removePrefix("why:"), style = UiTokens.footnote, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        key.startsWith("sub:") -> {
+                            val n = key.removePrefix("sub:").toIntOrNull() ?: workingSubagents
+                            val label = if (n == 1) "Waiting on 1 subagent" else "Waiting on $n subagents"
+                            ShimmerText(label, style = UiTokens.subhead, color = p.accent)
+                        }
+                        else -> ShimmerText("Thinking", style = UiTokens.subhead, color = p.secondary)
+                    }
                 }
             }
         }

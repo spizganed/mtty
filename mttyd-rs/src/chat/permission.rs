@@ -110,6 +110,33 @@ pub fn permission_card(tool: &str, input: &Value, suggestions: &[Value]) -> Card
     Card { prompt: json!({ "kind": "permission", "question": format!("Allow {tool}?"), "detail": text, "options": options(&choices), "selected": 0 }), choices }
 }
 
+/// Enriches a permission card with request metadata (id, tool, subagent label, decision reason, expiry).
+pub fn permission_card_for(p: &super::headless::Pending, agent: Option<&str>, expires_at: Option<u64>) -> Card {
+    let mut card = permission_card(&p.tool, &p.input, &p.suggestions);
+    if let Value::Object(m) = &mut card.prompt {
+        m.insert("id".into(), json!(p.id));
+        m.insert("tool".into(), json!(p.tool));
+        if let Some(label) = agent {
+            m.insert("agent".into(), json!(label));
+            if let Some(q) = m.get("question").and_then(Value::as_str).filter(|q| !q.is_empty()).map(str::to_string) {
+                let prefixed = if label.eq_ignore_ascii_case("subagent") {
+                    format!("Subagent: {q}")
+                } else {
+                    format!("Subagent ({label}): {q}")
+                };
+                m.insert("question".into(), json!(prefixed));
+            }
+        }
+        if let Some(reason) = &p.reason {
+            m.insert("reason".into(), json!(reason));
+        }
+        if let Some(exp) = expires_at {
+            m.insert("expiresAt".into(), json!(exp));
+        }
+    }
+    card
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,5 +162,41 @@ mod tests {
     fn suggestions_are_options() {
         let card = permission_card("Bash", &json!({ "command": "ls" }), &[json!({ "type": "addRules", "rules": [{ "toolName": "Bash", "ruleContent": "ls:*" }] })]);
         assert_eq!(card.prompt["options"], json!(["Yes", "Yes, always allow Bash(ls:*)", "No"]));
+    }
+
+    #[test]
+    fn subagent_control_request_builds_enriched_permission_card() {
+        let mut parser = super::super::headless::Parser::new();
+        let mut none = |_: &str| vec![];
+        parser.feed(
+            &json!({ "type": "system", "subtype": "task_started", "task_id": "ag-9", "task_type": "local_agent", "description": "Build verifier" }).to_string(),
+            &mut none,
+        );
+        parser.feed(
+            &json!({
+                "type": "control_request",
+                "request_id": "r-sub",
+                "request": {
+                    "subtype": "can_use_tool",
+                    "tool_name": "Bash",
+                    "input": { "command": "cargo test --quiet" },
+                    "agent_id": "ag-9",
+                    "decision_reason": "Requires approval for shell execution"
+                }
+            })
+            .to_string(),
+            &mut none,
+        );
+        let p = &parser.state.pending["r-sub"];
+        let agent = p.agent_id.as_deref().map(|id| parser.state.agents.get(id).map(String::as_str).unwrap_or("Subagent"));
+        let card = permission_card_for(p, agent, Some(p.at + 300_000));
+        assert_eq!(card.prompt["id"], "r-sub");
+        assert_eq!(card.prompt["agent"], "Build verifier");
+        assert_eq!(card.prompt["tool"], "Bash");
+        assert_eq!(card.prompt["reason"], "Requires approval for shell execution");
+        assert_eq!(card.prompt["detail"], "cargo test --quiet");
+        assert_eq!(card.prompt["expiresAt"], p.at + 300_000);
+        assert_eq!(card.prompt["question"], "Subagent (Build verifier): Allow Bash?");
+        assert_eq!(card.prompt["options"], json!(["Yes", "No"]));
     }
 }

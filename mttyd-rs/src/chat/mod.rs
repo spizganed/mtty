@@ -81,6 +81,8 @@ pub(crate) struct Run {
     pub pipe: Arc<tokio::sync::Mutex<fifo::Pipe>>,
     /// The identity of the marker file of the window (inode and change time).
     mark: (u64, i64, i64),
+    /// `parser.state.ok_turns` already observed (new successful turns clear limit state).
+    pub ok_seen: u64,
 }
 
 /// The identity of a marker file, or None when it is missing.
@@ -124,7 +126,7 @@ pub(crate) struct Inner {
     pub queue_seq: u64,
     /// The sessions whose queue came back from the file: they send their first message once they are idle.
     pub restored: HashSet<String>,
-    /// lastSent, limitWaits, sentCids, firstMessages: they live on after a restart (session-state.json).
+    /// lastSent, limitWaits, limitWaitUnknown, limitDeclined, limitModes, limitDismissed, limitRetries, sentCids, firstMessages: they live on after a restart (session-state.json).
     pub durable: Durable,
     pub cids: CidMatcher,
     pub feeds: HashMap<String, Feed>,
@@ -134,7 +136,6 @@ pub(crate) struct Inner {
     pub seen: HashMap<String, Seen>,
     pub missing: HashMap<String, u32>,
     pub drain_sent_at: HashMap<String, u64>,
-    pub limit_declined: HashSet<String>,
     /// session -> the status file of the chat-only run whose error the resend of a limit wait clears.
     pub limit_clear: HashMap<String, PathBuf>,
     pub missed_alerts: Vec<(u64, Value)>,
@@ -145,8 +146,6 @@ pub(crate) struct Inner {
     pub claude_version: Option<String>,
     /// The last plan limits seen for each Claude Code account (limitOf).
     pub seen_limits: HashMap<String, Value>,
-    /// window -> (the signature of its status line limits, when they last changed): the poll wins only over an older sample.
-    pub raw_limits: HashMap<String, (String, u64)>,
     pub live_titles: HashMap<String, (u64, String)>,
     /// The probed slash commands of Claude Code, by config folder and cwd.
     pub commands_cache: Map<String, Value>,
@@ -178,7 +177,6 @@ impl Inner {
             seen: HashMap::new(),
             missing: HashMap::new(),
             drain_sent_at: HashMap::new(),
-            limit_declined: HashSet::new(),
             limit_clear: HashMap::new(),
             missed_alerts: vec![],
             last_replies: HashMap::new(),
@@ -186,7 +184,6 @@ impl Inner {
             spawns: HashMap::new(),
             claude_version: None,
             seen_limits: HashMap::new(),
-            raw_limits: HashMap::new(),
             live_titles: HashMap::new(),
             commands_cache: read_json(&conf.join("claude-commands.json")).as_object().cloned().unwrap_or_default(),
             probing: false,
@@ -219,11 +216,35 @@ impl Inner {
                 st.model = Some(m.into());
             }
             st.effort = marker.get("effort").and_then(Value::as_str).filter(|e| !e.is_empty()).map(str::to_string);
-            self.runs.insert(sf.to_path_buf(), Run { sf: sf.to_path_buf(), parser, offset: 0, rest: vec![], pipe: Default::default(), mark });
+            let mut run = Run { sf: sf.to_path_buf(), parser, offset: 0, rest: vec![], pipe: Default::default(), mark, ok_seen: 0 };
+            run.sync();
+            run.ok_seen = run.parser.state.ok_turns;
+            self.runs.insert(sf.to_path_buf(), run);
+            return self.runs.get_mut(sf);
         }
         let run = self.runs.get_mut(sf)?;
         run.sync();
         Some(run)
+    }
+
+    /// Clears limit state for `name` when a new successful turn (`result` with `is_error != true`) completes.
+    pub fn clear_limit_on_ok_turn(&mut self, name: &str, sf: &Path) {
+        let advanced = self.runs.get_mut(sf).is_some_and(|r| {
+            if r.parser.state.ok_turns > r.ok_seen {
+                r.ok_seen = r.parser.state.ok_turns;
+                true
+            } else {
+                false
+            }
+        });
+        if advanced {
+            self.durable.delete("limitWaits", name);
+            self.durable.delete("limitWaitUnknown", name);
+            self.durable.delete("limitDismissed", name);
+            self.durable.delete("limitRetries", name);
+            self.limit_clear.remove(name);
+            self.durable.flush();
+        }
     }
 
     pub fn last_sent(&self, session: &str) -> String {
@@ -295,7 +316,6 @@ impl Inner {
         self.cids.forget(name);
         self.durable.forget(name);
         self.drain_sent_at.remove(name);
-        self.limit_declined.remove(name);
         self.limit_clear.remove(name);
         self.last_replies.remove(name);
         self.seen.remove(name);
@@ -400,10 +420,65 @@ impl Run {
     fn mark_sent(&mut self) {
         let st = &mut self.parser.state;
         st.busy = true;
+        st.error = None;
+        st.frozen_limit = None;
         st.sent_at = now_ms();
         if st.since == 0 {
             st.since = now_ms();
         }
+    }
+}
+
+/// Canonical signature of a limit for `limitDismissed`: error text when present (stable across restarts for relative
+/// waits like "Resets in 32m41s"), else reset timestamp.
+pub(crate) fn limit_dismiss_key(lim: &Value, err: Option<&str>) -> String {
+    if let Some(e) = err.map(str::trim).filter(|e| !e.is_empty()) {
+        format!("err:{e}")
+    } else if let Some(r) = lim.get("resetsAt").and_then(Value::as_f64).filter(|r| r.is_finite() && *r > 0.0) {
+        format!("at:{}", r.round() as i64)
+    } else {
+        "err:".into()
+    }
+}
+
+/// True when a stored `limitDismissed` value matches the current limit (by error text or reset timestamp).
+pub(crate) fn is_limit_dismissed(stored: Option<&str>, lim: &Value, err: Option<&str>) -> bool {
+    let Some(stored) = stored else { return false };
+    if stored == limit_dismiss_key(lim, err) {
+        return true;
+    }
+    if let Some(r) = lim.get("resetsAt").and_then(Value::as_f64).filter(|r| r.is_finite() && *r > 0.0) {
+        if stored == format!("at:{}", r.round() as i64) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Computes the `limitDismissed` key for the current limit of `session` before its error/limit state is cleared.
+pub(crate) fn current_limit_dismiss_key(hub: &Hub, g: &mut Inner, session: &str) -> String {
+    let row_win = g.rows.get(session).map(|r| r.window.clone());
+    let sf = row_win.as_deref().map(|w| g.status_file(session, w));
+    let mut st = sf.as_deref().and_then(|sf| g.run_for(sf)).map(|r| r.parser.state.clone());
+    let claude = row_win.as_deref().is_some_and(|w| kinds::is_claude(&hub.cfg.conf, w));
+    let lim = st.as_mut().and_then(|st| {
+        if claude {
+            reader::limit_of(hub, g, row_win.as_deref().unwrap_or(""), st)
+        } else {
+            reader::other_limit(st)
+        }
+    });
+    let err = st.as_ref().and_then(|s| s.error.as_deref());
+    match lim {
+        Some(l) => limit_dismiss_key(&l, err),
+        None => format!("err:{}", err.map(str::trim).unwrap_or("")),
+    }
+}
+
+pub(crate) fn limit_mode_of(durable: &Durable, name: &str) -> String {
+    match durable.get("limitModes", name).and_then(Value::as_str) {
+        Some(m @ ("auto" | "same" | "new")) => m.to_string(),
+        _ => "auto".to_string(),
     }
 }
 
@@ -526,6 +601,7 @@ mod tests {
             history: Default::default(),
             settings: Default::default(),
             delegates: Default::default(),
+            subagent_perm_timeout_mins: std::sync::atomic::AtomicU64::new(0),
             me: std::sync::OnceLock::new(),
         })
     }

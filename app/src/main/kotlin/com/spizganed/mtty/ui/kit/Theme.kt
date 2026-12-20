@@ -150,6 +150,7 @@ object AppTheme {
         private set
     var uiScale by mutableStateOf(Defaults.uiScale)
         private set
+    val bottomBar = mutableStateOf(true)
     private var prefs: SharedPreferences? = null
 
     fun load(context: Context) {
@@ -164,6 +165,7 @@ object AppTheme {
         // The pref keeps the factor; a factor that is not in the list gets the nearest step.
         uiScale = p.getFloat(UI_SCALE, Defaults.uiScale.factor).let { f -> UiScale.entries.minBy { kotlin.math.abs(it.factor - f) } }
         SpinnerStyle.entries.firstOrNull { it.name == p.getString("thinking_spinner", null) }?.let { activeSpinnerStyle.value = it }
+        bottomBar.value = p.getBoolean("bottom_bar", true)
     }
 
     fun pickMode(m: ThemeMode) { mode = m; prefs?.edit()?.putString(MODE, m.name)?.apply() }

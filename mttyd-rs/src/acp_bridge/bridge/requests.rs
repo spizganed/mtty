@@ -63,11 +63,12 @@ impl B {
             return self.write(json!({ "id": id, "error": { "code": -32601, "message": format!("unsupported: {method}") } }));
         }
         let options: Vec<Value> = p["options"].as_array().cloned().unwrap_or_default();
-        let allow = options.iter().find(|o| o["kind"] == "allow_once").or(options.first());
         if self.st(|s| s.bypass) {
-            let mut o = json!({ "outcome": "selected" });
-            if let Some(a) = allow.filter(|a| !a["optionId"].is_null()) { o["optionId"] = a["optionId"].clone(); }
-            return self.write(json!({ "id": id, "result": { "outcome": o } }));
+            let outcome = match permission_pick(&options, &json!({ "behavior": "allow" })) {
+                Some(a) if !a["optionId"].is_null() => json!({ "outcome": "selected", "optionId": a["optionId"] }),
+                _ => json!({ "outcome": "cancelled" }),
+            };
+            return self.write(json!({ "id": id, "result": { "outcome": outcome } }));
         }
         let t = tool_of(&p["toolCall"]);
         let key = jstr(id);
@@ -158,7 +159,7 @@ impl B {
     /// The start: initialize, then the session (with a sign-in on the way when the agent asks), then the messages that came
     /// before the session.
     pub(super) async fn boot(self: &Rc<Self>) {
-        let r = self.call("initialize", json!({ "protocolVersion": 1, "clientCapabilities": { "terminal": true } })).await;
+        let r = self.call_rpc("initialize", json!({ "protocolVersion": 2, "clientCapabilities": { "terminal": true } })).await;
         let res = match r {
             Err(e) => Err(e),
             Ok(r) => {
@@ -186,9 +187,17 @@ impl B {
             Err(e) => {
                 let name = self.row.name;
                 let signin = SIGNIN_ERR.is_match(&e.message);
+                let tail = if signin { String::new() } else { self.drain_stderr().await };
                 // The next step of each agent: the Sign In button under this error opens its sign-in page (AgentSignIn).
                 let step = acp_sign_in(&self.kind);
-                self.out(json!({ "type": "result", "subtype": "error", "is_error": true, "result": if signin { step } else { format!("{name} did not start: {}", e.message) } }));
+                let msg = if signin {
+                    step
+                } else if tail.is_empty() || e.message.contains(&tail) {
+                    format!("{name} did not start: {}", e.message)
+                } else {
+                    format!("{name} did not start: {}\n\n{tail}", e.message)
+                };
+                self.out(json!({ "type": "result", "subtype": "error", "is_error": true, "result": msg }));
                 tokio::time::sleep(Duration::from_millis(300)).await;
                 self.exit(1);
             }

@@ -49,9 +49,9 @@ impl B {
         let res = match &model_config {
             Some(cfg) => {
                 let value = models.iter().find(|m| m["modelId"] == target.as_str()).map(|m| m["value"].clone()).filter(|v| !v.is_null()).unwrap_or_else(|| json!(target));
-                self.call("session/set_config_option", json!({ "sessionId": session, "configId": cfg, "value": value })).await?
+                self.call_rpc("session/set_config_option", json!({ "sessionId": session, "configId": cfg, "value": value })).await?
             }
-            None => self.call("session/set_model", json!({ "sessionId": session, "modelId": target })).await?,
+            None => self.call_rpc("session/set_model", json!({ "sessionId": session, "modelId": target })).await?,
         };
         self.st(|s| s.model = Some(target.clone()));
         if res.get("configOptions").is_some_and(truthy) { self.apply_config_options(&res["configOptions"]); }
@@ -97,7 +97,7 @@ impl B {
         let plan_value = if mode == "plan" { "plan" } else { "default" };
         if let Some(p) = &plan {
             if p.current.as_deref() != Some(plan_value) && p.values.iter().any(|v| v == plan_value) {
-                self.call("session/set_config_option", json!({ "sessionId": session, "configId": p.id, "value": plan_value })).await?;
+                self.call_rpc("session/set_config_option", json!({ "sessionId": session, "configId": p.id, "value": plan_value })).await?;
                 self.st(|s| if let Some(po) = s.plan_opt.as_mut() { po.current = Some(plan_value.into()); });
             }
         }
@@ -107,8 +107,8 @@ impl B {
         let Some(modes) = modes else { return Ok(()) };
         if modes.current.as_deref() == Some(id.as_str()) { return Ok(()); }
         match &modes.config {
-            Some(cfg) => self.call("session/set_config_option", json!({ "sessionId": session, "configId": cfg, "value": id })).await?,
-            None => self.call("session/set_mode", json!({ "sessionId": session, "modeId": id })).await?,
+            Some(cfg) => self.call_rpc("session/set_config_option", json!({ "sessionId": session, "configId": cfg, "value": id })).await?,
+            None => self.call_rpc("session/set_mode", json!({ "sessionId": session, "modeId": id })).await?,
         };
         self.st(|s| if let Some(m) = s.modes.as_mut() { m.current = Some(id); });
         Ok(())
@@ -119,7 +119,7 @@ impl B {
         let Some(v) = effort_value(level, opt.as_ref()) else { return Ok(()) };
         let Some(opt) = opt else { return Ok(()) };
         if opt.current.as_deref() == Some(v.as_str()) { return Ok(()); }
-        let res = self.call("session/set_config_option", json!({ "sessionId": session, "configId": opt.id, "value": v })).await?;
+        let res = self.call_rpc("session/set_config_option", json!({ "sessionId": session, "configId": opt.id, "value": v })).await?;
         if res.get("configOptions").is_some_and(truthy) {
             self.apply_config_options(&res["configOptions"]);
         } else {
@@ -142,6 +142,47 @@ impl B {
         Value::Object(p)
     }
 
+    /// Calls `session/load` with both the overall RPC timeout and a replay-idle fallback: if the agent streams replay
+    /// updates and then stalls without sending the JSON-RPC response, treat the load as complete once replay goes idle.
+    async fn call_load_session(&self, params: Value) -> Result<Value, RpcErr> {
+        let id = self.seq.get() + 1;
+        self.seq.set(id);
+        let (tx, mut rx) = oneshot::channel();
+        if self.stdout_closed.get() {
+            return Err(err_of("the agent closed its output"));
+        }
+        let start_seq = *self.replay_seq.borrow();
+        let mut replay_rx = self.replay_seq.subscribe();
+        self.pending.borrow_mut().insert(id, tx);
+        self.write(json!({ "id": id, "method": "session/load", "params": params }));
+        let rpc_limit = self.timeout_ms("MTTY_ACP_RPC_TIMEOUT_MS", RPC_TIMEOUT_MS);
+        let idle_limit = self.timeout_ms("MTTY_ACP_LOAD_IDLE_MS", LOAD_IDLE_TIMEOUT_MS);
+        let rpc_deadline = tokio::time::sleep(rpc_limit);
+        tokio::pin!(rpc_deadline);
+        let mut replayed = false;
+        let idle_sleep = tokio::time::sleep(idle_limit);
+        tokio::pin!(idle_sleep);
+        loop {
+            tokio::select! {
+                res = &mut rx => return res.unwrap_or_else(|_| Err(err_of("the agent ended"))),
+                _ = &mut rpc_deadline => {
+                    self.pending.borrow_mut().remove(&id);
+                    return Err(err_of(format!("session/load timed out after {}ms", rpc_limit.as_millis())));
+                }
+                changed = replay_rx.changed() => {
+                    if changed.is_ok() && *replay_rx.borrow() > start_seq {
+                        replayed = true;
+                        idle_sleep.as_mut().reset(tokio::time::Instant::now() + idle_limit);
+                    }
+                }
+                _ = &mut idle_sleep, if replayed => {
+                    self.pending.borrow_mut().remove(&id);
+                    return Ok(json!({}));
+                }
+            }
+        }
+    }
+
     /// `resume`: session/load continues an earlier chat. The agent replays the old messages as updates first. A transcript that
     /// has the chat skips them; a missing or empty one gets them (a chat begun in another client, or a lost file).
     pub(super) async fn start_session(self: &Rc<Self>, resume: Option<String>) -> Result<(), RpcErr> {
@@ -153,8 +194,9 @@ impl B {
             let replace = self.var("MTTY_AGY_REPLAY") == Some("1");
             self.st(|s| s.replay = if self.notes_only || (had && !replace) { None } else { Some(vec![]) });
             // session/resume (DeepSeek Harness) does not replay the chat; session/load does.
-            let method = if self.st(|s| !s.caps.load_session && truthy(&s.caps.session_capabilities["resume"])) { "session/resume" } else { "session/load" };
-            let res = self.call(method, self.session_params(Some(resume))).await;
+            let use_resume = self.st(|s| !s.caps.load_session && truthy(&s.caps.session_capabilities["resume"]));
+            let params = self.session_params(Some(resume));
+            let res = if use_resume { self.call_rpc("session/resume", params).await } else { self.call_load_session(params).await };
             self.st(|s| s.loading = false);
             let r = res?;
             let replay = self.st(|s| { s.session = Some(resume.clone()); s.replay.take() }).unwrap_or_default();
@@ -170,8 +212,8 @@ impl B {
             // the old one. A failed start gives the old id back.
             let (old, can_close) = self.st(|s| (s.session.take(), truthy(&s.caps.session_capabilities["close"])));
             self.renewing.set(old.is_some());
-            if let (Some(old), true) = (old.clone(), can_close) { let _ = self.call("session/close", json!({ "sessionId": old })).await; }
-            let r = match self.call("session/new", self.session_params(None)).await {
+            if let (Some(old), true) = (old.clone(), can_close) { let _ = self.call_rpc("session/close", json!({ "sessionId": old })).await; }
+            let r = match self.call_rpc("session/new", self.session_params(None)).await {
                 Ok(r) => r,
                 Err(e) => {
                     self.renewing.set(false);

@@ -43,6 +43,27 @@ fn headless_cache(st: &StreamState) -> Value {
     json!({ "ttl": ttl, "expiresAt": at + if ttl == "1h" { 3600 } else { 300 }, "hitRatio": null, "coldTokens": used })
 }
 
+/// Threshold of context tokens at which a cold cache triggers auto-handoff to a fresh session.
+pub const COLD_HANDOFF_TOKENS: u64 = 100_000;
+
+/// Cache warmth and handoff decision for auto-resume at `at_sec` (Unix seconds).
+/// Returns `(will_hand_off, cold_tokens)`:
+/// - `cold_tokens`: context tokens when prompt cache will be cold at `at_sec`, else `None`.
+/// - `will_hand_off`: true when `mode == "new"`, or `mode == "auto"` with cold cache and `tokens >= 100_000`.
+pub fn limit_handoff(st: &StreamState, at_sec: f64, mode: &str) -> (bool, Option<u64>) {
+    let cache = headless_cache(st);
+    let cold_tokens = match (cache.get("expiresAt").and_then(Value::as_f64), cache.get("coldTokens").and_then(Value::as_f64)) {
+        (Some(exp), Some(tok)) if exp <= at_sec && tok > 0.0 => Some(tok.round() as u64),
+        _ => None,
+    };
+    let will_hand_off = match mode {
+        "new" => true,
+        "same" => false,
+        _ => cold_tokens.is_some_and(|t| t >= COLD_HANDOFF_TOKENS),
+    };
+    (will_hand_off, cold_tokens)
+}
+
 /// The usage of a chat-only session, or null before the first message names a model.
 pub fn headless_usage(st: &StreamState) -> Value {
     let Some(model) = st.model.as_ref().filter(|m| !m.is_empty()) else { return Value::Null };
@@ -148,5 +169,29 @@ mod tests {
         let mut st = StreamState { last_at: now - 60_000, ..base.clone() };
         st.running.insert("t1".into());
         assert_eq!(headless_working(&st, now, false).0["detail"], Value::Null);
+    }
+
+    #[test]
+    fn limit_handoff_respects_cache_warmth_threshold_and_mode() {
+        let mut big = StreamState::default();
+        big.last_usage = Some(json!({ "input_tokens": 5_000, "cache_read_input_tokens": 115_000, "cache_creation_input_tokens": 0 }));
+        big.last_usage_at = Some(1_000);
+        big.cache_ttl = Some("5m".into()); // expiresAt = 1300
+
+        // Warm cache (at_sec = 1200 < 1300): never cold; only mode == "new" hands off.
+        assert_eq!(limit_handoff(&big, 1200.0, "auto"), (false, None));
+        assert_eq!(limit_handoff(&big, 1200.0, "same"), (false, None));
+        assert_eq!(limit_handoff(&big, 1200.0, "new"), (true, None));
+
+        // Cold cache (at_sec = 1300 >= 1300) with 120k >= 100k tokens: auto & new hand off, same stays.
+        assert_eq!(limit_handoff(&big, 1300.0, "auto"), (true, Some(120_000)));
+        assert_eq!(limit_handoff(&big, 1500.0, "same"), (false, Some(120_000)));
+        assert_eq!(limit_handoff(&big, 1500.0, "new"), (true, Some(120_000)));
+
+        // Cold cache with < 100k tokens: auto stays in same session, coldTokens still reported.
+        let mut small = big.clone();
+        small.last_usage = Some(json!({ "input_tokens": 1_000, "cache_read_input_tokens": 50_000 }));
+        assert_eq!(limit_handoff(&small, 1500.0, "auto"), (false, Some(51_000)));
+        assert_eq!(limit_handoff(&small, 1500.0, "new"), (true, Some(51_000)));
     }
 }

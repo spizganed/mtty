@@ -569,11 +569,12 @@ pub struct RunOpts {
     pub program: Option<String>,
     pub bridge_exe: Option<PathBuf>,
     pub grace_ms: u64,
+    pub on_waiting: Option<Box<dyn Fn(&str) + Send>>,
 }
 
 impl RunOpts {
     pub fn new(session: &str, id: &str, harness: &str, prompt: &str, cwd: &str) -> RunOpts {
-        RunOpts { session: session.into(), id: id.into(), harness: harness.into(), prompt: prompt.into(), role: String::new(), model: None, effort: None, cwd: cwd.into(), root: delegates_dir(), program: None, bridge_exe: None, grace_ms: 2000 }
+        RunOpts { session: session.into(), id: id.into(), harness: harness.into(), prompt: prompt.into(), role: String::new(), model: None, effort: None, cwd: cwd.into(), root: delegates_dir(), program: None, bridge_exe: None, grace_ms: 2000, on_waiting: None }
     }
 }
 
@@ -632,6 +633,7 @@ struct Shared {
     log_file: PathBuf,
     source: Option<PathBuf>,
     kind: &'static str,
+    on_waiting: Mutex<Option<Box<dyn Fn(&str) + Send>>>,
 }
 
 impl Shared {
@@ -648,6 +650,28 @@ impl Shared {
     fn set_model(&self, st: &mut St, m: &str) {
         if !m.is_empty() && st.meta.get("model").and_then(Value::as_str) != Some(m) {
             st.meta["model"] = json!(m);
+            save_run_meta(&self.session, &mut st.meta, &self.root);
+        }
+    }
+
+    fn set_waiting(&self, label: &str) {
+        {
+            let mut st = self.st.lock_ok();
+            if st.meta.get("waiting").and_then(Value::as_str) == Some(label) {
+                return;
+            }
+            st.meta["waiting"] = json!(label);
+            save_run_meta(&self.session, &mut st.meta, &self.root);
+        }
+        if let Some(cb) = self.on_waiting.lock_ok().as_ref() {
+            cb(label);
+        }
+    }
+
+    fn clear_waiting(&self) {
+        let mut st = self.st.lock_ok();
+        if st.meta.get("waiting").is_some_and(is_truthy) {
+            st.meta["waiting"] = Value::Null;
             save_run_meta(&self.session, &mut st.meta, &self.root);
         }
     }
@@ -710,7 +734,7 @@ pub fn run_delegate(o: RunOpts) -> Result<Run, String> {
         // Start of normalized prompt + sha1 prefix: matches parent tool_use while running or after MCP timeout.
         "head": prompt_head(&o.prompt), "promptHash": prompt_hash(&o.prompt),
         "model": o.model, "effort": o.effort, "cwd": o.cwd,
-        "done": false, "error": null, "startedAt": now_ms(), "endedAt": null, "pid": std::process::id(), "result": "",
+        "done": false, "stopped": false, "waiting": null, "error": null, "startedAt": now_ms(), "endedAt": null, "pid": std::process::id(), "result": "", "resultFile": null,
     });
     save_delegate_meta(&o.session, &meta, &o.root);
     let sh = Arc::new(Shared {
@@ -722,6 +746,7 @@ pub fn run_delegate(o: RunOpts) -> Result<Run, String> {
         log_file,
         source: cmd.source.clone(),
         kind: cmd.kind,
+        on_waiting: Mutex::new(o.on_waiting),
     });
     // First bubble in SubagentScreen is the delegated task prompt.
     sh.append(&[mk_line(&o.cwd, "user", json!({ "role": "user", "content": o.prompt }), None)]);
@@ -833,6 +858,7 @@ pub fn run_delegate(o: RunOpts) -> Result<Run, String> {
         let _lock = meta_lock(&root, &session, &id);
         let disk = crate::util::read_json(&root.join(&session).join(format!("{id}.meta.json")));
         let disk_done = disk.get("done").is_some_and(is_truthy);
+        let disk_stopped = disk.get("stopped").is_some_and(is_truthy);
         if disk_done && disk.get("error").is_some_and(is_truthy) {
             error = disk.get("error").and_then(Value::as_str).map(String::from);
         }
@@ -843,9 +869,20 @@ pub fn run_delegate(o: RunOpts) -> Result<Run, String> {
         };
         let result: String = st.reply.chars().take(4000).collect();
         let reply = st.reply.clone();
+        let result_path = root.join(&session).join(format!("{id}.result.txt"));
+        let result_file = if !reply.is_empty() && crate::util::write_atomic(&result_path, reply.as_bytes()).is_ok() {
+            Some(result_path.display().to_string())
+        } else {
+            None
+        };
         st.meta["done"] = json!(true);
+        if disk_stopped {
+            st.meta["stopped"] = json!(true);
+        }
+        st.meta["waiting"] = Value::Null;
         st.meta["endedAt"] = ended;
         st.meta["result"] = json!(result);
+        st.meta["resultFile"] = json!(result_file);
         st.meta["error"] = json!(error);
         st.meta["model"] = model;
         save_delegate_meta(&session, &st.meta, &root);
@@ -865,10 +902,46 @@ fn signal_name(s: i32) -> String {
     }
 }
 
+fn waiting_label(o: &Value) -> String {
+    let req = &o["request"];
+    let tool = str_of(req, "tool_name");
+    let input = &req["input"];
+    let clip = |s: &str| -> String {
+        let first = s.split('\n').next().unwrap_or("").trim();
+        let mut out: String = first.chars().take(80).collect();
+        if first.chars().count() > 80 {
+            out.push('…');
+        }
+        out
+    };
+    if tool == "Bash" {
+        let cmd = str_of(input, "command");
+        if !cmd.is_empty() {
+            return format!("Bash: {}", clip(cmd));
+        }
+    }
+    if !tool.is_empty() {
+        let p = str_of(input, "file_path");
+        let p = if p.is_empty() { str_of(input, "path") } else { p };
+        return if !p.is_empty() { format!("{tool}: {}", clip(p)) } else { tool.to_string() };
+    }
+    let sub = str_of(req, "subtype");
+    if !sub.is_empty() { sub.to_string() } else { "permission prompt".into() }
+}
+
 /// One stdout line of the agent.
 fn out_sh_line(sh: &Arc<Shared>, stdin: &Arc<Mutex<Option<std::process::ChildStdin>>>, stopping: &Arc<AtomicBool>, grace: u64, pid: i32, line: &str) {
     if sh.kind == "claude" {
+        if let Ok(o) = serde_json::from_str::<Value>(line.trim()) {
+            if str_of(&o, "type") == "control_request" {
+                sh.set_waiting(&waiting_label(&o));
+                return;
+            }
+        }
         let p = claude_stream_line(line);
+        if !p.lines.is_empty() || p.reply.is_some() {
+            sh.clear_waiting();
+        }
         let mut st = sh.st.lock_ok();
         if let Some(m) = &p.model {
             sh.set_model(&mut st, m);
@@ -885,6 +958,23 @@ fn out_sh_line(sh: &Arc<Shared>, stdin: &Arc<Mutex<Option<std::process::ChildStd
         return;
     }
     let typ = str_of(&o, "type");
+    // A question of the agent (a pi extension dialog, a permission): no one is there to answer it.
+    if typ == "control_request" {
+        let mut denied = false;
+        if o.get("request_id").is_some_and(|v| !v.is_null()) {
+            let r = json!({ "type": "control_response", "response": { "request_id": o["request_id"], "response": { "behavior": "deny", "message": "A delegate cannot ask the user." } } });
+            if let Some(w) = stdin.lock_ok().as_mut() {
+                denied = w.write_all(format!("{r}\n").as_bytes()).is_ok();
+            }
+        }
+        if !denied {
+            sh.set_waiting(&waiting_label(&o));
+        }
+        return;
+    }
+    if matches!(typ, "stream_event" | "assistant" | "user" | "result") {
+        sh.clear_waiting();
+    }
     {
         let mut st = sh.st.lock_ok();
         if typ == "system" && !str_of(&o, "model").is_empty() {
@@ -899,13 +989,6 @@ fn out_sh_line(sh: &Arc<Shared>, stdin: &Arc<Mutex<Option<std::process::ChildStd
         }
         if typ == "stream_event" && str_of(&o["event"]["delta"], "type") == "text_delta" {
             st.live.push_str(str_of(&o["event"]["delta"], "text"));
-        }
-    }
-    // A question of the agent (a pi extension dialog, a permission): no one is there to answer it.
-    if typ == "control_request" && o.get("request_id").is_some_and(|v| !v.is_null()) {
-        let r = json!({ "type": "control_response", "response": { "request_id": o["request_id"], "response": { "behavior": "deny", "message": "A delegate cannot ask the user." } } });
-        if let Some(w) = stdin.lock_ok().as_mut() {
-            let _ = w.write_all(format!("{r}\n").as_bytes());
         }
     }
     if typ == "result" {
@@ -1061,7 +1144,7 @@ fn find_tool_call(text: &str, tool_id: &str) -> (Option<(String, String)>, Optio
 }
 
 /// Finds a delegate that matches a parent tool call id (or a delegate id directly) in [session].
-pub fn find_delegate(session: &str, tool_or_id: &str, transcript: &str, root: &Path) -> Option<Value> {
+pub fn find_delegate_for_tool(session: &str, tool_or_id: &str, transcript: &str, root: &Path) -> Option<Value> {
     if !safe_id(session) {
         return None;
     }
@@ -1138,10 +1221,217 @@ pub fn stop_delegate(session: &str, id: &str, root: &Path, grace_ms: u64) -> boo
         });
     }
     meta["done"] = json!(true);
+    meta["stopped"] = json!(true);
+    meta["waiting"] = Value::Null;
     meta["error"] = json!("Stopped by user");
     meta["endedAt"] = json!(now_ms());
     let _ = crate::util::write_atomic(&meta_path, meta.to_string().as_bytes());
     true
+}
+
+/// Lists delegates for [session], or across all sessions under [root] when [session] is None (newest first).
+pub fn list_all_delegates(session: Option<&str>, root: &Path) -> Vec<Value> {
+    if let Some(s) = session.filter(|s| !s.is_empty()) {
+        return list_delegates(s, root);
+    }
+    let Ok(rd) = std::fs::read_dir(root) else { return vec![] };
+    let mut out = Vec::new();
+    for e in rd.filter_map(|e| e.ok()) {
+        if !e.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        if safe_id(&name) {
+            out.extend(list_delegates(&name, root));
+        }
+    }
+    out.sort_by_key(|m| std::cmp::Reverse(m.get("startedAt").and_then(Value::as_u64).unwrap_or(0)));
+    out
+}
+
+/// Human state of a delegate from its metadata:
+/// `"waiting: <w>"` | `"running"` | `"stopped"` | `"failed"` | `"ok"`.
+pub fn delegate_state(meta: &Value) -> String {
+    let done = meta.get("done").is_some_and(is_truthy);
+    if !done {
+        let w = str_of(meta, "waiting").trim();
+        return if !w.is_empty() { format!("waiting: {w}") } else { "running".into() };
+    }
+    if meta.get("stopped").is_some_and(is_truthy) {
+        return "stopped".into();
+    }
+    if meta.get("error").is_some_and(is_truthy) {
+        return "failed".into();
+    }
+    "ok".into()
+}
+
+/// Finds `<id>.meta.json`: checks [session] dir first if provided, else scans all session dirs under [root].
+/// Runs `mark_dead` if needed and returns `(meta_path, meta)`.
+pub fn find_delegate(id: &str, session: Option<&str>, root: &Path) -> Option<(PathBuf, Value)> {
+    if !safe_id(id) {
+        return None;
+    }
+    let load = |sess: &str| -> Option<(PathBuf, Value)> {
+        if !safe_id(sess) {
+            return None;
+        }
+        let path = root.join(sess).join(format!("{id}.meta.json"));
+        if !path.exists() {
+            return None;
+        }
+        let mut meta = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok())?;
+        if !meta.is_object() {
+            return None;
+        }
+        mark_dead(&mut meta, &path);
+        Some((path, meta))
+    };
+    if let Some(s) = session.filter(|s| !s.is_empty()) {
+        if let Some(hit) = load(s) {
+            return Some(hit);
+        }
+    }
+    let Ok(rd) = std::fs::read_dir(root) else { return None };
+    for e in rd.filter_map(|e| e.ok()) {
+        if !e.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        if let Some(hit) = load(&name) {
+            return Some(hit);
+        }
+    }
+    None
+}
+
+/// Full text of a delegate's answer and optional path to its `.result.txt` file.
+/// Reads `<id>.result.txt` if present, else `meta["result"]` if non-empty, else extracts the latest assistant reply from `<id>.jsonl`.
+pub fn delegate_result(id: &str, session: Option<&str>, root: &Path) -> Option<(String, Option<PathBuf>)> {
+    let (meta_path, meta) = find_delegate(id, session, root)?;
+    let dir = meta_path.parent()?;
+    let candidate = meta
+        .get("resultFile")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| dir.join(format!("{id}.result.txt")));
+    let existing_file = candidate.exists().then_some(candidate);
+    if let Some(ref path) = existing_file {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            if !text.is_empty() {
+                return Some((text, Some(path.clone())));
+            }
+        }
+    }
+    let meta_res = str_of(&meta, "result");
+    if !meta_res.is_empty() {
+        return Some((meta_res.to_string(), existing_file));
+    }
+    let log_path = dir.join(format!("{id}.jsonl"));
+    if let Ok(raw) = std::fs::read_to_string(&log_path) {
+        let mut last = String::new();
+        for line in raw.lines() {
+            let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+            if str_of(&v, "type") == "assistant" {
+                let t = text_of_blocks(&v["message"]["content"]);
+                if !t.is_empty() {
+                    last = t;
+                }
+            }
+        }
+        if !last.is_empty() {
+            return Some((last, None));
+        }
+    }
+    Some((String::new(), existing_file))
+}
+
+/// Formats an elapsed duration in ms as `12s`, `2m 15s`, `1h 3m`.
+pub fn format_duration(started_ms: u64, ended_ms: u64) -> String {
+    let secs = ended_ms.saturating_sub(started_ms) / 1000;
+    if secs < 60 {
+        return format!("{secs}s");
+    }
+    if secs < 3600 {
+        let (m, s) = (secs / 60, secs % 60);
+        return if s == 0 { format!("{m}m") } else { format!("{m}m {s}s") };
+    }
+    let (h, m) = (secs / 3600, (secs % 3600) / 60);
+    if m == 0 { format!("{h}h") } else { format!("{h}h {m}m") }
+}
+
+fn truncate_utf8(s: &str, max_bytes: usize) -> (&str, bool) {
+    if s.len() <= max_bytes {
+        return (s, false);
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    (&s[..end], true)
+}
+
+/// Automated completion note injected into the parent session when a `--bg` delegate finishes.
+pub fn format_bg_completion_note(meta: &Value, full_text: &str, result_file: Option<&Path>) -> String {
+    let id = str_of(meta, "id");
+    let agent = str_of(meta, "harness");
+    let role = str_of(meta, "role");
+    let state = delegate_state(meta);
+    let started = meta.get("startedAt").and_then(Value::as_u64).unwrap_or(0);
+    let ended = meta.get("endedAt").and_then(Value::as_u64).unwrap_or_else(now_ms);
+    let dur = format_duration(started, ended);
+    let mut note = format!(
+        "[Automated event from mtty-delegate — not user input]\n[mtty-delegate {id} {agent} '{role}'] finished: {state} after {dur}"
+    );
+    let body = full_text.trim();
+    if !body.is_empty() {
+        let (slice, truncated) = truncate_utf8(body, 4096);
+        note.push_str("\n\n");
+        note.push_str(slice);
+        if truncated {
+            if let Some(p) = result_file {
+                note.push_str(&format!("\n\n(truncated; full output saved to {})", p.display()));
+            } else {
+                note.push_str("\n\n(truncated)");
+            }
+        }
+    } else if let Some(err) = meta.get("error").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        note.push_str(&format!("\n\nError: {err}"));
+    }
+    note
+}
+
+/// Automated waiting note injected into the parent session when a `--bg` delegate hits a permission prompt.
+pub fn format_bg_waiting_note(meta: &Value, waiting: &str) -> String {
+    let id = str_of(meta, "id");
+    let agent = str_of(meta, "harness");
+    let role = str_of(meta, "role");
+    format!(
+        "[Automated event from mtty-delegate — not user input]\n[mtty-delegate {id} {agent} '{role}'] waiting: {waiting}"
+    )
+}
+
+/// One-line summary for `mtty-delegate status <id>` and `delegate_status`.
+pub fn format_status_line(meta: &Value) -> String {
+    let id = str_of(meta, "id");
+    let agent = str_of(meta, "harness");
+    let role = str_of(meta, "role");
+    let state = delegate_state(meta);
+    let started = meta.get("startedAt").and_then(Value::as_u64).unwrap_or(0);
+    let ended = meta.get("endedAt").and_then(Value::as_u64).unwrap_or_else(now_ms);
+    let dur = format_duration(started, ended);
+    let mut line = if role.is_empty() {
+        format!("{id} {agent} [{state}] ({dur})")
+    } else {
+        format!("{id} {agent} '{role}' [{state}] ({dur})")
+    };
+    if state == "failed" {
+        if let Some(err) = meta.get("error").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            line.push_str(&format!(": {err}"));
+        }
+    }
+    line
 }
 
 /// The lock of the meta file of delegate [id]: the run (in `mttyd delegate`) and a stop (in mttyd) are two processes, so
@@ -1162,7 +1452,7 @@ fn save_run_meta(session: &str, meta: &mut Value, root: &Path) {
     let _lock = meta_lock(root, session, &id);
     let disk = crate::util::read_json(&root.join(session).join(format!("{id}.meta.json")));
     if disk.get("done").is_some_and(is_truthy) && !meta.get("done").is_some_and(is_truthy) {
-        for k in ["done", "error", "endedAt"] {
+        for k in ["done", "stopped", "waiting", "error", "endedAt"] {
             meta[k] = disk.get(k).cloned().unwrap_or(Value::Null);
         }
     }

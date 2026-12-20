@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
@@ -149,7 +150,7 @@ fun UiUsageButton(usage: Usage?, onClick: () -> Unit) {
  * and a bar. The cost and the tokens follow when the harness reports them. Back is the system Back.
  */
 @Composable
-fun UiUsage(usage: Usage?, chat: String, window: String? = null, history: UsageHistory? = null, onClose: (() -> Unit)? = null) {
+fun UiUsage(usage: Usage?, chat: String, window: String? = null, history: UsageHistory? = null, onClose: (() -> Unit)? = null, onSummarize: (() -> Unit)? = null) {
     val p = uiPaletteOf()
     // The structure (which bars, their order) does not change with the clock: the 1 s tick lives in [UsageLive].
     val now = System.currentTimeMillis() / 1000
@@ -275,6 +276,19 @@ fun UiUsage(usage: Usage?, chat: String, window: String? = null, history: UsageH
                             }
                         }
                     }
+                }
+            }
+        }
+        if (onSummarize != null) {
+            UiGroup {
+                row {
+                    UiRow(
+                        "Summarize & continue in new chat",
+                        detail = "Starts a fresh chat with a summary of this conversation.",
+                        leading = { Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(22.dp), tint = p.accent) },
+                        chevron = true,
+                        copy = false,
+                    ) { onClose?.invoke(); onSummarize() }
                 }
             }
         }

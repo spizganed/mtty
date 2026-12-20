@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.FormatSize
 
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.CallToAction
 
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.ZoomIn
@@ -175,6 +176,12 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
             }
         }
         row { UiToggleRow("Glass blur", "Off gives a flat translucent fill: faster, less heat.", blur, icon = Icons.Rounded.BlurOn) { blur = it; prefs.edit().putBoolean("glass_blur", it).apply() } }
+        row {
+            UiToggleRow("Bottom Bar", "Quick bar at the bottom for Chat, Chats, Servers, and Storage.", AppTheme.bottomBar.value, icon = Icons.Rounded.CallToAction) {
+                AppTheme.bottomBar.value = it
+                prefs.edit().putBoolean("bottom_bar", it).apply()
+            }
+        }
         row {
             var desk by remember { mutableStateOf(prefs.getBoolean(TABBAR_DESKTOP, false)) }
             UiToggleRow("Desktop in the menu", "Adds a Desktop row to the menu drawer.", desk, icon = Icons.Rounded.DesktopWindows) {

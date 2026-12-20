@@ -145,6 +145,26 @@ pub fn chat_items(line: &str, images: &mut Images, sidechain: bool) -> Vec<Value
         }
     }
     let t = s(&e, "type").unwrap_or("");
+    // Claude Code also enqueues `<task-notification>` as a `queue-operation` (`operation: "enqueue"`), e.g. when a
+    // background subagent is stopped via `TaskStop` and no user/attachment turn follows.
+    if t == "queue-operation" && !side && s(&e, "operation") == Some("enqueue") {
+        if let Some(tn) = s(&e, "content").and_then(task_notice) {
+            let id = match &uuid {
+                Value::String(x) if !x.is_empty() => Value::String(x.clone()),
+                _ => {
+                    let tool_id = tn.get("tool").and_then(Value::as_str).unwrap_or("");
+                    let ts_s = ts.map(|v| v.to_string()).unwrap_or_default();
+                    json!(format!("qo:{tool_id}:{ts_s}"))
+                }
+            };
+            let mut m = Map::new();
+            m.insert("id".into(), id);
+            m.insert("kind".into(), json!("notice"));
+            m.extend(tn);
+            return vec![with_ts(m, ts)];
+        }
+        return vec![];
+    }
     if (t != "user" && t != "assistant") || side || truthy(e.get("isMeta")) {
         return vec![];
     }
@@ -266,5 +286,31 @@ mod tests {
         let l = json!({ "type": "user", "uuid": "s", "isSidechain": true, "message": { "content": "x" } }).to_string();
         assert!(chat_items(&l, &mut img, false).is_empty());
         assert_eq!(chat_items(&l, &mut img, true).len(), 1);
+    }
+
+    #[test]
+    fn a_queue_operation_task_notification_emits_notice() {
+        let mut img = Images::new();
+        let l = json!({
+            "type": "queue-operation",
+            "operation": "enqueue",
+            "timestamp": "2026-01-02T10:00:00Z",
+            "content": "<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>toolu_abc</tool-use-id>\n<status>killed</status>\n<summary>Agent stopped</summary>\n</task-notification>"
+        })
+        .to_string();
+        let it = chat_items(&l, &mut img, false);
+        assert_eq!(it.len(), 1);
+        assert_eq!(it[0]["kind"], "notice");
+        assert_eq!(it[0]["task"], true);
+        assert_eq!(it[0]["tool"], "toolu_abc");
+        assert_eq!(it[0]["status"], "killed");
+        assert_eq!(it[0]["text"], "Agent stopped");
+        assert!(it[0]["id"].as_str().is_some_and(|s| !s.is_empty()));
+
+        // Non-enqueue or non-task-notification queue-operation is ignored.
+        let deq = json!({ "type": "queue-operation", "operation": "dequeue", "content": "<task-notification><tool-use-id>toolu_abc</tool-use-id></task-notification>" }).to_string();
+        assert!(chat_items(&deq, &mut img, false).is_empty());
+        let plain = json!({ "type": "queue-operation", "operation": "enqueue", "content": "hello" }).to_string();
+        assert!(chat_items(&plain, &mut img, false).is_empty());
     }
 }

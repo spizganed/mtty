@@ -411,8 +411,10 @@ pub fn harness_command(cfg: &Config, harness: &str, o: &Opts) -> Result<String> 
     std::fs::write(&prompt, text)?;
     // A chat-only run names itself: the entrypoint is `mtty`, not the SDK default `sdk-cli`.
     let entry = if headless { "CLAUDE_CODE_ENTRYPOINT=mtty " } else { "" };
+    // Prevent headless `--resume` from auto-replaying a prior failed turn before the user's new prompt.
+    let resume_reason = if headless && resume.is_some() { "CLAUDE_CODE_RESUME_REASON=user_resume " } else { "" };
     let line = format!(
-        "{sandbox}{entry}{cmd} --settings {} --append-system-prompt-file {}{}{}",
+        "{sandbox}{entry}{resume_reason}{cmd} --settings {} --append-system-prompt-file {}{}{}",
         file.display(),
         prompt.display(),
         claude_tools_mcp(cfg),
@@ -430,7 +432,7 @@ pub fn harness_command(cfg: &Config, harness: &str, o: &Opts) -> Result<String> 
     };
     // `<>`: the open does not wait for a writer, so Claude Code starts with the chat.
     Ok(format!(
-        "{}rm -f {f}.in {f}.stream && mkfifo {f}.in && {line}{sid} -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio <> {f}.in > {f}.stream 2> {f}.err",
+        "{}rm -f {f}.in {f}.stream {f}.pid && mkfifo {f}.in && echo $$ > {f}.pid && {line}{sid} -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio <> {f}.in > {f}.stream 2> {f}.err",
         keep_prev(f)
     ))
 }
@@ -469,11 +471,14 @@ mod tests {
         assert!(cmd.contains("<> \"$MTTY_STATUS\".in > \"$MTTY_STATUS\".stream 2> \"$MTTY_STATUS\".err"));
         assert!(cmd.starts_with("{ tail -c 200000"), "keepPrev first: {cmd}");
         assert!(cmd.contains("CLAUDE_CODE_ENTRYPOINT=mtty "));
+        assert!(!cmd.contains("CLAUDE_CODE_RESUME_REASON="));
+        assert!(cmd.contains("echo $$ > \"$MTTY_STATUS\".pid"));
         let s = read_json(&c.conf.join("claude-settings-headless.json"));
         assert!(s.get("statusLine").is_none() && s["hooks"]["Stop"].is_array());
-        // A resume keeps its own id: no --session-id.
+        // A resume keeps its own id: no --session-id, and sets CLAUDE_CODE_RESUME_REASON=user_resume.
         let again = harness_command(&c, "claude", &Opts { headless: true, session_id: Some("sid-1".into()), resume: Some("sid-12345".into()), cwd: Some("/tmp".into()), ..Default::default() }).unwrap();
         assert!(!again.contains("--session-id") && again.contains("--resume sid-12345"));
+        assert!(again.contains("CLAUDE_CODE_RESUME_REASON=user_resume "), "{again}");
         let _ = std::fs::remove_dir_all(&c.home);
     }
 

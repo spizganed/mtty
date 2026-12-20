@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -47,6 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -55,73 +58,142 @@ import androidx.compose.ui.unit.dp
  * prominent one; no "OK"). A form of questions needs the terminal: this card says so.
  */
 /** "18:00" today, "Mon 18:00" on another day. [at]: seconds since 1970. */
-private fun limitTime(at: Long): String {
+internal fun limitTime(at: Long): String {
     val ms = at * 1000
     val sameDay = android.text.format.DateUtils.isToday(ms)
     return formatMillis(ms, if (sameDay) "HH:mm" else "EEE HH:mm")
 }
 
+/** Short remaining time until [at] (epoch seconds), or null once reached. */
+internal fun limitCountdown(at: Long, nowSec: Long): String? {
+    val left = at - nowSec
+    if (left <= 0L) return null
+    val h = left / 3600
+    val m = (left % 3600) / 60
+    val s = left % 60
+    return when {
+        h > 0 && m > 0 -> "${h}h ${m}m"
+        h > 0 -> "${h}h"
+        m > 0 -> "${m}m"
+        else -> "${s}s"
+    }
+}
+
+private val LIMIT_MODES = listOf("auto" to "Auto", "same" to "Same chat", "new" to "New chat")
+
 /**
- * An agent hit a usage limit. The card says when the chat continues by itself (every limit waits), with Don't Continue.
- * A Claude Code chat also gets each other account: its last seen use, or its own reset when it is at a limit too.
+ * On-demand sheet for an active usage limit (opened from the compact limit pill above the composer).
+ * Controls auto-resume, same-chat vs new-chat handoff mode, account switching (Claude Code), and Try Now / Dismiss.
  */
 @Composable
-internal fun LimitCard(limit: UsageLimit, session: Session, mttyd: Mttyd, onHide: () -> Unit) {
-    val p = uiPaletteOf()
-    val claude = session.window.startsWith("claude")
-    val here = if (claude) ClaudeAccountNames.byHarness[session.window] ?: if (session.window == "claude") "Main" else session.window.removePrefix("claude_") else agentLabel(session.window)
-    val at = limit.at ?: limit.resetsAt
-    val shape = RoundedCornerShape(UiTokens.groupRadius)
-    val dark = p.content.red < 0.5f
-    val cardBg = if (dark) UiTokens.sheetSurface else p.group
-    val cardBorder = if (dark) UiTokens.sheetBorder else p.separator
-    Column(Modifier.fillMaxWidth().clip(shape).background(cardBg, shape).border(1.dp, cardBorder, shape).padding(UiTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Usage Limit Reached", style = UiTokens.headline, color = p.label)
-        // Every limit waits by itself: the last message goes again a minute after the reset, or every 15 minutes when no reset is known.
+internal fun LimitSheet(limit: UsageLimit, session: Session, mttyd: Mttyd, onDismiss: () -> Unit) {
+    val p = uiPalette()
+    val now by rememberNow(true)
+    val warn = p.accent
+    val resetText = when {
+        limit.resetsAt != null -> {
+            val left = limitCountdown(limit.resetsAt, now)
+            if (left != null) "Resets at ${limitTime(limit.resetsAt)} (in $left)" else "Resets at ${limitTime(limit.resetsAt)}"
+        }
+        limit.wait && limit.at != null -> {
+            val left = limitCountdown(limit.at, now)
+            if (left != null) "No reset time reported · next try at ${limitTime(limit.at)} (in $left)" else "No reset time reported · next try at ${limitTime(limit.at)}"
+        }
+        else -> "No reset time reported"
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
+        Text("Usage Limit", style = UiTokens.headline, color = p.label)
         Text(
-            when {
-                limit.wait && at != null && limit.retry -> "$here named no reset time. Continues automatically: the next try is at ${limitTime(at)}."
-                limit.wait && at != null -> "Continues automatically at ${limitTime(at)}, when $here can work again."
-                limit.resetsAt != null -> "$here can work again at ${limitTime(limit.resetsAt)}."
-                else -> "$here is at its usage limit."
-            },
-            style = UiTokens.footnote, color = p.secondary,
+            resetText,
+            Modifier.padding(top = Space.xxs),
+            style = UiTokens.footnote.copy(fontFeatureSettings = "tnum"),
+            color = p.secondary,
         )
-        if (claude && limit.accounts.isEmpty()) {
-            Text("Add a second account in Settings, Claude Code accounts, to go on with this chat now.", style = UiTokens.footnote, color = p.secondary)
-        }
-        // A restart ends the shells and subagents that run in the background.
-        if (session.shells > 0 && limit.accounts.isNotEmpty()) Text("A switch stops the shells that run in the background.", style = UiTokens.footnote, color = p.secondary)
-        limit.accounts.forEach { a ->
-            val blocked = a.resetsAt != null
-            val note = when {
-                blocked -> "At its limit until ${limitTime(a.resetsAt!!)}"
-                !a.signedIn -> "Not signed in yet"
-                a.used == null -> "Usage unknown"
-                else -> "${a.used} % used"
+        if (limit.coldTokens != null || limit.resetsAt != null) {
+            Spacer(Modifier.height(Space.sm))
+            if (limit.coldTokens != null) {
+                Row(
+                    Modifier.clip(Corners.pill).background(warn.copy(alpha = 0.16f)).padding(horizontal = Space.sm, vertical = Space.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val cold = if (limit.coldTokens < 1000) "<1k" else "${limit.coldTokens / 1000}k"
+                    Text("Cache will be cold · $cold ctx", style = UiTokens.caption1, color = warn, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else {
+                UiPill("Cache stays warm", tone = PillTone.Good)
             }
-            Column(
-                Modifier.fillMaxWidth().heightIn(min = UiTokens.hit).uiButtonSurface(RoundedCornerShape(UiTokens.fieldRadius), accent = true, enabled = !blocked)
-                    .then(if (blocked) Modifier else Modifier.clickable(role = Role.Button) { mttyd.send("account", "session" to session.name, "to" to a.harness, "retry" to true) })
-                    .padding(horizontal = UiTokens.margin, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        }
+        Spacer(Modifier.height(UiTokens.gap))
+        UiGroup {
+            row {
+                UiToggleRow(
+                    title = "Resume automatically",
+                    detail = if (limit.willHandOff) "Starts a fresh chat with a summary of this one when usage resets." else "Continues in this chat when usage resets.",
+                    checked = limit.wait,
+                ) { on ->
+                    mttyd.send("limit-wait", "session" to session.name, "on" to on, "resetsAt" to limit.resetsAt)
+                }
+            }
+            if (limit.wait) {
+                row {
+                    val selectedLabel = LIMIT_MODES.firstOrNull { it.first == limit.mode }?.second ?: "Auto"
+                    UiChoiceRow(
+                        title = "When it resumes",
+                        icon = null,
+                        options = LIMIT_MODES.map { it.second },
+                        selected = selectedLabel,
+                        detail = "Auto stays here while cache is warm, or starts a new chat if cold.",
+                    ) { picked ->
+                        val wire = LIMIT_MODES.firstOrNull { it.second == picked }?.first ?: "auto"
+                        mttyd.send("limit-wait", "session" to session.name, "mode" to wire)
+                    }
+                }
+            }
+        }
+        if (limit.accounts.isNotEmpty()) {
+            UiGroup(
+                header = "Switch account",
+                footer = "Switching stops running background shells.".takeIf { session.shells > 0 },
             ) {
-                Text("Continue on ${a.name}", style = UiTokens.headline, color = if (blocked) p.secondary else p.accentText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(note, style = UiTokens.footnote, color = p.secondary, maxLines = 1)
+                limit.accounts.forEach { a ->
+                    val resetAt = a.resetsAt
+                    val blocked = resetAt != null
+                    val detail = when {
+                        resetAt != null -> "At limit until ${limitTime(resetAt)}"
+                        !a.signedIn -> "Not signed in"
+                        a.used != null -> "${a.used}% used"
+                        else -> "Usage unknown"
+                    }
+                    row {
+                        UiRow(
+                            title = a.name,
+                            detail = detail,
+                            icon = Icons.Rounded.Person,
+                            enabled = !blocked,
+                            copy = false,
+                            chevron = !blocked,
+                            compact = true,
+                            onClick = if (blocked) null else {
+                                {
+                                    mttyd.send("account", "session" to session.name, "to" to a.harness, "retry" to true)
+                                    onDismiss()
+                                }
+                            },
+                        )
+                    }
+                }
             }
         }
-        if (limit.wait) {
-            UiButton("Don't Continue", Modifier.fillMaxWidth(), icon = Icons.Rounded.Close) {
-                mttyd.send("limit-wait", "session" to session.name, "on" to false)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+            UiButton("Try Now", Modifier.weight(1f), prominent = true) {
+                mttyd.send("limit-wait", "session" to session.name, "retryNow" to true)
+                onDismiss()
             }
-            Text("A new message of yours also ends the wait.", style = UiTokens.footnote, color = p.secondary)
-        } else {
-            val next = limit.resetsAt ?: (System.currentTimeMillis() / 1000 + 15 * 60)
-            UiButton("Continue at ${limitTime(next)}", Modifier.fillMaxWidth(), icon = Icons.Rounded.Schedule) {
-                mttyd.send("limit-wait", "session" to session.name, "resetsAt" to next, "on" to true)
+            UiButton("Dismiss", Modifier.weight(1f)) {
+                mttyd.send("limit-wait", "session" to session.name, "dismiss" to true)
+                onDismiss()
             }
         }
-        UiButton("Hide", Modifier.fillMaxWidth(), onClick = onHide)
     }
 }
 
@@ -135,25 +207,97 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, onTerminal: () -> Unit
     val dark = p.content.red < 0.5f
     val cardBg = if (dark) UiTokens.sheetSurface else p.group
     val cardBorder = if (dark) UiTokens.sheetBorder else p.separator
-    Column(Modifier.fillMaxWidth().clip(shape).background(cardBg, shape).border(1.dp, cardBorder, shape).padding(UiTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (prompt.question.isNotBlank()) Text(prompt.question, style = UiTokens.headline, color = p.label, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        if (prompt.detail.isNotBlank()) Text(prompt.detail, style = UiTokens.footnote, color = p.secondary, maxLines = 4, overflow = TextOverflow.Ellipsis)
-        if (prompt.kind == "form") { UiForm(prompt, mttyd); return@Column }
-        fun pick(i: Int, label: String) { if (isTypedOption(label)) typing = i else mttyd.send("answer", "index" to i) }
-        val (buttons, rest) = promptLayout(prompt.options)
-        buttons.forEach { (i, label) ->
-            UiButton(if (isTypedOption(label)) "Type Something" else label, Modifier.fillMaxWidth(), prominent = i == 0, copy = false) { pick(i, label) }
+    val insetBg = if (dark) p.content.copy(alpha = 0.45f) else p.content.copy(alpha = 0.7f)
+    val chipShape = RoundedCornerShape(50)
+    val isPermission = prompt.kind == "permission" || prompt.agent != null || prompt.tool != null || prompt.expiresAt != null
+    // Optional countdown when an auto-deny timeout is armed for a subagent prompt.
+    var remainingSec by remember(prompt.id, prompt.expiresAt) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(prompt.id, prompt.expiresAt) {
+        val exp = prompt.expiresAt ?: run { remainingSec = null; return@LaunchedEffect }
+        val expMs = if (exp < 10_000_000_000L) exp * 1000L else exp
+        while (true) {
+            val left = ((expMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+            remainingSec = left
+            if (left == 0L) break
+            kotlinx.coroutines.delay(1000L)
         }
-        // The other choices ("always allow" rules, a long list read from the screen) as small rows in a list that scrolls.
-        if (rest.isNotEmpty()) Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
-            rest.forEach { (i, label) ->
-                UiRow(if (isTypedOption(label)) "Type Something" else label, copy = false, compact = true) { pick(i, label) }
+    }
+    Column(Modifier.fillMaxWidth().clip(shape).background(cardBg, shape).border(1.dp, cardBorder, shape).padding(UiTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (isPermission) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    Modifier.clip(chipShape).background(p.accent.copy(alpha = 0.16f), chipShape).padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(if (prompt.agent != null) Icons.Rounded.SmartToy else Icons.Rounded.Shield, null, Modifier.size(13.dp), tint = p.accent)
+                    Text(
+                        prompt.agent?.let { "Subagent · $it" } ?: "Approval needed",
+                        style = UiTokens.caption2.copy(fontWeight = FontWeight.SemiBold), color = p.accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                prompt.tool?.takeIf { it.isNotBlank() }?.let { tool ->
+                    Text(
+                        tool,
+                        Modifier.clip(chipShape).background(insetBg, chipShape).border(1.dp, cardBorder, chipShape).padding(horizontal = 8.dp, vertical = 3.dp),
+                        style = UiTokens.caption2.copy(fontFamily = FontFamily.Monospace), color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                remainingSec?.let { sec ->
+                    val clock = if (sec >= 60) "${sec / 60}:${(sec % 60).toString().padStart(2, '0')}" else "${sec}s"
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Icon(Icons.Rounded.Schedule, null, Modifier.size(13.dp), tint = p.secondary)
+                        Text(clock, style = UiTokens.caption2.copy(fontFamily = FontFamily.Monospace), color = p.secondary)
+                    }
+                }
+            }
+        }
+        if (prompt.question.isNotBlank()) Text(prompt.question, style = UiTokens.headline, color = p.label, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        prompt.reason?.takeIf { it.isNotBlank() }?.let { reason ->
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.accent.copy(alpha = 0.10f)).padding(horizontal = 10.dp, vertical = 7.dp)) {
+                Text(reason, style = UiTokens.footnote, color = p.label)
+            }
+        }
+        if (prompt.detail.isNotBlank()) {
+            val detailShape = RoundedCornerShape(10.dp)
+            Box(
+                Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(detailShape).background(insetBg, detailShape)
+                    .border(1.dp, cardBorder, detailShape).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Text(prompt.detail, style = UiTokens.footnote.copy(fontFamily = FontFamily.Monospace), color = p.label)
+            }
+        }
+        if (prompt.kind == "form") { UiForm(prompt, mttyd); return@Column }
+        fun sendAnswer(i: Int, extraText: String? = null) {
+            val fields = buildList<Pair<String, Any?>> {
+                add("index" to i)
+                if (extraText != null) add("text" to extraText)
+                if (prompt.id != null) add("id" to prompt.id)
+            }
+            mttyd.send("answer", *fields.toTypedArray())
+        }
+        fun pick(i: Int, label: String) { if (isTypedOption(label)) typing = i else sendAnswer(i) }
+        if (prompt.kind == "permission" && prompt.options.size == 2 && !isTypedOption(prompt.options[0]) && !isTypedOption(prompt.options[1])) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                UiButton(prompt.options[1], Modifier.weight(1f), destructive = true, copy = false) { pick(1, prompt.options[1]) }
+                UiButton(prompt.options[0], Modifier.weight(1f), prominent = true, copy = false) { pick(0, prompt.options[0]) }
+            }
+        } else {
+            val (buttons, rest) = promptLayout(prompt.options)
+            buttons.forEach { (i, label) ->
+                UiButton(if (isTypedOption(label)) "Type Something" else label, Modifier.fillMaxWidth(), prominent = i == 0, copy = false) { pick(i, label) }
+            }
+            // The other choices ("always allow" rules, a long list read from the screen) as small rows in a list that scrolls.
+            if (rest.isNotEmpty()) Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
+                rest.forEach { (i, label) ->
+                    UiRow(if (isTypedOption(label)) "Type Something" else label, copy = false, compact = true) { pick(i, label) }
+                }
             }
         }
         typing?.let { i ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 UiField(text, { text = it }, Modifier.weight(1f), placeholder = { Text("Your answer") }, singleLine = true)
-                UiButton("Send", prominent = true, enabled = text.isNotBlank()) { mttyd.send("answer", "index" to i, "text" to text.trim()) }
+                UiButton("Send", prominent = true, enabled = text.isNotBlank()) { sendAnswer(i, text.trim()) }
             }
         }
         // A choice read from the screen can be a picker the app does not know: the terminal shows it whole.

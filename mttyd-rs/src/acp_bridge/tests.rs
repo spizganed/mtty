@@ -609,3 +609,108 @@ createInterface({ input: process.stdin }).on('line', l => {
         assert_eq!(texts, vec!["Part 1 `code` part 2.".to_string()]);
     });
 }
+
+#[test]
+fn initialize_advertises_protocol_v2_and_rpc_timeout_bounds_wedged_boot() {
+    block(async {
+        let agent = tmp("acp-agent-").join("wedged-boot.mjs");
+        std::fs::write(&agent, r#"import { createInterface } from 'node:readline';
+const w = o => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
+createInterface({ input: process.stdin }).on('line', l => {
+  const m = JSON.parse(l);
+  if (m.method === 'initialize') {
+    process.stderr.write('PROTO=' + m.params.protocolVersion + '\n');
+    w({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'wedged' }, agentCapabilities: {} } });
+  }
+  // intentionally never answer session/new
+});
+"#).unwrap();
+        let b = start(&[("MTTY_AGY_COMMAND", &agent.to_string_lossy()), ("MTTY_ACP_RPC_TIMEOUT_MS", "200")]);
+        let (_, r) = b.wait(is_result).await;
+        assert_eq!(r["is_error"], true);
+        let msg = r["result"].as_str().unwrap();
+        assert!(msg.contains("session/new timed out"), "{msg}");
+        assert!(b.err.borrow().contains("PROTO=2"), "stderr: {}", b.err.borrow());
+    });
+}
+
+#[test]
+fn cancel_confirm_timeout_emits_error_and_reaps_agent_process_group() {
+    block(async {
+        let dir = tmp("acp-cancel-");
+        let child_pid_file = dir.join("child.pid");
+        let agent = dir.join("wedged-cancel.mjs");
+        std::fs::write(&agent, format!(r#"import {{ createInterface }} from 'node:readline';
+import {{ spawn }} from 'node:child_process';
+import {{ writeFileSync }} from 'node:fs';
+const w = o => process.stdout.write(JSON.stringify({{ jsonrpc: '2.0', ...o }}) + '\n');
+const sub = spawn('sleep', ['60'], {{ stdio: 'ignore' }});
+writeFileSync({:?}, String(sub.pid));
+createInterface({{ input: process.stdin }}).on('line', l => {{
+  const m = JSON.parse(l);
+  if (m.method === 'initialize') w({{ id: m.id, result: {{ protocolVersion: 1, agentInfo: {{ name: 'wedged' }}, agentCapabilities: {{}} }} }});
+  else if (m.method === 'session/new') w({{ id: m.id, result: {{ sessionId: 's1' }} }});
+  // intentionally hang session/prompt and ignore session/cancel
+}});
+"#, child_pid_file.to_string_lossy())).unwrap();
+        let b = start_in(dir.clone(), tmp("acp-home-"), &[("MTTY_AGY_COMMAND", &agent.to_string_lossy()), ("MTTY_ACP_CANCEL_TIMEOUT_MS", "200")]);
+        b.wait(is_init).await;
+        b.until(|| child_pid_file.exists()).await;
+        let child_pid: i32 = std::fs::read_to_string(&child_pid_file).unwrap().trim().parse().unwrap();
+        assert_eq!(unsafe { libc::kill(child_pid, 0) }, 0, "child should be alive before cancel");
+        b.user("hang forever");
+        b.wait(|m| m["type"] == "stream_event" && m["event"]["type"] == "message_start").await;
+        b.ctl("interrupt", json!({}));
+        let (_, r) = b.wait(is_result).await;
+        assert_eq!(r["is_error"], true);
+        assert_eq!(r["stop_reason"], "cancelled");
+        assert!(r["result"].as_str().unwrap().contains("did not respond to cancel"), "{r}");
+        b.until(|| unsafe { libc::kill(child_pid, 0) } != 0).await;
+    });
+}
+
+#[test]
+fn stderr_tail_is_sanitized_and_included_in_boot_crash_error() {
+    block(async {
+        let agent = tmp("acp-agent-").join("crash-boot.mjs");
+        std::fs::write(&agent, r#"
+process.stderr.write('Crash: Bearer eyJhbGciOiJIUzI1NiJ9.supersecret and sk-ant-api03-abcdef1234567890\n');
+process.exit(1);
+"#).unwrap();
+        let b = start(&[("MTTY_AGY_COMMAND", &agent.to_string_lossy())]);
+        let (_, r) = b.wait(is_result).await;
+        assert_eq!(r["is_error"], true);
+        let msg = r["result"].as_str().unwrap();
+        assert!(msg.contains("Crash: Bearer [REDACTED] and [REDACTED]"), "{msg}");
+        assert!(!msg.contains("supersecret") && !msg.contains("abcdef1234567890"), "secrets leaked: {msg}");
+    });
+}
+
+#[test]
+fn session_load_replay_idle_fallback_completes_stalled_resume() {
+    block(async {
+        let agent = tmp("acp-agent-").join("stall-load.mjs");
+        std::fs::write(&agent, r#"import { createInterface } from 'node:readline';
+const w = o => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
+const upd = u => w({ method: 'session/update', params: { sessionId: 'resumed-1', update: u } });
+createInterface({ input: process.stdin }).on('line', l => {
+  const m = JSON.parse(l);
+  if (m.method === 'initialize') w({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: 'stall' }, agentCapabilities: { loadSession: true } } });
+  else if (m.method === 'session/load') {
+    upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'replayed reply' } });
+    // intentionally stall without sending session/load response
+  }
+});
+"#).unwrap();
+        let b = start(&[
+            ("MTTY_AGY_COMMAND", &agent.to_string_lossy()),
+            ("MTTY_AGY_RESUME", "resumed-1"),
+            ("MTTY_ACP_LOAD_IDLE_MS", "200"),
+            ("MTTY_ACP_RPC_TIMEOUT_MS", "5000"),
+        ]);
+        let (_, init) = b.wait(is_init).await;
+        assert_eq!(init["session_id"], "resumed-1");
+        let texts: Vec<Value> = b.lines("resumed-1").iter().map(|l| l["message"]["content"][0]["text"].clone()).collect();
+        assert_eq!(texts, [json!("replayed reply")]);
+    });
+}

@@ -9,6 +9,8 @@ impl B {
         if self.st(|s| s.loading) {
             // the replay of a resumed chat
             self.st(|s| if let Some(r) = s.replay.as_mut() { r.push(u.clone()) });
+            let next = *self.replay_seq.borrow() + 1;
+            let _ = self.replay_seq.send(next);
             return;
         }
         let kind = u["sessionUpdate"].as_str().unwrap_or("");

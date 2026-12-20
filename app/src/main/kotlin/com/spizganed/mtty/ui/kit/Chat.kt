@@ -365,8 +365,36 @@ internal fun summary(tool: ChatItem.Tool, cwd: String?): String {
         "Monitor" -> i["description"] ?: i["command"]
         "ScheduleWakeup" -> i["reason"] ?: (i["delaySeconds"] ?: i["delay_seconds"])?.let { "in ${it}s" }
         "CronCreate" -> i["cron"] ?: i["after"]?.let { "in $it" } ?: i["prompt"]
+        "update_steps" -> summarizeSteps(i["steps"] ?: i.values.firstOrNull())
         else -> i.values.firstOrNull()
     }?.lineSequence()?.firstOrNull() ?: ""
+}
+
+/** Clean one-line summary for `update_steps` tool input instead of raw JSON. */
+private fun summarizeSteps(raw: String?): String {
+    val text = raw?.trim().orEmpty()
+    if (text.isEmpty()) return "Update steps"
+    return try {
+        val arr = when {
+            text.startsWith("[") -> org.json.JSONArray(text)
+            text.startsWith("{") -> org.json.JSONArray().put(org.json.JSONObject(text))
+            else -> return "Update steps"
+        }
+        val total = arr.length()
+        if (total == 0) return "Update steps"
+        var done = 0
+        var active: String? = null
+        for (idx in 0 until total) {
+            val o = arr.optJSONObject(idx) ?: continue
+            val status = o.optString("status").lowercase()
+            val title = o.optString("title").ifBlank { o.optString("content") }.trim()
+            if (status == "done" || status == "completed") done++
+            if (active == null && (status == "in_progress" || status == "running") && title.isNotEmpty()) active = title
+        }
+        active ?: "$done/$total steps done"
+    } catch (_: Exception) {
+        "Update steps"
+    }
 }
 
 // Markdown: the subset Claude Code writes. Code fences, headings, lists, quotes, rules, tables, and inline code,

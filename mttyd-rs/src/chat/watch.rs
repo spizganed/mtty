@@ -3,7 +3,7 @@
 
 use super::headless::truthy;
 use super::sessionstate::{Seen, drain_due};
-use super::{Inner, drain_queue, kinds, lock, send_chained, side, sweep_attachments};
+use super::{Inner, current_limit_dismiss_key, drain_queue, hl_mode, kinds, limit_mode_of, lock, send_chained, side, sweep_attachments, usage};
 use crate::Hub;
 use crate::util::now_ms;
 use serde_json::{Value, json};
@@ -100,8 +100,47 @@ fn events_size(g: &Inner, name: &str, window: &str) -> i64 {
     std::fs::metadata(side(&g.status_file(name, window), "events")).map(|m| m.len() as i64).unwrap_or(0)
 }
 
+/// Auto-denies expired background subagent permission requests when timeout > 0.
+pub(super) async fn expire_subagent_permissions(hub: &Arc<Hub>, now: u64) -> Vec<(std::path::PathBuf, String)> {
+    let timeout_mins = hub.subagent_perm_timeout_mins();
+    if timeout_mins == 0 {
+        return vec![];
+    }
+    let limit_ms = timeout_mins.saturating_mul(60_000);
+    let expired: Vec<(std::path::PathBuf, String)> = {
+        let mut g = lock(hub);
+        let mut out = vec![];
+        for (sf, run) in &mut g.runs {
+            let ids: Vec<String> = run
+                .parser
+                .state
+                .pending
+                .values()
+                .filter(|p| p.agent_id.is_some() && now.saturating_sub(p.at) >= limit_ms)
+                .map(|p| p.id.clone())
+                .collect();
+            for id in ids {
+                run.parser.state.pending.shift_remove(&id);
+                out.push((sf.clone(), id));
+            }
+        }
+        out
+    };
+    let deny = json!({ "behavior": "deny", "message": "the user did not answer" });
+    for (sf, id) in &expired {
+        if let Err(e) = super::headless_write(hub, sf, &super::headless::permission_answer(id, &deny)).await {
+            eprintln!("mttyd: subagent auto-deny {id}: {e}");
+        }
+    }
+    if !expired.is_empty() {
+        hub.poke();
+    }
+    expired
+}
+
 /// One look at all sessions. Returns true while an agent works.
 async fn look(hub: &Arc<Hub>) -> bool {
+    expire_subagent_permissions(hub, now_ms()).await;
     let all = hub.sessions().await;
     let clients: Vec<crate::Sender> = hub.clients.lock().await.values().cloned().collect();
     let names: HashSet<String> = all.iter().filter_map(|s| s["name"].as_str().map(str::to_string)).collect();
@@ -134,7 +173,7 @@ async fn look(hub: &Arc<Hub>) -> bool {
             }
         }
         // The durable maps of sessions that no longer run go too.
-        for map in ["firstMessages", "lastSent", "limitWaits"] {
+        for map in ["firstMessages", "lastSent", "limitWaits", "limitWaitUnknown", "limitDeclined", "limitModes", "limitDismissed", "limitRetries"] {
             let stale: Vec<String> = g.durable.maps.get(map).map(|m| m.keys().filter(|k| !names.contains(k.split('.').next().unwrap_or(""))).cloned().collect()).unwrap_or_default();
             for k in stale {
                 g.durable.delete(map, &k);
@@ -147,11 +186,14 @@ async fn look(hub: &Arc<Hub>) -> bool {
             let path = s["path"].as_str().unwrap_or("").to_string();
             let was = g.seen.get(&name).cloned().unwrap_or(Seen { events: -1, prompt: String::new(), busy: false, turns: -1 });
             let events = events_size(&g, &name, &window);
-            let prompt = if s["prompt"].is_object() { json!([s["prompt"]["question"], s["prompt"]["options"]]).to_string() } else { String::new() };
+            let prompt = if s["prompt"].is_object() { json!([s["prompt"]["id"], s["prompt"]["question"], s["prompt"]["options"]]).to_string() } else { String::new() };
             let claude = kinds::is_claude(&conf, &window);
             // Chat only of an agent with no Stop hook (all but Claude Code): the stream counts the turns that ended. A new run
             // starts the count again at 0.
             let sf = g.status_file(&name, &window);
+            if truthy(s.get("headless")) {
+                g.clear_limit_on_ok_turn(&name, &sf);
+            }
             let parsed = if truthy(s.get("headless")) && !claude { g.run_for(&sf).map(|r| (r.parser.state.turns as i64, r.parser.state.reply.clone())) } else { None };
             let turns = parsed.as_ref().map(|p| p.0).unwrap_or(-1);
             let has_prompt = !prompt.is_empty();
@@ -170,8 +212,15 @@ async fn look(hub: &Arc<Hub>) -> bool {
             }
             if has_prompt && prompt != was.prompt {
                 let base = path.rsplit('/').next().unwrap_or(&path);
-                let q = s["prompt"]["question"].as_str().filter(|q| !q.is_empty()).unwrap_or("Needs your answer");
-                g.alert(&clients, json!({ "session": name, "kind": "waiting", "title": q, "text": format!("{window} waits in {base}") }));
+                let p = &s["prompt"];
+                let q = p["question"].as_str().filter(|q| !q.is_empty()).unwrap_or("Needs your answer");
+                let mut alert = json!({ "session": name, "kind": "waiting", "title": q, "text": format!("{window} waits in {base}") });
+                for k in ["id", "agent", "tool", "reason", "detail", "options"] {
+                    if let Some(v) = p.get(k).filter(|v| !v.is_null()) {
+                        alert[k] = v.clone();
+                    }
+                }
+                g.alert(&clients, alert);
             }
             // The messages that the user sent during a turn go in when the agent is idle: at the end of the turn, and at any
             // later look if one is still there.
@@ -220,10 +269,154 @@ async fn look(hub: &Arc<Hub>) -> bool {
     all.iter().any(|s| s["busy"] == json!(true))
 }
 
+/// Extracts the last `max_turns` (role, text) entries from a JSONL transcript or stream file.
+fn recent_turns(file: &Path, max_turns: usize, max_chars_each: usize) -> Vec<(String, String)> {
+    let mut out = vec![];
+    each_line_back(file, &mut |line| {
+        if !line.contains("\"user\"") && !line.contains("\"assistant\"") {
+            return false;
+        }
+        let Ok(e) = serde_json::from_str::<Value>(line) else { return false };
+        let t = e.get("type").and_then(Value::as_str).unwrap_or("");
+        if (t != "user" && t != "assistant") || truthy(e.get("isSidechain")) || truthy(e.get("isMeta")) || truthy(e.get("parent_tool_use_id")) {
+            return false;
+        }
+        let c = e.pointer("/message/content");
+        if t == "user" && c.and_then(Value::as_array).is_some_and(|a| a.iter().any(|b| b["type"] == "tool_result")) {
+            return false;
+        }
+        let text = match c {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Array(a)) => a.iter().filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n"),
+            _ => String::new(),
+        };
+        let text = text.trim();
+        if text.is_empty() || text.starts_with("<task-notification>") {
+            return false;
+        }
+        let role = if t == "user" { "User" } else { "Reply" };
+        let clipped = if text.chars().count() > max_chars_each {
+            format!("{}...", super::text::head(text, max_chars_each - 3))
+        } else {
+            text.to_string()
+        };
+        out.push((role.to_string(), clipped));
+        out.len() >= max_turns
+    });
+    out.reverse();
+    out
+}
+
+/// Builds a concise handoff prompt for a fresh session spawned to avoid cold-cache cost.
+pub(super) fn build_handoff_prompt(recent: &[(String, String)], last_sent: &str) -> String {
+    let mut parts = vec!["Continuing from a previous chat that hit a usage limit (fresh session to avoid cold-cache cost).".to_string()];
+    if !recent.is_empty() {
+        parts.push("Recent context:".into());
+        for (role, text) in recent {
+            parts.push(format!("{role}: {text}"));
+        }
+    }
+    let next = if last_sent.trim().is_empty() { "Continue." } else { last_sent.trim() };
+    parts.push(format!("Please continue with this request:\n{next}"));
+    parts.join("\n\n")
+}
+
+/// Resumes after a usage limit: continues in the same session when cache is warm (or mode == "same"), or spawns a fresh
+/// session in the same cwd/harness with a concise handoff prompt when `will_hand_off` is true.
+pub(super) async fn resume_after_limit(hub: Arc<Hub>, session: String, will_hand_off: bool, text: String) {
+    if !will_hand_off {
+        if let Err(e) = send_chained(&hub, &session, &text).await {
+            eprintln!("mttyd: limit wait: {e}");
+        }
+        return;
+    }
+    let info = {
+        let mut g = lock(&hub);
+        // Never re-arm limitWaits on the old session (or after a restart) once we hand off to a fresh session.
+        g.durable.set("limitDeclined", &session, json!(true));
+        if !g.durable.has("limitDismissed", &session) {
+            let key = current_limit_dismiss_key(&hub, &mut g, &session);
+            g.durable.set("limitDismissed", &session, json!(key));
+        }
+        g.durable.flush();
+        let row = g.rows.get(&session).cloned();
+        row.map(|row| {
+            let sf = g.status_file(&session, &row.window);
+            let headless = g.runs.contains_key(&sf) || side(&sf, "headless").exists();
+            let claude = kinds::is_claude(&g.conf, &row.window);
+            let st = g.run_for(&sf).map(|r| r.parser.state.clone());
+            let transcript = if claude {
+                crate::util::read_json(&sf)
+                    .get("transcript_path")
+                    .and_then(Value::as_str)
+                    .map(std::path::PathBuf::from)
+                    .or_else(|| {
+                        st.as_ref()
+                            .and_then(|s| s.session_id.as_deref())
+                            .map(|c| kinds::bridge_transcript(&g.home, &g.conf, &row.window, &row.cwd, c))
+                    })
+            } else {
+                Some(side(&sf, "stream"))
+            };
+            (row.window, row.cwd, headless, st, transcript)
+        })
+    };
+    let Some((window, cwd, headless, st, transcript)) = info else {
+        if let Err(e) = send_chained(&hub, &session, &text).await {
+            eprintln!("mttyd: limit wait: {e}");
+        }
+        return;
+    };
+    let fallback_reply = st.as_ref().map(|s| s.reply.clone()).unwrap_or_default();
+    let recent = tokio::task::spawn_blocking(move || {
+        let mut turns = transcript.as_deref().map(|p| recent_turns(p, 6, 800)).unwrap_or_default();
+        if turns.is_empty() && !fallback_reply.trim().is_empty() {
+            let r = fallback_reply.trim();
+            let clipped = if r.chars().count() > 800 { format!("{}...", super::text::head(r, 797)) } else { r.to_string() };
+            turns.push(("Reply".into(), clipped));
+        }
+        turns
+    })
+    .await
+    .unwrap_or_default();
+    let prompt = build_handoff_prompt(&recent, &text);
+    let mode = st.as_ref().and_then(|s| s.permission_mode.as_deref()).and_then(hl_mode);
+    let mut m = json!({
+        "harness": window,
+        "cwd": cwd,
+        "headless": headless,
+        "bypass": mode == Some("bypassPermissions"),
+    });
+    if let Some(md) = mode {
+        m["mode"] = json!(md);
+    }
+    if let Some(model) = st.as_ref().and_then(|s| s.model.as_deref()).filter(|s| !s.is_empty()) {
+        m["model"] = json!(model);
+    }
+    if let Some(effort) = st.as_ref().and_then(|s| s.effort.as_deref()).filter(|s| !s.is_empty()) {
+        m["effort"] = json!(effort);
+    }
+    let created = now_ms();
+    match crate::agents::new_session(&hub, &m).await {
+        Ok(new_sess) => {
+            crate::chat::on_new(&hub, &new_sess, &m);
+            hub.poke();
+            if crate::chat::ready_soon(&hub, &new_sess, 90_000, created).await {
+                if let Err(e) = send_chained(&hub, &new_sess, &prompt).await {
+                    eprintln!("mttyd: limit handoff send: {e}");
+                }
+            } else {
+                eprintln!("mttyd: limit handoff: new session {new_sess} did not become ready");
+            }
+        }
+        Err(e) => eprintln!("mttyd: limit handoff new_session: {e}"),
+    }
+}
+
 /// The limit card: LIMIT_WAIT_SLACK after the reset, the last message goes again. A new message of the user ends the wait.
 async fn limit_waits(hub: &Arc<Hub>) {
     let now = now_ms() as f64 / 1000.0;
-    let due: Vec<(String, String)> = {
+    let due: Vec<(String, bool, String)> = {
         let mut g = lock(hub);
         let list: Vec<(String, f64)> = g.durable.maps.get("limitWaits").map(|m| m.iter().map(|(k, v)| (k.clone(), v.as_f64().unwrap_or(0.0))).collect()).unwrap_or_default();
         let mut due = vec![];
@@ -232,24 +425,41 @@ async fn limit_waits(hub: &Arc<Hub>) {
                 continue;
             }
             g.durable.delete("limitWaits", &s);
-            // The old error goes, so a new limit of this resend starts a new wait.
-            if let Some(sf) = g.limit_clear.remove(&s) {
-                if let Some(r) = g.runs.get_mut(&sf) {
-                    r.parser.state.error = None;
-                }
+            if g.durable.delete("limitWaitUnknown", &s) {
+                let prev = g.durable.get("limitRetries", &s).and_then(Value::as_u64).unwrap_or(0);
+                g.durable.set("limitRetries", &s, json!(prev + 1));
+            }
+            let mode = limit_mode_of(&g.durable, &s);
+            // The old error goes, so a new limit of this resend starts a new wait (works after restarts without limit_clear).
+            let sf = g.limit_clear.remove(&s).or_else(|| g.rows.get(&s).map(|row| g.status_file(&s, &row.window)));
+            let will_hand_off = if let Some(r) = sf.as_deref().and_then(|sf| g.run_for(sf)) {
+                let (ho, _) = usage::limit_handoff(&r.parser.state, now, &mode);
+                ho
+            } else {
+                mode == "new"
+            };
+            if will_hand_off {
+                let key = current_limit_dismiss_key(hub, &mut g, &s);
+                g.durable.set("limitDeclined", &s, json!(true));
+                g.durable.set("limitDismissed", &s, json!(key));
+            }
+            if let Some(r) = sf.as_deref().and_then(|sf| g.run_for(sf)) {
+                r.parser.state.error = None;
+                r.parser.state.frozen_limit = None;
             }
             let last = g.last_sent(&s);
-            due.push((s, if last.trim().is_empty() { "Continue.".into() } else { last.trim().to_string() }));
+            due.push((s, will_hand_off, if last.trim().is_empty() { "Continue.".into() } else { last.trim().to_string() }));
+        }
+        if !due.is_empty() {
+            g.durable.flush();
         }
         due
     };
-    // Through the send chain of the session; the watcher does not wait for a long send.
-    for (s, text) in due {
+    // Through the send chain of the session (or fresh handoff session); the watcher does not wait for a long send.
+    for (s, will_hand_off, text) in due {
         let hub = hub.clone();
         tokio::spawn(async move {
-            if let Err(e) = send_chained(&hub, &s, &text).await {
-                eprintln!("mttyd: limit wait: {e}");
-            }
+            resume_after_limit(hub, s, will_hand_off, text).await;
         });
     }
 }

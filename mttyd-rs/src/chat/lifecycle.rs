@@ -19,6 +19,44 @@ pub(super) fn codex_update(home: &Path) -> Option<Value> {
     (newer > 0.0).then(|| json!({ "agent": "codex", "name": "Codex", "version": latest, "have": have }))
 }
 
+/// Maximum automatic retries when a usage limit has no known reset time.
+pub(crate) const MAX_UNKNOWN_LIMIT_RETRIES: u64 = 3;
+
+/// Applies auto-wait arming, retry cap, dismissal check, and cache-aware handoff fields to a raw limit object.
+/// Returns `None` when no limit applies or when the current limit was dismissed.
+pub(crate) fn decorate_limit(g: &mut Inner, name: &str, sf: &Path, st: Option<&headless::StreamState>, raw_limit: Option<Value>, now_sec: f64) -> Option<Value> {
+    let mut l = raw_limit?;
+    let err = st.and_then(|s| s.error.as_deref());
+    if is_limit_dismissed(g.durable.get("limitDismissed", name).and_then(Value::as_str), &l, err) {
+        return None;
+    }
+    let unknown_reset = l.get("resetsAt").is_none_or(Value::is_null);
+    let retries = g.durable.get("limitRetries", name).and_then(Value::as_u64).unwrap_or(0);
+    let capped = unknown_reset && retries >= MAX_UNKNOWN_LIMIT_RETRIES;
+    // Every limit waits by itself: the last message goes again after the reset, or after 15 min when no reset is known.
+    if !g.durable.has("limitDeclined", name) && !g.durable.has("limitWaits", name) && !capped {
+        let at = l.get("resetsAt").and_then(Value::as_f64).unwrap_or(now_sec + 15.0 * 60.0);
+        g.durable.set("limitWaits", name, json!(at));
+        if unknown_reset {
+            g.durable.set("limitWaitUnknown", name, json!(true));
+        } else {
+            g.durable.delete("limitWaitUnknown", name);
+        }
+        g.limit_clear.insert(name.to_string(), sf.to_path_buf());
+    }
+    let wait = g.durable.get("limitWaits", name).cloned();
+    let at_val = wait.clone().or_else(|| l.get("resetsAt").cloned()).unwrap_or(Value::Null);
+    let at_sec = at_val.as_f64().unwrap_or(now_sec);
+    let mode = limit_mode_of(&g.durable, name);
+    let (will_hand_off, cold_tokens) = st.map(|s| usage::limit_handoff(s, at_sec, &mode)).unwrap_or((mode == "new", None));
+    l["wait"] = json!(wait.is_some());
+    l["at"] = at_val;
+    l["mode"] = json!(mode);
+    l["willHandOff"] = json!(will_hand_off);
+    l["coldTokens"] = json!(cold_tokens);
+    Some(l)
+}
+
 /// Adds the chat fields of one session to its row in `sessions`/`status`: busy, prompt, mode, shells, shellTools,
 /// cronTools, chat, caps, login, headless, limit, external, update, title, reply, replyAt, ready.
 /// `host` is the PTY host entry of the session (id, name, cwd, title, status).
@@ -39,24 +77,20 @@ pub async fn decorate(hub: &Arc<Hub>, row: &mut Map<String, Value>, host: &Value
     let (st, prompt, limit, reply) = {
         let mut g = lock(hub);
         g.rows.insert(name.clone(), RowInfo { window: window.clone(), cwd: path.clone(), created: host.get("created").and_then(Value::as_u64).unwrap_or(0) });
-        let st = if capable { g.run_for(&sf).map(|r| r.parser.state.clone()) } else { None };
-        let prompt = if st.is_some() { pending_permission(&mut g, &sf).map(|(_, c)| c.prompt).unwrap_or(Value::Null) } else { Value::Null };
+        let mut st = if capable {
+            let st = g.run_for(&sf).map(|r| r.parser.state.clone());
+            g.clear_limit_on_ok_turn(&name, &sf);
+            st
+        } else {
+            None
+        };
+        let prompt = if st.is_some() { pending_permission(&mut g, &sf, hub.subagent_perm_timeout_mins(), None).map(|(_, c)| c.prompt).unwrap_or(Value::Null) } else { Value::Null };
         // A plan limit stops the window: when it resets, and whether the chat waits for it.
-        let limit = st.as_ref().and_then(|st| if claude { reader::limit_of(hub, &mut g, &window, st) } else { reader::other_limit(st) });
-        if let Some(lim) = &limit {
-            // Every limit waits by itself: the last message goes again after the reset, or after 15 min when no reset is known.
-            if !g.limit_declined.contains(&name) && !g.durable.has("limitWaits", &name) {
-                let at = lim.get("resetsAt").and_then(Value::as_f64).unwrap_or((now_ms() / 1000 + 15 * 60) as f64);
-                g.durable.set("limitWaits", &name, json!(at));
-                g.limit_clear.insert(name.clone(), sf.clone());
-            }
+        let raw_limit = st.as_mut().and_then(|st| if claude { reader::limit_of(hub, &mut g, &window, st) } else { reader::other_limit(st) });
+        if let (Some(st), Some(r)) = (&st, g.runs.get_mut(&sf)) {
+            r.parser.state.frozen_limit = st.frozen_limit.clone();
         }
-        let limit = limit.map(|mut l| {
-            let wait = g.durable.get("limitWaits", &name).cloned();
-            l["wait"] = json!(wait.is_some());
-            l["at"] = wait.or_else(|| l.get("resetsAt").cloned()).unwrap_or(Value::Null);
-            l
-        });
+        let limit = decorate_limit(&mut g, &name, &sf, st.as_ref(), raw_limit, (now_ms() / 1000) as f64);
         (st, prompt, limit, g.last_replies.get(&name).cloned())
     };
     // A terminal window is a plain terminal: its busy state is the OSC 7501 state of the program (set by the caller). A
@@ -87,7 +121,11 @@ pub async fn decorate(hub: &Arc<Hub>, row: &mut Map<String, Value>, host: &Value
         None => crate::agents::chat_id(hub, &name),
     };
     row.insert("chat".into(), json!(chat));
-    row.insert("limit".into(), limit.unwrap_or(Value::Null));
+    if let Some(lim) = limit {
+        row.insert("limit".into(), lim);
+    } else {
+        row.remove("limit");
+    }
     // A window that follows a chat that runs outside mtty: the other process while it lives (the same start time, so a
     // reused pid does not count; a Codex chat with no process counts while its rollout is new). It takes a message only
     // after that process ended.
@@ -227,5 +265,133 @@ pub fn set_visible(hub: &Hub, tx: &Sender, session: Option<&str>, on: bool) {
     let Some(s) = session else { return };
     if let Some(f) = lock(hub).feeds.get_mut(s) {
         f.links.set_visible(tx, on);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mark_sent_clears_stale_error_and_frozen_limit() {
+        let d = std::env::temp_dir().join(format!("mttyd-mark-sent-{}-{}", std::process::id(), now_ms()));
+        std::fs::create_dir_all(&d).unwrap();
+        let mut g = Inner::new(&d, &d, &d);
+        let sf = d.join("s.codex.json");
+        std::fs::write(side(&sf, "headless"), "{}").unwrap();
+        {
+            let r = g.run_for(&sf).unwrap();
+            r.parser.state.error = Some("Rate limit exceeded, try again in 5 minutes".into());
+            r.parser.state.frozen_limit = Some(("Rate limit exceeded, try again in 5 minutes".into(), Some(12345)));
+            r.mark_sent();
+            assert!(r.parser.state.busy);
+            assert!(r.parser.state.error.is_none());
+            assert!(r.parser.state.frozen_limit.is_none());
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn unknown_reset_retries_cap_at_three() {
+        let d = std::env::temp_dir().join(format!("mttyd-retry-cap-{}-{}", std::process::id(), now_ms()));
+        std::fs::create_dir_all(&d).unwrap();
+        let mut g = Inner::new(&d, &d, &d);
+        let sf = d.join("s.codex.json");
+        let st = headless::StreamState { error: Some("Usage limit reached".into()), ..Default::default() };
+        let raw = json!({ "resetsAt": null, "accounts": [], "retry": true });
+
+        // Retries 0, 1, 2: auto-arms limitWaits.
+        for retry_idx in 0..MAX_UNKNOWN_LIMIT_RETRIES {
+            g.durable.set("limitRetries", "s", json!(retry_idx));
+            g.durable.delete("limitWaits", "s");
+            let out = decorate_limit(&mut g, "s", &sf, Some(&st), Some(raw.clone()), 10_000.0).unwrap();
+            assert_eq!(out["wait"], json!(true), "retry {retry_idx} should auto-arm");
+            assert!(g.durable.has("limitWaits", "s"));
+        }
+
+        // Retry 3 (at cap): stops auto-re-arming.
+        g.durable.set("limitRetries", "s", json!(MAX_UNKNOWN_LIMIT_RETRIES));
+        g.durable.delete("limitWaits", "s");
+        let out = decorate_limit(&mut g, "s", &sf, Some(&st), Some(raw), 10_000.0).unwrap();
+        assert_eq!(out["wait"], json!(false));
+        assert!(!g.durable.has("limitWaits", "s"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn dismiss_persists_in_durable_and_omits_limit_across_reload() {
+        let d = std::env::temp_dir().join(format!("mttyd-dismiss-{}-{}", std::process::id(), now_ms()));
+        std::fs::create_dir_all(&d).unwrap();
+        let sf = d.join("s.claude.json");
+        let raw = json!({ "resetsAt": 20_000.0, "accounts": [], "retry": false });
+        let key = limit_dismiss_key(&raw, None);
+
+        {
+            let mut g = Inner::new(&d, &d, &d);
+            g.durable.set("limitDismissed", "s", json!(key));
+            g.durable.flush();
+            assert!(decorate_limit(&mut g, "s", &sf, None, Some(raw.clone()), 10_000.0).is_none());
+        }
+
+        // Reload durable state (simulating mttyd restart): still dismissed for same resetsAt.
+        let mut g2 = Inner::new(&d, &d, &d);
+        assert!(decorate_limit(&mut g2, "s", &sf, None, Some(raw), 10_000.0).is_none());
+
+        // A later, different limit (new resetsAt) is NOT dismissed and auto-arms again.
+        let newer = json!({ "resetsAt": 30_000.0, "accounts": [], "retry": false });
+        let out = decorate_limit(&mut g2, "s", &sf, None, Some(newer), 10_000.0).unwrap();
+        assert_eq!(out["wait"], json!(true));
+        assert_eq!(out["mode"], json!("auto"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn dismiss_survives_restart_for_relative_time_limits() {
+        let d = std::env::temp_dir().join(format!("mttyd-dismiss-rel-{}-{}", std::process::id(), now_ms()));
+        std::fs::create_dir_all(&d).unwrap();
+        let sf = d.join("s.agy.json");
+        let st = headless::StreamState {
+            error: Some("⚠ Individual quota reached. Resets in 32m41s.".into()),
+            ..Default::default()
+        };
+        let raw_before = json!({ "resetsAt": 20_000.0, "accounts": [], "retry": true });
+        let key = limit_dismiss_key(&raw_before, st.error.as_deref());
+        assert!(key.starts_with("err:"));
+
+        {
+            let mut g = Inner::new(&d, &d, &d);
+            g.durable.set("limitDismissed", "s", json!(key));
+            g.durable.flush();
+            assert!(decorate_limit(&mut g, "s", &sf, Some(&st), Some(raw_before), 10_000.0).is_none());
+        }
+
+        // After restart, relative duration re-parses to a shifted resetsAt, but error text matches.
+        let mut g2 = Inner::new(&d, &d, &d);
+        let raw_after = json!({ "resetsAt": 20_600.0, "accounts": [], "retry": true });
+        assert!(decorate_limit(&mut g2, "s", &sf, Some(&st), Some(raw_after), 10_600.0).is_none());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn ok_turn_clears_limit_waits_and_dismissed() {
+        let d = std::env::temp_dir().join(format!("mttyd-ok-turn-{}-{}", std::process::id(), now_ms()));
+        std::fs::create_dir_all(&d).unwrap();
+        let mut g = Inner::new(&d, &d, &d);
+        let sf = d.join("s.claude.json");
+        std::fs::write(side(&sf, "headless"), "{}").unwrap();
+        g.run_for(&sf).unwrap();
+        g.durable.set("limitWaits", "s", json!(20_000.0));
+        g.durable.set("limitDismissed", "s", json!("at:20000"));
+        g.durable.set("limitRetries", "s", json!(2));
+
+        // Feed a successful turn result.
+        let mut none = |_: &str| vec![];
+        g.runs.get_mut(&sf).unwrap().parser.feed(&json!({ "type": "result", "is_error": false, "result": "done" }).to_string(), &mut none);
+        g.clear_limit_on_ok_turn("s", &sf);
+
+        assert!(!g.durable.has("limitWaits", "s"));
+        assert!(!g.durable.has("limitDismissed", "s"));
+        assert!(!g.durable.has("limitRetries", "s"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -29,7 +29,14 @@ impl B {
             self.st(|s| s.queue.push_back(message));
             return;
         }
-        let steering = self.st(|s| { let b = s.busy; s.busy = true; s.in_flight += 1; s.sent = true; b });
+        let (steering, turn_gen) = self.st(|s| {
+            let b = s.busy;
+            s.busy = true;
+            s.in_flight += 1;
+            s.sent = true;
+            if !b { s.turn_gen += 1; }
+            (b, s.turn_gen)
+        });
         if !steering { self.st(|s| s.plan_id = format!("plan-{}", now_ms())); } // a plan of this turn gets its own card (unique after a resume too)
         self.st(|s| s.idle_gen += 1);
         self.flush(); // flush any buffered text before the user message in transcript order
@@ -38,12 +45,23 @@ impl B {
         if !said.is_empty() { self.log("user", json!({ "role": "user", "content": said.join("\n") })); }
         if !steering { self.out(json!({ "type": "stream_event", "event": { "type": "message_start" } })); }
         let res = self.call("session/prompt", json!({ "sessionId": session, "prompt": prompt })).await;
+        if self.st(|s| s.turn_gen != turn_gen) { return; } // cancel-confirm timer already resolved this turn
         let left = self.st(|s| { s.in_flight = (s.in_flight - 1).max(0); s.in_flight });
         if left > 0 { return; } // a newer steering prompt owns the active turn and will emit the final result
+        if let Some(h) = self.st(|s| s.cancel_watch.take()) { h.abort(); }
         self.flush();
         let session = self.st(|s| s.session.clone());
         match res {
-            Err(e) => self.out(json!({ "type": "result", "subtype": "error", "is_error": true, "result": e.message, "session_id": session })),
+            Err(e) => {
+                let mut msg = e.message;
+                if self.stdout_closed.get() {
+                    let tail = self.drain_stderr().await;
+                    if !tail.is_empty() && !msg.contains(&tail) {
+                        msg = format!("{msg}\n\n{tail}");
+                    }
+                }
+                self.out(json!({ "type": "result", "subtype": "error", "is_error": true, "result": msg, "session_id": session }));
+            }
             Ok(res) => {
                 // The context is what the last model call read: usage_update (Antigravity, DeepSeek Harness) or the last
                 // response_completed (Grok) give it. The usage of a turn sums every call of it, so a turn with tool calls would
@@ -147,7 +165,7 @@ impl B {
             spawn_local(async move { me.slash(&c, &a).await });
         }
         if sub == "interrupt" && self.st(|s| s.busy) {
-            let session = self.st(|s| s.session.clone());
+            let (session, turn_gen) = self.st(|s| (s.session.clone(), s.turn_gen));
             self.write(json!({ "method": "session/cancel", "params": { "sessionId": session } }));
             for (_, t) in self.terms.borrow().iter() { self.term_kill(t); } // a Stop ends the commands that the agent runs here too
             // ACP: every pending permission request gets the outcome "cancelled". The app card goes away too.
@@ -156,6 +174,33 @@ impl B {
                 self.write(json!({ "id": id_value(&id), "result": { "outcome": { "outcome": "cancelled" } } }));
                 self.out(json!({ "type": "control_cancel_request", "request_id": id }));
             }
+            // If session/prompt does not finish within 10s of session/cancel, clear busy, emit error, and terminate the wedged agent.
+            let timeout = self.timeout_ms("MTTY_ACP_CANCEL_TIMEOUT_MS", CANCEL_TIMEOUT_MS);
+            let me = Rc::clone(self);
+            let h = spawn_local(async move {
+                tokio::time::sleep(timeout).await;
+                if !me.st(|s| s.busy && s.turn_gen == turn_gen) { return; }
+                let session = me.st(|s| {
+                    s.turn_gen += 1;
+                    s.busy = false;
+                    s.in_flight = 0;
+                    s.running.clear();
+                    s.cancel_watch = None;
+                    s.session.clone()
+                });
+                me.flush();
+                me.out(json!({
+                    "type": "result",
+                    "subtype": "error",
+                    "is_error": true,
+                    "result": "Interrupted (agent did not respond to cancel)",
+                    "stop_reason": "cancelled",
+                    "session_id": session
+                }));
+                me.kill_agent_group().await;
+                me.exit(1);
+            });
+            self.st(|s| if let Some(old) = s.cancel_watch.replace(h) { old.abort(); });
         }
         if sub == "set_model" && truthy(&r["model"]) {
             let (me, model) = (Rc::clone(self), jstr(&r["model"]));

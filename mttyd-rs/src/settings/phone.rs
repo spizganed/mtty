@@ -75,6 +75,35 @@ pub fn tools() -> Vec<Tool> {
                 }
                 ("delegate".into(), Value::Object(o).to_string())
             } },
+        Tool { name: "delegate_status",
+            description: "Check the status of a delegated subagent by id, or list all delegates of this chat when id is omitted.",
+            schema: json!({ "type": "object", "properties": {
+                "id": { "type": "string", "description": "Optional delegate id (omit to list all delegates)" } } }),
+            call: |a| {
+                let mut o = serde_json::Map::new();
+                if a.get("id").is_some_and(super::mcpconf::truthy) {
+                    o.insert("id".into(), json!(s(a, "id")));
+                }
+                ("delegate_status".into(), Value::Object(o).to_string())
+            } },
+        Tool { name: "delegate_result",
+            description: "Read the full saved answer (or latest streaming reply) of a delegated subagent by id.",
+            schema: json!({ "type": "object", "properties": {
+                "id": { "type": "string", "description": "Delegate id" } }, "required": ["id"] }),
+            call: |a| ("delegate_result".into(), json!({ "id": s(a, "id") }).to_string()) },
+        Tool { name: "delegate_wait",
+            description: "Wait for a delegated subagent to finish and return its full answer, with an optional timeout in seconds.",
+            schema: json!({ "type": "object", "properties": {
+                "id": { "type": "string", "description": "Delegate id" },
+                "timeout": { "type": "integer", "description": "Optional timeout in seconds (default 600)" } }, "required": ["id"] }),
+            call: |a| {
+                let mut o = serde_json::Map::new();
+                o.insert("id".into(), json!(s(a, "id")));
+                if let Some(t) = a.get("timeout").and_then(Value::as_u64) {
+                    o.insert("timeout".into(), json!(t));
+                }
+                ("delegate_wait".into(), Value::Object(o).to_string())
+            } },
     ]
 }
 

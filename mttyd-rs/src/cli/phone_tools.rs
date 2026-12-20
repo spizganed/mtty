@@ -39,13 +39,13 @@ mod tests {
     }
 
     #[test]
-    fn lists_eleven_tools_and_initializes() {
+    fn lists_fourteen_tools_and_initializes() {
         let st = Mutex::new(String::new());
         let r = handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "clientInfo": { "name": "claude-code" } } }), &api, &st).unwrap();
         assert_eq!(r["result"]["protocolVersion"], "2025-06-18");
         assert_eq!(r["result"]["serverInfo"]["name"], "mtty-phone");
         let l = handle(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }), &api, &st).unwrap();
-        assert_eq!(l["result"]["tools"].as_array().unwrap().len(), 11);
+        assert_eq!(l["result"]["tools"].as_array().unwrap().len(), 14);
         assert!(handle(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }), &api, &st).is_none());
     }
 
@@ -72,5 +72,10 @@ mod tests {
         let (c, t) = call("delegate", json!({ "harness": "claude", "prompt": "p", "role": "R" })).unwrap();
         assert_eq!(c, "delegate");
         assert_eq!(t, r#"{"harness":"claude","prompt":"p","role":"R"}"#);
+        assert_eq!(call("delegate_status", json!({})).unwrap(), ("delegate_status".into(), "{}".into()));
+        assert_eq!(call("delegate_status", json!({ "id": "del-1" })).unwrap(), ("delegate_status".into(), r#"{"id":"del-1"}"#.into()));
+        assert_eq!(call("delegate_result", json!({ "id": "del-1" })).unwrap(), ("delegate_result".into(), r#"{"id":"del-1"}"#.into()));
+        assert_eq!(call("delegate_wait", json!({ "id": "del-1" })).unwrap(), ("delegate_wait".into(), r#"{"id":"del-1"}"#.into()));
+        assert_eq!(call("delegate_wait", json!({ "id": "del-1", "timeout": 30 })).unwrap(), ("delegate_wait".into(), r#"{"id":"del-1","timeout":30}"#.into()));
     }
 }

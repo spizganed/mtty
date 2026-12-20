@@ -551,8 +551,8 @@ private fun Main(
                 settingsStart = "Desktop"; uiTab = GLASS_SETTINGS_TAB
                 uiChat = null; uiNewChat.value = false; screen = Screen.Glass
             },
-            // Back from Servers shows the Glass shell again, with the chat that was open.
-            services = { screen = Screen.Services },
+            // Servers is a top tab of the Glass shell.
+            services = { uiChat = null; uiNewChat.value = false; uiTab = uiTabIndex("servers"); screen = Screen.Glass },
             close = { s -> mttyd.kill(s.name) },
             history = mttyd.history,
             // The Glass home resumes it: a big chat asks first, a failed run opens read only.
@@ -677,9 +677,10 @@ private fun Main(
                 onDesktop = { settingsStart = "Desktop"; uiTab = GLASS_SETTINGS_TAB },
                 onSettings = { settingsStart = it; uiTab = GLASS_SETTINGS_TAB },
                 window = window, snackbar = snackbar, newChatState = uiNewChat, opening = uiOpening, resuming = uiResume,
-                storage = { active, back, menu -> UiStorage(mttyd, active, back, menu) },
+                servers = { menu, bottomPad, onSubpage -> ServicesScreen(appContext.services, onMenu = menu, bottomBarHeight = bottomPad, onSubpageChange = onSubpage) },
+                storage = { active, back, menu, bottomPad -> UiStorage(mttyd, active, back, menu, bottomBarHeight = bottomPad) },
             ) { menu -> settingsScreen(menu) } }
-            Screen.Services -> ServicesScreen(appContext.let { (it as App).services }, onBack = { screen = home })
+            Screen.Services -> ServicesScreen(appContext.services, onBack = { screen = home })
             Screen.About -> AboutScreen(onBack = { screen = home })
             Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = home })
             Screen.Guides -> GuidesScreen(onBack = { screen = home })

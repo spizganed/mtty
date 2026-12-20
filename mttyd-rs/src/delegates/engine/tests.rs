@@ -172,6 +172,7 @@ fn stop_delegate_ends_the_whole_group_grandchildren_too() {
     assert!(wait_for(|| !alive(pid), 4000), "the delegate is gone");
     let meta = crate::util::read_json(&root.join("s1/del-g.meta.json"));
     assert_eq!(meta["done"], true);
+    assert_eq!(meta["stopped"], true);
     assert_eq!(meta["error"], "Stopped by user");
     let _ = reaper.join();
     let _ = std::fs::remove_dir_all(root);
@@ -218,6 +219,9 @@ echo '{"type":"result","result":"All done."}'"#);
     assert_eq!(meta["done"], true);
     assert_eq!(meta["model"], "m-a");
     assert_eq!(meta["result"], "All done.");
+    let rf = root.join("s1/del-c.result.txt");
+    assert_eq!(meta["resultFile"], rf.display().to_string());
+    assert_eq!(std::fs::read_to_string(&rf).unwrap(), "All done.");
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -289,7 +293,7 @@ fn delegate_store_list_find_steps_and_stop() {
     assert_eq!(list[0]["harness"], "claude");
 
     let tr = json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "tool-99", "content": "[mtty-delegate:del-1:claude]" }] } }).to_string();
-    assert_eq!(find_delegate("s1", "tool-99", &tr, &root).unwrap()["id"], "del-1");
+    assert_eq!(find_delegate_for_tool("s1", "tool-99", &tr, &root).unwrap()["id"], "del-1");
 
     let st = delegate_steps("s1", "del-1", &|l| vec![json!({ "id": "1", "kind": "text", "text": serde_json::from_str::<Value>(l).unwrap()["message"]["content"][0]["text"] })], &root).unwrap();
     assert_eq!(st["found"], true);
@@ -356,8 +360,8 @@ fn find_delegate_running_matches_the_input_of_its_tool_call() {
     save_delegate_meta("s2", &json!({ "id": "del-2", "session": "s2", "harness": "claude", "role": "Fix bug", "head": "Fix the login bug", "done": false, "pid": me, "startedAt": 1 }), &root);
     save_delegate_meta("s2", &json!({ "id": "del-3", "session": "s2", "harness": "claude", "role": "Other", "head": "Write docs", "done": false, "pid": me, "startedAt": 2 }), &root);
     let line = json!({ "type": "assistant", "message": { "content": [tool_use("toolu_1", "mcp__phone__delegate", json!({ "prompt": "Fix the login bug\nin auth.js", "role": "Fix bug" }))] } }).to_string();
-    assert_eq!(find_delegate("s2", "toolu_1", &line, &root).unwrap()["id"], "del-2");
-    assert!(find_delegate("s2", "toolu_9", &line, &root).is_none());
+    assert_eq!(find_delegate_for_tool("s2", "toolu_1", &line, &root).unwrap()["id"], "del-2");
+    assert!(find_delegate_for_tool("s2", "toolu_9", &line, &root).is_none());
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -382,7 +386,7 @@ fn find_delegate_four_parallel_calls_do_not_hijack_siblings() {
         json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "toolu_p2", "content": "[mtty-delegate:del-p2:claude]\nDone" }] } }).to_string(),
     ].join("\n");
     for i in 1..=4 {
-        assert_eq!(find_delegate("s-par", &format!("toolu_p{i}"), &transcript, &root).unwrap()["id"], format!("del-p{i}"));
+        assert_eq!(find_delegate_for_tool("s-par", &format!("toolu_p{i}"), &transcript, &root).unwrap()["id"], format!("del-p{i}"));
     }
     let _ = std::fs::remove_dir_all(root);
 }
@@ -398,10 +402,10 @@ fn find_delegate_resolves_a_timed_out_mcp_call_to_the_finished_delegate() {
         json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "toolu_to", "is_error": true, "content": "MCP error -32001: Request timed out after 180s" }] } }).to_string(),
     ].join("\n");
     // No marker in tool_result, delegate is done on disk: the newest finished match.
-    assert_eq!(find_delegate("s-to", "toolu_to", &transcript, &root).unwrap()["id"], "del-new");
+    assert_eq!(find_delegate_for_tool("s-to", "toolu_to", &transcript, &root).unwrap()["id"], "del-new");
     // When a running delegate also matches, running wins over finished.
     save_delegate_meta("s-to", &meta_for("del-run", "codex", "Audit", prompt, false, Some(std::process::id()), 150, None), &root);
-    assert_eq!(find_delegate("s-to", "toolu_to", &transcript, &root).unwrap()["id"], "del-run");
+    assert_eq!(find_delegate_for_tool("s-to", "toolu_to", &transcript, &root).unwrap()["id"], "del-run");
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -416,8 +420,8 @@ fn find_delegate_bash_falls_back_to_role_and_head() {
         tool_use("toolu_b1", "Bash", json!({ "command": format!("mtty-delegate claude --role \"Check 001\" \"{p1}\""), "description": "Run 1" })),
         tool_use("toolu_b2", "Bash", json!({ "command": format!("mtty-delegate claude --role \"Check 002\" \"{p2}\""), "description": "Run 2" })),
     ] } }).to_string();
-    assert_eq!(find_delegate("s-bash", "toolu_b1", &transcript, &root).unwrap()["id"], "del-b1");
-    assert_eq!(find_delegate("s-bash", "toolu_b2", &transcript, &root).unwrap()["id"], "del-b2");
+    assert_eq!(find_delegate_for_tool("s-bash", "toolu_b1", &transcript, &root).unwrap()["id"], "del-b1");
+    assert_eq!(find_delegate_for_tool("s-bash", "toolu_b2", &transcript, &root).unwrap()["id"], "del-b2");
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -433,4 +437,131 @@ fn subagent_stats_counts_each_reply_once() {
     assert_eq!(s["model"], "m");
     assert_eq!(s["cacheTtl"], "5m");
     assert_eq!(s["endedAt"].as_u64().unwrap() - s["startedAt"].as_u64().unwrap(), 5000);
+}
+
+#[test]
+fn delegate_state_covers_all_five_states() {
+    assert_eq!(delegate_state(&json!({ "done": false, "waiting": "Bash: rm -rf tmp" })), "waiting: Bash: rm -rf tmp");
+    assert_eq!(delegate_state(&json!({ "done": false, "waiting": null })), "running");
+    assert_eq!(delegate_state(&json!({ "done": false })), "running");
+    assert_eq!(delegate_state(&json!({ "done": true, "stopped": true, "error": "Stopped by user" })), "stopped");
+    assert_eq!(delegate_state(&json!({ "done": true, "stopped": false, "error": "Exit 1" })), "failed");
+    assert_eq!(delegate_state(&json!({ "done": true, "stopped": false, "error": null })), "ok");
+}
+
+#[test]
+fn format_duration_formats_seconds_minutes_hours() {
+    assert_eq!(format_duration(1000, 13_000), "12s");
+    assert_eq!(format_duration(0, 135_000), "2m 15s");
+    assert_eq!(format_duration(0, 120_000), "2m");
+    assert_eq!(format_duration(0, 3_780_000), "1h 3m");
+    assert_eq!(format_duration(0, 3_600_000), "1h");
+}
+
+#[test]
+fn format_bg_completion_note_header_and_utf8_truncation() {
+    let meta = json!({
+        "id": "del-abc",
+        "harness": "claude",
+        "role": "Audit",
+        "done": true,
+        "stopped": false,
+        "error": null,
+        "startedAt": 1000,
+        "endedAt": 13_000,
+    });
+    let short = format_bg_completion_note(&meta, "All good.", None);
+    assert!(short.starts_with("[Automated event from mtty-delegate — not user input]\n[mtty-delegate del-abc claude 'Audit'] finished: ok after 12s\n\nAll good."));
+    assert!(!short.contains("truncated"));
+
+    // Multi-byte UTF-8 chars ("é" = 2 bytes, "🚀" = 4 bytes) straddling the 4096-byte boundary.
+    let big = format!("{}{}", "a".repeat(4094), "🚀tail");
+    let rf = PathBuf::from("/tmp/del-abc.result.txt");
+    let trunc = format_bg_completion_note(&meta, &big, Some(&rf));
+    assert!(trunc.starts_with("[Automated event from mtty-delegate — not user input]\n[mtty-delegate del-abc claude 'Audit'] finished: ok after 12s\n\n"));
+    assert!(trunc.contains(&"a".repeat(4094)));
+    assert!(!trunc.contains("🚀"));
+    assert!(trunc.ends_with("\n\n(truncated; full output saved to /tmp/del-abc.result.txt)"));
+}
+
+#[test]
+fn delegate_result_reads_result_txt_and_falls_back_to_jsonl() {
+    let root = tmp("result");
+    let dir = root.join("s1");
+    std::fs::create_dir_all(&dir).unwrap();
+    // 1. Running delegate with no result.txt and empty meta.result -> reads latest assistant text from .jsonl.
+    save_delegate_meta("s1", &json!({ "id": "del-r1", "session": "s1", "done": false, "pid": std::process::id(), "result": "", "startedAt": 10 }), &root);
+    let jsonl = [
+        json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "first" }] } }).to_string(),
+        json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "latest reply" }] } }).to_string(),
+    ].join("\n");
+    std::fs::write(dir.join("del-r1.jsonl"), format!("{jsonl}\n")).unwrap();
+    let (txt, path) = delegate_result("del-r1", Some("s1"), &root).unwrap();
+    assert_eq!(txt, "latest reply");
+    assert!(path.is_none());
+
+    // 2. Full result saved in .result.txt takes precedence over truncated meta.result.
+    let rf = dir.join("del-r2.result.txt");
+    std::fs::write(&rf, "complete full output").unwrap();
+    save_delegate_meta("s1", &json!({ "id": "del-r2", "session": "s1", "done": true, "result": "short", "resultFile": rf.display().to_string(), "startedAt": 20 }), &root);
+    let (txt, path) = delegate_result("del-r2", None, &root).unwrap();
+    assert_eq!(txt, "complete full output");
+    assert_eq!(path.as_deref(), Some(rf.as_path()));
+    assert!(delegate_result("del-missing", None, &root).is_none());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn find_delegate_checks_session_scans_all_and_marks_dead() {
+    let root = tmp("find-by-id");
+    std::fs::create_dir_all(root.join("s1")).unwrap();
+    std::fs::create_dir_all(root.join("s2")).unwrap();
+    save_delegate_meta("s1", &json!({ "id": "del-a", "session": "s1", "done": true, "startedAt": 10 }), &root);
+    save_delegate_meta("s2", &json!({ "id": "del-b", "session": "s2", "done": false, "pid": 999_999_999, "startedAt": 20 }), &root);
+
+    let (p1, m1) = find_delegate("del-a", Some("s1"), &root).unwrap();
+    assert_eq!(p1, root.join("s1/del-a.meta.json"));
+    assert_eq!(m1["id"], "del-a");
+
+    // Scans all sessions when session is None and runs mark_dead.
+    let (p2, m2) = find_delegate("del-b", None, &root).unwrap();
+    assert_eq!(p2, root.join("s2/del-b.meta.json"));
+    assert_eq!(m2["done"], true);
+    assert!(m2["endedAt"].as_u64().unwrap() > 0);
+
+    // Invalid or missing ids return None.
+    assert!(find_delegate("../bad", None, &root).is_none());
+    assert!(find_delegate("del-nope", Some("s1"), &root).is_none());
+
+    // list_all_delegates returns newest first across sessions.
+    let all = list_all_delegates(None, &root);
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[0]["id"], "del-b");
+    assert_eq!(all[1]["id"], "del-a");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn run_delegate_tracks_waiting_and_fires_on_waiting_callback() {
+    let root = tmp("waiting");
+    let prog = script(&root, r#"cat >/dev/null
+echo '{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"git push"}}}'
+echo '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"resumed"}]}}'
+echo '{"type":"result","result":"resumed"}'"#);
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen_cb = seen.clone();
+    let mut o = RunOpts::new("s1", "del-w", "claude", "push", &root.display().to_string());
+    o.root = root.clone();
+    o.program = Some(prog);
+    o.on_waiting = Some(Box::new(move |w| {
+        seen_cb.lock().unwrap().push(w.to_string());
+    }));
+    let res = run_delegate(o).unwrap().wait();
+    assert_eq!(res.code, 0);
+    assert_eq!(res.reply, "resumed");
+    assert_eq!(*seen.lock().unwrap(), vec!["Bash: git push"]);
+    let (_, meta) = find_delegate("del-w", Some("s1"), &root).unwrap();
+    assert!(meta["waiting"].is_null());
+    assert_eq!(delegate_state(&meta), "ok");
+    let _ = std::fs::remove_dir_all(root);
 }

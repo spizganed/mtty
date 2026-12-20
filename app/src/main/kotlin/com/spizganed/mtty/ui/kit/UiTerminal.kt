@@ -423,7 +423,7 @@ private fun DrawerShortcuts(nav: SessionNav, page: String?, desktopRow: Boolean,
         listOfNotNull(
             DrawerTile("terminal", "Terminal", Icons.Rounded.Terminal, false) { nav.newShell() },
             nav.usage?.let { go -> DrawerTile("usage", "Usage", Icons.Rounded.Speed, false) { go() } },
-            DrawerTile("servers", "Servers", Icons.Rounded.Dns, false) { nav.services() },
+            DrawerTile("servers", "Servers", Icons.Rounded.Dns, page == "servers") { nav.services() },
             DrawerTile("storage", "Storage", Icons.Rounded.Storage, page == "storage") { if (page != "storage") nav.page("storage") },
             nav.settings?.let { go -> DrawerTile("scheduled", "Scheduled", Icons.Rounded.Schedule, false) { go("Schedules") } },
             DrawerTile("desktop", "Desktop", Icons.Rounded.DesktopWindows, false) { nav.desktop() },

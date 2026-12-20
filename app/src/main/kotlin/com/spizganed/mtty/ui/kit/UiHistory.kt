@@ -12,9 +12,14 @@ import com.spizganed.mtty.platform.*
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.Alignment
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -106,7 +111,7 @@ internal fun rememberHistorySearch(mttyd: Mttyd, list: List<HistoryEntry>?, quer
 
 /** Ours: the earlier chats the Chats page shows before "Show More", and how many more each tap adds. */
 internal const val HISTORY_PAGE = 40
-/** The group of the chats whose folder is no project (home, /tmp, a folder that is gone): "This Phone". */
+/** The group of the chats whose folder is no project (home, /tmp, a folder that is gone): "Linux System". */
 internal const val PHONE_GROUP = ""
 
 /** The folder of an earlier chat as a chip and a detail line show it: the last part of its path. */
@@ -141,10 +146,10 @@ internal fun historyTime(at: Long, now: Long, zone: java.time.ZoneId = java.time
 internal fun chatGroup(project: String?) = project ?: PHONE_GROUP
 
 /** The label of a project tab. */
-internal fun groupLabel(group: String) = if (group == PHONE_GROUP) "This Phone" else group
+internal fun groupLabel(group: String) = if (group == PHONE_GROUP) "Linux System" else group
 
 /**
- * The project sections of the Chats page: the project with the newest chat first (an open chat counts as now), "This Phone"
+ * The project sections of the Chats page: the project with the newest chat first (an open chat counts as now), "Linux System"
  * last ([phoneLast]) or in its place by its newest chat.
  * [open]: the projects of the open chats.
  */
@@ -168,7 +173,7 @@ internal fun folderDetail(cwd: String, project: String?, group: String?): String
 
 /**
  * The earlier chats in the Chats list. The chats that run outside mtty come first ("Running Elsewhere").
- * With no search: one section for each project ([chatGroups]: newest first, "This Phone" last), with its [GROUP_CHATS] newest
+ * With no search: one section for each project ([chatGroups]: newest first, "Linux System" last), with its [GROUP_CHATS] newest
  * chats and a row that shows all of them in place ([expanded], [onExpand]). Only the [GROUP_PREVIEW] newest projects show;
  * a last row shows the others.
  * With a search: one list by time, in a section for each day range ([historySection]); it shows [limit] chats and a
@@ -239,7 +244,14 @@ private fun LazyListScope.groupedHistory(
         val open = g in expanded
         item(key = "g-$g") {
             val projects by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).mttyd.projects.collectAsState()
-            Box(uiItem()) { HistoryHeader(p, groupLabel(g), projectIconOf(projects, g.takeIf { it != PHONE_GROUP })) }
+            Box(uiItem()) {
+                HistoryHeader(
+                    p,
+                    groupLabel(g),
+                    projectIconOf(projects, g.takeIf { it != PHONE_GROUP }),
+                    vector = Icons.Rounded.Terminal.takeIf { g == PHONE_GROUP },
+                )
+            }
         }
         itemsIndexed(if (open) chats else chats.take(GROUP_CHATS), key = { _, e -> "${e.harness}:${e.id}" }) { _, e ->
             HistoryRow(e, g, groupTime(e.modified, now), p, onResume, onHold)
@@ -294,9 +306,10 @@ private fun androidx.compose.foundation.lazy.LazyItemScope.HistoryRow(
 
 /** The header of one group of earlier chats. */
 @Composable
-private fun HistoryHeader(p: UiTokens.Palette, text: String, icon: String? = null) {
+private fun HistoryHeader(p: UiTokens.Palette, text: String, icon: String? = null, vector: ImageVector? = null) {
     Row(Modifier.padding(start = UiTokens.margin, top = UiTokens.margin + UiTokens.gap, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        ProjectIcon(icon, HEADER_ICON)
+        if (vector != null) Icon(vector, null, Modifier.size(HEADER_ICON), tint = p.secondary)
+        else ProjectIcon(icon, HEADER_ICON)
         Text(text, style = UiTokens.footnote, color = p.secondary)
     }
 }

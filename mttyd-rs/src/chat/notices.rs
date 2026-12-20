@@ -142,7 +142,7 @@ static LIMIT: LazyLock<Regex> = LazyLock::new(|| {
 });
 static ISO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:?[0-9]{2}))\b").unwrap());
 static WAIT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?:try again|retry|resets?|available again|wait)\s+(?:in|after)\s+((?:[0-9]+\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b[\s,and]*)+)").unwrap()
+    Regex::new(r"(?i)(?:try again|retry|resets?|available again|wait)\s+(?:in|after)\s+((?:[0-9]+\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)[\s,and]*)+)").unwrap()
 });
 static RETRY_AFTER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)retry-after:?\s*(([0-9]+))\b").unwrap());
 static PART: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)([0-9]+)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)?").unwrap());

@@ -41,6 +41,7 @@ class NotifyReceiver : BroadcastReceiver() {
         val text = if (intent.action == Notify.ACTION_REPLY)
             RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notify.KEY_REPLY)?.toString()?.trim().orEmpty() else ""
         val index = intent.getIntExtra(Notify.EXTRA_INDEX, 0)
+        val requestId = intent.getStringExtra(Notify.EXTRA_REQUEST_ID)
         val action = intent.action
         if (action == Notify.ACTION_REPLY && text.isEmpty()) return
         // The process can be new (Android ended the old one): the link is down then. Open it, wait for it, then send.
@@ -55,7 +56,11 @@ class NotifyReceiver : BroadcastReceiver() {
                     }
                     when (action) {
                         Notify.ACTION_REPLY -> mttyd.send("send", "session" to session, "text" to text)
-                        Notify.ACTION_ANSWER -> mttyd.send("answer", "session" to session, "index" to index)
+                        Notify.ACTION_ANSWER -> if (requestId != null) {
+                            mttyd.send("answer", "session" to session, "index" to index, "id" to requestId)
+                        } else {
+                            mttyd.send("answer", "session" to session, "index" to index)
+                        }
                     }
                     delay(300) // The socket sends from its own thread: let the message go out.
                     true

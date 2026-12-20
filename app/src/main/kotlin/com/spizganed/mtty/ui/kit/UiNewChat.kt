@@ -9,7 +9,9 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.ui.unit.Dp
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.foundation.layout.imePadding
@@ -20,7 +22,6 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,12 +48,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.AccountTree
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.widthIn
@@ -80,7 +83,12 @@ import androidx.compose.ui.unit.dp
  * (hold a folder) moves it to the trash or takes a saved folder off the list. A Go plan model of OpenCode asks for the Go key first.
  */
 @Composable
-fun UiNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCancel: () -> Unit, onStart: () -> Unit) {
+fun UiNewChat(
+    mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCancel: () -> Unit,
+    bottomBarHeight: Dp = 0.dp,
+    onDetailsChange: (Boolean) -> Unit = {},
+    onStart: () -> Unit,
+) {
     val p = uiPaletteOf()
     val view = androidx.compose.ui.platform.LocalView.current
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -127,7 +135,7 @@ fun UiNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCance
     LaunchedEffect(projects) {
         val pr = project
         if (projects.isEmpty()) return@LaunchedEffect
-        val known = pr == "/" || choices.any { it.path == pr }
+        val known = pr == "/" || pr == "/sdcard" || choices.any { it.path == pr }
         val gone = pr != null && !known && choices.any { it.path.substringBeforeLast('/') == pr.substringBeforeLast('/') }
         when {
             // A group folder opens in its main repo, without a question.
@@ -165,6 +173,8 @@ fun UiNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCance
     // The home screen (after the Claude app): a greeting, Quick Start, and a message box with pills for the folder, the agent
     // and the model. "All Options" opens the full form below. [sheet]: the short picker that is open.
     var details by remember { mutableStateOf(false) }
+    LaunchedEffect(details) { onDetailsChange(details) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onDetailsChange(false) } }
     var sheet by remember { mutableStateOf<String?>(null) }
     var firstText by remember { mutableStateOf("") }
     // The files of the first message: paths from `uploaded` (tagged "new", so no open chat takes them). [uploading]: files on
@@ -268,7 +278,7 @@ fun UiNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCance
         },
     ) { isDetails ->
     if (!isDetails) {
-        val quick = presets.filter { pr -> projects.isEmpty() || pr.cwd == "/" || choices.any { it.path == pr.cwd } }.take(HOME_QUICK)
+        val quick = presets.filter { pr -> projects.isEmpty() || pr.cwd == "/" || pr.cwd == "/sdcard" || choices.any { it.path == pr.cwd } }.take(HOME_QUICK)
         val ready = cwd != null && harness in chips && starting == null && uploading == 0
         Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding().imePadding()) {
             Row(
@@ -298,7 +308,8 @@ fun UiNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCance
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         quick.forEach { pr ->
                             val what = pr.model?.let(::modelName) ?: harnessLabel(pr.harness)
-                            UiChip("${folderName(pr.cwd) ?: "/"} · $what", false, brandOfHarness(pr.harness), null) { startPreset(pr) }
+                            val dirLabel = if (pr.cwd == "/sdcard") "Phone Storage" else folderName(pr.cwd) ?: "/"
+                            UiChip("$dirLabel · $what", false, brandOfHarness(pr.harness), null) { startPreset(pr) }
                         }
                     }
                 }
@@ -306,7 +317,7 @@ fun UiNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCance
             }
             // The message box: the first message (it may stay empty), then the pills and Start.
             val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
-            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = UiTokens.margin, vertical = 6.dp).glass(RoundedCornerShape(UiTokens.groupRadius)).padding(4.dp)) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = bottomBarHeight).padding(horizontal = UiTokens.margin, vertical = 6.dp).glass(RoundedCornerShape(UiTokens.groupRadius)).padding(4.dp)) {
                 UiReveal(firstFiles.isNotEmpty()) {
                     Box(Modifier.padding(horizontal = UiTokens.gap, vertical = 6.dp)) { UiAttachmentChips(firstFiles.toList(), mttyd, null) { firstFiles.remove(it) } }
                 }
@@ -324,15 +335,29 @@ fun UiNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCance
                     )
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // Attach: the files go up now and into the first message at Start. A spinner shows while one is on its way.
+                    // Direct 1-tap universal file upload; shows a spinner while files are uploading.
                     Box(
-                        Modifier.pressScale().size(HOME_BUTTON).clip(CircleShape).clickable(enabled = starting == null && uploading == 0, role = Role.Button, onClick = pick)
-                            .semantics { contentDescription = if (uploading > 0) "Attaching files" else "Attach a file" },
+                        Modifier.pressScale().size(HOME_BUTTON).clip(CircleShape)
+                            .clickable(enabled = starting == null && uploading == 0, role = Role.Button) { pick() }
+                            .semantics { contentDescription = if (uploading > 0) "Attaching files" else "Attach Photos & Files" },
                         contentAlignment = Alignment.Center,
-                    ) { if (uploading > 0) WorkingSpinner(18) else Icon(Icons.Rounded.Add, null, Modifier.size(20.dp), tint = p.secondary) }
+                    ) {
+                        if (uploading > 0) WorkingSpinner(18)
+                        else Icon(Icons.Rounded.Add, null, Modifier.size(20.dp), tint = p.secondary)
+                    }
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         val pickedIcon = projects.firstOrNull { pr -> !other && (pr.path == project || pr.repos.any { it.path == project }) }?.icon
-                        HomePill(Icons.Rounded.Folder, null, folderName(cwd)?.let { if (it == "/") "Linux System" else it } ?: "Folder", pickedIcon) { sheet = "folder" }
+                        val folderLabel = when (cwd) {
+                            "/" -> "Linux System"
+                            "/sdcard" -> "Phone Storage"
+                            else -> folderName(cwd) ?: "Folder"
+                        }
+                        val folderIcon = when (cwd) {
+                            "/" -> Icons.Rounded.Terminal
+                            "/sdcard" -> Icons.Rounded.PhoneAndroid
+                            else -> Icons.Rounded.Folder
+                        }
+                        HomePill(folderIcon, null, folderLabel, pickedIcon) { sheet = "folder" }
                         ModelAgentPill(harness, choice.model?.let(::modelName) ?: harnessLabel(harness), choice.effort, "Change agent, model or effort") { sheet = "model" }
                     }
                     Box(
@@ -348,7 +373,8 @@ fun UiNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCance
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = UiTokens.margin)) {
                 UiGroup(header = "Folder") {
                     projects.take(HOME_FOLDERS).forEach { pr -> row { PickRow(pr.name, lastChatOf(pr, lastChat)?.let { ago(it) } ?: pr.branch, !other && (pr.path == project || pr.repos.any { it.path == project }), null) { project = pr.path; other = false; sheet = null } } }
-                    row { PickRow("Linux System", "The whole system, from /", !other && project == "/", null) { project = "/"; other = false; sheet = null } }
+                    row { PickRow("Phone Storage", "Android shared storage, /sdcard", !other && project == "/sdcard", null, icon = Icons.Rounded.PhoneAndroid) { project = "/sdcard"; other = false; sheet = null } }
+                    row { PickRow("Linux System", "The whole system, from /", !other && project == "/", null, icon = Icons.Rounded.Terminal) { project = "/"; other = false; sheet = null } }
                     row { UiRow("All Folders and New Project", icon = Icons.Rounded.Tune, chevron = true) { sheet = null; details = true } }
                 }
             }
@@ -373,10 +399,11 @@ fun UiNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCance
         }
     } else
     // The full form: every option. The back arrow goes back to the home screen.
+    Box(Modifier.fillMaxSize()) {
     UiFrame("All Options", onBack = { details = false }) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin)) {
             // Quick Start: the newest starts of this screen, one tap each. Only the ones whose folder still exists.
-            val quick = presets.filter { pr -> projects.isEmpty() || pr.cwd == "/" || choices.any { it.path == pr.cwd } }
+            val quick = presets.filter { pr -> projects.isEmpty() || pr.cwd == "/" || pr.cwd == "/sdcard" || choices.any { it.path == pr.cwd } }
             if (quick.isNotEmpty()) {
                 Text("Quick Start", Modifier.padding(start = UiTokens.margin, top = UiTokens.gap, bottom = 8.dp), style = UiTokens.footnote, color = p.secondary)
                 androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().padding(bottom = UiTokens.margin), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -384,7 +411,8 @@ fun UiNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCance
                         val pr = quick[i]
                         // The label names the agent or the model: two starts in one folder must not read the same (the icon alone is not enough).
                         val what = pr.model?.let(::modelName) ?: harnessLabel(pr.harness)
-                        UiChip("${folderName(pr.cwd) ?: "/"} · $what", false, brandOfHarness(pr.harness), null) { startPreset(pr) }
+                        val dirLabel = if (pr.cwd == "/sdcard") "Phone Storage" else folderName(pr.cwd) ?: "/"
+                        UiChip("$dirLabel · $what", false, brandOfHarness(pr.harness), null) { startPreset(pr) }
                     }
                 }
             }
@@ -419,8 +447,9 @@ fun UiNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCance
                 if (projects.size > FOLDERS_SHORT + 1) row {
                     UiActionRow(if (allFolders) "Show Fewer" else "Show All ${projects.size} Folders", icon = if (allFolders) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore) { allFolders = !allFolders }
                 }
-                row { PickRow("Linux System", "The whole system, from /", !other && project == "/", null) { project = "/"; other = false } }
-                row { PickRow("Other Folder", "Any folder of the Linux system", other, null) { other = true } }
+                row { PickRow("Phone Storage", "Android shared storage, /sdcard", !other && project == "/sdcard", null, icon = Icons.Rounded.PhoneAndroid) { project = "/sdcard"; other = false } }
+                row { PickRow("Linux System", "The whole system, from /", !other && project == "/", null, icon = Icons.Rounded.Terminal) { project = "/"; other = false } }
+                row { PickRow("Other Folder", "Any folder of the Linux system", other, null, icon = Icons.Rounded.FolderOpen) { other = true } }
             }
             AnimatedVisibility(other, enter = fadeIn(UiMotion.fade()) + expandVertically(UiMotion.settle()), exit = fadeOut(UiMotion.fade()) + shrinkVertically(UiMotion.settle())) {
                 Column(Modifier.padding(bottom = UiTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -466,7 +495,11 @@ fun UiNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCance
         }
         val ready = cwd != null && harness in chips
         // The button names the folder: the picked row can be far up the list.
-        val where = folderName(cwd)?.let { if (it == "/") " in the Linux System" else " in $it" }.orEmpty()
+        val where = when (cwd) {
+            "/" -> " in the Linux System"
+            "/sdcard" -> " in Phone Storage"
+            else -> folderName(cwd)?.let { " in $it" }.orEmpty()
+        }
         val on = branchPick?.takeIf { branches != null && it != branches.current }?.let { " on $it" }.orEmpty()
         UiButton(
             "Start Chat" + where + on, Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = UiTokens.margin, vertical = UiTokens.gap),
@@ -480,6 +513,13 @@ fun UiNewChat(mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCance
                 else -> useBranch("checkout")
             }
         }
+    }
+    UiIconButton(
+        Icons.AutoMirrored.Rounded.ArrowBack,
+        "Back",
+        { details = false },
+        Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = UiTokens.margin, top = MENU_TOP),
+    )
     }
     }
 
@@ -782,10 +822,14 @@ private fun FolderPill(icon: androidx.compose.ui.graphics.vector.ImageVector, te
 
 /** One pick row in a group: it adds the row padding, so the group draws only the separators. */
 @Composable
-private fun PickRow(title: String, detail: String?, on: Boolean, brand: String?, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun PickRow(
+    title: String, detail: String?, on: Boolean, brand: String?,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
+) {
     val p = uiPaletteOf()
     UiRow(
-        title, detail, copy = false, onLongClick = onLongClick,
+        title, detail, icon = icon, copy = false, onLongClick = onLongClick,
         leading = brand?.let { brandOfHarness(it) ?: it }?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 22.dp) } },
         trailing = { androidx.compose.animation.AnimatedVisibility(on, enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade())) { Icon(Icons.Rounded.Check, "Picked", Modifier.size(UiTokens.rowChevron), tint = p.accent) } },
         onClick = onClick,

@@ -110,11 +110,22 @@ pub struct Hub {
     pub history: history::State,
     pub settings: settings::State,
     pub delegates: delegates::State,
+    /// Auto-deny timeout for background subagent permission prompts in minutes (0 = off).
+    pub subagent_perm_timeout_mins: AtomicU64,
     /// The hub itself, for code that has only `&self` (the host events).
     me: std::sync::OnceLock<std::sync::Weak<Hub>>,
 }
 
 impl Hub {
+    pub fn subagent_perm_timeout_mins(&self) -> u64 {
+        self.subagent_perm_timeout_mins.load(Ordering::Relaxed)
+    }
+
+    pub fn set_subagent_perm_timeout_mins(&self, mins: u64) {
+        self.subagent_perm_timeout_mins.store(mins, Ordering::Relaxed);
+        let _ = util::write_atomic(&self.cfg.conf.join("subagent-perm-timeout"), mins.to_string().as_bytes());
+    }
+
     /// Wakes every link and the session watcher without losing pokes sent mid-tick.
     pub fn poke(&self) {
         self.poke.send_modify(|n| *n = n.wrapping_add(1));
@@ -737,6 +748,10 @@ async fn serve() -> Result<()> {
     std::panic::set_hook(Box::new(move |info| util::log_error(&conf, "panic", &info.to_string())));
     let port = cfg.port;
     std::fs::write(cfg.conf.join("mttyd.port"), port.to_string())?;
+    let subagent_timeout = std::fs::read_to_string(cfg.conf.join("subagent-perm-timeout"))
+        .ok()
+        .and_then(|t| t.trim().parse::<u64>().ok())
+        .unwrap_or(0);
     let hub = Arc::new(Hub {
         cfg,
         host: Mutex::new(None),
@@ -750,6 +765,7 @@ async fn serve() -> Result<()> {
         history: Default::default(),
         settings: Default::default(),
         delegates: Default::default(),
+        subagent_perm_timeout_mins: AtomicU64::new(subagent_timeout),
         me: std::sync::OnceLock::new(),
     });
     let _ = hub.me.set(Arc::downgrade(&hub));

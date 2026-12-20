@@ -18,6 +18,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.graphicsLayer
@@ -33,12 +34,15 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SmartToy
 
 import androidx.compose.material3.Icon
@@ -61,6 +65,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
@@ -135,6 +140,7 @@ fun UiChat(
     LaunchedEffect(voiceMode) { if (voiceMode || mttyd.voiceStatus.value == null) mttyd.send("voice-status") }
     // The shells that Claude Code left in the background (the footer count; chat only names them by call id).
     var shellsOpen by remember { mutableStateOf(false) }
+    var limitSheetOpen by remember(name) { mutableStateOf(false) }
     // A tap on an image opens the viewer on every image of the chat.
     var viewing by remember { mutableStateOf<String?>(null) }
     // A send pins the chat: it follows the end again (UiChatRows).
@@ -156,16 +162,28 @@ fun UiChat(
     val reducedMotion = Motion.reduced()
     // LocalOpenImage and LocalUriHandler are static locals: a new value composes all of the content again. Both stay one object.
     val openImage = remember { { src: String -> viewing = src } }
+    val canSummarize = session != null && items.any { it is ChatItem.User || (it is ChatItem.Reply && it.text.isNotBlank()) }
+    val summarize: (() -> Unit)? = if (canSummarize) { { moveTo(session.window, items) } } else null
     // The menu drawer: the sessions button of the bar and a swipe to the right on the chat open it (drawerSwipe). A bubble has no
     // drawer (no session switch), so it has no swipe.
     val drawerOpen = remember { mutableStateOf(false) }
     traceEnd()
     androidx.compose.animation.AnimatedContent(usageOpen, transitionSpec = { UiMotion.push(forward = targetState, reducedMotion) }, label = "usagePush") { showUsage ->
-    if (showUsage) UiUsage(usage, session?.title?.ifBlank { null } ?: name, window = session?.window, history = mttyd.usageHistory.collectAsState().value) else
+    if (showUsage) UiUsage(
+        usage, session?.title?.ifBlank { null } ?: name, window = session?.window,
+        history = mttyd.usageHistory.collectAsState().value,
+        onSummarize = summarize?.let { go -> { usageOpen = false; go() } },
+    ) else
     // A path in a reply opens the file viewer (rememberFileLinks).
     CompositionLocalProvider(LocalMttyd provides mttyd, LocalOpenImage provides openImage, androidx.compose.ui.platform.LocalUriHandler provides rememberFileLinks(mttyd, session?.path), LocalDrawerOpen provides drawerOpen) {
     // The keyboard shrinks the whole screen, so the height of the bars does not change while it opens.
     Box(Modifier.fillMaxSize().background(p.content).imePadding().drawerSwipe(enabled = onSwitch != null) { drawerOpen.value = true }) {
+        // All subagents used in this session (native + cross-harness delegates). The button stays visible once any subagent ran;
+        // the badge shows only the count of subagents currently working.
+        val delegates by mttyd.delegates.collectAsState()
+        val subagents = remember(items, delegates) { sessionSubagents(items, delegates) }
+        val workingSubagents = remember(subagents) { subagents.count { it.working } }
+        var subagentsOpen by remember(name) { mutableStateOf(false) }
         // One bar and one composer for every chat: a switch slides only the list. The order of the tabs gives the side.
         val order = sessions.map { it.name }
         androidx.compose.animation.AnimatedContent(
@@ -174,10 +192,16 @@ fun UiChat(
             contentKey = { it.name }, label = "chatSwitch",
         ) { shown ->
             // The chat in front shares the rows of this screen (one steadyItems); a chat that slides out keeps its last rows.
+            val shownSession = sessions.firstOrNull { it.name == shown.name }
             UiChatRows(
                 mttyd, shown, attached, items, current = attached == shown.name && shown.name == name,
-                working.takeIf { attached == shown.name }, sessions.firstOrNull { it.name == shown.name }?.busy == true,
-                topBar, bottomBar, sessions.firstOrNull { it.name == shown.name }?.window,
+                working.takeIf { attached == shown.name }, shownSession?.busy == true,
+                topBar, bottomBar, shownSession?.window,
+                pendingApproval = shownSession?.prompt != null,
+                workingSubagents = if (attached == shown.name) workingSubagents else 0,
+                onOpenSubagents = if (attached == shown.name && subagents.isNotEmpty()) {
+                    { if (subagents.size == 1) subagentOpen = subagents.first().tool else subagentsOpen = true }
+                } else null,
             )
         }
         // Scrolled up: a button above the composer goes back to the newest message and pins the chat again.
@@ -195,11 +219,6 @@ fun UiChat(
         val bottomFade = remember(p.content) { Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content.copy(alpha = 0.85f))) }
         Box(Modifier.fillMaxWidth().height(topBar + UiTokens.gap).align(Alignment.TopCenter).background(topFade))
         Box(Modifier.fillMaxWidth().height(bottomBar + UiTokens.gap).align(Alignment.BottomCenter).background(bottomFade))
-        // All subagents used in this session (native + cross-harness delegates). The button stays visible once any subagent ran;
-        // the badge shows only the count of subagents currently working.
-        val delegates by mttyd.delegates.collectAsState()
-        val subagents = remember(items, delegates) { sessionSubagents(items, delegates) }
-        val workingSubagents = remember(subagents) { subagents.count { it.working } }
         // Local servers: ports of this chat and registered services that answer now. The pill shows for one or more live ones.
         val localServers = rememberLocalServers(items)
         val liveServers = remember(localServers) { localServers.filter { it.running } }
@@ -212,7 +231,6 @@ fun UiChat(
         val shells = remember(items, session, longTick) { backgroundTasks(items, session) }
         var serversOpen by remember { mutableStateOf(false) }
         val serversContext = androidx.compose.ui.platform.LocalContext.current
-        var subagentsOpen by remember { mutableStateOf(false) }
         // The top: the sessions button, the title in a glass capsule, the buttons. The terminal draws the same bar (UiSessionTop).
         run {
             // The title of the chat, then the agent mark and the folder. The model and the effort are in the chip over the message
@@ -292,10 +310,6 @@ fun UiChat(
         ) {
             // The sign-in of the agent (the Claude Code login screen, or an ACP agent over ACP): the sign-in sheet opens by itself.
             ChatSignInSheet(mttyd, session)
-            // A usage limit of any agent: the chat continues by itself (LimitCard). Hide hides the card until the limit changes.
-            val limit = session?.limit
-            var limitHidden by remember(limit?.resetsAt, session?.window) { mutableStateOf(false) }
-            if (limit != null && !limitHidden && session.busy != true) LimitCard(limit, session, mttyd) { limitHidden = true }
             // A newer agent (chat only: the terminal asks on its own screen). Update runs the install of the agent; the
             // chat goes on with the old version until it starts again. Not Now hides it until the next version.
             val update = session?.update
@@ -334,12 +348,28 @@ fun UiChat(
                 enter = slideInVertically(UiMotion.settle()) { it / 2 } + fadeIn(UiMotion.fade()),
                 exit = slideOutVertically(UiMotion.fade(Motion.SCREEN)) { it / 2 } + fadeOut(UiMotion.fade()),
             ) { lastPrompt?.let { PermissionCard(it, mttyd, onTerminal) } }
-            // The shells pill sits above the composer in a flat surface matching the banners.
+            // The status pills (usage limit, background shells) sit above the composer in a flat strip matching the banners.
+            val limit = session?.limit
+            val showLimit = limit != null && session.busy != true
             val pillShape = RoundedCornerShape(50)
             val pill = Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.chip).clip(pillShape).background(p.group, pillShape).border(1.dp, cardBorder, pillShape)
-            UiReveal(shells.isNotEmpty()) {
-                Row(Modifier.animateContentSize(UiMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(
+            val warn = p.accent
+            val limitPill = Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.chip).clip(pillShape)
+                .background(p.group, pillShape).background(warn.copy(alpha = 0.10f), pillShape)
+                .border(1.dp, warn.copy(alpha = 0.38f), pillShape)
+            UiReveal(shells.isNotEmpty() || showLimit) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).animateContentSize(UiMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (showLimit) limit?.let { l ->
+                        Row(
+                            limitPill.clickable(role = Role.Button, onClickLabel = "Usage limit options") { limitSheetOpen = true }.padding(horizontal = Space.md),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                        ) {
+                            Icon(Icons.Rounded.Schedule, null, Modifier.size(16.dp), tint = warn)
+                            UiLimitPillText(l, p)
+                            Icon(Icons.Rounded.ExpandMore, null, Modifier.size(16.dp), tint = p.secondary)
+                        }
+                    }
+                    if (shells.isNotEmpty()) Row(
                         pill.clickable(role = Role.Button, onClickLabel = "Show the background tasks") { shellsOpen = true }.padding(horizontal = Space.md),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
                     ) {
@@ -393,6 +423,12 @@ fun UiChat(
                 onSend = { text -> pinned = true; mttyd.sendMessage(text, emptyList(), text) },
             ) { voiceMode = false }
         }
+        LaunchedEffect(session?.limit == null) { if (session?.limit == null) limitSheetOpen = false }
+        UiSheet(limitSheetOpen && session?.limit != null, onDismiss = { limitSheetOpen = false }) { _ ->
+            val s = session ?: return@UiSheet
+            val l = s.limit ?: return@UiSheet
+            LimitSheet(l, s, mttyd) { limitSheetOpen = false }
+        }
         UiSheet(shellsOpen, onDismiss = { shellsOpen = false }) { _ -> UiShells(shells) }
         UiSheet(modelOpen, onDismiss = { modelOpen = false }) { _ ->
             UiModels(
@@ -424,6 +460,28 @@ internal fun UiTaskClock(task: ChatItem.Tool, p: UiTokens.Palette) {
     val now by rememberNow(true)
     val line = with(androidx.compose.ui.platform.LocalDensity.current) { UiTokens.footnote.lineHeight.toDp() }
     taskClock(task, now * 1000)?.let { Text(it, Modifier.height(line), style = UiTokens.footnote.copy(fontFeatureSettings = "tnum"), color = p.secondary, maxLines = 1) }
+}
+
+/** Live status text inside the compact usage-limit pill above the composer. */
+@Composable
+private fun UiLimitPillText(limit: UsageLimit, p: UiTokens.Palette) {
+    val at = limit.at ?: limit.resetsAt
+    val now by rememberNow(limit.wait && at != null)
+    val text = when {
+        limit.wait && at != null -> {
+            val left = at - now
+            val short = if (left in 1 until 3600) limitCountdown(at, now) else null
+            if (limit.willHandOff) {
+                if (short != null) "Limit · new chat in $short" else "Limit · new chat at ${limitTime(at)}"
+            } else {
+                if (short != null) "Limit · resumes in $short" else "Limit · resumes at ${limitTime(at)}"
+            }
+        }
+        limit.wait -> if (limit.willHandOff) "Limit · new chat" else "Limit · auto-resume"
+        limit.resetsAt != null -> "Limit until ${limitTime(limit.resetsAt)} · paused"
+        else -> "Usage limit · paused"
+    }
+    Text(text, style = UiTokens.footnote.copy(fontFeatureSettings = "tnum"), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 /** The cat button of a bubble: it opens the app on this session. The Glass chat and the Glass terminal bar show it. */

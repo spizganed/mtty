@@ -64,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -73,7 +74,13 @@ import kotlinx.coroutines.launch
  * it names, and a change there shows here at once. Tailscale is a feature of the app with a setup page of its own.
  */
 @Composable
-internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
+internal fun ServicesScreen(
+    services: Services,
+    onBack: (() -> Unit)? = null,
+    onMenu: (() -> Unit)? = null,
+    bottomBarHeight: Dp = 0.dp,
+    onSubpageChange: (Boolean) -> Unit = {},
+) {
     val list = services.list.collectAsState().value
     val states by services.states.collectAsState()
     val reasons by services.reasons.collectAsState()
@@ -112,6 +119,9 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
         else -> SvcPage(0, "list", null)
     }
     LaunchedEffect(detailOf, list) { if (detailOf != null && list.none { it.id == detailOf }) detailOf = null }
+    val isSubpage = page.depth > 0
+    LaunchedEffect(isSubpage) { onSubpageChange(isSubpage) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onSubpageChange(false) } }
     val reduced = Motion.reduced()
     androidx.compose.animation.AnimatedContent(
         page,
@@ -140,7 +150,7 @@ internal fun ServicesScreen(services: Services, onBack: () -> Unit) {
                 onRemoved = { detailOf = null }, onBack = { detailOf = null },
             )
         }
-        else -> ServiceList(services, list, states, reasons, since, live, fileLast, tsIp, now, onAdd = { adding = true }, onOpen = { detailOf = it }, onBack = onBack)
+        else -> ServiceList(services, list, states, reasons, since, live, fileLast, tsIp, now, onAdd = { adding = true }, onOpen = { detailOf = it }, onBack = onBack ?: {}, onMenu = onMenu, bottomBarHeight = bottomBarHeight)
     }
     }
 
@@ -161,11 +171,12 @@ private fun ServiceList(
     services: Services, list: List<SvcEntry>, states: Map<String, SvcState>, reasons: Map<String, String>, since: Map<String, Long>,
     live: Map<String, List<String>>, fileLast: Map<String, String>, tsIp: String?, now: Long,
     onAdd: () -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit,
+    onMenu: (() -> Unit)? = null, bottomBarHeight: Dp = 0.dp,
 ) {
     val context = LocalContext.current
-    ScreenFrame("Servers and services", onBack, action = { UiButton("Add", icon = Icons.Rounded.Add, small = true, onClick = onAdd) }, icon = Icons.Rounded.Dns) {
+    ScreenFrame("Servers and services", onBack, action = { UiButton("Add", icon = Icons.Rounded.Add, small = true, onClick = onAdd) }, icon = Icons.Rounded.Dns, menu = onMenu) {
         val running = list.count { (states[it.id] ?: SvcState.Stopped).let { st -> st == SvcState.Running || st == SvcState.Starting } }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = uiFoot())) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = uiFoot() + bottomBarHeight)) {
             androidx.compose.animation.Crossfade(list.isEmpty(), animationSpec = UiMotion.fade(), label = "services-empty") { empty ->
             if (empty) Column {
                 UiNote("No service yet. A service is a program that keeps running in the Linux system: a web server, a bot, a sync tool. It runs while the app runs, also with the screen off.")

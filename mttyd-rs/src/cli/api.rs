@@ -21,7 +21,7 @@ pub fn call(cmd: &str, text: &str, from: &str) -> Value {
         Err(e) => return fail(3, format!("cannot reach mttyd on 127.0.0.1:{port}: {e}")),
     };
     // location waits up to 8 s for a fix; dialog waits up to 5 minutes for the user.
-    let secs = match cmd { "dialog" => 320, "delegate" => 620, _ => 20 };
+    let secs = match cmd { "dialog" => 320, "delegate" | "delegate_wait" => 620, _ => 20 };
     ws.send(&json!({ "t": "api", "cmd": cmd, "text": text, "from": from, "session": std::env::var("MTTY_SESSION").unwrap_or_default() }));
     let end = Instant::now() + Duration::from_secs(secs);
     let r = loop {

@@ -140,6 +140,8 @@ pub struct Pending {
     pub input: Value,
     pub suggestions: Vec<Value>,
     pub at: u64,
+    pub agent_id: Option<String>,
+    pub reason: Option<String>,
 }
 
 /// A scheduled job of the process (CronCreate, or a timer of an ACP bridge).
@@ -193,9 +195,15 @@ pub struct StreamState {
     pub error: Option<String>,
     pub errors: u64,
     pub error_at: u64,
+    /// Frozen parsed reset timestamp (seconds) for the current `error`, so relative waits ("try again in 5m") don't drift.
+    pub frozen_limit: Option<(String, Option<i64>)>,
+    /// Successful turns (`result` with `is_error != true`), used to clear stale limit waits/dismissals.
+    pub ok_turns: u64,
     /// The background shells that still run (task id -> tool use id), and every Bash task (see track_shells).
     pub bg: IndexMap<String, Value>,
     pub tasks: HashMap<String, Value>,
+    /// Running background/local subagents (task id -> label).
+    pub agents: HashMap<String, String>,
     /// The scheduled jobs of this process (job id -> job), see track_crons.
     pub crons: IndexMap<String, Cron>,
     /// A reply of the agent came after the last user message.
@@ -291,12 +299,21 @@ impl Parser {
                     st.bg.insert(task, tool);
                 }
             }
+            Some("task_started") if s(e, "task_type") == Some("local_agent") => {
+                let label = s(e, "description")
+                    .map(str::trim)
+                    .filter(|x| !x.is_empty())
+                    .or_else(|| s(e, "subagent_type").map(str::trim).filter(|x| !x.is_empty()))
+                    .unwrap_or("subagent");
+                st.agents.insert(task, label.to_string());
+            }
             Some("task_updated") => {
                 let status = e.pointer("/patch/status").and_then(Value::as_str).filter(|x| !x.is_empty());
                 if let Some(x) = status.filter(|x| *x != "running" && *x != "pending") {
                     let _ = x;
                     st.bg.shift_remove(&task);
                     st.tasks.remove(&task);
+                    st.agents.remove(&task);
                 } else if truthy(e.pointer("/patch/is_backgrounded")) {
                     if let Some(t) = st.tasks.get(&task).cloned() {
                         st.bg.insert(task, t);
@@ -306,6 +323,7 @@ impl Parser {
             Some("task_notification") => {
                 st.bg.shift_remove(&task);
                 st.tasks.remove(&task);
+                st.agents.remove(&task);
             }
             _ => {}
         }
@@ -451,9 +469,7 @@ impl Parser {
                 let ev = e.get("event").cloned().unwrap_or(json!({}));
                 let et = s(&ev, "type").unwrap_or("");
                 if et == "message_start" {
-                    if !st.busy {
-                        st.reply.clear();
-                    }
+                    st.reply.clear();
                     st.busy = true;
                     st.turn_seen = true;
                     if st.since == 0 {
@@ -542,10 +558,16 @@ impl Parser {
                 let is_error = truthy(e.get("is_error"));
                 // The text of the result is the last reply too, when no assistant line carried it (a bridge that only streams).
                 let result_text = s(&e, "result").map(str::trim).filter(|x| !x.is_empty());
+                let live_trimmed = st.live.trim().to_string();
+                let candidate = if !live_trimmed.is_empty() { live_trimmed.clone() } else { st.reply.trim().to_string() };
+                let stream_limit = !is_error
+                    && candidate.starts_with('⚠')
+                    && candidate.len() < 300
+                    && crate::chat::notices::limit_info(&candidate, 0).is_some();
                 if st.reply.is_empty() && !is_error && result_text.is_some() {
                     st.reply = result_text.unwrap_or("").to_string();
-                } else if st.reply.is_empty() && !st.live.trim().is_empty() {
-                    st.reply = st.live.trim().to_string();
+                } else if st.reply.is_empty() && !live_trimmed.is_empty() {
+                    st.reply = live_trimmed.clone();
                 }
                 st.busy = false;
                 st.since = 0;
@@ -566,19 +588,25 @@ impl Parser {
                 if let Some(u) = e.get("modelUsage").filter(|v| truthy(Some(v))) {
                     st.model_usage = Some(u.clone());
                 }
+                st.frozen_limit = None;
                 st.error = if is_error {
                     let r = e.get("result").filter(|v| truthy(Some(v)));
                     Some(if r.is_some() { js_str(r) } else { "The turn failed".into() })
+                } else if stream_limit {
+                    Some(candidate)
                 } else {
+                    st.ok_turns += 1;
                     None
                 };
                 let mut items = vec![];
                 if let Some(err) = &st.error {
-                    // A count: the same error twice shows twice.
-                    st.errors += 1;
-                    st.error_at = now_ms();
-                    let id = s(&e, "uuid").filter(|u| !u.is_empty()).map(str::to_string).unwrap_or_else(|| now_ms().to_string());
-                    items.push(json!({ "id": format!("err-{id}"), "kind": "error", "text": plain_error(err) }));
+                    if is_error {
+                        // A count: the same error twice shows twice.
+                        st.errors += 1;
+                        st.error_at = now_ms();
+                        let id = s(&e, "uuid").filter(|u| !u.is_empty()).map(str::to_string).unwrap_or_else(|| now_ms().to_string());
+                        items.push(json!({ "id": format!("err-{id}"), "kind": "error", "text": plain_error(err) }));
+                    }
                 }
                 Fed { items, done: true, control: None }
             }
@@ -613,6 +641,8 @@ impl Parser {
                 if e.pointer("/request/subtype").and_then(Value::as_str) == Some("can_use_tool") {
                     let id = js_str(e.get("request_id"));
                     let r = &e["request"];
+                    let agent_id = s(r, "agent_id").map(str::trim).filter(|x| !x.is_empty()).map(str::to_string);
+                    let reason = s(r, "decision_reason").map(str::trim).filter(|x| !x.is_empty()).map(str::to_string);
                     st.pending.insert(
                         id.clone(),
                         Pending {
@@ -621,6 +651,8 @@ impl Parser {
                             input: r.get("input").filter(|v| truthy(Some(v))).cloned().unwrap_or(json!({})),
                             suggestions: r.get("permission_suggestions").and_then(Value::as_array).cloned().unwrap_or_default(),
                             at: now_ms(),
+                            agent_id,
+                            reason,
                         },
                     );
                 }
@@ -967,5 +999,62 @@ mod tests {
         assert_eq!(cron_tools(&p.state, now_ms()), vec!["t2"]);
         p.feed(&line(json!({ "type": "assistant", "message": { "role": "assistant", "content": [{ "type": "tool_use", "id": "tk", "name": "KillShell", "input": { "shell_id": "c/task-2" } }] } })), &mut none);
         assert!(cron_tools(&p.state, now_ms()).is_empty());
+    }
+
+    #[test]
+    fn local_agent_tasks_and_subagent_control_requests_track_metadata() {
+        let mut p = Parser::new();
+        p.feed(&line(json!({ "type": "system", "subtype": "task_started", "task_id": "ag1", "task_type": "local_agent", "description": "Audit tests", "subagent_type": "Explore" })), &mut none);
+        p.feed(&line(json!({ "type": "system", "subtype": "task_started", "task_id": "ag2", "task_type": "local_agent", "description": "", "subagent_type": "Plan" })), &mut none);
+        p.feed(&line(json!({ "type": "system", "subtype": "task_started", "task_id": "ag3", "task_type": "local_agent" })), &mut none);
+        assert_eq!(p.state.agents.get("ag1").map(String::as_str), Some("Audit tests"));
+        assert_eq!(p.state.agents.get("ag2").map(String::as_str), Some("Plan"));
+        assert_eq!(p.state.agents.get("ag3").map(String::as_str), Some("subagent"));
+
+        p.feed(&line(json!({
+            "type": "control_request",
+            "request_id": "req-sub-1",
+            "request": {
+                "subtype": "can_use_tool",
+                "tool_name": "Bash",
+                "input": { "command": "cargo test" },
+                "agent_id": "ag1",
+                "decision_reason": "Command is not in allowlist"
+            }
+        })), &mut none);
+        let pend = &p.state.pending["req-sub-1"];
+        assert_eq!(pend.agent_id.as_deref(), Some("ag1"));
+        assert_eq!(pend.reason.as_deref(), Some("Command is not in allowlist"));
+
+        p.feed(&line(json!({ "type": "system", "subtype": "task_updated", "task_id": "ag1", "patch": { "status": "completed" } })), &mut none);
+        p.feed(&line(json!({ "type": "system", "subtype": "task_notification", "task_id": "ag2", "status": "completed" })), &mut none);
+        assert!(!p.state.agents.contains_key("ag1"));
+        assert!(!p.state.agents.contains_key("ag2"));
+        assert!(p.state.agents.contains_key("ag3"));
+    }
+
+    #[test]
+    fn agy_streamed_quota_warning_triggers_limit_with_compact_duration() {
+        let mut p = Parser::new();
+        let warning = "\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 32m41s.\n";
+        // Simulate real acp_bridge sequence: mark_sent sets busy=true, then message_start -> text_delta -> assistant -> result.
+        p.state.busy = true;
+        p.state.reply = "stale previous reply".into();
+        p.feed(&line(json!({ "type": "stream_event", "event": { "type": "message_start" } })), &mut none);
+        assert!(p.state.reply.is_empty(), "message_start should clear stale st.reply even when busy");
+        p.feed(&line(json!({ "type": "stream_event", "event": { "type": "content_block_delta", "delta": { "type": "text_delta", "text": warning } } })), &mut none);
+        p.feed(&line(json!({ "type": "assistant", "message": { "role": "assistant", "content": [{ "type": "text", "text": warning }] } })), &mut none);
+        assert!(p.state.live.is_empty(), "assistant flushes st.live into st.reply");
+        let fed = p.feed(&line(json!({ "type": "result", "subtype": "success", "is_error": false, "result": "" })), &mut none);
+        assert!(fed.items.is_empty(), "should not emit duplicate error item");
+        let err = p.state.error.as_deref().expect("streamed quota warning should populate st.error");
+        let now_ms = 1_700_000_000_000i64;
+        assert_eq!(crate::chat::notices::limit_info(err, now_ms), Some(Some(1_700_000_000 + 32 * 60 + 41)));
+
+        // Next turn starting while busy=true clears st.reply on message_start so the old warning does not re-trigger.
+        p.state.busy = true;
+        p.feed(&line(json!({ "type": "stream_event", "event": { "type": "message_start" } })), &mut none);
+        p.feed(&line(json!({ "type": "result", "subtype": "success", "is_error": false, "result": "ok" })), &mut none);
+        assert!(p.state.error.is_none());
     }
 }

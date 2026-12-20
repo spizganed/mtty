@@ -19,7 +19,8 @@ use crate::util::{now_ms, read_json, write_atomic};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
@@ -249,7 +250,8 @@ impl Reader {
 
     /// Chat only: the state comes from the stream of the process, with no screen and no status line: the usage, the
     /// working line, the turn error and the live text. `has_chat`: the chat has begun in its store.
-    fn headless_state(&mut self, hub: &Hub, cx: &Ctx, harness: &str, st: &StreamState, has_chat: bool, store_errors: bool, out: &mut Vec<Raw>) {
+    #[allow(clippy::too_many_arguments)]
+    fn headless_state(&mut self, hub: &Hub, cx: &Ctx, sf: &Path, harness: &str, st: &StreamState, has_chat: bool, store_errors: bool, out: &mut Vec<Raw>) {
         let mut stw = st.clone();
         stw.model_usage = Some(model_windows(&cx.status, st.model_usage.as_ref()));
         let hu = usage::headless_usage(&stw);
@@ -282,8 +284,19 @@ impl Reader {
             }
         };
         self.send_usage(cx, u, out);
+        // If headless Claude exited without writing a `result` event, read the tail of `<sf>.err` so actionable errors
+        // (e.g. "No conversation found" or fatal stderr) surface to the chat instead of failing silently.
+        let exit_err = if claude && st.error.is_none() && (st.busy || st.turns == 0) {
+            claude_exit_stderr(sf)
+        } else {
+            None
+        };
         let kind = kinds::kind_of(&cx.conf, harness);
-        let (w, wsig) = usage::headless_working(st, now_ms(), kind == "claude" || kind == "pi");
+        let (w, wsig) = if exit_err.is_some() {
+            (Value::Null, "null".into())
+        } else {
+            usage::headless_working(st, now_ms(), kind == "claude" || kind == "pi")
+        };
         if self.hl_working.as_ref() != Some(&wsig) {
             self.hl_working = Some(wsig);
             self.send(cx, json!({ "t": "working", "working": w }), out);
@@ -295,6 +308,14 @@ impl Reader {
             if self.hl_start_error.as_ref() != Some(&sig) && (!has_chat || !store_errors) {
                 self.hl_start_error = Some(sig);
                 let e = json!({ "id": format!("turn-error-{}", st.errors), "kind": "error", "text": plain_error(err), "ts": st.error_at });
+                self.turn_error = Some(e.clone());
+                self.send(cx, json!({ "t": "chat", "items": [e] }), out);
+            }
+        } else if let Some(err) = exit_err {
+            let sig = format!("stderr|{}|{err}", st.turns);
+            if self.hl_start_error.as_ref() != Some(&sig) {
+                self.hl_start_error = Some(sig);
+                let e = json!({ "id": format!("stderr-error-{}", st.turns), "kind": "error", "text": plain_error(&err), "ts": now_ms() });
                 self.turn_error = Some(e.clone());
                 self.send(cx, json!({ "t": "chat", "items": [e] }), out);
             }
@@ -601,7 +622,7 @@ impl Reader {
         // native: the store of the agent (the bridge writes only its notes); else the transcript of the bridge or of Claude Code.
         let native = matches!(src.as_str(), "codex" | "opencode" | "hermes" | "pi");
         let has_chat = if native { st.session_id.is_some() } else { transcript.as_ref().is_some_and(|p| p.exists()) };
-        self.headless_state(hub, cx, harness, &st, has_chat, matches!(src.as_str(), "claude" | "codex" | "pi"), &mut out);
+        self.headless_state(hub, cx, &sf, harness, &st, has_chat, matches!(src.as_str(), "claude" | "codex" | "pi"), &mut out);
         let notes_path = if native { transcript.clone() } else { None };
         self.read_notes(notes_path, images, &mut out);
         match src.as_str() {
@@ -620,6 +641,44 @@ impl Reader {
         self.send_live(cx, &st, &mut out);
         out
     }
+}
+
+/// Reads the sanitized tail (last 4 KiB) of `<sf>.err` when a headless Claude process has exited (its input FIFO `<sf>.in`
+/// exists but has no reader -> ENXIO). Returns None while the process is still running or when `<sf>.err` is empty.
+fn claude_exit_stderr(sf: &Path) -> Option<String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let in_path = side(sf, "in");
+    if !in_path.exists() {
+        return None;
+    }
+    match std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(&in_path) {
+        Ok(_) => return None, // process is still reading the FIFO
+        Err(e) if e.raw_os_error() == Some(libc::ENXIO) => {}
+        Err(_) => return None,
+    }
+    let err_path = side(sf, "err");
+    let mut f = std::fs::File::open(&err_path).ok()?;
+    let size = f.metadata().ok()?.len();
+    if size == 0 {
+        return None;
+    }
+    let len = size.min(4096);
+    f.seek(SeekFrom::Start(size - len)).ok()?;
+    let mut buf = Vec::with_capacity(len as usize);
+    f.take(len).read_to_end(&mut buf).ok()?;
+    let mut i = 0;
+    while i < buf.len() && (buf[i] & 0xc0) == 0x80 {
+        i += 1;
+    }
+    static ANSI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)").unwrap());
+    static BEARER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}").unwrap());
+    static KEYS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(?:sk-ant-|sk-|xai-|AIza|ghp_|gho_)[A-Za-z0-9_-]{12,}").unwrap());
+    let raw = String::from_utf8_lossy(&buf[i..]);
+    let plain = ANSI.replace_all(&raw, "");
+    let plain = BEARER.replace_all(&plain, "${1}[REDACTED]");
+    let plain = KEYS.replace_all(&plain, "[REDACTED]");
+    let text = plain.trim().to_string();
+    (!text.is_empty()).then_some(text)
 }
 
 /// The number of each read of a feed: a read whose feed was replaced while it ran merges nothing.
@@ -758,16 +817,11 @@ fn claude_accounts(g: &Inner) -> Vec<(String, String)> {
 
 /// A Claude Code window at a plan limit: when it resets, and the other accounts with their last known use. None when no
 /// limit stops the window.
-pub fn limit_of(hub: &Hub, g: &mut Inner, win: &str, st: &StreamState) -> Option<Value> {
+pub fn limit_of(hub: &Hub, g: &mut Inner, win: &str, st: &mut StreamState) -> Option<Value> {
     let mut limits = st.limits.clone().unwrap_or(Value::Null);
     if st.limits.is_some() {
-        // The status line numbers have a time: the poll replaces them only when it is newer.
-        let sig = json!([limits["fiveHour"], limits["sevenDay"]]).to_string();
-        let at = match g.raw_limits.get(win) {
-            Some((s, at)) if *s == sig => *at,
-            _ => now_ms(),
-        };
-        g.raw_limits.insert(win.to_string(), (sig, at));
+        // Use the stream's own limit timestamp so fresh OAuth plan_view polls beat replayed stream limits after a restart.
+        let at = st.limits_at;
         let poll = crate::history::plan_view(hub, win);
         limits = pick_limits(&limits, at as i64, poll.as_ref().map(|(d, at, stale)| PollView { data: d.as_ref(), at: *at, stale: *stale }).as_ref());
         let mut seen = limits.clone();
@@ -795,14 +849,43 @@ pub fn limit_of(hub: &Hub, g: &mut Inner, win: &str, st: &StreamState) -> Option
             json!({ "harness": h, "name": name, "signedIn": kinds::claude_signed_in(&g.home, &g.conf, &h), "used": used, "resetsAt": reset_of(&l) })
         })
         .collect();
-    let r = reset_of(&limits);
+    let mut r = reset_of(&limits);
+    if r.is_null() {
+        if let Some(err) = st.error.as_deref() {
+            let info = match &st.frozen_limit {
+                Some((prev, cached)) if prev == err => *cached,
+                _ => {
+                    let parsed = super::notices::limit_info(err, now_ms() as i64).flatten();
+                    st.frozen_limit = Some((err.to_string(), parsed));
+                    parsed
+                }
+            };
+            if let Some(sec) = info {
+                r = json!(sec);
+            }
+        }
+    }
     Some(json!({ "resetsAt": r, "accounts": accounts, "retry": r.is_null() }))
 }
 
 /// The limit of a chat-only window of an agent other than Claude Code: the error of its last turn.
-pub fn other_limit(st: &StreamState) -> Option<Value> {
-    let info = super::notices::limit_info(st.error.as_deref()?, now_ms() as i64)?;
+/// Freezes relative retry timestamps ("try again in 5m") once per error so they don't drift on every poll.
+pub fn other_limit_at(st: &mut StreamState, now: i64) -> Option<Value> {
+    let err = st.error.as_deref()?;
+    let info = match &st.frozen_limit {
+        Some((prev, cached)) if prev == err => *cached,
+        _ => {
+            let parsed = super::notices::limit_info(err, now)?;
+            st.frozen_limit = Some((err.to_string(), parsed));
+            parsed
+        }
+    };
     Some(json!({ "resetsAt": info, "accounts": [], "retry": info.is_none() }))
+}
+
+/// The limit of a chat-only window of an agent other than Claude Code: the error of its last turn.
+pub fn other_limit(st: &mut StreamState) -> Option<Value> {
+    other_limit_at(st, now_ms() as i64)
 }
 
 /// One writer and metadata-keyed cache of context-windows.json: the turn ends and the model catalog both add to it.
@@ -915,7 +998,8 @@ pub fn title_for(hub: &Arc<Hub>, home_dir: &std::path::Path, conf: &std::path::P
             return super::text::head(&first.split_whitespace().collect::<Vec<_>>().join(" "), 80).to_string();
         }
         crate::history::titles::queue_titles(hub, &[json!({ "id": chat, "harness": harness, "title": first, "open": true })]);
-        String::new()
+        let line = first.lines().find(|l| !l.trim().is_empty()).unwrap_or(first);
+        super::text::head(&line.split_whitespace().collect::<Vec<_>>().join(" "), 48).to_string()
     };
     if made {
         let harness = if titles::TITLE_KINDS.contains(&window) { window } else { &kind };
@@ -1012,5 +1096,45 @@ mod tests {
         r.send(&cx, json!({ "t": "chat", "reset": true, "items": items, "available": true }), &mut out);
         r.send_live(&cx, &st, &mut out);
         assert_eq!(live_ids(&out), ["live"]);
+    }
+
+    #[test]
+    fn claude_exit_stderr_surfaces_error_only_after_fifo_reader_exits() {
+        use std::os::unix::fs::OpenOptionsExt;
+        let d = std::env::temp_dir().join(format!("mttyd-stderr-{}-{}", std::process::id(), now_ms()));
+        std::fs::create_dir_all(&d).unwrap();
+        let sf = d.join("s.claude.json");
+        let in_path = side(&sf, "in");
+        let err_path = side(&sf, "err");
+        let c = std::ffi::CString::new(in_path.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        std::fs::write(&err_path, "Error: No conversation found with session ID: abc12345\n").unwrap();
+        // While a reader holds the FIFO open, the process is alive -> None.
+        let reader = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&in_path).unwrap();
+        assert!(claude_exit_stderr(&sf).is_none());
+        drop(reader);
+        // Once the reader exits (ENXIO), the stderr tail is surfaced.
+        let got = claude_exit_stderr(&sf).unwrap();
+        assert!(got.contains("No conversation found with session ID: abc12345"), "{got}");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn other_limit_freezes_relative_reset_without_drift() {
+        let mut st = StreamState { error: Some("Rate limit exceeded, try again in 5 minutes".into()), ..Default::default() };
+        let t0 = 1_700_000_000_000i64;
+        let first = other_limit_at(&mut st, t0).unwrap();
+        let expected = (t0 / 1000) + 300;
+        assert_eq!(first["resetsAt"], json!(expected));
+        assert_eq!(first["retry"], json!(false));
+
+        // 90s later with the same error: resetsAt stays frozen (no 1.5s drift).
+        let later = other_limit_at(&mut st, t0 + 90_000).unwrap();
+        assert_eq!(later["resetsAt"], json!(expected));
+
+        // A different error re-parses and freezes a new timestamp.
+        st.error = Some("Rate limit exceeded, try again in 10 minutes".into());
+        let next = other_limit_at(&mut st, t0 + 90_000).unwrap();
+        assert_eq!(next["resetsAt"], json!((t0 + 90_000) / 1000 + 600));
     }
 }

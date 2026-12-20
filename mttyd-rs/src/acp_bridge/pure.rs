@@ -288,14 +288,31 @@ pub fn is_plan_toggle(call: &Value) -> bool {
 }
 
 /// The ACP option for an answer of the app. "always" (the app sends updatedPermissions) picks allow_always when the agent has it.
+/// Filters strictly by polarity (`allow_*` vs `reject_*`); returns None (`cancelled`) if no same-polarity option exists.
 pub fn permission_pick(options: &[Value], answer: &Value) -> Option<Value> {
     let allow = answer["behavior"] == "allow";
     let always = allow && answer["updatedPermissions"].as_array().is_some_and(|a| !a.is_empty());
-    let kinds: &[&str] = if allow { if always { &["allow_always", "allow_once"] } else { &["allow_once"] } } else { &["reject_once"] };
+    let kinds: &[&str] = if allow {
+        if always { &["allow_always", "allow_once"] } else { &["allow_once", "allow_always"] }
+    } else {
+        &["reject_once", "reject_always"]
+    };
     for k in kinds {
         if let Some(o) = options.iter().find(|x| x["kind"] == *k) { return Some(o.clone()); }
     }
-    if allow { options.first().cloned() } else { options.last().cloned() }
+    let prefix = if allow { "allow_" } else { "reject_" };
+    options.iter().find(|x| x["kind"].as_str().is_some_and(|k| k.starts_with(prefix))).cloned()
+}
+
+static REDACT_BEARER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}").unwrap());
+static REDACT_KEYS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(?:sk-ant-|sk-|xai-|AIza|ghp_|gho_)[A-Za-z0-9_-]{12,}").unwrap());
+static REDACT_KV: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)\b((?:api[_-]?key|access[_-]?token|auth[_-]?token|secret[_-]?key)\s*[=:]\s*["']?)([^\s"']{8,})"#).unwrap());
+
+/// Redacts obvious bearer tokens and API keys from stderr tails before surfacing them in error messages.
+pub fn redact_tokens(text: &str) -> String {
+    let s = REDACT_BEARER.replace_all(text, "${1}[REDACTED]");
+    let s = REDACT_KEYS.replace_all(&s, "[REDACTED]");
+    REDACT_KV.replace_all(&s, "${1}[REDACTED]").into_owned()
 }
 
 /// The slash hints of an available_commands_update.

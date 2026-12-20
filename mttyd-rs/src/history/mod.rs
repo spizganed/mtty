@@ -449,6 +449,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
             };
             r["t"] = json!("subagent");
             r["tool"] = m["tool"].clone();
+            r["session"] = json!(session);
             l.reply(r);
         }
         _ => return Ok(false),

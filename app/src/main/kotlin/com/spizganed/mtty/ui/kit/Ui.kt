@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -59,7 +60,14 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.MaterialTheme
@@ -583,7 +591,9 @@ data class UiTab(val id: String, val label: String, val icon: ImageVector)
  * ([UiNav] root): Back from another page goes to Welcome.
  */
 internal val GLASS_TABS = listOf(
-    UiTab("chats", "Chats", Icons.Rounded.Forum), UiTab("storage", "Storage", Icons.Rounded.Storage),
+    UiTab("chats", "Chats", Icons.Rounded.Forum),
+    UiTab("servers", "Servers", Icons.Rounded.Dns),
+    UiTab("storage", "Storage", Icons.Rounded.Storage),
     UiTab("settings", "Settings", Icons.Rounded.Settings),
 )
 
@@ -630,7 +640,7 @@ internal fun agentLabel(window: String) = when (brandOfHarness(window) ?: window
     "hermes" -> "Hermes"; "antigravity" -> "Antigravity"; "cursor" -> "Cursor"; "grok" -> "Grok"; "deepseek" -> "DeepSeek"; "shell" -> "Shell"; else -> window
 }
 
-/** The top page of the home with the id [id] ("chats", "storage", "settings"). An unknown id gives Chats. */
+/** The top page of the home with the id [id] ("chats", "servers", "storage", "settings"). An unknown id gives Chats. */
 internal fun uiTabIndex(id: String) = GLASS_TABS.indexOfFirst { it.id == id }.coerceAtLeast(0)
 
 /** Ours: a second Back on Welcome within this time closes the app. */
@@ -653,7 +663,8 @@ internal fun UiShell(
     window: SessionWindow, snackbar: androidx.compose.material3.SnackbarHostState,
     newChatState: androidx.compose.runtime.MutableState<Boolean>, opening: androidx.compose.runtime.MutableState<Set<String>?>,
     resuming: androidx.compose.runtime.MutableState<HistoryEntry?>,
-    storage: @Composable (active: Boolean, onBack: () -> Unit, menu: () -> Unit) -> Unit,
+    servers: @Composable (openMenu: () -> Unit, bottomBarHeight: Dp, onSubpage: (Boolean) -> Unit) -> Unit,
+    storage: @Composable (active: Boolean, onBack: () -> Unit, menu: () -> Unit, bottomBarHeight: Dp) -> Unit,
     settings: @Composable (menu: () -> Unit) -> Unit,
 ) {
     val p = uiPaletteOf()
@@ -752,6 +763,14 @@ internal fun UiShell(
             // the bar stays, its labels fade and its tab pill slides.
             fun isChat(n: String?) = n != null && n != NEW_CHAT
             val shown = if (newChat && chat == null) NEW_CHAT else chat
+            val imeOpen = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+            val sessionNav = LocalSessionNav.current
+            var newChatDetails by remember { mutableStateOf(false) }
+            var serversSubpage by remember { mutableStateOf(false) }
+            LaunchedEffect(tab) { if (GLASS_TABS[tab].id != "servers") serversSubpage = false }
+            val showBottomBar = AppTheme.bottomBar.value && !imeOpen && sessionNav != null &&
+                ((shown == NEW_CHAT && !newChatDetails) || (shown == null && tab != GLASS_SETTINGS_TAB && !(GLASS_TABS[tab].id == "servers" && serversSubpage)))
+            val bottomBarPad = if (showBottomBar) UI_BOTTOM_BAR_HEIGHT else 0.dp
             androidx.compose.animation.AnimatedContent(
                 shown, Modifier.fillMaxSize(),
                 // A step back slides back, every other change slides forward (Storage from a chat is a step forward).
@@ -764,7 +783,7 @@ internal fun UiShell(
                 contentKey = { if (isChat(it)) CHAT_PAGE else it },
             ) { name ->
                 // Welcome is the root: its top-left button opens the menu drawer (onCancel), never a page under it.
-                if (name == NEW_CHAT) UiNewChat(mttyd, launch, sessions.map { it.path }.toSet(), onCancel = openMenu) { before = sessions.map { it.name }.toSet() }
+                if (name == NEW_CHAT) UiNewChat(mttyd, launch, sessions.map { it.path }.toSet(), onCancel = openMenu, bottomBarHeight = bottomBarPad, onDetailsChange = { newChatDetails = it }) { before = sessions.map { it.name }.toSet() }
                 else if (name != null) UiChat(mttyd, window.of(name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, onSwitch = { other, _ ->
                     // A shell has no chat: its tab opens its terminal.
                     if (noChat(sessions.firstOrNull { it.name == other })) onTerminal(other)
@@ -775,18 +794,93 @@ internal fun UiShell(
                     transitionSpec = { androidx.compose.animation.fadeIn(pageIn) togetherWith androidx.compose.animation.fadeOut(pageOut) },
                 ) { i ->
                     when (GLASS_TABS[i].id) {
-                        "chats" -> UiChatList(mttyd, onMenu = openMenu, onSettings = onSettings, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onStarted = { before = sessions.map { it.name }.toSet() }, snackbar = snackbar)
-                        "storage" -> storage(tab == i, { nav.back(sessions.map { it.name }.toSet()) }, openMenu)
+                        "chats" -> UiChatList(mttyd, onMenu = openMenu, onSettings = onSettings, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onStarted = { before = sessions.map { it.name }.toSet() }, snackbar = snackbar, bottomBarHeight = bottomBarPad)
+                        "servers" -> servers(openMenu, bottomBarPad) { serversSubpage = it }
+                        "storage" -> storage(tab == i, { nav.back(sessions.map { it.name }.toSet()) }, openMenu, bottomBarPad)
                         else -> settings(openMenu)
                     }
                 }
             }
             // The messages of the home pages (Undo of a close, a trash, a clone). A chat shows them in its own host, over its composer.
-            if (shown == null) UiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = UiTokens.margin))
+            if (shown == null) UiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = UiTokens.margin + bottomBarPad))
+            if (showBottomBar) {
+                val activeTab = when {
+                    shown == NEW_CHAT -> "chat"
+                    shown == null -> GLASS_TABS[tab].id
+                    else -> null
+                }
+                UiBottomBar(activeTab, sessionNav, Modifier.align(Alignment.BottomCenter))
+            }
             if (drawer) SessionsDrawer(sessions, chat, { s -> if (s.name != chat) open(s) }, page = if (shown == null) GLASS_TABS[tab].id else null) { drawer = false }
             UiSheet(failedRun != null, onDismiss = { failedRun = null }) { _ -> failedRun?.let { UiFailedRun(it) } }
             // The first-start guide, once, over every page (Settings, Permissions & Setup opens it again).
             FirstStartGuideAuto(mttyd)
+        }
+    }
+}
+
+/** Ours: the height reserved for the floating bottom pill bar (52 dp pill + 20 dp vertical margin) above the system navigation bar. */
+internal val UI_BOTTOM_BAR_HEIGHT = 72.dp
+
+/**
+ * Floating Liquid Glass 4-icon pill bar (Chat, Chats, Servers, Storage).
+ * Hidden automatically when the software keyboard is open, inside an active chat, in Settings, in Servers subpages, or in All Options.
+ */
+@Composable
+internal fun UiBottomBar(active: String?, nav: SessionNav, modifier: Modifier = Modifier) {
+    val p = uiPaletteOf()
+    val items = listOf(
+        Triple("chat", "Chat", if (active == "chat") Icons.Rounded.ChatBubble else Icons.Rounded.ChatBubbleOutline),
+        Triple("chats", "Chats", if (active == "chats") Icons.Rounded.Forum else Icons.Outlined.Forum),
+        Triple("servers", "Servers", if (active == "servers") Icons.Rounded.Dns else Icons.Outlined.Dns),
+        Triple("storage", "Storage", if (active == "storage") Icons.Rounded.Folder else Icons.Outlined.Folder),
+    )
+    val pill = RoundedCornerShape(999.dp)
+    val stroke = if (p.content.red < 0.5f) UiTokens.sheetBorder else p.separator
+    Row(
+        modifier
+            .navigationBarsPadding()
+            .padding(horizontal = 28.dp, vertical = 10.dp)
+            .fillMaxWidth()
+            .glass(pill)
+            .background(p.content.copy(alpha = 0.72f), pill)
+            .border(1.dp, stroke, pill)
+            .height(52.dp)
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items.forEach { (id, label, icon) ->
+            val selected = active == id
+            val pillAlpha by androidx.compose.animation.core.animateFloatAsState(
+                if (selected) UiTokens.SELECTED else 0f, UiMotion.fade(), label = "tabPill",
+            )
+            val tint by androidx.compose.animation.animateColorAsState(
+                if (selected) p.label else p.secondary, UiMotion.fade(), label = "tabTint",
+            )
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .pressScale(UiMotion.PRESS_PILL)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(p.label.copy(alpha = pillAlpha))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Tab,
+                    ) {
+                        if (!selected) when (id) {
+                            "chat" -> nav.newChat()
+                            "chats" -> nav.page("chats")
+                            "servers" -> nav.page("servers")
+                            "storage" -> nav.page("storage")
+                        }
+                    }
+                    .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, null, Modifier.size(22.dp), tint = tint)
+            }
         }
     }
 }

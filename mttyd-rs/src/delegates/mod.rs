@@ -31,14 +31,23 @@ pub fn list_rows(session: &str, only: Option<&HashSet<String>>) -> Vec<Value> {
             let g = |k: &str| d.get(k).cloned().unwrap_or(Value::Null);
             json!({
                 "id": g("id"), "harness": g("harness"), "role": g("role"), "model": g("model"), "effort": g("effort"),
-                "done": d.get("done").is_some_and(engine::is_truthy), "error": if d.get("error").is_some_and(engine::is_truthy) { g("error") } else { Value::Null },
+                "done": d.get("done").is_some_and(engine::is_truthy), "stopped": d.get("stopped").is_some_and(engine::is_truthy),
+                "waiting": g("waiting"),
+                "error": if d.get("error").is_some_and(engine::is_truthy) { g("error") } else { Value::Null },
                 "startedAt": g("startedAt"), "endedAt": g("endedAt"),
             })
         })
         .collect()
 }
 
-/// Messages: subagent-stop, and `api` with cmd `delegate` (the CLI and the MCP route).
+fn api_reply(tx: &crate::Sender, mut r: Value) {
+    if let Some(o) = r.as_object_mut() {
+        o.insert("t".into(), json!("api-res"));
+    }
+    crate::send_json(tx, r);
+}
+
+/// Messages: subagent-stop, delegate-notify, and `api` with delegate cmds (the CLI and the MCP route).
 pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
     match t {
         "subagent-stop" => {
@@ -54,21 +63,169 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
             }
             Ok(true)
         }
-        // A delegate runs inside mttyd, not in the app: `mtty-api mcp` (stdio) takes the same route as the HTTP MCP server.
-        "api" if m.get("req").is_none() && m.get("cmd").and_then(Value::as_str) == Some("delegate") => {
+        "delegate-notify" => {
+            let event = m.get("event").and_then(Value::as_str).unwrap_or("").to_string();
+            let id = m.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+            let session = m.get("session").and_then(Value::as_str).filter(|s| session_name(s)).unwrap_or("").to_string();
+            let waiting_arg = m.get("waiting").and_then(Value::as_str).unwrap_or("").to_string();
+            let hub = l.hub.clone();
+            tokio::spawn(async move {
+                let root = engine::delegates_dir();
+                let Some((_, meta)) = engine::find_delegate(&id, (!session.is_empty()).then_some(session.as_str()), &root) else {
+                    return;
+                };
+                let target = if !session.is_empty() {
+                    session
+                } else {
+                    meta.get("session").and_then(Value::as_str).filter(|s| session_name(s)).unwrap_or("").to_string()
+                };
+                if target.is_empty() || target == "standalone" {
+                    return;
+                }
+                match event.as_str() {
+                    "finished" => {
+                        let (full_text, result_file) = engine::delegate_result(&id, Some(&target), &root).unwrap_or_default();
+                        let note = engine::format_bg_completion_note(&meta, &full_text, result_file.as_deref());
+                        let _ = crate::chat::send_chained_note(&hub, &target, &note).await;
+                    }
+                    "waiting" => {
+                        let w = if !waiting_arg.is_empty() {
+                            waiting_arg
+                        } else {
+                            meta.get("waiting").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("permission prompt").to_string()
+                        };
+                        let note = engine::format_bg_waiting_note(&meta, &w);
+                        let _ = crate::chat::send_chained_note(&hub, &target, &note).await;
+                        let agent = meta.get("harness").and_then(Value::as_str).unwrap_or("");
+                        let role = meta.get("role").and_then(Value::as_str).unwrap_or("");
+                        let title = if !role.is_empty() { format!("Delegate {agent}: {role}") } else { format!("Delegate {agent}") };
+                        crate::chat::alert(&hub, json!({
+                            "kind": "waiting",
+                            "session": target,
+                            "title": title,
+                            "text": w,
+                            "detail": w,
+                            "agent": agent,
+                        })).await;
+                    }
+                    _ => {}
+                }
+            });
+            Ok(true)
+        }
+        // Delegates run inside mttyd, not in the app: `mtty-api mcp` (stdio) takes the same route as the HTTP MCP server.
+        "api" if m.get("req").is_none() && matches!(m.get("cmd").and_then(Value::as_str), Some("delegate" | "delegate_status" | "delegate_result" | "delegate_wait")) => {
+            let cmd = m.get("cmd").and_then(Value::as_str).unwrap_or("").to_string();
             let sess = m.get("session").and_then(Value::as_str).filter(|s| session_name(s)).unwrap_or("").to_string();
             let text = m.get("text").and_then(Value::as_str).unwrap_or("").to_string();
             let (hub, tx) = (l.hub.clone(), l.tx.clone());
             tokio::spawn(async move {
-                let mut r = run_mcp(&hub, &text, &sess).await;
-                if let Some(o) = r.as_object_mut() {
-                    o.insert("t".into(), json!("api-res"));
-                }
-                crate::send_json(&tx, r);
+                let r = match cmd.as_str() {
+                    "delegate" => run_mcp(&hub, &text, &sess).await,
+                    "delegate_status" => mcp_status(&text, &sess),
+                    "delegate_result" => mcp_result(&text, &sess),
+                    "delegate_wait" => mcp_wait(&text, &sess).await,
+                    _ => json!({ "ok": false, "error": "Unknown delegate command" }),
+                };
+                api_reply(&tx, r);
             });
             Ok(true)
         }
         _ => Ok(false),
+    }
+}
+
+/// MCP `delegate_status`: returns one delegate's status (if `id` given) or all delegates in [session] (or across all sessions).
+pub fn mcp_status(text: &str, session: &str) -> Value {
+    let Ok(req) = serde_json::from_str::<Value>(if text.is_empty() { "{}" } else { text }) else {
+        return json!({ "ok": false, "error": "Bad delegate_status JSON" });
+    };
+    let root = engine::delegates_dir();
+    let sess = (!session.is_empty()).then_some(session);
+    if let Some(id) = req.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        let Some((_, meta)) = engine::find_delegate(id, sess, &root) else {
+            return json!({ "ok": false, "error": format!("Delegate not found: {id}") });
+        };
+        return json!({
+            "ok": true,
+            "text": engine::format_status_line(&meta),
+            "data": { "id": id, "state": engine::delegate_state(&meta), "meta": meta },
+        });
+    }
+    let list = engine::list_all_delegates(sess, &root);
+    let summary = if list.is_empty() {
+        "No delegates.".into()
+    } else {
+        list.iter().map(engine::format_status_line).collect::<Vec<_>>().join("\n")
+    };
+    json!({ "ok": true, "text": summary, "data": { "list": list } })
+}
+
+/// MCP `delegate_result`: returns the full saved answer (or latest streaming assistant reply) of delegate `id`.
+pub fn mcp_result(text: &str, session: &str) -> Value {
+    let Ok(req) = serde_json::from_str::<Value>(if text.is_empty() { "{}" } else { text }) else {
+        return json!({ "ok": false, "error": "Bad delegate_result JSON" });
+    };
+    let Some(id) = req.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+        return json!({ "ok": false, "error": "Missing delegate id" });
+    };
+    let root = engine::delegates_dir();
+    let sess = (!session.is_empty()).then_some(session);
+    let Some((body, path)) = engine::delegate_result(id, sess, &root) else {
+        return json!({ "ok": false, "error": format!("Delegate not found: {id}") });
+    };
+    json!({
+        "ok": true,
+        "text": if body.is_empty() { "(no output yet)".into() } else { body },
+        "data": { "id": id, "resultFile": path.map(|p| p.display().to_string()) },
+    })
+}
+
+/// MCP `delegate_wait`: polls every 250 ms until delegate `id` finishes or `timeout` seconds elapse (default 600 s).
+pub async fn mcp_wait(text: &str, session: &str) -> Value {
+    let Ok(req) = serde_json::from_str::<Value>(if text.is_empty() { "{}" } else { text }) else {
+        return json!({ "ok": false, "error": "Bad delegate_wait JSON" });
+    };
+    let Some(id) = req.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+        return json!({ "ok": false, "error": "Missing delegate id" });
+    };
+    let timeout_secs = req.get("timeout").and_then(Value::as_u64).unwrap_or(600);
+    let timeout = Duration::from_secs(timeout_secs);
+    let start = tokio::time::Instant::now();
+    let root = engine::delegates_dir();
+    let sess = (!session.is_empty()).then_some(session);
+    loop {
+        let Some((_, meta)) = engine::find_delegate(id, sess, &root) else {
+            return json!({ "ok": false, "error": format!("Delegate not found: {id}") });
+        };
+        if meta.get("done").is_some_and(engine::is_truthy) {
+            let (body, path) = engine::delegate_result(id, sess, &root).unwrap_or_default();
+            let state = engine::delegate_state(&meta);
+            let rf = path.map(|p| p.display().to_string());
+            return if state == "ok" {
+                json!({
+                    "ok": true,
+                    "text": if body.is_empty() { "Done".into() } else { body },
+                    "data": { "id": id, "state": state, "resultFile": rf },
+                })
+            } else {
+                let err = meta.get("error").and_then(Value::as_str).unwrap_or(&state);
+                json!({
+                    "ok": false,
+                    "error": err,
+                    "text": body,
+                    "data": { "id": id, "state": state, "resultFile": rf },
+                })
+            };
+        }
+        if start.elapsed() >= timeout {
+            return json!({
+                "ok": false,
+                "error": format!("Timed out after {timeout_secs}s waiting for {id}"),
+                "data": { "id": id, "state": engine::delegate_state(&meta) },
+            });
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
     }
 }
 
@@ -157,6 +314,6 @@ pub fn steps_with(session: &str, tool: &str, parent_text: &str, parse_lines: &dy
 }
 
 fn steps_in(root: &Path, session: &str, tool: &str, parent_text: &str, parse_lines: &dyn Fn(&str) -> Vec<Value>) -> Option<Value> {
-    let del = engine::find_delegate(session, tool, parent_text, root)?;
+    let del = engine::find_delegate_for_tool(session, tool, parent_text, root)?;
     engine::delegate_steps(session, del.get("id").and_then(Value::as_str)?, parse_lines, root)
 }

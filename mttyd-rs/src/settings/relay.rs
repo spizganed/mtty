@@ -113,8 +113,8 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> bool {
             }
             let cmd = m.get("cmd").and_then(Value::as_str).unwrap_or("");
             let sess = m.get("session").and_then(Value::as_str).filter(|s| session_ok(s)).unwrap_or("").to_string();
-            // delegate runs inside mttyd, not in the app: delegates::handle answers it.
-            if cmd == "delegate" {
+            // delegate commands run inside mttyd, not in the app: delegates::handle answers them.
+            if matches!(cmd, "delegate" | "delegate_status" | "delegate_result" | "delegate_wait") {
                 return false;
             }
             let req = st.api_seq.fetch_add(1, Ordering::SeqCst) + 1;
@@ -220,8 +220,12 @@ fn watch_run_idle(hub: &Arc<Hub>, req: u64) {
 /// One call of the phone through the app (the same way as `mtty-api`): { ok, text?, data?, error? }. `delegate` runs inside
 /// mttyd so every MCP-capable agent can delegate to another CLI harness.
 pub async fn phone_api(hub: &Arc<Hub>, cmd: &str, text: &str, from: &str, session: &str) -> Value {
-    if cmd == "delegate" {
-        return crate::delegates::run_mcp(hub, text, session).await;
+    match cmd {
+        "delegate" => return crate::delegates::run_mcp(hub, text, session).await,
+        "delegate_status" => return crate::delegates::mcp_status(text, session),
+        "delegate_result" => return crate::delegates::mcp_result(text, session),
+        "delegate_wait" => return crate::delegates::mcp_wait(text, session).await,
+        _ => {}
     }
     let st = &hub.settings;
     let req = st.api_seq.fetch_add(1, Ordering::SeqCst) + 1;

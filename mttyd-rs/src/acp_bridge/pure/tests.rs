@@ -73,6 +73,35 @@ fn permission_pick_always_picks_allow_always() {
 }
 
 #[test]
+fn permission_pick_enforces_strict_polarity() {
+    let allow_only = vec![json!({ "kind": "allow_always", "optionId": "a" }), json!({ "kind": "allow_once", "optionId": "o" })];
+    assert_eq!(permission_pick(&allow_only, &json!({ "behavior": "allow" })).unwrap()["optionId"], "o");
+    assert!(permission_pick(&allow_only, &json!({ "behavior": "deny" })).is_none(), "deny must not fall back to an allow option");
+
+    let reject_only = vec![json!({ "kind": "reject_always", "optionId": "ra" })];
+    assert!(permission_pick(&reject_only, &json!({ "behavior": "allow" })).is_none(), "allow must not fall back to a reject option");
+    assert_eq!(permission_pick(&reject_only, &json!({ "behavior": "deny" })).unwrap()["optionId"], "ra");
+
+    // Reordered: reject first, allow_always last, no allow_once.
+    let reordered = vec![json!({ "kind": "reject_once", "optionId": "r" }), json!({ "kind": "allow_always", "optionId": "a" })];
+    assert_eq!(permission_pick(&reordered, &json!({ "behavior": "allow" })).unwrap()["optionId"], "a");
+    assert_eq!(permission_pick(&reordered, &json!({ "behavior": "deny" })).unwrap()["optionId"], "r");
+
+    // Unknown/non-matching kinds return None for both polarities.
+    let unknown = vec![json!({ "kind": "other", "optionId": "x" })];
+    assert!(permission_pick(&unknown, &json!({ "behavior": "allow" })).is_none());
+    assert!(permission_pick(&unknown, &json!({ "behavior": "deny" })).is_none());
+}
+
+#[test]
+fn redact_tokens_scrubs_bearer_and_api_keys() {
+    assert_eq!(redact_tokens("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload"), "Authorization: Bearer [REDACTED]");
+    assert_eq!(redact_tokens("bad key sk-ant-api03-abcdef1234567890"), "bad key [REDACTED]");
+    assert_eq!(redact_tokens("api_key=supersecretvalue123 done"), "api_key=[REDACTED] done");
+    assert_eq!(redact_tokens("plain stderr message"), "plain stderr message");
+}
+
+#[test]
 fn command_hints_drops_the_slash_and_nameless_entries() {
     assert_eq!(command_hints(&json!([{ "name": "/help", "description": "x" }, {}])), [json!({ "name": "help", "description": "x" })]);
 }

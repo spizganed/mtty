@@ -6,6 +6,13 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 2.2.6
+
+- Navigation & icons: floating glass pill bar with 4 real tabs (Chats, Projects, Servers, Settings) and consistent icons across screens, sheets, and rows.
+- Usage limits & cache: usage-limit pill above the composer with `LimitSheet` (auto-resume, handoff mode, account switching), cache-aware resume prompt when prompt cache is cold, and Antigravity quota detection.
+- Background subagents: permission prompts with inline Allow/Deny notifications, monitors pill in chat and subagent views, and `mtty-delegate --bg` notifications across CLI and MCP.
+- Bridges & polish: T3 Code ACP and Claude bridge hardening, plus `"New chat"` title fallback for untitled chats.
+
 ## 2.2.5
 
 - Thinking row in chats, subagents, and New Chat now uses the **Wave** mark (`WorkingMark`) instead of the generic 2D loading circle.

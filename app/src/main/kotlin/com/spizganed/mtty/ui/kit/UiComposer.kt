@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -160,11 +161,11 @@ internal fun UiComposer(
                 )
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            var attachTurn by remember { mutableStateOf(0f) }
+            var attachSpin by remember { mutableStateOf(0) }
             val reduced = Motion.reduced()
-            val attachAngle = androidx.compose.animation.core.animateFloatAsState(if (reduced) 0f else attachTurn, UiMotion.settle(), label = "attachTurn")
+            val attachAngle = androidx.compose.animation.core.animateFloatAsState(if (reduced) 0f else attachSpin * 90f, UiMotion.settle(), label = "attachTurn")
             Box(
-                Modifier.pressScale().size(BOX_BUTTON).clip(CircleShape).clickable(role = Role.Button) { if (!reduced) attachTurn += 90f; pick() }.semantics { contentDescription = "Attach a file" },
+                Modifier.pressScale().size(BOX_BUTTON).clip(CircleShape).clickable(role = Role.Button) { attachSpin++; pick() }.semantics { contentDescription = "Attach a file" },
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Rounded.Add, null, Modifier.size(22.dp).graphicsLayer { rotationZ = attachAngle.value }, tint = p.secondary) }
             // The model pill: the model, the effort, then the permission mode in a colour (bypass red).

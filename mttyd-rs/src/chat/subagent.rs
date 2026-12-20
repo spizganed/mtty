@@ -31,6 +31,16 @@ pub fn feed_items(hub: &Hub, session: &str, line: &str) -> Vec<Value> {
     chat_items(line, images, false)
 }
 
+fn meta_done(meta: &Value) -> bool {
+    ["finished", "stoppedByUser", "worktreeCleanlyRemoved"].iter().any(|k| super::headless::truthy(meta.get(*k)))
+}
+
+fn transcript_notified_done(transcript: &Path, tool: &str) -> bool {
+    let Ok(text) = std::fs::read_to_string(transcript) else { return false };
+    let needle = format!("<tool-use-id>{tool}</tool-use-id>");
+    text.split('\n').any(|l| l.contains("<task-notification>") && l.contains(&needle) && l.contains("<status>"))
+}
+
 /// The steps of the subagent that tool call `tool` of the chat at `transcript` started: `{ found, title, done, items, stats }`.
 pub fn claude_steps(hub: &Arc<Hub>, session: &str, transcript: &Path, tool: &str) -> Result<Value> {
     if !TOOL_OK.is_match(tool) {
@@ -58,7 +68,7 @@ pub fn claude_steps(hub: &Arc<Hub>, session: &str, transcript: &Path, tool: &str
             continue;
         }
         let text = std::fs::read_to_string(dir.join(f.replace(".meta.json", ".jsonl"))).unwrap_or_default();
-        let done = ["finished", "stoppedByUser"].iter().any(|k| super::headless::truthy(meta.get(*k)));
+        let done = meta_done(&meta) || transcript_notified_done(transcript, tool);
         return Ok(steps(&text, &meta, done));
     }
     // A SendMessage that resumed a subagent: its result names the agent (resumedAgentId), which writes on in agent-<id>.jsonl.
@@ -71,7 +81,8 @@ pub fn claude_steps(hub: &Arc<Hub>, session: &str, transcript: &Path, tool: &str
     if let Some(a) = agent.filter(|a| dir.join(format!("agent-{a}.jsonl")).exists()) {
         let meta = read_json(&dir.join(format!("agent-{a}.meta.json")));
         let text = std::fs::read_to_string(dir.join(format!("agent-{a}.jsonl"))).unwrap_or_default();
-        return Ok(steps(&text, &meta, false));
+        let done = meta_done(&meta) || transcript_notified_done(transcript, tool);
+        return Ok(steps(&text, &meta, done));
     }
     Ok(json!({ "found": false, "title": "Subagent", "done": true, "items": [] }))
 }
@@ -84,5 +95,13 @@ mod tests {
     fn a_resumed_agent_is_named_in_the_result_line() {
         let l = r#"{"x":"{\"resumedAgentId\": \"ab-12\"}"}"#;
         assert_eq!(&RESUMED.captures(l).unwrap()[1], "ab-12");
+    }
+
+    #[test]
+    fn meta_done_recognizes_worktree_removal() {
+        assert!(meta_done(&json!({ "worktreeCleanlyRemoved": true })));
+        assert!(meta_done(&json!({ "stoppedByUser": true })));
+        assert!(meta_done(&json!({ "finished": true })));
+        assert!(!meta_done(&json!({ "worktreeCleanlyRemoved": false })));
     }
 }
