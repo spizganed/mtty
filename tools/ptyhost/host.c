@@ -6,7 +6,7 @@
 // Protocol on a Unix socket, frames of [type: 1 byte][length: 4 bytes, big endian][payload]:
 //   J  a JSON object. Client to host: {op, rid?, ...}; the host answers with the same rid.
 //   D  terminal bytes: [id length: 1 byte][id][bytes]. Client to host: input for that session. Host to client: its output.
-// Ops: hello, spawn (replace: a new program in a live session, as tmux respawn-window -k), list, attach, detach, resize, screen, commands, kill, forget, quit. Events: exit, status, progress, notify.
+// Ops: hello, spawn (replace: a new program in a live session, as tmux respawn-window -k), list, attach, detach, resize, screen, commands, kill, forget, quit. Events: exit, status, progress, notify, and error (input dropped).
 // Start: mtty-ptyhost <socket path>. A second host on the same socket exits at once.
 #define _GNU_SOURCE
 #include <ghostty/vt.h>
@@ -28,7 +28,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION 4
+#define VERSION 5
 #define HISTORY 5000          // history lines of each session (about 1.5 KB each at 80 columns)
 #define MAX_CLIENTS 64
 #define MAX_SESSIONS 128
@@ -196,10 +196,9 @@ typedef struct Session {
   // Input the PTY did not take yet (its program does not read). Flushed on POLLOUT; capped at IN_QUEUE_MAX.
   char* in_buf; size_t in_len, in_cap;
 } Session;
-#define IN_QUEUE_MAX (256u << 10)
+#define IN_QUEUE_MAX (4u << 20) // far above a chat message or a paste: only a program that does not read fills it
 
-// stalled: the first frame in `in` is input for a session whose queue is full; the host reads no more until it fits.
-typedef struct { int fd; Buf in, out; int stalled; } Client;
+typedef struct { int fd; Buf in, out; } Client;
 
 static Session* sessions[MAX_SESSIONS];
 static Client clients[MAX_CLIENTS];
@@ -679,12 +678,12 @@ static void drop_client(int c) {
   Client* k = &clients[c];
   if (k->fd < 0) return;
   close(k->fd); k->fd = -1;
-  free(k->in.p); free(k->out.p); memset(&k->in, 0, sizeof k->in); memset(&k->out, 0, sizeof k->out); k->stalled = 0;
+  free(k->in.p); free(k->out.p); memset(&k->in, 0, sizeof k->in); memset(&k->out, 0, sizeof k->out);
   for (int i = 0; i < MAX_SESSIONS; i++) if (sessions[i] && sessions[i]->attached[c]) { sessions[i]->attached[c] = 0; sessions[i]->nattached--; }
 }
 
 // Writes to the PTY without blocking: what it does not take waits in s->in_buf until poll says POLLOUT.
-// The queue holds at most IN_QUEUE_MAX. Returns the bytes taken; the caller keeps the rest and retries (backpressure).
+// The queue holds at most IN_QUEUE_MAX. Returns the bytes taken; the caller drops the rest.
 static size_t session_write(Session* s, const char* d, size_t dn) {
   size_t taken = 0;
   while (dn && s->in_len == 0) {
@@ -714,11 +713,10 @@ static void session_flush_in(Session* s) {
   memmove(s->in_buf, s->in_buf + w, s->in_len);
 }
 
-// Handles the whole frames in the input of client c. Input for a full session queue stops here (k->stalled): the rest of
-// the frame and the later frames stay in k->in, and the host does not read the socket until client_process runs again.
+// Handles the whole frames in the input of client c. mttyd sends the text, `kill` and `list` of all sessions over one connection, so
+// input for a full session queue never stops it: the rest of that frame is dropped, and the client gets an error event for the session.
 static void client_process(int c) {
   Client* k = &clients[c];
-  k->stalled = 0;
   while (k->in.n >= 5 && clients[c].fd >= 0) {
     unsigned char* h = (unsigned char*)k->in.p;
     size_t len = (size_t)h[1] << 24 | (size_t)h[2] << 16 | (size_t)h[3] << 8 | h[4];
@@ -735,15 +733,10 @@ static void client_process(int c) {
         if (s && !s->exited && s->fd >= 0) {
           size_t took = session_write(s, d, dn);
           if (took < dn) {
-            // Keep the rest: move the header and the id up over the bytes taken, so the frame holds only the rest.
-            size_t head = 5 + 1 + idn, rest = dn - took;
-            memmove(k->in.p + took, k->in.p, head);
-            b_drop(&k->in, took);
-            unsigned char* nh = (unsigned char*)k->in.p;
-            size_t nl = 1 + idn + rest;
-            nh[1] = (unsigned char)(nl >> 24); nh[2] = (unsigned char)(nl >> 16); nh[3] = (unsigned char)(nl >> 8); nh[4] = (unsigned char)nl;
-            k->stalled = 1;
-            return;
+            Buf j = { 0 };
+            b_cat(&j, "{\"op\":\"error\",\"id\":"); b_jcstr(&j, s->id);
+            b_fmt(&j, ",\"error\":\"the program does not read its input\",\"dropped\":%zu}", dn - took);
+            send_json(c, &j); free(j.p);
           }
         }
       }
@@ -810,11 +803,9 @@ int main(int argc, char** argv) {
       for (int c = 0; c < MAX_CLIENTS; c++) if (clients[c].fd >= 0) { fcntl(clients[c].fd, F_SETFL, 0); client_output(c); }
       unlink(sock_path); return 0;
     }
-    // A client that waits for room in a session queue tries again; it reads no more until its frames go in.
-    for (int c = 0; c < MAX_CLIENTS; c++) if (clients[c].fd >= 0 && clients[c].stalled) client_process(c);
     int n = 0, timeout = 1000;
     pf[n].fd = listen_fd; pf[n].events = POLLIN; who[n++] = MAX_CLIENTS;
-    for (int c = 0; c < MAX_CLIENTS; c++) if (clients[c].fd >= 0) { pf[n].fd = clients[c].fd; pf[n].events = (clients[c].stalled ? 0 : POLLIN) | (clients[c].out.n ? POLLOUT : 0); who[n++] = c; }
+    for (int c = 0; c < MAX_CLIENTS; c++) if (clients[c].fd >= 0) { pf[n].fd = clients[c].fd; pf[n].events = POLLIN | (clients[c].out.n ? POLLOUT : 0); who[n++] = c; }
     int64_t t = mono_ms();
     for (int i = 0; i < MAX_SESSIONS; i++) {
       Session* s = sessions[i]; if (!s) continue;
@@ -836,8 +827,7 @@ int main(int argc, char** argv) {
         int c = who[i];
         if (clients[c].fd < 0) continue;
         if (pf[i].revents & POLLOUT) client_output(c);
-        if (clients[c].fd >= 0 && clients[c].stalled) { if (pf[i].revents & (POLLHUP | POLLERR)) drop_client(c); }
-        else if (clients[c].fd >= 0 && pf[i].revents & (POLLIN | POLLHUP | POLLERR)) client_input(c);
+        if (clients[c].fd >= 0 && pf[i].revents & (POLLIN | POLLHUP | POLLERR)) client_input(c);
       } else {
         Session* s = sessions[-who[i] - 1];
         if (s && s->fd >= 0 && pf[i].revents & POLLOUT) session_flush_in(s);

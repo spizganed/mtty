@@ -10,7 +10,7 @@ The host is C with libghostty-vt: the app and the host use one parser, and it ne
 
 ## Parts
 
-- `tools/ptyhost/host.c` is the host. `tools/ptyhost/build.sh` builds `mtty-ptyhost` (arm64, glibc 2.28 or newer) into `mttyd/prebuilt` (needs `tools/libghostty/build.sh host` once).
+- `tools/ptyhost/host.c` is the host. `tools/ptyhost/build.sh` builds `mtty-ptyhost` (arm64, glibc 2.28 or newer) into `mttyd/prebuilt` (needs `tools/libghostty/build.sh host` once). It also writes the hash of `host.c` next to the binary: `setup/pack-mttyd.sh` stops when `host.c` changed after the build. `tools/ptyhost/test.py` tests the binary on a socket of its own.
   One process runs for each socket (`~/.config/mtty/ptyhost.sock`). It owns the PTYs, parses each session with libghostty-vt (5000 history lines) and sends the output to each attached client in batches of at most 4 ms.
 - `mttyd-rs/src/ptyhost.rs` is the mttyd side and the frame code (`Conn`, `Reader`, `frame`). `ensure_host` connects, or starts the host detached (a new session leader, `setsid`). An older host with no session is asked to `quit` and replaced; a newer host than mttyd is an error. The host binary is `prebuilt/mtty-ptyhost` in the mttyd folder (`host_binary`).
 
@@ -27,7 +27,9 @@ Frames are `[type][length][payload]` on the Unix socket. `J` is a JSON request o
 | `commands` | The OSC 133 marks (C starts the output, D;exit ends it) as tracked rows, so they stay right while the history scrolls. mttyd pairs them with the command log of the shell for `mtty-screen last` and `commands`. |
 | `kill`, `forget` | End a session; drop an ended one. |
 
-Events to every client: `exit`, `status` (OSC 7501), `progress` (OSC 9;4) and `notify` (OSC 9, 99, 777).
+Events: `exit` to the views of the session; `status` (OSC 7501), `progress` (OSC 9;4) and `notify` (OSC 9, 99, 777) to every client; `error` with an `id` (`error`, `dropped`: the bytes) to the client whose input was dropped.
+
+Input that a program does not read waits in a queue of 4 MB for each session. When it is full, the host drops the rest of the frame and sends the `error` event. The connection never waits for one session: mttyd sends the text, `kill` and `list` of all sessions over one connection. mttyd ignores the event.
 
 ## How mttyd uses it
 

@@ -14,6 +14,10 @@ if [ -z "$BIN" ]; then
 fi
 # A dynamic binary would need the glibc of one distro: the app installs several.
 if file "$BIN" | grep -q dynamically; then echo "pack-mttyd: $BIN is not static" >&2; exit 1; fi
+# The PTY host is a prebuilt binary (tools/ptyhost/build.sh): refuse one that was built from another host.c.
+if ! (cd tools/ptyhost && sha256sum -c --status ../../mttyd/prebuilt/mtty-ptyhost.src.sha256); then
+  echo "pack-mttyd: host.c changed after mttyd/prebuilt/mtty-ptyhost was built: run tools/ptyhost/build.sh" >&2; exit 1
+fi
 W=$(mktemp -d)
 cp "$BIN" "$W/mttyd"
 cp mttyd/prebuilt/mtty-ptyhost mttyd/mtty-as-user.sh "$W/"
