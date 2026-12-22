@@ -25,6 +25,7 @@ class MttydKeysFuzzTest {
         for (seed in 0 until 30000) {
             val r = Random(seed)
             val link = Mttyd("ws://127.0.0.1:1")
+            link.wanted.value = "s"
             val log = mutableListOf<String>()
             val texts = listOf("a", "b")
             var cids = 0
@@ -32,7 +33,7 @@ class MttydKeysFuzzTest {
                 val m: JSONObject = when (r.nextInt(9)) {
                     0, 1 -> {
                         val n = r.nextInt(3)
-                        JSONObject().put("t", "queue").put("session", "s").put("list", JSONArray((0 until 4).shuffled(r).take(n).map { i ->
+                        JSONObject().put("t", "queue").put("session", link.wanted.value).put("list", JSONArray((0 until 4).shuffled(r).take(n).map { i ->
                             JSONObject().put("id", "q$i").put("text", texts[r.nextInt(2)]).apply { if (r.nextBoolean() && cids > 0) put("cid", "c${r.nextInt(cids)}") }
                         }))
                     }

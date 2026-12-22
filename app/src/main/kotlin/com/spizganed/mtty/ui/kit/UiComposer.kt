@@ -183,13 +183,16 @@ internal fun UiComposer(
             ) {
                 if (draft.isEmpty()) Text(if (session?.external == true) OUTSIDE_LABEL else if (commands.isNotEmpty()) "Type / for commands" else "Message...", style = UiTokens.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // Text that does not come from the keyboard (a picked command or helper, dictation, a message taken back): the cursor goes after it.
-                var field by remember(state) { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
+                // One field for each chat: a late write of the keyboard must not land in the chat that opens next.
+                androidx.compose.runtime.key(state) {
+                var field by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
                 BasicTextField(
                     if (field.text == draft) field else TextFieldValue(draft, TextRange(draft.length)), { field = it; draft = it.text },
                     Modifier.fillMaxWidth().focusRequester(focusRequester).semantics { contentDescription = "Message" },
                     textStyle = UiTokens.body.copy(color = p.label), cursorBrush = SolidColor(p.accent), maxLines = 6,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                 )
+                }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
             UiAttachButton(pick) { if (commands.isNotEmpty()) UiMenuItem("Commands", Icons.Rounded.Code) { it(); draft = "/"; focusRequester.requestFocus() } }

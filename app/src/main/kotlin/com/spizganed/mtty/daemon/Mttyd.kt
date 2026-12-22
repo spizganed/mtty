@@ -962,6 +962,7 @@ class Mttyd(private val url: String) {
                 firstMessage?.takeIf { it.session == null }?.let { firstMessage = it.copy(session = created) }
                 send("list")
                 attach(created)
+                showFirst(created) // the session list came first and opened the chat already
             }
             "reported" -> events.tryEmit(Event.Reported(m.getString("path")))
             // The account of a chat switched (the limit card): the session list has the new window.
@@ -1082,6 +1083,8 @@ class Mttyd(private val url: String) {
             "wake" -> agentsBusy.value = m.optBoolean("busy", true)
             "taken-back" -> takenBack.value = m.getString("text")
             "queue" -> {
+                // The queue of a chat that this screen left can still be on the way: it must not show in the next chat.
+                if (m.has("session") && m.optString("session") != wanted.value) return
                 if (m.optString("session") == settling) settling = null
                 val list = m.getJSONArray("list")
                 queue.value = (0 until list.length()).map { list.getJSONObject(it).let { o -> Queued(o.getString("id"), o.getString("text"), o.text("cid")) } }
@@ -1231,16 +1234,24 @@ class Mttyd(private val url: String) {
     fun attach(name: String) {
         // The chat and the usage on screen belong to the session before: drop them, so they do not show under the new one.
         if (wanted.value != name) {
-            chat.value = chatCache[name].orEmpty(); usage.value = null; working.value = null; delegates.value = emptyList(); subagent.value = null
-            // A chat that New Chat started: its first message shows as a bubble on its way until the transcript line replaces it
-            // (merge matches it by its words). Only attach it to the session that `created` named — never an unrelated chat.
-            firstMessage?.takeIf { it.session == name }?.let { f -> firstMessage = null; chat.value = chat.value + ChatItem.User("${PENDING}first", f.shown, System.currentTimeMillis(), send = Send.Sending, images = f.images) }
+            chat.value = chatCache[name].orEmpty(); queue.value = emptyList(); usage.value = null; working.value = null; delegates.value = emptyList(); subagent.value = null
+            showFirst(name)
             settling = name; settleUntil = System.currentTimeMillis() + SETTLE_MS
             // The chat of the new session is asked for at once. The terminal view attaches later, after the frame that shows the
             // new screen, and its attach follows the same session again.
             send("follow", "session" to name)
         }
         wanted.value = name
+    }
+
+    /**
+     * A chat that New Chat started: its first message shows as a bubble on its way until the transcript line replaces it
+     * (merge matches it by its words). Only in the session that `created` named, never in an unrelated chat.
+     */
+    private fun showFirst(name: String) {
+        val f = firstMessage?.takeIf { it.session == name } ?: return
+        firstMessage = null
+        chat.value = chat.value + ChatItem.User("${PENDING}first", f.shown, System.currentTimeMillis(), send = Send.Sending, images = f.images)
     }
 
     /** A message on its way: kept until mttyd answers "sent", so a retry sends the same text and files with the same id. */

@@ -24,6 +24,7 @@ class MttydChatTest {
     /** User bug (2026-11-24): queued, then Stop. The transcript line came before the empty queue: the message showed twice. */
     @Test fun aQueuedMessageShowsOnceWhenItsLineComesBeforeTheEmptyQueue() {
         val link = Mttyd("ws://127.0.0.1:1")
+        link.wanted.value = "s"
         link.chat.value = listOf(ChatItem.User("${PENDING}c2", "say banana", 1, cid = "c2", send = Send.Sent))
         link.handle(queue("q1" to "c2"))
         link.handle(userLine("u-real"))
@@ -62,6 +63,28 @@ class MttydChatTest {
         link.chat.value = emptyList() // another chat in front
         link.handle(userLine("u3").put("reset", true))
         assertEquals(listOf(key), link.chat.value.map { it.key })
+    }
+
+    /** User bug (2026-12-22): the first message of a new chat showed in the chat before it. */
+    @Test fun aQueueStaysInItsSession() {
+        val link = Mttyd("ws://127.0.0.1:1")
+        link.attach("s")
+        link.handle(queue("q1" to "c9"))
+        assertEquals(1, link.chat.value.size)
+        link.attach("old")
+        link.handle(queue("q1" to "c9")) // still on the way after the switch
+        link.handle(chat(JSONObject().put("id", "x1").put("kind", "text").put("text", "old tab")).put("session", "old"))
+        assertEquals(listOf("x1"), link.chat.value.map { it.id })
+    }
+
+    /** The session list can open the new chat before `created` comes: the first message shows there once, never later. */
+    @Test fun aFirstMessageShowsWhenTheListOpensTheChatFirst() {
+        val link = Mttyd("ws://127.0.0.1:1")
+        link.firstMessage = Mttyd.FirstMessage("hello", emptyList())
+        link.attach("new")
+        link.handle(JSONObject().put("t", "created").put("session", "new"))
+        assertEquals(listOf("${PENDING}first"), link.chat.value.map { it.id })
+        assertEquals(null, link.firstMessage)
     }
 
     /** A chat message names its session: one of the tab before, still on the way after a switch, is dropped. */
