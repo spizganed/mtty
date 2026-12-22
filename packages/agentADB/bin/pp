@@ -28,6 +28,8 @@
 #   pp locked                exit 0 when the phone is locked (the lock screen shows)
 #   pp perf start|show       start: reset the frame stats of the app. show: frames, slow frames and frame times since start,
 #                            plus the app's own log lines with the tag Perf (for example redraw counts of a debug build)
+#   pp motion <pp command>   record the screen while the command runs (pp motion tap "Settings") and print how the change moved:
+#                            length, biggest frame (100 % = a flash), longest pause. Needs node and ffmpeg.
 #   pp states [file]         shot of the screen in light, dark and 200% text, joined in one image; restores the settings
 # With a display on, open, texts, tap, type, key, shot and swipe act on that display, not on the phone screen.
 # Set PP_PKG to the app id (required). Every input command refuses to act when another app is in front.
@@ -42,6 +44,15 @@ OUT=${PP_OUT:-${TMPDIR:-/tmp}/pp${TAG:+-$TAG}}
 # Files that pp leaves on the phone (the screen dump) go here, not to the root of the shared storage.
 PHONE_DIR=${PP_PHONE_DIR:-/sdcard/Download/ADB}
 mkdir -p "$OUT"
+
+# Sets $ver and $jar: scrcpy-server, downloaded once (the hidden display on older Android, and pp motion).
+scrcpy_jar() {
+  ver=${PP_SCRCPY_VERSION:-5.0.1}
+  jar=${XDG_CACHE_HOME:-$HOME/.cache}/agentADB/scrcpy-server-$ver.jar
+  [ -s "$jar" ] && return
+  mkdir -p "$(dirname "$jar")"
+  curl -fsSL -o "$jar" "https://github.com/Genymobile/scrcpy/releases/download/v$ver/scrcpy-server-v$ver" || { rm -f "$jar"; echo "pp: could not download scrcpy-server" >&2; exit 4; }
+}
 
 # The second display: its id is in $OUT/display, and the id of SurfaceFlinger (for screencap) in $OUT/display.sf.
 DISP=${PP_DISPLAY:-$(cat "$OUT/display" 2>/dev/null)}
@@ -219,12 +230,7 @@ case "$cmd" in
           bash "$0" display locked "${2:-1080x2400/420}" && exit 0
           echo "pp: the locked display failed; trying scrcpy-server" >&2
         fi
-        ver=${PP_SCRCPY_VERSION:-5.0.1}
-        jar=${XDG_CACHE_HOME:-$HOME/.cache}/agentADB/scrcpy-server-$ver.jar
-        if [ ! -s "$jar" ]; then
-          mkdir -p "$(dirname "$jar")"
-          curl -fsSL -o "$jar" "https://github.com/Genymobile/scrcpy/releases/download/v$ver/scrcpy-server-v$ver" || { rm -f "$jar"; echo "pp: could not download scrcpy-server" >&2; exit 4; }
-        fi
+        scrcpy_jar
         rm -f "$OUT/display" "$OUT/display.sf"
         setsid nohup node "$HERE/../lib/hidden.js" "$jar" "${2:-1080x2400/420}" "$OUT" >"$OUT/hidden.log" 2>&1 < /dev/null &
         echo $! > "$OUT/hidden.pid"
@@ -407,6 +413,12 @@ case "$cmd" in
         [ -n "$pid" ] && adb logcat -d -v brief ${since:+-T "$since"} --pid="$pid" -s Perf:* | command grep -v '^-----' | tail -40 ;;
       *) echo "pp perf start|show" >&2; exit 2 ;;
     esac ;;
+  motion)
+    [ $# -gt 0 ] || { echo 'pp motion tap "label" | key back | swipe ...' >&2; exit 2; }
+    need_front
+    command -v ffmpeg >/dev/null || { echo "pp: motion needs ffmpeg" >&2; exit 4; }
+    scrcpy_jar
+    node "$HERE/../lib/motion.js" "$jar" "$ver" "${DISP:-0}" "$0" "$@" ;;
   states)
     need_front
     f=${1:-$OUT/states.png}

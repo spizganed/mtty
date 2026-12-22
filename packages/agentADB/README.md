@@ -91,6 +91,7 @@ pp shot                          # take a screenshot; prints the file path
 | `pp locked` | Exit code 0 when the phone is locked. |
 | `pp display overlay\|hidden\|locked\|off` | Work on a second display, so the person keeps the phone screen. See below. |
 | `pp perf start\|show` | Frame stats of the app since `start`: frames, slow frames, frame times. Also the app's log lines with the tag `Perf`. |
+| `pp motion <command>` | Record the screen while a `pp` command runs, and print how the change moved. See below. |
 | `pp states [file]` | One image of the screen in light mode, dark mode and 200% text. |
 | `pp init` | Add a short `pp` block to `AGENTS.md` and `CLAUDE.md` in the current folder, so an agent knows the tool. |
 
@@ -124,6 +125,16 @@ It changes the dark mode and the font scale of the **whole phone** for about 10 
 ### `pp perf`: motion as numbers
 
 `pp perf start` resets the frame stats of the app (`dumpsys gfxinfo`). Do the action. `pp perf show` prints the frame count, the slow frames and the frame times. It also prints the app's log lines with the tag `Perf`, so an app can log its own counts (for example how often a list row redraws). `start` also sets the main log buffer to 8 MB (until the next phone start): some phones keep only 20 s of log. A debug build is slower than a release build: compare a build with a build of the same type.
+
+### `pp motion`: is a change smooth?
+
+`pp motion tap "Settings"` records the screen (scrcpy-server, any display) while the command runs, compares each frame with the one before, and prints one line:
+
+- `ms`: how long the change took.
+- `biggest`: the share of the change in one frame. 100 % is a flash: no motion at all.
+- `pause`: the longest time with no new frame during the change. `hitches` counts the pauses over 34 ms.
+
+`no change` means that the tap hit nothing that moves. A part that loops on the screen (a spinner) counts as a change, so measure without one. Recording costs time of its own: compare rows with each other. It needs `ffmpeg`.
 
 ### `pp compare`: did the screen change?
 
