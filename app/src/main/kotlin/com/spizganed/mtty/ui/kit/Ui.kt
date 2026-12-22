@@ -862,11 +862,11 @@ internal fun UiShell(
             ) { name ->
                 // Welcome is the root: its top-left button opens the menu drawer (onCancel), never a page under it.
                 if (name == NEW_CHAT) UiNewChat(mttyd, launch, sessions.map { it.path }.toSet(), onCancel = openMenu, bottomBarHeight = bottomBarPad, onDetailsChange = { newChatDetails = it }) { before = sessions.map { it.name }.toSet() }
-                else if (name != null) UiChat(mttyd, window.of(name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, bottomBarHeight = bottomBarPad, onSwitch = { other, _ ->
+                else if (name != null) androidx.compose.runtime.CompositionLocalProvider(LocalSliding provides remember { { transition.currentState == androidx.compose.animation.EnterExitState.PreEnter } }) { UiChat(mttyd, window.of(name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, bottomBarHeight = bottomBarPad, onSwitch = { other, _ ->
                     // A shell has no chat: its tab opens its terminal.
                     if (noChat(sessions.firstOrNull { it.name == other })) onTerminal(other)
                     else { Timing.start("switch:$other"); mttyd.attach(other); onChat(other) }
-                })
+                }) }
                 else androidx.compose.animation.AnimatedContent(
                     tab, Modifier.fillMaxSize(), label = "homePage",
                     transitionSpec = { androidx.compose.animation.fadeIn(pageIn) togetherWith androidx.compose.animation.fadeOut(pageOut) },

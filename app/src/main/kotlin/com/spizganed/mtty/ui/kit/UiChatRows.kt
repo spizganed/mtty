@@ -72,6 +72,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.gestures.scrollBy
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -97,7 +98,11 @@ internal fun UiChatRows(
     // [shownItems] already went through steadyItems in UiChat.
     var kept by remember { mutableStateOf(shownItems) }
     if (current) SideEffect { kept = shownItems }
-    val items = if (current) shownItems else kept
+    // Rows that come while the chat slides in wait for the end of the slide, then fade in: to lay them out stops the motion.
+    val sliding = LocalSliding.current
+    var ready by remember(name) { mutableStateOf(shownItems.isNotEmpty()) }
+    LaunchedEffect(name) { snapshotFlow { sliding() }.first { !it }; ready = true }
+    val items = if (!ready) emptyList() else if (current) shownItems else kept
     MarkDrawn("switch:$name", "first rows drawn (${items.size})", attached == name && items.isNotEmpty())
     val list = state.uiScroll.list
     // Compact tool steps (Settings, Appearance): a run of two or more tool calls in a row shows as one capsule.

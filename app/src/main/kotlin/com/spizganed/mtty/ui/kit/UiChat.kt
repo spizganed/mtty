@@ -71,6 +71,12 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
 
+/** The last measured heights of the two bars of a chat: the guess of the next one. */
+private object BarHeights { var top = 104.dp; var bottom = 168.dp }
+
+/** True while the page of the caller still slides in. Rows that come during it wait for its end ([UiChatRows]). */
+internal val LocalSliding = androidx.compose.runtime.staticCompositionLocalOf<() -> Boolean> { { false } }
+
 /**
  * The chat screen of the Glass style. The chat is the content layer on
  * solid black and runs under the glass bars. The agent writes plain text with no bubble; the user's message is a quiet bubble;
@@ -150,8 +156,10 @@ fun UiChat(
     var pinned by state.uiScroll::pinned
     // The bars float over the list. Their measured heights pad the list, so the first and last rows are not under them.
     val density = androidx.compose.ui.platform.LocalDensity.current
-    var topBar by remember { mutableStateOf(104.dp) }
-    var bottomBar by remember { mutableStateOf(168.dp) }
+    // The first guess is the last measured height: a wrong guess composes the whole chat a second time while it slides in.
+    var topBar by remember { mutableStateOf(BarHeights.top) }
+    var bottomBar by remember { mutableStateOf(BarHeights.bottom) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { BarHeights.top = topBar; BarHeights.bottom = bottomBar } }
     val scrollScope = androidx.compose.runtime.rememberCoroutineScope()
     var usageOpen by remember { mutableStateOf(false) }
     // A send to a large chat whose prompt cache expired asks first (ColdCacheDialog). The answer holds for this expiry.
@@ -198,7 +206,9 @@ fun UiChat(
         ) { shown ->
             // The chat in front shares the rows of this screen (one steadyItems); a chat that slides out keeps its last rows.
             val shownSession = sessions.firstOrNull { it.name == shown.name }
-            CompositionLocalProvider(LocalHelpers provides helpers) { UiChatRows(
+            val outer = LocalSliding.current
+            val sliding = remember(outer) { { outer() || transition.currentState == androidx.compose.animation.EnterExitState.PreEnter } }
+            CompositionLocalProvider(LocalHelpers provides helpers, LocalSliding provides sliding) { UiChatRows(
                 mttyd, shown, attached, items, current = attached == shown.name && shown.name == name,
                 working.takeIf { attached == shown.name }, shownSession?.busy == true,
                 topBar, bottomBar, shownSession?.window,
