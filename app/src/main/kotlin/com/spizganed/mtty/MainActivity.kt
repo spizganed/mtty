@@ -539,7 +539,7 @@ private fun Main(
                 is Event.Cloned -> snackbar.showSnackbar("${e.name} cloned")
                 is Event.Reported -> snackbar.showSnackbar("Report saved: ${e.path}")
                 // App posts the notification. With the app in front, a chat that needs you and is not on screen says so here.
-                is Event.Alert -> if (e.kind == "waiting" && appContext.foreground && !appContext.unread.isShown(e.session)) launch {
+                is Event.Alert -> if (e.kind == "waiting" && appContext.foreground && !appContext.unread.isShown(e.session) && !(screen == Screen.Glass && uiChat == null && uiNewChat.value)) launch { // Home shows it as a card
                     val name = mttyd.sessions.value.firstOrNull { it.name == e.session }
                     if (snackbar.showSnackbar("${chatName(name, e.session)} needs you", actionLabel = "Open", withDismissAction = true) == androidx.compose.material3.SnackbarResult.ActionPerformed) openChat(e.session)
                 }

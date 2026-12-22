@@ -843,11 +843,10 @@ internal fun UiShell(
             val shown = if (newChat && chat == null) NEW_CHAT else chat
             val imeOpen = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
             val sessionNav = LocalSessionNav.current
-            var newChatDetails by remember { mutableStateOf(false) }
             var serversSubpage by remember { mutableStateOf(false) }
             LaunchedEffect(tab) { if (GLASS_TABS[tab].id != "servers") serversSubpage = false }
             val showBottomBar = AppTheme.bottomBar.value && !imeOpen && sessionNav != null &&
-                ((shown == NEW_CHAT && !newChatDetails) || isChat(shown) || (shown == null && tab != GLASS_SETTINGS_TAB && !(GLASS_TABS[tab].id == "servers" && serversSubpage)))
+                (shown == NEW_CHAT || isChat(shown) || (shown == null && tab != GLASS_SETTINGS_TAB && !(GLASS_TABS[tab].id == "servers" && serversSubpage)))
             val bottomBarPad = if (showBottomBar) UI_BOTTOM_BAR_HEIGHT else 0.dp
             androidx.compose.animation.AnimatedContent(
                 shown, Modifier.fillMaxSize(),
@@ -861,7 +860,7 @@ internal fun UiShell(
                 contentKey = { if (isChat(it)) CHAT_PAGE else it },
             ) { name ->
                 // Welcome is the root: its top-left button opens the menu drawer (onCancel), never a page under it.
-                if (name == NEW_CHAT) UiNewChat(mttyd, launch, sessions.map { it.path }.toSet(), onCancel = openMenu, bottomBarHeight = bottomBarPad, onDetailsChange = { newChatDetails = it }) { before = sessions.map { it.name }.toSet() }
+                if (name == NEW_CHAT) UiNewChat(mttyd, launch, sessions.map { it.path }.toSet(), onCancel = openMenu, bottomBarHeight = bottomBarPad, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }) { before = sessions.map { it.name }.toSet() }
                 else if (name != null) androidx.compose.runtime.CompositionLocalProvider(LocalSliding provides remember { { transition.currentState == androidx.compose.animation.EnterExitState.PreEnter } }) { UiChat(mttyd, window.of(name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, bottomBarHeight = bottomBarPad, onSwitch = { other, _ ->
                     // A shell has no chat: its tab opens its terminal.
                     if (noChat(sessions.firstOrNull { it.name == other })) onTerminal(other)
@@ -908,7 +907,7 @@ internal val UI_BOTTOM_BAR_HEIGHT = 60.dp
 /**
  * The bottom bar: four flat icons (Chat, Chats, Servers, Storage), a soft pill behind the active one. An open chat shows it too,
  * under the message box; [inChat] keeps the active tab tappable there (it leads out of the chat).
- * Hidden while the keyboard is open, in Settings, in Servers subpages and in All Options.
+ * Hidden while the keyboard is open, in Settings and in Servers subpages.
  */
 @Composable
 internal fun UiBottomBar(active: String?, nav: SessionNav, modifier: Modifier = Modifier, inChat: Boolean = false) {

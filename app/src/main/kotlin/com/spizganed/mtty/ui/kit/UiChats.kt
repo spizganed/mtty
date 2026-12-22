@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Terminal
@@ -70,11 +71,11 @@ import dev.chrisbanes.haze.hazeSource
 private val CONTINUE_AGENTS = listOf("claude", "opencode", "pi", "pimono", "codex", "hermes", "antigravity", "cursor", "grok", "deepseek")
 
 /**
- * The Chats page: the search, the pinned chats, the open chats ("Active"), then all earlier chats by day (History). A chat that
+ * The Chats page: the search, the pinned chats, the open chats ("Active"), then the chats that sleep. A chat that
  * is open shows only once. The search filters all of them by title, folder and agent; "codex: text" keeps one agent; 2 or more
  * letters also ask mttyd for chats whose messages hold the text.
  * An open row: a tap opens it, a swipe to the start pins it, a swipe to the end closes it, a hold opens its menu. An earlier
- * row: a tap resumes it, a hold opens its actions (Preview, Pin, Continue In, Copy Path, Remove from History).
+ * row: a tap resumes it, a hold opens its actions (Preview, Pin, Continue In, Copy Path, Hide).
  * [onStarted] runs when this page starts a new chat ("Continue with"): the home opens it when it shows up.
  */
 @Composable
@@ -90,7 +91,7 @@ fun UiChatList(
         mttyd.kill(s.name)
         val chat = s.chat
         if (snackbar != null) undoScope.launch {
-            val r = snackbar.showSnackbar(if (chat != null) "Chat closed" else "Shell closed", actionLabel = if (chat != null) "Undo" else null, withDismissAction = chat == null)
+            val r = snackbar.showSnackbar(if (chat != null) "The chat sleeps now" else "Shell closed", actionLabel = if (chat != null) "Wake" else null, withDismissAction = chat == null)
             if (r == androidx.compose.material3.SnackbarResult.ActionPerformed && chat != null)
                 onResume(HistoryEntry(chat, s.window, s.path, s.title, System.currentTimeMillis(), project = s.project))
         }
@@ -182,7 +183,7 @@ fun UiChatList(
                         UiButton("New Chat", icon = Icons.Rounded.Add, prominent = true, small = true) { nav.newChat() }
                     }
                     if (last != null) {
-                        UiButton("Resume", icon = Icons.Rounded.PlayArrow, small = true) { onResume(last) }
+                        UiButton("Last Chat", icon = Icons.Rounded.PlayArrow, small = true) { onResume(last) }
                     }
                     if (nav != null) {
                         UiButton("Shell", icon = Icons.Rounded.Terminal, small = true) { nav.newShell() }
@@ -201,11 +202,11 @@ fun UiChatList(
             text = {
                 Column {
                     UiRow("Preview", icon = Icons.Rounded.Visibility, copy = false) { held = null; preview = e }
-                    UiRow("Resume", icon = Icons.Rounded.PlayArrow, copy = false) { held = null; onResume(e) }
+                    UiRow("Open", icon = Icons.Rounded.PlayArrow, copy = false) { held = null; onResume(e) }
                     UiRow(if (e.id in pins) "Unpin" else "Pin", icon = Icons.Rounded.PushPin, copy = false) { held = null; app.pins.toggle(e.id) }
                     if (installed.any { it != e.harness }) UiRow("Continue with another agent", icon = Icons.AutoMirrored.Rounded.ArrowForward, copy = false) { held = null; continueOf = e }
                     UiRow("Copy Path", icon = Icons.Rounded.ContentCopy, copy = false) { held = null; clipboard.setText(androidx.compose.ui.text.AnnotatedString(e.cwd)) }
-                    UiRow("Remove from History", icon = Icons.Rounded.DeleteOutline, destructive = true) { held = null; mttyd.send("history-hide", "id" to e.id) }
+                    UiRow("Hide from the List", icon = Icons.Rounded.DeleteOutline, destructive = true) { held = null; mttyd.send("history-hide", "id" to e.id) }
                 }
             },
             confirm = { UiAlertButton("Cancel") { held = null } }, dismiss = null,
@@ -255,14 +256,14 @@ private fun SessionRow(
                 if (dir != SwipeToDismissBoxValue.Settled) {
                     val close = dir == SwipeToDismissBoxValue.EndToStart
                     Box(
-                        Modifier.fillMaxSize().clip(shape).background(if (close) MaterialTheme.colorScheme.error else p.accent),
+                        Modifier.fillMaxSize().clip(shape).background(if (close) (if (s.window == SHELL) MaterialTheme.colorScheme.error else p.control) else p.accent),
                         contentAlignment = if (close) Alignment.CenterEnd else Alignment.CenterStart,
                     ) {
                         Row(Modifier.padding(horizontal = UiTokens.margin), verticalAlignment = Alignment.CenterVertically) {
-                            val ink = if (close) MaterialTheme.colorScheme.onError else p.onAccent
-                            Icon(if (close) Icons.Rounded.Close else Icons.Rounded.PushPin, null, Modifier.size(20.dp), tint = ink)
+                            val ink = if (close) (if (s.window == SHELL) MaterialTheme.colorScheme.onError else p.label) else p.onAccent
+                            Icon(if (close) (if (s.window == SHELL) Icons.Rounded.Close else Icons.Rounded.Bedtime) else Icons.Rounded.PushPin, null, Modifier.size(20.dp), tint = ink)
                             Spacer(Modifier.width(6.dp))
-                            Text(if (close) "Close" else if (pinned) "Unpin" else "Pin", style = UiTokens.headline, color = ink)
+                            Text(if (close) (if (s.window == SHELL) "Close" else "Sleep") else if (pinned) "Unpin" else "Pin", style = UiTokens.headline, color = ink)
                         }
                     }
                 }
@@ -273,12 +274,12 @@ private fun SessionRow(
                 OpenChatCard(s, status, pinned = pinned, quote = s.reply?.takeIf { status != ChatStatus.NeedsYou && status != ChatStatus.Working }, onLongClick = { onMenu(true) }, onClick = onOpen)
             }
         }
-        // Apple: a context menu holds the actions of one item. "Close" removes the chat from the list; its history stays.
+        // Apple: a context menu holds the actions of one item. Sleep stops the agent; the chat stays in the list.
         UiDropdownMenu(menu, { onMenu(false) }) {
             UiMenuItem(if (pinned) "Unpin" else "Pin", Icons.Rounded.PushPin) { onMenu(false); onPin() }
             if (new) UiMenuItem("Mark as Read", Icons.Rounded.DoneAll) { onMenu(false); onRead() }
             UiMenuItem("Copy Path", Icons.Rounded.ContentCopy) { onMenu(false); onCopy() }
-            UiMenuItem("Close Chat", Icons.Rounded.Close, destructive = true) { onMenu(false); onClose() }
+            UiMenuItem(if (s.window == SHELL) "Close Shell" else "Put to Sleep", if (s.window == SHELL) Icons.Rounded.Close else Icons.Rounded.Bedtime, destructive = s.window == SHELL) { onMenu(false); onClose() }
         }
     }
     traceEnd()
@@ -318,7 +319,7 @@ private fun ChatPreview(mttyd: Mttyd, e: HistoryEntry, canContinue: Boolean, onC
             }
             Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(UiTokens.margin), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (canContinue) UiButton("Continue with…", Modifier.weight(1f), icon = Icons.AutoMirrored.Rounded.ArrowForward) { onContinue() }
-                UiButton("Resume", Modifier.weight(1f), icon = Icons.Rounded.PlayArrow, prominent = true) { onResume() }
+                UiButton("Open", Modifier.weight(1f), icon = Icons.Rounded.PlayArrow, prominent = true) { onResume() }
             }
         }
     }

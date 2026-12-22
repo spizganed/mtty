@@ -172,7 +172,7 @@ internal fun folderDetail(cwd: String, project: String?, group: String?): String
 }
 
 /**
- * The earlier chats in the Chats list. The chats that run outside mtty come first ("Running Elsewhere").
+ * The earlier chats in the Chats list. The chats that run outside mtty come first ("Running outside mtty").
  * With no search: one section for each project ([chatGroups]: newest first, "Linux System" last), with its [GROUP_CHATS] newest
  * chats and a row that shows all of them in place ([expanded], [onExpand]). Only the [GROUP_PREVIEW] newest projects show;
  * a last row shows the others.
@@ -192,7 +192,7 @@ internal fun LazyListScope.historyItems(
     // A pinned chat shows in Pinned on top, not here.
     val rows = s.byTime(pinned)
     val shown = rows.take(limit)
-    val sections = shown.groupBy { if (it.external) "Running Elsewhere" else historySection(it.modified, now) }
+    val sections = shown.groupBy { if (it.external) "Running outside mtty" else historySection(it.modified, now) }
     sections.forEach { (title, rowsOf) ->
         item(key = "s-$title") { HistoryHeader(p, title) }
         itemsIndexed(rowsOf, key = { _, e -> "${e.harness}:${e.id}" }) { _, e ->
@@ -222,14 +222,14 @@ internal const val GROUP_PREVIEW = 3
 /** The chats that a project section shows before its "Show All" row (the user: 2 are enough). */
 internal const val GROUP_CHATS = 2
 
-/** The earlier chats under "History", by project: a header, the [GROUP_CHATS] newest chats, and a row that shows or hides the rest. */
+/** The earlier chats, by project: a header, the [GROUP_CHATS] newest chats, and a row that shows or hides the rest. */
 private fun LazyListScope.groupedHistory(
     hg: HistoryGroups, p: UiTokens.Palette, now: Long, expanded: Set<String>, onExpand: (String) -> Unit,
     onResume: (HistoryEntry) -> Unit, onHold: (HistoryEntry) -> Unit,
 ) {
     val running = hg.running
     if (running.isNotEmpty()) {
-        item(key = "s-running") { HistoryHeader(p, "Running Elsewhere") }
+        item(key = "s-running") { HistoryHeader(p, "Running outside mtty") }
         itemsIndexed(running, key = { _, e -> "${e.harness}:${e.id}" }) { _, e -> HistoryRow(e, null, "Running", p, onResume, onHold) }
     }
     val earlier = hg.earlier

@@ -28,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Key
@@ -530,6 +531,6 @@ internal fun UiModels(
             row { UiRow("OpenCode Accounts", icon = Icons.Rounded.Key, chevron = true, onClick = onAccounts) }
         }
         // The same action as the long press in Chats (Apple: a context menu item also exists in the main interface).
-        UiGroup(footer = "Ends the agent. The chat stays in History.") { row { UiActionRow("Close Chat", icon = Icons.Rounded.Close, destructive = true, onClick = onClose) } }
+        UiGroup(footer = "The agent stops and frees memory. The chat stays in the list, and a tap wakes it.") { row { UiActionRow("Put to Sleep", icon = Icons.Rounded.Bedtime, onClick = onClose) } }
     }
 }

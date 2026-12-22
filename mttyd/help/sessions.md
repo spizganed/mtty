@@ -7,4 +7,4 @@
 - Background subagent permissions: when a background subagent needs tool approval, mtty shows a permission card in the chat (with the subagent label, tool, command, and reason) and sends a notification with Allow/Deny actions. An optional auto-deny timeout (off by default) in Settings denies unanswered subagent requests automatically after the configured minutes.
 - A chat runs either in chat only (no terminal) or as a plain terminal window. The Terminal button in a chat opens a shell in that folder; the chat stays chat only.
 - Scheduled chats: Settings, Scheduled chats starts a chat with a prompt at set times (once, daily, weekdays, every n hours). The list is `~/.config/mtty/schedules.json`. With the app closed, an alarm of the app starts them (exact with the Android permission "Alarms and reminders", else some minutes late). After a phone restart, open mtty once.
-- History lists earlier chats of every agent; the user resumes them there.
+- The Chats page lists every chat of every agent. A chat that is not in use sleeps; a tap wakes it.

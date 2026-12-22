@@ -38,7 +38,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - Controls and rows read at 16 sp (`body`), a bar title at 17, a top page title at 22. The chat text has its own size (15 sp times Chat text).
 
 ## Navigation
-- The app opens on the home screen (`UiNewChat`).
+- The app opens on the home screen (`UiNewChat`): up to three chats that need you, work or are done, then the greeting, then the message box. The folder pill opens every folder choice (branch, new project, GitHub), the agent pill every agent choice. There is no page with all options.
 - `UiFrame` is the frame of a page: a top page has the menu button, any other page a back button, with the title next to it.
 - The drawer (`SessionsDrawer`) is a floating panel: shortcuts the user picks, the chats, then Settings, Search and New Chat at the thumb.
 - The bottom bar (`UiBottomBar`) is off by default (Settings, Appearance). The keyboard, Settings, sheets and full screens hide it (`CoversBottomBar`).
@@ -61,6 +61,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 ## Chats and their state
 - One status for each open chat (`ChatStatus`): Needs you, Working, Failed, Done (not seen), At the limit, Idle. The drawer, the Chats page, the bar of the chat, a bubble and an alert all take it from there. Never word a state in a screen.
 - An open chat is a card (`OpenChatCard`) with a round face and a status ring. A past chat is one quiet line (`PastChatRow`). They never look alike.
+- There is one list of chats, and a tap on any of them opens it. A chat that is not in use sleeps: say "Put to sleep", "sleeps", "Wake", never "close", "history" or "resume". Only a shell closes.
 - A bubble is a main way to use the app: its icon carries the same status ring, its words are the state now.
 - An alert comes when no window in front shows the chat. It goes when it is not true any more. A turn that leaves helpers at work, or a queued message next, is not done.
 - The tool call that an approval holds back says "Waits for you", never "Running".

@@ -10,6 +10,7 @@ import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.height
@@ -311,7 +312,7 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                         .animateContentSize(UiMotion.settle()),
                 ) {
                     // An open chat is a card with its status, a past one a quiet line: the two never look alike.
-                    if (tabs.isEmpty()) { if (!searching) UiNote("No chat is open. Start one below.") }
+                    if (tabs.isEmpty()) { if (!searching) UiNote("Nothing runs now. Open a chat, or start one below.") }
                     else if (!searching) {
                         ChatsHeader("Open", active.size)
                         Column(verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) { active.forEach { s ->
@@ -319,7 +320,7 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                                 OpenChatCard(
                                     s, chatStatus(s, s.name in unread && s.name != current), current = s.name == current,
                                     trailing = if (nav == null) null else ({
-                                        DrawerClose(s.title.ifBlank { s.name }, armed == s.name) {
+                                        DrawerClose(s.title.ifBlank { s.name }, armed == s.name, s.window == SHELL) {
                                             if (armed == s.name) { armed = null; nav.close(s); if (s.name == current) close() } else armed = s.name
                                         }
                                     }),
@@ -444,17 +445,17 @@ private fun DrawerFoot(page: String?, nav: SessionNav, query: String, onQuery: (
 }
 
 /**
- * The close button of a drawer row. The first tap arms it: it turns red and says "Close". The second tap closes the session, so
+ * The button of a drawer row that puts the chat to sleep (a shell closes). The first tap arms it, the second does it, so
  * a stray tap does not end a working agent.
  */
 @Composable
-private fun DrawerClose(title: String, armed: Boolean, onClick: () -> Unit) {
+private fun DrawerClose(title: String, armed: Boolean, shell: Boolean, onClick: () -> Unit) {
     val p = uiPaletteOf()
     val ink by androidx.compose.animation.animateColorAsState(if (armed) MaterialTheme.colorScheme.error else p.secondary, UiMotion.fade(), label = "closeInk")
     Box(
         Modifier.pressScale().heightIn(min = UiTokens.hit).widthIn(min = UiTokens.hit).clip(Corners.pill)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = if (armed) "Tap again to close $title" else "Close $title" },
+            .semantics { contentDescription = if (shell) (if (armed) "Tap again to close $title" else "Close $title") else if (armed) "Tap again to put $title to sleep" else "Put $title to sleep" },
         contentAlignment = Alignment.Center,
     ) {
         val inSpec = UiMotion.fade<Float>()
@@ -462,8 +463,8 @@ private fun DrawerClose(title: String, armed: Boolean, onClick: () -> Unit) {
         androidx.compose.animation.AnimatedContent(armed, label = "closeArm", transitionSpec = {
             androidx.compose.animation.fadeIn(inSpec) togetherWith androidx.compose.animation.fadeOut(outSpec) using androidx.compose.animation.SizeTransform(clip = false)
         }) { on ->
-            if (on) Text("Close", Modifier.padding(horizontal = 8.dp), style = UiTokens.footnote, color = ink)
-            else Icon(Icons.Rounded.Close, null, Modifier.size(20.dp), tint = ink)
+            if (on) Text(if (shell) "Close" else "Sleep", Modifier.padding(horizontal = 8.dp), style = UiTokens.footnote, color = ink)
+            else Icon(if (shell) Icons.Rounded.Close else Icons.Rounded.Bedtime, null, Modifier.size(20.dp), tint = ink)
         }
     }
 }
@@ -532,7 +533,7 @@ internal fun UiTerminalBar(
         sub = sub, subColor = if (!connected) MaterialTheme.colorScheme.error else statusColor(status),
         brand = harness?.let(::brandOfHarness), titleLabel = "Chat options", onTitle = { menu = true },
         tabs = sessions, current = session?.name, onTab = onTab,
-        menu = { SessionMenu(menu, { menu = false }, if (harness != null) "Close Chat" else "Close Shell", onClose, onSearch) },
+        menu = { SessionMenu(menu, { menu = false }, if (harness != null) "Put to Sleep" else "Close Shell", onClose, onSearch) },
     ) {
         // A bubble: the cat opens the app on this session (as in the bubble chat), before the usage ring.
         if (onOpenApp != null) UiOpenAppButton(onOpenApp)
