@@ -448,8 +448,9 @@ internal fun UiModels(
                 AgentStrip(
                     listOf(AgentChipItem(window, agentLabel(window))) + others.map { AgentChipItem(it.id, it.name) },
                     window,
-                    Modifier.padding(bottom = UiTokens.gap),
+                    Modifier.padding(bottom = 6.dp),
                 ) { onMove(it) }
+                Text("Another agent starts a new chat with the messages of this one. This one stays.", Modifier.padding(start = UiTokens.margin, end = UiTokens.margin, bottom = UiTokens.gap), style = UiTokens.caption1, color = p.secondary)
             }
             if (models == null) {
                 UiNote("Loading")
@@ -514,9 +515,9 @@ internal fun UiModels(
         }
         // Go on with another installed agent: the new chat gets this chat as its first message (Handoff.kt).
         if (onMove != null && others.isNotEmpty()) {
-            UiGroup(footer = "A new chat starts in this folder with the messages of this one. This chat stays open.".takeIf { part == "move" }) {
+            UiGroup(footer = "A new chat starts in this folder with the messages of this one. This one stays.".takeIf { part == "move" }) {
                 row {
-                    UiExpandRow("Continue With Another Agent", null, part == "move", { toggle("move") }, Icons.Rounded.SwapHoriz) {
+                    UiExpandRow("Continue with another agent", null, part == "move", { toggle("move") }, Icons.Rounded.SwapHoriz) {
                         others.forEach { a ->
                             UiRow(a.name, copy = false, leading = brandOfHarness(a.id)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 22.dp) } }) { onMove(a.id) }
                         }

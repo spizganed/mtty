@@ -66,7 +66,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.hazeSource
 
-/** The agents that "Continue in" offers, in the order of New Chat. */
+/** The agents that "Continue with" offers, in the order of New Chat. */
 private val CONTINUE_AGENTS = listOf("claude", "opencode", "pi", "pimono", "codex", "hermes", "antigravity", "cursor", "grok", "deepseek")
 
 /**
@@ -75,7 +75,7 @@ private val CONTINUE_AGENTS = listOf("claude", "opencode", "pi", "pimono", "code
  * letters also ask mttyd for chats whose messages hold the text.
  * An open row: a tap opens it, a swipe to the start pins it, a swipe to the end closes it, a hold opens its menu. An earlier
  * row: a tap resumes it, a hold opens its actions (Preview, Pin, Continue In, Copy Path, Remove from History).
- * [onStarted] runs when this page starts a new chat ("Continue In"): the home opens it when it shows up.
+ * [onStarted] runs when this page starts a new chat ("Continue with"): the home opens it when it shows up.
  */
 @Composable
 fun UiChatList(
@@ -203,7 +203,7 @@ fun UiChatList(
                     UiRow("Preview", icon = Icons.Rounded.Visibility, copy = false) { held = null; preview = e }
                     UiRow("Resume", icon = Icons.Rounded.PlayArrow, copy = false) { held = null; onResume(e) }
                     UiRow(if (e.id in pins) "Unpin" else "Pin", icon = Icons.Rounded.PushPin, copy = false) { held = null; app.pins.toggle(e.id) }
-                    if (installed.any { it != e.harness }) UiRow("Continue In Another Agent", icon = Icons.AutoMirrored.Rounded.ArrowForward, copy = false) { held = null; continueOf = e }
+                    if (installed.any { it != e.harness }) UiRow("Continue with another agent", icon = Icons.AutoMirrored.Rounded.ArrowForward, copy = false) { held = null; continueOf = e }
                     UiRow("Copy Path", icon = Icons.Rounded.ContentCopy, copy = false) { held = null; clipboard.setText(androidx.compose.ui.text.AnnotatedString(e.cwd)) }
                     UiRow("Remove from History", icon = Icons.Rounded.DeleteOutline, destructive = true) { held = null; mttyd.send("history-hide", "id" to e.id) }
                 }
@@ -317,7 +317,7 @@ private fun ChatPreview(mttyd: Mttyd, e: HistoryEntry, canContinue: Boolean, onC
                 }
             }
             Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(UiTokens.margin), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (canContinue) UiButton("Continue In…", Modifier.weight(1f), icon = Icons.AutoMirrored.Rounded.ArrowForward) { onContinue() }
+                if (canContinue) UiButton("Continue with…", Modifier.weight(1f), icon = Icons.AutoMirrored.Rounded.ArrowForward) { onContinue() }
                 UiButton("Resume", Modifier.weight(1f), icon = Icons.Rounded.PlayArrow, prominent = true) { onResume() }
             }
         }
@@ -325,7 +325,7 @@ private fun ChatPreview(mttyd: Mttyd, e: HistoryEntry, canContinue: Boolean, onC
 }
 
 /**
- * The agent picker of "Continue In": a tap starts a new chat of that agent in the folder of [e], with the messages of [e] as its
+ * The agent picker of "Continue with": a tap starts a new chat of that agent in the folder of [e], with the messages of [e] as its
  * first message ([handoffPrompt]). It asks mttyd for the messages first (`history-peek`). [onDone] gets true when a chat started.
  */
 @Composable
@@ -344,10 +344,10 @@ private fun ContinueIn(mttyd: Mttyd, e: HistoryEntry, agents: List<String>, onDo
         onDone(true)
     }
     UiAlert(
-        onDismiss = { onDone(false) }, title = { Text("Continue In") },
+        onDismiss = { onDone(false) }, title = { Text("Continue with") },
         text = {
             Column {
-                Text("A new chat starts in ${historyFolder(e.cwd)} with the messages of this chat.", style = UiTokens.footnote, color = uiPaletteOf().secondary)
+                Text("A new chat starts in ${historyFolder(e.cwd)} with the messages of this one. This one stays.", style = UiTokens.footnote, color = uiPaletteOf().secondary)
                 agents.forEach { a ->
                     UiRow(
                         harnessLabel(a), copy = false, enabled = picked == null,

@@ -148,6 +148,24 @@ internal fun UiComposer(
                 }
             }
         }
+        // "@" and an agent: that agent helps with the message. The notes of mttyd tell the agent of the chat to hand it over (mtty-delegate).
+        val agents by mttyd.agentSetup.agents.collectAsState()
+        val typed = draft.substringAfterLast(' ').substringAfterLast('\n')
+        val helpers = if (typed.startsWith("@") && session?.window != SHELL) agents.filter { it.installed && it.id in HELPER_AGENTS && it.id != session?.window && it.name.replace(" ", "").startsWith(typed.drop(1), true) } else emptyList()
+        AnimatedVisibility(helpers.isNotEmpty(), enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade())) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                helpers.forEach { a ->
+                    Row(
+                        Modifier.pressScale(UiMotion.PRESS_PILL).clip(Corners.pill).background(p.label.copy(alpha = 0.12f)).clickable { draft = draft.dropLast(typed.length) + "@${a.name.replace(" ", "")} " }
+                            .heightIn(min = UiTokens.chip).padding(horizontal = UiTokens.gap),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        AgentMark(a.id, p.label, 16.dp)
+                        Text(a.name, style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+                    }
+                }
+            }
+        }
         // The message box, after the Claude app: one glass card, always two rows: the field on top, and a row under it with +, the
         // model pill (model, effort, permission mode) and the buttons.
         val busy = working != null || session?.busy == true
@@ -433,3 +451,6 @@ private const val STREAM_UPLOAD_MAX = 512L * 1024 * 1024
 
 /** The prefix that mttyd puts before an uploaded file name (mttyd `chat/mod.rs`, `upload`). */
 private val UPLOAD_PREFIX = Regex("^[0-9a-f]{6}-")
+
+/** The agents that `mtty-delegate` can run as a helper. */
+private val HELPER_AGENTS = setOf("claude", "codex", "opencode", "antigravity", "pi", "pimono", "hermes")

@@ -196,14 +196,14 @@ private fun NotificationSettings(launch: LaunchPrefs, mttyd: Mttyd) {
     var timeoutMins by remember { mutableStateOf(prefs.getInt("subagent_perm_timeout_mins", 0)) }
     val timeoutOptions = listOf(0 to "Off", 2 to "2 min", 5 to "5 min", 10 to "10 min")
     val selectedTimeout = timeoutOptions.firstOrNull { it.first == timeoutMins }?.second ?: "Off"
-    UiGroup(header = "Subagent approvals") {
+    UiGroup(header = "Helpers") {
         row {
             UiChoiceRow(
-                "Auto-deny subagent prompts",
+                "Say no for helpers that wait too long",
                 I.Schedule,
                 timeoutOptions.map { it.second },
                 selectedTimeout,
-                detail = "Automatically denies a waiting subagent prompt with 'the user did not answer'.",
+                detail = "A helper that waits for your answer gets a no after this time.",
             ) { label ->
                 val mins = timeoutOptions.firstOrNull { it.second == label }?.first ?: 0
                 timeoutMins = mins

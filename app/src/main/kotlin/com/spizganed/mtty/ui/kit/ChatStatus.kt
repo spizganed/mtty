@@ -15,6 +15,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -100,6 +101,17 @@ internal fun statusColor(status: ChatStatus): Color {
 @Composable
 internal fun ChatFace(harness: String, path: String?, status: ChatStatus, size: Dp = 40.dp) {
     val p = uiPaletteOf()
+    StatusRing(status, size) {
+        Box(Modifier.size(size - 8.dp).clip(CircleShape).background(p.label.copy(alpha = 0.07f)), contentAlignment = Alignment.Center) { AgentMark(harness, p.label, size * 0.45f) }
+        // The project at the corner, as Android puts the app on a bubble.
+        Box(Modifier.align(Alignment.BottomEnd)) { ProjectIconAt(path, size * 0.4f) }
+    }
+}
+
+/** The status as a ring round [content]: an arc that turns while it works, else a full ring in the status colour. Idle: no ring. */
+@Composable
+internal fun StatusRing(status: ChatStatus, size: Dp, content: @Composable BoxScope.() -> Unit) {
+    val p = uiPaletteOf()
     val ring by animateColorAsState(if (status == ChatStatus.Idle) p.label.copy(alpha = 0f) else if (status == ChatStatus.Working) p.accent else statusColor(status), UiMotion.fade(), label = "ring")
     val turn = if (status == ChatStatus.Working && !Motion.reduced())
         rememberInfiniteTransition(label = "face").animateFloat(0f, 360f, infiniteRepeatable(tween(Motion.PULSE, easing = LinearEasing)), label = "faceTurn") else null
@@ -113,9 +125,7 @@ internal fun ChatFace(harness: String, path: String?, status: ChatStatus, size: 
                 drawArc(ring, turn?.value ?: -90f, 100f, false, at, area, style = Stroke(w, cap = StrokeCap.Round))
             } else drawArc(ring, 0f, 360f, false, at, area, style = Stroke(w))
         }
-        Box(Modifier.size(size - 8.dp).clip(CircleShape).background(p.label.copy(alpha = 0.07f)), contentAlignment = Alignment.Center) { AgentMark(harness, p.label, size * 0.45f) }
-        // The project at the corner, as Android puts the app on a bubble.
-        Box(Modifier.align(Alignment.BottomEnd)) { ProjectIconAt(path, size * 0.4f) }
+        content()
     }
 }
 

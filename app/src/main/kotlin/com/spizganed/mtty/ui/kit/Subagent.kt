@@ -30,7 +30,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.SmartToy
@@ -53,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -157,6 +160,72 @@ internal fun sessionSubagents(items: List<ChatItem>, delegates: List<DelegateRun
     return working + finished
 }
 
+/** The helpers of the chat on screen, by tool id, and the agent that hands work over. */
+class Helpers(val from: String?, list: List<SubagentEntry>) {
+    val byTool = list.associateBy { it.tool.id }
+}
+
+val LocalHelpers = androidx.compose.runtime.staticCompositionLocalOf { Helpers(null, emptyList()) }
+
+internal fun helperStatus(e: SubagentEntry) = if (e.working) ChatStatus.Working else if (e.error) ChatStatus.Failed else ChatStatus.Done
+
+/** The first line of what a helper answered, without the marker line of `mtty-delegate` and markdown signs. */
+internal fun helperAnswer(result: String?): String? = result?.lineSequence()?.map { it.trim().trimStart('#', '*', '-', '>', ' ').replace("**", "").replace("`", "") }
+    ?.firstOrNull { it.isNotEmpty() && !it.startsWith("[mtty-delegate:") }
+
+/**
+ * Work that the agent handed to a helper, as a card and not a tool row: the mark of the agent, an arrow, the mark of the helper in its
+ * status ring, the task, and what it does or answered. A tap opens the work of the helper as a chat ([SubagentScreen]).
+ */
+@Composable
+internal fun HandOverCard(item: ChatItem.Tool) {
+    val p = uiPaletteOf()
+    val helpers = LocalHelpers.current
+    val entry = helpers.byTool[item.id] ?: SubagentEntry(item, subagentWorking(item, emptySet()), item.error)
+    val t = entry.tool
+    val status = helperStatus(entry)
+    var open by remember(item.id) { mutableStateOf(false) }
+    if (open) SubagentScreen(t) { open = false }
+    val shape = RoundedCornerShape(UiTokens.groupRadius)
+    val who = t.harness?.let(::harnessLabel) ?: "Helper"
+    Row(
+        Modifier.pressScale(UiMotion.PRESS_CARD).fillMaxWidth(LocalCardWidth.current).clip(shape).background(p.group).border(1.dp, p.edge, shape)
+            .clickable(role = Role.Button, onClickLabel = "Open the work of $who") { open = true }.padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            helpers.from?.let { SubagentMark(it, p.secondary, 18.dp) }
+            Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.size(14.dp), tint = p.secondary)
+            StatusRing(status, 34.dp) { SubagentMark(t.harness, p.label, 18.dp) }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(subagentTitle(t).ifBlank { who }, style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row {
+                UiSwapText(if (status == ChatStatus.Failed) "Failed" else if (status == ChatStatus.Working) "Working" else "Done", UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), statusColor(status))
+                Text(" · " + subagentMeta(t.harness, t.model, t.effort).ifEmpty { who }, style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (!entry.working) helperAnswer(t.result)?.let { Text(it, Modifier.padding(top = 2.dp), style = UiTokens.footnote, color = p.label.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        }
+        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp), tint = p.secondary)
+    }
+}
+
+/** The helpers that work now, over the message box: one mark for each in its ring, and how many. A tap opens them. */
+@Composable
+internal fun TeamPill(helpers: List<SubagentEntry>, modifier: Modifier, onClick: () -> Unit) {
+    val p = uiPaletteOf()
+    val n = helpers.count { it.working }
+    Row(
+        modifier.clickable(role = Role.Button, onClickLabel = "Show the helpers", onClick = onClick).padding(start = 6.dp, end = Space.md),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        helpers.filter { it.working }.take(TEAM_MARKS).forEach { StatusRing(helperStatus(it), 26.dp) { SubagentMark(it.tool.harness, p.label, 14.dp) } }
+        UiSwapText(if (n == 1) "1 helper works" else "$n helpers work", UiTokens.footnote, p.label)
+    }
+}
+
+private const val TEAM_MARKS = 4
+
 /**
  * All subagents of a chat (working and finished): a small glass dialog with one row each (a tap opens it,
  * [SubagentScreen]). Each row: the state ([SubagentStatus]), the title, and the agent and model marks with model and effort.
@@ -168,9 +237,9 @@ fun SubagentsDialog(subagents: List<SubagentEntry>, onPick: (ChatItem.Tool) -> U
     val workingCount = subagents.count { it.working }
     val doneCount = subagents.size - workingCount
     val title = when {
-        workingCount > 0 && doneCount == 0 -> if (workingCount == 1) "1 Subagent Working" else "$workingCount Subagents Working"
-        workingCount > 0 -> "$workingCount Working · $doneCount Done"
-        else -> if (subagents.size == 1) "1 Subagent" else "${subagents.size} Subagents"
+        workingCount > 0 && doneCount == 0 -> if (workingCount == 1) "1 helper works" else "$workingCount helpers work"
+        workingCount > 0 -> "$workingCount working, $doneCount done"
+        else -> if (subagents.size == 1) "1 helper" else "${subagents.size} helpers"
     }
     UiAlert(
         onDismiss = onClose, title = { Text(title) },
@@ -179,7 +248,7 @@ fun SubagentsDialog(subagents: List<SubagentEntry>, onPick: (ChatItem.Tool) -> U
                 subagents.forEach { entry ->
                     val t = entry.tool
                     UiRow(
-                        subagentTitle(t).ifBlank { "Subagent" },
+                        subagentTitle(t).ifBlank { "Helper" },
                         detail = subagentMeta(t.harness, t.model, t.effort).ifEmpty { null },
                         leading = { SubagentStatus(entry) },
                         chevron = true, copy = false,
@@ -277,8 +346,8 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                 item(key = "numbers") { UiReveal(details && steps?.stats != null) { steps?.stats?.let { Box(Modifier.padding(start = UiTokens.margin)) { SubagentStatsLine(it, steps.done, p.secondary) } } } }
                 when {
                     steps == null -> item(key = "loading") { Box(uiItem().fillMaxWidth(), contentAlignment = Alignment.Center) { WorkingSpinner() } }
-                    !steps.found -> item(key = "none") { Box(uiItem()) { UiNote("No steps for this subagent yet. They show once the subagent starts.") } }
-                    rows.isEmpty() -> item(key = "empty") { Box(uiItem()) { UiNote("The subagent has no steps yet.") } }
+                    !steps.found -> item(key = "none") { Box(uiItem()) { UiNote("No steps yet. They show once the helper starts.") } }
+                    rows.isEmpty() -> item(key = "empty") { Box(uiItem()) { UiNote("The helper has no steps yet.") } }
                     else -> items(rows, key = { it.key }) { item ->
                         Box(uiItem()) {
                             ChatTextScale { runs[item.key]?.let { UiToolRun(it, p) } ?: UiChatItem(item, p, mttyd, readAloud = if (item is ChatItem.Reply) readAloud else ReadAloud.Off) }
@@ -297,17 +366,17 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
             // The top bar of the chat that started it: the same capsule (UiSessionTop), back on the leading side.
             // Shows one agent CLI brand mark, then model and effort, in the subtitle. Tap capsule for full numbers.
             UiSessionTop(
-                title = steps?.title?.takeIf { steps.found } ?: summary(tool, null).ifBlank { "Subagent" },
+                title = steps?.title?.takeIf { steps.found } ?: summary(tool, null).ifBlank { "Helper" },
                 sub = listOfNotNull(meta.ifEmpty { null }, state).joinToString(" · "),
                 subColor = p.secondary,
                 brand = harness?.let(::brandOfHarness),
-                titleLabel = "Subagent numbers", onTitle = { details = !details },
+                titleLabel = "Numbers of this helper", onTitle = { details = !details },
                 tabs = emptyList(), current = null, onTab = null,
                 modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
             ) {
                 val stopId = steps?.delegateId ?: tool.delegateId
                 if (stopId != null && steps?.done != true) {
-                    UiIconButton(Icons.Rounded.Stop, "Stop subagent", { mttyd.stopSubagent(stopId) }, tint = MaterialTheme.colorScheme.error)
+                    UiIconButton(Icons.Rounded.Stop, "Stop this helper", { mttyd.stopSubagent(stopId) }, tint = MaterialTheme.colorScheme.error)
                 }
             }
             UiReveal(shells.isNotEmpty(), Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(horizontal = UiTokens.margin, vertical = UiTokens.gap)) {

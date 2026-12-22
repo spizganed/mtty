@@ -60,6 +60,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -232,6 +233,9 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
     var flung by remember { mutableStateOf(0f) }
     val leave = UiMotion.drawerClose<Float>()
     FadeDialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), exit = { slide.animateTo(-1f, leave, initialVelocity = flung) }, inWindow = true) { close ->
+        // An alert or a bubble opened another chat under the drawer: it leaves the way.
+        val opened = remember { current }
+        LaunchedEffect(current) { if (current != opened) close() }
         val p = uiPaletteOf()
         val enter = UiMotion.settle<Float>()
         // The drawer takes the focus away from a field, so the keyboard closes.

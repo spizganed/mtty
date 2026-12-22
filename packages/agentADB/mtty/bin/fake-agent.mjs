@@ -5,8 +5,10 @@
 //   ask        an approval to delete files (each "ask" one more)       askedit   an approval to change a file
 //   slow N     a command that runs N seconds                            quiet N   N seconds with no sign of life
 //   edit       an edit with a diff                                      fail      the turn ends with an error
+//   help N     N real helpers at once: `mtty-delegate opencode`, on the free default model
 // Every turn ends with a reply that names the answers.
 import readline from 'node:readline';
+import { exec } from 'node:child_process';
 
 if (process.argv.includes('--version')) { console.log('0.0.0-fake'); process.exit(0); }
 
@@ -49,6 +51,13 @@ async function turn(sessionId, text) {
       await wait(400);
       c.end('completed', 'ok');
       did.push('edited notes.txt');
+    } else if (words[i] === 'help') {
+      await Promise.all(Array.from({ length: Number(words[i + 1]) || 1 }, (_, k) => new Promise((done) => {
+        const command = `mtty-delegate opencode --role "Check the design ${k + 1}" "Run sleep 5 in a shell, then reply with one short sentence about the colour of the sky."`;
+        const c = call(command, 'execute', { command });
+        exec(command, (e, stdout, stderr) => { c.end(e ? 'failed' : 'completed', stdout || stderr); done(); });
+      })));
+      did.push('got help');
     } else if (words[i] === 'fail') throw new Error('The fake agent failed, as you asked.');
   }
   for (const part of `Done. ${did.join(', ') || `You said: ${text}`}.`.match(/\S+\s*/g)) { say(part); await wait(40); }

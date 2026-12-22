@@ -424,7 +424,7 @@ internal fun UiChatItem(
             } }
         }
         // A new call pops in, as a new bubble does.
-        is ChatItem.Tool -> Box(Modifier.popIn(popped)) { planSteps(item)?.let { UiPlanCard(it, p) } ?: UiToolCapsule(item, p, held) }
+        is ChatItem.Tool -> Box(Modifier.popIn(popped)) { planSteps(item)?.let { UiPlanCard(it, p) } ?: if (item.subagent) HandOverCard(item) else UiToolCapsule(item, p, held) }
         is ChatItem.Failure -> Text(item.text, style = UiTokens.subhead, color = Color(0xFFFF453A))
         // A system line (a recap, a finished task, a scheduled prompt): a full message, in grey text, so it reads whole.
         // A short line (a finished task) is a small grey caption, not a bubble. A recap or a long text reads whole, as below.

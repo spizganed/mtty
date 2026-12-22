@@ -84,8 +84,6 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
     val pic = pictureOf(item)
     // A Read of a picture starts open, so the picture shows at once (the user asked); closed, a thumbnail stays.
     var open by remember(item.id) { mutableStateOf(pic != null) }
-    var steps by remember(item.id) { mutableStateOf(false) }
-    if (steps) SubagentScreen(item) { steps = false }
     val error = MaterialTheme.colorScheme.error
     Column(
         Modifier.pressScale(if (open) UiMotion.PRESS_CARD else UiMotion.PRESS_PILL).animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse()).clip(RoundedCornerShape(if (open) UiTokens.groupRadius else 50.dp)).background(p.label.copy(alpha = 0.08f))
@@ -97,12 +95,10 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
             Modifier.clickable(role = Role.Button, onClickLabel = if (open) "Close the tool call" else "Open the tool call") { open = !open },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (item.subagent && item.harness != null) SubagentBadge(item.harness, p)
-            else ToolBadge(if (isMonitorTool(item)) Icons.Rounded.Visibility else toolIcon(item.name), p)
-            val plain = AppTheme.stepWords == StepWords.Plain && !item.subagent
-            val title = if (item.subagent && item.harness != null) harnessLabel(item.harness) else if (plain) (if (held) "Waits for you" else toolPhrase(item)) else item.name
-            val meta = if (item.subagent) subagentMeta(null, item.model, item.effort) else ""
-            val collapsed = listOfNotNull((if (plain) plainDetail(item) else summary(item, null)).ifBlank { null }, meta.ifBlank { null }).joinToString(" · ")
+            ToolBadge(if (isMonitorTool(item)) Icons.Rounded.Visibility else toolIcon(item.name), p)
+            val plain = AppTheme.stepWords == StepWords.Plain
+            val title = if (plain) (if (held) "Waits for you" else toolPhrase(item)) else item.name
+            val collapsed = if (plain) plainDetail(item) else summary(item, null)
             // The words may be long ("Reading a_long_name.kt"): they give way before the state mark.
             UiSwapText(title, UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), p.label, if (collapsed.isEmpty() || open) Modifier.weight(1f, fill = false) else Modifier)
             if (!open && collapsed.isNotEmpty()) Text(collapsed, Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -116,21 +112,17 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
             var longRunning by remember(item.id, item.ts) {
                 mutableStateOf(item.ts != null && System.currentTimeMillis() - item.ts >= LONG_TOOL_MS)
             }
-            if (!monitorOrCron && !item.subagent && toolRunning(item) && item.ts != null && !longRunning) {
+            if (!monitorOrCron && toolRunning(item) && item.ts != null && !longRunning) {
                 androidx.compose.runtime.LaunchedEffect(item.id, item.ts) {
                     val wait = (item.ts + LONG_TOOL_MS - System.currentTimeMillis()).coerceAtLeast(0L)
                     kotlinx.coroutines.delay(wait)
                     longRunning = true
                 }
             }
-            if (!held && toolRunning(item) && !item.subagent && (monitorOrCron || longRunning)) UiTaskClock(item, p)
+            if (!held && toolRunning(item) && (monitorOrCron || longRunning)) UiTaskClock(item, p)
             ToolState(toolRunning(item), item.error, open, p, held)
         }
         if (open) {
-            if (item.subagent) {
-                val meta = subagentMeta(item.harness, item.model, item.effort)
-                if (meta.isNotEmpty()) Text(meta, Modifier.padding(top = 6.dp), style = UiTokens.caption1, color = p.secondary)
-            }
             val mono = UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
             // An edit shows its change as a diff; the other fields stay as text.
             val edit = editTexts(item)
@@ -148,8 +140,6 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
             Box(Modifier.padding(bottom = 4.dp)) {
                 ToolInset(item.result?.take(TOOL_TEXT_MAX)?.ifBlank { "No output" } ?: "Running", mono, if (item.error) error else p.label, p)
             }
-            // A subagent has its own steps: they open as a chat of their own.
-            if (item.subagent) UiButton("Show Steps", Modifier.padding(top = 8.dp, bottom = 4.dp)) { steps = true }
         }
     }
 }
@@ -159,14 +149,6 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
 private fun ToolBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, p: UiTokens.Palette) {
     Box(Modifier.size(UiTokens.toolBadge).clip(CircleShape).background(p.label.copy(alpha = UiTokens.TINT)), contentAlignment = Alignment.Center) {
         Icon(icon, null, Modifier.size(UiTokens.toolIcon), tint = p.label)
-    }
-}
-
-/** Round badge showing the harness brand icon (or dedicated subagent icon) for a subagent tool call. */
-@Composable
-private fun SubagentBadge(harness: String, p: UiTokens.Palette) {
-    Box(Modifier.size(UiTokens.toolBadge).clip(CircleShape).background(p.label.copy(alpha = UiTokens.TINT)), contentAlignment = Alignment.Center) {
-        SubagentMark(harness, p.label, UiTokens.toolIcon)
     }
 }
 
@@ -599,7 +581,7 @@ internal fun toolRuns(items: List<ChatItem>, compact: Boolean): Map<String, List
     var run = mutableListOf<ChatItem>()
     fun close() { if (run.size >= 2 && run.any { it is ChatItem.Tool }) out[run.first().key] = run; run = mutableListOf() }
     for (item in items) {
-        if ((item is ChatItem.Tool && planSteps(item) == null) || item is ChatItem.Thinking) run += item
+        if ((item is ChatItem.Tool && !item.subagent && planSteps(item) == null) || item is ChatItem.Thinking) run += item
         else close()
     }
     close()

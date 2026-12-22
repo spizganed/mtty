@@ -182,12 +182,13 @@ fun UiChat(
     CompositionLocalProvider(LocalMttyd provides mttyd, LocalOpenImage provides openImage, androidx.compose.ui.platform.LocalUriHandler provides rememberFileLinks(mttyd, session?.path), LocalDrawerOpen provides drawerOpen) {
     // The keyboard shrinks the whole screen, so the height of the bars does not change while it opens.
     Box(Modifier.fillMaxSize().background(p.content).imePadding().drawerSwipe(enabled = onSwitch != null) { drawerOpen.value = true }) {
-        // All subagents used in this session (native + cross-harness delegates). The button stays visible once any subagent ran;
-        // the badge shows only the count of subagents currently working.
+        // The helpers of this chat: native subagents and the agents of mtty-delegate.
         val delegates by mttyd.delegates.collectAsState()
         val subagents = remember(items, delegates) { sessionSubagents(items, delegates) }
+        val helpers = remember(subagents, session?.window) { Helpers(session?.window, subagents) }
         val workingSubagents = remember(subagents) { subagents.count { it.working } }
         var subagentsOpen by remember(name) { mutableStateOf(false) }
+        val openHelpers = { if (subagents.size == 1) subagentOpen = subagents.first().tool else subagentsOpen = true }
         // One bar and one composer for every chat: a switch slides only the list. The order of the tabs gives the side.
         val order = sessions.map { it.name }
         androidx.compose.animation.AnimatedContent(
@@ -197,16 +198,14 @@ fun UiChat(
         ) { shown ->
             // The chat in front shares the rows of this screen (one steadyItems); a chat that slides out keeps its last rows.
             val shownSession = sessions.firstOrNull { it.name == shown.name }
-            UiChatRows(
+            CompositionLocalProvider(LocalHelpers provides helpers) { UiChatRows(
                 mttyd, shown, attached, items, current = attached == shown.name && shown.name == name,
                 working.takeIf { attached == shown.name }, shownSession?.busy == true,
                 topBar, bottomBar, shownSession?.window,
                 pendingApproval = shownSession?.prompt != null,
                 workingSubagents = if (attached == shown.name) workingSubagents else 0,
-                onOpenSubagents = if (attached == shown.name && subagents.isNotEmpty()) {
-                    { if (subagents.size == 1) subagentOpen = subagents.first().tool else subagentsOpen = true }
-                } else null,
-            )
+                onOpenSubagents = openHelpers.takeIf { attached == shown.name && subagents.isNotEmpty() },
+            ) }
         }
         // Scrolled up: a button above the composer goes back to the newest message and pins the chat again.
         val canScrollForward by remember(list) { androidx.compose.runtime.derivedStateOf { list.canScrollForward } }
@@ -269,34 +268,12 @@ fun UiChat(
                         if (liveServers.size > 1) UiCountBadge(liveServers.size)
                     }
                 }
-                // Subagents used in this session: the last button of the bar, at the right edge. Stays visible after they finish so
-                // the user can inspect what they did; the badge shows the count only while subagents are working.
+                // The helpers of this chat, once none of them works: while they work, the team pill over the message box shows them.
                 AnimatedVisibility(
-                    subagents.isNotEmpty(),
+                    subagents.isNotEmpty() && workingSubagents == 0,
                     enter = fadeIn(UiMotion.fade()) + androidx.compose.animation.expandHorizontally(UiMotion.settle()),
                     exit = fadeOut(UiMotion.fade()) + androidx.compose.animation.shrinkHorizontally(UiMotion.collapse()),
-                ) {
-                    val label = when {
-                        workingSubagents == 1 -> "1 subagent working"
-                        workingSubagents > 1 -> "$workingSubagents subagents working"
-                        subagents.size == 1 -> "Open the subagent"
-                        else -> "Subagents: ${subagents.size} done"
-                    }
-                    val subPulse = if (workingSubagents > 0 && !Motion.reduced()) {
-                        androidx.compose.animation.core.rememberInfiniteTransition(label = "subPulse").animateFloat(
-                            0.90f, 1.06f,
-                            androidx.compose.animation.core.infiniteRepeatable(
-                                androidx.compose.animation.core.tween(850),
-                                androidx.compose.animation.core.RepeatMode.Reverse,
-                            ),
-                            label = "subScale",
-                        )
-                    } else null
-                    Box(Modifier.graphicsLayer { val s = subPulse?.value ?: 1f; scaleX = s; scaleY = s }) {
-                        UiIconButton(Icons.Rounded.SmartToy, label, { if (subagents.size == 1) subagentOpen = subagents.first().tool else subagentsOpen = true }, tint = if (workingSubagents > 0) p.accent else null)
-                        if (workingSubagents > 0) UiCountBadge(workingSubagents, accent = true)
-                    }
-                }
+                ) { UiIconButton(Icons.Rounded.SmartToy, if (subagents.size == 1) "Open the helper" else "Helpers: ${subagents.size} done", openHelpers) }
                 UiIconButton(Icons.Rounded.MoreVert, "More", { modelFocus = null; modelOpen = true })
             }
             traceEnd()
@@ -361,7 +338,7 @@ fun UiChat(
             val limitPill = Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.chip).clip(pillShape)
                 .background(p.group, pillShape).background(warn.copy(alpha = 0.10f), pillShape)
                 .border(1.dp, warn.copy(alpha = 0.38f), pillShape)
-            UiReveal(shells.isNotEmpty() || showLimit) {
+            UiReveal(shells.isNotEmpty() || showLimit || workingSubagents > 0) {
                 Row(Modifier.horizontalScroll(rememberScrollState()).animateContentSize(UiMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (showLimit) limit?.let { l ->
                         Row(
@@ -373,6 +350,7 @@ fun UiChat(
                             Icon(Icons.Rounded.ExpandMore, null, Modifier.size(16.dp), tint = p.secondary)
                         }
                     }
+                    if (workingSubagents > 0) TeamPill(subagents, pill, openHelpers)
                     if (shells.isNotEmpty()) Row(
                         pill.clickable(role = Role.Button, onClickLabel = "Show the background tasks") { shellsOpen = true }.padding(horizontal = Space.md),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),

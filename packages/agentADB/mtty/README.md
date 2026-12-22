@@ -43,7 +43,7 @@ PT_HEADLESS=1 pt new fake /root/projects/fake-agent grok
 pt send fake 'edit ask slow 20'
 ```
 
-The words of a message are its steps: `ask`, `askedit`, `slow N`, `quiet N`, `edit`, `fail`.
+The words of a message are its steps: `ask`, `askedit`, `slow N`, `quiet N`, `edit`, `fail`, `help N` (N real helpers on the free OpenCode model).
 
 ## `tests/claude-canary.mjs`: a real Claude Code through mttyd
 
