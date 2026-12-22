@@ -6,6 +6,32 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 3.0.0
+
+New
+- Home shows the chats that need you first. Open chats are cards, past ones are quiet lines, and a chat can sleep and wake.
+- A setup guide asks one question a page while Linux installs.
+- Share text and files into mtty from any app.
+- Settings has 8 rows and a search. Usage opens over the chat as a sheet.
+- Servers: one line and a switch for each, with Open, Log and Stop, and help after a crash. Tailscale tunnels say what they are for.
+- Chats use plain words: result rows, the changed files under a turn, calmer approvals, and a working row that tells the time. Step icons say what a step does.
+- Helpers: a card for each hand-over, a pill while they work, and @ to pick one.
+- Programs in Linux can play sound on the phone, and `mtty-api speak` reads a text aloud.
+
+Removed
+- Voice mode, Read Aloud and Doosha, the Storage tab, the guides page and the XFCE desktop.
+
+Fixed
+- Pictures in a chat keep their shape and stay loaded, so the list no longer jumps. The viewer shows them at full size.
+- A message always goes to its own chat. A failed one stays there, and a draft survives a restart.
+- Alerts work on Android 9 to 12. An alert with a cut command has no Allow button.
+- Full backups are no longer pruned by small ones. The small backup holds new files and repos in group folders. A restore checks the whole file first.
+- A settings file that does not parse is never overwritten.
+- Schedules keep their time, and one that Android blocks asks for a tap.
+- The app talks to its daemon over a private socket, not over a local port that any app can reach.
+- Terminal: Delete no longer freezes it, and arrow keys and AltGr work in every program.
+- Linux: hard links keep their count and name, small programs start twice as fast, and one stuck program stops no other session.
+
 ## 2.2.6
 
 - Navigation & icons: floating glass pill bar with 4 real tabs (Chats, Projects, Servers, Settings) and consistent icons across screens, sheets, and rows.

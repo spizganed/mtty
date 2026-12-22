@@ -32,7 +32,7 @@ Diff stat:
 $DIFF_STAT
 
 Tasks:
-1. Completely rewrite local/HANDOFF.md from scratch (NEVER append). Verify against git log and remove all completed, merged, or stale items. Hard cap: 60 lines total. Sections: Active Work, Known Bugs, Next Steps only.
+1. Completely rewrite local/HANDOFF.md from scratch (NEVER append). Verify against git log and remove all completed, merged, or stale items. Sections: Active Work, Known Bugs, Next Steps only.
 2. Update ONLY the specific docs/*.md files mapped to paths touched in the diff:
    - ui/ -> docs/DESIGN.md
    - mttyd-rs/src/settings/ -> docs/PROTOCOL-SETTINGS.md
@@ -47,13 +47,16 @@ EOF
 )"
 
 if command -v agy >/dev/null 2>&1; then
+  # The agent writes the file from scratch, and git does not hold local/: keep the old text.
+  [ ! -f local/HANDOFF.md ] || cp local/HANDOFF.md "local/HANDOFF.$(date +%Y%m%d-%H%M%S).bak.md"
   agy \
     --model "Gemini 4 Hydrogen (Low)" \
     --dangerously-skip-permissions \
     --disable-slash-commands \
     --print "$PROMPT"
 else
-  echo "agy CLI not found; skipping automated doc update." >&2
+  # The marker stays: these commits still need their docs.
+  echo "agy CLI not found: no doc update." >&2; exit 1
 fi
 
 git rev-parse HEAD > "$MARKER"

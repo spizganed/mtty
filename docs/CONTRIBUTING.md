@@ -37,7 +37,7 @@ The terminal core (`packages/term/`), fastroot (`packages/fastroot/`) and agentA
 
 ## Pull requests
 
-Fork, branch from `main`, and keep one change in each pull request. Say what you tested, on which phone and with which agents.
+Fork, branch from `beta`, and keep one change in each pull request. Say what you tested, on which phone and with which agents.
 
 ## License of your contribution
 

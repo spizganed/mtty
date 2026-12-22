@@ -1,7 +1,7 @@
 # oh-my-pi (omp) as the pi harness
 
 This is a reference for how mtty runs Oh My Pi. It is for developers. Facts come from tests on Ubuntu in the Dev app. omp is `can1357/oh-my-pi` (MIT, TypeScript and Rust), a fork of pi. Command: `omp`. Version tested: 18.16.0.
-The harness id is `omp` (pi is `pimono`). In the code both are the kind `pi` (`docs/HARNESSES.md`).
+The harness id is `pi` (pi itself is `pimono`). In the code both are the kind `pi` (`docs/HARNESSES.md`).
 
 ## What works
 

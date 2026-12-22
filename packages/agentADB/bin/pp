@@ -79,6 +79,8 @@ home_pkg() { adb shell cmd package resolve-activity --brief -a android.intent.ac
 # The top activity of the display in use (the phone screen is 0): the lines between "Display #N" and the next display. The app on
 # the display of another session does not count: the input would go to whatever the person has on the phone screen.
 top_activity() { adb shell dumpsys activity activities | awk -v d="${DISP:-0}" '/^Display #/ { on = ($2 == "#" d) } on && /topResumedActivity/ { print; exit }'; }
+# The centre of a node of the app. With PP_HOME=1 (widgets, tiles) the nodes of the home app and the system count too.
+find_tap() { FIND_PKG=$([ "${PP_HOME:-}" = 1 ] || echo "$PKG") python3 "$HERE/../lib/find.py" tap "$@"; }
 front() {
   if [ "${PP_HOME:-}" = 1 ] && [ -z "$DISP" ]; then
     local home; home=$(home_pkg)
@@ -311,19 +313,19 @@ case "$cmd" in
   texts) dump | python3 "$HERE/../lib/find.py" texts ;;
   tap)
     need_front
-    xy=$(dump | python3 "$HERE/../lib/find.py" tap "$1" "${2:-1}")
+    xy=$(dump | find_tap "$1" "${2:-1}")
     [ -n "$xy" ] || { echo "pp: no node: $1${2:+ (number $2)}" >&2; exit 2; }
     adb shell $INPUT tap $xy ;;
   xy)
     # Prints the centre "x y" of a node by its text or description, for a tapxy that must come with no dump before it.
     need_front
-    xy=$(dump | python3 "$HERE/../lib/find.py" tap "$1" "${2:-1}")
+    xy=$(dump | find_tap "$1" "${2:-1}")
     [ -n "$xy" ] || { echo "pp: no node: $1${2:+ (number $2)}" >&2; exit 2; }
     echo "$xy" ;;
   hold)
     # A long press on a node by its text or description (about 800 ms): a swipe that does not move.
     need_front
-    xy=$(dump | python3 "$HERE/../lib/find.py" tap "$1" "${2:-1}")
+    xy=$(dump | find_tap "$1" "${2:-1}")
     [ -n "$xy" ] || { echo "pp: no node: $1${2:+ (number $2)}" >&2; exit 2; }
     adb shell $INPUT swipe $xy $xy 800 ;;
   tapxy)
@@ -343,7 +345,7 @@ case "$cmd" in
     # slides in). Tap after it, or the tap lands where the node was during the motion.
     end=$((SECONDS + ${2:-5})); last=
     while [ $SECONDS -lt $end ]; do
-      xy=$(dump | python3 "$HERE/../lib/find.py" tap "$1" 1)
+      xy=$(dump | find_tap "$1" 1)
       [ -n "$xy" ] && [ "$xy" = "$last" ] && exit 0
       last=$xy; sleep 0.15
     done

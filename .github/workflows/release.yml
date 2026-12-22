@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  actions: read # the result of check.yml
 
 concurrency:
   group: release
@@ -34,6 +35,13 @@ jobs:
             echo "${{ github.repository }} has v$V already: raise VERSION" >&2
             exit 1
           fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: The tests of this commit passed (check.yml)
+        run: |
+          R=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow check.yml --commit "$GITHUB_SHA" --limit 1 --json conclusion --jq '.[0].conclusion')
+          [ "$R" = success ] || { echo "check.yml for $GITHUB_SHA: ${R:-no finished run}. Wait for it, or fix it, then run this again" >&2; exit 1; }
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

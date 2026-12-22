@@ -54,7 +54,7 @@ A session runs one harness. New session picks it, and the model picks the real c
 - A session is one project folder and one harness. Many run at once and keep running when the app closes. The app attaches again when it opens, and a notification comes when an agent finishes or waits.
 - The Chats page has one list of chats: open ones (title, agent, folder, state; swipe or hold to put to sleep) and sleeping ones by project. A tap wakes a sleeping chat. New Chat, Settings and Search are at the foot of the menu drawer; Terminal is a shortcut in its grid.
 - Planned: a PC on Tailscale as a remote host (an SSH tunnel to its `mttyd`, same protocol). Claude Remote Control in the official app is a separate path; mtty does not use its private protocol.
-- `LinkService` is a foreground service of type `specialUse`: it keeps the link and alerts alive, holds a partial wakelock while there is work and has the action "Stop mtty".
+- `LinkService` is a foreground service of type `specialUse`: it keeps the link and alerts alive, holds a partial wakelock while there is work and has the action "Quit".
 
 ## Subagents across harnesses
 
@@ -69,5 +69,5 @@ An agent hands work to an agent of another harness with `mtty-delegate` (or the 
 
 - No "Termux" or "Claude" in the app name or logo.
 - The app never stores credentials. Each CLI has its own sign-in flow (opened in a temporary terminal). For an agent with no interactive login (DeepSeek), mttyd writes the API key into that tool's own config file. It reads the Claude Code OAuth token only to poll the plan usage (the user allowed it), and never logs, stores or sends it. A copy between Linux systems moves agent logins only when the user picks it.
-- The app runs the unmodified `claude` binary with only `--settings` (status line, hooks) and `--append-system-prompt-file`. It types into the terminal, or runs `claude -p` for chat only.
+- The app runs the unmodified `claude` binary with its own flags: `--settings` (status line, hooks), `--append-system-prompt-file`, the MCP config, the mode, the model, the effort and the chat to resume. It types into the terminal, or runs `claude -p` for chat only.
 - Licenses: the app is AGPL-3.0 with the Section 7 conditions in `NOTICE`. No commercial license.

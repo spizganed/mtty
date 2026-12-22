@@ -54,7 +54,7 @@ The Actions token cannot push a commit that changes a file in `.github/workflows
 
 `sh scripts/release.sh [--publish]`
 
-Local fallback on `beta`. Takes the version from `VERSION` and the notes from its section in `CHANGELOG.md`. Refuses a dirty work tree, a version that has a release, a HEAD that is not on `origin/beta`, and a `main` that is not behind HEAD. Builds the release APK, pushes HEAD to `main` (with `--publish`), pushes the mirrors, and creates the release at HEAD (a draft without `--publish`).
+Local fallback on `beta`. Takes the version from `VERSION` and the notes from its section in `CHANGELOG.md`. Refuses a dirty work tree, a version that has a release, a HEAD that is not on `origin/beta`, and a `main` that is not behind HEAD. Runs `scripts/check.sh` first: the lint, all tests, and the binaries that git does not hold (it stops when `libmtty-vt.so` is missing or older than its source). Builds the release APK, pushes HEAD to `main` (with `--publish`), pushes the mirrors, and creates the release at HEAD (a draft without `--publish`).
 
 ## Mirrors
 

@@ -46,6 +46,13 @@ for h in local/HANDOFF.md docs/HANDOFF.md; do
   fi
 done
 
+# A released version with commits after it, but nothing in "Next": the release notes would miss them.
+v=$(cat VERSION 2>/dev/null)
+if [ -f CHANGELOG.md ] && git rev-parse -q --verify "refs/tags/v$v" >/dev/null && [ -n "$(git rev-list -n1 "v$v..HEAD" -- app mttyd-rs mttyd packages)" ] &&
+  ! awk '/^## /{n=($0=="## Next")} n&&/^- /{f=1} END{exit !f}' CHANGELOG.md; then
+  say "CHANGELOG.md: \"Next\" is empty, but there are commits after v$v"
+fi
+
 # The Glass UI parts: see scripts/ui-lint.sh.
 sh "$repo/scripts/ui-lint.sh" || problems=$((problems + 1))
 

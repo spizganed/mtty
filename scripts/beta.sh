@@ -54,14 +54,7 @@ else
 fi
 
 say "checks and tests"
-sh scripts/docs-lint.sh
-cargo test -q --manifest-path mttyd-rs/Cargo.toml >/dev/null
-node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js >/dev/null
-sh tools/fetch-mtty-sync.sh
-sh tools/fetch-xvfb.sh
-make -C packages/fastroot install-app
-sh setup/pack-mttyd.sh
-sh gradlew -q :app:testDebugUnitTest
+sh scripts/check.sh
 
 say "build $TAG"
 sh gradlew -q assembleRelease -PmttyBeta="$N" -PmttyVersion="$NEXT"

@@ -25,11 +25,8 @@ git fetch -q origin
 git merge-base --is-ancestor HEAD origin/beta || { echo "HEAD is not on origin/beta: push it first" >&2; exit 1; }
 git merge-base --is-ancestor origin/main HEAD || { echo "origin/main has commits that beta has not: main takes only fast-forwards from beta" >&2; exit 1; }
 
-# The binaries that git does not hold: the pinned mtty sync and X server, the fastroot libraries.
-sh tools/fetch-mtty-sync.sh
-sh tools/fetch-xvfb.sh
-make -C packages/fastroot install-app
-sh setup/pack-mttyd.sh
+# The lint, the tests, and the binaries that git does not hold.
+sh scripts/check.sh
 sh gradlew assembleRelease
 APK="app/build/outputs/apk/release/mtty-$V.apk"
 cp app/build/outputs/apk/release/mtty-release.apk "$APK"

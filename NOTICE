@@ -52,7 +52,6 @@ The limits of the word marks in diffs (DiffText.kt) follow the intraline diff of
 Happy by slopus (https://github.com/slopus/happy), under the MIT License.
 Copyright (c) 2026 Happy Coder Contributors. The code is our own.
 
-Settings, Voice installs sherpa-onnx by k2-fsa (https://github.com/k2-fsa/sherpa-onnx),
-under the Apache License 2.0, into the Linux system on request. The app does not
-ship it. The default speech model is a streaming Zipformer model of the sherpa-onnx
-project, under the Apache License 2.0.
+The APK also ships libghostty-vt (Ghostty, MIT), an X server built from the X.Org sources (MIT and others),
+musl libc (MIT), OkHttp, Haze and the AndroidX and Compose libraries (Apache License 2.0), icons of Lobe Icons (MIT),
+and the Rust crates listed in mttyd-rs/Cargo.lock (mostly MIT or Apache License 2.0).

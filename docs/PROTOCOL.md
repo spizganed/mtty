@@ -159,7 +159,7 @@ mttyd starts bash, zsh and fish with the hooks in `mttyd/shell`, after the user'
 
 ## Frozen WebSocket protocol
 
-The WebSocket protocol on `ws://127.0.0.1:<port>/?token=<token>` is frozen across these ten areas so the Kotlin app and `mttyd` remain wire-compatible:
+The WebSocket protocol on `ws://127.0.0.1:<port>/?token=<token>` is frozen across these areas so the Kotlin app and `mttyd` remain wire-compatible:
 
 1. **Sessions**: `list`, `new`, `follow`, `attach`, `resize`, `kill`, `window`, `visible`, `account`, `limit-wait`, `report` -> `sessions`, `created`, `status`, `detached`, `killed`, `interface`, `reported`, `wake`. Each session includes `caps` (`agents/table.rs`).
 2. **Chat and ACP stream**: `send`, `unqueue`, `stop`, `answer`, `mode`, `model`, `effort`, `commands`, `upload`, `image`, `subagent`, `subagent-stop` -> `chat`, `working`, `queue`, `usage`, `sent`, `send-failed`, `commands`, `uploaded`, `image`, `subagent`, `delegates`, `alert`. Item shapes and attachments follow `docs/PROTOCOL-CHAT.md`. `subagent-stop` kills the delegate's process group (`SIGTERM`, then `SIGKILL` after 2 s).

@@ -28,6 +28,11 @@ jobs:
       # Some bridge tests run the fake agents in mttyd/fixtures with node.
       - name: mttyd tests
         run: cargo test --manifest-path mttyd-rs/Cargo.toml
+      - name: protocol tests
+        run: |
+          cargo build --manifest-path mttyd-rs/Cargo.toml
+          npm ci --prefix packages/agentADB/mtty
+          MTTYD_BIN=$PWD/mttyd-rs/target/debug/mttyd node packages/agentADB/mtty/tests/run.mjs
       - name: node tests
         run: node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js
       - name: docs lint
