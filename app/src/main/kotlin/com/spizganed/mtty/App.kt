@@ -12,6 +12,7 @@ import com.spizganed.mtty.platform.*
 
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import android.Manifest
 import android.app.Application
 import android.app.Notification
@@ -143,6 +144,15 @@ class App : Application() {
         // Wi-Fi only for sync: it must know the network before the services start.
         syncNetwork.install()
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { services.watch() }
+        // The module Sound: while its service runs, the app plays its pipe.
+        scope.launch {
+            services.states.map { it["sound"] == SvcState.Running }.distinctUntilChanged().collectLatest { on ->
+                if (!on) return@collectLatest
+                val audio = PipeAudio(java.io.File(userland.root(userland.installed.value ?: return@collectLatest), "tmp/mtty-sound"))
+                audio.start()
+                try { kotlinx.coroutines.awaitCancellation() } finally { audio.stop() }
+            }
+        }
         mttyd.onServices = { cmd, id, lines -> services.handle(cmd, id, lines) }
         ScriptsWidget.update(this)
         mttyd.onApi = { cmd, text, who -> ApiCommand.run(this, cmd, text, who) }

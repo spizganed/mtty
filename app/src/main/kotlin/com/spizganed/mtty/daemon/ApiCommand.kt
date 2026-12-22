@@ -20,6 +20,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.VibratorManager
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.widget.Toast
 import org.json.JSONObject
 import java.util.concurrent.CountDownLatch
@@ -94,6 +96,39 @@ object ApiCommand {
         return result!!.getOrThrow()
     }
 
+    /** The speech engine of the phone, from the first `speak` until its last text ends. Guarded by [speechLock]. */
+    private var speech: TextToSpeech? = null
+    private val speechLock = Any()
+
+    /** `speak`: reads [text] aloud after the texts before it. An empty text stops the speech. It returns when the engine took the text. */
+    private fun speak(context: Context, text: String): Unit = synchronized(speechLock) {
+        if (text.isBlank()) { speech?.shutdown(); speech = null; return }
+        val tts = speech ?: run {
+            val ready = java.util.concurrent.CompletableFuture<Int>()
+            val fresh = TextToSpeech(context.applicationContext) { ready.complete(it) }
+            if (runCatching { ready.get(10, TimeUnit.SECONDS) }.getOrNull() != TextToSpeech.SUCCESS) {
+                fresh.shutdown()
+                error("The phone has no speech engine that works (Android Settings, Text-to-speech output).")
+            }
+            fresh.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String) {}
+                override fun onDone(id: String) = end()
+                @Deprecated("Deprecated in Java") override fun onError(id: String) = end()
+                // The engine is a program of its own with a big voice in memory: let it go when nothing waits.
+                private fun end() { main.postDelayed({ synchronized(speechLock) { if (speech === fresh && !fresh.isSpeaking) { fresh.shutdown(); speech = null } } }, 1000) }
+            })
+            fresh.also { speech = it }
+        }
+        // The engine takes a limited length: a long text goes in parts, cut at a space.
+        var rest = text
+        while (rest.isNotBlank()) {
+            val max = TextToSpeech.getMaxSpeechInputLength() - 1
+            val cut = if (rest.length <= max) rest.length else rest.lastIndexOf(' ', max).takeIf { it > 0 } ?: max
+            check(tts.speak(rest.take(cut), TextToSpeech.QUEUE_ADD, null, "mtty") == TextToSpeech.SUCCESS) { "The speech engine refused the text." }
+            rest = rest.drop(cut)
+        }
+    }
+
     fun run(context: Context, cmd: String, text: String, who: String = "A script"): JSONObject {
         fun ok() = JSONObject().put("ok", true)
         return try {
@@ -111,6 +146,7 @@ object ApiCommand {
                     ok()
                 }
                 "dialog" -> dialog(context, JSONObject(text), who)
+                "speak" -> { speak(context, text); ok() }
                 "toast" -> { onMain { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }; ok() }
                 "vibrate" -> {
                     val ms = text.trim().toLongOrNull()?.coerceIn(1, 5000) ?: 200L

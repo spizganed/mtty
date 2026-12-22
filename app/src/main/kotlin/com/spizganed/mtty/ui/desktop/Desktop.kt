@@ -10,6 +10,7 @@ import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.Android
@@ -492,7 +493,7 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
     // The sound of the desktop: the pipe sink of PulseAudio, played while the desktop shows.
     val audioContext = LocalContext.current
     DisposableEffect(Unit) {
-        val audio = (audioContext.applicationContext as App).userland.desktopAudioFile()?.let { DesktopAudio(it) }
+        val audio = (audioContext.applicationContext as App).userland.desktopAudioFile()?.let { PipeAudio(it) }
         audio?.start()
         onDispose { audio?.stop() }
     }
@@ -846,8 +847,12 @@ private fun holdKeysym(k: KeyDef): Int? {
     }
 }
 
-/** The icon of a module row: [MODULES] has 2 entries. */
-internal fun moduleIcon(m: ModuleDef) = if (m.id == "android-builds") androidx.compose.material.icons.Icons.Rounded.Android else androidx.compose.material.icons.Icons.Rounded.TouchApp
+/** The icon of a module row ([MODULES]). */
+internal fun moduleIcon(m: ModuleDef) = when (m.id) {
+    "android-builds" -> androidx.compose.material.icons.Icons.Rounded.Android
+    "sound" -> androidx.compose.material.icons.Icons.Rounded.GraphicEq
+    else -> androidx.compose.material.icons.Icons.Rounded.TouchApp
+}
 
 /** The Developer tools page of Settings: the optional modules of [MODULES], each with its install button. */
 @Composable

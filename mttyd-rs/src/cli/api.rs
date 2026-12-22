@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use std::io::{BufRead, Read, Write};
 use std::time::{Duration, Instant};
 
-const COMMANDS: &[&str] = &["clipboard-get", "clipboard-set", "toast", "vibrate", "battery", "open", "notify", "share", "share-text", "network", "location", "dialog"];
+const COMMANDS: &[&str] = &["clipboard-get", "clipboard-set", "speak", "toast", "vibrate", "battery", "open", "notify", "share", "share-text", "network", "location", "dialog"];
 
 /// One call through mttyd to the app: {ok, text?, data?, error?, code?}. [from] names the agent that asks; mttyd adds the chat
 /// ($MTTY_SESSION), and the app shows both when the call asks the user or reads the location.

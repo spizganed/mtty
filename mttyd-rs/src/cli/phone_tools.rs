@@ -39,13 +39,13 @@ mod tests {
     }
 
     #[test]
-    fn lists_fourteen_tools_and_initializes() {
+    fn lists_every_tool_and_initializes() {
         let st = Mutex::new(String::new());
         let r = handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "clientInfo": { "name": "claude-code" } } }), &api, &st).unwrap();
         assert_eq!(r["result"]["protocolVersion"], "2025-06-18");
         assert_eq!(r["result"]["serverInfo"]["name"], "mtty-phone");
         let l = handle(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }), &api, &st).unwrap();
-        assert_eq!(l["result"]["tools"].as_array().unwrap().len(), 14);
+        assert_eq!(l["result"]["tools"].as_array().unwrap().len(), 15);
         assert!(handle(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }), &api, &st).is_none());
     }
 

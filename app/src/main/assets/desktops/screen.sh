@@ -59,7 +59,7 @@ export MOZ_SHM_NO_SEALS=1 MOZ_FAKE_NO_SANDBOX=1 MOZ_DISABLE_CONTENT_SANDBOX=1 MO
 # Every Android app can reach 127.0.0.1, so the port needs the PulseAudio cookie (~/.config/pulse/cookie, made at the first
 # start): programs of this Linux system read it, other apps cannot. No auth-anonymous: it let any app record and load modules.
 if command -v pulseaudio >/dev/null; then
-  pkill -x pulseaudio 2>/dev/null; rm -f /tmp/mtty-audio
+  pkill -f 'file=/tmp/mtty-audio' 2>/dev/null; rm -f /tmp/mtty-audio
   # Every app shares the network of the phone: take a free port, not a fixed one.
   PAPORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])' 2>/dev/null || echo 4713)
   pulseaudio --daemonize=no --exit-idle-time=-1 --disallow-exit -n --use-pid-file=no \

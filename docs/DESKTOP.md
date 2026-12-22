@@ -53,8 +53,8 @@ Open: WebGL in Firefox ESR; Plasma with a GL compositor.
 
 ## Sound
 
-`screen.sh` starts PulseAudio with a TCP module on 127.0.0.1 (cookie check, `auth-cookie-enabled=1`) and a pipe sink that writes raw PCM (16 bit, 48 kHz, stereo) into the FIFO `/tmp/mtty-audio`. Programs use `PULSE_SERVER=tcp:127.0.0.1:<port>` (a free port, written to `/tmp/mtty-pulse-port`). The app reads the FIFO while the desktop shows and plays it with an AudioTrack (`DesktopAudio.kt`).
-It is TCP, not a Unix socket: under fastroot a Unix socket client dies right after login (the socket credentials fail).
+`screen.sh` starts PulseAudio with a TCP module on 127.0.0.1 (cookie check, `auth-cookie-enabled=1`) and a pipe sink that writes raw PCM (16 bit, 48 kHz, stereo) into the FIFO `/tmp/mtty-audio`. Programs use `PULSE_SERVER=tcp:127.0.0.1:<port>` (a free port, written to `/tmp/mtty-pulse-port`). The app reads the FIFO while the desktop shows and plays it with an AudioTrack (`PipeAudio.kt`).
+Sound outside the desktop is the module Sound (`docs/SERVICES.md`): a second PulseAudio with its own socket and pipe.
 
 ## Scale and clipboard
 

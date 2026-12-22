@@ -57,6 +57,14 @@ Exit code 0 on success, 1 when the app says no, 3 when mttyd does not answer. It
 
 `systemctl` and `journalctl` in the Linux system are mtty commands (`mttyd-rs/src/cli/systemctl.rs`; `docs/ARCHITECTURE.md`, "systemctl with no systemd"). `systemctl start <unit>` adds the unit as a service with the id of the unit name (`postgresql@18-main` gives `postgresql-18-main`) and starts it. `enable` sets `autostart = true`; `--now` also starts it. `journalctl -u <unit> [-n N] [-f]` shows its log.
 
+## Sound
+
+The module Sound (Settings, Advanced, Developer tools, or `mtty-module install sound`) lets programs outside the desktop play sound. The script `mttyd/modules/sound.sh` installs PulseAudio and adds `[service.sound]` to `services.toml`.
+- Programs reach it through `/etc/pulse/client.conf.d/mtty.conf` (the Unix socket `/tmp/mtty-pulse`, no login: other Android apps cannot open it). A program that uses ALSA only is not covered.
+- PulseAudio (`/etc/pulse/mtty.pa`) writes raw PCM into the FIFO `/tmp/mtty-sound`. While the service runs, the app plays that FIFO (`PipeAudio.kt`, started in `App.kt`). An idle sink stops after 1 s, and the audio track of the app stops too.
+- It is a service because libpulse does not start PulseAudio by itself for root.
+- The desktop has its own PulseAudio (`docs/DESKTOP.md`, "Sound"); the two do not share a socket or a FIFO.
+
 ## Logs
 
 Each service writes to `~/.config/mtty/logs/<id>.log`. The app cuts it to the last 1000 lines when it grows past 512 KB. The Logs page shows the last 200 lines. A program that writes nothing has an empty log.

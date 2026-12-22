@@ -32,6 +32,8 @@ pub fn tools() -> Vec<Tool> {
             call: |a| ("notify".into(), format!("{}\n{}", s(a, "title").replace('\n', " "), s(a, "text"))) },
         Tool { name: "toast", description: "Show a short message at the bottom of the phone screen for a few seconds.",
             schema: json!({ "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] }), call: |a| ("toast".into(), s(a, "text")) },
+        Tool { name: "speak", description: "Read a text aloud on the phone with the Android voice, after the texts that already wait. Use it only when the user asks to hear something. An empty text stops the speech.",
+            schema: json!({ "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] }), call: |a| ("speak".into(), s(a, "text")) },
         Tool { name: "ask_user",
             description: "Ask the user a question in a phone notification and wait up to 5 minutes for the answer. kind \"confirm\" gives yes or no, \"choice\" one of 1 to 3 options, \"text\" a typed answer. The notification shows your agent name and chat. An error means no answer.",
             schema: json!({ "type": "object", "properties": {

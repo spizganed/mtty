@@ -2,6 +2,7 @@
 
 `mtty-api <command>` asks the app. It waits for one answer (20 s; `dialog` 5 min). Exit 3: the app did not answer.
 - `clipboard-get`, `clipboard-set [text]` (no text: reads stdin)
+- `speak <text>`: reads the text aloud with the Android voice. No text: stops the speech.
 - `toast <text>`, `vibrate`
 - `notify <title> [text]`: a notification. Use it when a long job ends and the user can be away.
 - `dialog <question>` (prints yes or no), `dialog --text <question>` (a typed answer), `dialog --choice a,b,c <question>` (up to 3 options): asks the user in a notification. No answer: exit 1.

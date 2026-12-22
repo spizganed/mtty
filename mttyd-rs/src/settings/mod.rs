@@ -412,7 +412,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
                     let h2 = h.clone();
                     jobs.push(Box::pin(async move { sysops::tool_agent_info(&h2, a, fresh).await }));
                 }
-                for id in ["android-builds", "agentadb"] {
+                for id in ["android-builds", "agentadb", "sound"] {
                     let h2 = h.clone();
                     jobs.push(Box::pin(async move { sysops::tool_module_info(&h2, id).await }));
                 }
