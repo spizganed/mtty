@@ -60,6 +60,7 @@ function report(raw) {
   const { video, times } = parse(raw);
   const { stdout: px } = spawnSync('ffmpeg', ['-v', 'error', '-f', 'h264', '-i', '-', '-fps_mode', 'passthrough', '-vf', `scale=${W}:${H}`, '-pix_fmt', 'gray', '-f', 'rawvideo', '-'], { input: video, maxBuffer: 1 << 30 });
   const n = Math.min(Math.floor(px.length / SIZE), times.length);
+  if (!n) { console.error('pp: the recording has no frames. With the phone screen off, Android sends none: turn it on, or use pp perf.'); process.exit(4); }
   const moves = [];
   for (let f = 1; f < n; f++) {
     let sum = 0;

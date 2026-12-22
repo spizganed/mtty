@@ -75,6 +75,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -180,8 +182,10 @@ internal fun UiComposer(
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (draft.isEmpty()) Text(if (session?.external == true) OUTSIDE_LABEL else if (commands.isNotEmpty()) "Type / for commands" else "Message...", style = UiTokens.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Text that does not come from the keyboard (a picked command or helper, dictation, a message taken back): the cursor goes after it.
+                var field by remember(state) { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
                 BasicTextField(
-                    draft, { draft = it },
+                    if (field.text == draft) field else TextFieldValue(draft, TextRange(draft.length)), { field = it; draft = it.text },
                     Modifier.fillMaxWidth().focusRequester(focusRequester).semantics { contentDescription = "Message" },
                     textStyle = UiTokens.body.copy(color = p.label), cursorBrush = SolidColor(p.accent), maxLines = 6,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),

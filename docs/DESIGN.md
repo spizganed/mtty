@@ -43,7 +43,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - The drawer (`SessionsDrawer`) is a floating panel: shortcuts the user picks, the chats, then Settings, Search and New Chat at the thumb.
 - The bottom bar (`UiBottomBar`) is off by default (Settings, Appearance). The keyboard, Settings, sheets and full screens hide it (`CoversBottomBar`).
 - A chat has no Terminal button: the terminal is a shortcut of the drawer.
-- The top of a chat (`UiSessionTop`): menu, title with agent and folder, then usage, servers, subagents and More. Servers and subagents show only when there are any.
+- The top of a chat (`UiSessionTop`): menu, title with agent and folder, then usage, servers, helpers and More. Servers show only when there are any. The helpers button shows once every helper is done: while one works, the team pill takes its place.
 - The message box: the field, then + (`UiAttachButton`), the permission mode as an icon, the model pill, the mic, Send.
 
 ## Motion
@@ -64,6 +64,12 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - A bubble is a main way to use the app: its icon carries the same status ring, its words are the state now.
 - An alert comes when no window in front shows the chat. It goes when it is not true any more. A turn that leaves helpers at work, or a queued message next, is not done.
 - The tool call that an approval holds back says "Waits for you", never "Running".
+
+## Helpers
+- The word on screen is "helper", for a native subagent and for another agent (`mtty-delegate`).
+- Work handed over is a card (`HandOverCard`), never a tool row, and it stays outside a run of tool calls. It shows both marks, a status ring, the task, and the first line of the answer. A tap opens the work.
+- While helpers work, `TeamPill` over the message box shows a mark for each.
+- `@` in the message box lists the installed agents that can help.
 
 ## Words
 - Say what the user gets, then stop. A button is a verb. No path, program name or log line outside details.

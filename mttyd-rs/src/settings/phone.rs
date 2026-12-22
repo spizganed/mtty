@@ -56,7 +56,7 @@ pub fn tools() -> Vec<Tool> {
         Tool { name: "open", description: "Open an http: or https: link in the matching app of the phone.",
             schema: json!({ "type": "object", "properties": { "url": { "type": "string" } }, "required": ["url"] }), call: |a| ("open".into(), s(a, "url")) },
         Tool { name: "delegate",
-            description: "Run another installed CLI coding agent (claude, codex, opencode, antigravity, pi, pimono, hermes) as a tracked subagent of this chat. The user sees it live in mtty with its icon, model, effort and steps.",
+            description: "Run another installed CLI coding agent (claude, codex, opencode, antigravity, pi, pimono, hermes) as a tracked subagent of this chat. The user sees it live in mtty with its icon, model, effort and steps. When a user message names one of these agents with an @ (for example @Codex check this), give that part to that agent with this tool.",
             schema: json!({ "type": "object", "properties": {
                 "harness": { "type": "string", "enum": ["claude", "codex", "opencode", "antigravity", "pi", "pimono", "hermes"], "description": "Target CLI harness" },
                 "prompt": { "type": "string", "description": "Clear task prompt for the delegated agent" },
