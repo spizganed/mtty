@@ -14,7 +14,6 @@ decoders in `Mttyd.kt` and `StorageClient.kt`.
 | `agy-usage` | | Runs `agy -p "/usage" --output-format json` and answers `agy-usage`. Also cached for `usage-all` and live chat usage. |
 | `agy-orchestrator` | | Reads Antigravity Orchestrator `planner` and `executor` from `~/.gemini/antigravity-cli/settings.json` and answers `agy-orchestrator`. |
 | `agy-orchestrator-set` | `planner`, `executor` (optional strings) | Saves Orchestrator `planner` and/or `executor` into `~/.gemini/antigravity-cli/settings.json` and answers `agy-orchestrator`. |
-| `storage-scan` | `path` (empty: home), `fresh` | Scans a folder. A `storage` message grows until `done`. `fresh` measures again. |
 | `storage-caches` | `fresh` | Lists build caches: `storage-caches`, growing until `done`. |
 | `storage-safe` | | Lists the safe cleans that have something to remove: `storage-safe`, growing until `done`. |
 | `storage-clean` | `id` (`pip`, `gradle-logs`, `claude-versions`, `claude-cli-cache`, `npm`, `gradle-caches`, `status-streams`, `claude-tmp`) | Removes what that safe clean names now (mttyd finds the paths itself) and answers `storage-cleaned`. |
@@ -36,7 +35,6 @@ decoders in `Mttyd.kt` and `StorageClient.kt`.
 | `agy-orchestrator` | `planner`, `executor`, `planners` (list of planner strings), `executors` (list of executor strings) |
 | `agent-login` | `id`, `kind` (`terminal`), `session` | Opens the sign-in terminal session in the app |
 | `ocauth-list` | `lines`: the text lines of the OpenCode accounts list |
-| `storage` | `path`, `parent`, `entries`: `{ name, path, bytes, dir }`, `done`, `total`, `free`, `error`, `at` (ms of the oldest size) |
 | `storage-caches` | `items`: `{ path, label, project, bytes }`, `done`, `at` |
 | `storage-safe` | `items`: `{ id, label, detail, count, bytes }`, `done` |
 | `storage-cleaned` | `id`, `freed` (bytes) |

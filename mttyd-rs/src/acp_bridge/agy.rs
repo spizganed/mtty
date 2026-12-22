@@ -1,11 +1,9 @@
-//! Antigravity: its transcript (brain/<id>/.system_generated/logs/transcript.jsonl) as chat items, its usage JSON, and the
-//! subagents and background tasks of a chat read from the files of agy. Port of agy.js and agy-subagents.js. Pure apart
-//! from the file reads.
+//! Antigravity: its usage JSON, and the subagents and background tasks of a chat read from the files of agy. Port of agy.js
+//! and agy-subagents.js. Pure apart from the file reads. The transcript as chat items is `history::items::AgyTranscript`.
 
-use super::jsx::{cut, decode_uri_component, jstr, jstr0, now_ms, parse_date, truthy};
-use super::presets::{agy_schedule_input, tool_name};
+use super::jsx::{jstr, jstr0, now_ms, parse_date, truthy};
 use regex::Regex;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -73,148 +71,7 @@ pub fn agy_usage_json(text: &str) -> Value {
     json!({ "ok": true, "account": "", "groups": out_groups, "fiveHour": five_hour, "sevenDay": seven_day, "windows": windows })
 }
 
-/// An argument value of the Antigravity transcript is JSON text ("\"ls -la\"", "[{...}]"): the value it holds, else the text.
-fn agy_arg(v: &Value) -> Value {
-    match v.as_str() {
-        Some(s) if s.starts_with(['"', '[', '{']) => serde_json::from_str(s).unwrap_or_else(|_| v.clone()),
-        _ => v.clone(),
-    }
-}
-
-/// The input of an Antigravity tool call in the field names of the app cards.
-fn agy_input(name: &str, args: &Value, at: f64) -> Value {
-    let a: Map<String, Value> = args.as_object().into_iter().flatten().map(|(k, v)| (k.clone(), agy_arg(v))).collect();
-    let a = Value::Object(a);
-    let path = [&a["AbsolutePath"], &a["Path"], &a["path"]].into_iter().find(|v| !v.is_null()).cloned().unwrap_or(Value::Null);
-    let s0 = |v: &Value| jstr0(v);
-    match name {
-        "run_command" => {
-            let cmd = if !a["CommandLine"].is_null() { &a["CommandLine"] } else { &a["command"] };
-            let mut o = json!({ "command": s0(cmd) });
-            if truthy(&a["toolSummary"]) { o["description"] = json!(jstr(&a["toolSummary"])); }
-            o
-        }
-        "read_file" => json!({ "file_path": s0(&path) }),
-        "write_file" => json!({ "file_path": s0(&path), "content": s0(&a["Content"]) }),
-        "search_web" => json!({ "query": if !a["query"].is_null() { s0(&a["query"]) } else { s0(&a["Query"]) } }),
-        "invoke_subagent" => json!({ "description": if truthy(&a["Role"]) { jstr(&a["Role"]) } else { "Subagent".into() }, "prompt": s0(&a["Prompt"]) }),
-        "schedule" => agy_schedule_input(&a, at),
-        "manage_task" => {
-            if jstr0(&a["Action"]).to_lowercase() == "kill" { json!({ "shell_id": s0(&a["TaskId"]) }) } else { json!({ "bash_id": if truthy(&a["TaskId"]) { jstr(&a["TaskId"]) } else { "all".into() } }) }
-        }
-        "ask_question" => {
-            let qs: Vec<Value> = a["questions"].as_array().map(|q| q.as_slice()).unwrap_or(&[]).iter().filter(|q| q["question"].is_string()).map(|q| {
-                let options: Vec<Value> = q["options"].as_array().map(|o| o.as_slice()).unwrap_or(&[]).iter()
-                    .map(|o| json!({ "label": if o.is_string() { jstr(o) } else { s0(&o["label"]) }, "description": "" })).collect();
-                json!({ "question": q["question"], "header": "", "multiSelect": truthy(&q["is_multi_select"]), "options": options })
-            }).collect();
-            json!({ "questions": qs })
-        }
-        _ => a,
-    }
-}
-
-static AT_LINES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:(?:Created|Completed) At: [^\n]*\n)+").unwrap());
 static EXIT_CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^Command exited with code ([0-9]+)\.").unwrap());
-static USER_REQUEST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<USER_REQUEST>\n?([\s\S]*?)\n?</USER_REQUEST>").unwrap());
-static CHILD_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""conversationId":\s*"([A-Za-z0-9_-]{1,100})""#).unwrap());
-static SENDER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[Message\][^\n]*?\bsender=([A-Za-z0-9_-]{1,100})").unwrap());
-static TASK_CONTENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"content=([\s\S]*?)\n?</SYSTEM_MESSAGE>").unwrap());
-
-/// The result text of a GENERIC step: without the "Created At" and "Completed At" lines and the command frame. (text, failed)
-fn agy_result(content: &str) -> (String, bool) {
-    let text = AT_LINES.replace(content, "").into_owned();
-    let failed = EXIT_CODE.captures(&text).is_some_and(|c| &c[1] != "0");
-    (super::pure::strip_exit_frame(&text), failed)
-}
-
-/// The reader of an Antigravity transcript (agy 1.5.13): `feed(line)` returns the chat items of one step. A PLANNER_RESPONSE
-/// holds the thinking, the text and the tool calls (no ids); the GENERIC steps that follow are their results, in the order of
-/// the calls. So the reader keeps the open calls: one reader for each file, from its start. A subagent (invoke_subagent) runs
-/// on in the background: its result names the child, and the first message of the child to this chat ends its tab.
-pub struct AgyTranscript {
-    tasks: bool,
-    /// The ids of the calls with no result yet, oldest first.
-    open: Vec<String>,
-    /// Tool id -> role, for the invoke_subagent calls with no result yet.
-    starts: HashMap<String, String>,
-    /// Child conversation id -> (tool, role).
-    kids: HashMap<String, (String, String)>,
-}
-
-pub fn agy_transcript(tasks: bool) -> AgyTranscript {
-    AgyTranscript { tasks, open: vec![], starts: HashMap::new(), kids: HashMap::new() }
-}
-
-impl AgyTranscript {
-    pub fn feed(&mut self, line: &str) -> Vec<Value> {
-        let Ok(e) = serde_json::from_str::<Value>(line) else { return vec![] };
-        let Some(step) = e["step_index"].as_f64().filter(|f| f.fract() == 0.0) else { return vec![] };
-        let id = format!("agy{}", step as i64);
-        let ts = parse_date(&jstr0(&e["created_at"])).filter(|t| *t != 0);
-        let with_ts = |mut o: Value| { if let Some(t) = ts { o["ts"] = json!(t); } o };
-        let kind = e["type"].as_str().unwrap_or("");
-        if kind == "USER_INPUT" {
-            // The prompt of the user sits in <USER_REQUEST>; the rest is metadata that agy adds.
-            let c = jstr0(&e["content"]);
-            let text = USER_REQUEST.captures(&c).map(|m| m[1].to_string()).unwrap_or(c);
-            let text = text.trim();
-            return if text.is_empty() { vec![] } else { vec![with_ts(json!({ "id": id, "kind": "user", "text": text }))] };
-        }
-        if kind == "PLANNER_RESPONSE" {
-            let mut items = Vec::new();
-            if let Some(t) = e["thinking"].as_str().filter(|t| !t.trim().is_empty()) {
-                items.push(with_ts(json!({ "id": format!("{id}.r"), "kind": "thinking", "text": cut(t.trim()) })));
-            }
-            if let Some(t) = e["content"].as_str().filter(|t| !t.trim().is_empty()) {
-                items.push(with_ts(json!({ "id": id, "kind": "text", "text": t.trim() })));
-            }
-            for (k, c) in e["tool_calls"].as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter().enumerate() {
-                let tid = format!("{id}.{k}");
-                let raw = if truthy(&c["name"]) { jstr(&c["name"]) } else { "tool".into() };
-                self.open.push(tid.clone());
-                let input = agy_input(&raw, &c["args"], ts.unwrap_or(0) as f64);
-                let name = if raw == "manage_task" && input.get("shell_id").is_some() { "KillShell".to_string() } else { tool_name("agy", &raw) };
-                if raw == "invoke_subagent" { self.starts.insert(tid.clone(), jstr0(&input["description"])); }
-                let cut_input: Map<String, Value> = input.as_object().into_iter().flatten().map(|(a, v)| (a.clone(), v.as_str().map(|s| json!(cut(s))).unwrap_or_else(|| v.clone()))).collect();
-                items.push(with_ts(json!({ "id": tid, "kind": "tool", "name": name, "input": cut_input })));
-            }
-            return items;
-        }
-        if kind == "GENERIC" {
-            if self.open.is_empty() { return vec![]; }
-            let tool = self.open.remove(0);
-            let content = jstr0(&e["content"]);
-            let (text, failed) = agy_result(&content);
-            let images: Vec<String> = e["media"].as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter()
-                .map(|m| jstr0(&m["uri"])).filter(|u| u.starts_with("file://")).map(|u| decode_uri_component(&u[7..])).collect();
-            let role = self.starts.remove(&tool);
-            let child = role.as_ref().and_then(|_| CHILD_ID.captures(&content)).map(|c| c[1].to_string());
-            if let (Some(c), Some(r)) = (&child, &role) { self.kids.insert(c.clone(), (tool.clone(), r.clone())); }
-            let shown = if text.is_empty() { jstr0(&e["error"]) } else { text };
-            let mut o = json!({ "id": id, "kind": "result", "tool": tool, "error": e["status"] == "ERROR" || failed, "text": cut(&shown), "images": images });
-            if let Some(c) = child { o["running"] = json!(true); o["child"] = json!(c); }
-            return vec![with_ts(o)];
-        }
-        if kind == "ERROR_MESSAGE" {
-            let msg = if truthy(&e["error"]["message"]) { jstr(&e["error"]["message"]) } else if truthy(&e["error"]) { jstr(&e["error"]) } else { "Antigravity reported an error".into() };
-            return vec![with_ts(json!({ "id": id, "kind": "error", "text": cut(&msg) }))];
-        }
-        // `tasks` (a subagent): its task comes from the parent as "<SYSTEM_MESSAGE>[Message] sender=<id> content=<task>". Else
-        // a SYSTEM_MESSAGE is what agy tells its model.
-        let content = jstr0(&e["content"]);
-        let sender = if kind == "SYSTEM_MESSAGE" { SENDER.captures(&content).map(|c| c[1].to_string()) } else { None };
-        if let Some(s) = sender.filter(|s| self.kids.contains_key(s)) {
-            let (tool, role) = self.kids.remove(&s).unwrap_or_default();
-            return vec![with_ts(json!({ "id": id, "kind": "notice", "text": format!("{role} reported back"), "tool": tool }))];
-        }
-        if self.tasks && kind == "SYSTEM_MESSAGE" {
-            let text = TASK_CONTENT.captures(&content).map(|c| c[1].trim().to_string()).filter(|t| !t.is_empty());
-            return text.map(|t| vec![with_ts(json!({ "id": id, "kind": "user", "text": t }))]).unwrap_or_default();
-        }
-        vec![]
-    }
-}
 
 // ---- the subagents and background tasks of an agy chat, from the files of agy -------------------------------------------
 
@@ -345,54 +202,6 @@ fn subagents_of(parent: &str, brain: &Path, json: &mut dyn FnMut(&Path) -> Optio
             result: idle.get(&id).cloned(), id, tool, done, model,
         }
     }).collect()
-}
-
-/// The steps of the subagent that tool call `tool` of the agy conversation `parent` started.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SubagentSteps {
-    pub title: String,
-    pub harness: &'static str,
-    pub model: Option<String>,
-    pub done: bool,
-    pub items: Vec<Value>,
-}
-
-pub fn agy_subagent_steps(parent: &str, tool: &str, brain: &Path) -> Option<SubagentSteps> {
-    let subs = agy_subagents(parent, brain);
-    // A terminal window names a call by its step (agy<step>.<n>), not by the ACP id: its result in the transcript of the parent
-    // names the child.
-    let term = if subs.iter().any(|s| s.tool.as_deref() == Some(tool)) { None } else { terminal_child(parent, tool, brain) };
-    let found = subs.iter().find(|s| s.tool.as_deref() == Some(tool) || term.as_ref().is_some_and(|t| s.id == t.0))?.clone();
-    // A terminal writes no idle message: the report of the child to the parent ends it.
-    let done = found.done || term.as_ref().is_some_and(|t| t.1);
-    let text = std::fs::read_to_string(gen_dir(brain, &found.id).join("logs").join("transcript.jsonl")).unwrap_or_default();
-    let mut model = found.model.clone();
-    if model.is_none() {
-        for l in text.split('\n').filter(|l| l.contains("\"model\"")) {
-            let Ok(e) = serde_json::from_str::<Value>(l) else { continue };
-            if let Some(m) = [&e["model"], &e["metadata"]["model"]].into_iter().find(|v| truthy(v)).and_then(Value::as_str) { model = Some(m.to_string()); break; }
-        }
-    }
-    let mut r = agy_transcript(true);
-    let items = text.split('\n').filter(|l| !l.is_empty()).flat_map(|l| r.feed(l)).collect();
-    Some(SubagentSteps { title: found.role, harness: "antigravity", model, done, items })
-}
-
-/// (child, reported): the child conversation that the call `tool` of the terminal transcript of `parent` started, and if it
-/// sent its report. None: no such call or child.
-fn terminal_child(parent: &str, tool: &str, brain: &Path) -> Option<(String, bool)> {
-    let ok = tool.strip_prefix("agy").and_then(|r| r.split_once('.')).is_some_and(|(a, b)| !a.is_empty() && !b.is_empty() && a.chars().all(|c| c.is_ascii_digit()) && b.chars().all(|c| c.is_ascii_digit()));
-    if !ok { return None; }
-    let text = std::fs::read_to_string(gen_dir(brain, parent).join("logs").join("transcript.jsonl")).ok()?;
-    let mut r = agy_transcript(false);
-    let (mut child, mut reported) = (None, false);
-    for l in text.split('\n').filter(|l| !l.is_empty()) {
-        for i in r.feed(l) {
-            if i["kind"] == "result" && i["tool"] == tool && truthy(&i["child"]) { child = Some(jstr(&i["child"])); }
-            if i["kind"] == "notice" && i["tool"] == tool { reported = true; }
-        }
-    }
-    child.map(|c| (c, reported))
 }
 
 fn esc(s: &str) -> String {

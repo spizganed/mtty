@@ -606,6 +606,7 @@ impl Run {
         }
     }
 
+    #[cfg(test)]
     pub fn wait(&self) -> Outcome {
         self.done.recv().unwrap_or(Outcome { code: 1, reply: String::new(), error: Some("the run ended without an outcome".into()) })
     }

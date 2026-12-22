@@ -277,45 +277,6 @@ pub async fn ensure_host(path: &Path, host: &Path, tx: mpsc::UnboundedSender<Inc
     bail!("the PTY host did not start")
 }
 
-/// tmux key names to the bytes a terminal sends. A word that is no key name goes as text.
-pub fn key_bytes(words: &[&str]) -> String {
-    let mut out = String::new();
-    for w in words {
-        let k = match *w {
-            "Enter" => "\r",
-            "Escape" => "\x1b",
-            "Tab" => "\t",
-            "BTab" => "\x1b[Z",
-            "Space" => " ",
-            "BSpace" => "\x7f",
-            "DC" => "\x1b[3~",
-            "Up" => "\x1b[A",
-            "Down" => "\x1b[B",
-            "Right" => "\x1b[C",
-            "Left" => "\x1b[D",
-            "Home" => "\x1b[H",
-            "End" => "\x1b[F",
-            "PageUp" | "PPage" => "\x1b[5~",
-            "PageDown" | "NPage" => "\x1b[6~",
-            _ => "",
-        };
-        if !k.is_empty() {
-            out.push_str(k);
-            continue;
-        }
-        let b = w.as_bytes();
-        if b.len() == 3 && b[0] == b'C' && b[1] == b'-' && b[2].is_ascii_alphabetic() {
-            out.push((b[2].to_ascii_lowercase() - 96) as char);
-        } else if w.starts_with("M-") && w.chars().count() == 3 {
-            out.push('\x1b');
-            out.push(w.chars().nth(2).unwrap());
-        } else {
-            out.push_str(w);
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -362,9 +323,4 @@ mod tests {
         assert_eq!(r.pos, 0);
     }
 
-    #[test]
-    fn key_names_become_bytes() {
-        assert_eq!(key_bytes(&["Escape"]), "\x1b");
-        assert_eq!(key_bytes(&["C-c", "M-x", "ls", "Enter"]), "\x03\x1bxls\r");
-    }
 }

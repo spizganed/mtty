@@ -121,6 +121,14 @@ mod tests {
         assert_eq!(pretty_model("qwen3.8-max"), "qwen3.8-max");
         assert_eq!(pretty_model("opencode/minimax-m3"), "minimax-m3");
         assert_eq!(pretty_model("gemini-4-hydrogen-tiered-high"), "Hydrogen 4");
+        assert_eq!(pretty_model("qwen3:8b"), "qwen3:8b");
+        assert_eq!(pretty_model("gpt-5"), "gpt-5");
+        assert_eq!(pretty_model("Gemini Flash"), "Flash");
+        assert_eq!(pretty_model("claude-sonnet-5-5[1m]"), "Sonnet 5.5");
+        assert_eq!(pretty_model("anthropic/claude-sonnet-5-5"), "Sonnet 5.5");
+        assert_eq!(pretty_model("custom:DeepSeek-V4.1-Flash"), "custom:DeepSeek-V4.1-Flash");
+        assert_eq!(pretty_model("opus"), "Opus");
+        assert_eq!(pretty_model("amd-tokenlab/DeepSeek-V4.1-Flash"), "DeepSeek-V4.1-Flash");
         assert_eq!(pretty_model("claude-opus-5-5"), "Opus 5.5");
         assert_eq!(pretty_model("claude-opus-5-5-high"), "Opus 5.5 High");
         assert_eq!(pretty_model("claude-sonnet-5-5-low"), "Sonnet 5.5 Low");

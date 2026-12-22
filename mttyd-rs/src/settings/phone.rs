@@ -2,7 +2,6 @@
 //! (`POST /mcp`, see mod.rs) to each agent that takes MCP servers. The app shows the name of the agent (from `initialize`) and
 //! the chat when a tool asks the user or reads the location. Port of mcp-phone.mjs.
 
-use crate::util::LockExt;
 use super::common::jstr_nullish;
 use serde_json::{Value, json};
 use std::future::Future;
@@ -190,6 +189,7 @@ pub async fn handle(msg: &Value, api: Api<'_>, agent: &mut String) -> Option<Val
 
 #[cfg(test)]
 mod tests {
+    use crate::util::LockExt;
     use super::*;
     use std::sync::{Arc, Mutex};
 

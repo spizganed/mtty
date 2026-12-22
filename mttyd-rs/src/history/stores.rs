@@ -189,68 +189,6 @@ pub fn unique_chats<T>(list: Vec<T>, family: impl Fn(&T) -> String, id: impl Fn(
     list.into_iter().filter(|h| seen.insert(format!("{}:{}", family(h), id(h)))).collect()
 }
 
-fn main_text(e: &Value) -> String {
-    let c = &e["message"]["content"];
-    match c {
-        Value::String(t) => t.clone(),
-        Value::Array(l) => l.iter().filter(|b| b["type"] == "text").map(|b| b["text"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>().join("\n"),
-        _ => String::new(),
-    }
-}
-
-/// The text of the last reply in a Claude Code transcript (the main chat, not a subagent), cut to `max` characters, or None.
-/// The done alert shows it, so the user can answer from the shade.
-pub fn claude_last_reply(file: &Path, max: usize) -> Option<String> {
-    let mut text = None;
-    each_line_back(file, |line| {
-        if !line.contains("\"assistant\"") {
-            return false;
-        }
-        let Some(e) = parse(line) else { return false };
-        if e["type"] != "assistant" || e["isSidechain"].as_bool().unwrap_or(false) {
-            return false;
-        }
-        let t = main_text(&e).trim().to_string();
-        if !t.is_empty() {
-            text = Some(if t.encode_utf16().count() > max { format!("{}...", t.chars().take(max - 3).collect::<String>()) } else { t });
-        }
-        text.is_some()
-    });
-    text
-}
-
-/// Who started the last turn of a Claude Code transcript (the main chat): the `origin.kind` of its last prompt line,
-/// "task-notification" for a finished background task or subagent, "human" for a message of the user. None when the file has none.
-pub fn claude_turn_origin(file: &Path) -> Option<String> {
-    let mut kind = None;
-    each_line_back(file, |line| {
-        if !line.contains("\"user\"") && !line.contains("queued_command") {
-            return false;
-        }
-        let Some(e) = parse(line) else { return false };
-        if e["isSidechain"].as_bool().unwrap_or(false) || e["isMeta"].as_bool().unwrap_or(false) {
-            return false;
-        }
-        if e["type"] == "attachment" && e["attachment"]["type"] == "queued_command" {
-            let a = &e["attachment"];
-            kind = Some(s(&a["origin"]["kind"]).unwrap_or_else(|| if a["commandMode"] == "task-notification" { "task-notification".into() } else { "human".into() }));
-            return true;
-        }
-        if e["type"] != "user" {
-            return false;
-        }
-        let c = &e["message"]["content"];
-        if c.as_array().is_some_and(|l| l.iter().any(|b| b["type"] == "tool_result")) {
-            return false;
-        }
-        static R: OnceLock<Regex> = OnceLock::new();
-        let note = c.as_str().is_some_and(|t| R.get_or_init(|| Regex::new(r"^<task-notification>").unwrap()).is_match(t));
-        kind = Some(s(&e["origin"]["kind"]).unwrap_or_else(|| if note { "task-notification".into() } else { "human".into() }));
-        true
-    });
-    kind
-}
-
 /// Antigravity / ACP bridge transcript: the last `mtty-meta` line names the model and effort.
 pub fn agy_last(file: &Path) -> Last {
     let mut out = (None, None);
@@ -432,20 +370,6 @@ mod tests {
     }
 
     #[test]
-    fn claude_last_reply_is_not_a_subagent() {
-        let d = tmp("lr");
-        let f = d.join("c.jsonl");
-        std::fs::write(&f, jsonl(&[
-            json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "first" }] } }),
-            json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "BACKGROUND" }, { "type": "tool_use", "name": "x" }] } }),
-            json!({ "type": "assistant", "isSidechain": true, "message": { "content": [{ "type": "text", "text": "sub" }] } }),
-            json!({ "type": "user", "message": { "content": "ok" } }),
-        ])).unwrap();
-        assert_eq!(claude_last_reply(&f, 300).as_deref(), Some("BACKGROUND"));
-        std::fs::remove_dir_all(d).ok();
-    }
-
-    #[test]
     fn agy_folders_and_time() {
         assert_eq!(agy_folders("[\"file:///tmp/a%20b/\",\"file:///root\",\"http://x\"]"), vec!["/tmp/a b", "/root"]);
         assert!(agy_folders("nope").is_empty());
@@ -465,25 +389,5 @@ mod tests {
             json!({ "file": "acp:grok", "harness": "grok", "id": "a1", "modified": parse_ts("2026-11-24T03:00:00Z").unwrap(), "entry": { "cwd": "/p", "title": "Fix the bug" } }),
             json!({ "file": "acp:grok", "harness": "grok", "id": "b2", "modified": 5, "entry": { "cwd": "/q", "title": "Chat from outside mtty" } }),
         ]);
-    }
-
-    #[test]
-    fn claude_turn_origin_names_who_started_the_turn() {
-        let d = tmp("or");
-        let f = d.join("o.jsonl");
-        let tn = "<task-notification><summary>x</summary></task-notification>";
-        std::fs::write(&f, jsonl(&[
-            json!({ "type": "user", "message": { "content": "hi" } }),
-            json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "a" }] } }),
-            json!({ "type": "attachment", "attachment": { "type": "queued_command", "origin": { "kind": "task-notification" }, "prompt": tn } }),
-            json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "name": "x" }] } }),
-            json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "content": "ok" }] } }),
-        ])).unwrap();
-        assert_eq!(claude_turn_origin(&f).as_deref(), Some("task-notification"));
-        std::fs::write(&f, jsonl(&[json!({ "type": "user", "message": { "content": tn } }), json!({ "type": "assistant", "message": { "content": [] } })])).unwrap();
-        assert_eq!(claude_turn_origin(&f).as_deref(), Some("task-notification"));
-        std::fs::write(&f, jsonl(&[json!({ "type": "user", "message": { "content": "hi" } })])).unwrap();
-        assert_eq!(claude_turn_origin(&f).as_deref(), Some("human"));
-        std::fs::remove_dir_all(d).ok();
     }
 }

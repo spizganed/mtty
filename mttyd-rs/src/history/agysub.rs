@@ -211,69 +211,6 @@ fn terminal_child(parent: &str, tool: &str, brain: &Path) -> Option<(String, boo
     child.map(|c| (c, reported))
 }
 
-fn esc(s: &str) -> String {
-    s.replace('<', "‹")
-}
-
-/// The transcript line (Claude format) that ends the tab of the subagent `sub`: a task notification that names its call.
-pub fn agy_end_notice(sub: &Value) -> String {
-    static W: OnceLock<Regex> = OnceLock::new();
-    let said = match sub["result"].as_str().filter(|s| !s.is_empty()) {
-        Some(r) => format!(": {}", W.get_or_init(|| Regex::new(r"\s+").unwrap()).replace_all(r, " ").trim()),
-        None => String::new(),
-    };
-    format!("<task-notification><tool-use-id>{}</tool-use-id><summary>{}</summary></task-notification>", str_of(&sub["tool"]), esc(&format!("{} ended{said}", str_of(&sub["role"]))))
-}
-
-/// The background tasks of the agy conversation `chat` that ended: `[{ id, status, code, result }]`. A task id is
-/// "<chat>/task-<n>". agy writes one message to the conversation when a task ends (messages/*.json, sender is the task).
-/// status: completed (exit 0), failed (exit not 0), stopped (canceled). Force-cancel notices yield id "*".
-pub fn agy_task_ends(chat: &str, brain: &Path) -> Vec<Value> {
-    if !id_ok(chat) {
-        return vec![];
-    }
-    scoped(format!("ends\0{}\0{chat}", brain.display()), |read| {
-        static END: OnceLock<Regex> = OnceLock::new();
-        static HEAD: OnceLock<Regex> = OnceLock::new();
-        static CODE: OnceLock<Regex> = OnceLock::new();
-        let end = END.get_or_init(|| Regex::new(r#"^Task id "([^"]+)" (finished|was canceled) with result:\n?([\s\S]*?)(?:\nLog: \S+)?$"#).unwrap());
-        let head = HEAD.get_or_init(|| Regex::new(r"^Command exited with code [0-9]+\.\s*(?:Command output:\s*)?").unwrap());
-        let code_re = CODE.get_or_init(|| Regex::new(r"^Command exited with code ([0-9]+)").unwrap());
-        let mut out = Vec::new();
-        let mut stopped_at = -1i64;
-        let dir = generated(brain, chat).join("messages");
-        for f in list(&dir) {
-            let Some(m) = read(&dir.join(&f)) else { continue };
-            let Some(text) = m["content"].as_str().map(str::trim) else { continue };
-            if force_stop(text) {
-                stopped_at = stopped_at.max(m["timestamp"].as_str().and_then(parse_ts).unwrap_or(0));
-                continue;
-            }
-            let Some(hit) = end.captures(text) else { continue };
-            let result = head.replace(&hit[3], "").trim().to_string();
-            let code = code_re.captures(&hit[3]).map(|c| c[1].to_string());
-            let status = if &hit[2] == "was canceled" { "stopped" } else if code.as_deref().is_some_and(|c| c != "0") { "failed" } else { "completed" };
-            out.push(json!({ "id": &hit[1], "status": status, "code": code.and_then(|c| c.parse::<i64>().ok()), "result": result }));
-        }
-        if stopped_at >= 0 {
-            out.push(json!({ "id": "*", "status": "stopped", "code": null, "result": "", "at": stopped_at }));
-        }
-        out
-    })
-}
-
-/// The transcript line (Claude format) that ends a background command: a task notification that names its call.
-pub fn agy_task_notice(task: &Value, end: &Value) -> String {
-    static W: OnceLock<Regex> = OnceLock::new();
-    let cmd = W.get_or_init(|| Regex::new(r"\s+").unwrap()).replace_all(&str_of(&task["command"]), " ").trim().to_string();
-    let word = match end["status"].as_str() {
-        Some("stopped") => "was stopped".to_string(),
-        Some("failed") => format!("failed (exit code {})", str_of(&end["code"])),
-        _ => "completed".to_string(),
-    };
-    format!("<task-notification><tool-use-id>{}</tool-use-id><status>{}</status><summary>{}</summary></task-notification>", str_of(&task["tool"]), str_of(&end["status"]), esc(&format!("Background command \"{cmd}\" {word}")))
-}
-
 /// The numbers of one Claude Code subagent, from its transcript lines (agent-<id>.jsonl). Claude Code writes one line for each
 /// content block, so one reply (message.id) can come several times: count it once. `window_of` maps a model id to its context
 /// window. Returns `{ model, contextUsed, contextWindow, cacheTtl, cacheAt, input, output, cacheRead, cacheWrite, turns,
@@ -406,12 +343,6 @@ mod tests {
     }
 
     #[test]
-    fn end_notice_names_the_call() {
-        assert_eq!(agy_end_notice(&json!({ "tool": "call_1", "role": "R", "result": "a <b>\nc" })), "<task-notification><tool-use-id>call_1</tool-use-id><summary>R ended: a ‹b> c</summary></task-notification>");
-        assert_eq!(agy_end_notice(&json!({ "tool": "call_1", "role": "R", "result": null })), "<task-notification><tool-use-id>call_1</tool-use-id><summary>R ended</summary></task-notification>");
-    }
-
-    #[test]
     fn a_terminal_subagent_from_start_to_message() {
         let b = fixture("f3");
         put(&b, "a", "messages/m1.json", &json!({ "sender": "p", "recipient": "a", "content": "count" })); // a terminal call has no ACP id
@@ -451,29 +382,6 @@ mod tests {
         assert_eq!(l[0]["done"], json!(true));
         assert_eq!(l[0]["result"], json!("Summary ready"));
         assert_eq!(l[1]["done"], json!(true));
-    }
-
-    #[test]
-    fn task_ends_and_notices() {
-        let b = tmp("tasks");
-        let dir = generated(&b, "chat1").join("messages");
-        fs::create_dir_all(&dir).unwrap();
-        let msg = |n: &str, content: &str| fs::write(dir.join(format!("{n}.json")), json!({ "id": n, "sender": "chat1/task-1", "content": content }).to_string()).unwrap();
-        msg("a", "Task id \"chat1/task-1\" finished with result:\nCommand exited with code 0.\n\nCommand output:\nok\nLog: file:///x/task-1.log");
-        msg("b", "Task id \"chat1/task-2\" finished with result:\nCommand exited with code 2.\n\nCommand output:\nboom\nLog: file:///x/task-2.log");
-        msg("c", "Task id \"chat1/task-3\" was canceled with result:\nTool execution was canceled\nLog: file:///x/task-3.log");
-        msg("d", "[Notice] All your subagents and background tasks have been stopped due to user force cancellation.");
-        let mut ends = agy_task_ends("chat1", &b);
-        ends.sort_by_key(|x| x["id"].as_str().unwrap().to_string());
-        let got: Vec<(String, String, Value)> = ends.iter().map(|e| (e["id"].as_str().unwrap().into(), e["status"].as_str().unwrap().into(), e["code"].clone())).collect();
-        assert_eq!(got, vec![("*".into(), "stopped".into(), Value::Null), ("chat1/task-1".into(), "completed".into(), json!(0)), ("chat1/task-2".into(), "failed".into(), json!(2)), ("chat1/task-3".into(), "stopped".into(), Value::Null)]);
-        assert_eq!(ends[2]["result"], json!("boom"));
-        let n = agy_task_notice(&json!({ "tool": "t9", "command": "make\n-j2" }), &ends[3]);
-        assert!(n.contains("<tool-use-id>t9</tool-use-id><status>stopped</status><summary>Background command \"make -j2\" was stopped</summary>"));
-        fs::write(dir.join("d.json"), json!({ "id": "d", "sender": "system", "timestamp": "2026-12-02T14:00:00Z", "content": "[Notice] All your subagents and background tasks have been stopped due to user force cancellation." }).to_string()).unwrap();
-        let star = agy_task_ends("chat1", &b).into_iter().find(|e| e["id"] == "*").unwrap();
-        assert_eq!(star["at"], json!(parse_ts("2026-12-02T14:00:00Z").unwrap()));
-        assert!(agy_task_ends("../x", &b).is_empty());
     }
 
     #[test]

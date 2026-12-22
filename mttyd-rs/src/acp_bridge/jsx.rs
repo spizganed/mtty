@@ -57,11 +57,6 @@ pub fn jnum0(v: &Value) -> f64 {
     if n.is_nan() { 0.0 } else { n }
 }
 
-/// The length of a string in UTF-16 units, as JavaScript counts it.
-pub fn utf16_len(s: &str) -> usize {
-    s.chars().map(char::len_utf16).sum()
-}
-
 const UNRESERVED: &str = "-_.!~*'()";
 const RESERVED: &str = ";/?:@&=+$,#";
 
@@ -109,11 +104,6 @@ pub fn decode_uri(s: &str) -> String {
     decode(s, true)
 }
 
-/// `decodeURIComponent`.
-pub fn decode_uri_component(s: &str) -> String {
-    decode(s, false)
-}
-
 /// Milliseconds since 1970.
 pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
@@ -145,12 +135,11 @@ pub fn parse_date(s: &str) -> Option<i64> {
     let (y, mo, d) = (num(0, 4)?, num(5, 2)?, num(8, 2)?);
     if b.get(4) != Some(&b'-') || b.get(7) != Some(&b'-') { return None; }
     let mut ms = days_from_civil(y, mo, d) * 86_400_000;
-    let mut i = 10;
     if b.len() > 10 {
         if b[10] != b'T' && b[10] != b' ' { return None; }
         let (h, mi) = (num(11, 2)?, num(14, 2)?);
         ms += h * 3_600_000 + mi * 60_000;
-        i = 16;
+        let mut i = 16;
         if b.get(i) == Some(&b':') {
             ms += num(i + 1, 2)? * 1000;
             i += 3;
@@ -242,22 +231,6 @@ pub fn env_file(text: &str) -> Vec<(String, String)> {
     out
 }
 
-const MAX_FIELD: usize = 4000;
-
-/// `s` cut to 4000 characters, with an ellipsis line when it was longer.
-pub fn cut(s: &str) -> String {
-    if utf16_len(s) <= MAX_FIELD { return s.to_string(); }
-    let mut units = 0;
-    let mut out = String::new();
-    for c in s.chars() {
-        units += c.len_utf16();
-        if units > MAX_FIELD { break; }
-        out.push(c);
-    }
-    out.push_str("\n…");
-    out
-}
-
 /// Standard base64 with padding.
 pub fn base64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -294,7 +267,6 @@ mod tests {
     fn js_like_helpers() {
         assert_eq!(encode_uri("/a b/é.png"), "/a%20b/%C3%A9.png");
         assert_eq!(decode_uri("/a%20b%2Fc"), "/a b%2Fc");
-        assert_eq!(decode_uri_component("/a%20b.png"), "/a b.png");
         assert_eq!(parse_date("2026-12-02T14:00:00.000Z"), Some(1_796_220_000_000));
         assert_eq!(parse_date("2026-11-20T21:53:16+01:00"), parse_date("2026-11-20T20:53:16Z"));
         assert_eq!(parse_date("nope"), None);

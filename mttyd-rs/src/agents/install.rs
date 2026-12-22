@@ -47,11 +47,6 @@ pub fn npm() -> String {
 /// The new pi package needs Node 22.19 or newer (node_setup gives it). The old package name stays at 0.73.1.
 pub const PI_PKG: &str = "@earendil-works/pi-coding-agent";
 const CODEX_ACP_INSTALL: &str = "npm install -g --omit=optional @agentclientprotocol/codex-acp";
-/// Oh My Pi (omp) replaced pi. One binary, from the install script of omp (it checks the SHA-256).
-pub fn omp_install() -> String {
-    from_url("https://omp.sh/install", "omp", "sh", "--binary")
-}
-
 /// How the app knows that an agent is installed (installed.js).
 #[derive(Default)]
 pub struct Installed {

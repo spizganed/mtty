@@ -12,7 +12,6 @@ import com.spizganed.mtty.platform.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 
-/** A folder scan: it grows until [done]. [total] and [free] are the bytes of the phone storage. */
 data class CacheItem(val path: String, val label: String, val project: String?, val bytes: Long)
 data class Caches(val items: List<CacheItem>, val done: Boolean, val at: Long = 0)
 /** A clean that is safe: [id] goes to mttyd, which finds the paths itself. */

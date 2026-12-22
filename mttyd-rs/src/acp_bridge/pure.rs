@@ -403,11 +403,6 @@ fn tail_text(b: &[u8], limit: usize) -> String {
     String::from_utf8_lossy(&b[i..]).into_owned()
 }
 
-/// The newest part of `text` that fits in `limit` bytes, cut at a character boundary (ACP terminal outputByteLimit).
-pub fn keep_tail(text: &str, limit: usize) -> String {
-    if text.len() <= limit { text.to_string() } else { tail_text(text.as_bytes(), limit) }
-}
-
 /// The output of a client terminal: the newest `limit` bytes. A chunk is kept as it came (no copy of the whole output for each
 /// chunk), and old chunks go once the newer ones hold `limit` bytes. `text(max)` joins only the chunks that the newest `max`
 /// bytes need. Bytes go in as they came, so a character that two chunks split is whole in the text.
@@ -762,11 +757,6 @@ pub fn replay_lines(updates: &[Value], line: &dyn Fn(&str, Value) -> Value) -> V
     }
     end(&mut cur, &mut lines, line);
     lines
-}
-
-/// Decodes a file URI path of a task log (kept for callers that need it).
-pub fn uri_path(s: &str) -> String {
-    decode_uri(s)
 }
 
 #[cfg(test)]

@@ -128,10 +128,6 @@ fn now() -> u64 {
     crate::util::now_ms()
 }
 
-fn msg(e: &std::io::Error, call: &str, p: &Path) -> String {
-    super::files::node_error(e, call, p)
-}
-
 impl Storage {
     /// `home` and `conf` are folders. `tmp` is /tmp. `use_fast`: run du through mtty-fast (the single-core wrapper) when it exists.
     pub fn new(home: &Path, conf: &Path, tmp: &Path, use_fast: bool) -> Arc<Storage> {
@@ -193,75 +189,6 @@ impl Storage {
     fn oldest_at(&self, paths: &[String]) -> u64 {
         let du = self.du.lock_ok();
         paths.iter().fold(now(), |m, p| m.min(du.get(p).map(|x| x.0).unwrap_or_else(now)))
-    }
-
-    async fn disk_free(&self) -> (u64, u64) {
-        let out = Command::new("df").args(["-k", "-P"]).arg(&self.home).output().await;
-        let text = out.ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-        let line = text.trim().lines().last().unwrap_or("");
-        let f: Vec<&str> = line.split_whitespace().collect();
-        match (f.get(1).and_then(|x| x.parse::<u64>().ok()), f.get(3).and_then(|x| x.parse::<u64>().ok())) {
-            (Some(t), Some(fr)) => (t * 1024, fr * 1024),
-            _ => (0, 0),
-        }
-    }
-
-    /// The children of one folder with their sizes. `send` gets the growing list; `live` says if the app still wants it.
-    pub async fn storage_scan(self: &Arc<Self>, path: &str, send: Send_, live: Live, fresh: bool) {
-        let dir = if path.is_empty() { self.home.display().to_string() } else { super::skills::normalize(path) };
-        let rd = match std::fs::read_dir(&dir) {
-            Ok(r) => r,
-            Err(e) => {
-                send(json!({ "path": dir, "entries": [], "done": true, "error": msg(&e, "scandir", Path::new(&dir)) }));
-                return;
-            }
-        };
-        let list: Vec<(String, bool)> = rd.filter_map(|e| e.ok()).map(|e| (e.file_name().to_string_lossy().into_owned(), e.file_type().map(|t| t.is_dir()).unwrap_or(false))).collect();
-        let entries: Arc<StdMutex<Vec<Value>>> = Arc::new(StdMutex::new(Vec::new()));
-        let parent = if dir == "/" { Value::Null } else { json!(dir.rsplit_once('/').map(|(a, _)| if a.is_empty() { "/" } else { a }).unwrap_or("/")) };
-        let (total, free) = self.disk_free().await;
-        let push = {
-            let (me, entries, send, dir, parent) = (self.clone(), entries.clone(), send.clone(), dir.clone(), parent.clone());
-            move |done: bool| {
-                let mut e = entries.lock_ok().clone();
-                e.sort_by(|a, b| b["bytes"].as_u64().cmp(&a["bytes"].as_u64()));
-                let dirs: Vec<String> = e.iter().filter(|x| x["dir"] == true).filter_map(|x| x["path"].as_str().map(str::to_string)).collect();
-                send(json!({ "path": dir, "parent": parent, "entries": e, "done": done, "total": total, "free": free, "at": me.oldest_at(&dirs) }));
-            }
-        };
-        for (name, is_dir) in &list {
-            if !is_dir {
-                let p = format!("{}/{name}", dir.trim_end_matches('/'));
-                if let Ok(m) = std::fs::symlink_metadata(&p) {
-                    entries.lock_ok().push(json!({ "name": name, "path": p, "bytes": m.size(), "dir": false }));
-                }
-            }
-        }
-        push(false);
-        let dirs: Vec<String> = list.iter().filter(|(n, d)| *d && !(dir == "/" && ["proc", "sys", "dev"].contains(&n.as_str()))).map(|(n, _)| n.clone()).collect();
-        // Two at a time: more does not go faster on the phone.
-        let next = Arc::new(AtomicUsize::new(0));
-        let worker = || {
-            let (me, next, dirs, dir, live, entries, push) = (self.clone(), next.clone(), dirs.clone(), dir.clone(), live.clone(), entries.clone(), push.clone());
-            async move {
-                while live() {
-                    let i = next.fetch_add(1, Ordering::SeqCst);
-                    let Some(name) = dirs.get(i) else { break };
-                    let p = format!("{}/{name}", dir.trim_end_matches('/'));
-                    let bytes = me.du_bytes(&p, fresh).await;
-                    // The app left this folder while du ran: its result must not replace the folder that shows now.
-                    if !live() {
-                        return;
-                    }
-                    entries.lock_ok().push(json!({ "name": name, "path": p, "bytes": bytes, "dir": true }));
-                    push(false);
-                }
-            }
-        };
-        tokio::join!(worker(), worker());
-        if live() {
-            push(true);
-        }
     }
 
     pub async fn storage_caches(self: &Arc<Self>, send: Send_, live: Live, fresh: bool) {
@@ -558,7 +485,6 @@ mod tests {
         fs::create_dir_all(&conf).unwrap();
         fs::create_dir_all(home.join("projects/app/node_modules")).unwrap();
         fs::write(home.join("projects/app/node_modules/x.bin"), "x".repeat(5000)).unwrap();
-        fs::write(home.join("a.txt"), "hello").unwrap();
         let s = Storage::new(&home, &conf, Path::new("/tmp"), false);
         (home, conf, s)
     }
@@ -566,27 +492,6 @@ mod tests {
         let got = Arc::new(StdMutex::new(Vec::new()));
         let g = got.clone();
         (got, Arc::new(move |v| g.lock_ok().push(v)))
-    }
-
-    #[tokio::test]
-    async fn scan_lists_files_and_folders_with_sizes_and_ends_with_done() {
-        let (home, _, s) = setup();
-        let (got, send) = collect();
-        s.storage_scan(&home.display().to_string(), send, Arc::new(|| true), true).await;
-        let got = got.lock_ok();
-        let last = got.last().unwrap();
-        assert_eq!(last["done"], true);
-        let e = last["entries"].as_array().unwrap();
-        assert!(e.iter().any(|x| x["name"] == "a.txt" && x["bytes"] == 5 && x["dir"] == false));
-        assert!(e.iter().any(|x| x["name"] == "projects" && x["dir"] == true && x["bytes"].as_u64().unwrap() >= 5000));
-    }
-
-    #[tokio::test]
-    async fn scan_stops_when_the_app_leaves_the_folder() {
-        let (home, _, s) = setup();
-        let (got, send) = collect();
-        s.storage_scan(&home.display().to_string(), send, Arc::new(|| false), true).await;
-        assert!(!got.lock_ok().iter().any(|m| m["done"] == true));
     }
 
     #[tokio::test]

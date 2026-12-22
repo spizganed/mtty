@@ -25,7 +25,7 @@ pub fn apply_sgr(style: &Style, params: &[&str]) -> Style {
         let sub: Vec<i64> = list[i].split(':').map(|x| if x.is_empty() { -1 } else { num(x) }).collect();
         let code = sub[0].max(0);
         // An extended color: 38/48/58 with ';5;n', ';2;r;g;b', ':5:n', ':2:r:g:b' or ':2:cs:r:g:b'.
-        let mut color = |i: &mut usize| -> Option<Value> {
+        let color = |i: &mut usize| -> Option<Value> {
             if sub.len() > 1 {
                 return match sub[1] {
                     5 => sub.get(2).map(|n| json!(n)),

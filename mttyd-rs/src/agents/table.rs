@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// The parts of an adapter, in the order of the table.
+#[cfg(test)]
 pub const PARTS: [&str; 12] = ["terminal", "chat", "conversation", "live", "subagents", "attach", "stop", "setModel", "setEffort", "slash", "history", "resume"];
 
 /// The value of one part.
@@ -54,6 +55,7 @@ impl Parts {
     pub fn get(&self, part: &str) -> Option<&Val> {
         self.0.iter().find(|(k, _)| *k == part).map(|(_, v)| v)
     }
+    #[cfg(test)]
     pub fn keys(&self) -> Vec<&'static str> {
         self.0.iter().map(|(k, _)| *k).collect()
     }

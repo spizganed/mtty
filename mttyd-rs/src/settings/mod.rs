@@ -63,7 +63,7 @@ pub struct State {
     storage: OnceLock<Arc<storage::Storage>>,
     voice: OnceLock<Arc<voice::Voice>>,
     /// One scan at a time for each connection: a new one stops sending the old one.
-    scans: StdMutex<Vec<(Sender, [Arc<AtomicU64>; 3])>>,
+    scans: StdMutex<Vec<(Sender, [Arc<AtomicU64>; 2])>>,
     tmp_cleaning: AtomicBool,
     procs: StdMutex<Option<sysops::ProcState>>,
     tool_memo: StdMutex<HashMap<String, (u64, Value)>>,
@@ -94,7 +94,7 @@ impl State {
         if let Some((_, c)) = g.iter().find(|(s, _)| s.same_channel(tx)) {
             return c[kind].clone();
         }
-        let c: [Arc<AtomicU64>; 3] = Default::default();
+        let c: [Arc<AtomicU64>; 2] = Default::default();
         let out = c[kind].clone();
         g.push((tx.clone(), c));
         out
@@ -360,21 +360,19 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
             l.reply(json!({ "t": "branch-ready", "path": path, "branch": m.get("branch") }));
         }
         // Storage
-        "storage-scan" | "storage-caches" | "storage-safe" => {
-            let kind = match t { "storage-scan" => 0, "storage-caches" => 1, _ => 2 };
+        "storage-caches" | "storage-safe" => {
+            let kind = if t == "storage-caches" { 0 } else { 1 };
             let counter = hub.settings.scan_counter(&l.tx, kind);
             let n = counter.fetch_add(1, Ordering::SeqCst) + 1;
             let live: storage::Live = Arc::new(move || counter.load(Ordering::SeqCst) == n);
             let reply = sender_reply(&l.tx);
-            let name = if kind == 0 { "storage".to_string() } else { t.to_string() };
+            let name = t.to_string();
             let send: storage::Send_ = Arc::new(move |r| reply(with_t(&name, r)));
             let st = hub.settings.storage(&hub);
             let fresh = m.get("fresh").is_some_and(mcpconf::truthy);
-            let path = if kind == 0 { jstr(m.get("path").unwrap_or(&Value::Null)) } else { String::new() };
             tokio::spawn(async move {
                 match kind {
-                    0 => st.storage_scan(&path, send, live, fresh).await,
-                    1 => st.storage_caches(send, live, fresh).await,
+                    0 => st.storage_caches(send, live, fresh).await,
                     _ => st.storage_safe(send, live).await,
                 }
             });

@@ -1,7 +1,13 @@
 //! The tests of agy.test.js and agy-subagents.test.js.
 
 use super::*;
+use crate::history::items::AgyTranscript;
 use serde_json::json;
+
+/// The transcript reader lives in history; these tests keep its cases of agy.test.js.
+fn agy_transcript(tasks: bool) -> AgyTranscript {
+    AgyTranscript::new(tasks)
+}
 
 fn tmp(prefix: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("{prefix}{}", &crate::acp_bridge::jsx::uuid4()[..8]));
@@ -90,12 +96,8 @@ fn putj(brain: &Path, id: &str, path: &str, o: Value) {
     put(brain, id, path, &o.to_string());
 }
 
-fn lines(v: &[Value]) -> String {
-    v.iter().map(|x| format!("{x}\n")).collect()
-}
-
 #[test]
-fn subagents_role_tool_and_end_and_steps() {
+fn subagents_role_tool_and_end() {
     let brain = tmp("agy-brain-");
     putj(&brain, "p", "subagents/a.json", json!({ "conversationId": "a", "subagentDescriptor": { "typeName": "self", "role": "File Counter" }, "state": "SUBAGENT_STATE_ALIVE" }));
     putj(&brain, "p", "subagents/b.json", json!({ "conversationId": "b", "subagentDescriptor": { "typeName": "self", "role": "Timer" }, "state": "SUBAGENT_STATE_ALIVE" }));
@@ -103,12 +105,6 @@ fn subagents_role_tool_and_end_and_steps() {
     putj(&brain, "a", "messages/read.json", json!({ "m1": true }));
     putj(&brain, "b", "messages/m2.json", json!({ "sender": "p", "recipient": "b", "content": "wait", "sourceMetadata": { "tool": { "toolCall": { "id": "call_2" } } } }));
     putj(&brain, "p", "messages/m3.json", json!({ "sender": "system", "recipient": "p", "content": "Subagent a has gone idle. This was the subagent's most recent response: 1520 files" }));
-    put(&brain, "a", "logs/transcript.jsonl", &lines(&[
-        json!({ "step_index": 0, "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "created_at": "2026-11-17T22:43:17Z", "content": "<SYSTEM_MESSAGE>\n[Message] sender=p content=Count the files.\n</SYSTEM_MESSAGE>" }),
-        json!({ "step_index": 1, "source": "SYSTEM", "type": "ERROR_MESSAGE", "error": "API error (attempt 1): 429" }),
-        json!({ "step_index": 2, "source": "MODEL", "type": "PLANNER_RESPONSE", "thinking": "Plan.", "tool_calls": [{ "name": "run_command", "args": { "CommandLine": "\"find /usr/include | wc -l\"", "toolSummary": "\"Count\"" } }] }),
-        json!({ "step_index": 3, "source": "MODEL", "type": "PLANNER_RESPONSE", "content": "1520 files" }),
-    ]));
     let mut list = agy_subagents("p", &brain);
     list.sort_by(|x, y| x.id.cmp(&y.id));
     assert_eq!(list, [
@@ -117,37 +113,6 @@ fn subagents_role_tool_and_end_and_steps() {
     ]);
     assert!(agy_subagents("missing", &brain).is_empty());
     assert!(agy_subagents("../x", &brain).is_empty());
-    // the steps of a subagent as chat items
-    let s = agy_subagent_steps("p", "call_1", &brain).unwrap();
-    assert_eq!(s.title, "File Counter");
-    assert!(s.done);
-    assert_eq!(kinds(&s.items), ["user", "error", "thinking", "tool", "text"]);
-    assert_eq!(s.items[0]["text"], "Count the files.");
-    assert_eq!([s.items[3]["name"].clone(), s.items[3]["input"]["command"].clone()], [json!("Bash"), json!("find /usr/include | wc -l")]);
-    assert!(agy_subagent_steps("p", "call_x", &brain).is_none());
-    assert!(agy_transcript(false).feed("not json").is_empty());
-
-    // a terminal subagent, from its start to its message (shapes of agy 1.5.13)
-    putj(&brain, "a", "messages/m1.json", json!({ "sender": "p", "recipient": "a", "content": "count" })); // a terminal call has no ACP id
-    put(&brain, "p", "logs/transcript.jsonl", &lines(&[
-        json!({ "step_index": 0, "source": "MODEL", "type": "PLANNER_RESPONSE", "tool_calls": [{ "name": "invoke_subagent", "args": { "Role": "\"File Counter\"", "Prompt": "\"Count.\"" } }] }),
-        json!({ "step_index": 1, "source": "MODEL", "type": "GENERIC", "status": "DONE", "content": "Created the following subagent:\n{\n  \"conversationId\":  \"a\",\n  \"logAbsoluteUri\":  \"file:///x\"\n}" }),
-        json!({ "step_index": 2, "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-20T03:55:04Z sender=a priority=MESSAGE_PRIORITY_HIGH content=1520 files\n</SYSTEM_MESSAGE>" }),
-    ]));
-    let mut r = agy_transcript(false);
-    let items: Vec<Value> = [
-        json!({ "step_index": 0, "type": "PLANNER_RESPONSE", "tool_calls": [{ "name": "invoke_subagent", "args": { "Role": "\"File Counter\"" } }] }),
-        json!({ "step_index": 1, "type": "GENERIC", "content": "Created the following subagent:\n{ \"conversationId\":  \"a\" }" }),
-        json!({ "step_index": 2, "type": "SYSTEM_MESSAGE", "content": "[Message] sender=a content=done" }),
-    ].iter().flat_map(|x| r.feed(&x.to_string())).collect();
-    assert_eq!(items[0]["name"], "Task");
-    assert_eq!([items[1]["running"].clone(), items[1]["child"].clone(), items[1]["tool"].clone()], [json!(true), json!("a"), json!("agy0.0")]);
-    assert_eq!([items[2]["kind"].clone(), items[2]["tool"].clone()], [json!("notice"), json!("agy0.0")]);
-    let s = agy_subagent_steps("p", "agy0.0", &brain).unwrap();
-    assert_eq!(s.title, "File Counter");
-    assert!(s.done);
-    assert_eq!(s.items[0]["text"], "Count the files.");
-    assert!(agy_subagent_steps("p", "agy9.0", &brain).is_none());
 }
 
 #[test]

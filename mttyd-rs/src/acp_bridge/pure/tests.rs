@@ -179,12 +179,6 @@ fn saved_windows_reads_the_models_file() {
 }
 
 #[test]
-fn keep_tail_cuts_at_a_character() {
-    assert_eq!(keep_tail("abcdef", 3), "def");
-    assert_eq!(keep_tail("aé", 2), "é");
-}
-
-#[test]
 fn acp_mcp_servers_makes_stdio_servers() {
     let which = |c: &str| format!("/bin/{c}");
     assert_eq!(acp_mcp_servers(&json!({ "mcpServers": { "browser": { "command": "mtty-browser", "args": ["mcp"] }, "bad": {}, "k": { "command": "/x", "env": { "A": 1 } } } }), &which),

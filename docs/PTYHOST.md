@@ -32,7 +32,7 @@ Events to every client: `exit`, `status` (OSC 7501), `progress` (OSC 9;4) and `n
 ## How mttyd uses it
 
 - `Hub::host_sessions` (`src/main.rs`) asks the host for `list` and gives the sessions that run (`hosted: true`). A session that ended is dropped with `forget`. `Link::attach` gives each view its own host connection: `resize`, then `attach`. Input (binary frames), `resize`, `kill` and `send` go to the host.
-- `screen` and `capture` use the host op `screen` (`src/screen.rs`: `pane_screen`, `pane_commands`). A key name of a `send` becomes bytes in `key_bytes` (`src/ptyhost.rs`). A switch of the program in a live session is a `spawn` with `replace`.
+- `screen` and `capture` use the host op `screen` (`src/screen.rs`: `pane_screen`, `pane_commands`). A switch of the program in a live session is a `spawn` with `replace`.
 - The app scrolls its own history. A shell has no mouse mode. The messages `scrollbar` and `scroll-to` get an answer with no mode and no position; `scroll-end` makes the view take the session size again.
 - One program runs in each host session. A resumed chat gets its own session (a number after the name), not a window in the session of its project. A switch to another agent in the same session is refused.
 - A paste to an agent is a bracketed paste (all agents turn the mode on). A shell gets the text and a Return.

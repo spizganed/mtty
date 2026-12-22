@@ -241,14 +241,6 @@ pub fn js_str(v: Option<&Value>) -> String {
     }
 }
 
-/// `${v ?? ''}`
-pub fn js_str_or_empty(v: Option<&Value>) -> String {
-    match v {
-        None | Some(Value::Null) => String::new(),
-        v => js_str(v),
-    }
-}
-
 pub fn truthy(v: Option<&Value>) -> bool {
     v.is_some_and(crate::util::is_truthy)
 }
