@@ -42,7 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.PendingActions
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SmartToy
 
@@ -359,7 +359,7 @@ fun UiChat(
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
                     ) {
                         val kinds = shells.map { taskIcon(it) }.distinct()
-                        Icon(kinds.singleOrNull() ?: Icons.Rounded.Layers, null, Modifier.size(16.dp), tint = p.label)
+                        Icon(kinds.singleOrNull() ?: Icons.Rounded.PendingActions, null, Modifier.size(16.dp), tint = p.label)
                         val countLabel = if (shells.all { isMonitorTool(it) }) "${shells.size} monitors" else "${shells.size} tasks"
                         Text(if (shells.size == 1) taskTitle(shells.first()).take(SESSION_TAB_MAX) else countLabel, style = UiTokens.footnote, color = p.label, maxLines = 1)
                         // One task: its timer next to its name (how long it runs, or when a scheduled job runs next). With more,

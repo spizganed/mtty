@@ -34,7 +34,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.PendingActions
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
@@ -391,7 +391,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
                     ) {
                         val kinds = shells.map { taskIcon(it) }.distinct()
-                        Icon(kinds.singleOrNull() ?: Icons.Rounded.Layers, null, Modifier.size(16.dp), tint = p.label)
+                        Icon(kinds.singleOrNull() ?: Icons.Rounded.PendingActions, null, Modifier.size(16.dp), tint = p.label)
                         val countLabel = if (shells.all { isMonitorTool(it) }) "${shells.size} monitors" else "${shells.size} tasks"
                         Text(if (shells.size == 1) taskTitle(shells.first()).take(SESSION_TAB_MAX) else countLabel, style = UiTokens.footnote, color = p.label, maxLines = 1)
                         if (shells.size == 1) UiTaskClock(shells.first(), p)

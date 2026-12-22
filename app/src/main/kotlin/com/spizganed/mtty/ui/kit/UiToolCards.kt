@@ -35,25 +35,29 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.NoteAdd
+import androidx.compose.material.icons.rounded.QuestionAnswer
 import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -95,7 +99,7 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
             Modifier.clickable(role = Role.Button, onClickLabel = if (open) "Close the tool call" else "Open the tool call") { open = !open },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ToolBadge(if (isMonitorTool(item)) Icons.Rounded.Visibility else toolIcon(item.name), p)
+            ToolBadge(taskIcon(item), p)
             val plain = AppTheme.stepWords == StepWords.Plain
             val title = if (plain) (if (held) "Waits for you" else toolPhrase(item)) else item.name
             val collapsed = if (plain) plainDetail(item) else summary(item, null)
@@ -148,7 +152,7 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
 @Composable
 private fun ToolBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, p: UiTokens.Palette) {
     Box(Modifier.size(UiTokens.toolBadge).clip(CircleShape).background(p.label.copy(alpha = UiTokens.TINT)), contentAlignment = Alignment.Center) {
-        Icon(icon, null, Modifier.size(UiTokens.toolIcon), tint = p.label)
+        androidx.compose.animation.Crossfade(icon, animationSpec = UiMotion.fade(), label = "toolIcon") { Icon(it, null, Modifier.size(UiTokens.toolIcon), tint = p.label) }
     }
 }
 
@@ -271,10 +275,12 @@ internal fun toolIcon(name: String) = when (name) {
     "Write" -> Icons.Rounded.NoteAdd
     "Grep", "Glob", "ToolSearch" -> Icons.Rounded.Search
     "WebFetch", "WebSearch" -> Icons.Rounded.Language
-    "Task", "Agent", "SendMessage" -> Icons.Rounded.SmartToy
-    "TodoWrite" -> Icons.Rounded.Checklist
-    "Monitor" -> Icons.Rounded.Visibility
-    "CronCreate", "CronDelete", "CronList", "ScheduleWakeup" -> Icons.Rounded.Schedule
+    "Task", "Agent" -> Icons.Rounded.SmartToy
+    "SendMessage" -> Icons.Rounded.ChatBubbleOutline
+    "AskUserQuestion" -> Icons.Rounded.QuestionAnswer
+    "TodoWrite", "EnterPlanMode", "ExitPlanMode" -> Icons.Rounded.Checklist
+    "Monitor" -> Icons.Rounded.Sensors
+    "CronCreate", "CronDelete", "CronList" -> Icons.Rounded.Schedule
     "Skill" -> Icons.Rounded.AutoAwesome
     else -> if (name.startsWith("mcp__")) Icons.Rounded.Extension else Icons.Rounded.Build
 }
@@ -337,7 +343,7 @@ internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette, held: Boolean =
                 .heightIn(min = 40.dp).padding(horizontal = UiTokens.margin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ToolBadge(Icons.Rounded.Layers, p)
+            ToolBadge(runIcon(tools), p)
             UiSwapText(title, UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), p.label, if (more.isEmpty()) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = RUN_TITLE_MAX))
             if (more.isNotEmpty()) Text(more, Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // The pictures that the steps read, as thumbnails: they show without a tap.
@@ -423,10 +429,14 @@ internal fun taskTitle(t: ChatItem.Tool) = when (t.name) {
 }
 
 internal fun taskIcon(t: ChatItem.Tool) = when {
-    isMonitorTool(t) -> Icons.Rounded.Visibility
-    t.name == "CronCreate" -> Icons.Rounded.Schedule
+    t.name != "Monitor" && isMonitorTool(t) -> Icons.Rounded.HourglassTop // it waits
+    isTests(t) -> Icons.Rounded.Science
+    isBuild(t) -> Icons.Rounded.Construction
     else -> toolIcon(t.name)
 }
+
+/** The icon of a run of steps: the step that its words name first ([runPhrase]). */
+internal fun runIcon(tools: List<ChatItem.Tool>) = taskIcon(leadStep(tools))
 
 /**
  * The background tasks, in a sheet, each on its own card. Each one: its icon badge, name, what it is, its timer ([taskClock]), a

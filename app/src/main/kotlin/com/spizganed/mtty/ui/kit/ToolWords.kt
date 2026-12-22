@@ -24,7 +24,17 @@ private val RISKS = listOf(
 
 private fun fileName(t: ChatItem.Tool) = (t.input["file_path"] ?: t.input["notebook_path"])?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null }
 private fun host(url: String?) = url?.substringAfter("://")?.substringBefore('/')?.removePrefix("www.")?.ifBlank { null }
+private val SEARCHES = setOf("Grep", "Glob", "ToolSearch")
 private fun isEdit(t: ChatItem.Tool) = t.name in setOf("Edit", "MultiEdit", "NotebookEdit", "Write")
+
+internal fun isTests(t: ChatItem.Tool) = t.name == "Bash" && TESTS.containsMatchIn(t.input["command"].orEmpty())
+internal fun isBuild(t: ChatItem.Tool) = t.name == "Bash" && !isTests(t) && BUILDS.containsMatchIn(t.input["command"].orEmpty())
+
+/** The step of a run that [runPhrase] names first: the one that runs now, else the most important kind. */
+internal fun leadStep(tools: List<ChatItem.Tool>): ChatItem.Tool = tools.lastOrNull(::toolRunning) ?: listOf<(ChatItem.Tool) -> Boolean>(
+    ::isEdit, { it.name == "Task" || it.name == "Agent" }, ::isTests, ::isBuild, { it.name == "Bash" }, { it.name == "Read" },
+    { it.name in SEARCHES }, { it.name == "WebSearch" || it.name == "WebFetch" },
+).firstNotNullOfOrNull(tools::firstOrNull) ?: tools.first()
 
 /** One tool call: "Reading Theme.kt" while it runs, "Read Theme.kt" after. */
 internal fun toolPhrase(t: ChatItem.Tool, running: Boolean = toolRunning(t)): String {
@@ -52,14 +62,14 @@ internal fun toolPhrase(t: ChatItem.Tool, running: Boolean = toolRunning(t)): St
 /** A run of tool calls: what it did in one or two parts, the most important first. While a step runs, that step leads. */
 internal fun runPhrase(tools: List<ChatItem.Tool>): Pair<String, String> {
     val (shell, rest) = tools.partition { it.name == "Bash" }
-    val tests = shell.filter { TESTS.containsMatchIn(it.input["command"].orEmpty()) }
-    val builds = shell.filter { it !in tests && BUILDS.containsMatchIn(it.input["command"].orEmpty()) }
+    val tests = shell.filter(::isTests)
+    val builds = shell.filter(::isBuild)
     val commands = shell.size - tests.size - builds.size
     fun files(list: List<ChatItem.Tool>) = list.map { it.input["file_path"] ?: it.input["notebook_path"] ?: it.id }.distinct().size
     fun count(n: Int, one: String, many: String) = if (n == 1) one else "$n $many"
     val edits = rest.filter(::isEdit)
     val reads = rest.filter { it.name == "Read" }
-    val searches = rest.count { it.name in setOf("Grep", "Glob", "ToolSearch") }
+    val searches = rest.count { it.name in SEARCHES }
     val web = rest.count { it.name == "WebSearch" || it.name == "WebFetch" }
     val helpers = rest.count { it.name == "Task" || it.name == "Agent" }
     val known = shell.size + edits.size + reads.size + searches + web + helpers

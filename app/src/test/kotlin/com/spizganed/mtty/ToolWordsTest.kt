@@ -28,6 +28,10 @@ class ToolWordsTest {
         assertEquals("Edited 2 files" to "ran the tests · read a", runPhrase(edits))
         assertEquals("Ran 2 commands" to "", runPhrase(listOf(bash("ls"), bash("pwd"))))
         assertEquals("Running a command" to "ran a command · read a", runPhrase(listOf(tool("Read", "file_path" to "/a"), bash("ls", null))))
+        // The icon of the run is that of the step the words name first.
+        assertEquals("Edit", leadStep(edits).name)
+        assertEquals("Bash", leadStep(listOf(tool("Read", "file_path" to "/a"), bash("ls", null))).name)
+        assertEquals("Monitor", leadStep(listOf(tool("Monitor"))).name)
         assertEquals("Bash ×2, Read", runNames(listOf(bash("a"), bash("b"), tool("Read"))))
     }
 
