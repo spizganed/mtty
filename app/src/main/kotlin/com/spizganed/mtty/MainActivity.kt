@@ -181,7 +181,7 @@ internal object Motion {
             context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
         ) == 0f
     }
-    /** True when the system animations are off, or with Calm motion (Settings, Appearance). The streaming text does not fade. */
+    /** True when the system animations are off, or with Calm motion (Settings, Look). The streaming text does not fade. */
     @Composable
     fun reduced(): Boolean {
         if (AppTheme.calm) return true
@@ -466,7 +466,7 @@ private fun Main(
         AlertDialog(
             onDismissRequest = { userland.startProblem.value = null },
             title = { Text("Linux did not start") },
-            text = { Text("$problem\n\nAn Android update can cause this. Send the logs from Settings, Errors and logs, so it can be fixed.") },
+            text = { Text("$problem\n\nAn Android update can cause this. Send the logs from Settings, Advanced, Errors and logs, so it can be fixed.") },
             confirmButton = { UiAlertButton("Close", main = true) { userland.startProblem.value = null } },
         )
     }
@@ -563,7 +563,7 @@ private fun Main(
             },
             openNew = { start -> uiOpening.value = mttyd.sessions.value.map { it.name }.toSet(); start(); screen = Screen.Glass },
             page = { id -> uiChat = null; uiNewChat.value = false; uiTab = uiTabIndex(id); screen = Screen.Glass },
-            // The Desktop row (Settings, Appearance): Settings, Desktop starts it.
+            // The Desktop row (Settings, Look): Settings, Advanced, Desktop starts it.
             desktop = {
                 DesktopLaunch.request.value = true
                 settingsStart = "Desktop"; uiTab = GLASS_SETTINGS_TAB
@@ -647,7 +647,6 @@ private fun Main(
             onAbout = { screen = Screen.About },
             onServices = { screen = Screen.Services },
             onKeys = { screen = Screen.Keys },
-            onGuides = { screen = Screen.Guides },
             onBack = { screen = home },
             listScroll = settingsScroll,
             onMenu = menu,
@@ -702,12 +701,10 @@ private fun Main(
                 onSettings = { settingsStart = it; uiTab = GLASS_SETTINGS_TAB },
                 window = window, snackbar = snackbar, newChatState = uiNewChat, opening = uiOpening, resuming = uiResume,
                 servers = { menu, bottomPad, onSubpage -> ServicesScreen(appContext.services, onMenu = menu, bottomBarHeight = bottomPad, onSubpageChange = onSubpage) },
-                storage = { active, back, menu, bottomPad -> UiStorage(mttyd, active, back, menu, bottomBarHeight = bottomPad) },
             ) { menu -> settingsScreen(menu) } }
             Screen.Services -> ServicesScreen(appContext.services, onBack = { screen = home })
             Screen.About -> AboutScreen(onBack = { screen = home })
             Screen.Keys -> KeysScreen(launch.keys, onBack = { screen = home })
-            Screen.Guides -> GuidesScreen(onBack = { screen = home })
             Screen.Viewer -> filesTarget?.let { t ->
                 // filesTarget stays: the screen still draws while it slides out. The next open sets it again.
                 FileViewerScreen(mttyd, t.path, t.line, onBack = { screen = home })

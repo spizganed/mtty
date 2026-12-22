@@ -325,7 +325,7 @@ class Userland(internal val context: Context) {
             if (v) { f.parentFile?.mkdirs(); f.createNewFile() } else f.delete()
         }
 
-    /** Settings, Appearance: agents may offer to make an icon for a project with none (the flag file that mttyd reads). */
+    /** Settings, Look: agents may offer to make an icon for a project with none (the flag file that mttyd reads). */
     var projectIconOffer: Boolean
         get() = installed.value?.let { File(root(it), "root/.config/mtty/project-icons").exists() } ?: false
         set(v) {
@@ -397,7 +397,7 @@ class Userland(internal val context: Context) {
     suspend fun startMttyd(): String? = daemon.startMttyd()
 
     /**
-     * Settings, Restart mttyd: a hung mttyd stops and starts again. The sessions keep running: the PTY host
+     * Settings, Advanced, Restart the engine: a hung mttyd stops and starts again. The sessions keep running: the PTY host
      * is its own process, and the new mttyd finds its sessions. Returns the token, or null when it does not answer.
      */
     suspend fun restartMttyd(): String? = daemon.restartMttyd()

@@ -787,7 +787,7 @@ internal fun effortText(level: String?): String? {
     }
 }
 
-/** The effort mark of a pill in the style of Settings, Appearance: the full label, or the bars for a known step. */
+/** The effort mark of a pill in the style of Settings, Look: the full label, or the bars for a known step. */
 @Composable
 internal fun EffortMark(level: String?) {
     val tag = effortTag(level) ?: return
@@ -1092,4 +1092,12 @@ private const val PROJECT_ICON_ROUND = 0.25f
 @Composable
 internal fun InstalledMark() {
     androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.CheckCircle, "Installed", Modifier.size(22.dp), tint = uiPaletteOf().green)
+}
+
+/** The last non-null [value] (empty before the first): a note that fades out keeps its text while it leaves. */
+@Composable
+internal fun rememberKept(value: String?): String {
+    val kept = remember { arrayOf("") }
+    if (value != null) kept[0] = value
+    return kept[0]
 }

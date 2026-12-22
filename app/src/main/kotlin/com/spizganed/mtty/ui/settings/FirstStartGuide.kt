@@ -70,7 +70,7 @@ internal fun FirstStartGuideAuto(mttyd: Mttyd) {
 /**
  * The first-start guide, a full screen in 3 steps: 1 permissions, 2 the Linux system and storage, 3 the first agent.
  * Skip and Finish set [FIRST_START_GUIDE_DONE] and run [onDone]. Back goes to the step before; on step 1 it skips.
- * Settings, Permissions & Setup opens it again at any time.
+ * Settings, Phone access opens it again at any time.
  */
 @Composable
 internal fun FirstStartGuide(mttyd: Mttyd, onDone: () -> Unit) {

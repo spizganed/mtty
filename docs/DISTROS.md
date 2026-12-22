@@ -2,7 +2,7 @@
 
 This is a reference for the Linux systems that mtty installs: where each image comes from, how the app checks it and what differs. It is for developers who add or change a distro.
 
-Ubuntu is the one default. Settings, Linux systems and the setup screen show it first, then a short "Other systems" list. Each image comes from the distro itself, never from Termux. The code is `Distro` and `download()` in `Userland.kt`.
+Ubuntu is the one default. Settings, Advanced, Linux system and the setup screen show it first, then a short "Other systems" list. Each image comes from the distro itself, never from Termux. The code is `Distro` and `download()` in `Userland.kt`.
 
 ## The list
 
@@ -25,7 +25,7 @@ Alpine is not offered (musl, too many gaps).
 ## Notes per system
 
 - Fedora: the image skips docs (`tsflags=nodocs`). The setup takes that line out, so man pages install. It sets `install_weak_deps=False`.
-- The desktop: Plasma on Debian and Ubuntu, XFCE on all (recipes in `app/src/main/assets/desktops/xfce/install.sh`). The Android builds module needs apt.
+- The desktop: Plasma on Debian and Ubuntu. The Android builds module needs apt.
 
 ## Not done
 

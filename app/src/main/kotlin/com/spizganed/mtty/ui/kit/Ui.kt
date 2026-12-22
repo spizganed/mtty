@@ -9,6 +9,7 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Dns
@@ -673,14 +674,13 @@ data class UiTab(val id: String, val label: String, val icon: ImageVector)
 internal val GLASS_TABS = listOf(
     UiTab("chats", "Chats", Icons.Rounded.Forum),
     UiTab("servers", "Servers", Icons.Rounded.Dns),
-    UiTab("storage", "Storage", Icons.Rounded.Storage),
     UiTab("settings", "Settings", Icons.Rounded.Settings),
 )
 
-/** The pref of Settings, Appearance: true adds a Desktop row to the menu drawer. */
+/** The pref of Settings, Look: true adds a Desktop row to the menu drawer. */
 const val TABBAR_DESKTOP = "tabbar_desktop"
 
-/** The pref of Settings, Appearance: true folds the thinking text of the agent into one row (a tap opens it). Off by default. */
+/** The pref of Settings, Look: true folds the thinking text of the agent into one row (a tap opens it). Off by default. */
 const val COLLAPSE_THINKING = "collapse_thinking"
 
 /** A chat of this many tokens or more asks before a send to a cold prompt cache (a resume, or a send after the cache expired): it sends them all again. */
@@ -720,7 +720,7 @@ internal fun agentLabel(window: String) = when (brandOfHarness(window) ?: window
     "hermes" -> "Hermes"; "antigravity" -> "Antigravity"; "cursor" -> "Cursor"; "grok" -> "Grok"; "deepseek" -> "DeepSeek"; "shell" -> "Shell"; else -> window
 }
 
-/** The top page of the home with the id [id] ("chats", "servers", "storage", "settings"). An unknown id gives Chats. */
+/** The top page of the home with the id [id] ("chats", "servers", "settings"). An unknown id gives Chats. */
 internal fun uiTabIndex(id: String) = GLASS_TABS.indexOfFirst { it.id == id }.coerceAtLeast(0)
 
 /** Ours: a second Back on Welcome within this time closes the app. */
@@ -742,7 +742,6 @@ internal fun UiShell(
     newChatState: androidx.compose.runtime.MutableState<Boolean>, opening: androidx.compose.runtime.MutableState<Set<String>?>,
     resuming: androidx.compose.runtime.MutableState<HistoryEntry?>,
     servers: @Composable (openMenu: () -> Unit, bottomBarHeight: Dp, onSubpage: (Boolean) -> Unit) -> Unit,
-    storage: @Composable (active: Boolean, onBack: () -> Unit, menu: () -> Unit, bottomBarHeight: Dp) -> Unit,
     settings: @Composable (menu: () -> Unit) -> Unit,
 ) {
     val p = uiPaletteOf()
@@ -830,7 +829,7 @@ internal fun UiShell(
             onDismiss = { bigChat = null },
         )
     }
-    // Settings, Appearance: "Glass blur" off gives the flat translucent fill (also the answer for a slow phone).
+    // Settings, Look: "Glass blur" off gives the flat translucent fill (also the answer for a slow phone).
     val blurContext = androidx.compose.ui.platform.LocalContext.current
     val blurOn = rememberPref(remember { blurContext.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, "glass_blur") { it.getBoolean("glass_blur", true) }
     val hot = rememberPhoneHot()
@@ -873,7 +872,6 @@ internal fun UiShell(
                     when (GLASS_TABS[i].id) {
                         "chats" -> UiChatList(mttyd, onMenu = openMenu, onSettings = onSettings, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onStarted = { before = sessions.map { it.name }.toSet() }, snackbar = snackbar, bottomBarHeight = bottomBarPad)
                         "servers" -> servers(openMenu, bottomBarPad) { serversSubpage = it }
-                        "storage" -> storage(tab == i, { nav.back(sessions.map { it.name }.toSet()) }, openMenu, bottomBarPad)
                         else -> settings(openMenu)
                     }
                 }
@@ -895,7 +893,7 @@ internal fun UiShell(
             }
             if (drawer) SessionsDrawer(sessions, chat, { s -> if (s.name != chat) open(s) }, page = if (shown == null) GLASS_TABS[tab].id else null) { drawer = false }
             UiSheet(failedRun != null, onDismiss = { failedRun = null }) { _ -> failedRun?.let { UiFailedRun(it) } }
-            // The first-start guide, once, over every page (Settings, Permissions & Setup opens it again).
+            // The first-start guide, once, over every page (Settings, Phone access opens it again).
             FirstStartGuideAuto(mttyd)
         }
     }
@@ -905,7 +903,7 @@ internal fun UiShell(
 internal val UI_BOTTOM_BAR_HEIGHT = 60.dp
 
 /**
- * The bottom bar: four flat icons (Chat, Chats, Servers, Storage), a soft pill behind the active one. An open chat shows it too,
+ * The bottom bar: four flat icons (Chat, Chats, Servers, Settings), a soft pill behind the active one. An open chat shows it too,
  * under the message box; [inChat] keeps the active tab tappable there (it leads out of the chat).
  * Hidden while the keyboard is open, in Settings and in Servers subpages.
  */
@@ -916,7 +914,7 @@ internal fun UiBottomBar(active: String?, nav: SessionNav, modifier: Modifier = 
         Triple("chat", "Chat", if (active == "chat") Icons.Rounded.ChatBubble else Icons.Rounded.ChatBubbleOutline),
         Triple("chats", "Chats", if (active == "chats") Icons.Rounded.Forum else Icons.Outlined.Forum),
         Triple("servers", "Servers", if (active == "servers") Icons.Rounded.Dns else Icons.Outlined.Dns),
-        Triple("storage", "Storage", if (active == "storage") Icons.Rounded.Folder else Icons.Outlined.Folder),
+        Triple("settings", "Settings", Icons.Outlined.Settings),
     )
     // A list scrolls out under the bar: the ground fades in over it.
     val fade = remember(p.content) { androidx.compose.ui.graphics.Brush.verticalGradient(0f to p.content.copy(alpha = 0f), 0.2f to p.content) }
@@ -953,7 +951,7 @@ internal fun UiBottomBar(active: String?, nav: SessionNav, modifier: Modifier = 
                             "chat" -> nav.newChat()
                             "chats" -> nav.page("chats")
                             "servers" -> nav.page("servers")
-                            "storage" -> nav.page("storage")
+                            "settings" -> nav.page("settings")
                         }
                     }
                     .semantics { contentDescription = label },

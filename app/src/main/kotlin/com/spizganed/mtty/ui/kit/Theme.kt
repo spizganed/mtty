@@ -389,7 +389,7 @@ fun MeowTheme(content: @Composable () -> Unit) {
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links) {
                 // The window layer (WindowOverlay) draws over every screen of the activity.
                 val overlay = remember { OverlayHost() }
-                // UI scale (Settings, Appearance): one factor on the density, so dp and sp grow together and every screen keeps its layout.
+                // UI scale (Settings, Look): one factor on the density, so dp and sp grow together and every screen keeps its layout.
                 val base = androidx.compose.ui.platform.LocalDensity.current
                 val density = remember(base, AppTheme.uiScale) { androidx.compose.ui.unit.Density(base.density * AppTheme.uiScale.factor, base.fontScale) }
                 CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides density) {

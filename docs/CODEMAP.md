@@ -41,10 +41,10 @@ Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest live
   - `Desktop.kt`, `DesktopFb.kt`, `DesktopGl.kt`, `DesktopAudio.kt`: the desktop (`docs/DESKTOP.md`). `XBuffer.kt`: terminal/X buffer.
 - **`ui/settings/`**:
   - `Screens.kt`: screens above Main (`Screen` enum, `ScreenFrame`, `SettingsScreen`, `AboutScreen`, voice and settings pages).
-  - `Agents.kt` (install and remove agents), `ClaudeAccounts.kt` (Claude Code accounts), `OpenCodeAuth.kt` (OpenCode accounts), `Appearance.kt`, `Guides.kt`, `Skills.kt` (Skills row, list and page of an agent), `McpSettings.kt` (MCP and agent settings pages), `Schedules.kt` (Settings, Scheduled chats), `UsageAll.kt` (`UsageAllPage`), `AdbSetup.kt` (always-on ADB).
+  - `Agents.kt` (install and remove agents), `ClaudeAccounts.kt` (Claude Code accounts), `OpenCodeAuth.kt` (OpenCode accounts), `Appearance.kt`, `Guides.kt`, `Skills.kt` (Skills row, list and page of an agent), `McpSettings.kt` (MCP and agent settings pages), `Schedules.kt` (Settings, Chats and alerts, Scheduled chats), `UsageAll.kt` (`UsageAllPage`), `AdbSetup.kt` (always-on ADB).
   - `Services.kt`, `ServicesScreen.kt`, `LocalServers.kt` (Servers button and dialog of the chat).
   - `BackupScreen.kt`, `MttySyncScreen.kt` (`docs/SYNC.md`), `LogsScreen.kt` (logs viewer and Share Logs), `Setup.kt` (first setup: the distro install, `KeepAliveItems`), `FirstStartGuide.kt` (the 3-step first-start guide, `FirstStartGuideAuto`).
-  - `StoragePage.kt` (entries that open the system Files app, then Space), `Storage.kt` (`StorageSpace`: free space, Clean Up with Clean All, Auto Clean, folders).
+  - `Storage.kt` (`StorageSpace`: free space, Clean Up with Clean All, Auto Clean).
 - **`daemon/`**:
   - `Mttyd.kt`: the WebSocket client, shared protocol data classes and state flows.
   - Feature clients (`Mttyd.handle` offers messages to each): `StorageClient.kt`, `OpenCodeAuthClient.kt`, `AgentSetupClient.kt`, `AccountSetupClient.kt`.

@@ -6,4 +6,4 @@
 - `mtty-run list` names the installed systems. `mtty-run <system> <command>` runs a command there. `mtty-run copy <system> projects|logins|everything` copies from that system into this one.
 - Large optional installs are modules: `mtty-module list`, `mtty-module install <id>`. `android-builds`: JDK 21 and the Android SDK (several minutes). `agentadb`: the command pp (see `mtty-help android`).
 - Slow file work: prefix one-thread file commands with `mtty-fast` (the fastest CPU core). Not for builds.
-- The user installs, switches and copies systems in Settings, Linux systems.
+- The user installs, switches and copies systems in Settings, Advanced, Linux system.

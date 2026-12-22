@@ -105,7 +105,7 @@ internal fun UiChatRows(
     val items = if (!ready) emptyList() else if (current) shownItems else kept
     MarkDrawn("switch:$name", "first rows drawn (${items.size})", attached == name && items.isNotEmpty())
     val list = state.uiScroll.list
-    // Compact tool steps (Settings, Appearance): a run of two or more tool calls in a row shows as one capsule.
+    // Compact tool steps (Settings, Look): a run of two or more tool calls in a row shows as one capsule.
     val compact = AppTheme.toolSteps == ToolSteps.Compact
     val runs = remember(items, compact) { toolRuns(items, compact) }
     // Images sent one after another show in one row. The first image of a run holds the whole run. The transcript puts the
@@ -394,7 +394,7 @@ internal fun UiChatItem(
             val parts = remember(shown) { replyParts(shown) }
             parts.forEachIndexed { i, part -> when (part) {
                 is ReplyPart.Pictures -> Box(Modifier.popIn(popped)) { UiImageRow(part.srcs, mttyd, start = true) }
-                // Plain: the text gets the whole width. Bubble: as wide as its text (Settings, Appearance, Replies).
+                // Plain: the text gets the whole width. Bubble: as wide as its text (Settings, Look, Replies).
                 is ReplyPart.Text -> Box(Modifier.popIn(popped).then(if (AppTheme.replyStyle == ReplyStyle.Bubble) Modifier.clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp) else Modifier)) {
                     // Inline code, file names and links take the accent,. The Glass theme keeps `primary` neutral for controls.
                     // Remember the scheme: a new one on each recomposition rebuilt every reply on each key, keyboard frame and tool call.
@@ -418,7 +418,7 @@ internal fun UiChatItem(
             }
         }
         // What the agent writes between tool calls: shown whole, as a response, in the grey of the agent bubble (dimmer text: it is not the answer).
-        // With Settings, Appearance, Collapse thinking on, it folds into one row like a tool call.
+        // With Settings, Look, Collapse thinking on, it folds into one row like a tool call.
         is ChatItem.Thinking -> {
             val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
             val fold = rememberPref(prefs, COLLAPSE_THINKING) { it.getBoolean(COLLAPSE_THINKING, false) }
@@ -538,7 +538,7 @@ internal data class ReadAloud(val dir: String, val speaking: String?) {
     companion object { val Off = ReadAloud("", null) }
 }
 
-/** The voice of Settings, Voice (the set one, else the first found) and the reply that plays. One read for the list, not one per row. */
+/** The voice of Settings, Chats and alerts, Voice (the set one, else the first found) and the reply that plays. One read for the list, not one per row. */
 @Composable
 internal fun rememberReadAloud(): ReadAloud {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -551,7 +551,7 @@ internal fun rememberReadAloud(): ReadAloud {
     return remember(dir, speaking) { ReadAloud(dir, speaking) }
 }
 
-/** Read Aloud under a reply, when a voice is set or found (Settings, Voice): mttyd speaks it offline; a second tap stops it. */
+/** Read Aloud under a reply, when a voice is set or found (Settings, Chats and alerts, Voice): mttyd speaks it offline; a second tap stops it. */
 @Composable
 private fun UiReadAloud(key: String, text: String, p: UiTokens.Palette, readAloud: ReadAloud) {
     val dir = readAloud.dir

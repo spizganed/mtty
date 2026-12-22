@@ -1,7 +1,7 @@
 //! Offline text-to-speech for the app. Port of voice.js.
 //! Speech out: a Doosha voice (the runtime folder of github.com/spizganed/doosha: `node/doosha-tts.mjs`, `data/`,
 //! `model/model.onnx`), run as a child process; or a VITS or Piper model that the user picks (a folder with the .onnx file,
-//! tokens.txt and espeak-ng-data), spoken by the sherpa-onnx Node package that Settings, Voice installs into the voice folder.
+//! tokens.txt and espeak-ng-data), spoken by the sherpa-onnx Node package that Settings, Chats and alerts, Voice installs into the voice folder.
 //! Nothing ships with the APK. Speech in is the speech service of the phone (the app); mttyd has no recognizer.
 //! The two engines are JavaScript programs: the daemon starts `node` for them (a Rust daemon cannot load a Node package), the
 //! same way the Node daemon started the Doosha runner.
@@ -172,7 +172,7 @@ pub fn is_doosha_dir(d: &str) -> bool {
     !d.is_empty() && Path::new(d).join("node/doosha-tts.mjs").exists()
 }
 
-/// The Doosha voices on this system: the runtime folders in the usual places. The app lists them in Settings, Voice.
+/// The Doosha voices on this system: the runtime folders in the usual places. The app lists them in Settings, Chats and alerts, Voice.
 pub fn doosha_voices(home: &Path) -> Vec<Value> {
     [home.join("projects/doosha/runtime"), home.join("doosha/runtime"), home.join(".local/share/mtty/doosha")]
         .iter()
@@ -533,7 +533,7 @@ impl Voice {
             return self.doosha.speak(text, voice_dir, speed, out).await;
         }
         if !self.package_ready() {
-            bail!("Install the speech engine first (Settings, Voice).");
+            bail!("Install the speech engine first (Settings, Chats and alerts, Voice).");
         }
         let names = std::fs::read_dir(voice_dir).map_err(|_| anyhow!("No such folder: {voice_dir}"))?.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>();
         let f = tts_files(voice_dir, &names).map_err(|e| anyhow!("{e}"))?;

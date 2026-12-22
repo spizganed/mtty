@@ -37,6 +37,8 @@ internal class DesktopHost(private val u: Userland) {
             for (name in assets.list("desktops/$id").orEmpty()) File(dir, name).writeBytes(assets.open("desktops/$id/$name").readBytes())
             File(dir, ".default").writeText("")
         }
+        // A built-in desktop that the app no longer has leaves the list (XFCE).
+        desktopsDir(d).listFiles().orEmpty().filter { File(it, ".default").exists() && assets.list("desktops/${it.name}").isNullOrEmpty() }.forEach { it.deleteRecursively() }
         desktopsSeeded = true
     }
 

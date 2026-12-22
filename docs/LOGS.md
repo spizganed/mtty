@@ -11,7 +11,7 @@ The folder is outside the Linux system, so the logs stay when the system is brok
 | `mttyd.log` | mttyd (its stdout and stderr; the app appends them, `Userland.startMttydOnce`) | everything mttyd prints: the start line, `fastnode:` lines and errors (`eprintln!`), as plain lines with no time or level |
 | `fastroot.log` | fastroot (`FR_LOG`, `fr_log` in `packages/fastroot/translate.c`) | each call that the app filter blocked (ENOSYS), each failed launch |
 
-Settings, Errors and logs also reads `~/.config/mtty/errors.log` of the Linux system when the file exists. mttyd (Rust) does not write it.
+Settings, Advanced, Errors and logs also reads `~/.config/mtty/errors.log` of the Linux system when the file exists. mttyd (Rust) does not write it.
 
 ## New errors at session start
 
@@ -45,7 +45,7 @@ A file over 1 MB becomes `<name>.1` at the next write (`app.log`) or at the next
 
 ## Share logs
 
-Settings, Errors and logs, **Share Logs** writes one text file and opens the share sheet. The file holds:
+Settings, Advanced, Errors and logs, **Share Logs** writes one text file and opens the share sheet. The file holds:
 - the app version, the Android version, the phone model and the Linux system;
 - the last 200 KB of each log file, its `.1` copy, `errors.log` and the 3 newest crash reports.
 

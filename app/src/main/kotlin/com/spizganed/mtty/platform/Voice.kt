@@ -105,7 +105,7 @@ class Dictation(private val context: Context) {
     private fun words(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }
 }
 
-/** The prefs of Read Aloud (Settings, Voice). */
+/** The prefs of Read Aloud (Settings, Chats and alerts, Voice). */
 object VoicePrefs {
     /** The folder of the VITS or Piper voice for Read Aloud, in the Linux system. */
     const val TTS_DIR = "voice.ttsDir"
@@ -122,7 +122,7 @@ internal fun readAloudDir(prefs: android.content.SharedPreferences, status: Voic
     prefs.getString(VoicePrefs.TTS_DIR, "").orEmpty().ifEmpty { status?.voices?.firstOrNull()?.dir.orEmpty() }
 
 /**
- * Read Aloud: mttyd speaks a text with the voice of Settings, Voice, one sentence at a time (`voice-speech`); this plays the
+ * Read Aloud: mttyd speaks a text with the voice of Settings, Chats and alerts, Voice, one sentence at a time (`voice-speech`); this plays the
  * parts in order. A new text or [stop] ends the old one. [speaking] is the id of the text that plays.
  */
 class Speaker(private val context: Context, private val mttyd: Mttyd) {
@@ -203,7 +203,7 @@ class Speaker(private val context: Context, private val mttyd: Mttyd) {
 }
 
 /**
- * Settings, Voice: voice mode and Read Aloud. Dictation uses the speech service of the phone. Read Aloud runs offline in the
+ * Settings, Chats and alerts, Voice: voice mode and Read Aloud. Dictation uses the speech service of the phone. Read Aloud runs offline in the
  * Linux system: Doosha, or a folder with a VITS or Piper voice (sherpa-onnx, Apache-2.0).
  */
 @androidx.compose.runtime.Composable

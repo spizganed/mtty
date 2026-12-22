@@ -57,20 +57,7 @@ internal fun bytesText(b: Long): String = when {
     else -> "$b B"
 }
 
-/** "Scanned 5 min ago": the sizes come from the last scan until the user scans again. */
-internal fun scannedText(at: Long): String {
-    val min = ((System.currentTimeMillis() - at) / 60_000).coerceAtLeast(0)
-    return "Scanned " + when {
-        at <= 0 || min < 1 -> "just now"
-        min < 60 -> "$min min ago"
-        min < 48 * 60 -> "${min / 60} h ago"
-        else -> "${min / (24 * 60)} days ago"
-    }
-}
-
 internal fun shortPath(p: String) = p.replace(Regex("^/root(?=/|$)"), "~")
-
-// Storage has one page (StoragePage.kt): the entries that open the system Files app, and Space. Every delete asks first.
 
 /** A question before a clean or a delete: the title names what goes and its size. */
 private class CleanAsk(val title: String, val detail: String, val go: () -> Unit)
@@ -78,27 +65,17 @@ private class CleanAsk(val title: String, val detail: String, val go: () -> Unit
 /** One thing to clean in the Clean Up group: a safe clean of mttyd or a build cache. */
 private class CleanItem(val label: String, val detail: String, val bytes: Long, val ask: CleanAsk)
 
-/** Measures the Space part again: the folder in view, the safe cleans and the build caches. */
-internal fun rescanSpace(mttyd: Mttyd) {
-    mttyd.storage.scanFolder(mttyd.storage.overviewPath.value, fresh = true)
-    mttyd.storage.scanSafe()
-    mttyd.storage.scanCaches(fresh = true)
-}
-
 /**
  * The Space part: the free space of the phone, what is safe to clean (the safe cleans and the build caches in one list, biggest
- * first), the auto clean, and the folders by size. A tap on a folder goes into it.
+ * first), and the auto clean.
  */
 @Composable
 internal fun StorageSpace(mttyd: Mttyd) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val scan by mttyd.storage.scan.collectAsState()
-    val path by mttyd.storage.overviewPath.collectAsState() // "" is the home folder of the Linux system
-    LaunchedEffect(path) { mttyd.storage.scanFolder(path, fresh = false) }
-    val disk = remember(scan?.done) { android.os.StatFs(context.filesDir.path) }
     val safe by mttyd.storage.safe.collectAsState()
     val caches by mttyd.storage.caches.collectAsState()
     val cleaned by mttyd.storage.cleaned.collectAsState()
+    val disk = remember(cleaned) { android.os.StatFs(context.filesDir.path) }
     val tmp by mttyd.storage.tmpClean.collectAsState()
     LaunchedEffect(Unit) { mttyd.storage.scanSafe(); mttyd.storage.tmpCleanState(); mttyd.storage.scanCaches() }
     var asking by remember { mutableStateOf<CleanAsk?>(null) }
@@ -159,44 +136,12 @@ internal fun StorageSpace(mttyd: Mttyd) {
         }
     }
 
-    StorageFolders(scan) { mttyd.storage.overviewPath.value = it }
-
     asking?.let { a ->
         AlertDialog(
             onDismissRequest = { asking = null }, title = { Text(a.title) }, text = { Text("${a.detail}\nThis cannot be undone.") },
             confirmButton = { UiAlertButton("Clean", destructive = true) { a.go(); asking = null } },
             dismissButton = { UiAlertButton("Cancel") { asking = null } },
         )
-    }
-}
-
-/** The folders of one place by size, each with a bar against the biggest. A folder change slides like a push. */
-@Composable
-private fun StorageFolders(scan: StorageDir?, onPath: (String) -> Unit) {
-    if (scan == null) { UiSkeletonRows(5, "Folders"); return }
-    val reduced = Motion.reduced()
-    androidx.compose.animation.AnimatedContent(
-        scan, label = "spaceFolder", contentKey = { it.path },
-        transitionSpec = { UiMotion.push(forward = targetState.path.length > initialState.path.length, reduced) },
-    ) { d ->
-        Column {
-            val sorted = d.entries.sortedByDescending { it.bytes }
-            val biggest = sorted.firstOrNull()?.bytes?.coerceAtLeast(1L) ?: 1L
-            if (sorted.isEmpty() && !d.done) { UiSkeletonRows(5, "Folders"); return@Column }
-            UiGroup(header = "Folders in ${shortPath(d.path)}", footer = if (d.done) scannedText(d.at) else null) {
-                if (d.parent != null) row { UiRow("Up to ${shortPath(d.parent).ifEmpty { "/" }}", copy = false, icon = Icons.Rounded.ArrowUpward, onClick = { onPath(d.parent) }) }
-                sorted.forEach { e ->
-                    row {
-                        Column(if (e.dir) Modifier.clickable { onPath(e.path) } else Modifier) {
-                            UiRow(e.name, copy = false, icon = if (e.dir) Icons.Rounded.Folder else Icons.Rounded.InsertDriveFile, value = bytesText(e.bytes), chevron = e.dir)
-                            UiBar(e.bytes.toFloat() / biggest, Modifier.padding(start = UiTokens.margin, end = UiTokens.margin, bottom = UiTokens.gap))
-                        }
-                    }
-                }
-                if (!d.done) row { UiRow("Measuring", trailing = { UiSpinner() }) }
-            }
-            d.error?.let { UiNote(it, error = true) }
-        }
     }
 }
 

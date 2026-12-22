@@ -516,7 +516,7 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
     var showKeyboard by remember { mutableIntStateOf(0) }
     var keysShown by remember { mutableStateOf(false) }
     var padShown by remember { mutableStateOf(false) }
-    // The keys row of the terminal, as the user set it in Settings, Terminal.
+    // The keys row of the terminal, as the user set it in Settings, Advanced, Terminal.
     val keysContext = LocalContext.current
     val keys = remember { KeysPrefs(keysContext.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)) }.keys.collectAsState().value
     // The desktop is landscape only while it is open (the app is portrait only otherwise): it flips between the two landscape sides, never to portrait.

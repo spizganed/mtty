@@ -33,7 +33,7 @@ private const val BUBBLE_KEEP_MS = 10 * 60 * 1000L
 
 class App : Application() {
     val mttyd by lazy { Mttyd(MTTYD_URL) }
-    /** Read Aloud of replies (Settings, Voice). One player for the app and the bubbles. */
+    /** Read Aloud of replies (Settings, Chats and alerts, Voice). One player for the app and the bubbles. */
     val speaker by lazy { Speaker(this, mttyd) }
     val userland by lazy { Userland(this) }
     /** Always-on ADB setup (Settings, Always-on ADB). */
@@ -137,6 +137,7 @@ class App : Application() {
         @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
         androidx.compose.ui.contentcapture.ContentCaptureManager.isEnabled = false
         com.spizganed.mtty.term.TermPerf.enabled = BuildConfig.DEBUG
+        packageManager.getPackageInfo(packageName, 0).let { seedMode(getSharedPreferences("mtty", MODE_PRIVATE), it.firstInstallTime == it.lastUpdateTime) }
         Notify.channels(this)
         // The services of services.toml: the file is watched, and the entries that ask for it start now.
         // Wi-Fi only for sync: it must know the network before the services start.

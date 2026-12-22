@@ -337,10 +337,10 @@ internal fun coldCacheTokens(usage: Usage?, now: Long): Long? {
 internal fun ColdCacheDialog(context: Long, onFresh: () -> Unit, onResume: () -> Unit, onDismiss: () -> Unit) {
     UiAlert(
         onDismiss = onDismiss,
-        title = { Text("Prompt cache is cold") },
-        text = { Text("This chat has ~${tokens(context)} of context and its cache expired. Resuming will re-send full context at standard input rates.", softWrap = true) },
-        confirm = { UiAlertButton("Resume Anyway", main = true, onClick = onResume) },
-        dismiss = { UiAlertButton("Start Fresh Chat", onClick = onFresh) },
+        title = { Text("This chat went idle") },
+        text = { Text("It is long (~${tokens(context)} tokens), so the next message uses more of your plan than usual.", softWrap = true) },
+        confirm = { UiAlertButton("Go On Here", main = true, onClick = onResume) },
+        dismiss = { UiAlertButton("Start a New Chat", onClick = onFresh) },
     )
 }
 

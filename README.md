@@ -20,7 +20,7 @@
 ## Key Features
 
 *   **Multi-Agent ACP Harness:** Drive your favorite terminal coding agents natively over ACP/CLI. Spin up cross-harness subagents (e.g., an Antigravity session delegating work to Claude Code or Codex) and track their live progress in a floating subagents sheet.
-*   **Native Linux Userland (`fastroot`):** Run Ubuntu, Debian, Fedora, or Arch Linux directly on your phone with full terminal access, background services, Tailscale/WireGuard tunnels, and optional KDE/XFCE desktop support.
+*   **Native Linux Userland (`fastroot`):** Run Ubuntu, Debian, Fedora, or Arch Linux directly on your phone with full terminal access, background services, Tailscale/WireGuard tunnels, and optional KDE Plasma desktop support.
 *   **Built for OLED & Speed:** True `#000000` OLED dark UI (`ui/kit`) with frosted floating chrome, responsive swipe drawer (single `≡` button moving with the header), compact task/monitor timer pills (`20/30s`, `1m30s/5m`), and 120 Hz adaptive frame pacing.
 *   **Live Appearance Preview & Custom Marks:** Customize theme, UI scale, effort style, chat font/density, and thinking animations (**Wave** default, plus Sphere, Yarn, Laser, Knot, Cube, and Lattice) with a live chat preview card right in **Settings → Appearance**, paired with animated tool/status marks (swinging hammer, draw-on checkmark/error X, bobbing download arrow, 2D loading circle).
 *   **Quota & Cache Awareness:** Track 5-hour/7-day limits, context window usage, device RAM, daily token/cost breakdowns, and prompt-cache warmth—with automatic warnings before resuming cold, high-context chats.

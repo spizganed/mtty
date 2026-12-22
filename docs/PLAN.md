@@ -11,7 +11,7 @@ The product decisions of mtty: shape, first start, network, screens, plans. Code
   - Packages come from the official repositories. Agents install with their official install scripts.
 - `mttyd` runs inside the userland; the UI talks to it over a loopback WebSocket.
 - The app provides the Android tools (clipboard, open a link or file, share, notifications). mttyd asks the app over its link (`mtty-api`).
-- `/sdcard` shows in the userland only when Settings, Permissions & Setup, "Agents can use phone storage" is on (off by default).
+- `/sdcard` shows in the userland only when Settings, Phone access, "Agents can use phone storage" is on (off by default).
 
 ## First start
 
@@ -24,7 +24,7 @@ Downloads and images (`Userland.kt`, `Pgp.kt`, `TarExtract.kt`):
 - Android's toybox `sha256sum -c` returns 0 for a wrong hash, so the app compares the hash in Kotlin.
 - `TarExtract.kt` reads the gzip tar with plain file calls while the download still writes it: no program of the Linux system runs yet.
 
-Built: the phantom process killer (Android 12 and later). The app reads the setting, records a kill of mttyd, and opens Settings, Permissions & Setup, Child process limit with the fix. The setup flow also asks for the battery exemption. Planned: optional package checkmarks (shells, archives, editors, build tools); agent and account cards inside the setup flow.
+Built: the phantom process killer (Android 12 and later). The app reads the setting, records a kill of mttyd, and opens Settings, Phone access, Child process limit with the fix. The setup flow also asks for the battery exemption. Planned: optional package checkmarks (shells, archives, editors, build tools); agent and account cards inside the setup flow.
 
 ## Network
 
@@ -43,7 +43,7 @@ A session runs one harness. New session picks it, and the model picks the real c
 
 - **Main:** top bar (menu button; one pill with the folder and, under it, the agent icon and the chat title; usage ring), the chat or terminal, prompt card, the model chip (model and effort, a tap changes them), composer. The empty screen has two buttons and the newest chats.
 - **Chat:** bubbles, live streaming, thinking cards, tool cards, diffs, images, error cards, file links.
-- **Terminal:** the editable keys row (Esc, Tab, Shift-Tab, Ctrl, Alt, Ctrl-C, arrows, `/ @ | ~ -`; Ctrl and Alt latch for one key) and orange links. Settings, Terminal and windows, Keys row adds keys: a label and the text to send (`\e` Escape, `\t` Tab, `^D` Ctrl+D).
+- **Terminal:** the editable keys row (Esc, Tab, Shift-Tab, Ctrl, Alt, Ctrl-C, arrows, `/ @ | ~ -`; Ctrl and Alt latch for one key) and orange links. Settings, Advanced, Terminal and windows, Keys row adds keys: a label and the text to send (`\e` Escape, `\t` Tab, `^D` Ctrl+D).
 - **Others:** image viewer, Files (viewer with find, editor), History, Guides, Settings (a list of pages), New session (project, agent, model list, effort). Sheets are for short pickers only: model, effort, mode, usage, keys.
 - **Guides:** each has a "Copy prompt" button (a prompt for a coding agent on the user's PC that does the setup), then the manual steps. Guides: always-on ADB and Tailscale with SSH between PC and phone.
 

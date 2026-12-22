@@ -67,7 +67,7 @@ private sealed interface DistroAsk {
 }
 
 /**
- * Settings, Linux systems: each distro side by side in its own folder. One is in use. Install another, switch to it
+ * Settings, Advanced, Linux system: each distro side by side in its own folder. One is in use. Install another, switch to it
  * (all sessions end and the app starts again), remove one that is not in use, or copy files from one to the one in use.
  */
 @Composable
@@ -254,7 +254,7 @@ internal fun restartApp(context: Context) {
  * The "Agents can use phone storage" row: the file flag and the Android "All files access" grant. It shows on only when both
  * are there: without the grant every folder in /sdcard reads as empty. With a Linux system in use the app restarts, so every
  * part reads the new binds; before the first install nothing runs, so the flag alone changes. The first-start guide and
- * Settings, Permissions & Setup both show this row.
+ * Settings, Phone access both show this row.
  */
 @Composable
 internal fun PhoneStorageToggle() {

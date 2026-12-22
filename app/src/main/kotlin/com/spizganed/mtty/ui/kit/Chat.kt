@@ -307,7 +307,7 @@ private fun fadeIn(text: AnnotatedString, color: Color): AnnotatedString {
     }
 }
 
-/** The agent answers "[react: 👍]" when a message needs no full answer (Settings, Appearance, Quick reactions). */
+/** The agent answers "[react: 👍]" when a message needs no full answer (Settings, Look, Quick reactions). */
 private val REACTION = Regex("""^\s*\[react:([^\]]{1,16})]\s*""")
 
 /**

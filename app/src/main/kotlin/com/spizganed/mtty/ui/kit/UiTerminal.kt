@@ -365,8 +365,8 @@ private class DrawerTile(val id: String, val label: String, val icon: androidx.c
 private const val DRAWER_TILES = "drawer_tiles"
 
 /**
- * The shortcut grid of the drawer: 4 columns, an icon above its label. Unset, it pins Terminal, Usage, Servers and Desktop (Storage
- * when the Desktop row is off in Settings, Appearance). "Customize" shows every shortcut: a tap pins or unpins one, saved in the pref.
+ * The shortcut grid of the drawer: 4 columns, an icon above its label. Unset, it pins Terminal, Usage, Servers and Desktop (Scheduled
+ * when the Desktop row is off in Settings, Look). "Customize" shows every shortcut: a tap pins or unpins one, saved in the pref.
  * A shortcut whose route the app does not give ([SessionNav.usage], [SessionNav.settings]) is not offered.
  */
 @Composable
@@ -377,7 +377,6 @@ private fun DrawerShortcuts(nav: SessionNav, page: String?, desktopRow: Boolean,
             DrawerTile("terminal", "Terminal", Icons.Rounded.Terminal, false) { nav.newShell() },
             nav.usage?.let { go -> DrawerTile("usage", "Usage", Icons.Rounded.Speed, false) { go() } },
             DrawerTile("servers", "Servers", Icons.Rounded.Dns, page == "servers") { nav.services() },
-            DrawerTile("storage", "Storage", Icons.Rounded.Storage, page == "storage") { if (page != "storage") nav.page("storage") },
             nav.settings?.let { go -> DrawerTile("scheduled", "Scheduled", Icons.Rounded.Schedule, false) { go("Schedules") } },
             DrawerTile("desktop", "Desktop", Icons.Rounded.DesktopWindows, false) { nav.desktop() },
             nav.settings?.let { go -> DrawerTile("tunnel", "Tunnel", Icons.Rounded.VpnLock, false) { go("Tunnel") } },
@@ -385,7 +384,7 @@ private fun DrawerShortcuts(nav: SessionNav, page: String?, desktopRow: Boolean,
         )
     }
     var pinned by remember { mutableStateOf(prefs.getString(DRAWER_TILES, null)?.split(',')?.filter { it.isNotBlank() }) }
-    val shown = pinned ?: listOf("terminal", "usage", "servers", if (desktopRow) "desktop" else "storage")
+    val shown = pinned ?: listOf("terminal", "usage", "servers", if (desktopRow) "desktop" else "scheduled")
     var edit by remember { mutableStateOf(false) }
     var quitAsk by remember { mutableStateOf(false) }
     if (quitAsk) QuitDialog { quitAsk = false }

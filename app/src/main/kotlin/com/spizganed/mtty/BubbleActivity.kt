@@ -83,7 +83,7 @@ class BubbleActivity : ComponentActivity() {
                 val terminal = terminalShown(current, chatAvailable)
                 // The bubble shows the Glass chat. Its terminal button opens a shell window of the chat in the app (one
                 // session per bubble).
-                // A change in Settings, Appearance reaches an open bubble (B11).
+                // A change in Settings, Look reaches an open bubble (B11).
                 val blur = rememberPref(prefs, "glass_blur") { it.getBoolean("glass_blur", true) }
                 // The Glass chat has no terminal view: the session attaches only when the terminal shows (B9).
                 SessionLinkEffects(mttyd, term, session, follow = true, termView = terminal)

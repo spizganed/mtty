@@ -64,7 +64,7 @@ fn settings_files(ctx: &Ctx) -> Vec<(&'static str, PathBuf)> {
 /// The commands that only the terminal of Claude Code can do. The answer names the way: a button of the app, or the terminal.
 const NOTE: &[(&str, &str)] = &[
     ("rewind", "Rewind of files needs the terminal. Tap the terminal button at the top, then use /rewind there. The chat stays."),
-    ("theme", "The theme of the app is in Settings, Appearance. Chat only has no terminal colors."),
+    ("theme", "The theme of the app is in Settings, Look. Chat only has no terminal colors."),
     ("ide", "No IDE runs on this phone, so there is nothing to connect."),
     ("terminal-setup", "The terminal keys of mtty need no setup."),
     ("remote-control", "Remote Control is not supported in mtty."),

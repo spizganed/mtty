@@ -157,7 +157,7 @@ internal fun TermFontList() {
 }
 
 /**
- * Settings, Appearance: the look (theme, UI scale, effort style, blur) and the chat (text, font, tool steps, quick reactions, chat only, voice).
+ * Settings, Look: the look (theme, UI scale, effort style, blur) and the chat (text, font, tool steps, quick reactions, chat only, voice).
  * The terminal font is on the Terminal page.
  */
 @Composable
@@ -200,7 +200,7 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
         row { UiToggleRow("Glass blur", "Off gives a flat translucent fill: faster, less heat.", blur, icon = Icons.Rounded.BlurOn) { blur = it; prefs.edit().putBoolean("glass_blur", it).apply() } }
         row { UiToggleRow("Calm motion", "No slides, no loops: things change in place.", AppTheme.calm, icon = Icons.Rounded.SelfImprovement, onChange = AppTheme::pickCalm) }
         row {
-            UiToggleRow("Bottom Bar", "Quick bar at the bottom for Chat, Chats, Servers, and Storage.", AppTheme.bottomBar.value, icon = Icons.Rounded.CallToAction) {
+            UiToggleRow("Bottom Bar", "Chat, Chats, Servers and Settings at the thumb.", AppTheme.bottomBar.value, icon = Icons.Rounded.CallToAction) {
                 AppTheme.bottomBar.value = it
                 prefs.edit().putBoolean("bottom_bar", it).apply()
             }

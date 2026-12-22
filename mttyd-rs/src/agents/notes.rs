@@ -112,7 +112,7 @@ pub fn env_notes(facts: &Facts, kind: &str, headless: Option<bool>) -> String {
     out
 }
 
-/// Quick reactions (Settings, Appearance; off by default, it costs tokens).
+/// Quick reactions (Settings, Look; off by default, it costs tokens).
 pub const REACT_NOTES: &str = "
 Quick reactions
 - If a message needs no full answer (thanks, ok, a note, a yes), reply with only [react: <emoji>], as the first and only text of the reply. The app shows it as a mark on the message. If a short sentence must follow, put it after the mark.

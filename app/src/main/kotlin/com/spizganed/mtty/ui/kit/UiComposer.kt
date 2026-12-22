@@ -115,7 +115,7 @@ internal fun UiComposer(
     // Uploads and taken-back messages reach the draft through SessionInputEffects (one collector for each window).
     // The picker takes many files: each becomes an attachment chip. mttyd pastes an image as an image.
     val pick = rememberAttachPicker(mttyd)
-    // Voice input (Settings, Appearance): a microphone button in the box. Dictation with no dialog: the words go into the box while
+    // Voice input (Settings, Look): a microphone button in the box. Dictation with no dialog: the words go into the box while
     // the user speaks, after the text already there.
     val voiceOn = rememberPref(remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, LaunchPrefs.VOICE) { it.getBoolean(LaunchPrefs.VOICE, true) }
     val listening by dictation.listening.collectAsState()

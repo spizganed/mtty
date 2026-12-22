@@ -10,5 +10,5 @@
 - `share <file>`, `share-text [text]`: the Android share sheet.
 - `mcp`: the same calls as MCP tools on stdio (or HTTP `POST /mcp`). mtty gives this server to Claude Code and the ACP agents: as an agent, use the tools of the server `phone`.
 
-Phone storage: `/sdcard` and `/storage` exist only when the user turned on Settings, Permissions, "Agents can use phone storage". Without it, ask the user to turn it on; do not look for another path.
+Phone storage: `/sdcard` and `/storage` exist only when the user turned on Settings, Phone access, "Agents can use phone storage". Without it, ask the user to turn it on; do not look for another path.
 Images in a reply: put `![description](path)` on its own line; the chat shows the file.

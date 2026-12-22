@@ -1,11 +1,11 @@
 # Desktop module
 
-How a Linux desktop (KDE Plasma or XFCE) runs on the phone and reaches the screen. For developers who change `Desktop.kt`, `screen.sh` or the X server.
+How a Linux desktop (KDE Plasma) runs on the phone and reaches the screen. For developers who change `Desktop.kt`, `screen.sh` or the X server.
 
 One tap in Settings, System, Desktop installs and starts a desktop. It shows full screen. Each install brings Firefox ESR, a file manager, a text editor, an image viewer, a PDF viewer, a terminal and a system monitor. The terminal starts `mtty-shell` (written by mttyd): the same shell, PATH and `IS_SANDBOX` as a mtty window.
 
 - **KDE Plasma** (X11, picked first) needs `kwin-x11`: Debian 13 and Ubuntu 26.04. Ubuntu has no `startplasma-x11`, so the script starts `kwin_x11`, `kded6` and `plasmashell` itself. Colours: `plasma/mtty.colors`, `plasma/theme.sh` (OLED black, orange accent, wallpaper).
-- **XFCE** is the light option and works on all distros. Arch offers XFCE only.
+- Arch and Fedora have no built-in desktop. A folder in `~/.config/mtty/desktops` adds one.
 
 ## How the picture reaches the screen
 
@@ -65,7 +65,7 @@ It is TCP, not a Unix socket: under fastroot a Unix socket client dies right aft
 
 - Drag moves the pointer by the finger distance. Tap clicks; two taps double click. Hold, then drag keeps the button down (move a window).
 - Two fingers drag: scroll. Two fingers tap: right click.
-- Three round buttons at the right edge: Close, the Android keyboard and the keys row (the one of the terminal, Settings, Terminal; Ctrl and Alt latch; a key holds down with the finger). The keyboard is a hidden text field.
+- Three round buttons at the right edge: Close, the Android keyboard and the keys row (the one of the terminal, Settings, Advanced, Terminal; Ctrl and Alt latch; a key holds down with the finger). The keyboard is a hidden text field.
 - A side button shows a gamepad with a camera drag (message `R` of `fb.py`).
 - The desktop opens in landscape only. It flips between the two landscape sides (`SCREEN_ORIENTATION_SENSOR_LANDSCAPE`), takes the screen size at open (RFB ExtendedDesktopSize) and hands the orientation back to the phone (auto-rotate) on close.
 - Not done: open the keyboard when a text field gets focus (needs a focus signal from the guest, for example AT-SPI), and hardware keys.
@@ -87,7 +87,6 @@ Each desktop is a folder of plain files in `~/.config/mtty/desktops/<id>/` insid
 - A built-in folder holds a file `.default`: the app replaces the folder at each start. Delete `.default` to keep your changes.
 - A failed start shows "The desktop did not start. The log is below." with the end of `/tmp/mtty-desktop-install.log` and `/tmp/mtty-desktop.log` (`Userland.desktopLog`).
 - Before a start, the app puts a stand-in for bubblewrap in `/usr/local/bin/bwrap` and the wallpaper in `~/.local/share/mtty/wallpaper.png`. GTK 4 and libwnck load icons through glycin, which starts `bwrap` (Arch, Ubuntu 26.04), and bwrap does not run under fastroot.
-- Do not use `dbus-run-session xfce4-session` in a `start.sh`: it exited after about 10 s under proot. Not tested under fastroot.
 - The client does not depend on the distro. The guest needs a desktop, an X server (native, Xvfb with python3-xlib, or Xvnc) and the bwrap stand-in where GTK needs it.
 
 ## Benchmark

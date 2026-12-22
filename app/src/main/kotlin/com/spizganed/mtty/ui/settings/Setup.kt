@@ -148,7 +148,7 @@ private fun Welcome(userland: Userland, distro: Distro, onDistro: (Distro) -> Un
         if (listed.size > 1) UiGroup(header = "Other systems") { listed.drop(1).forEach { d -> row { DistroRow(d, d == distro) { onDistro(d) } } } }
         val offered = MODULES.filter { distro in it.distros }
         if (offered.isNotEmpty()) {
-            UiGroup(header = "Optional tools", footer = "Install them now, or later in Settings, Developer tools.") {
+            UiGroup(header = "Optional tools", footer = "Install them now, or later in Settings, Advanced, Developer tools.") {
                 offered.forEach { m ->
                     val on = m.id in modules
                     row { UiToggleRow(m.label, "${m.line} About ${m.sizeMb} MB.", on) { onModules(if (on) modules - m.id else modules + m.id) } }
@@ -190,7 +190,7 @@ private fun KeepAlive(onNext: () -> Unit) {
     }
 }
 
-/** All the access items: the keep-alive page of the first start, step 1 of the first-start guide and Settings, Permissions & Setup show them. */
+/** All the access items: the keep-alive page of the first start, step 1 of the first-start guide and Settings, Phone access show them. */
 @Composable
 internal fun ColumnScope.KeepAliveItems(childRow: Boolean = true) {
     val context = LocalContext.current
@@ -221,7 +221,7 @@ internal fun ColumnScope.KeepAliveItems(childRow: Boolean = true) {
         if (Build.VERSION.SDK_INT >= 37) row { UiRow("Local network", icon = androidx.compose.material.icons.Icons.Rounded.Router, detail = "Reach your router, PCs and NAS.", trailing = state(local) { askLocal() }) }
         row { PhoneStorageToggle() }
         row { UiRow("Install apps", icon = androidx.compose.material.icons.Icons.Rounded.InstallMobile, detail = "Agents install the apps they build.", trailing = state(installs) { openSystemPage(context, Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))) }) }
-        // Settings, Permissions & Setup links to its own child limit page instead.
+        // Settings, Phone access links to its own child limit page instead.
         if (childRow && Build.VERSION.SDK_INT >= 34) row {
             if (noLimit) UiRow("No child process limit", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, detail = "Android stops no child process of mtty.", trailing = state(true) {})
             else UiRow("No child process limit", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, detail = "Developer options: switch on \"Disable child process restrictions\".", chevron = true) { openSystemPage(context, Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
@@ -234,7 +234,7 @@ internal fun localNetworkAllowed(context: Context) =
 
 /**
  * Once after an update that added access: the special access pages (storage, installs) have no pop-up of their own,
- * so a dialog sends the user to Settings, Permissions & Setup, which has the buttons.
+ * so a dialog sends the user to Settings, Phone access, which has the buttons.
  */
 @Composable
 internal fun AccessReminder(onOpen: () -> Unit) {

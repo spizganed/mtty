@@ -381,7 +381,7 @@ pub async fn tool_agent_info(hub: &Arc<Hub>, id: &str, fresh: bool) -> Value {
     info
 }
 
-/// The modules (Settings, Developer tools): their size on disk, and the version of the Android build tools.
+/// The modules (Settings, Advanced, Developer tools): their size on disk, and the version of the Android build tools.
 pub async fn tool_module_info(hub: &Arc<Hub>, id: &str) -> Value {
     let home = &hub.cfg.home;
     let paths: Vec<PathBuf> = match id {

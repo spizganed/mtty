@@ -85,22 +85,27 @@ class HiddenModels(private val prefs: SharedPreferences) {
 
 /** Claude Code permission modes, with the names the app shows. */
 val PERMISSION_MODES = listOf(
-    "manual" to "Manual",
-    "acceptEdits" to "Accept edits",
-    "plan" to "Plan",
-    "auto" to "Auto",
-    "bypassPermissions" to "Bypass",
+    "manual" to "Ask every time",
+    "acceptEdits" to "Edit freely, ask for commands",
+    "plan" to "Plan first",
+    "auto" to "Ask when risky",
+    "bypassPermissions" to "Never ask",
 )
 
 /** The model, the source (the harness that serves it) and the effort of an agent default. */
 data class AgentDefault(val model: String, val source: String?, val effort: String?)
+
+/** A new install asks when it is risky. An install from before this rule keeps what it had: no question. Runs at each start, writes once. */
+internal fun seedMode(prefs: SharedPreferences, newInstall: Boolean) {
+    if (!prefs.contains(LaunchPrefs.MODE)) prefs.edit().putString(LaunchPrefs.MODE, if (newInstall) "auto" else "bypassPermissions").apply()
+}
 
 /** How new Claude Code windows start: the permission mode, and if bypass permissions is in the Shift+Tab cycle. */
 class LaunchPrefs(private val prefs: SharedPreferences) {
     /** The keys row of the terminal tab. */
     val keys = KeysPrefs(prefs)
 
-    /** Bypass is the default of a new window: the agent runs every command with no question. Null: Claude Code's own mode. */
+    /** How much a new chat asks ([seedMode] sets it once). Null: Claude Code's own mode. */
     val mode = MutableStateFlow(prefs.getString(MODE, "bypassPermissions"))
     /** Bypass stays in the Shift+Tab cycle, so a window can go back to it after another mode. */
     val bypass = MutableStateFlow(prefs.getBoolean(BYPASS, true))
@@ -199,10 +204,10 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     fun fields(): Array<Pair<String, Any?>> = arrayOf("mode" to mode.value, "bypass" to bypass.value, "shell" to shell.value)
 
     companion object {
-        private const val MODE = "launch.mode"
+        const val MODE = "launch.mode"
         private const val BYPASS = "launch.bypass"
         private const val SHELL = "launch.shell"
-        /** The voice buttons switch (Settings, Voice; on by default). The Glass chat reads it from the prefs. */
+        /** The voice buttons switch (Settings, Chats and alerts, Voice; on by default). The Glass chat reads it from the prefs. */
         const val VOICE = "voice"
         private const val LAST_PROJECT = "last.project"
         private const val LAST_HARNESS = "last.harness"

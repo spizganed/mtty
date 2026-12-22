@@ -5,7 +5,7 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
-  <!-- Scheduled chats run with the app closed (ScheduleAlarm). The user allows it in Settings, Scheduled chats. -->
+  <!-- Scheduled chats run with the app closed (ScheduleAlarm). The user allows it in Settings, Chats and alerts, Scheduled chats. -->
   <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
   <uses-permission android:name="android.permission.VIBRATE" />
   <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -30,7 +30,7 @@
       <action android:name="android.speech.RecognitionService" />
     </intent>
   </queries>
-  <!-- No Android backup: the app data holds the logins and keys of the agents. Settings, Backup and restore is the backup. -->
+  <!-- No Android backup: the app data holds the logins and keys of the agents. Settings, Files and backup, Backup and restore is the backup. -->
   <application
       android:name=".App"
       android:allowBackup="false"

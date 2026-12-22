@@ -88,7 +88,7 @@ private fun nextText(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.
     .format(java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm", java.util.Locale.US))
 
 /**
- * Settings, Scheduled chats: a prompt that starts a chat with an agent at set times. mttyd keeps the list and runs it; a
+ * Settings, Chats and alerts, Scheduled chats: a prompt that starts a chat with an agent at set times. mttyd keeps the list and runs it; a
  * run is an ordinary chat, so its done alert tells the user. With the app closed, an alarm starts it (ScheduleAlarm).
  */
 @Composable

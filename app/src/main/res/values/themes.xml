@@ -1,5 +1,5 @@
 <resources>
-  <!-- One style for each theme of Settings, Appearance. The app sets the one for the next start (Theme.kt). -->
+  <!-- One style for each theme of Settings, Look. The app sets the one for the next start (Theme.kt). -->
   <style name="Theme.mtty" parent="android:Theme.Material.NoActionBar">
     <item name="android:windowBackground">@color/ground_oled</item>
     <item name="android:statusBarColor">@android:color/transparent</item>

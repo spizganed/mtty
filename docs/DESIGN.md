@@ -41,10 +41,14 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - The app opens on the home screen (`UiNewChat`): up to three chats that need you, work or are done, then the greeting, then the message box. The folder pill opens every folder choice (branch, new project, GitHub), the agent pill every agent choice. There is no page with all options.
 - `UiFrame` is the frame of a page: a top page has the menu button, any other page a back button, with the title next to it.
 - The drawer (`SessionsDrawer`) is a floating panel: shortcuts the user picks, the chats, then Settings, Search and New Chat at the thumb.
-- The bottom bar (`UiBottomBar`) is off by default (Settings, Appearance). The keyboard, Settings, sheets and full screens hide it (`CoversBottomBar`).
+- The bottom bar (`UiBottomBar`) is off by default (Settings, Look). The keyboard, Settings, sheets and full screens hide it (`CoversBottomBar`).
 - A chat has no Terminal button: the terminal is a shortcut of the drawer.
 - The top of a chat (`UiSessionTop`): menu, title with agent and folder, then usage, servers, helpers and More. Servers show only when there are any. The helpers button shows once every helper is done: while one works, the team pill takes its place.
 - The message box: the field, then + (`UiAttachButton`), the permission mode as an icon, the model pill, the mic, Send.
+
+## Settings
+- 8 rows on the first page, then group pages. A new setting is a `SettingsEntry`, so the search finds it. Never cut a look option.
+- No tab for storage: cleaning runs by itself.
 
 ## Motion
 - `UiMotion` has a spec for each role. A spring moves what a finger moves, a fade changes what is read.

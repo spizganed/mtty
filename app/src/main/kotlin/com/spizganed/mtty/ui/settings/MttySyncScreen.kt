@@ -53,7 +53,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Settings, mtty sync: the switch that runs the daemon, then what waits for an answer (a device that asks to pair, a folder
+ * Settings, Files and backup, mtty sync: the switch that runs the daemon, then what waits for an answer (a device that asks to pair, a folder
  * that a peer shares, an agent found on this phone), the devices, the folders with their repos, the agents and the conflicts.
  * The page reads the daemon every 2 s while it shows. The PC side is the mtty sync window (github.com/spizganed/mtty-sync).
  */

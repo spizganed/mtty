@@ -96,7 +96,7 @@ internal class DaemonProcess(private val u: Userland) {
     suspend fun startMttyd(): String? = mttydLock.withLock { startMttydOnce() }
 
     /**
-     * Settings, Restart mttyd: a hung mttyd stops and starts again. The sessions keep running: the PTY host
+     * Settings, Advanced, Restart the engine: a hung mttyd stops and starts again. The sessions keep running: the PTY host
      * is its own process, and the new mttyd finds its sessions. Returns the token, or null when it does not answer.
      */
     suspend fun restartMttyd(): String? = mttydLock.withLock {

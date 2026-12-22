@@ -52,7 +52,7 @@ internal class DistroInstaller(private val u: Userland) {
                 u.mark(d, i).createNewFile()
                 u.updateStep(i) { it.copy(state = Step.State.Done, progress = 1f, detail = "") }
             }
-            // The first install is the one in use. A second one waits until the user picks it (Settings, Linux systems).
+            // The first install is the one in use. A second one waits until the user picks it (Settings, Advanced, Linux system).
             if (u.installed.value == null) {
                 u.prefs.edit().putString("distro", d.name).apply()
                 u.installed.value = d
