@@ -23,7 +23,7 @@ import android.view.View
 import android.widget.RemoteViews
 
 /**
- * The home screen widget: one row for each entry of services.toml, with its state, Start or Stop, and Open for an
+ * The home screen widget: the chats with news, New chat, then one row for each entry of services.toml, with its state, Start or Stop, and Open for an
  * entry with a port. The app pushes a new list each time a state changes (see [update]).
  */
 class ServicesWidget : AppWidgetProvider() {
@@ -46,14 +46,21 @@ class ServicesWidget : AppWidgetProvider() {
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 ),
             )
-            views.setViewVisibility(R.id.widget_empty, if (list.isEmpty()) View.VISIBLE else View.GONE)
-            views.setViewVisibility(R.id.widget_list, if (list.isEmpty()) View.GONE else View.VISIBLE)
+            views.setViewVisibility(R.id.widget_empty, View.GONE)
+            views.setViewVisibility(R.id.widget_list, View.VISIBLE)
             if (Build.VERSION.SDK_INT >= 31) {
                 views.setPendingIntentTemplate(
                     R.id.widget_list,
                     PendingIntent.getActivity(context, 1, Intent(context, WidgetAction::class.java), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
                 )
-                val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1)
+                val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(2)
+                // The chats with news first: the same states and words as everywhere (ChatStatus). Then New chat, then the servers.
+                val app = context.applicationContext as App
+                val unread = app.unread.sessions.value
+                activeOrder(app.mttyd.sessions.value, unread).map { it to chatStatus(it, it.name in unread) }.filter { it.second != ChatStatus.Idle }.take(CHATS).forEach { (s, status) ->
+                    items.addItem(s.name.hashCode().toLong(), line(context, "${statusWords(s, status)} · ${chatName(s, s.name)}", if (status == ChatStatus.NeedsYou) R.color.widget_accent else R.color.widget_text, "chat", s.name))
+                }
+                items.addItem(0L, line(context, "New chat", R.color.widget_text, "new", ""))
                 list.forEach { s -> items.addItem(s.id.hashCode().toLong(), row(context, s, services.state(s.id))) }
                 views.setRemoteAdapter(R.id.widget_list, items.build())
             } else {
@@ -61,6 +68,14 @@ class ServicesWidget : AppWidgetProvider() {
                 views.setViewVisibility(R.id.widget_empty, View.VISIBLE)
             }
             manager.updateAppWidget(ids, views)
+        }
+
+        private const val CHATS = 4
+
+        private fun line(context: Context, text: String, color: Int, action: String, id: String) = RemoteViews(context.packageName, R.layout.widget_script_row).apply {
+            setTextViewText(R.id.row_script, text)
+            setTextColor(R.id.row_script, context.getColor(color))
+            setOnClickFillInIntent(R.id.row_script, Intent().putExtra(WidgetAction.ACTION, action).putExtra(WidgetAction.ID, id))
         }
 
         private fun row(context: Context, s: SvcEntry, state: SvcState): RemoteViews {
@@ -115,6 +130,11 @@ class WidgetAction : Activity() {
                 // The foreground service keeps the process alive while the service runs, as when the app starts it.
                 if (!LinkService.running) startForegroundService(Intent(this, LinkService::class.java))
                 app.services.start(id)
+            }
+            "chat", "new" -> {
+                // An empty share opens the home with its message box.
+                if (id.isNullOrEmpty()) Shared.waiting.value = Shared("", emptyList())
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP).apply { if (!id.isNullOrEmpty()) putExtra(Notify.EXTRA_SESSION, id) })
             }
             "stop" -> if (id != null) app.services.stop(id)
             "script" -> if (id != null) ScriptsWidget.run(this, id)

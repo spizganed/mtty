@@ -98,10 +98,14 @@ internal fun subagentMeta(harness: String?, model: String?, effort: String?): St
 /** [subagentMeta] with no agent name, for a spot that already shows the agent mark ("Sonnet 5.5 · medium"). */
 internal fun subagentModelLine(model: String?, effort: String?): String = subagentMeta(null, model, effort)
 
+/** The task in `mtty-delegate <agent> [--option value] "task"`. */
+private val DELEGATE_TASK = Regex("""^mtty-delegate\s+\S+\s+(?:--\w+(?:\s+(?!["'])\S+)?\s+)*["'](.+?)["']?$""")
+
 /** The name of a subagent row: its role (or label, title, description); else the first line of the call; a path falls back to its folder name. */
 internal fun subagentTitle(t: ChatItem.Tool): String {
     val named = listOf("role", "label", "title", "description").firstNotNullOfOrNull { k -> t.input[k]?.lineSequence()?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() } }
-    val text = named ?: summary(t, null).trim()
+    // A hand-over with no --role: the task itself, not the command around it.
+    val text = named ?: summary(t, null).trim().let { s -> DELEGATE_TASK.find(s)?.groupValues?.get(1)?.trim() ?: s }
     return if (text.startsWith("/")) text.trimEnd('/').substringAfterLast('/') else text
 }
 

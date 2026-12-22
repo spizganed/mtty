@@ -295,7 +295,8 @@ class MainActivity : ComponentActivity() {
                                     Manifest.permission.POST_NOTIFICATIONS,
                                     LOCAL_NETWORK.takeIf { Build.VERSION.SDK_INT >= 37 },
                                 ).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-                                if (wanted.isNotEmpty()) ask.launch(wanted.toTypedArray())
+                                // The setup guide asks itself, on its own page.
+                                if (wanted.isNotEmpty() && prefs.getBoolean(FIRST_START_GUIDE_DONE, false)) ask.launch(wanted.toTypedArray())
                             }
                             Main(
                                 mttyd, term, hidden, launch, app.mainWindow, wantServices = wantServices, servicesOpened = { wantServices = false },

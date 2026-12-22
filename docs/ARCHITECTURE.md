@@ -39,7 +39,7 @@ The Linux system is a real ARM64 distribution in the app folder. fastroot lets i
 - **Harnesses**: Claude Code, Codex, OpenCode, pi, Oh My Pi, Antigravity, Hermes, Cursor, Grok, DeepSeek Harness, and a shell. A terminal window runs a plain terminal in a PTY host session. A chat-only window runs `claude -p` or a protocol bridge (`mttyd acp-bridge`, `mttyd pi-bridge`) with no screen.
 - **Terminal core** (`packages/term/`, Gradle module `:term`): one core, `GhosttyTerminal`, behind `TermCore`. `Term.kt` joins it to the mttyd link.
 - **CLI tools** for agents: `mtty-svc`, `mtty-run`, `mtty-api`, `mtty-screen`, `mtty-delegate`, `mtty-browser` (`mttyd-rs/src/cli/`, links to the one `mttyd` binary). The first four open a WebSocket to mttyd. `mtty-delegate` runs another signed-in agent over a structured protocol (`claude -p`, `mttyd acp-bridge`, or `mttyd pi-bridge`) in its own process group (`delegates/engine.rs`) and writes its stream to `~/.local/share/mtty/delegates/<session>/`. Stopping a delegate sends `SIGTERM` to its process group, then `SIGKILL` after 2 s. `mtty-help` prints the guides in `mttyd/help/<topic>.md` (`cli/help.rs`). mttyd passes `mtty-svc`, `mtty-run`, and `mtty-api` to the app (`ApiCommand.kt`).
-- **Home screen**: `ServicesWidget.kt` and `ScriptsWidget.kt` (the files of `~/.shortcuts`). There is no start at boot (Play Protect).
+- **Home screen**: `ServicesWidget.kt` (the chats with news, New chat, the servers) and `ScriptsWidget.kt` (the files of `~/.shortcuts`). There is no start at boot (Play Protect).
 
 ## Main flows
 

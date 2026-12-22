@@ -114,7 +114,7 @@ internal fun FirstStartGuide(mttyd: Mttyd, first: GuideStep = GuideStep.Experien
     val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
     val from = first.coerceAtLeast(GuideStep.Experience)
     var step by rememberSaveable { mutableStateOf(from) }
-    fun finish() { prefs.edit().putBoolean(FIRST_START_GUIDE_DONE, true).remove(GUIDE_STEP).apply(); onDone() }
+    fun finish() { prefs.edit().putBoolean(FIRST_START_GUIDE_DONE, true).putBoolean("access.asked", true).remove(GUIDE_STEP).apply(); onDone() }
     fun go(to: GuideStep) { step = to; if (!prefs.getBoolean(FIRST_START_GUIDE_DONE, false)) saveGuideStep(prefs, to) }
     val back = { if (step > from) go(GuideStep.entries[step.ordinal - 1]) else finish() }
     BackHandler { back() }

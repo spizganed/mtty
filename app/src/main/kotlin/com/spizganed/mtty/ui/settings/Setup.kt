@@ -211,7 +211,7 @@ internal fun localNetworkAllowed(context: Context) =
 internal fun AccessReminder(onOpen: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
-    var show by remember { mutableStateOf(!prefs.getBoolean("access.asked", false) && !context.packageManager.canRequestPackageInstalls()) }
+    var show by remember { mutableStateOf(prefs.getBoolean(FIRST_START_GUIDE_DONE, false) && !prefs.getBoolean("access.asked", false) && !context.packageManager.canRequestPackageInstalls()) }
     if (!show) return
     fun done() { prefs.edit().putBoolean("access.asked", true).apply(); show = false }
     AlertDialog(

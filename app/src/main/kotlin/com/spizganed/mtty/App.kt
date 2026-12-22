@@ -190,7 +190,7 @@ class App : Application() {
         scope.launch {
             kotlinx.coroutines.flow.combine(mttyd.sessions, unread.sessions, mttyd.connected) { l, u, up -> if (up) l.map { it to chatStatus(it, it.name in u) } else null }
                 .distinctUntilChanged { a, b -> a?.map { (s, st) -> listOf(s.name, st, s.prompt?.id, s.title) } == b?.map { (s, st) -> listOf(s.name, st, s.prompt?.id, s.title) } }
-                .collect { l -> if (l != null) Notify.sync(this@App, l) }
+                .collect { l -> if (l != null) { Notify.sync(this@App, l); ServicesWidget.update(this@App) } }
         }
     }
 }

@@ -95,7 +95,7 @@
         <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
       </intent-filter>
     </provider>
-    <receiver android:name=".ServicesWidget" android:exported="false" android:label="Servers and services">
+    <receiver android:name=".ServicesWidget" android:exported="false" android:label="Chats and servers">
       <intent-filter>
         <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
       </intent-filter>

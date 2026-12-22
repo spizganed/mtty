@@ -5,6 +5,7 @@ import com.spizganed.mtty.ui.kit.ChatStatus
 import com.spizganed.mtty.ui.kit.SubagentEntry
 import com.spizganed.mtty.ui.kit.helperAnswer
 import com.spizganed.mtty.ui.kit.helperStatus
+import com.spizganed.mtty.ui.kit.subagentTitle
 import com.spizganed.mtty.ui.kit.toolRuns
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -24,6 +25,12 @@ class HelpersTest {
         assertEquals("All good", helperAnswer("[mtty-delegate:ab12:codex]\n\n## **All good**\nmore"))
         assertNull(helperAnswer("[mtty-delegate:ab12:codex]\n"))
         assertNull(helperAnswer(null))
+    }
+
+    @Test fun `a hand-over with no role shows its task`() {
+        fun title(c: String) = subagentTitle(ChatItem.Tool(id = "h", name = "Bash", input = mapOf("command" to c), result = null, subagent = true))
+        assertEquals("Check the tests", title("mtty-delegate codex \"Check the tests\""))
+        assertEquals("Check the tests", title("mtty-delegate codex --effort low \"Check the tests\""))
     }
 
     @Test fun `the ring follows the helper`() {

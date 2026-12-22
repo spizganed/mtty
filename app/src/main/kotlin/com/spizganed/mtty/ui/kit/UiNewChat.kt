@@ -9,6 +9,7 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.ui.unit.Dp
@@ -144,7 +145,8 @@ fun UiNewChat(
             !known && !other -> { other = true; otherPath = pr }
         }
     }
-    val cwd = if (other) otherPath.trim().takeIf { it.startsWith("/") } else project
+    // A new system has no project yet: the chat starts in the home folder.
+    val cwd = if (other) otherPath.trim().takeIf { it.startsWith("/") } else project ?: "/root"
 
     // Branch of the picked workspace. A pick other than the checked-out branch changes the folder when the chat starts.
     var branchPick by remember { mutableStateOf<String?>(null) }
@@ -200,7 +202,7 @@ fun UiNewChat(
         pick.attach(s.files)
     }
     // One greeting for each visit of the screen.
-    val greeting = remember { homeGreeting(java.time.LocalTime.now().hour, kotlin.random.Random.Default) }
+    val greeting = remember { homeGreeting(java.time.LocalTime.now().hour, kotlin.random.Random.Default, plain = AppTheme.detail == DetailLevel.Simple) }
     // After Start the home screen turns into the chat: the first message moves up as a bubble and the working mark shows, until
     // the session opens with a cross fade into the chat in the same place (the user asked: no jump to another screen).
     var starting by remember { mutableStateOf<String?>(null) }
@@ -316,11 +318,17 @@ fun UiNewChat(
                 if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, p.accent, HOME_MARK) else LogoHead(HOME_MARK.value.toInt(), p.accent)
                 Spacer(Modifier.height(8.dp))
                 Text(greeting, style = UiTokens.title2, color = p.label, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                // Nothing can start without an agent: say it, with the one thing to do.
+                if (noAgent) {
+                    val nav = LocalSessionNav.current
+                    Text("Install an agent first. It does the work.", Modifier.padding(top = 8.dp, bottom = UiTokens.margin), style = UiTokens.subhead, color = p.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    nav?.settings?.let { go -> UiButton("Pick an Agent", icon = Icons.Rounded.SmartToy, prominent = true) { go("Agents") } }
+                }
                 if (quick.isEmpty() && !noAgent) HOME_EXAMPLES.forEach { t ->
                     Spacer(Modifier.height(8.dp))
                     UiChip(t, false, null, null) { firstText = t }
                 }
-                if (quick.isNotEmpty()) {
+                if (quick.isNotEmpty() && !noAgent) {
                     Spacer(Modifier.height(14.dp))
                     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -359,6 +367,7 @@ fun UiNewChat(
                         val folderLabel = when (cwd) {
                             "/" -> "Linux System"
                             "/sdcard" -> "Phone Storage"
+                            "/root" -> "Home folder"
                             else -> folderName(cwd) ?: "Folder"
                         }
                         val folderIcon = when (cwd) {
@@ -554,7 +563,8 @@ internal fun sortByLastChat(projects: List<Project>, lastChat: Map<String, Long>
  * A greeting for the home screen of New Chat (`local/UI-COPY-SPEC.md`, section 2): 95 percent from the pool of the [hour]
  * together with the Anytime pool, 5 percent from the rare pool.
  */
-internal fun homeGreeting(hour: Int, random: kotlin.random.Random): String {
+internal fun homeGreeting(hour: Int, random: kotlin.random.Random, plain: Boolean = false): String {
+    if (plain) return (GREET_PLAIN + when (hour) { in 5..11 -> "Good morning"; in 12..17 -> "Good afternoon"; in 18..22 -> "Good evening"; else -> "Still up?" }).random(random)
     if (random.nextInt(100) < GREET_RARE_PERCENT) return GREET_RARE.random(random)
     val pool = when (hour) {
         in 5..11 -> GREET_MORNING
@@ -566,6 +576,9 @@ internal fun homeGreeting(hour: Int, random: kotlin.random.Random): String {
 }
 
 private const val GREET_RARE_PERCENT = 5
+
+/** Greetings that need no coding words: Simple shows only these. */
+private val GREET_PLAIN = listOf("What are we making?", "What do you need?", "Got an idea?", "Ready when you are", "What's first?", "Let's make something")
 
 /** Greetings for 05:00 to 11:59. */
 internal val GREET_MORNING = listOf(
