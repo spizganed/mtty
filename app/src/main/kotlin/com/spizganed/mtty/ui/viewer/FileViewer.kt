@@ -649,7 +649,7 @@ private fun BoxScope.ScrollThumb(list: LazyListState) {
 internal fun ImagePreview(mttyd: Mttyd, path: String) {
     val p = uiPaletteOf()
     var open by remember { mutableStateOf(false) }
-    val pic = rememberPic(mttyd, path)
+    val pic = rememberPic(mttyd, path, full = true)
     // The loading box has the 4:3 shape of the chat pictures and the same margin and corners as the picture. The size of the
     // picture is known only after the load, so the height eases to it instead of jumping.
     androidx.compose.animation.Crossfade(pic, Modifier.animateContentSize(UiMotion.settle()), animationSpec = UiMotion.fade(), label = "imagePreview") { state ->

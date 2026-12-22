@@ -1,4 +1,6 @@
 package com.spizganed.mtty.daemon
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.widthIn
 import com.spizganed.mtty.*
 import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
@@ -384,7 +386,8 @@ data class Command(val name: String, val description: String)
 /** An image from mttyd: a transcript image ("tx:…") or an image file that a reply names. */
 sealed interface Pic {
     data object Loading : Pic
-    data class Ready(val bitmap: ImageBitmap) : Pic
+    /** [full]: decoded for the viewer ([FULL_PX]), or as good as the file gets; else a smaller one for the chat ([PREVIEW_PX]). */
+    data class Ready(val bitmap: ImageBitmap, val full: Boolean = true) : Pic
     data class Failed(val error: String) : Pic
 }
 
@@ -563,10 +566,13 @@ class Mttyd(private val url: String) {
 
     /** A decoded picture (or its error) came: it goes into [images], and the oldest pictures over the budget go out. */
     private fun putPic(src: String, pic: Pic, bytes: Long, mtime: Long? = null) {
+        val old = images[src]
+        // The file is gone, but its picture is still here: keep it, as the best there is.
+        if (pic is Pic.Failed && old is Pic.Ready) { images[src] = old.copy(full = true); return }
         images[src] = pic
         if (pic is Pic.Ready) {
             if (mtime != null) imageMtimes[src] = mtime else imageMtimes.remove(src)
-            pics.put(src, bytes).forEach { images.remove(it); imageMtimes.remove(it) }
+            pics.put(src, bytes).forEach { images.remove(it); imageMtimes.remove(it); fullSrcs.remove(it) }
         } else {
             pics.remove(src)
             imageMtimes.remove(src)
@@ -778,7 +784,7 @@ class Mttyd(private val url: String) {
                     if (m.optBoolean("unchanged")) return
                     val mtime = if (m.has("mtime") && !m.isNull("mtime")) m.getLong("mtime") else null
                     val pic = try {
-                        if (m.has("data")) decode(m.getString("data"), if (src in iconSrcs) ICON_PX else 2048) else Pic.Failed(m.optString("error"))
+                        if (m.has("data")) decode(src, m.getString("data")) else Pic.Failed(m.optString("error"))
                     } catch (e: Exception) { Pic.Failed("not a readable image") } catch (e: OutOfMemoryError) { Pic.Failed("image too large") }
                     val bytes = (pic as? Pic.Ready)?.bitmap?.asAndroidBitmap()?.allocationByteCount?.toLong() ?: 0L
                     main.post {
@@ -1456,11 +1462,25 @@ class Mttyd(private val url: String) {
         events.tryEmit(Event.Failed("No link to the Linux system. It starts again: try once more in a moment."))
     }
 
-    /** Drops the decoded images (each up to 2048 px, about 16 MB). A screen that shows one asks again ([rememberPic]). */
-    fun dropImages() { images.clear(); pics.clear(); imageMtimes.clear() }
+    /** Drops the decoded images. A screen that shows one asks again ([rememberPic]). */
+    fun dropImages() { images.clear(); pics.clear(); imageMtimes.clear(); fullSrcs.clear() }
 
     /** The sources that are project icons: they decode to [ICON_PX] at most, so many icons stay inside the [pics] budget. */
     private val iconSrcs: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** The sources that the viewer shows: they decode to [FULL_PX]. */
+    private val fullSrcs: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** The size in px of each picture file seen, by key. It outlives the bitmap, so the box of a dropped picture keeps its shape. */
+    private val picSizes = java.util.concurrent.ConcurrentHashMap<String, androidx.compose.ui.unit.IntSize>()
+
+    fun picSize(key: String): androidx.compose.ui.unit.IntSize? = picSizes[key]
+
+    /** Like [image], in the size for the viewer. The smaller one stays visible until it comes. */
+    fun fullImage(key: String) {
+        fullSrcs.add(key)
+        if ((images[key] as? Pic.Ready)?.full == false) askImage(key, null) else image(key)
+    }
 
     /** Asks mttyd for a project icon once (small decode); the result lands in [images] like [image]. */
     fun icon(src: String) { iconSrcs.add(src); image(src) }
@@ -1483,15 +1503,23 @@ class Mttyd(private val url: String) {
         send("image", "src" to src, "session" to session, "mtime" to mtime)
     }
 
-    /** Decodes at most about [maxPx] px on the long side, to keep memory low. */
-    private fun decode(b64: String, maxPx: Int): Pic {
+    /** Decodes the picture of [key] to the size of its use, to keep memory low, and notes the size of the file ([picSizes]). */
+    private fun decode(key: String, b64: String): Pic {
+        val maxPx = when (key) { in fullSrcs -> FULL_PX; in iconSrcs -> ICON_PX; else -> PREVIEW_PX }
         val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val long = maxOf(bounds.outWidth, bounds.outHeight)
+        // The sample halves the picture while it stays big enough; the density scales the rest, so a picture just over the limit stays sharp.
         var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxPx) sample *= 2
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-        return if (bitmap == null) Pic.Failed("not a readable image") else Pic.Ready(bitmap.asImageBitmap())
+        while (long / (sample * 2) >= maxPx) sample *= 2
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            if (long / sample > maxPx) { inScaled = true; inDensity = long / sample; inTargetDensity = maxPx }
+        }
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return Pic.Failed("not a readable image")
+        picSizes[key] = androidx.compose.ui.unit.IntSize(bounds.outWidth, bounds.outHeight)
+        return Pic.Ready(bitmap.asImageBitmap(), full = maxPx == FULL_PX || long <= maxPx)
     }
 
     fun keys(data: ByteArray) {
@@ -1532,9 +1560,11 @@ internal class PendingRequests {
     }
 }
 
-/** The budget of [Mttyd.images]: at most this many decoded pictures, and at most this many bytes of them. */
-/** The long side of a decoded project icon. */
+/** The long side of a decoded project icon, of a picture in the chat (about 4 MB at most) and of one in the viewer (16 MB at most). */
 internal const val ICON_PX = 256
+internal const val PREVIEW_PX = 1024
+internal const val FULL_PX = 2048
+/** The budget of [Mttyd.images]: at most this many decoded pictures, and at most this many bytes of them. */
 internal const val PIC_COUNT = 64
 internal const val PIC_BYTES = 64L * 1024 * 1024
 
@@ -1594,15 +1624,27 @@ private const val PIC_RETRY_MS = 1500L
 internal fun picKey(src: String, session: String?) =
     if (session == null || src.startsWith("/") || src.startsWith("~/")) src else "$session$PIC_SEP$src"
 
-/** The image [src] from mttyd: asks for it when it is not in memory (the first time, and again after [Mttyd.dropImages]). */
+/** The image [src] from mttyd: asks for it when it is not in memory (the first time, and again after [Mttyd.dropImages]). [full]: for the viewer. */
 @androidx.compose.runtime.Composable
-internal fun rememberPic(mttyd: Mttyd, src: String): Pic {
+internal fun rememberPic(mttyd: Mttyd, src: String, full: Boolean = false): Pic {
     // The chat of the first show: while a chat slides out, the link follows the next one already.
     val key = androidx.compose.runtime.remember(src) { picKey(src, mttyd.wanted.value) }
     val pic = mttyd.images[key]
     // Asks when the picture is not in memory; else marks it as used now, so the budget drops another one first.
-    androidx.compose.runtime.LaunchedEffect(key, pic == null) { mttyd.image(key) }
+    androidx.compose.runtime.LaunchedEffect(key, pic == null, full && (pic as? Pic.Ready)?.full == false) { if (full) mttyd.fullImage(key) else mttyd.image(key) }
     // The agent can name a picture before it is written: ask again a few times.
     androidx.compose.runtime.LaunchedEffect(key, pic is Pic.Failed) { if (pic is Pic.Failed) repeat(PIC_RETRIES) { kotlinx.coroutines.delay(PIC_RETRY_MS); mttyd.image(key) } }
     return pic ?: Pic.Loading
 }
+
+/** The box of the picture [src], at most [max] on each side, in the shape of its file: the same before and after the bitmap is there. Null: never loaded yet. */
+@androidx.compose.runtime.Composable
+internal fun picBox(mttyd: Mttyd, src: String, max: androidx.compose.ui.unit.Dp): androidx.compose.ui.Modifier? {
+    val key = androidx.compose.runtime.remember(src) { picKey(src, mttyd.wanted.value) }
+    val size = mttyd.picSize(key) ?: return null
+    val width = with(androidx.compose.ui.platform.LocalDensity.current) { fitWidth(size.width, size.height, max.toPx()).toDp() }
+    return androidx.compose.ui.Modifier.widthIn(max = width).aspectRatio(size.width.toFloat() / size.height)
+}
+
+/** The width of a [w] x [h] picture that fits in a square of [max] px. It never grows. */
+internal fun fitWidth(w: Int, h: Int, max: Float): Float = w * minOf(1f, max / maxOf(w, h))

@@ -43,6 +43,12 @@ class MttydMemoryTest {
         b.clear(); assertEquals(0, b.count)
     }
 
+    @Test fun aPictureFitsItsBoxAndNeverGrows() {
+        assertEquals(1000f, fitWidth(2000, 1000, 1000f))
+        assertEquals(500f, fitWidth(1000, 2000, 1000f))
+        assertEquals(100f, fitWidth(100, 50, 1000f))
+    }
+
     private fun userLine(id: String) = JSONObject().put("t", "chat").put("session", "s")
         .put("items", JSONArray(listOf(JSONObject().put("id", id).put("kind", "user").put("text", "say banana"))))
 

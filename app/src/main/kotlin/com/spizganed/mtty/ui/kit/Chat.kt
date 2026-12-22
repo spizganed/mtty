@@ -771,9 +771,11 @@ internal fun AnnotatedString.Builder.appendInline(text: String, code: Color, lin
 private fun ChatImage(src: String, label: String, thumb: Boolean = false, max: Dp = 320.dp) {
     val mttyd = LocalMttyd.current ?: return
     val open = LocalOpenImage.current
-    when (val pic = rememberPic(mttyd, src)) {
+    val pic = rememberPic(mttyd, src)
+    val box = picBox(mttyd, src, max)
+    when (pic) {
         Pic.Loading -> Box(
-            (if (thumb) Modifier.size(Sizes.thumbnail) else Modifier.size(200.dp, 160.dp)).clip(Corners.medium).background(MaterialTheme.colorScheme.surface),
+            (if (thumb) Modifier.size(Sizes.thumbnail) else box ?: Modifier.size(200.dp, 160.dp)).clip(Corners.medium).background(MaterialTheme.colorScheme.surface),
             contentAlignment = Alignment.Center,
         ) { UiSpinner(20.dp) }
         is Pic.Failed -> Text(
@@ -790,7 +792,7 @@ private fun ChatImage(src: String, label: String, thumb: Boolean = false, max: D
             ) else Image(
                 pic.bitmap,
                 label,
-                Modifier.heightIn(max = max).widthIn(max = max).clip(Corners.medium).clickable { open(src) },
+                (box ?: Modifier.heightIn(max = max).widthIn(max = max)).clip(Corners.medium).clickable { open(src) },
                 contentScale = ContentScale.Fit,
             )
         }
@@ -815,7 +817,7 @@ internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit)
             HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed) { page ->
                 val src = sources[page]
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    when (val pic = rememberPic(mttyd, src)) {
+                    when (val pic = rememberPic(mttyd, src, full = true)) {
                         Pic.Loading -> UiSpinner(28.dp)
                         is Pic.Failed -> Text("Cannot show ${src.substringAfterLast('/')}: ${pic.error}", Modifier.padding(Space.lg), color = UiTokens.onScrim)
                         is Pic.Ready -> ZoomableImage(pic.bitmap, src.substringAfterLast('/'), active = page == pager.currentPage, onTap = { hud = !hud }) { zoomed = it }
@@ -841,7 +843,7 @@ internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit)
                             color = UiTokens.onScrim, style = UiTokens.subhead,
                         )
                     }
-                    ViewerButton(Icons.Rounded.Download, "Save image", enabled = pic != null) { pic?.let { saveImage(context, it.bitmap, current!!) } }
+                    ViewerButton(Icons.Rounded.Download, "Save image", enabled = pic?.full == true) { pic?.let { saveImage(context, it.bitmap, current!!) } }
                 }
             }
         }

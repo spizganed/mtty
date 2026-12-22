@@ -589,11 +589,13 @@ internal fun UiImageRow(srcs: List<String>, mttyd: Mttyd, start: Boolean = false
                 val label = when { more > 0 -> "Open the images, $more more"; start -> "Image from the agent"; else -> "Image you sent" }
                 val tap = Modifier.clip(corner).clickable(role = Role.Button, onClickLabel = "Open the image") { open(src) }.semantics { contentDescription = label }
                 Box(if (thumb) Modifier.size(Sizes.thumbnail) else Modifier.sizeIn(maxWidth = single, maxHeight = single), contentAlignment = Alignment.Center) {
-                    when (val pic = rememberPic(mttyd, src)) {
-                        Pic.Loading -> Box((if (thumb) Modifier.fillMaxSize() else Modifier.width(single).aspectRatio(SINGLE_IMAGE_ASPECT)).clip(corner).background(p.label.copy(alpha = 0.08f)))
+                    val pic = rememberPic(mttyd, src)
+                    val box = if (thumb) Modifier.fillMaxSize() else picBox(mttyd, src, single)
+                    when (pic) {
+                        Pic.Loading -> Box((box ?: Modifier.width(single).aspectRatio(SINGLE_IMAGE_ASPECT)).clip(corner).background(p.label.copy(alpha = 0.08f)))
                         is Pic.Failed -> Text("Cannot show the image", style = UiTokens.footnote, color = p.secondary)
                         is Pic.Ready -> androidx.compose.foundation.Image(
-                            pic.bitmap, null, (if (thumb) Modifier.fillMaxSize() else Modifier).then(tap),
+                            pic.bitmap, null, (box ?: Modifier).then(tap),
                             contentScale = if (thumb) androidx.compose.ui.layout.ContentScale.Crop else androidx.compose.ui.layout.ContentScale.Fit,
                         )
                     }
