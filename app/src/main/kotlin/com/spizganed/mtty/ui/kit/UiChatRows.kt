@@ -395,7 +395,7 @@ internal fun UiChatItem(
             val shown = smoothReveal(ChatMotionMemory.rowKey(LocalChatSession.current, item.key), body, item.id == "live")
             val live = item.id == "live" || shown.length < body.length
             // Text goes in bubbles. Images go in their own row between them, with no bubble around them.
-            val parts = remember(shown) { replyParts(shown) }
+            val parts = remember(shown, item.pics) { replyParts(shown).map { part -> if (part is ReplyPart.Pictures) ReplyPart.Pictures(part.srcs.map { item.pics[it] ?: it }) else part } }
             parts.forEachIndexed { i, part -> when (part) {
                 is ReplyPart.Pictures -> Box(Modifier.popIn(popped)) { UiImageRow(part.srcs, mttyd, start = true) }
                 // Plain: the text gets the whole width. Bubble: as wide as its text (Settings, Look, Replies).

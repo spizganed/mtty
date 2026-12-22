@@ -15,6 +15,7 @@ mod local_commands;
 #[allow(dead_code)]
 mod notices;
 mod permission;
+mod pins;
 mod reader;
 #[allow(dead_code)]
 mod sessionstate;
@@ -141,6 +142,8 @@ pub(crate) struct Inner {
     pub missed_alerts: Vec<(u64, Value)>,
     pub last_replies: HashMap<String, (String, u64)>,
     pub sent: attachments::SentStore,
+    /// The pictures of the replies as they were when they came.
+    pub pins: pins::Pins,
     /// A kill and a start again with one name: a new chat (part of the key of the reader).
     pub spawns: HashMap<String, u64>,
     pub claude_version: Option<String>,
@@ -181,6 +184,7 @@ impl Inner {
             missed_alerts: vec![],
             last_replies: HashMap::new(),
             sent: attachments::SentStore::new(home.join(".local").join("share").join("mtty").join("sent")),
+            pins: pins::Pins::new(pins::dir(&home)),
             spawns: HashMap::new(),
             claude_version: None,
             seen_limits: HashMap::new(),

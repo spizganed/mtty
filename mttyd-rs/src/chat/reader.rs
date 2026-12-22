@@ -53,6 +53,8 @@ pub struct Snap {
 pub struct Reader {
     key: String,
     session: Option<String>,
+    /// The folder of the chat: a reply names its pictures relative to it.
+    cwd: String,
     tail: Tail,
     notes_tail: Tail,
     notes: Vec<Value>,
@@ -138,7 +140,7 @@ impl Reader {
 
     /// Every chat message passes the layer of the sent images, the cids and the subagent marks. The aliases and the notes
     /// apply now; the layers that need the chat state wait for [Reader::finish].
-    fn send(&mut self, _cx: &Ctx, mut m: Value, out: &mut Vec<Raw>) {
+    fn send(&mut self, cx: &Ctx, mut m: Value, out: &mut Vec<Raw>) {
         if m["t"] == "usage" {
             self.usage_base = Some(m["usage"].clone());
             self.usage_base_at = self.usage_src_at as i64;
@@ -172,6 +174,10 @@ impl Reader {
                         i["text"] = json!(a);
                     }
                 }
+                // No lock here: a pin copies a file.
+                if let Some(p) = super::pins::take(&super::pins::dir(&cx.home), &i, &cx.home, Path::new(&self.cwd)) {
+                    i["pics"] = Value::Object(p);
+                }
                 i
             })
             .collect();
@@ -201,6 +207,16 @@ impl Reader {
                                 let id = i.get("id").map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).unwrap_or_default();
                                 if let Some(c) = g.cids.cid_of(&session, &id, i["text"].as_str().unwrap_or("")) {
                                     i["cid"] = json!(c);
+                                }
+                            }
+                            if i["kind"] == "text" {
+                                let id = i["id"].as_str().unwrap_or("").to_string();
+                                if let Some(p) = i["pics"].as_object().cloned() {
+                                    g.pins.add(&id, p);
+                                }
+                                // The first pin of a reply wins over a copy of the file as it is now.
+                                if let Some(p) = g.pins.get(&id) {
+                                    i["pics"] = Value::Object(p);
                                 }
                             }
                             i
@@ -550,6 +566,7 @@ impl Reader {
     /// [Reader::finish].
     #[allow(clippy::too_many_arguments)]
     pub fn check(&mut self, hub: &Hub, cx: &Ctx, snap: Snap, images: &mut Images, plan: Plan, session: &str, harness: &str, cwd: &str) -> Vec<Raw> {
+        self.cwd = cwd.to_string();
         let mut out = vec![];
         self.session = Some(session.to_string());
         self.harness = harness.to_string();

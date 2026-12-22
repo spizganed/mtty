@@ -228,6 +228,8 @@ object UiTokens {
     val unreadDot: Dp = 10.dp
     /** The dim over the screen behind a sheet: the same in light and dark. */
     val scrim = Color.Black.copy(alpha = 0.45f)
+    /** The disc of a button over a full screen picture: dark enough for a white picture. */
+    val viewerDisc = Color.Black.copy(alpha = 0.62f)
     /** The dim behind a modal sheet: darker than [scrim], so the screen under it never reads through (docs/DESIGN.md). */
     val sheetScrim = Color.Black.copy(alpha = 0.65f)
     /** The 1 dp border of a sheet and of a card ([Palette.edge]). */

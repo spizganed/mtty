@@ -216,8 +216,11 @@ private fun ToolLabel(label: String, text: String?, p: UiTokens.Palette) {
     }
 }
 
-/** The picture that a tool call reads, or null: a Read of an image file (tools.js gives every agent the Read name and file_path). */
-internal fun pictureOf(t: ChatItem.Tool): String? = t.input["file_path"]?.takeIf { t.name == "Read" && GLASS_IMAGE.containsMatchIn(it) }
+/**
+ * The picture that a tool call read, or null: a Read of an image file (tools.js gives every agent the Read name and file_path). The
+ * picture of the result is what the agent saw; the file can be another one by now.
+ */
+internal fun pictureOf(t: ChatItem.Tool): String? = t.input["file_path"]?.takeIf { t.name == "Read" && GLASS_IMAGE.containsMatchIn(it) }?.let { t.images.firstOrNull() ?: it }
 
 /** The words after a plain title: only what the title does not say (the description of a command, the words of a search). */
 private fun plainDetail(t: ChatItem.Tool) = when (t.name) {

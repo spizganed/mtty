@@ -159,7 +159,9 @@ sealed interface ChatItem {
         override val id: String, val text: String, val ts: Long? = null, override val key: String = id,
         val cid: String? = null, val send: Send? = null, val error: String? = null, val images: List<String> = emptyList(),
     ) : ChatItem
-    data class Reply(override val id: String, val text: String, val ts: Long? = null, override val key: String = id) : ChatItem
+    data class Reply(override val id: String, val text: String, val ts: Long? = null, override val key: String = id,
+        /** The pictures of [text] as they were when it came: the path in the text to the copy that mttyd keeps. */
+        val pics: Map<String, String> = emptyMap()) : ChatItem
 
     /** The thinking of the model. The id "live-think" is the part that streams now; the transcript item replaces it ([mergeThinking]). */
     data class Thinking(override val id: String, val text: String, val ts: Long? = null, override val key: String = id) : ChatItem
@@ -362,7 +364,9 @@ internal const val LINK_WAIT_MS = 6_000L
 private val ATTACH_TAG = Regex("""@\S*/mtty-attach/\S+\s*""")
 private val IMAGE_TAG = Regex("""@\S*/mtty-attach/\S+\.(png|jpe?g|gif|webp)\s*""", RegexOption.IGNORE_CASE)
 /** The words of a message, for a match: the queue and the transcript hold the attachment tags, the early bubble leaves images out. */
-internal fun words(text: String) = text.replace(ATTACH_TAG, "").trim()
+internal fun words(text: String) = text.replace(ATTACH_TAG, "").replace(IMAGE_MARK, "").trim()
+/** The mark that an agent puts into the text for each picture of a message. */
+private val IMAGE_MARK = Regex("""\[Image #?\d+]\s*""")
 /** A queued message as its bubble shows it: no image tags (the bubble shows the pictures, [Queued.images]). */
 private fun shownText(text: String) = text.replace(IMAGE_TAG, "").trim()
 
@@ -752,7 +756,7 @@ class Mttyd(private val url: String) {
                 pending.drain().forEach { webSocket.send(it) }
                 flushQueued(webSocket)
                 // A request that the drop lost: ask again for each image that still loads.
-                images.filterValues { it is Pic.Loading }.keys.forEach { send("image", "src" to it) }
+                images.filterValues { it is Pic.Loading }.keys.forEach { askImage(it, null) }
             }.let {}
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
@@ -770,7 +774,7 @@ class Mttyd(private val url: String) {
                 val m = runCatching { JSONObject(text) }.getOrElse { Logs.e("Mttyd", "bad json from mttyd", it); return }
                 // Decode images here, off the main thread.
                 if (m.optString("t") == "image") {
-                    val src = m.optString("src")
+                    val src = picKey(m.optString("src"), m.text("session"))
                     if (m.optBoolean("unchanged")) return
                     val mtime = if (m.has("mtime") && !m.isNull("mtime")) m.getLong("mtime") else null
                     val pic = try {
@@ -1461,18 +1465,22 @@ class Mttyd(private val url: String) {
     /** Asks mttyd for a project icon once (small decode); the result lands in [images] like [image]. */
     fun icon(src: String) { iconSrcs.add(src); image(src) }
 
-    /** Asks mttyd for an image; if already cached, keeps it visible while revalidating by mtime. */
-    fun image(src: String) {
-        val existing = images[src]
+    /** Asks mttyd for the image of [key] ([picKey]); a cached one stays visible while mttyd compares its time, a failed one is asked for again. */
+    fun image(key: String) {
+        val existing = images[key]
         if (existing is Pic.Loading) return
         if (existing is Pic.Ready) {
-            pics.touch(src)
-            val mt = imageMtimes[src] ?: return
-            send("image", "src" to src, "mtime" to mt)
+            pics.touch(key)
+            askImage(key, imageMtimes[key] ?: return)
             return
         }
-        images[src] = Pic.Loading
-        send("image", "src" to src)
+        if (existing == null) images[key] = Pic.Loading
+        askImage(key, null)
+    }
+
+    private fun askImage(key: String, mtime: Long?) {
+        val (session, src) = if (PIC_SEP in key) key.substringBefore(PIC_SEP) to key.substringAfter(PIC_SEP) else null to key
+        send("image", "src" to src, "session" to session, "mtime" to mtime)
     }
 
     /** Decodes at most about [maxPx] px on the long side, to keep memory low. */
@@ -1578,11 +1586,23 @@ internal class ClosedSessions {
     operator fun contains(session: String) = session in names
 }
 
+private const val PIC_SEP = '\u0000'
+private const val PIC_RETRIES = 3
+private const val PIC_RETRY_MS = 1500L
+
+/** The cache key of the image [src]: a path relative to the folder of a chat, and a picture of its transcript, belong to that [session]. */
+internal fun picKey(src: String, session: String?) =
+    if (session == null || src.startsWith("/") || src.startsWith("~/")) src else "$session$PIC_SEP$src"
+
 /** The image [src] from mttyd: asks for it when it is not in memory (the first time, and again after [Mttyd.dropImages]). */
 @androidx.compose.runtime.Composable
 internal fun rememberPic(mttyd: Mttyd, src: String): Pic {
-    val pic = mttyd.images[src]
+    // The chat of the first show: while a chat slides out, the link follows the next one already.
+    val key = androidx.compose.runtime.remember(src) { picKey(src, mttyd.wanted.value) }
+    val pic = mttyd.images[key]
     // Asks when the picture is not in memory; else marks it as used now, so the budget drops another one first.
-    androidx.compose.runtime.LaunchedEffect(src, pic == null) { mttyd.image(src) }
+    androidx.compose.runtime.LaunchedEffect(key, pic == null) { mttyd.image(key) }
+    // The agent can name a picture before it is written: ask again a few times.
+    androidx.compose.runtime.LaunchedEffect(key, pic is Pic.Failed) { if (pic is Pic.Failed) repeat(PIC_RETRIES) { kotlinx.coroutines.delay(PIC_RETRY_MS); mttyd.image(key) } }
     return pic ?: Pic.Loading
 }

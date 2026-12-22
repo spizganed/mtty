@@ -22,6 +22,8 @@ A `chat` message carries items. An item is one of:
 
 An image is part of its message, for every agent. mttyd keeps a copy in `~/.local/share/mtty/sent/images` and records the message (`sent/sent.json`, the last 500).
 The chat then gets `image` items (`src`: the path of the copy) before the matching `user` item, when the agent's own store has no picture there. A message with no words gets them before the first item after it.
+
+A `text` item can have `pics` (`{ "shot.png": "<copy>" }`): the pictures that the reply names, as they were when it came (`chat/pins.rs`, copies in `~/.local/share/mtty/pins`, the newest 300 replies). The app shows the copy, so an old message keeps its picture when the agent writes the same file again.
 A queued message keeps its files. The agent gets its own input (the `attach` part of its adapter):
 - Terminal: Claude Code gets the image path pasted alone (it shows `[Image #n]`). The other agents get an `@path` word.
 - Chat only: `claude -p` gets an image block with the bytes. An ACP agent (Codex and OpenCode too) gets an image block when its `promptCapabilities.image` is true, else a `resource_link`. pi and Oh My Pi get base64 images in the RPC `prompt`.

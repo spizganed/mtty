@@ -63,6 +63,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - Thinking is a full block, or one row with Collapse thinking (`UiThinkingCapsule`).
 - How much to show (Simple, Detailed) sets the tool steps, the thinking and the effort. Each can be changed alone after it.
 - A step starts with the icon of what it does (`taskIcon`), with no ground behind it. A run of steps shows the icon of its main step (`runIcon`). The icon moves only while the step runs.
+- The image viewer is black in every theme. Its buttons are white on a dark disc (`UiTokens.viewerDisc`), so they show on any picture. One tap hides them, one tap brings them back.
 - A step that starts, stops or restarts a service or the tunnel is a row of its own, never part of a run (`serviceStep`).
 
 ## Chats and their state

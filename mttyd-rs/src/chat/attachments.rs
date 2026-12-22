@@ -23,6 +23,8 @@ pub fn image_mime(ext: &str) -> Option<&'static str> {
 
 const MAX_RECORDS: usize = 500;
 /// A user item matches a record that is at most this old. A queued message gets its record when it goes in, not when it was typed.
+/// A shorter text matches only the whole message: "ok" ends many of them.
+const TAIL_MIN: usize = 12;
 const MATCH_MS: i64 = 30 * 60 * 1000;
 
 /// The words of a user message, without image marks of a terminal ("[Image #1]") and @path mentions.
@@ -111,7 +113,7 @@ pub fn with_sent_images(items: Vec<Value>, records: &[Record], chat: &str, st: &
         let words = if kind(it) == "user" { Some(plain_text(it.get("text").and_then(Value::as_str).unwrap_or(""))) } else { None };
         // Only a user item matches: a reply of the turn that ran when the message was sent is not its place.
         let rec = words.as_ref().and_then(|w| {
-            open.iter().find(|r| !st.used.contains(&r.id) && in_time(r) && if !r.text.is_empty() { !w.is_empty() && (*w == r.text || w.ends_with(&r.text)) } else { ts.is_some() })
+            open.iter().find(|r| !st.used.contains(&r.id) && in_time(r) && if !r.text.is_empty() { !w.is_empty() && (*w == r.text || (r.text.len() >= TAIL_MIN && w.ends_with(&r.text))) } else { ts.is_some() })
         });
         if let Some(rec) = rec {
             st.used.insert(rec.id.clone());

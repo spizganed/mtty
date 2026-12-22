@@ -183,7 +183,7 @@ internal fun imageSources(items: List<ChatItem>) = items.flatMap { item ->
     when (item) {
         is ChatItem.Image -> listOf(item.src)
         is ChatItem.Tool -> item.images
-        is ChatItem.Reply -> blocks(item.text).filterIsInstance<Block.Picture>().map { it.src }
+        is ChatItem.Reply -> blocks(item.text).filterIsInstance<Block.Picture>().map { item.pics[it.src] ?: it.src }
         is ChatItem.User -> item.images // a message on its way: the "+N" of its row leads to them
         is ChatItem.Failure, is ChatItem.Notice, is ChatItem.Thinking -> emptyList()
     }
@@ -798,64 +798,55 @@ private fun ChatImage(src: String, label: String, thumb: Boolean = false, max: D
 }
 
 /**
- * All images of the chat, full screen. A swipe or the arrow buttons go to the next image.
- * Top right: Save (to Pictures/mtty) and Close, as glass icon buttons.
+ * All images of the chat, full screen, on black. A swipe goes to the next image. One tap hides the buttons and shows them again.
+ * The buttons are white on a dark disc over a soft shade, so they read on a white screenshot as well as on a black one.
  */
 @Composable
 internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit) {
     val mttyd = LocalMttyd.current ?: return
     val context = LocalView.current.context
     val pager = rememberPagerState(start) { sources.size }
-    val scope = rememberCoroutineScope()
     // A zoomed image takes the drag for its pan, so the pager does not swipe.
     var zoomed by remember { mutableStateOf(false) }
+    var hud by remember { mutableStateOf(true) }
+    val session = remember { mttyd.wanted.value }
     FadeDialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) { close ->
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
             HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed) { page ->
                 val src = sources[page]
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     when (val pic = rememberPic(mttyd, src)) {
                         Pic.Loading -> UiSpinner(28.dp)
-                        is Pic.Failed -> Text("Cannot show $src: ${pic.error}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        is Pic.Ready -> ZoomableImage(pic.bitmap, src.substringAfterLast('/'), active = page == pager.currentPage) { zoomed = it }
+                        is Pic.Failed -> Text("Cannot show ${src.substringAfterLast('/')}: ${pic.error}", Modifier.padding(Space.lg), color = UiTokens.onScrim)
+                        is Pic.Ready -> ZoomableImage(pic.bitmap, src.substringAfterLast('/'), active = page == pager.currentPage, onTap = { hud = !hud }) { zoomed = it }
                     }
                 }
             }
-            Row(
-                Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(Space.sm),
-                horizontalArrangement = Arrangement.spacedBy(Space.sm),
+            val current = sources.getOrNull(pager.currentPage)
+            val pic = current?.let { mttyd.images[picKey(it, session)] } as? Pic.Ready
+            androidx.compose.animation.AnimatedVisibility(
+                hud || pic == null, Modifier.align(Alignment.TopCenter), // a picture that does not show keeps the way out
+                enter = androidx.compose.animation.fadeIn(UiMotion.fade()), exit = androidx.compose.animation.fadeOut(UiMotion.fade()),
             ) {
-                val current = sources.getOrNull(pager.currentPage)
-                val pic = current?.let { mttyd.images[it] } as? Pic.Ready
-                ViewerButton(Icons.Rounded.Download, "Save image", enabled = pic != null) {
-                    pic?.let { saveImage(context, it.bitmap, current!!) }
-                }
-                ViewerButton(Icons.Rounded.Close, "Close", onClick = close)
-            }
-            if (sources.size > 1) {
                 Row(
-                    Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(Space.lg),
+                    Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(UiTokens.scrim, Color.Transparent)))
+                        .safeDrawingPadding().padding(Space.md),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Space.lg),
                 ) {
-                    ViewerButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Previous image", enabled = pager.currentPage > 0) {
-                        scope.launch { pager.animateScrollToPage(pager.currentPage - 1) }
+                    ViewerButton(Icons.Rounded.Close, "Close", onClick = close)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        if (sources.size > 1) Text(
+                            "${pager.currentPage + 1} / ${sources.size}",
+                            Modifier.clip(Corners.pill).background(UiTokens.viewerDisc).padding(horizontal = Space.md, vertical = Space.sm),
+                            color = UiTokens.onScrim, style = UiTokens.subhead,
+                        )
                     }
-                    Text(
-                        "${pager.currentPage + 1} / ${sources.size}", color = uiPalette().label, fontSize = TextSize.body,
-                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(uiPalette().group).padding(horizontal = Space.md, vertical = Space.sm),
-                    )
-                    ViewerButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next image", enabled = pager.currentPage < sources.lastIndex) {
-                        scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
-                    }
+                    ViewerButton(Icons.Rounded.Download, "Save image", enabled = pic != null) { pic?.let { saveImage(context, it.bitmap, current!!) } }
                 }
             }
         }
     }
 }
-
-private const val ZOOM_MAX = 5f
-private const val ZOOM_DOUBLE_TAP = 2.5f
 
 /**
  * An image of the viewer. Pinch zooms from 1x to [ZOOM_MAX] around the fingers. A drag pans a zoomed image.
@@ -863,9 +854,10 @@ private const val ZOOM_DOUBLE_TAP = 2.5f
  * The image goes back to 1x when its page is no longer the [active] page.
  */
 @Composable
-private fun ZoomableImage(bitmap: ImageBitmap, label: String, active: Boolean, onZoom: (Boolean) -> Unit) {
+private fun ZoomableImage(bitmap: ImageBitmap, label: String, active: Boolean, onTap: () -> Unit, onZoom: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     val settle = UiMotion.settle<Float>()
+    val tap by androidx.compose.runtime.rememberUpdatedState(onTap)
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var box by remember { mutableStateOf(IntSize.Zero) }
@@ -893,7 +885,7 @@ private fun ZoomableImage(bitmap: ImageBitmap, label: String, active: Boolean, o
         bitmap, label,
         Modifier.fillMaxSize().onSizeChanged { box = it }
             .pointerInput(Unit) {
-                detectTapGestures(onDoubleTap = { p ->
+                detectTapGestures(onTap = { tap() }, onDoubleTap = { p ->
                     val at = p - Offset(box.width / 2f, box.height / 2f)
                     if (scale > 1f) zoomTo(1f, Offset.Zero) else zoomTo(ZOOM_DOUBLE_TAP, at)
                 })
@@ -923,11 +915,19 @@ private fun ZoomableImage(bitmap: ImageBitmap, label: String, active: Boolean, o
     )
 }
 
-/** A glass squircle icon button ([UiIconButton]); disabled it dims and takes no tap. */
+private const val ZOOM_MAX = 5f
+private const val ZOOM_DOUBLE_TAP = 2.5f
+
+/** A white icon on a dark disc with a thin light edge: it shows on every picture. Disabled, it dims and takes no tap. */
 @Composable
 private fun ViewerButton(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     val alpha by animateFloatAsState(if (enabled) 1f else 0.35f, UiMotion.fade(), label = "viewerAlpha")
-    UiIconButton(icon, label, { if (enabled) onClick() }, Modifier.graphicsLayer { this.alpha = alpha })
+    Box(
+        Modifier.pressScale().graphicsLayer { this.alpha = alpha }.size(UiTokens.hit).clip(CircleShape).background(UiTokens.viewerDisc)
+            .border(1.dp, UiTokens.onScrim.copy(alpha = 0.22f), CircleShape).clickable(enabled, onClickLabel = label, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, null, Modifier.size(UiTokens.rowIcon), tint = UiTokens.onScrim) }
 }
 
 /** Saves the image as PNG in Pictures/mtty. No permission is needed for the app's own files. */

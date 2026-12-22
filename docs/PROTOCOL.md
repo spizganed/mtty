@@ -39,7 +39,7 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `scroll-to` | `pos`, `session` (optional) | Does nothing to the session, replies `scrollbar` (as above) |
 | `shells` | | Replies `shells`: `list` of the installed shells (`fish` default, `bash`) |
 | `commands` | | Replies `commands`: the slash commands for the chat box hints |
-| `image` | `src` | Replies `image`. `src`: `tx:<id>` or an image file relative to the session folder |
+| `image` | `src`, `session` (the chat that shows it; else the followed one), `mtime` (of the copy the app has) | Replies `image`. `src`: `tx:<id>` or an image file relative to the folder of `session` |
 | `model` | `model` | Sets the model of a chat-only session (`set_model`). Claude Code also saves it as default; terminal mode refuses |
 | `effort` | `level` | Sets the effort of a chat-only session (`set_effort` control request, or `/effort <level>` for Claude Code); terminal mode refuses |
 | `usage-refresh` | | Polls the plan usage of every signed-in Claude Code account now. The app sends it when the Usage screen opens. No reply: the `usage` message follows when the limits changed. Polls also run every 30 s while a client is connected (60 s after a 401; a 429 waits 60 s, doubling to 5 min, and then the interval stays 60 s) |
@@ -106,7 +106,7 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `queue` | `session`; `list`: `{ id, text, files, claude?, cid? }` (`text` holds the file names when the message has no words), messages that wait for the turn to end (`claude`: in Claude Code's own queue). Sent on change and on `attach` |
 | `usage` | `session`; `usage`: `{ fiveHour, sevenDay, context, model, modelId, effort, cost, tokens, windows }` or null. Claude Code: from the status line JSON, plus one model's weekly window ("Fable (7 days)") in `windows`. Codex: rollout `rate_limits` (300 minutes or less is `fiveHour`, 10080 is `sevenDay`, any other goes in `windows` as `{ label, used_percentage, resets_at }`). OpenCode: `cost` (dollars, 0 on a plan) and `tokens` from `opencode session export`. pi: the same two, summed from the chat file. A new connection gets it again. `fiveHour` and `sevenDay` are `{ used_percentage, resets_at }`; `context` is the status line `context_window` object. Claude Code plan limits are live: mttyd polls the usage API (`usage-refresh`) and the newest sample wins by its own time (a status line: the time of its last request). The usage message is sent again when a poll changes the limits. On a 401 the poll data is stale and the status line numbers show |
 | `commands` | `list`: `{ name, description }`: built-ins, then skills and command files of `~/.claude` and `<project>/.claude` |
-| `image` | `src`; `mime` and `data` (base64), or `error` |
+| `image` | `src`, `session` as asked; `mime`, `data` (base64) and `mtime`, or `unchanged`, or `error` |
 | `models` | `harness`; `list`: `{ id, name, group, note, usable, efforts }` (`efforts` only for Codex, from `~/.codex/models_cache.json`); `efforts`; `ready`: false while the harness has no login; `info`: text for the Settings list |
 | `alert` | `session`, `kind` (`done`, `failed` or `waiting`), `title`, `text`, `helpers` (the subagents that work on after this turn), `reply` (a done alert: the last reply, at most 300 characters; for Claude Code, and for chat only of every agent): to every app |
 | `error` | `error`, `id` |

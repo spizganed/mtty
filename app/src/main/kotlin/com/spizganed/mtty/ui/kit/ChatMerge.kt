@@ -19,7 +19,7 @@ import org.json.JSONObject
  */
 internal sealed interface ChatEntry {
     data class User(val item: ChatItem.User, val cid: String?) : ChatEntry
-    data class Text(val id: String, val text: String, val ts: Long?) : ChatEntry
+    data class Text(val id: String, val text: String, val ts: Long?, val pics: Map<String, String> = emptyMap()) : ChatEntry
     data class Think(val item: ChatItem.Thinking) : ChatEntry
     data class Notice(val item: ChatItem.Notice) : ChatEntry
     data class Failure(val item: ChatItem.Failure) : ChatEntry
@@ -37,7 +37,7 @@ private fun JSONObject.ts() = optLong("ts").takeIf { it > 0 }
 /** Decodes one item. Null for a kind this app does not know. A missing field throws, as the merge did before. */
 internal fun chatEntry(o: JSONObject): ChatEntry? = when (o.getString("kind")) {
     "user" -> ChatEntry.User(ChatItem.User(o.getString("id"), o.getString("text"), o.ts()), o.text("cid"))
-    "text" -> ChatEntry.Text(o.getString("id"), o.getString("text"), o.ts())
+    "text" -> ChatEntry.Text(o.getString("id"), o.getString("text"), o.ts(), o.optJSONObject("pics")?.let { p -> p.keys().asSequence().associateWith { p.getString(it) } }.orEmpty())
     "thinking" -> ChatEntry.Think(ChatItem.Thinking(o.getString("id"), o.getString("text"), o.ts()))
     "notice" -> ChatEntry.Notice(ChatItem.Notice(
         o.getString("id"), o.getString("text"), o.ts(), o.optString("tool").ifEmpty { null },
@@ -111,7 +111,7 @@ internal class ChatMerger(
     fun merge(e: ChatEntry, reset: Boolean = false) {
         when (e) {
             is ChatEntry.User -> user(e.item, e.cid, reset)
-            is ChatEntry.Text -> text(e.id, e.text, e.ts)
+            is ChatEntry.Text -> text(e.id, e.text, e.ts, e.pics)
             is ChatEntry.Think -> think(e.item)
             is ChatEntry.Notice -> if (e.item.id !in ids) appendBeforePending(e.item)
             is ChatEntry.Failure -> appendBeforePending(e.item)
@@ -158,14 +158,14 @@ internal class ChatMerger(
         }
     }
 
-    private fun text(id: String, text: String, ts: Long?) {
+    private fun text(id: String, text: String, ts: Long?, pics: Map<String, String>) {
         // The final reply takes the row key of the live bubble. Each live bubble has its own key.
         val liveIdx = find(ChatItem.Reply::class.java, "live")
         val staleLive = id == "live" && liveIdx >= 0 && (liveIdx + 1 until list.size).any {
             list[it].let { x -> (x is ChatItem.User && !x.id.startsWith(PENDING)) || x is ChatItem.Tool }
         }
         val live = if (liveIdx >= 0 && !staleLive) list[liveIdx] as ChatItem.Reply else null
-        val reply = ChatItem.Reply(id, text, ts, live?.key ?: if (id == "live") "live-${liveSeq++}" else keyOf(id))
+        val reply = ChatItem.Reply(id, text, ts, live?.key ?: if (id == "live") "live-${liveSeq++}" else keyOf(id), pics)
         if (live != null && id != "live") keys[id] = live.key
         // The final reply takes the place of the live bubble: a tool call that came after the live text stays below it.
         val same = find(ChatItem.Reply::class.java, id)
@@ -207,7 +207,9 @@ internal class ChatMerger(
      */
     private fun image(image: ChatItem.Image) {
         if (find(ChatItem.Image::class.java, image.id) >= 0) return
-        val at = pendingBubbles().firstOrNull() ?: return add(list.size, image)
+        // The bubble that waits for a picture, not a text that was sent before it.
+        val waiting = pendingBubbles()
+        val at = waiting.firstOrNull { (list[it] as ChatItem.User).images.isNotEmpty() } ?: waiting.firstOrNull() ?: return add(list.size, image)
         val bubble = list[at] as ChatItem.User
         if (bubble.text.isBlank() && bubble.images.isNotEmpty()) set(at, image) else add(at, image)
     }

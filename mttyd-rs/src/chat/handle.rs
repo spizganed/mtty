@@ -258,10 +258,19 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
         "image" => {
             let src = s(m, "src");
             let if_mtime = m.get("mtime").and_then(|v| v.as_u64());
-            match image(&hub, src, l.session.as_deref(), if_mtime).await {
-                Ok(ImageResult::Unchanged) => l.reply(json!({ "t": "image", "src": src, "unchanged": true })),
-                Ok(ImageResult::Data { mime, data, mtime }) => l.reply(json!({ "t": "image", "src": src, "mime": mime, "data": data, "mtime": mtime })),
-                Err(e) => l.reply(json!({ "t": "image", "src": src, "error": e.to_string() })),
+            // The chat that asks: the link can follow another one by now.
+            let asked = s(m, "session");
+            let session = if asked.is_empty() { l.session.clone() } else { Some(asked.to_string()) };
+            let send = |mut r: Value| {
+                r["t"] = json!("image");
+                r["src"] = json!(src);
+                r["session"] = m["session"].clone();
+                l.reply(r);
+            };
+            match image(&hub, src, session.as_deref(), if_mtime).await {
+                Ok(ImageResult::Unchanged) => send(json!({ "unchanged": true })),
+                Ok(ImageResult::Data { mime, data, mtime }) => send(json!({ "mime": mime, "data": data, "mtime": mtime })),
+                Err(e) => send(json!({ "error": e.to_string() })),
             }
         }
         "upload" => {

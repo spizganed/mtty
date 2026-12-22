@@ -65,6 +65,24 @@ class MttydChatTest {
         assertEquals(listOf(key), link.chat.value.map { it.key })
     }
 
+    /** User report (2026-12-22): pictures of one chat showed in another, and sent messages with pictures doubled. */
+    @Test fun aPictureBelongsToItsChat() {
+        assertEquals(false, picKey("shot.png", "a") == picKey("shot.png", "b"))
+        assertEquals(picKey("/x/shot.png", "a"), picKey("/x/shot.png", "b"))
+        assertEquals("look", words("[Image #1] look"))
+        val link = Mttyd("ws://127.0.0.1:1")
+        link.chat.value = listOf(ChatItem.User("${PENDING}c1", "text", 1, cid = "c1"), ChatItem.User("${PENDING}c2", "look", 1, cid = "c2", images = listOf("/tmp/a.png")))
+        link.handle(chat(image("u2.img0", "/sent/a.png")))
+        assertEquals(listOf("${PENDING}c1", "u2.img0", "${PENDING}c2"), link.chat.value.map { it.id })
+    }
+
+    /** A reply shows its pictures as they were when it came. */
+    @Test fun aReplyKeepsItsPinnedPictures() {
+        val link = Mttyd("ws://127.0.0.1:1")
+        link.handle(chat(JSONObject().put("id", "r1").put("kind", "text").put("text", "![x](shot.png)").put("pics", JSONObject().put("shot.png", "/pins/1.png"))))
+        assertEquals(listOf("/pins/1.png"), imageSources(link.chat.value))
+    }
+
     /** User bug (2026-12-22): the first message of a new chat showed in the chat before it. */
     @Test fun aQueueStaysInItsSession() {
         val link = Mttyd("ws://127.0.0.1:1")
