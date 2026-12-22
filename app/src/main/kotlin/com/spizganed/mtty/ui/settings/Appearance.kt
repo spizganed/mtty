@@ -10,6 +10,7 @@ import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.RoundedCorner
 import androidx.compose.material.icons.rounded.SelfImprovement
@@ -216,6 +217,7 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
         row { UiChoiceRow("Chat font", Icons.Rounded.FontDownload, ChatStyle.entries.map { it.label }, AppTheme.chatStyle.label) { l -> ChatStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatStyle) } }
         row { UiChoiceRow("Replies", Icons.Rounded.ChatBubbleOutline, ReplyStyle.entries.map { it.label }, AppTheme.replyStyle.label) { l -> ReplyStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickReplyStyle) } }
         row { UiChoiceRow("Tool steps", Icons.Rounded.Reorder, ToolSteps.entries.map { it.label }, AppTheme.toolSteps.label) { l -> ToolSteps.entries.firstOrNull { it.label == l }?.let(AppTheme::pickToolSteps) } }
+        row { UiChoiceRow("Step names", Icons.Rounded.TextFields, StepWords.entries.map { it.label }, AppTheme.stepWords.label, detail = "\"Edited 2 files\" or \"2 steps, Edit\".") { l -> StepWords.entries.firstOrNull { it.label == l }?.let(AppTheme::pickStepWords) } }
         row {
             UiToggleRow("Collapse thinking", "Shows the thinking of the agent as one row, like a tool call. A tap opens it.", fold, icon = Icons.Rounded.Psychology) {
                 fold = it; prefs.edit().putBoolean(COLLAPSE_THINKING, it).apply()
@@ -359,8 +361,9 @@ private fun AppearancePreview(collapseThinking: Boolean, spinner: SpinnerStyle) 
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("3 steps", style = UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.label)
-                        Text("Read, Bash", style = UiTokens.footnote, color = p.secondary)
+                        val plain = AppTheme.stepWords == StepWords.Plain
+                        UiSwapText(if (plain) "Ran the tests" else "3 steps", UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), p.label)
+                        UiSwapText(if (plain) "read TaskClock.kt" else "Bash ×2, Read", UiTokens.footnote, p.secondary)
                         ToolHammerMark(15.dp)
                     }
                 } else {

@@ -1,0 +1,54 @@
+package com.spizganed.mtty
+import com.spizganed.mtty.ui.kit.*
+import com.spizganed.mtty.daemon.*
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Tool calls and approvals in plain words. */
+class ToolWordsTest {
+    private var n = 0
+    private fun tool(name: String, vararg input: Pair<String, String>, result: String? = "ok", error: Boolean = false) = ChatItem.Tool("t${n++}", name, mapOf(*input), result, error)
+    private fun bash(command: String, result: String? = "ok") = tool("Bash", "command" to command, result = result)
+
+    @Test fun oneCallSaysWhatItDoes() {
+        assertEquals("Reading Theme.kt", toolPhrase(tool("Read", "file_path" to "/a/Theme.kt", result = null)))
+        assertEquals("Read Theme.kt", toolPhrase(tool("Read", "file_path" to "/a/Theme.kt")))
+        assertEquals("Ran the tests", toolPhrase(bash("cd app && sh gradlew testDebugUnitTest")))
+        assertEquals("Ran the build", toolPhrase(bash("cargo build --release")))
+        assertEquals("Ran a command", toolPhrase(bash("ls -la")))
+        assertEquals("Read example.com", toolPhrase(tool("WebFetch", "url" to "https://www.example.com/a")))
+        assertEquals("Used claude ai Gmail", toolPhrase(tool("mcp__claude_ai_Gmail__send", "a" to "b")))
+        assertEquals("some_tool", toolPhrase(tool("some_tool")))
+    }
+
+    @Test fun aRunLeadsWithWhatMatters() {
+        val edits = listOf(tool("Read", "file_path" to "/a"), tool("Edit", "file_path" to "/a"), tool("Edit", "file_path" to "/a"), tool("Write", "file_path" to "/b"), bash("npm test"))
+        assertEquals("Edited 2 files" to "ran the tests · read a", runPhrase(edits))
+        assertEquals("Ran 2 commands" to "", runPhrase(listOf(bash("ls"), bash("pwd"))))
+        assertEquals("Running a command" to "ran a command · read a", runPhrase(listOf(tool("Read", "file_path" to "/a"), bash("ls", null))))
+        assertEquals("Bash ×2, Read", runNames(listOf(bash("a"), bash("b"), tool("Read"))))
+    }
+
+    @Test fun anApprovalNamesTheRisk() {
+        assertEquals("Codex wants to delete files", askPhrase("Codex", "Bash", "Clean up\nrm -rf build"))
+        assertEquals("Codex wants to delete files and upload your changes", askPhrase("Codex", "Bash", "cd a && rm x; git push origin main"))
+        assertEquals("Codex wants to install something", askPhrase("Codex", "Bash", "sudo apt-get -y install jq"))
+        assertEquals("Codex wants to run a command", askPhrase("Codex", "Bash", "npm run format"))
+        assertEquals("Codex wants to run a command", askPhrase("Codex", "Bash", "ls charm model"))
+        assertEquals("Codex wants to change b.txt", askPhrase("Codex", "Edit", "/a/b.txt"))
+        assertEquals("Allow once", askLabel("Yes"))
+        assertEquals("Always allow Bash(ls)", askLabel("Yes, always allow Bash(ls)"))
+    }
+
+    @Test fun aFinishedTurnListsItsFiles() {
+        val edit = tool("Edit", "file_path" to "/a/x.kt", "old_string" to "one\ntwo", "new_string" to "one\n2\n3")
+        val failed = tool("Edit", "file_path" to "/a/y.kt", "old_string" to "a", "new_string" to "b", error = true)
+        val items = listOf(ChatItem.User("u", "go"), edit, failed, ChatItem.Reply("r", "done"))
+        assertTrue(turnChanges(items, busy = true).isEmpty())
+        val c = turnChanges(items, busy = false).getValue("r").single()
+        assertEquals(listOf("x.kt", 2, 1), listOf(c.name, c.added, c.removed))
+        assertEquals(setOf("r"), turnChanges(items + ChatItem.User("u2", "more"), busy = true).keys)
+    }
+}

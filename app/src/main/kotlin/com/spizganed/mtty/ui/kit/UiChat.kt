@@ -351,7 +351,7 @@ fun UiChat(
                 session?.prompt != null,
                 enter = slideInVertically(UiMotion.settle()) { it / 2 } + fadeIn(UiMotion.fade()),
                 exit = slideOutVertically(UiMotion.fade(Motion.SCREEN)) { it / 2 } + fadeOut(UiMotion.fade()),
-            ) { lastPrompt?.let { PermissionCard(it, mttyd, onTerminal) } }
+            ) { lastPrompt?.let { PermissionCard(it, mttyd, agentLabel(session?.window.orEmpty()), onTerminal) } }
             // The status pills (usage limit, background shells) sit above the composer in a flat strip matching the banners.
             val limit = session?.limit
             val showLimit = limit != null && session.busy != true

@@ -112,6 +112,9 @@ enum class ChatText(val label: String, val scale: Float) { Small("Small", 0.8f),
 /** How round the app is: [scale] is a factor on every corner radius, [button] the corner of a 44 dp bar button. */
 enum class CornerStyle(val label: String, val scale: Float, val button: androidx.compose.ui.unit.Dp) { Sharp("Sharp", 0.3f, 4.dp), Rounded("Rounded", 1f, 12.dp), Round("Round", 1.25f, 22.dp) }
 
+/** The words of the tool steps: what happened ("Edited 2 files") or the tools ("2 steps · Edit ×2"). */
+enum class StepWords(val label: String) { Plain("Plain words"), Tools("Tool names") }
+
 /** A reply of the agent: text on the ground, or in a bubble. */
 enum class ReplyStyle(val label: String) { Plain("Plain"), Bubble("Bubble") }
 
@@ -171,6 +174,8 @@ object AppTheme {
         private set
     var replyStyle by mutableStateOf(ReplyStyle.Plain)
         private set
+    var stepWords by mutableStateOf(StepWords.Plain)
+        private set
     var detail by mutableStateOf(DetailLevel.Simple)
         private set
     /** The OLED ground is #0A0A0A, not pure black: the pixels stay on, so a scroll does not smear. */
@@ -198,6 +203,7 @@ object AppTheme {
         accent = p.getInt(ACCENT, 0)
         corners = CornerStyle.entries.firstOrNull { it.name == p.getString(CORNERS, null) } ?: CornerStyle.Rounded
         replyStyle = ReplyStyle.entries.firstOrNull { it.name == p.getString(REPLY_STYLE, null) } ?: ReplyStyle.Plain
+        stepWords = StepWords.entries.firstOrNull { it.name == p.getString(STEP_WORDS, null) } ?: StepWords.Plain
         detail = DetailLevel.entries.firstOrNull { it.name == p.getString(DETAIL, null) } ?: DetailLevel.Simple
         softBlack = p.getBoolean(SOFT_BLACK, false)
         calm = p.getBoolean(CALM, false)
@@ -210,20 +216,23 @@ object AppTheme {
     fun pickAccent(argb: Int) { accent = argb; prefs?.edit()?.putInt(ACCENT, argb)?.apply() }
     fun pickCorners(c: CornerStyle) { corners = c; prefs?.edit()?.putString(CORNERS, c.name)?.apply() }
     fun pickReplyStyle(s: ReplyStyle) { replyStyle = s; prefs?.edit()?.putString(REPLY_STYLE, s.name)?.apply() }
+    fun pickStepWords(w: StepWords) { stepWords = w; prefs?.edit()?.putString(STEP_WORDS, w.name)?.apply() }
     fun pickSoftBlack(on: Boolean) { softBlack = on; prefs?.edit()?.putBoolean(SOFT_BLACK, on)?.apply() }
     fun pickCalm(on: Boolean) { calm = on; prefs?.edit()?.putBoolean(CALM, on)?.apply() }
 
-    /** Sets the starting values of the level: the tool steps, the thinking and the effort in the model pill. */
+    /** Sets the starting values of the level: the tool steps and their words, the thinking and the effort in the model pill. */
     fun pickDetail(d: DetailLevel) {
         detail = d
         prefs?.edit()?.putString(DETAIL, d.name)?.putBoolean(COLLAPSE_THINKING, d == DetailLevel.Simple)?.apply()
         pickToolSteps(if (d == DetailLevel.Simple) ToolSteps.Compact else ToolSteps.Full)
+        pickStepWords(if (d == DetailLevel.Simple) StepWords.Plain else StepWords.Tools)
         pickEffortStyle(if (d == DetailLevel.Simple) EffortStyle.Hidden else EffortStyle.Tag)
     }
 
     private const val ACCENT = "theme.accent"
     private const val CORNERS = "theme.corners"
     private const val REPLY_STYLE = "chat.replyStyle"
+    private const val STEP_WORDS = "chat.stepWords"
     private const val DETAIL = "detail"
     private const val SOFT_BLACK = "theme.softBlack"
     private const val CALM = "calm_motion"

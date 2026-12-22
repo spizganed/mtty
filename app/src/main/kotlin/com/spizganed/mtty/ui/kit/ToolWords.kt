@@ -1,0 +1,140 @@
+package com.spizganed.mtty.ui.kit
+import com.spizganed.mtty.daemon.*
+import com.spizganed.mtty.ui.viewer.DiffText
+
+/*
+ * Tool calls and approvals in plain words: what happened, not which tool ran ("Edited 2 files", not "Edit, Bash"). mttyd gives every
+ * agent the tool names of Claude Code, so this works for all of them. Pure text: ToolWordsTest.
+ */
+
+private const val START = """(?:^|[\n;&|(]\s*|\bsudo\s+|\bxargs\s+)"""
+private val TESTS = Regex("""\b(?:(?:npm|pnpm|yarn|bun|deno)\s+(?:run\s+)?test|pytest|(?:cargo|go|mvn|flutter|dotnet|swift)\s+test|jest|vitest|rspec|phpunit|node\s+--test|gradlew?\b[^\n;&|]*test)""", RegexOption.IGNORE_CASE)
+private val BUILDS = Regex("""\b(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?build|cargo\s+build|go\s+build|gradlew?\b[^\n;&|]*(?:assemble|build)|tsc)\b|${START}make\b""")
+
+/** What a command does that the user should know before it runs, the worst first. */
+private val RISKS = listOf(
+    Regex("""$START(?:/bin/)?(?:rm|rmdir|shred|unlink)\s|\bfind\b[^\n;|]*\s-delete\b""") to "delete files",
+    Regex("""\bgit\s+(?:reset\s+--hard|clean\b|checkout\s+--|restore\b|branch\s+-D)""") to "throw away changes",
+    Regex("""\bgit\s+push\b""") to "upload your changes",
+    Regex("""\b(?:vercel|netlify|wrangler|firebase)\b[^\n;&|]*(?:deploy|publish|--prod)|\b(?:npm|cargo)\s+publish\b""") to "put something online",
+    Regex("""\b(?:apt|apt-get|npm|pnpm|yarn|bun|pip3?|pipx|uv|cargo|gem|brew)\s+(?:-\S+\s+)*(?:install|add|i)\b""") to "install something",
+    Regex("""$START(?:kill|pkill|killall)\s""") to "stop a program",
+    Regex("""$START(?:curl|wget)\s""") to "use the internet",
+)
+
+private fun fileName(t: ChatItem.Tool) = (t.input["file_path"] ?: t.input["notebook_path"])?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null }
+private fun host(url: String?) = url?.substringAfter("://")?.substringBefore('/')?.removePrefix("www.")?.ifBlank { null }
+private fun isEdit(t: ChatItem.Tool) = t.name in setOf("Edit", "MultiEdit", "NotebookEdit", "Write")
+
+/** One tool call: "Reading Theme.kt" while it runs, "Read Theme.kt" after. */
+internal fun toolPhrase(t: ChatItem.Tool, running: Boolean = toolRunning(t)): String {
+    fun say(now: String, done: String) = if (running) now else done
+    val command = t.input["command"].orEmpty()
+    return when (t.name) {
+        "Read" -> say("Reading", "Read") + " " + (fileName(t) ?: "a file")
+        "Edit", "MultiEdit", "NotebookEdit" -> say("Editing", "Edited") + " " + (fileName(t) ?: "a file")
+        "Write" -> say("Writing", "Wrote") + " " + (fileName(t) ?: "a file")
+        "Grep", "Glob", "ToolSearch" -> say("Searching the files", "Searched the files")
+        "WebSearch" -> say("Searching the web", "Searched the web")
+        "WebFetch" -> say("Reading", "Read") + " " + (host(t.input["url"]) ?: "a web page")
+        "Task", "Agent" -> say("A helper works", "A helper worked")
+        "Skill" -> say("Using", "Used") + " " + (t.input["skill"] ?: "a skill")
+        "Bash" -> when {
+            TESTS.containsMatchIn(command) -> say("Running the tests", "Ran the tests")
+            BUILDS.containsMatchIn(command) -> say("Building", "Ran the build")
+            else -> say("Running a command", "Ran a command")
+        }
+        // mcp__server__tool: the server is the name the user knows.
+        else -> if (t.name.startsWith("mcp__")) say("Using", "Used") + " " + t.name.removePrefix("mcp__").substringBefore("__").replace('_', ' ') else t.name
+    }
+}
+
+/** A run of tool calls: what it did in one or two parts, the most important first. While a step runs, that step leads. */
+internal fun runPhrase(tools: List<ChatItem.Tool>): Pair<String, String> {
+    val (shell, rest) = tools.partition { it.name == "Bash" }
+    val tests = shell.filter { TESTS.containsMatchIn(it.input["command"].orEmpty()) }
+    val builds = shell.filter { it !in tests && BUILDS.containsMatchIn(it.input["command"].orEmpty()) }
+    val commands = shell.size - tests.size - builds.size
+    fun files(list: List<ChatItem.Tool>) = list.map { it.input["file_path"] ?: it.input["notebook_path"] ?: it.id }.distinct().size
+    fun count(n: Int, one: String, many: String) = if (n == 1) one else "$n $many"
+    val edits = rest.filter(::isEdit)
+    val reads = rest.filter { it.name == "Read" }
+    val searches = rest.count { it.name in setOf("Grep", "Glob", "ToolSearch") }
+    val web = rest.count { it.name == "WebSearch" || it.name == "WebFetch" }
+    val helpers = rest.count { it.name == "Task" || it.name == "Agent" }
+    val known = shell.size + edits.size + reads.size + searches + web + helpers
+    val parts = buildList {
+        if (edits.isNotEmpty()) add(if (files(edits) == 1) "edited ${fileName(edits[0]) ?: "a file"}" else "edited ${files(edits)} files")
+        if (helpers > 0) add(count(helpers, "asked a helper", "helpers worked"))
+        if (tests.isNotEmpty()) add("ran the tests")
+        if (builds.isNotEmpty()) add("ran the build")
+        if (commands > 0) add("ran ${count(commands, "a command", "commands")}")
+        if (reads.isNotEmpty()) add(if (files(reads) == 1) "read ${fileName(reads[0]) ?: "a file"}" else "read ${files(reads)} files")
+        if (searches > 0) add("searched the files")
+        if (web > 0) add("looked on the web")
+        if (tools.size > known) add(count(tools.size - known, "used a tool", "other steps"))
+    }
+    val now = tools.lastOrNull(::toolRunning)?.let { toolPhrase(it, true) }
+    val said = if (now != null) listOf(now) + parts else parts
+    return said.first().replaceFirstChar(Char::uppercase) to said.drop(1).take(2).joinToString(" · ")
+}
+
+/** The names of the tools of a run with their counts: "Edit ×2, Bash ×3". */
+internal fun runNames(tools: List<ChatItem.Tool>) =
+    tools.groupingBy { it.name }.eachCount().entries.take(3).joinToString(", ") { (n, c) -> if (c == 1) n else "$n ×$c" }
+
+/** What an approval asks for: "Claude wants to delete files". [who] is the agent, [detail] the command, the file or the address. */
+internal fun askPhrase(who: String, tool: String, detail: String): String {
+    val file = detail.lineSequence().last().trim().substringAfterLast('/')
+    val what = when (tool) {
+        "Bash" -> RISKS.filter { it.first.containsMatchIn(detail) }.map { it.second }.take(2).joinToString(" and ").ifEmpty { "run a command" }
+        "Edit", "MultiEdit", "NotebookEdit" -> "change $file"
+        "Write" -> "write $file"
+        "Read" -> "read $file"
+        "WebFetch" -> "open ${host(detail.lineSequence().last()) ?: "a web page"}"
+        "WebSearch" -> "search the web"
+        else -> "use " + if (tool.startsWith("mcp__")) tool.removePrefix("mcp__").substringBefore("__").replace('_', ' ') else tool
+    }
+    return "$who wants to $what"
+}
+
+/** The button words of an approval: mttyd says "Yes" and "No", and "Yes, always allow ..." for a rule. */
+internal fun askLabel(option: String) = when {
+    option == "Yes" -> "Allow once"
+    option.startsWith("Yes, ") -> option.removePrefix("Yes, ").replaceFirstChar(Char::uppercase)
+    else -> option
+}
+
+/** One file that a turn changed, with its edits. The diff is worked out when a row asks for it. */
+internal data class FileChange(val path: String, val calls: List<ChatItem.Tool>) {
+    val name get() = path.trimEnd('/').substringAfterLast('/')
+    val edits by lazy { calls.mapNotNull(::editTexts) }
+    private val lines by lazy { edits.flatMap { (a, b) -> DiffText.lineDiff(if (a.isEmpty()) emptyList() else DiffText.lines(a), DiffText.lines(b)) } }
+    val added by lazy { lines.count { it.k == '+' } }
+    val removed by lazy { lines.count { it.k == '-' } }
+}
+
+/**
+ * The files each finished turn changed, under the last reply of the turn (its key). A turn that still runs ([busy]) has none yet.
+ * A failed edit changed nothing.
+ */
+internal fun turnChanges(items: List<ChatItem>, busy: Boolean): Map<String, List<FileChange>> {
+    val out = mutableMapOf<String, List<FileChange>>()
+    var reply: String? = null
+    var edits = mutableListOf<ChatItem.Tool>()
+    fun close() {
+        val at = reply
+        if (at != null && edits.isNotEmpty()) out[at] = edits.groupBy { it.input["file_path"].orEmpty() }
+            .map { (path, calls) -> FileChange(path, calls) }
+        reply = null
+        edits = mutableListOf()
+    }
+    for (item in items) when (item) {
+        is ChatItem.User -> if (!item.id.startsWith(PENDING)) close()
+        is ChatItem.Reply -> if (item.text.isNotBlank()) reply = item.key
+        is ChatItem.Tool -> if (isEdit(item) && item.result != null && !item.error && item.input["file_path"] != null) edits += item
+        else -> {}
+    }
+    if (!busy) close()
+    return out
+}

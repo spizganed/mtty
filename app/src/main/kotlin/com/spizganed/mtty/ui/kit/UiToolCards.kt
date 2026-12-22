@@ -9,6 +9,8 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -96,11 +98,13 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette) {
         ) {
             if (item.subagent && item.harness != null) SubagentBadge(item.harness, p)
             else ToolBadge(if (isMonitorTool(item)) Icons.Rounded.Visibility else toolIcon(item.name), p)
-            val title = if (item.subagent && item.harness != null) harnessLabel(item.harness) else item.name
+            val plain = AppTheme.stepWords == StepWords.Plain && !item.subagent
+            val title = if (item.subagent && item.harness != null) harnessLabel(item.harness) else if (plain) toolPhrase(item) else item.name
             val meta = if (item.subagent) subagentMeta(null, item.model, item.effort) else ""
-            val collapsed = listOfNotNull(summary(item, null).ifBlank { null }, meta.ifBlank { null }).joinToString(" · ")
-            Text(title, style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
-            if (!open) Text(collapsed, Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val collapsed = listOfNotNull((if (plain) plainDetail(item) else summary(item, null)).ifBlank { null }, meta.ifBlank { null }).joinToString(" · ")
+            // The words may be long ("Reading a_long_name.kt"): they give way before the state mark.
+            UiSwapText(title, UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), p.label, if (collapsed.isEmpty() || open) Modifier.weight(1f, fill = false) else Modifier)
+            if (!open && collapsed.isNotEmpty()) Text(collapsed, Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!open && pic != null) ToolThumb(pic, p)
             if (!open) editTexts(item)?.let { (a, b) ->
                 val d = remember(a, b) { DiffText.lineDiff(if (a.isEmpty()) emptyList() else DiffText.lines(a), DiffText.lines(b)) }
@@ -206,6 +210,55 @@ private fun ToolLabel(label: String, text: String?, p: UiTokens.Palette) {
 /** The picture that a tool call reads, or null: a Read of an image file (tools.js gives every agent the Read name and file_path). */
 internal fun pictureOf(t: ChatItem.Tool): String? = t.input["file_path"]?.takeIf { t.name == "Read" && GLASS_IMAGE.containsMatchIn(it) }
 
+/** The words after a plain title: only what the title does not say (the description of a command, the words of a search). */
+private fun plainDetail(t: ChatItem.Tool) = when (t.name) {
+    "Bash" -> t.input["description"].orEmpty().lineSequence().first()
+    "Read", "Edit", "MultiEdit", "NotebookEdit", "Write", "WebFetch", "Skill" -> ""
+    else -> summary(t, null)
+}
+
+/**
+ * What a finished turn changed, under its last reply: the number of files with the lines added and removed. A tap opens the files,
+ * a tap on a file its diff.
+ */
+@Composable
+internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette) {
+    var open by remember(changes.first().path) { mutableStateOf(false) }
+    val shape = RoundedCornerShape(UiTokens.fieldRadius)
+    Column(Modifier.fillMaxWidth().clip(shape).background(p.group).border(UiTokens.sheetBorderWidth, p.edge, shape).animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse())) {
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Hide the changes" else "Show the changes") { open = !open }
+                .heightIn(min = UiTokens.rowHeight).padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
+        ) {
+            Text(if (changes.size == 1) "${changes[0].name} changed" else "${changes.size} files changed", Modifier.weight(1f), style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            ChangeCount(changes.sumOf { it.added }, changes.sumOf { it.removed }, p)
+            UiSwapText(if (open) "Hide" else "View", UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), p.accentText)
+        }
+        if (open) changes.forEach { c ->
+            var diff by remember(c.path) { mutableStateOf(changes.size == 1) }
+            if (changes.size > 1) Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (diff) "Hide the change" else "Show the change") { diff = !diff }
+                    .heightIn(min = UiTokens.rowHeight).padding(horizontal = UiTokens.margin),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
+            ) {
+                Text(c.name, Modifier.weight(1f), style = UiTokens.subhead, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                ChangeCount(c.added, c.removed, p)
+            }
+            if (diff) Column(Modifier.padding(horizontal = UiTokens.gap).padding(bottom = UiTokens.gap)) { c.edits.forEach { (a, b) -> EditDiff(a, b, c.path) } }
+        }
+    }
+}
+
+@Composable
+private fun ChangeCount(added: Int, removed: Int, p: UiTokens.Palette) {
+    if (added > 0) Text("+$added", style = UiTokens.footnote, color = p.green)
+    if (removed > 0) Text("−$removed", style = UiTokens.footnote, color = MaterialTheme.colorScheme.error)
+}
+
+/** Ours: the widest the title of a run gets when more words follow it. */
+private val RUN_TITLE_MAX = 200.dp
+
 /** Ours: the most thumbnails in the pill of a run of steps. */
 private const val RUN_THUMBS = 3
 
@@ -289,8 +342,8 @@ internal val GLASS_IMAGE = Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNO
 internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette) {
     var open by remember(run.first().key) { mutableStateOf(false) }
     val tools = run.filterIsInstance<ChatItem.Tool>()
-    val names = tools.map { it.name }.distinct().take(3).joinToString(", ")
-    val fadeSpec = UiMotion.fade<Float>()
+    val plain = AppTheme.stepWords == StepWords.Plain
+    val (title, more) = remember(run, plain) { if (plain) runPhrase(tools) else (if (tools.size == 1) "1 step" else "${tools.size} steps") to runNames(tools) }
     // It opens with the settle spring and closes faster, with no overshoot.
     Column(Modifier.animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // The pill grows and shrinks with its text (a new step, a new name); the count cross-fades.
@@ -301,10 +354,8 @@ internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette) {
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ToolBadge(Icons.Rounded.Layers, p)
-            androidx.compose.animation.AnimatedContent(tools.size, transitionSpec = { fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec) }, label = "runCount") { n ->
-                Text(if (n == 1) "1 step" else "$n steps", style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
-            }
-            Text(names, Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            UiSwapText(title, UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), p.label, if (more.isEmpty()) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = RUN_TITLE_MAX))
+            if (more.isNotEmpty()) Text(more, Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // The pictures that the steps read, as thumbnails: they show without a tap.
             if (!open) tools.mapNotNull(::pictureOf).take(RUN_THUMBS).forEach { ToolThumb(it, p) }
             ToolState(tools.any(::toolRunning), tools.any { it.error }, open, p)

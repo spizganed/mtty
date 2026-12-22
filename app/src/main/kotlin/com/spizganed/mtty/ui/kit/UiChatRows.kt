@@ -135,6 +135,7 @@ internal fun UiChatRows(
         }
         out
     }
+    val changes = remember(items, busy) { turnChanges(items, busy) }
     // Read once for the list, not in each row: the queued message of each pending bubble, and the Read Aloud voice.
     val queue by mttyd.queue.collectAsState()
     val queuedFor = remember(queue, items) {
@@ -214,11 +215,12 @@ internal fun UiChatRows(
                         UiChatItem(item, p, mttyd, popped = popped)
                         UiButton("Sign In", icon = Icons.AutoMirrored.Rounded.Login, prominent = true) { signingIn = true }
                     }
-                } else UiChatItem(
+                } else Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) { UiChatItem(
                     item, p, mttyd, popped = popped, reaction = reactions[item.key], images = bubbleImages[item.key].orEmpty(),
                     queuedNow = queuedFor[item.key], readAloud = if (item is ChatItem.Reply) readAloud else ReadAloud.Off,
                     thinkingLive = busy && item.id == items.lastOrNull()?.id,
                 )
+                changes[item.key]?.let { UiTurnChanges(it, p) } }
                 traceEnd()
             }
         }
@@ -246,6 +248,9 @@ internal fun UiWorkingRow(
     val toolSpins = items.asReversed().takeWhile { it !is ChatItem.User || it.id.startsWith(PENDING) }
         .any { it is ChatItem.Tool && it.result == null }
     val showSubagents = !pendingApproval && workingSubagents > 0 && !toolSpins
+    // The last sign of life: a new row, more text or another state. After [QUIET_S] with none the row says so.
+    val sign = remember(items, working) { System.currentTimeMillis() / 1000 }
+    val turnStart = remember(items) { items.lastOrNull { it is ChatItem.User && !it.id.startsWith(PENDING) }?.let { (it as ChatItem.User).ts }?.div(1000) }
     val visible = pendingApproval || showSubagents || ((working != null || busy) && (!toolSpins || working?.detail != null))
     Box(modifier) {
         androidx.compose.animation.AnimatedVisibility(
@@ -271,6 +276,8 @@ internal fun UiWorkingRow(
                     showSubagents -> "sub:$workingSubagents"
                     else -> "thinking"
                 }
+                val now by rememberNow(statusKey == "thinking")
+                val quiet = now - sign
                 androidx.compose.animation.Crossfade(statusKey, Modifier.weight(1f), animationSpec = UiMotion.fade(), label = "workingWhy") { key ->
                     when {
                         key == "approval" -> ShimmerText("Waiting for approval", style = UiTokens.subhead, color = p.accent)
@@ -280,13 +287,23 @@ internal fun UiWorkingRow(
                             val label = if (n == 1) "Waiting on 1 subagent" else "Waiting on $n subagents"
                             ShimmerText(label, style = UiTokens.subhead, color = p.accent)
                         }
+                        quiet >= QUIET_S -> ShimmerText("Still working, last sign ${quiet / 60} min ago", style = UiTokens.subhead, color = p.secondary)
                         else -> ShimmerText("Thinking", style = UiTokens.subhead, color = p.secondary)
                     }
                 }
+                val took = turnStart?.let { now - it } ?: 0
+                if (statusKey == "thinking" && took in TIME_AFTER_S until 86_400) Text(
+                    if (took < 60) "$took s" else "${took / 60}:${(took % 60).toString().padStart(2, '0')}",
+                    style = UiTokens.footnote.copy(fontFeatureSettings = "tnum"), color = p.secondary, maxLines = 1,
+                )
             }
         }
     }
 }
+
+/** Seconds of a turn before the working row shows its time, and seconds with no sign before it says so. */
+private const val TIME_AFTER_S = 10L
+private const val QUIET_S = 60L
 
 /** How far the reaction mark hangs below the bubble. The mark is about 26 dp high: it overlaps the 10 dp edge padding by 8 dp. */
 private val REACTION_DROP = 18.dp

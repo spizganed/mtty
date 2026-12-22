@@ -9,6 +9,7 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -198,18 +199,25 @@ internal fun LimitSheet(limit: UsageLimit, session: Session, mttyd: Mttyd, onDis
 }
 
 @Composable
-internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, onTerminal: () -> Unit) {
+internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTerminal: () -> Unit) {
     val p = uiPalette()
     // A text option ("Type something") opens a field; its text goes in with the answer.
     var typing by remember(prompt) { mutableStateOf<Int?>(null) }
     var text by remember(prompt) { mutableStateOf("") }
     val shape = RoundedCornerShape(UiTokens.groupRadius)
-    val dark = p.content.red < 0.5f
     val cardBg = p.sheet
     val cardBorder = p.edge
-    val insetBg = if (dark) p.content.copy(alpha = 0.45f) else p.content.copy(alpha = 0.7f)
+    val insetBg = p.content.copy(alpha = if (p.isDark) 0.45f else 0.7f)
     val chipShape = Corners.pill
     val isPermission = prompt.kind == "permission" || prompt.agent != null || prompt.tool != null || prompt.expiresAt != null
+    val simple = AppTheme.detail == DetailLevel.Simple
+    // "Claude Code wants to delete files": only for the plain "Allow TOOL?" of mttyd. A plan or a question of the agent keeps its words.
+    val asks = prompt.tool?.takeIf { prompt.kind == "permission" && it.isNotBlank() && prompt.question.endsWith("Allow $it?") }
+        ?.let { askPhrase(prompt.agent?.let { a -> "$a, a helper of $agent," } ?: agent, it, prompt.detail) }
+    var showDetail by remember(prompt) { mutableStateOf(!simple) }
+    // The card can land under a finger that types or scrolls: its buttons wait half a second.
+    var armed by remember(prompt) { mutableStateOf(false) }
+    LaunchedEffect(prompt) { kotlinx.coroutines.delay(ARM_MS); armed = true }
     // Optional countdown when an auto-deny timeout is armed for a subagent prompt.
     var remainingSec by remember(prompt.id, prompt.expiresAt) { mutableStateOf<Long?>(null) }
     LaunchedEffect(prompt.id, prompt.expiresAt) {
@@ -235,7 +243,7 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, onTerminal: () -> Unit
                         style = UiTokens.caption2.copy(fontWeight = FontWeight.SemiBold), color = p.accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                prompt.tool?.takeIf { it.isNotBlank() }?.let { tool ->
+                if (!simple) prompt.tool?.takeIf { it.isNotBlank() }?.let { tool ->
                     Text(
                         tool,
                         Modifier.clip(chipShape).background(insetBg, chipShape).border(1.dp, cardBorder, chipShape).padding(horizontal = 8.dp, vertical = 3.dp),
@@ -252,19 +260,26 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, onTerminal: () -> Unit
                 }
             }
         }
-        if (prompt.question.isNotBlank()) Text(prompt.question, style = UiTokens.headline, color = p.label, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (prompt.question.isNotBlank()) Text(asks ?: prompt.question, style = UiTokens.headline, color = p.label, maxLines = 3, overflow = TextOverflow.Ellipsis)
         prompt.reason?.takeIf { it.isNotBlank() }?.let { reason ->
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.accent.copy(alpha = 0.10f)).padding(horizontal = 10.dp, vertical = 7.dp)) {
                 Text(reason, style = UiTokens.footnote, color = p.label)
             }
         }
         if (prompt.detail.isNotBlank()) {
-            val detailShape = RoundedCornerShape(10.dp)
+            val detailShape = Corners.small
+            // Simple: the last line of the command, cut. The sentence above is a reading of it, so the real text is never out of sight.
             Box(
-                Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(detailShape).background(insetBg, detailShape)
-                    .border(1.dp, cardBorder, detailShape).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(detailShape).background(insetBg, detailShape).border(1.dp, cardBorder, detailShape)
+                    .animateContentSize(UiMotion.settle())
+                    .then(if (showDetail) Modifier.verticalScroll(rememberScrollState()) else Modifier.clickable(role = Role.Button, onClickLabel = "Show all of it") { showDetail = true })
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
-                Text(prompt.detail, style = UiTokens.footnote.copy(fontFamily = FontFamily.Monospace), color = p.label)
+                Text(
+                    if (showDetail) prompt.detail else prompt.detail.trim().lineSequence().joinToString(" "),
+                    style = UiTokens.footnote.copy(fontFamily = FontFamily.Monospace), color = if (showDetail) p.label else p.secondary,
+                    maxLines = if (showDetail) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         if (prompt.kind == "form") { UiForm(prompt, mttyd); return@Column }
@@ -276,11 +291,16 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, onTerminal: () -> Unit
             }
             mttyd.send("answer", *fields.toTypedArray())
         }
-        fun pick(i: Int, label: String) { if (isTypedOption(label)) typing = i else sendAnswer(i) }
-        if (prompt.kind == "permission" && prompt.options.size == 2 && !isTypedOption(prompt.options[0]) && !isTypedOption(prompt.options[1])) {
+        fun pick(i: Int, label: String) { if (!armed) return; if (isTypedOption(label)) typing = i else sendAnswer(i) }
+        if (prompt.kind == "permission" && prompt.options.size >= 2 && prompt.options.none(::isTypedOption)) {
+            // The rules ("Always allow ...") as rows, then No and Allow side by side.
+            val last = prompt.options.lastIndex
+            if (last > 1) Column(Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
+                (1 until last).forEach { i -> UiRow(askLabel(prompt.options[i]), copy = false, compact = true) { pick(i, prompt.options[i]) } }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                UiButton(prompt.options[1], Modifier.weight(1f), destructive = true, copy = false) { pick(1, prompt.options[1]) }
-                UiButton(prompt.options[0], Modifier.weight(1f), prominent = true, copy = false) { pick(0, prompt.options[0]) }
+                UiButton(askLabel(prompt.options[last]), Modifier.weight(1f), destructive = true, copy = false) { pick(last, prompt.options[last]) }
+                UiButton(askLabel(prompt.options[0]), Modifier.weight(1f), prominent = true, copy = false) { pick(0, prompt.options[0]) }
             }
         } else {
             val (buttons, rest) = promptLayout(prompt.options)
@@ -304,6 +324,9 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, onTerminal: () -> Unit
         if (prompt.kind != "permission") UiButton("Switch to Terminal", Modifier.fillMaxWidth(), onClick = onTerminal)
     }
 }
+
+/** How long the buttons of a new approval take no tap. */
+private const val ARM_MS = 500L
 
 /** "Type something" (Claude Code): the option takes a text answer. */
 internal fun isTypedOption(label: String) = label.startsWith("Type something", ignoreCase = true)
