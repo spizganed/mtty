@@ -351,6 +351,7 @@ internal fun rememberAttachPicker(mttyd: Mttyd, to: String? = null, onPending: (
                 shot = uri.toString()
                 runCatching { camera.launch(uri) }.onFailure { android.widget.Toast.makeText(context, "No camera app on this phone", android.widget.Toast.LENGTH_SHORT).show() }
             },
+            attach = ::attach,
         )
     }
 }
@@ -434,7 +435,7 @@ internal fun UiAttachButton(pick: AttachPick, enabled: Boolean = true, busy: Boo
 }
 
 /** The ways to attach something to a message ([rememberAttachPicker]). */
-internal class AttachPick(val files: () -> Unit, val photos: () -> Unit, val camera: () -> Unit)
+internal class AttachPick(val files: () -> Unit, val photos: () -> Unit, val camera: () -> Unit, val attach: (List<Uri>) -> Unit)
 
 /** Reads at most [max] bytes (readNBytes needs Android 13). */
 private fun java.io.InputStream.readBounded(max: Int): ByteArray {

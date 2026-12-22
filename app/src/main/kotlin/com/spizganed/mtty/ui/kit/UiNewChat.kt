@@ -189,6 +189,16 @@ fun UiNewChat(
         }
     }
     val pick = rememberAttachPicker(mttyd, NEW_UPLOAD) { uploading = maxOf(0, uploading + it) }
+    // Shared from another app (ShareActivity): it lands in the message box, and waits for the user to send it.
+    val shared by Shared.waiting.collectAsState()
+    val linked by mttyd.connected.collectAsState()
+    LaunchedEffect(shared, linked) {
+        val s = shared ?: return@LaunchedEffect
+        if (!linked) return@LaunchedEffect // the upload needs the link
+        Shared.waiting.value = null
+        if (s.text.isNotBlank()) firstText = joinDraft(firstText, s.text)
+        pick.attach(s.files)
+    }
     // One greeting for each visit of the screen.
     val greeting = remember { homeGreeting(java.time.LocalTime.now().hour, kotlin.random.Random.Default) }
     // After Start the home screen turns into the chat: the first message moves up as a bubble and the working mark shows, until

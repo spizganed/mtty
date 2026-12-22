@@ -339,6 +339,7 @@ class MainActivity : ComponentActivity() {
     /** A tap on an alert opens its session; a tap on the services notification opens the Services screen. */
     private fun openFrom(intent: Intent?) {
         // MainActivity is exported: any app can send these extras, so each one is checked.
+        intent?.let { sharedFrom(it, packageName) }?.let { Shared.waiting.value = it; intent.action = null }
         intent?.getStringExtra(Notify.EXTRA_SESSION)?.takeIf { SESSION_NAME.matches(it) }?.let {
             mttyd.attach(it)
             // A page, a file or a shell that a bubble asks for opens in its own way.
@@ -619,6 +620,9 @@ private fun Main(
         if (screen == Screen.Main && (wanted == null || !terminalWanted)) screen = Screen.Glass
         else if (screen == Screen.Main && wantedHeadless) { uiChat = wanted; screen = Screen.Glass }
     }
+    // Another app shared something: the home screen opens and takes it.
+    val shared by Shared.waiting.collectAsState()
+    LaunchedEffect(shared) { if (shared != null) sessionNav.newChat() }
     // An alert or a bubble opens its chat. After a cold start it waits for the session list.
     LaunchedEffect(wantChat, sessions) {
         if (sessions.none { it.name == wantChat }) return@LaunchedEffect

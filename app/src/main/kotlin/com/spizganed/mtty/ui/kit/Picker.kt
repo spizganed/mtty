@@ -106,7 +106,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     val keys = KeysPrefs(prefs)
 
     /** How much a new chat asks ([seedMode] sets it once). Null: Claude Code's own mode. */
-    val mode = MutableStateFlow(prefs.getString(MODE, "bypassPermissions"))
+    val mode = sharedMode ?: MutableStateFlow(prefs.getString(MODE, "bypassPermissions")).also { sharedMode = it }
     /** Bypass stays in the Shift+Tab cycle, so a window can go back to it after another mode. */
     val bypass = MutableStateFlow(prefs.getBoolean(BYPASS, true))
     /** The program of the shell harness. Null: mttyd uses its own default. */
@@ -204,6 +204,8 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     fun fields(): Array<Pair<String, Any?>> = arrayOf("mode" to mode.value, "bypass" to bypass.value, "shell" to shell.value)
 
     companion object {
+        /** One for the app: the guide, a bubble and the home each have their own [LaunchPrefs]. */
+        private var sharedMode: MutableStateFlow<String?>? = null
         const val MODE = "launch.mode"
         private const val BYPASS = "launch.bypass"
         private const val SHELL = "launch.shell"

@@ -44,10 +44,7 @@ A session runs one harness. New session picks it, and the model picks the real c
 - **Main:** top bar (menu button; one pill with the folder and, under it, the agent icon and the chat title; usage ring), the chat or terminal, prompt card, the model chip (model and effort, a tap changes them), composer. The empty screen has two buttons and the newest chats.
 - **Chat:** bubbles, live streaming, thinking cards, tool cards, diffs, images, error cards, file links.
 - **Terminal:** the editable keys row (Esc, Tab, Shift-Tab, Ctrl, Alt, Ctrl-C, arrows, `/ @ | ~ -`; Ctrl and Alt latch for one key) and orange links. Settings, Advanced, Terminal and windows, Keys row adds keys: a label and the text to send (`\e` Escape, `\t` Tab, `^D` Ctrl+D).
-- **Others:** image viewer, Files (viewer with find, editor), History, Guides, Settings (a list of pages), New session (project, agent, model list, effort). Sheets are for short pickers only: model, effort, mode, usage, keys.
-- **Guides:** each has a "Copy prompt" button (a prompt for a coding agent on the user's PC that does the setup), then the manual steps. Guides: always-on ADB and Tailscale with SSH between PC and phone.
-
-Planned: share into mtty from other apps.
+- **Others:** image viewer, Files (viewer with find, editor), Settings (8 rows, group pages, a search), New session (project, agent, model list, effort). Sheets are for short pickers only: model, effort, mode, usage, keys.
 
 ## Projects and sessions
 
