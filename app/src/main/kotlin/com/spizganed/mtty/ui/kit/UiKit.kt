@@ -9,6 +9,7 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -102,12 +103,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import kotlin.math.roundToInt
 
-/*
- * The Glass page kit: the parts every Glass page is made of (Apple, HIG Lists and tables, Toolbars, Alerts, Toggles, Progress
- * indicators). A page is a large title over grouped lists on the solid content layer. The title shrinks into the bar when the
- * content scrolls, and the content fades under the bar (the scroll edge effect). Values that Apple does not give are ours and are
- * listed in docs/DESIGN.md, section "Glass".
- */
+/* The page kit: the parts every page is made of (docs/DESIGN.md): the frame, groups, rows, buttons, alerts and pills. */
 
 /** Words that Apple's title-style capitals keep small: articles, coordinating conjunctions, prepositions of 3 letters or fewer. */
 private val SMALL_WORDS = setOf("a", "an", "the", "and", "but", "or", "nor", "for", "so", "yet", "as", "at", "by", "in", "of", "on", "to", "up", "via", "per", "vs")
@@ -135,13 +131,9 @@ fun uiTitle(text: String): String {
     }.joinToString(" ")
 }
 
-/** Ours: the height of the bar that holds the small title and the page buttons. Apple gives no number. */
-private val UiBarHeight: Dp = 52.dp
-
 /**
- * A Glass page frame: a bar with the button at its start, the title in the middle and the page [actions] at its end, then
- * [content]. The title stays in the bar and is centred on the screen (the user asked: no large title that scrolls away), with
- * the [subtitle] under it. Content scrolls under the bar with a fade (the scroll edge effect).
+ * A page frame: one bar with a button, the title next to it and the page [actions] at the end, then [content], which fades under the
+ * bar when it scrolls. The title stays: it does not scroll away. The [subtitle] sits under it.
  * The bar starts with one button: [menu] given (a top page of the home) opens the menu drawer; else a back arrow runs [onBack],
  * or the system Back when [onBack] is null. The system Back gesture goes back too.
  * [copy] false keeps the title as it is (a file or folder name); true gives it title-style capitals.
@@ -154,6 +146,7 @@ fun UiFrame(
 ) {
     val p = uiPaletteOf()
     val shown = if (copy) uiTitle(title) else title
+    val dispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     var scrolled by remember { mutableFloatStateOf(0f) } // how far the content scrolled, for the edge fade
     val connection = remember {
         object : NestedScrollConnection {
@@ -164,40 +157,35 @@ fun UiFrame(
         }
     }
     val edge by animateFloatAsState(if (scrolled > 1f) 1f else 0f, UiMotion.fade(), label = "edge")
-    // The widths of the two ends of the bar: the title keeps the same room on both sides, so it stays centred on the screen.
-    var start by remember { mutableFloatStateOf(0f) }
-    var end by remember { mutableFloatStateOf(0f) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
     Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding()) {
-        // The menu button sits [MENU_TOP] under the status bar, at the same height in every bar.
-        Box(Modifier.fillMaxWidth().heightIn(min = UiBarHeight).padding(start = UiTokens.margin, end = UiTokens.margin, top = MENU_TOP - (UiBarHeight - UiTokens.hit) / 2), contentAlignment = Alignment.Center) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.onSizeChanged { start = it.width.toFloat() }) {
-                    if (menu != null) {
-                        // A top page of the home: no session is in view, so every session with a new reply counts.
-                        val sessions by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).mttyd.sessions.collectAsState()
-                        UiMenuIconButton("Open menu", unreadCount(sessions, null), menu)
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                // Buttons that come and go with the content (a Storage part) fade, and keep their last look while they leave.
-                var lastActions by remember { androidx.compose.runtime.mutableStateOf(actions) }
-                if (actions != null) lastActions = actions
-                androidx.compose.animation.AnimatedVisibility(
-                    actions != null, Modifier.onSizeChanged { end = it.width.toFloat() },
-                    enter = androidx.compose.animation.fadeIn(UiMotion.fade()) + androidx.compose.animation.expandHorizontally(UiMotion.settle()),
-                    exit = androidx.compose.animation.fadeOut(UiMotion.fade()) + androidx.compose.animation.shrinkHorizontally(UiMotion.collapse()),
-                ) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { lastActions?.invoke(this) } }
+        // The first button sits [MENU_TOP] under the status bar, at the same height in every bar.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = MENU_TOP).heightIn(min = UiTokens.hit),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.composerGap),
+        ) {
+            if (menu != null) {
+                // A top page of the home: no session is in view, so every session with a new reply counts.
+                val sessions by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).mttyd.sessions.collectAsState()
+                UiMenuIconButton("Open menu", unreadCount(sessions, null), menu)
+            } else {
+                UiIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack ?: { dispatcher?.onBackPressed(); Unit })
             }
-            val side = with(density) { maxOf(start, if (actions != null) end else 0f).toDp() } + 8.dp
-            Column(Modifier.padding(horizontal = side).semantics(mergeDescendants = true) { heading() }, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(shown, style = UiTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                subtitle?.let { Text(it, style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
+                UiSwapText(shown, if (menu != null) UiTokens.title2 else UiTokens.headline, p.label)
+                subtitle?.let { UiSwapText(it, UiTokens.footnote, p.secondary) }
             }
+            // Buttons that come and go with the content (a Storage part) fade, and keep their last look while they leave.
+            var lastActions by remember { androidx.compose.runtime.mutableStateOf(actions) }
+            if (actions != null) lastActions = actions
+            androidx.compose.animation.AnimatedVisibility(
+                actions != null,
+                enter = androidx.compose.animation.fadeIn(UiMotion.fade()) + androidx.compose.animation.expandHorizontally(UiMotion.settle()),
+                exit = androidx.compose.animation.fadeOut(UiMotion.fade()) + androidx.compose.animation.shrinkHorizontally(UiMotion.collapse()),
+            ) { Row(Modifier.height(UiTokens.hit), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { lastActions?.invoke(this) } }
         }
         Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(connection)) {
             Column(Modifier.fillMaxSize(), content = content)
-            // The scroll edge effect: content fades under the bar once it scrolls (Apple: one effect for each view).
+            // The scroll edge effect: content fades under the bar once it scrolls.
             Box(Modifier.fillMaxWidth().height(UiTokens.margin).alpha(edge).background(Brush.verticalGradient(listOf(p.content, p.content.copy(alpha = 0f)))))
         }
     }
@@ -235,7 +223,7 @@ class UiGroupScope {
 @Composable
 fun UiGroup(header: String? = null, footer: String? = null, separate: Boolean = false, flat: Boolean = false, rows: UiGroupScope.() -> Unit) {
     val p = uiPaletteOf()
-    val stroke = if (p.content.red < 0.5f) UiTokens.sheetBorder else p.separator
+    val stroke = p.edge
     val groupShape = RoundedCornerShape(UiTokens.groupRadius)
     val list = UiGroupScope().apply(rows).rows
     // One Column: a group inside a Crossfade, a UiReveal or a Box (they stack their children) keeps its header, rows and
@@ -292,7 +280,7 @@ fun UiRow(
             Spacer(Modifier.width(UiTokens.gap))
         }
         Column(Modifier.weight(1f)) {
-            Text(if (copy) uiTitle(title) else title, style = if (mono) UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) else if (compact) UiTokens.subhead else UiTokens.body, color = ink, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
+            Text(if (copy) uiTitle(title) else title, style = if (mono) UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) else UiTokens.body, color = ink, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
             detail?.takeIf { it.isNotBlank() }?.let { d ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                     if (detailIconPath != null) ProjectIconAt(detailIconPath, UiTokens.detailIcon)
@@ -300,7 +288,7 @@ fun UiRow(
                 }
             }
         }
-        value?.let { Spacer(Modifier.width(8.dp)); Text(it, Modifier.widthIn(max = 180.dp), style = UiTokens.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        value?.let { Spacer(Modifier.width(8.dp)); UiSwapText(it, UiTokens.body, p.secondary, Modifier.widthIn(max = 180.dp)) }
         trailing?.let { Spacer(Modifier.width(8.dp)); it() }
         if (chevron) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(UiTokens.rowChevron), tint = p.secondary)
     }
@@ -322,12 +310,12 @@ fun UiMenuItem(
     val p = uiPaletteOf()
     val red = MaterialTheme.colorScheme.error
     Row(
-        Modifier.fillMaxWidth().widthIn(min = MENU_MIN_WIDTH, max = MENU_MAX_WIDTH).heightIn(min = UiTokens.hit).clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = UiTokens.margin),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
+        Modifier.fillMaxWidth().widthIn(min = MENU_MIN_WIDTH, max = MENU_MAX_WIDTH).heightIn(min = UiTokens.rowHeight).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = UiTokens.chatMargin),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.composerGap),
     ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = if (destructive) red else p.secondary)
-        Text(label, Modifier.weight(1f), style = UiTokens.subhead, color = if (destructive) red else p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(icon, null, Modifier.size(20.dp), tint = if (destructive) red else p.label)
+        Text(label, Modifier.weight(1f), style = UiTokens.body, color = if (destructive) red else p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         trailing?.let { Box(Modifier.heightIn(min = 20.dp), contentAlignment = Alignment.Center) { it() } }
     }
 }
@@ -457,7 +445,7 @@ fun UiButton(label: String, modifier: Modifier = Modifier, icon: ImageVector? = 
     Box(
         modifier.then(if (small) Modifier.minimumInteractiveComponentSize() else Modifier).pressScale(UiMotion.PRESS_PILL)
             .heightIn(min = if (small) UiTokens.smallButton else UiTokens.hit)
-            .uiButtonSurface(RoundedCornerShape(50), accent = prominent, enabled = enabled, tint = if (destructive && enabled && !prominent) MaterialTheme.colorScheme.error else null)
+            .uiButtonSurface(Corners.pill, accent = prominent, enabled = enabled, tint = if (destructive && enabled && !prominent) MaterialTheme.colorScheme.error else null)
             .combinedClickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = if (small) UiTokens.gap else UiTokens.margin),
         contentAlignment = Alignment.Center,
     ) {
@@ -476,12 +464,12 @@ fun UiBar(fraction: Float, modifier: Modifier = Modifier, color: Color = uiPalet
     val p = uiPaletteOf()
     // [mark]: a thin upright line at that part of the bar (the usage page: where an even rate is now).
     Box(modifier.fillMaxWidth().height(if (mark != null) 14.dp else 6.dp), contentAlignment = Alignment.CenterStart) {
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)).background(p.separator)) {
-            Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().clip(RoundedCornerShape(50)).background(color))
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(Corners.pill).background(p.separator)) {
+            Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().clip(Corners.pill).background(color))
         }
         mark?.let {
             Box(Modifier.fillMaxWidth(it.coerceIn(0.01f, 1f)).fillMaxHeight(), contentAlignment = Alignment.CenterEnd) {
-                Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(50)).background(p.secondary))
+                Box(Modifier.width(3.dp).fillMaxHeight().clip(Corners.pill).background(p.secondary))
             }
         }
     }
@@ -506,16 +494,13 @@ fun UiNote(text: String, error: Boolean = false) {
 @Composable
 fun UiAlert(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (@Composable () -> Unit)?, confirm: @Composable () -> Unit, dismiss: (@Composable () -> Unit)?) {
     val p = uiPaletteOf()
-    val dark = p.content.red < 0.5f
-    val fill = if (dark) UiTokens.sheetSurface else p.group
-    val stroke = if (dark) UiTokens.sheetBorder else p.separator
     val shape = RoundedCornerShape(UiTokens.groupRadius)
     FadeDialog(onDismiss) {
       // A dialog is its own window: it sets the content colour itself.
       androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides p.label) {
         Column(
             Modifier.widthIn(max = UiTokens.alertWidth).clip(shape)
-                .background(fill).border(1.dp, stroke, shape),
+                .background(p.sheet).border(1.dp, p.edge, shape),
         ) {
             Column(Modifier.fillMaxWidth().padding(UiTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 title?.let {
@@ -555,7 +540,7 @@ fun UiClear(onClear: () -> Unit) {
 @Composable
 fun UiStepper(canDown: Boolean, canUp: Boolean, onDown: () -> Unit, onUp: () -> Unit) {
     val p = uiPaletteOf()
-    Row(Modifier.clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f)), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.clip(Corners.pill).background(p.label.copy(alpha = 0.10f)), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(UiTokens.hit + 4.dp, UiTokens.hit - 8.dp).combinedClickable(enabled = canDown, role = Role.Button, onClick = onDown).semantics { contentDescription = "Less" }, contentAlignment = Alignment.Center) {
             Text("−", style = UiTokens.title2.copy(fontWeight = FontWeight.Normal), color = if (canDown) p.label else p.secondary)
         }
@@ -698,20 +683,20 @@ fun UiPill(text: String, tone: PillTone = PillTone.Neutral, icon: ImageVector? =
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         icon?.let { Icon(it, null, Modifier.size(UiTokens.pillIcon), tint = ink) }
-        Text(text, Modifier.widthIn(max = 160.dp), style = UiTokens.caption1, color = if (tone == PillTone.Neutral) p.label else ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        UiSwapText(text, UiTokens.caption1, if (tone == PillTone.Neutral) p.label else ink, Modifier.widthIn(max = 160.dp))
     }
 }
 
 /**
  * The pick pill: a grey capsule that taps to act or to open a short choice (the folder, agent and model of New Chat, the branch of a
  * folder row, an attachment, a suggestion). A [leading] mark (an icon or a brand), the [text] (a name, kept as it is) and at the end
- * a [trailing] icon (an arrow for a choice; null for none). It is [UiTokens.smallButton] high; the touch area is 48 dp.
+ * a [trailing] icon (an arrow for a choice; null for none). It is [height] high; the touch area is 48 dp.
  * [label] is the accessibility label.
  */
 @Composable
 fun UiPickPill(
     text: androidx.compose.ui.text.AnnotatedString, label: String, modifier: Modifier = Modifier, trailing: ImageVector? = Icons.Rounded.ExpandMore,
-    maxWidth: Dp = 160.dp, leading: (@Composable () -> Unit)? = null, after: (@Composable () -> Unit)? = null, onClick: () -> Unit,
+    maxWidth: Dp = 160.dp, leading: (@Composable () -> Unit)? = null, after: (@Composable () -> Unit)? = null, height: Dp = UiTokens.smallButton, onClick: () -> Unit,
 ) {
     val p = uiPaletteOf()
     Box(
@@ -720,13 +705,13 @@ fun UiPickPill(
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            Modifier.heightIn(min = UiTokens.smallButton).clip(Corners.pill).background(p.label.copy(alpha = UiTokens.SELECTED)).padding(horizontal = Space.md),
+            Modifier.heightIn(min = height).clip(Corners.pill).background(p.label.copy(alpha = UiTokens.SELECTED)).padding(horizontal = Space.md),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
             leading?.invoke()
             // No max width: the pill sits in a bounded slot, and the name gives way first so [after] stays in view.
             // A weight needs a bounded row: a pill in a scrolling row keeps a max width.
-            Text(text, if (maxWidth == Dp.Infinity) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = maxWidth), style = UiTokens.footnote, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(text, if (maxWidth == Dp.Infinity) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = maxWidth), style = UiTokens.subhead, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             after?.invoke()
             trailing?.let { Icon(it, null, Modifier.size(UiTokens.pillIcon), tint = p.secondary) }
         }
@@ -736,8 +721,8 @@ fun UiPickPill(
 @Composable
 fun UiPickPill(
     text: String, label: String = text, modifier: Modifier = Modifier, trailing: ImageVector? = Icons.Rounded.ExpandMore,
-    maxWidth: Dp = 160.dp, leading: (@Composable () -> Unit)? = null, onClick: () -> Unit,
-) = UiPickPill(androidx.compose.ui.text.AnnotatedString(text), label, modifier, trailing, maxWidth, leading, onClick = onClick)
+    maxWidth: Dp = 160.dp, leading: (@Composable () -> Unit)? = null, height: Dp = UiTokens.smallButton, onClick: () -> Unit,
+) = UiPickPill(androidx.compose.ui.text.AnnotatedString(text), label, modifier, trailing, maxWidth, leading, height = height, onClick = onClick)
 
 /** The steps of [effortTag], low to high. [EffortBars] fills one bar for each step, up to [EFFORT_BARS]. */
 private val EFFORT_STEPS = listOf("min", "low", "med", "high", "xhigh", "ultra")
@@ -808,7 +793,7 @@ internal fun EffortMark(level: String?) {
     val tag = effortTag(level) ?: return
     val p = uiPaletteOf()
     if (AppTheme.effortStyle == EffortStyle.Bars && tag in EFFORT_STEPS) EffortBars(tag)
-    else Text(effortText(level) ?: tag, style = UiTokens.footnote, color = p.secondary, maxLines = 1)
+    else Text(effortText(level) ?: tag, style = UiTokens.subhead, color = p.secondary, maxLines = 1)
 }
 
 /**
@@ -827,7 +812,7 @@ fun ModelAgentPill(
     UiPickPill(
         text, label, modifier, trailing = null, maxWidth = maxWidth,
         leading = harnessMark?.let { b -> { BrandIcon(b, p.label, UiTokens.pillIcon) } },
-        after = effortTag(effort)?.let { { EffortMark(effort) } },
+        after = effortTag(effort)?.takeIf { AppTheme.effortStyle != EffortStyle.Hidden }?.let { { EffortMark(effort) } }, height = UiTokens.composerButton,
         onClick = onClick,
     )
 }
@@ -972,6 +957,8 @@ internal class OverlayHost {
     var content by androidx.compose.runtime.mutableStateOf<(@Composable () -> Unit)?>(null)
     /** 0 to 1: how much the blurred picture of the screens shows (the menu drawer sets it as it slides). Read in the draw phase. */
     var backdrop by androidx.compose.runtime.mutableFloatStateOf(0f)
+    /** How many sheets and full screens cover the page now ([CoversBottomBar]). */
+    var covers by androidx.compose.runtime.mutableIntStateOf(0)
     /** The menu drawer is open and wants the blurred picture of the screens behind it. */
     var wantBackdrop by androidx.compose.runtime.mutableStateOf(false)
     /** The blurred picture of the screens ([blurSnapshot]), made once when the drawer opens. */
@@ -1016,6 +1003,13 @@ private fun boxBlur(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizo
 private const val BACKDROP_SCALE = 8
 private const val BACKDROP_RADIUS = 3
 internal val LocalOverlay = androidx.compose.runtime.staticCompositionLocalOf<OverlayHost?> { null }
+
+/** While it is composed, the bottom bar hides: a sheet or a full screen inside a page is under the bar in the draw order. */
+@Composable
+internal fun CoversBottomBar() {
+    val host = LocalOverlay.current ?: return
+    androidx.compose.runtime.DisposableEffect(host) { host.covers++; onDispose { host.covers-- } }
+}
 
 /**
  * Shows [content] over the whole window while this composable is in the composition, in the same window (no dialog window).

@@ -39,8 +39,8 @@ internal const val DRAWER_SLANT = 1.4f
 internal val LocalDrawerOpen = staticCompositionLocalOf<MutableState<Boolean>?> { null }
 
 /** Ours: the width of the sessions drawer, and its share of the screen width at most. */
-internal val DRAWER_WIDTH = 320.dp
-internal const val DRAWER_SHARE = 0.85f
+internal val DRAWER_WIDTH = 360.dp
+internal const val DRAWER_SHARE = 0.875f
 
 /**
  * The swipe that opens the drawer, while the finger is down: the drawer follows it ([fraction] 0 to 1 of the panel width), as

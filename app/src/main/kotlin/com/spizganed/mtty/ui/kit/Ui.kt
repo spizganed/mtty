@@ -9,6 +9,15 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -60,14 +69,6 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.ChatBubble
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.MaterialTheme
@@ -107,6 +108,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -130,9 +132,7 @@ import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 
 /**
- * The Glass style, the look of the app, built from `docs/APPLE-HIG.md` and `docs/LIQUID-GLASS.md`. Values that Apple gives are
- * marked "Apple"; the rest is ours and says so. Glass only. An old `app_style`
- * pref ("classic") is not read: the app opens Glass.
+ * The tokens of the look of the app (docs/DESIGN.md).
  */
 object UiTokens {
     /** Ours: the alpha of the accent behind selected text. Light enough that the text stays legible. */
@@ -170,12 +170,12 @@ object UiTokens {
     /** Ours: the wash of the label colour under a selected flat row (the session on screen in the drawer). */
     const val SELECTED = 0.12f
     /** Apple, HIG Typography: iOS text styles at the default size, in points (size, leading). Weights are Apple's. */
-    val largeTitle = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold)
+    val largeTitle = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
     val title2 = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
-    val headline = TextStyle(fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
-    val body = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal)
-    val subhead = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal)
-    val footnote = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal)
+    val headline = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+    val body = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp) // 0: else the 0.5 sp of Material stays
+    val subhead = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal)
+    val footnote = TextStyle(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal)
     val caption1 = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal)
     val caption2 = TextStyle(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Normal)
 
@@ -186,9 +186,20 @@ object UiTokens {
     val chip: Dp = 34.dp
 
     /** Ours: Apple gives no spacing values on these pages. One scale, used everywhere in Glass. */
-    val margin: Dp = 12.dp
+    val margin: Dp = 16.dp
+    /** The side padding of the chat text: a little more than [margin]. */
+    val chatMargin: Dp = 20.dp
+    /** The message box: its corner, its buttons and the gap between them. */
+    val composerRadius: Dp get() = 24.dp * AppTheme.corners.scale
+    val composerButton: Dp = 36.dp
+    val composerGap: Dp = 12.dp
+    /** The corner of a bar button ([CornerStyle]). */
+    val buttonRadius: Dp get() = AppTheme.corners.button
+    /** The icon in a bar button and in a tab of the bottom bar; the pill behind the active tab. */
+    val barIcon: Dp = 24.dp
+    val tabPill: Dp = 68.dp
     val gap: Dp = 8.dp
-    val rowHeight: Dp = 44.dp
+    val rowHeight: Dp = 48.dp
     /** The vertical padding of a row, and the mark sizes of a row: every row of the app uses them. */
     val rowPad: Dp = 6.dp
     val rowIcon: Dp = 24.dp
@@ -196,7 +207,7 @@ object UiTokens {
     /** The icon in a pill ([UiPill], [UiPickPill]) and in a small button. */
     val pillIcon: Dp = 16.dp
     /** A compact row ([UiRow] compact): the sessions of the menu drawer. Still above the 44 dp hit region. */
-    val compactRow: Dp = 46.dp
+    val compactRow: Dp = 48.dp
     /** The mark at the start of a compact row. */
     val compactMark: Dp = 20.dp
     /** The project icon before the project name in a detail line or a bar subtitle (the size of the brand mark there). */
@@ -205,27 +216,25 @@ object UiTokens {
     val hairline: Dp = 0.5.dp
     /** Ours: the border of the bubble window, drawn over its content along the rounded corners of the screen. */
     val windowBorder: Dp = 1.dp
-    val groupRadius: Dp = 20.dp
+    val groupRadius: Dp get() = 20.dp * AppTheme.corners.scale
     /** The space between rows that stand apart as their own cards (chats, sessions). */
     val cardGap: Dp = 6.dp
     /** The top corners of a sheet. */
-    val sheetRadius: Dp = 24.dp
+    val sheetRadius: Dp get() = 24.dp * AppTheme.corners.scale
     /** The dot of a session with a reply not seen yet (menu drawer). */
     val unreadDot: Dp = 10.dp
     /** The dim over the screen behind a sheet: the same in light and dark. */
     val scrim = Color.Black.copy(alpha = 0.45f)
     /** The dim behind a modal sheet: darker than [scrim], so the screen under it never reads through (docs/DESIGN.md). */
     val sheetScrim = Color.Black.copy(alpha = 0.65f)
-    /** The solid ground of a modal sheet in the dark themes, and its 1 dp border. A sheet is never translucent glass. */
-    val sheetSurface = Color(0xFF141416)
-    val sheetBorder = Color(0xFF242428)
+    /** The 1 dp border of a sheet and of a card ([Palette.edge]). */
     val sheetBorderWidth: Dp = 1.dp
     /** Text on [scrim] (the "+3" on the last picture of a row): the same in light and dark. */
     val onScrim = Color.White
-    val fieldRadius: Dp = 14.dp
+    val fieldRadius: Dp get() = 14.dp * AppTheme.corners.scale
     /** The squircle behind a row icon and a brand mark ([UiBadge]). */
     val badge: Dp = 30.dp
-    val badgeRadius: Dp = 9.dp
+    val badgeRadius: Dp get() = 9.dp * AppTheme.corners.scale
     /** The height of a compact text field ([UiField]). */
     val field: Dp = 44.dp
 
@@ -234,33 +243,65 @@ object UiTokens {
     val switchHeight: Dp = 31.dp
     val alertWidth: Dp = 300.dp
 
-    /** Ours: the colors. The content layer is solid. The glass layer is translucent over it. */
-    /** OLED: pure black ground. */
+    /**
+     * The colors. The content layer is solid. OLED: a black ground, soft text (87 % white: pure white glows on black), neutral
+     * fills in clear steps (group, control, sheet, menu) and few lines.
+     */
     val dark = Palette(
-        content = Color(0xFF000000), group = Color(0xFF16161A), label = Color(0xFFFFFFFF), secondary = Color(0x99EBEBF5),
-        separator = Color(0x28FFFFFF), glass = Color(0x26FFFFFF), uiEdge = Color(0x66FFFFFF), accent = Color(0xFFFF9F0A), onAccent = Color(0xFF000000),
-        green = Color(0xFF30D158),
+        content = Color(0xFF000000), group = Color(0xFF121212), control = Color(0xFF1B1B1D), sheet = Color(0xFF1B1B1D), menu = Color(0xFF2A2A2D),
+        edge = Color(0xFF2A2A2D), label = Color(0xFFDEDEDE), secondary = Color(0xFFA8A8A8), separator = Color(0x28FFFFFF),
+        accent = Color(0xFFF0B454), onAccent = Color(0xFF000000), green = Color(0xFF6FCF8A),
     )
-    /** Dark: the grey ground of iOS dark mode, elevated (system background 1C1C1E, secondary 2C2C2E). */
+    /** OLED with [AppTheme.softBlack]. */
+    val soft = Palette(
+        content = Color(0xFF0A0A0A), group = Color(0xFF171717), control = Color(0xFF1F1F21), sheet = Color(0xFF1F1F21), menu = Color(0xFF2C2C2F),
+        edge = dark.edge, label = dark.label, secondary = dark.secondary, separator = dark.separator,
+        accent = dark.accent, onAccent = dark.onAccent, green = dark.green,
+    )
+    /** Dark: a grey ground. */
     val grey = Palette(
-        content = Color(0xFF1C1C1E), group = Color(0xFF2C2C2E), label = Color(0xFFFFFFFF), secondary = Color(0x99EBEBF5),
-        separator = Color(0x33FFFFFF), glass = Color(0x26FFFFFF), uiEdge = Color(0x66FFFFFF), accent = Color(0xFFFF9F0A), onAccent = Color(0xFF000000),
-        green = Color(0xFF30D158),
+        content = Color(0xFF1C1C1E), group = Color(0xFF2C2C2E), control = Color(0xFF2C2C2E), sheet = Color(0xFF242426), menu = Color(0xFF3A3A3C),
+        edge = Color(0xFF3A3A3C), label = Color(0xFFF2F2F2), secondary = Color(0xFFA8A8AD), separator = Color(0x33FFFFFF),
+        accent = Color(0xFFFF9F0A), onAccent = Color(0xFF000000), green = Color(0xFF30D158),
     )
     val light = Palette(
-        content = Color(0xFFF2F2F7), group = Color(0xFFFFFFFF), label = Color(0xFF000000), secondary = Color(0x993C3C43),
-        separator = Color(0x4A3C3C43), glass = Color(0x99FFFFFF), uiEdge = Color(0xCCFFFFFF), accent = Color(0xFFC77700), onAccent = Color(0xFF000000),
-        green = Color(0xFF34C759), accentText = Color(0xFF9A5C00),
+        content = Color(0xFFF2F2F7), group = Color(0xFFFFFFFF), control = Color(0xFFFFFFFF), sheet = Color(0xFFFFFFFF), menu = Color(0xFFFFFFFF),
+        edge = Color(0xFFD3D3D8), label = Color(0xFF000000), secondary = Color(0x993C3C43), separator = Color(0x4A3C3C43),
+        accent = Color(0xFFC77700), onAccent = Color(0xFF000000), green = Color(0xFF34C759), accentText = Color(0xFF9A5C00),
     )
 
     class Palette(
-        val content: Color, val group: Color, val label: Color, val secondary: Color, val separator: Color,
-        val glass: Color, val uiEdge: Color, val accent: Color, val onAccent: Color,
-        /** Apple system green: the color of a switch that is on. */
+        val content: Color,
+        /** A card, a list block, the message box. */
+        val group: Color,
+        /** A bar button. */
+        val control: Color,
+        /** A sheet, an alert, the drawer. */
+        val sheet: Color,
+        /** A popup menu. */
+        val menu: Color,
+        /** The 1 dp edge of a card, a sheet and a menu. */
+        val edge: Color,
+        val label: Color, val secondary: Color, val separator: Color, val accent: Color, val onAccent: Color,
+        /** The color of a switch that is on, and of done. */
         val green: Color,
         /** The accent for text (inline code, file names, links): 4.5:1 on the ground. The plain accent is enough on dark. */
         val accentText: Color = accent,
-    )
+    ) {
+        val isDark = content.red < 0.5f
+        /** Your message in a chat: a calm block of the accent. */
+        val bubble = accent.copy(alpha = 0.18f).compositeOver(content)
+        private var picked: Pair<Int, Palette>? = null
+
+        /** This palette with the accent [argb] of the user (0: its own). One copy for each pick: readers compare by identity. */
+        fun accented(argb: Int): Palette {
+            if (argb == 0) return this
+            picked?.takeIf { it.first == argb }?.let { return it.second }
+            val c = Color(argb)
+            return Palette(content, group, control, sheet, menu, edge, label, secondary, separator, readable(c, content), onAccent, green, readable(c, content, 4.5f))
+                .also { picked = argb to it }
+        }
+    }
 }
 
 /** Glass motion. Springs for touch, tweens for fades. With the system animations off (Reduce Motion) nothing moves: every spec snaps. */
@@ -315,6 +356,20 @@ object UiMotion {
         val enter = androidx.compose.animation.slideInHorizontally(switchSlide) { w -> if (forward) w else -w }
         val exit = androidx.compose.animation.slideOutHorizontally(switchSlide) { w -> if (forward) -w else w }
         return (enter togetherWith exit).apply { targetContentZIndex = 1f }
+    }
+
+    /** New words in the place of old ones: the old rise and fade, the new follow from below. Role: swap ([UiSwapText]). */
+    @Composable
+    fun swap(up: Boolean = true): androidx.compose.animation.ContentTransform {
+        val size = androidx.compose.animation.SizeTransform(clip = false)
+        if (Motion.reduced()) return androidx.compose.animation.ContentTransform(androidx.compose.animation.EnterTransition.None, androidx.compose.animation.ExitTransition.None, sizeTransform = size)
+        val fade = fade<Float>()
+        val move = settle<IntOffset>()
+        val d = if (up) 1 else -1
+        return androidx.compose.animation.ContentTransform(
+            androidx.compose.animation.slideInVertically(move) { d * it / 2 } + androidx.compose.animation.fadeIn(fade),
+            androidx.compose.animation.slideOutVertically(move) { -d * it / 2 } + androidx.compose.animation.fadeOut(fade), sizeTransform = size,
+        )
     }
 
     /** One screen that turns into the next in place (New Chat into its chat): a cross fade on the push spring. Role: morph. */
@@ -384,7 +439,7 @@ fun UiTheme(keepAccent: Boolean = false, content: @Composable () -> Unit) {
         )
     }
     val baseShapes = MaterialTheme.shapes
-    val shapes = remember(baseShapes) {
+    val shapes = remember(baseShapes, AppTheme.corners) {
         baseShapes.copy(
             extraLarge = RoundedCornerShape(UiTokens.groupRadius), large = RoundedCornerShape(UiTokens.groupRadius),
             extraSmall = RoundedCornerShape(UiTokens.fieldRadius), small = RoundedCornerShape(UiTokens.fieldRadius),
@@ -450,6 +505,34 @@ internal class UiPressIndication(private val color: Color) : androidx.compose.fo
     private companion object { const val PRESS_HOLD_MS = 120L }
 }
 
+/** A text that changes while it is on screen (a title, a state, a value): the words swap with motion, never in one frame. */
+@Composable
+fun UiSwapText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier, maxLines: Int = 1) {
+    val swap = UiMotion.swap()
+    androidx.compose.animation.AnimatedContent(text, modifier, transitionSpec = { swap }, contentAlignment = Alignment.CenterStart, label = "swapText") {
+        Text(it, style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A number that changes while it is on screen: each digit that changes rolls, up for more and down for less. [text] may hold a unit. */
+@Composable
+fun UiCountText(value: Int, style: TextStyle, color: Color, modifier: Modifier = Modifier, text: String = "$value") {
+    val last = remember { intArrayOf(value) }
+    val up = value >= last[0]
+    androidx.compose.runtime.SideEffect { last[0] = value }
+    val swap = UiMotion.swap(up)
+    Row(modifier.semantics(mergeDescendants = true) { contentDescription = text }) {
+        // Keyed from the end, so the ones stay the ones when a digit is added.
+        text.forEachIndexed { i, c ->
+            androidx.compose.runtime.key(text.length - i) {
+                androidx.compose.animation.AnimatedContent(c, Modifier.clearAndSetSemantics {}, transitionSpec = { swap }, label = "digit") {
+                    Text("$it", style = style.copy(fontFeatureSettings = "tnum"), color = color, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
 /** The blur source of the screen: a glass element blurs what the content layer draws behind it. Null: a flat translucent fill. */
 val LocalGlassHaze = compositionLocalOf<HazeState?> { null }
 
@@ -463,10 +546,10 @@ internal fun uiPaletteOf(): UiTokens.Palette {
     val bg = MaterialTheme.colorScheme.background
     return when {
         bg.red + bg.green + bg.blue >= 1.5f -> UiTokens.light
-        bg == UiTokens.dark.content || bg == Color.Black -> UiTokens.dark
-        bg == UiTokens.grey.content -> UiTokens.grey
+        bg == Color.Black -> UiTokens.dark
+        bg == UiTokens.soft.content -> UiTokens.soft
         else -> UiTokens.grey
-    }
+    }.accented(AppTheme.accent)
 }
 
 /**
@@ -479,8 +562,6 @@ internal fun uiPaletteOf(): UiTokens.Palette {
 fun Modifier.glass(shape: Shape, pressed: Boolean = false): Modifier {
     val p = uiPaletteOf()
     val haze = LocalGlassHaze.current
-    val dark = p.content.red < 0.5f
-    val stroke = if (dark) UiTokens.sheetBorder else p.separator
     val press = if (pressed) 0.10f else 0f
     val fill = if (pressed) p.label.copy(alpha = 0.10f).compositeOver(p.group) else p.group
     val base = this.clip(shape)
@@ -492,7 +573,7 @@ fun Modifier.glass(shape: Shape, pressed: Boolean = false): Modifier {
         tints = listOf(HazeTint(p.group.copy(alpha = (0.82f + press).coerceAtMost(1f))))
         noiseFactor = 0f
     } else base.background(fill))
-        .border(1.dp, stroke, shape)
+        .border(1.dp, p.edge, shape)
 }
 
 /**
@@ -531,30 +612,29 @@ internal fun Modifier.pressScale(amount: Float = UiMotion.PRESS_BUTTON): Modifie
     }
 }
 
-/** A sleek OLED squircle icon button (44 dp hit region). [label] is the accessibility label. [onLongClick]: an optional long press. */
+/** A bar button (44 dp), a rounded square. [label] is the accessibility label. [onLongClick]: an optional long press. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun UiIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color? = null, prominent: Boolean = false, onLongClick: (() -> Unit)? = null) {
     val p = uiPaletteOf()
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(UiTokens.buttonRadius)
     val fill by androidx.compose.animation.animateColorAsState(
         when {
             prominent && pressed -> p.accent.copy(alpha = 0.82f)
             prominent -> p.accent
-            pressed -> p.label.copy(alpha = 0.14f)
-            else -> p.group
+            pressed -> p.label.copy(alpha = 0.14f).compositeOver(p.control)
+            else -> p.control
         },
         UiMotion.fade(), label = "iconBtnFill",
     )
-    val stroke = if (prominent) Color.Transparent else if (p.content.red < 0.5f) UiTokens.sheetBorder else p.separator
     Box(
         modifier.pressScale().size(UiTokens.hit)
-            .clip(shape).background(fill, shape).border(1.dp, stroke, shape)
+            .clip(shape).background(fill, shape)
             .combinedClickable(src, null, role = Role.Button, onClick = onClick, onLongClick = onLongClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, null, Modifier.size(20.dp), tint = tint ?: if (prominent) p.accentText else p.label) }
+    ) { Icon(icon, null, Modifier.size(UiTokens.barIcon), tint = tint ?: if (prominent) p.onAccent else p.label) }
 }
 
 /**
@@ -620,7 +700,7 @@ internal fun uiFoot(): Dp = WindowInsets.navigationBars.asPaddingValues().calcul
 @Composable
 internal fun UiSearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "Search") {
     val p = uiPaletteOf()
-    Row(modifier.fillMaxWidth().glass(RoundedCornerShape(50)).padding(horizontal = UiTokens.margin, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().heightIn(min = UiTokens.hit).clip(Corners.pill).background(p.label.copy(alpha = 0.08f)).padding(horizontal = UiTokens.margin), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = p.secondary)
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f)) {
@@ -769,7 +849,7 @@ internal fun UiShell(
             var serversSubpage by remember { mutableStateOf(false) }
             LaunchedEffect(tab) { if (GLASS_TABS[tab].id != "servers") serversSubpage = false }
             val showBottomBar = AppTheme.bottomBar.value && !imeOpen && sessionNav != null &&
-                ((shown == NEW_CHAT && !newChatDetails) || (shown == null && tab != GLASS_SETTINGS_TAB && !(GLASS_TABS[tab].id == "servers" && serversSubpage)))
+                ((shown == NEW_CHAT && !newChatDetails) || isChat(shown) || (shown == null && tab != GLASS_SETTINGS_TAB && !(GLASS_TABS[tab].id == "servers" && serversSubpage)))
             val bottomBarPad = if (showBottomBar) UI_BOTTOM_BAR_HEIGHT else 0.dp
             androidx.compose.animation.AnimatedContent(
                 shown, Modifier.fillMaxSize(),
@@ -784,7 +864,7 @@ internal fun UiShell(
             ) { name ->
                 // Welcome is the root: its top-left button opens the menu drawer (onCancel), never a page under it.
                 if (name == NEW_CHAT) UiNewChat(mttyd, launch, sessions.map { it.path }.toSet(), onCancel = openMenu, bottomBarHeight = bottomBarPad, onDetailsChange = { newChatDetails = it }) { before = sessions.map { it.name }.toSet() }
-                else if (name != null) UiChat(mttyd, window.of(name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, onSwitch = { other, _ ->
+                else if (name != null) UiChat(mttyd, window.of(name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, bottomBarHeight = bottomBarPad, onSwitch = { other, _ ->
                     // A shell has no chat: its tab opens its terminal.
                     if (noChat(sessions.firstOrNull { it.name == other })) onTerminal(other)
                     else { Timing.start("switch:$other"); mttyd.attach(other); onChat(other) }
@@ -803,13 +883,16 @@ internal fun UiShell(
             }
             // The messages of the home pages (Undo of a close, a trash, a clone). A chat shows them in its own host, over its composer.
             if (shown == null) UiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = UiTokens.margin + bottomBarPad))
-            if (showBottomBar) {
+            androidx.compose.animation.AnimatedVisibility(
+                showBottomBar && (LocalOverlay.current?.covers ?: 0) == 0, Modifier.align(Alignment.BottomCenter),
+                enter = androidx.compose.animation.fadeIn(UiMotion.fade()), exit = androidx.compose.animation.fadeOut(UiMotion.fade()),
+            ) {
                 val activeTab = when {
                     shown == NEW_CHAT -> "chat"
                     shown == null -> GLASS_TABS[tab].id
-                    else -> null
+                    else -> "chats" // an open chat is a page of Chats
                 }
-                UiBottomBar(activeTab, sessionNav, Modifier.align(Alignment.BottomCenter))
+                sessionNav?.let { UiBottomBar(activeTab, it, inChat = isChat(shown)) }
             }
             if (drawer) SessionsDrawer(sessions, chat, { s -> if (s.name != chat) open(s) }, page = if (shown == null) GLASS_TABS[tab].id else null) { drawer = false }
             UiSheet(failedRun != null, onDismiss = { failedRun = null }) { _ -> failedRun?.let { UiFailedRun(it) } }
@@ -819,15 +902,16 @@ internal fun UiShell(
     }
 }
 
-/** Ours: the height reserved for the floating bottom pill bar (52 dp pill + 20 dp vertical margin) above the system navigation bar. */
-internal val UI_BOTTOM_BAR_HEIGHT = 72.dp
+/** The height of the bottom bar above the system navigation bar: the 44 dp tabs and the space over and under them. */
+internal val UI_BOTTOM_BAR_HEIGHT = 60.dp
 
 /**
- * Floating Liquid Glass 4-icon pill bar (Chat, Chats, Servers, Storage).
- * Hidden automatically when the software keyboard is open, inside an active chat, in Settings, in Servers subpages, or in All Options.
+ * The bottom bar: four flat icons (Chat, Chats, Servers, Storage), a soft pill behind the active one. An open chat shows it too,
+ * under the message box; [inChat] keeps the active tab tappable there (it leads out of the chat).
+ * Hidden while the keyboard is open, in Settings, in Servers subpages and in All Options.
  */
 @Composable
-internal fun UiBottomBar(active: String?, nav: SessionNav, modifier: Modifier = Modifier) {
+internal fun UiBottomBar(active: String?, nav: SessionNav, modifier: Modifier = Modifier, inChat: Boolean = false) {
     val p = uiPaletteOf()
     val items = listOf(
         Triple("chat", "Chat", if (active == "chat") Icons.Rounded.ChatBubble else Icons.Rounded.ChatBubbleOutline),
@@ -835,18 +919,16 @@ internal fun UiBottomBar(active: String?, nav: SessionNav, modifier: Modifier = 
         Triple("servers", "Servers", if (active == "servers") Icons.Rounded.Dns else Icons.Outlined.Dns),
         Triple("storage", "Storage", if (active == "storage") Icons.Rounded.Folder else Icons.Outlined.Folder),
     )
-    val pill = RoundedCornerShape(999.dp)
-    val stroke = if (p.content.red < 0.5f) UiTokens.sheetBorder else p.separator
+    // A list scrolls out under the bar: the ground fades in over it.
+    val fade = remember(p.content) { androidx.compose.ui.graphics.Brush.verticalGradient(0f to p.content.copy(alpha = 0f), 0.2f to p.content) }
     Row(
         modifier
-            .navigationBarsPadding()
-            .padding(horizontal = 28.dp, vertical = 10.dp)
             .fillMaxWidth()
-            .glass(pill)
-            .background(p.content.copy(alpha = 0.72f), pill)
-            .border(1.dp, stroke, pill)
-            .height(52.dp)
-            .padding(horizontal = 6.dp),
+            .background(fade)
+            .navigationBarsPadding()
+            .height(UI_BOTTOM_BAR_HEIGHT)
+            .padding(horizontal = UiTokens.margin * 2),
+        horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items.forEach { (id, label, icon) ->
@@ -859,17 +941,16 @@ internal fun UiBottomBar(active: String?, nav: SessionNav, modifier: Modifier = 
             )
             Box(
                 Modifier
-                    .weight(1f)
-                    .height(40.dp)
+                    .size(UiTokens.tabPill, UiTokens.hit)
                     .pressScale(UiMotion.PRESS_PILL)
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(Corners.pill)
                     .background(p.label.copy(alpha = pillAlpha))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         role = Role.Tab,
                     ) {
-                        if (!selected) when (id) {
+                        if (!selected || inChat) when (id) {
                             "chat" -> nav.newChat()
                             "chats" -> nav.page("chats")
                             "servers" -> nav.page("servers")
@@ -879,7 +960,7 @@ internal fun UiBottomBar(active: String?, nav: SessionNav, modifier: Modifier = 
                     .semantics { contentDescription = label },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, null, Modifier.size(22.dp), tint = tint)
+                Icon(icon, null, Modifier.size(UiTokens.barIcon), tint = tint)
             }
         }
     }
@@ -916,18 +997,16 @@ internal fun UiGroupRow(
 ) {
     traceBegin("Chats:groupRow")
     val p = uiPaletteOf()
-    val stroke = if (p.content.red < 0.5f) UiTokens.sheetBorder else p.separator
-    val cardShape = RoundedCornerShape(UiTokens.fieldRadius)
+    // The ground fill hides the colour of a swipe under the row.
     Column(
-        modifier.pressScale(UiMotion.PRESS_CARD).fillMaxWidth()
-            .clip(cardShape).background(p.group).border(1.dp, stroke, cardShape),
+        modifier.pressScale(UiMotion.PRESS_CARD).fillMaxWidth().clip(RoundedCornerShape(UiTokens.fieldRadius)).background(p.content),
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = UiTokens.rowHeight).combinedClickable(onClick = onClick, onLongClick = onLongClick)
-                .padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad),
+                .padding(horizontal = UiTokens.gap, vertical = UiTokens.rowPad),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            brandOfHarness(brand)?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.label, UiTokens.rowIcon); Spacer(Modifier.width(UiTokens.gap)) }
+            brandOfHarness(brand)?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.label, UiTokens.rowIcon); Spacer(Modifier.width(UiTokens.margin)) }
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (pinned) Icon(androidx.compose.material.icons.Icons.Rounded.PushPin, "Pinned", Modifier.size(14.dp), tint = p.secondary)
@@ -963,16 +1042,16 @@ fun UiSegmented(options: List<String>, selected: String?, copy: Boolean = true, 
     var picked by remember(selected) { mutableStateOf(selected) }
     val index = options.indexOf(picked).coerceAtLeast(0)
     val at by androidx.compose.animation.core.animateFloatAsState(index.toFloat(), UiMotion.settle(), label = "segment")
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f)).padding(3.dp)) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().clip(Corners.pill).background(p.label.copy(alpha = 0.10f)).padding(3.dp)) {
         val w = maxWidth / options.size
         if (picked in options) Box(
             Modifier.matchParentSize().wrapContentWidth(Alignment.Start).offset { IntOffset((w.toPx() * at).roundToInt(), 0) }
-                .width(w).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.22f)),
+                .width(w).clip(Corners.pill).background(p.label.copy(alpha = 0.22f)),
         )
         Row(Modifier.fillMaxWidth()) {
             options.forEach { o ->
                 Box(
-                    Modifier.weight(1f).heightIn(min = 34.dp).clip(RoundedCornerShape(50))
+                    Modifier.weight(1f).heightIn(min = 34.dp).clip(Corners.pill)
                         .selectable(o == picked, role = Role.RadioButton) { picked = o; onPick(o) },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1098,7 +1177,7 @@ internal fun UiChip(label: String, selected: Boolean, brand: String?, icon: Imag
         (if (selected) p.accent.copy(alpha = 0.22f) else p.label.copy(alpha = 0.12f)).compositeOver(p.content), UiMotion.fade(), label = "uiChip",
     )
     val ink by androidx.compose.animation.animateColorAsState(if (selected) p.accentText else p.label, UiMotion.fade(), label = "uiChipInk")
-    val chipShape = RoundedCornerShape(50)
+    val chipShape = Corners.pill
     Row(
         // [fill] false: the caller draws the ground (the session tabs slide one pill under them).
         modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.chip).clip(chipShape)
@@ -1135,7 +1214,7 @@ fun UiAlertButton(label: String, destructive: Boolean = false, main: Boolean = f
     )
     Box(
         Modifier.fillMaxWidth().pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.hit)
-            .uiButtonSurface(RoundedCornerShape(50), accent = main && enabled && !destructive, enabled = enabled, tint = if (destructive && enabled) MaterialTheme.colorScheme.error else null)
+            .uiButtonSurface(Corners.pill, accent = main && enabled && !destructive, enabled = enabled, tint = if (destructive && enabled) MaterialTheme.colorScheme.error else null)
             .clickable(src, null, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = UiTokens.gap),
         contentAlignment = Alignment.Center,
     ) {
@@ -1175,9 +1254,6 @@ fun UiDropdownMenu(
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     val p = uiPaletteOf()
-    val dark = p.content.red < 0.5f
-    val fill = if (dark) UiTokens.sheetSurface else p.group
-    val stroke = if (dark) UiTokens.sheetBorder else p.separator
     // A native popup: it opens under the button that holds it, flips above it when the room below is short, and stays inside the window.
     val density = androidx.compose.ui.platform.LocalDensity.current
     val gap = with(density) { offset.y.roundToPx() }
@@ -1209,8 +1285,8 @@ fun UiDropdownMenu(
             val shape = RoundedCornerShape(UiTokens.groupRadius)
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides p.label) {
                 Column(
-                    modifier.padding(Space.sm).clip(shape).background(fill).border(1.dp, stroke, shape)
-                        .width(androidx.compose.foundation.layout.IntrinsicSize.Max).verticalScroll(rememberScrollState()).padding(vertical = Space.xs),
+                    modifier.padding(Space.sm).clip(shape).background(p.menu).border(1.dp, p.edge, shape)
+                        .width(androidx.compose.foundation.layout.IntrinsicSize.Max).verticalScroll(rememberScrollState()).padding(vertical = Space.sm),
                     content = content,
                 )
             }
@@ -1225,15 +1301,15 @@ fun UiDropdownMenu(
 @Composable
 fun androidx.compose.foundation.layout.BoxScope.UiCountBadge(n: Int, accent: Boolean = false) {
     val p = uiPaletteOf()
-    Text(
-        if (n > 99) "99+" else "$n",
-        Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(50)).background(if (accent) p.accent else p.label).padding(horizontal = 5.dp),
-        style = UiTokens.caption1.copy(fontWeight = FontWeight.SemiBold), color = if (accent) p.onAccent else p.content,
+    UiCountText(
+        n, UiTokens.caption1.copy(fontWeight = FontWeight.SemiBold), if (accent) p.onAccent else p.content,
+        Modifier.align(Alignment.TopEnd).clip(Corners.pill).background(if (accent) p.accent else p.label).padding(horizontal = 5.dp),
+        text = if (n > 99) "99+" else "$n",
     )
 }
 
 /** The top of the menu button under the status bar: every bar places it at the same height, so it does not jump between screens. */
-internal val MENU_TOP = 8.dp
+internal val MENU_TOP = 10.dp
 
 /**
  * The menu button of a page bar or a session bar: part of the bar, so it moves with it (the user asked). [unread]: the

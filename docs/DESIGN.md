@@ -1,50 +1,69 @@
-# mtty Design Contract
+# mtty design
 
-> **SELF-UPDATING CONTRACT:** Any commit that changes UI tokens, sheets, navigation, or shared components **MUST** update this file in the same commit. Keep this file under 80 lines.
+The rules of the look and feel. A change of a token, a sheet, the navigation or a shared part updates this file in the same commit. The values live in the code: `UiTokens`, `UiMotion` (`ui/kit/Ui.kt`), `Corners`, `Space`, `AppTheme` (`ui/kit/Theme.kt`). A screen uses them and writes no color, size or duration of its own.
 
-This file wins over `docs/archive/LIQUID-GLASS.md` and `docs/archive/APPLE-HIG.md` where they differ.
+## Principles
+1. Say what happened, not what ran.
+2. One main action on a screen. The rest is quiet.
+3. Good defaults decide, settings adjust. A look option is a feature: never cut one that works.
+4. Status is always true. No spinner without proof of life.
+5. Nothing flips. Text, numbers, icons and sizes change with motion.
+6. Detail is one tap away, never gone.
+7. Many agents, one app: every agent looks and answers the same.
 
----
+## Color
+`uiPaletteOf()` gives the palette of the theme with the accent of the user.
 
-## 1. Color & Surface Tokens (OLED First)
-*   **Ground:** `#000000` (pure OLED black).
-*   **Cards / List Containers:** `#131315` or `#16161A` with `1dp` border `#242428`.
-*   **Modal Bottom Sheets & Dialogs:** Solid elevated dark `#141416`, `1dp` `#242428` border, and `0.65` black backdrop scrim. **Never** use translucent glass on modal sheets or forms.
-*   **Floating Chrome (Blur Allowed):** Reserve Haze glass blur strictly for small floating chrome (top-bar pills, bottom composer, floating subagents dialog).
-*   **Brand & Semantic Accents:**
-    *   **Amber (`#FF9F0A`):** User bubbles, primary CTAs, active/selected states, "act now".
-    *   **Green:** Completed / granted / connected.
-    *   **Red:** Destructive actions, errors, failed/cancelled agents, stop buttons.
+| Role | Use | OLED |
+|---|---|---|
+| `content` | the ground of every screen | `#000000` (`#0A0A0A` with Soft black) |
+| `group` | card, list block, message box | `#121212` |
+| `control` | bar button | `#1B1B1D` |
+| `sheet` | sheet, alert, drawer | `#1B1B1D` |
+| `menu` | popup menu | `#2A2A2D` |
+| `edge` | the 1 dp line of a card, a sheet, a menu | `#2A2A2D` |
+| `label`, `secondary` | text | `#DEDEDE`, `#A8A8A8` |
+| `accent`, `accentText` | act now, you, links | `#F0B454` |
+| `bubble` | your message | the accent at 18 % on the ground |
+| `green`, `error` | done and on, stop and failed | `#6FCF8A`, `#FF8A80` |
 
----
+- Fills make depth. A line goes only round a card, a sheet, a menu and code. A bar button has no line.
+- A main button is a tint of the accent with accent text (`uiButtonSurface`), never a solid slab. Stop is the same in red.
+- Color is never the only sign: a mark or a word goes with it.
+- A sheet is solid over a dark scrim. Blur is only for the message box and small floating parts.
 
-## 2. Navigation & Layout Hierarchy
-*   **Default Launch Screen:** Welcome (`UiNewChat`)—never the legacy Chats list.
-*   **Top Bar Consistency:**
-    *   Top-level, Welcome, and Settings screens always use the 3-line Menu button (`UiMenuIconButton`) on the left, not back arrows.
-    *   All floating top-bar pills share identical height (`44dp`) and vertical alignment.
-    *   Chat message lists must apply `top contentPadding = topBarHeight + 12dp`.
-    *   **No Terminal button in Chat:** Terminal lives exclusively in the Drawer shortcut grid.
-*   **Drawer (`SessionsDrawer`):**
-    *   Top: mtty cat icon + Search + Close.
-    *   Shortcuts: Compact **4-column icon-above-label grid** (defaults: `Terminal`, `Usage`, `Servers`, and `Desktop` or `Storage`). Configurable via Customize.
-    *   Body: Recent Chats + filter; pinned Settings row at bottom.
-*   **Settings Deduplication:** No standalone `Tools` screen. Merge `Permissions` + `Setup Guide` into one screen (`Permissions & Setup`) that can re-launch the First-Start Setup Guide.
+## Shape and size
+- Every radius comes from `Corners` or `UiTokens` and follows the Corners choice (Sharp, Rounded, Round). `Corners.pill` is the fully round end, small corners in Sharp. `CircleShape` is only for things that are round by nature: a dot, a knob, a spinner.
+- A bar button is a 44 dp rounded square. A row is at least 48 dp. A touch target is 48 dp.
+- Controls and rows read at 16 sp (`body`), a bar title at 17, a top page title at 22. The chat text has its own size (15 sp times Chat text).
 
----
+## Navigation
+- The app opens on the home screen (`UiNewChat`).
+- `UiFrame` is the frame of a page: a top page has the menu button, any other page a back button, with the title next to it.
+- The drawer (`SessionsDrawer`) is a floating panel: shortcuts the user picks, the chats, then Settings, Search and New Chat at the thumb.
+- The bottom bar (`UiBottomBar`) is off by default (Settings, Appearance). The keyboard, Settings, sheets and full screens hide it (`CoversBottomBar`).
+- A chat has no Terminal button: the terminal is a shortcut of the drawer.
+- The top of a chat (`UiSessionTop`): menu, title with agent and folder, then usage, servers, subagents and More. Servers and subagents show only when there are any.
+- The message box: the field, then + (`UiAttachButton`), the permission mode as an icon, the model pill, the mic, Send.
 
-## 3. Components & Density
-*   **Icon-First Pills:** Render `[Harness Icon] [Model Family Icon] ModelName` + compact effort tag (`min`/`low`/`med`/`high`/`xhigh`/`ultra`) or optional signal bars (configurable in Appearance alongside UI Scale).
-*   **Buttons:** Use flat tinted `UiButton` (`uiButtonSurface`) across Settings—no circular `+` action buttons.
-*   **Subtitles:** Cap helper text on Settings, Agents, Models, and Tunnel rows to `maxLines = 1` with ellipsis. Remove copy that repeats the row title.
-*   **Models Screen:** All providers (`Claude Code`, `OpenCode`, `Codex`, `Antigravity`, `Oh My Pi`, `pi`) use the same collapsed provider row. OpenRouter-backed providers (`pi`, `Oh My Pi`) default to a **Curated** tab (**Top labs** and **Hide legacy** switches) with an **All** tab.
-*   **Thinking rows:** a full grey bubble; with Collapse thinking on (Appearance, off by default) a capsule like a tool call (`UiThinkingCapsule`, `UiTokens.capsuleMin`): label, first line (last 2 lines while live), line count; a tap opens it.
-*   **Subagents:** Show the Chat top-bar button only when the chat spawned ≥ 1 subagent; show numeric badge only while ≥ 1 are active.
-*   **Usage:** Keep the clock-face button (optional `%` inside the clock outline), **Edit** jiggle-to-reorder mode, Prompt Cache warmth + Cold-Cache Resume Warning, and wrap all rate/hint text inside `16dp` horizontal padding.
+## Motion
+- `UiMotion` has a spec for each role. A spring moves what a finger moves, a fade changes what is read.
+- A text that changes on screen is a `UiSwapText`, a number a `UiCountText`, a part that comes and goes a `UiReveal`. A button cross-fades its own label.
+- `Motion.reduced()` is true with the system animations off or Calm motion on. Then nothing slides or loops.
+- `pp motion` measures a change frame by frame. Goal on a release build: no change in one frame, the biggest frame at most 25 % of the change, no pause over 50 ms.
 
----
+## The chat
+- A reply is plain text at full width, or a bubble (Replies). Your message is always a bubble.
+- The animated tool marks (hammer, check, X) and the thinking marks are part of the brand. They stay.
+- Thinking is a full block, or one row with Collapse thinking (`UiThinkingCapsule`).
+- How much to show (Simple, Detailed) sets the tool steps, the thinking and the effort. Each can be changed alone after it.
 
-## 4. Performance & Never-Do Rules
-*   **Never** render `WorkingMark` or `ShimmerText` inside a `LazyColumn` `hazeSource`—keep active working indicators in an overlay outside `hazeSource` and cap `WorkingMark` to 30 fps (paused when not `RESUMED`).
-*   **Never** block the main thread on screen entry (no blank dark-gray navigation flashes).
-*   **Never** wrap agent sign-in/API keys in custom UI forms when the agent has a CLI/TUI login—open a temporary raw terminal instead.
+## Words
+- Say what the user gets, then stop. A button is a verb. No path, program name or log line outside details.
+- An error says what happened, what is safe, and the one thing to do.
+- One name for one thing on every screen.
+
+## Never
+- `WorkingMark` or `ShimmerText` inside a `LazyColumn` that is a `hazeSource`. A working mark runs at 30 fps at most and stops when the app is not resumed.
+- Work on the main thread when a screen opens.
+- Our own form for the sign-in of an agent that has one in its CLI: open a terminal.

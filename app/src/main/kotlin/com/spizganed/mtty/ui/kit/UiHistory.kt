@@ -258,7 +258,7 @@ private fun LazyListScope.groupedHistory(
         }
         if (chats.size > GROUP_CHATS) item(key = "g-more-$g") {
             val shape = RoundedCornerShape(UiTokens.fieldRadius)
-            val border = if (p.content.red < 0.5f) UiTokens.sheetBorder else p.separator
+            val border = p.edge
             Box(uiItem().clip(shape).background(p.group).border(1.dp, border, shape)) {
                 UiActionRow(
                     if (open) "Show Less" else "Show All ${chats.size}",
@@ -269,7 +269,7 @@ private fun LazyListScope.groupedHistory(
     }
     if (groups.size > GROUP_PREVIEW) item(key = "g-more-groups") {
         val shape = RoundedCornerShape(UiTokens.fieldRadius)
-        val border = if (p.content.red < 0.5f) UiTokens.sheetBorder else p.separator
+        val border = p.edge
         Box(uiItem().padding(top = UiTokens.gap).clip(shape).background(p.group).border(1.dp, border, shape)) {
             UiActionRow(
                 if (allGroups) "Show Fewer Projects" else "Show ${groups.size - GROUP_PREVIEW} More Projects",

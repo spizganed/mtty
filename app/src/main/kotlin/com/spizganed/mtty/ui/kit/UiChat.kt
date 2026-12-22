@@ -9,6 +9,7 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
@@ -71,7 +72,7 @@ import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
 
 /**
- * The chat screen of the Glass style. Layout from the Apple guidelines (`docs/APPLE-HIG.md`): the chat is the content layer on
+ * The chat screen of the Glass style. The chat is the content layer on
  * solid black and runs under the glass bars. The agent writes plain text with no bubble; the user's message is a quiet bubble;
  * a tool step is a small capsule. Glass is for the bars only: the back button, the title, the permission card and the composer.
  */
@@ -80,6 +81,8 @@ fun UiChat(
     mttyd: Mttyd, state: SessionScreenState, snackbar: androidx.compose.material3.SnackbarHostState? = null,
     onTerminal: () -> Unit = {}, onOpenApp: (() -> Unit)? = null, onClosed: () -> Unit = {},
     onSwitch: ((String, Boolean) -> Unit)? = null, onAccounts: (() -> Unit)? = null,
+    /** The room of the bottom bar of the app under the message box (0: no bar, as in a bubble). */
+    bottomBarHeight: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val name = state.name
     traceBegin("UiChat:head")
@@ -169,6 +172,7 @@ fun UiChat(
     val drawerOpen = remember { mutableStateOf(false) }
     traceEnd()
     androidx.compose.animation.AnimatedContent(usageOpen, transitionSpec = { UiMotion.push(forward = targetState, reducedMotion) }, label = "usagePush") { showUsage ->
+    if (usageOpen || voiceMode || subagentOpen != null) CoversBottomBar()
     if (showUsage) UiUsage(
         usage, session?.title?.ifBlank { null } ?: name, window = session?.window,
         history = mttyd.usageHistory.collectAsState().value,
@@ -213,9 +217,8 @@ fun UiChat(
         ) {
             UiIconButton(Icons.Rounded.ArrowDownward, "Back to the newest message", { pinned = true; scrollScope.launch { list.animateScrollToItem(Int.MAX_VALUE) } })
         }
-        // The scroll edge effect under the bars (Apple: instead of a solid color under controls). Opaque over the top bar so
-        // scrolled text never bleeds behind the floating header pill, then fades over the gap below it.
-        val topFade = remember(p.content) { Brush.verticalGradient(0f to p.content, 0.72f to p.content, 1f to p.content.copy(alpha = 0f)) }
+        // The text that scrolls away fades under the bar and the message box.
+        val topFade = remember(p.content) { Brush.verticalGradient(0f to p.content, 0.8f to p.content, 1f to p.content.copy(alpha = 0f)) }
         val bottomFade = remember(p.content) { Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content.copy(alpha = 0.85f))) }
         Box(Modifier.fillMaxWidth().height(topBar + UiTokens.gap).align(Alignment.TopCenter).background(topFade))
         Box(Modifier.fillMaxWidth().height(bottomBar + UiTokens.gap).align(Alignment.BottomCenter).background(bottomFade))
@@ -294,6 +297,7 @@ fun UiChat(
                         if (workingSubagents > 0) UiCountBadge(workingSubagents, accent = true)
                     }
                 }
+                UiIconButton(Icons.Rounded.MoreVert, "More", { modelFocus = null; modelOpen = true })
             }
             traceEnd()
         }
@@ -305,7 +309,7 @@ fun UiChat(
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomBar = with(density) { it.height.toDp() } }
                 .navigationBarsPadding()
-                .padding(horizontal = UiTokens.margin, vertical = 6.dp),
+                .padding(bottom = bottomBarHeight).padding(horizontal = UiTokens.margin, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(UiTokens.gap),
         ) {
             // The sign-in of the agent (the Claude Code login screen, or an ACP agent over ACP): the sign-in sheet opens by itself.
@@ -319,7 +323,7 @@ fun UiChat(
             // No internet: the agents that use a cloud service cannot reach it. Without this line the chat only waits.
             val online by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).syncNetwork.online.collectAsState()
             val cardShape = RoundedCornerShape(UiTokens.groupRadius)
-            val cardBorder = if (p.content.red < 0.5f) UiTokens.sheetBorder else p.separator
+            val cardBorder = p.edge
             UiReveal(!online) {
                 Row(Modifier.fillMaxWidth().clip(cardShape).background(p.group, cardShape).border(1.dp, cardBorder, cardShape).padding(UiTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
                     Icon(Icons.Rounded.CloudOff, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
@@ -351,7 +355,7 @@ fun UiChat(
             // The status pills (usage limit, background shells) sit above the composer in a flat strip matching the banners.
             val limit = session?.limit
             val showLimit = limit != null && session.busy != true
-            val pillShape = RoundedCornerShape(50)
+            val pillShape = Corners.pill
             val pill = Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.chip).clip(pillShape).background(p.group, pillShape).border(1.dp, cardBorder, pillShape)
             val warn = p.accent
             val limitPill = Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.chip).clip(pillShape)
@@ -488,10 +492,9 @@ private fun UiLimitPillText(limit: UsageLimit, p: UiTokens.Palette) {
 @Composable
 internal fun UiOpenAppButton(onOpenApp: () -> Unit) {
     val p = uiPalette()
-    val shape = RoundedCornerShape(12.dp)
-    val stroke = if (p.content.red < 0.5f) UiTokens.sheetBorder else p.separator
+    val shape = RoundedCornerShape(UiTokens.buttonRadius)
     Box(
-        Modifier.pressScale().size(UiTokens.hit).clip(shape).background(p.group, shape).border(1.dp, stroke, shape)
+        Modifier.pressScale().size(UiTokens.hit).clip(shape).background(p.control, shape)
             .clickable(role = Role.Button, onClickLabel = "Open mtty", onClick = onOpenApp)
             .semantics { contentDescription = "Open mtty" },
         contentAlignment = Alignment.Center,

@@ -83,14 +83,13 @@ fun UiSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (expan
             keyboard?.hide()
         }
     }
+    if (visible) CoversBottomBar()
     androidx.activity.compose.BackHandler(enabled = visible, onBack = onDismiss)
     val p = uiPaletteOf()
     val screen = windowHeightDp()
     val height by animateDpAsState(if (expanded) screen * 0.9f else screen * 0.58f, UiMotion.settle(), label = "detent")
-    // The dark themes take the sheet tokens; the light theme takes its own group ground and separator.
-    val dark = p.content.luminance() < 0.5f
-    val ground = if (dark) UiTokens.sheetSurface else p.group
-    val edge = if (dark) UiTokens.sheetBorder else p.separator
+    val ground = p.sheet
+    val edge = p.edge
     val shape = RoundedCornerShape(UiTokens.sheetRadius)
     AnimatedVisibility(visible, enter = fadeIn(UiMotion.fade(Motion.SCREEN)), exit = fadeOut(UiMotion.fade(Motion.SCREEN))) {
         // The dim part covers the bars: the shared menu button hides under it.
@@ -130,7 +129,7 @@ fun UiSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (expan
                         } else Modifier,
                     ),
                     contentAlignment = Alignment.Center,
-                ) { Box(Modifier.width(GRABBER_WIDTH).height(GRABBER_HEIGHT).clip(RoundedCornerShape(50)).background(p.secondary)) }
+                ) { Box(Modifier.width(GRABBER_WIDTH).height(GRABBER_HEIGHT).clip(Corners.pill).background(p.secondary)) }
                 content(expanded)
             }
         }

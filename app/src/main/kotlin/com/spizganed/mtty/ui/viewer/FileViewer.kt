@@ -420,7 +420,7 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
                     val r = picked ?: 0..0
                     val label = if (r.first == r.last) "Line ${r.first + 1}" else "Lines ${r.first + 1}–${r.last + 1}"
                     val text = lines.subList(r.first.coerceIn(0, lines.size), (r.last + 1).coerceIn(0, lines.size)).joinToString("\n")
-                    val barEdge = if (p.content.red < 0.5f) UiTokens.sheetBorder else p.separator
+                    val barEdge = p.edge
                     Row(
                         Modifier.fillMaxWidth().padding(UiTokens.margin).clip(Corners.pill).background(p.group, Corners.pill).border(UiTokens.sheetBorderWidth, barEdge, Corners.pill).padding(horizontal = UiTokens.margin, vertical = Space.xs),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),

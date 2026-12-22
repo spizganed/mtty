@@ -82,7 +82,7 @@ internal fun LogBox(lines: List<String>, modifier: Modifier = Modifier) {
     androidx.compose.runtime.LaunchedEffect(lines) { term.show(lines) }
     // The padding keeps the first and last column away from the rounded corners; the ground is the terminal ground.
     val p = uiPaletteOf()
-    val edge = if (p.content.red < 0.5f) UiTokens.sheetBorder else p.separator
+    val edge = p.edge
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(UiTokens.groupRadius)
     androidx.compose.foundation.layout.Box(
         modifier.fillMaxWidth().height(180.dp).clip(shape).background(LocalAppColors.current.terminal)

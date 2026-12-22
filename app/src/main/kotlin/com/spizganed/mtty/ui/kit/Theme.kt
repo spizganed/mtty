@@ -75,15 +75,15 @@ object Space {
 }
 
 /**
- * The corner shapes of the app. small: chips and small tags. medium: rows, fields, code blocks. large: cards, sheets,
+ * The corner shapes of the app, scaled by the Corners choice of the user ([CornerStyle]). small: chips and small tags. medium: rows, fields, code blocks. large: cards, sheets,
  * chat bubbles. extraLarge: big panels. pill: fully round ends (buttons, the top pill, the message field).
  */
 object Corners {
-    val small = RoundedCornerShape(10.dp)
-    val medium = RoundedCornerShape(16.dp)
-    val large = RoundedCornerShape(20.dp)
-    val extraLarge = RoundedCornerShape(28.dp)
-    val pill = RoundedCornerShape(50)
+    val small get() = RoundedCornerShape(10.dp * AppTheme.corners.scale)
+    val medium get() = RoundedCornerShape(16.dp * AppTheme.corners.scale)
+    val large get() = RoundedCornerShape(20.dp * AppTheme.corners.scale)
+    val extraLarge get() = RoundedCornerShape(28.dp * AppTheme.corners.scale)
+    val pill get() = if (AppTheme.corners == CornerStyle.Sharp) RoundedCornerShape(6.dp) else RoundedCornerShape(50)
 }
 
 /**
@@ -107,10 +107,25 @@ enum class ChatStyle(val label: String) { Bubbles("Normal"), Terminal("Monospace
 enum class ToolSteps(val label: String) { Compact("Compact"), Full("Full") }
 
 /** The size of the chat text. Compact fits more text on one screen. */
-enum class ChatText(val label: String, val scale: Float) { Normal("Normal", 1f), Compact("Compact", 0.87f) }
+enum class ChatText(val label: String, val scale: Float) { Small("Small", 0.8f), Compact("Compact", 0.87f), Normal("Normal", 1f), Large("Large", 1.15f) }
 
-/** How a pill shows the effort level: a short text tag ("med") or micro signal bars. */
-enum class EffortStyle(val label: String, val key: String) { Tag("Tag", "tag"), Bars("Bars", "bars") }
+/** How round the app is: [scale] is a factor on every corner radius, [button] the corner of a 44 dp bar button. */
+enum class CornerStyle(val label: String, val scale: Float, val button: androidx.compose.ui.unit.Dp) { Sharp("Sharp", 0.3f, 4.dp), Rounded("Rounded", 1f, 12.dp), Round("Round", 1.25f, 22.dp) }
+
+/** A reply of the agent: text on the ground, or in a bubble. */
+enum class ReplyStyle(val label: String) { Plain("Plain"), Bubble("Bubble") }
+
+/** How much the app shows. A pick sets the look options of [AppTheme.pickDetail]; each one can still be changed alone. */
+enum class DetailLevel(val label: String) { Simple("Simple"), Detailed("Detailed") }
+
+/** The accent colours to pick from. 0 is the amber of the theme; the rest are the colour on a dark ground (light darkens it). */
+val ACCENTS = listOf(
+    "Amber" to 0, "Coral" to 0xFFFF8A73.toInt(), "Rose" to 0xFFF48FB1.toInt(), "Violet" to 0xFFB39DFF.toInt(),
+    "Blue" to 0xFF8AB4F8.toInt(), "Teal" to 0xFF6FD3C7.toInt(), "Lime" to 0xFFB5D96B.toInt(), "Silver" to 0xFFC9C9CE.toInt(),
+)
+
+/** How a pill shows the effort level: a text ("Medium"), micro signal bars, or nothing. */
+enum class EffortStyle(val label: String, val key: String) { Tag("Tag", "tag"), Bars("Bars", "bars"), Hidden("Hidden", "hidden") }
 
 /** The size of the whole UI: a factor on the screen density. Normal is the density of the phone. */
 enum class UiScale(val label: String, val factor: Float) { XSmall("85%", 0.85f), Small("92%", 0.92f), Normal("100%", 1f), Large("108%", 1.08f), XLarge("115%", 1.15f) }
@@ -150,7 +165,21 @@ object AppTheme {
         private set
     var uiScale by mutableStateOf(Defaults.uiScale)
         private set
-    val bottomBar = mutableStateOf(true)
+    var accent by mutableStateOf(0)
+        private set
+    var corners by mutableStateOf(CornerStyle.Rounded)
+        private set
+    var replyStyle by mutableStateOf(ReplyStyle.Plain)
+        private set
+    var detail by mutableStateOf(DetailLevel.Simple)
+        private set
+    /** The OLED ground is #0A0A0A, not pure black: the pixels stay on, so a scroll does not smear. */
+    var softBlack by mutableStateOf(false)
+        private set
+    /** Our own Reduce Motion ([Motion.reduced]). */
+    var calm by mutableStateOf(false)
+        private set
+    val bottomBar = mutableStateOf(false)
     private var prefs: SharedPreferences? = null
 
     fun load(context: Context) {
@@ -165,13 +194,39 @@ object AppTheme {
         // The pref keeps the factor; a factor that is not in the list gets the nearest step.
         uiScale = p.getFloat(UI_SCALE, Defaults.uiScale.factor).let { f -> UiScale.entries.minBy { kotlin.math.abs(it.factor - f) } }
         SpinnerStyle.entries.firstOrNull { it.name == p.getString("thinking_spinner", null) }?.let { activeSpinnerStyle.value = it }
-        bottomBar.value = p.getBoolean("bottom_bar", true)
+        bottomBar.value = p.getBoolean("bottom_bar", false)
+        accent = p.getInt(ACCENT, 0)
+        corners = CornerStyle.entries.firstOrNull { it.name == p.getString(CORNERS, null) } ?: CornerStyle.Rounded
+        replyStyle = ReplyStyle.entries.firstOrNull { it.name == p.getString(REPLY_STYLE, null) } ?: ReplyStyle.Plain
+        detail = DetailLevel.entries.firstOrNull { it.name == p.getString(DETAIL, null) } ?: DetailLevel.Simple
+        softBlack = p.getBoolean(SOFT_BLACK, false)
+        calm = p.getBoolean(CALM, false)
     }
 
     fun pickMode(m: ThemeMode) { mode = m; prefs?.edit()?.putString(MODE, m.name)?.apply() }
 
     fun pickChatText(t: ChatText) { chatText = t; prefs?.edit()?.putString(CHAT_TEXT, t.name)?.apply() }
 
+    fun pickAccent(argb: Int) { accent = argb; prefs?.edit()?.putInt(ACCENT, argb)?.apply() }
+    fun pickCorners(c: CornerStyle) { corners = c; prefs?.edit()?.putString(CORNERS, c.name)?.apply() }
+    fun pickReplyStyle(s: ReplyStyle) { replyStyle = s; prefs?.edit()?.putString(REPLY_STYLE, s.name)?.apply() }
+    fun pickSoftBlack(on: Boolean) { softBlack = on; prefs?.edit()?.putBoolean(SOFT_BLACK, on)?.apply() }
+    fun pickCalm(on: Boolean) { calm = on; prefs?.edit()?.putBoolean(CALM, on)?.apply() }
+
+    /** Sets the starting values of the level: the tool steps, the thinking and the effort in the model pill. */
+    fun pickDetail(d: DetailLevel) {
+        detail = d
+        prefs?.edit()?.putString(DETAIL, d.name)?.putBoolean(COLLAPSE_THINKING, d == DetailLevel.Simple)?.apply()
+        pickToolSteps(if (d == DetailLevel.Simple) ToolSteps.Compact else ToolSteps.Full)
+        pickEffortStyle(if (d == DetailLevel.Simple) EffortStyle.Hidden else EffortStyle.Tag)
+    }
+
+    private const val ACCENT = "theme.accent"
+    private const val CORNERS = "theme.corners"
+    private const val REPLY_STYLE = "chat.replyStyle"
+    private const val DETAIL = "detail"
+    private const val SOFT_BLACK = "theme.softBlack"
+    private const val CALM = "calm_motion"
     private const val MODE = "theme.mode"
     private const val CHAT_TEXT = "chat.text"
     private const val CHAT_STYLE = "chat.style"
@@ -206,7 +261,7 @@ internal object StateColor {
     val warn @Composable get() = LocalAppColors.current.warn
 }
 
-internal enum class Style { Oled, Dark, Light }
+internal enum class Style { Oled, Soft, Dark, Light }
 
 private fun appColors(style: Style) = when (style) {
     Style.Light -> AppColors(
@@ -215,7 +270,7 @@ private fun appColors(style: Style) = when (style) {
         codeString = Color(0xFF4E7A3E), codeNumber = Color(0xFFA0581C),
     )
     else -> AppColors(
-        ok = Color(0xFF4CAF50), warn = Color(0xFFFFB300),
+        ok = if (style == Style.Dark) Color(0xFF4CAF50) else UiTokens.dark.green, warn = Color(0xFFFFB300),
         terminal = if (style == Style.Dark) DARK_BACKGROUND else Color.Black, terminalText = TERMINAL_TEXT,
         diffAdd = Color(0xFF1E3A26), diffRemove = Color(0xFF45201F),
         codeString = Color(0xFF9DB88F), codeNumber = Color(0xFFD9A66B),
@@ -230,12 +285,12 @@ private fun contrast(a: Color, b: Color): Float {
     return (hi + 0.05f) / (lo + 0.05f)
 }
 
-/** The accent, moved toward white or black until it reads on [ground] (contrast 3:1, the level for large text and icons). */
-private fun readable(accent: Color, ground: Color): Color {
+/** The accent, moved toward white or black until it reads on [ground] (contrast 3:1, the level for large text and icons; 4.5 for text). */
+internal fun readable(accent: Color, ground: Color, ratio: Float = 3f): Color {
     val toward = if (ground.luminance() < 0.5f) Color.White else Color.Black
     var t = 0f
     var c = accent
-    while (contrast(c, ground) < 3f && t < 1f) { t += 0.05f; c = lerp(accent, toward, t) }
+    while (contrast(c, ground) < ratio && t < 1f) { t += 0.05f; c = lerp(accent, toward, t) }
     return c
 }
 
@@ -259,8 +314,8 @@ internal fun schemeFor(style: Style, accentArgb: Int): ColorScheme {
             )
         }
         else -> {
-            val oled = style == Style.Oled
-            val bg = if (oled) Color.Black else DARK_BACKGROUND
+            val oled = style != Style.Dark
+            val bg = when (style) { Style.Oled -> Color.Black; Style.Soft -> UiTokens.soft.content; else -> DARK_BACKGROUND }
             val primary = readable(accent, bg)
             darkColorScheme(
                 background = bg, onBackground = Color(0xFFE8E4DE),
@@ -273,7 +328,7 @@ internal fun schemeFor(style: Style, accentArgb: Int): ColorScheme {
                 primary = primary, onPrimary = onColor(primary),
                 onSurface = Color(0xFFE8E4DE), onSurfaceVariant = Color(0xFF9A9C9E),
                 outline = Color(0xFF585C5F), outlineVariant = if (oled) Color(0xFF2E3234) else Color(0xFF34383A),
-                error = Color(0xFFFF6B6B), onError = Color.Black,
+                error = if (oled) Color(0xFFFF8A80) else Color(0xFFFF6B6B), onError = Color.Black,
             )
         }
     }
@@ -285,9 +340,10 @@ fun MeowTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     remember { AppTheme.load(context); Fonts.load(context) }
     val systemDark = isSystemInDarkTheme()
+    val black = if (AppTheme.softBlack) Style.Soft else Style.Oled
     val style = when (AppTheme.mode) {
-        ThemeMode.System -> if (systemDark) Style.Oled else Style.Light
-        ThemeMode.Oled -> Style.Oled
+        ThemeMode.System -> if (systemDark) black else Style.Light
+        ThemeMode.Oled -> black
         ThemeMode.Dark -> Style.Dark
         ThemeMode.Light -> Style.Light
     }

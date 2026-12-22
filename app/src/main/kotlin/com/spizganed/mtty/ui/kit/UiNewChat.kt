@@ -282,13 +282,13 @@ fun UiNewChat(
         val ready = cwd != null && harness in chips && starting == null && uploading == 0
         Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding().imePadding()) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = UiTokens.margin, end = UiTokens.margin, top = MENU_TOP - (52.dp - UiTokens.hit) / 2),
+                Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = MENU_TOP),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val sessions by mttyd.sessions.collectAsState()
                 UiMenuIconButton("Open menu", unreadCount(sessions, null), onCancel)
                 Spacer(Modifier.weight(1f))
-                UiButton("All Options", icon = Icons.Rounded.Tune, small = true) { details = true }
+                UiIconButton(Icons.Rounded.Tune, "All Options", { details = true })
             }
             val fade = UiMotion.fade<Float>()
             val rise = UiMotion.settle<androidx.compose.ui.unit.IntOffset>()
@@ -317,14 +317,14 @@ fun UiNewChat(
             }
             // The message box: the first message (it may stay empty), then the pills and Start.
             val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
-            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = bottomBarHeight).padding(horizontal = UiTokens.margin, vertical = 6.dp).glass(RoundedCornerShape(UiTokens.groupRadius)).padding(4.dp)) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = bottomBarHeight).padding(horizontal = UiTokens.margin, vertical = 6.dp).glass(RoundedCornerShape(UiTokens.composerRadius)).padding(COMPOSER_PAD)) {
                 UiReveal(firstFiles.isNotEmpty()) {
                     Box(Modifier.padding(horizontal = UiTokens.gap, vertical = 6.dp)) { UiAttachmentChips(firstFiles.toList(), mttyd, null) { firstFiles.remove(it) } }
                 }
                 Box(
                     Modifier.fillMaxWidth().heightIn(min = 44.dp)
                         .clickable(remember { MutableInteractionSource() }, null) { focusRequester.requestFocus() }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 12.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (firstText.isEmpty()) Text("Ask an agent...", style = UiTokens.body, color = p.secondary, maxLines = 1)
@@ -334,17 +334,8 @@ fun UiNewChat(
                         textStyle = UiTokens.body.copy(color = p.label), cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent), maxLines = 6,
                     )
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // Direct 1-tap universal file upload; shows a spinner while files are uploading.
-                    Box(
-                        Modifier.pressScale().size(HOME_BUTTON).clip(CircleShape)
-                            .clickable(enabled = starting == null && uploading == 0, role = Role.Button) { pick() }
-                            .semantics { contentDescription = if (uploading > 0) "Attaching files" else "Attach Photos & Files" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (uploading > 0) WorkingSpinner(18)
-                        else Icon(Icons.Rounded.Add, null, Modifier.size(20.dp), tint = p.secondary)
-                    }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+                    UiAttachButton(pick, enabled = starting == null, busy = uploading > 0)
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         val pickedIcon = projects.firstOrNull { pr -> !other && (pr.path == project || pr.repos.any { it.path == project }) }?.icon
                         val folderLabel = when (cwd) {
@@ -361,7 +352,7 @@ fun UiNewChat(
                         ModelAgentPill(harness, choice.model?.let(::modelName) ?: harnessLabel(harness), choice.effort, "Change agent, model or effort") { sheet = "model" }
                     }
                     Box(
-                        Modifier.padding(1.dp).pressScale().size(36.dp).uiButtonSurface(CircleShape, accent = true, enabled = ready)
+                        Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(Corners.pill, accent = true, enabled = ready)
                             .clickable(enabled = ready, role = Role.Button) { startChat(cwd) }.semantics { contentDescription = "Start Chat" },
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = if (ready) p.accentText else p.secondary) }
@@ -514,12 +505,6 @@ fun UiNewChat(
             }
         }
     }
-    UiIconButton(
-        Icons.AutoMirrored.Rounded.ArrowBack,
-        "Back",
-        { details = false },
-        Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = UiTokens.margin, top = MENU_TOP),
-    )
     }
     }
 
@@ -775,15 +760,13 @@ private fun HomePill(icon: androidx.compose.ui.graphics.vector.ImageVector?, bra
     UiPickPill(text, trailing = null, leading = {
         if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, p.label, UiTokens.pillIcon)
         else ProjectIcon(picture, UiTokens.pillIcon) { icon?.let { Icon(it, null, Modifier.size(UiTokens.pillIcon), tint = p.secondary) } }
-    }, onClick = onClick)
+    }, height = UiTokens.composerButton, onClick = onClick)
 }
 
 /** Ours: the Quick Start chips and the folders of the home screen, and the size of its mark. */
 private const val HOME_QUICK = 4
 private const val HOME_FOLDERS = 8
 private val HOME_MARK = 44.dp
-/** Ours: the round Attach button in the message box of the home screen (the size of the one in the chat box). */
-private val HOME_BUTTON = 38.dp
 /** The `to` tag of an upload for the first message: SessionInputEffects leaves these to New Chat. */
 private const val NEW_UPLOAD = "new"
 /** Ours: the project icon at the start of a folder row. */
@@ -963,7 +946,7 @@ private fun StartingChat(text: String, images: List<String>, harness: String, mt
         }
         if (text.isNotEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             Text(
-                text, Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(UiTokens.groupRadius)).background(p.accent.copy(alpha = UiTokens.FILL))
+                text, Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(UiTokens.groupRadius)).background(p.bubble)
                     .padding(horizontal = UiTokens.margin, vertical = 10.dp),
                 style = UiTokens.subhead, color = p.label, maxLines = 8, overflow = TextOverflow.Ellipsis,
             )

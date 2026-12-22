@@ -9,6 +9,15 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.RoundedCorner
+import androidx.compose.material.icons.rounded.SelfImprovement
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MotionPhotosOn
 import androidx.compose.material.icons.rounded.Terminal
@@ -162,20 +171,33 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
         activeSpinnerStyle
     }
     AppearancePreview(fold, spinner)
+    UiGroup(footer = "Simple shows results. Detailed shows every step, the thinking and the effort. You can still change each one below.") {
+        row {
+            UiChoiceRow("How much to show", Icons.Rounded.Tune, DetailLevel.entries.map { it.label }, AppTheme.detail.label) { l ->
+                DetailLevel.entries.firstOrNull { it.label == l }?.let { AppTheme.pickDetail(it); fold = it == DetailLevel.Simple }
+            }
+        }
+    }
     UiGroup(header = "Look") {
         row {
             val modes = ThemeMode.entries
             UiChoiceRow("Theme", Icons.Rounded.Contrast, modes.map { it.label }, AppTheme.mode.label, detail = "System follows the dark mode of the phone.") { l -> modes.firstOrNull { it.label == l }?.let(AppTheme::pickMode) }
         }
+        row { UiReveal(AppTheme.mode == ThemeMode.Oled || AppTheme.mode == ThemeMode.System) {
+            UiToggleRow("Soft black", "Almost black. Try it when dark areas smear while you scroll.", AppTheme.softBlack, icon = Icons.Rounded.DarkMode, onChange = AppTheme::pickSoftBlack)
+        } }
+        row { AccentRow() }
+        row { UiChoiceRow("Corners", Icons.Rounded.RoundedCorner, CornerStyle.entries.map { it.label }, AppTheme.corners.label) { l -> CornerStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickCorners) } }
         row {
             UiChoiceRow("UI scale", Icons.Rounded.ZoomIn, UiScale.entries.map { it.label }, AppTheme.uiScale.label, detail = "The size of every screen.") { l -> UiScale.entries.firstOrNull { it.label == l }?.let(AppTheme::pickUiScale) }
         }
         row {
-            UiChoiceRow("Effort style", Icons.Rounded.SignalCellularAlt, EffortStyle.entries.map { it.label }, AppTheme.effortStyle.label, detail = "How the model pill shows the effort: a tag (med) or bars.") { l ->
+            UiChoiceRow("Effort style", Icons.Rounded.SignalCellularAlt, EffortStyle.entries.map { it.label }, AppTheme.effortStyle.label, detail = "How the model pill shows the effort: a word, bars, or nothing.") { l ->
                 EffortStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickEffortStyle)
             }
         }
         row { UiToggleRow("Glass blur", "Off gives a flat translucent fill: faster, less heat.", blur, icon = Icons.Rounded.BlurOn) { blur = it; prefs.edit().putBoolean("glass_blur", it).apply() } }
+        row { UiToggleRow("Calm motion", "No slides, no loops: things change in place.", AppTheme.calm, icon = Icons.Rounded.SelfImprovement, onChange = AppTheme::pickCalm) }
         row {
             UiToggleRow("Bottom Bar", "Quick bar at the bottom for Chat, Chats, Servers, and Storage.", AppTheme.bottomBar.value, icon = Icons.Rounded.CallToAction) {
                 AppTheme.bottomBar.value = it
@@ -192,6 +214,7 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
     UiGroup(header = "Chat", footer = "Compact tool steps show a run of tool calls as one line. A tap opens it.") {
         row { UiChoiceRow("Chat text", Icons.Rounded.FormatSize, ChatText.entries.map { it.label }, AppTheme.chatText.label) { l -> ChatText.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatText) } }
         row { UiChoiceRow("Chat font", Icons.Rounded.FontDownload, ChatStyle.entries.map { it.label }, AppTheme.chatStyle.label) { l -> ChatStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatStyle) } }
+        row { UiChoiceRow("Replies", Icons.Rounded.ChatBubbleOutline, ReplyStyle.entries.map { it.label }, AppTheme.replyStyle.label) { l -> ReplyStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickReplyStyle) } }
         row { UiChoiceRow("Tool steps", Icons.Rounded.Reorder, ToolSteps.entries.map { it.label }, AppTheme.toolSteps.label) { l -> ToolSteps.entries.firstOrNull { it.label == l }?.let(AppTheme::pickToolSteps) } }
         row {
             UiToggleRow("Collapse thinking", "Shows the thinking of the agent as one row, like a tool call. A tap opens it.", fold, icon = Icons.Rounded.Psychology) {
@@ -224,13 +247,61 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
     }
 }
 
+/** The accent colour: a dot for each of [ACCENTS], then one for a colour of your own, which opens a hue slider. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun AccentRow() {
+    val p = uiPaletteOf()
+    val base = when { !p.isDark -> UiTokens.light; else -> UiTokens.dark }
+    val own = ACCENTS.none { it.second == AppTheme.accent }
+    var hue by remember { mutableStateOf(FloatArray(3).also { android.graphics.Color.colorToHSV(if (own) AppTheme.accent else base.accent.toArgb(), it) }[0]) }
+    val pickHue = { h: Float -> hue = h; AppTheme.pickAccent(Color.hsl(h, ACCENT_SATURATION, ACCENT_LIGHTNESS).toArgb()) }
+    val rainbow = remember { (0..6).map { Color.hsl(it * 60f % 360f, ACCENT_SATURATION, ACCENT_LIGHTNESS) } }
+    Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
+        Row(Modifier.heightIn(min = UiTokens.rowHeight - UiTokens.rowPad * 2), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Palette, null, Modifier.size(UiTokens.rowIcon), tint = p.secondary)
+            Spacer(Modifier.width(UiTokens.gap))
+            Text("Accent", Modifier.weight(1f), style = UiTokens.body, color = p.label)
+            UiSwapText(if (own) "Your own" else ACCENTS.first { it.second == AppTheme.accent }.first, UiTokens.subhead, p.secondary)
+        }
+        androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, maxItemsInEachRow = 9) {
+            ACCENTS.forEach { (name, argb) ->
+                AccentDot(name, androidx.compose.ui.graphics.SolidColor(if (argb == 0) base.accent else base.accented(argb).accent), AppTheme.accent == argb) { AppTheme.pickAccent(argb) }
+            }
+            AccentDot("Your own colour", androidx.compose.ui.graphics.Brush.sweepGradient(rainbow), own) { pickHue(hue) }
+        }
+        UiReveal(own) {
+            androidx.compose.material3.Slider(
+                hue, pickHue, Modifier.fillMaxWidth().semantics { contentDescription = "Hue" }, valueRange = 0f..359f,
+                thumb = { Box(Modifier.size(UiTokens.rowIcon).clip(androidx.compose.foundation.shape.CircleShape).background(p.accent).border(2.dp, p.label, androidx.compose.foundation.shape.CircleShape)) },
+                track = { Box(Modifier.fillMaxWidth().height(Space.sm).clip(Corners.pill).background(androidx.compose.ui.graphics.Brush.horizontalGradient(rainbow))) },
+            )
+        }
+    }
+}
+
+private const val ACCENT_SATURATION = 0.8f
+private const val ACCENT_LIGHTNESS = 0.7f
+
+@Composable
+private fun AccentDot(name: String, fill: androidx.compose.ui.graphics.Brush, on: Boolean, onClick: () -> Unit) {
+    val p = uiPaletteOf()
+    val ring by androidx.compose.animation.animateColorAsState(if (on) p.label else Color.Transparent, UiMotion.fade(), label = "accentRing")
+    Box(
+        Modifier.size(width = 34.dp, height = UiTokens.rowHeight).pressScale()
+            .selectable(on, remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
+            .semantics { contentDescription = name },
+        contentAlignment = Alignment.Center,
+    ) { Box(Modifier.size(32.dp).border(2.dp, ring, androidx.compose.foundation.shape.CircleShape).padding(Space.xs).clip(androidx.compose.foundation.shape.CircleShape).background(fill)) }
+}
+
 /** Live chat preview reflecting every Appearance setting (theme, text size, font, tool steps, collapse thinking, effort style, and marks). */
 @Composable
 private fun AppearancePreview(collapseThinking: Boolean, spinner: SpinnerStyle) {
     val p = uiPaletteOf()
-    val cardBorder = if (p.content.red < 0.5f) UiTokens.sheetBorder else p.separator
+    val cardBorder = p.edge
     val cardShape = androidx.compose.foundation.shape.RoundedCornerShape(UiTokens.groupRadius)
-    val pillShape = androidx.compose.foundation.shape.RoundedCornerShape(50)
+    val pillShape = Corners.pill
     val chatFont = if (AppTheme.chatStyle == ChatStyle.Terminal) androidx.compose.ui.text.font.FontFamily.Monospace
         else androidx.compose.ui.text.font.FontFamily.Default
     val textScale = AppTheme.chatText.scale
@@ -238,7 +309,7 @@ private fun AppearancePreview(collapseThinking: Boolean, spinner: SpinnerStyle) 
     UiGroup(header = "Preview") {
         row {
             Column(
-                Modifier.fillMaxWidth().padding(vertical = Space.xs),
+                Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.gap),
                 verticalArrangement = Arrangement.spacedBy(Space.sm),
             ) {
                 // User bubble
@@ -246,7 +317,7 @@ private fun AppearancePreview(collapseThinking: Boolean, spinner: SpinnerStyle) 
                     Text(
                         "run the build and check tests",
                         Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
-                            .background(p.accent.copy(alpha = 0.22f))
+                            .background(p.bubble)
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                         style = UiTokens.body.copy(fontFamily = chatFont, fontSize = UiTokens.body.fontSize * textScale),
                         color = p.label,
@@ -304,6 +375,7 @@ private fun AppearancePreview(collapseThinking: Boolean, spinner: SpinnerStyle) 
                 // Assistant message + compact timer pill
                 Text(
                     "Build succeeded. Timer pill now shows 20/30s.",
+                    if (AppTheme.replyStyle == ReplyStyle.Bubble) Modifier.clip(Corners.large).background(p.label.copy(alpha = 0.10f)).padding(horizontal = 12.dp, vertical = 7.dp) else Modifier,
                     style = UiTokens.body.copy(fontFamily = chatFont, fontSize = UiTokens.body.fontSize * textScale),
                     color = p.label,
                 )
@@ -330,7 +402,7 @@ private fun AppearancePreview(collapseThinking: Boolean, spinner: SpinnerStyle) 
                     ) {
                         Text("Helium", style = UiTokens.caption1, color = p.label)
                         Text(
-                            if (AppTheme.effortStyle == EffortStyle.Tag) "med" else "▂▄▆",
+                            when (AppTheme.effortStyle) { EffortStyle.Tag -> "Medium"; EffortStyle.Bars -> "▂▄▆"; EffortStyle.Hidden -> "" },
                             style = UiTokens.caption1,
                             color = p.accent,
                         )

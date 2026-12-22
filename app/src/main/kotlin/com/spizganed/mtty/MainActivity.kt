@@ -181,9 +181,10 @@ internal object Motion {
             context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
         ) == 0f
     }
-    /** True when the system animations are off. The streaming text does not fade. */
+    /** True when the system animations are off, or with Calm motion (Settings, Appearance). The streaming text does not fade. */
     @Composable
     fun reduced(): Boolean {
+        if (AppTheme.calm) return true
         cachedReduced?.let { return it }
         val r = androidx.compose.ui.platform.LocalContext.current.contentResolver
         return (android.provider.Settings.Global.getFloat(r, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f).also { cachedReduced = it }
@@ -762,12 +763,10 @@ internal fun KeysRow(term: Term, keys: List<KeyDef>) {
 /** The keys in a tray on the OLED card surface, rounded at the top: it reads as one panel under the terminal. */
 @Composable
 internal fun KeysTray(keys: List<KeyDef>, latched: (KeyDef) -> Boolean = { false }, hold: (KeyDef) -> ((Boolean) -> Unit)? = { null }, onKey: (KeyDef) -> Unit) {
-    // Solid elevated OLED card (#131315) with 1 dp #242428 border (docs/DESIGN.md), never translucent glass.
     val p = uiPaletteOf()
-    val dark = p != UiTokens.light
     val top = RoundedCornerShape(topStart = UiTokens.groupRadius, topEnd = UiTokens.groupRadius)
-    val trayBg = if (dark) Color(0xFF131315) else p.group
-    val trayEdge = if (dark) UiTokens.sheetBorder else p.separator
+    val trayBg = p.group
+    val trayEdge = p.edge
     Column(
         Modifier.fillMaxWidth().clip(top).background(trayBg, top).border(UiTokens.sheetBorderWidth, trayEdge, top)
             .padding(horizontal = 6.dp, vertical = Space.sm),
@@ -798,11 +797,10 @@ private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolea
     val click by androidx.compose.runtime.rememberUpdatedState(onClick)
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    // OLED card key cap (#16161A) with 1 dp #242428 border; latched/pressed highlights in #FF9F0A amber (docs/DESIGN.md).
+    // A latched or pressed key takes the accent.
     val p = uiPaletteOf()
-    val dark = p != UiTokens.light
-    val cap = if (dark) p.group else capColor()
-    val restEdge = if (dark) UiTokens.sheetBorder else p.separator
+    val cap = if (p.isDark) p.control else capColor()
+    val restEdge = p.edge
     val fill by androidx.compose.animation.animateColorAsState(
         when { latched -> p.accent.copy(alpha = UiTokens.FILL); pressed -> p.accent.copy(alpha = UiTokens.TINT); else -> cap },
         tween(if (pressed) Motion.PRESS else Motion.SMALL), label = "key",

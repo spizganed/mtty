@@ -9,6 +9,8 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
@@ -64,6 +66,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -89,8 +92,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.Color
 
 /**
- * The top of a session in the Glass style, one row: the sessions button at the start (it opens [SessionsDrawer]), the title in a
- * glass capsule, then the round buttons. The chat ([UiChat]) and its terminal ([UiTerminalBar]) both draw it, at the same
+ * The top of a session, one row: the sessions button at the start (it opens [SessionsDrawer]), the title as plain text, then the
+ * buttons. The chat ([UiChat]) and its terminal ([UiTerminalBar]) both draw it, at the same
  * place. A switch between them changes only the content and the bottom; this bar stays.
  * A swipe on the title moves to the next (left) or the previous (right) session, as the address bar of Safari.
  * No sessions button when [onTab] is null or [tabs] is empty (a bubble: one session for each bubble).
@@ -123,11 +126,8 @@ internal fun UiSessionTop(
         val swipe = with(LocalDensity.current) { UiTokens.hit.toPx() }
         if (onTab != null && tabs.isNotEmpty()) UiMenuIconButton("Open sessions", unreadCount(tabs, current), { drawer = true })
         leading()
-        val barShape = RoundedCornerShape(12.dp)
-        val barBorder = if (p.content.red < 0.5f) UiTokens.sheetBorder else p.separator
         Row(
-            Modifier.weight(1f).pressScale(UiMotion.PRESS_CARD).heightIn(min = UiTokens.hit)
-                .clip(barShape).background(p.group, barShape).border(1.dp, barBorder, barShape)
+            Modifier.weight(1f).pressScale(UiMotion.PRESS_CARD).heightIn(min = UiTokens.hit).clip(RoundedCornerShape(UiTokens.buttonRadius))
                 .then(if (switches) Modifier.pointerInput(here, tabs.size) {
                     var dx = 0f
                     detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = { if (kotlin.math.abs(dx) > swipe) by(if (dx < 0) 1 else -1) }) { c, d -> c.consume(); dx += d }
@@ -139,7 +139,7 @@ internal fun UiSessionTop(
                 } else Modifier)
                 .sessionMenu(titleLabel, onTitle)
                 // A title and a detail line fill the hit height exactly, so the bar is as high as the menu button.
-                .padding(horizontal = UiTokens.margin, vertical = 3.dp),
+                .padding(horizontal = Space.xs, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // The words take the whole pill and end in "…" when long. No chevron (the user asked: more room for the title).
@@ -155,7 +155,7 @@ internal fun UiSessionTop(
                 }
             }
         }
-        actions()
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), content = actions)
     }
     if (drawer && onTab != null) SessionsDrawer(tabs, current, onTab) { drawer = false }
 }
@@ -224,8 +224,8 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
     val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
     val desktopRow = rememberPref(prefs, TABBAR_DESKTOP) { it.getBoolean(TABBAR_DESKTOP, false) }
     val history by (nav?.history ?: remember { kotlinx.coroutines.flow.MutableStateFlow<List<HistoryEntry>?>(null) }).collectAsState()
-    var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    val searching = query.isNotEmpty()
     val earlier = remember(tabs, history, query) { drawerRecent(tabs, history.orEmpty(), query) }
     val unread = unreadSessions()
     val active = remember(tabs, unread) { activeOrder(tabs, unread) }
@@ -261,9 +261,6 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
         // The session whose close button waits for the second tap.
         var armed by remember { mutableStateOf<String?>(null) }
         val shape = RoundedCornerShape(UiTokens.groupRadius)
-        val dark = p.content.red < 0.5f
-        val drawerFill = if (dark) UiTokens.sheetSurface else p.content
-        val drawerBorder = if (dark) UiTokens.sheetBorder else p.separator
         // The screens behind blur with the slide (a blurred snapshot, OverlayHost); the blur goes when the drawer leaves.
         val host = LocalOverlay.current
         androidx.compose.runtime.LaunchedEffect(host) { androidx.compose.runtime.snapshotFlow { 1f + slide.value }.collect { host?.backdrop = (it * BACKDROP_RAMP).coerceIn(0f, 1f) } }
@@ -296,9 +293,8 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                     .graphicsLayer {
                         translationX = slide.value * (size.width + gapPx)
                     }
-                    .statusBarsPadding().navigationBarsPadding().padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
-                    .clip(shape).background(drawerFill)
-                    .border(androidx.compose.foundation.BorderStroke(1.dp, drawerBorder), shape),
+                    .statusBarsPadding().navigationBarsPadding().imePadding().padding(start = Space.sm, top = Space.sm, bottom = Space.sm)
+                    .clip(shape).background(p.sheet).border(1.dp, p.edge, shape),
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(start = UiTokens.margin, end = UiTokens.margin, top = UiTokens.gap, bottom = Space.sm),
@@ -306,10 +302,8 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                 ) {
                     LogoHead(22, p.label)
                     Text("mtty", Modifier.weight(1f), style = UiTokens.title2, color = p.label)
-                    UiIconButton(Icons.Rounded.Search, "Search chats", { searching = !searching; if (!searching) query = "" }, tint = if (searching) p.accent else null)
                     Spacer(Modifier.size(UiTokens.hit))
                 }
-                if (searching) UiSearchField(query, { query = it }, Modifier.padding(horizontal = UiTokens.margin).padding(bottom = Space.sm), placeholder = "Search chats")
                 if (nav != null && !searching) DrawerShortcuts(nav, page, desktopRow, prefs, close)
                 Column(
                     Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.gap)
@@ -359,13 +353,13 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                         if (nav != null) DrawerRow(false) { UiRow("All Chats", copy = false, compact = true, chevron = true, leading = { Icon(Icons.Rounded.History, null, Modifier.size(UiTokens.compactMark), tint = p.secondary) }) { close(); nav.page("chats") } }
                     }
                 }
-                if (nav != null) DrawerFoot(page, nav, close)
+                if (nav != null) DrawerFoot(page, nav, query, { query = it }, close)
             }
             // One menu button stays at the top bar's left spot until the drawer's right edge reaches it, then rides inside the header.
             val marginPx = with(density) { UiTokens.margin.toPx() }
             val hitPx = with(density) { UiTokens.hit.toPx() }
             val closedY = with(density) { MENU_TOP.toPx() }
-            val openY = with(density) { (8.dp + UiTokens.gap).toPx() }
+            val openY = with(density) { (Space.sm + UiTokens.gap).toPx() }
             Box(
                 Modifier.statusBarsPadding().graphicsLayer {
                     val progress = (1f + slide.value).coerceIn(0f, 1f)
@@ -437,11 +431,11 @@ private fun DrawerShortcuts(nav: SessionNav, page: String?, desktopRow: Boolean,
     var quitAsk by remember { mutableStateOf(false) }
     if (quitAsk) QuitDialog { quitAsk = false }
     val tiles = if (edit) all else all.filter { it.id in shown }
-    val tileEdge = if (p.content.red < 0.5f) UiTokens.sheetBorder else p.separator
+    val tileEdge = p.edge
     Row(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin), verticalAlignment = Alignment.CenterVertically) {
         Text("Shortcuts", Modifier.weight(1f), style = UiTokens.footnote, color = p.secondary)
         Box(
-            Modifier.heightIn(min = UiTokens.hit).clip(RoundedCornerShape(50)).clickable(role = Role.Button) { edit = !edit }.padding(horizontal = 12.dp),
+            Modifier.heightIn(min = UiTokens.hit).clip(Corners.pill).clickable(role = Role.Button) { edit = !edit }.padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center,
         ) { Text(if (edit) "Done" else "Customize", style = UiTokens.footnote, color = p.accent) }
     }
@@ -476,13 +470,18 @@ private fun DrawerShortcuts(nav: SessionNav, page: String?, desktopRow: Boolean,
     }
 }
 
-/** The foot of the drawer, pinned under the list: New Chat (the main action), then Settings in the last row. */
+/** The foot of the drawer, in reach of the thumb: Settings, the search field and New Chat (the main action, the one filled button). */
 @Composable
-private fun DrawerFoot(page: String?, nav: SessionNav, close: () -> Unit) {
+private fun DrawerFoot(page: String?, nav: SessionNav, query: String, onQuery: (String) -> Unit, close: () -> Unit) {
     val p = uiPaletteOf()
-    Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.gap)) {
-        DrawerRow(false) { UiRow("New Chat", copy = false, compact = true, leading = { Icon(Icons.Rounded.Add, null, Modifier.size(UiTokens.compactMark), tint = p.accent) }) { close(); nav.newChat() } }
-        DrawerRow(page == "settings") { UiRow("Settings", copy = false, compact = true, leading = { Icon(Icons.Rounded.Settings, null, Modifier.size(UiTokens.compactMark), tint = if (page == "settings") p.accent else p.secondary) }) { close(); if (page != "settings") nav.page("settings") } }
+    Row(Modifier.fillMaxWidth().padding(UiTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+        UiIconButton(Icons.Rounded.Settings, "Settings", { close(); if (page != "settings") nav.page("settings") }, tint = if (page == "settings") p.accent else null)
+        UiSearchField(query, onQuery, Modifier.weight(1f), placeholder = "Search")
+        Box(
+            Modifier.pressScale().size(UiTokens.hit).uiButtonSurface(RoundedCornerShape(UiTokens.buttonRadius), accent = true)
+                .clickable(role = Role.Button) { close(); nav.newChat() }.semantics { contentDescription = "New Chat" },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.Edit, null, Modifier.size(20.dp), tint = p.accentText) }
     }
 }
 
@@ -495,7 +494,7 @@ private fun DrawerClose(title: String, armed: Boolean, onClick: () -> Unit) {
     val p = uiPaletteOf()
     val ink by androidx.compose.animation.animateColorAsState(if (armed) MaterialTheme.colorScheme.error else p.secondary, UiMotion.fade(), label = "closeInk")
     Box(
-        Modifier.pressScale().heightIn(min = UiTokens.hit).widthIn(min = UiTokens.hit).clip(RoundedCornerShape(50))
+        Modifier.pressScale().heightIn(min = UiTokens.hit).widthIn(min = UiTokens.hit).clip(Corners.pill)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = if (armed) "Tap again to close $title" else "Close $title" },
         contentAlignment = Alignment.Center,
@@ -536,11 +535,10 @@ private fun FadeText(text: String, key: String, active: Boolean, modifier: Modif
     var shown by remember { mutableStateOf(memory.words[key] ?: text) }
     androidx.compose.runtime.LaunchedEffect(text) { shown = text }
     if (active) androidx.compose.runtime.SideEffect { memory.words[key] = text }
-    val inSpec = UiMotion.fade<Float>()
-    val outSpec = UiMotion.fade<Float>()
+    val swap = UiMotion.swap()
     androidx.compose.animation.AnimatedContent(
         shown, modifier, label = "fadeText",
-        transitionSpec = { androidx.compose.animation.fadeIn(inSpec) togetherWith androidx.compose.animation.fadeOut(outSpec) using androidx.compose.animation.SizeTransform(clip = false) },
+        transitionSpec = { swap },
     ) { content(it) }
 }
 

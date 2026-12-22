@@ -115,10 +115,9 @@ fun UiUsageButton(usage: Usage?, onClick: () -> Unit) {
     val color = if (percent >= GLASS_USAGE_HIGH) MaterialTheme.colorScheme.error else p.label
     val fill by androidx.compose.animation.core.animateFloatAsState((percent / 100f).coerceIn(0f, 1f), UiMotion.settle(), label = "usageFill")
     val outline = with(androidx.compose.ui.platform.LocalDensity.current) { 1.5.dp.toPx() }
-    val shape = RoundedCornerShape(12.dp)
-    val stroke = if (p.content.red < 0.5f) UiTokens.sheetBorder else p.separator
+    val shape = RoundedCornerShape(UiTokens.buttonRadius)
     Box(
-        Modifier.pressScale().size(UiTokens.hit).clip(shape).background(p.group, shape).border(1.dp, stroke, shape).clickable(role = Role.Button, onClick = onClick)
+        Modifier.pressScale().size(UiTokens.hit).clip(shape).background(p.control, shape).clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = first?.let { "Usage: ${it.label} ${percent.toInt()} %" } ?: "Usage" },
         contentAlignment = Alignment.Center,
     ) {
@@ -137,10 +136,7 @@ fun UiUsageButton(usage: Usage?, onClick: () -> Unit) {
             }
         }
         if (showPct && first != null) {
-            Text(
-                "${percent.toInt()}", style = UiTokens.caption2.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, fontFeatureSettings = "tnum"),
-                color = color, maxLines = 1,
-            )
+            UiCountText(percent.toInt(), UiTokens.caption2.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color)
         }
     }
 }

@@ -295,7 +295,7 @@ internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette) {
     Column(Modifier.animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // The pill grows and shrinks with its text (a new step, a new name); the count cross-fades.
         Row(
-            Modifier.pressScale(UiMotion.PRESS_PILL).animateContentSize(UiMotion.settle()).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.08f))
+            Modifier.pressScale(UiMotion.PRESS_PILL).animateContentSize(UiMotion.settle()).clip(Corners.pill).background(p.label.copy(alpha = 0.08f))
                 .clickable(role = Role.Button, onClickLabel = if (open) "Close the tool calls" else "Open the tool calls") { open = !open }
                 .heightIn(min = 40.dp).padding(horizontal = UiTokens.margin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -445,7 +445,7 @@ internal fun UiShells(shells: List<ChatItem.Tool>) {
                                 val timed = isMonitorTool(t) || t.name == "CronCreate"
                                 Text(
                                     clock,
-                                    Modifier.clip(RoundedCornerShape(50))
+                                    Modifier.clip(Corners.pill)
                                         .background((if (timed) p.accent else p.label).copy(alpha = 0.12f))
                                         .padding(horizontal = 8.dp, vertical = 2.dp),
                                     style = UiTokens.caption1.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Medium),

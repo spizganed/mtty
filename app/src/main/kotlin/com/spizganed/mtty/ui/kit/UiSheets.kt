@@ -205,10 +205,10 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, onTerminal: () -> Unit
     var text by remember(prompt) { mutableStateOf("") }
     val shape = RoundedCornerShape(UiTokens.groupRadius)
     val dark = p.content.red < 0.5f
-    val cardBg = if (dark) UiTokens.sheetSurface else p.group
-    val cardBorder = if (dark) UiTokens.sheetBorder else p.separator
+    val cardBg = p.sheet
+    val cardBorder = p.edge
     val insetBg = if (dark) p.content.copy(alpha = 0.45f) else p.content.copy(alpha = 0.7f)
-    val chipShape = RoundedCornerShape(50)
+    val chipShape = Corners.pill
     val isPermission = prompt.kind == "permission" || prompt.agent != null || prompt.tool != null || prompt.expiresAt != null
     // Optional countdown when an auto-deny timeout is armed for a subagent prompt.
     var remainingSec by remember(prompt.id, prompt.expiresAt) { mutableStateOf<Long?>(null) }

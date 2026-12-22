@@ -92,7 +92,7 @@ private fun FindBar(term: Term) {
         index = term.view.findIndex
     }
     val shape = RoundedCornerShape(14.dp)
-    val stroke = if (p.content.red < 0.5f) UiTokens.sheetBorder else p.separator
+    val stroke = p.edge
     Row(
         Modifier.fillMaxWidth().padding(Space.sm).clip(shape).background(p.group, shape).border(1.dp, stroke, shape).padding(start = UiTokens.margin),
         verticalAlignment = Alignment.CenterVertically,

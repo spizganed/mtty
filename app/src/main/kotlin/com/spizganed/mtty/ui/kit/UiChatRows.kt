@@ -196,7 +196,7 @@ internal fun UiChatRows(
     ChatTextScale {
     LazyColumn(
         Modifier.fillMaxSize().markInFrame("switch:$name", "rows in a frame (${items.size})", attached == name && items.isNotEmpty()), list,
-        contentPadding = PaddingValues(start = UiTokens.margin, end = UiTokens.margin, top = topBar + UiTokens.gap, bottom = bottomBar + UiTokens.gap),
+        contentPadding = PaddingValues(start = UiTokens.chatMargin, end = UiTokens.chatMargin, top = topBar + UiTokens.chatMargin, bottom = bottomBar + UiTokens.gap),
         verticalArrangement = Arrangement.spacedBy(UiTokens.gap),
     ) {
         items(rows, key = { it.key }, contentType = { if (it.key in runs) "toolRun" else it::class }) { item ->
@@ -322,7 +322,7 @@ internal fun UiChatItem(
                 // The reaction of the agent hangs from the lower edge of the bubble, near its right corner, as WhatsApp and Slack
                 // show it. It covers only the edge padding of the bubble, never the text, also on a bubble of one short word.
                 if (text.isNotBlank()) Box(Modifier.padding(bottom = if (reaction != null) REACTION_DROP else 0.dp)) {
-                    Box(Modifier.widthIn(max = 300.dp).popIn(popped).clip20().background(p.accent.copy(alpha = UiTokens.FILL)).animateContentSize(UiMotion.settle())) {
+                    Box(Modifier.widthIn(max = 300.dp).popIn(popped).clip20().background(p.bubble).animateContentSize(UiMotion.settle())) {
                         SelectionContainer {
                             Text(
                                 text, Modifier.padding(horizontal = UiTokens.margin, vertical = 10.dp),
@@ -360,9 +360,9 @@ internal fun UiChatItem(
         is ChatItem.Reply -> splitReaction(item.text).takeIf { it.first != null && it.second.isBlank() }?.let { (r, _) ->
             // A quick reaction of the agent: a small pill under your bubble, on its side.
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                Text(r!!, Modifier.popIn(popped).clip(RoundedCornerShape(50)).background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.gap, vertical = 4.dp), style = UiTokens.body)
+                Text(r!!, Modifier.popIn(popped).clip(Corners.pill).background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.gap, vertical = 4.dp), style = UiTokens.body)
             }
-        } ?: Column(Modifier.fillMaxWidth(LocalCardWidth.current), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        } ?: Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // A quick reaction before the text sits on your message, not in this bubble.
             val body = splitReaction(item.text).second
             // A streaming reply shows at a steady pace (smoothReveal), for every agent; the final reply finishes it.
@@ -372,8 +372,8 @@ internal fun UiChatItem(
             val parts = remember(shown) { replyParts(shown) }
             parts.forEachIndexed { i, part -> when (part) {
                 is ReplyPart.Pictures -> Box(Modifier.popIn(popped)) { UiImageRow(part.srcs, mttyd, start = true) }
-                // The bubble is as wide as its text, up to the column (a code block or a table fills it).
-                is ReplyPart.Text -> Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp)) {
+                // Plain: the text gets the whole width. Bubble: as wide as its text (Settings, Appearance, Replies).
+                is ReplyPart.Text -> Box(Modifier.popIn(popped).then(if (AppTheme.replyStyle == ReplyStyle.Bubble) Modifier.clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp) else Modifier)) {
                     // Inline code, file names and links take the accent,. The Glass theme keeps `primary` neutral for controls.
                     // Remember the scheme: a new one on each recomposition rebuilt every reply on each key, keyboard frame and tool call.
                     // One scheme while the theme and accent stay.
@@ -389,7 +389,7 @@ internal fun UiChatItem(
                 }
             } }
             // The copy button and the time, under a finished reply.
-            if (item.id != "live") Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (item.id != "live") Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 UiCopy(body, p)
                 UiReadAloud(item.key, body, p, readAloud)
                 item.ts?.let { Text(formatTime(it), style = UiTokens.caption1, color = p.secondary) }
@@ -500,8 +500,8 @@ private fun androidx.compose.foundation.layout.BoxScope.ReactionMark(reaction: S
     val pop = remember(key) { ChatMotionMemory.firstPop(session, key) }
     Text(
         reaction,
-        Modifier.align(Alignment.BottomEnd).offset(x = -UiTokens.margin, y = REACTION_DROP).popIn(pop).clip(RoundedCornerShape(50))
-            .background(p.group).border(1.dp, p.content, RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 2.dp)
+        Modifier.align(Alignment.BottomEnd).offset(x = -UiTokens.margin, y = REACTION_DROP).popIn(pop).clip(Corners.pill)
+            .background(p.group).border(1.dp, p.content, Corners.pill).padding(horizontal = 6.dp, vertical = 2.dp)
             .semantics { contentDescription = "The agent reacted $reaction" },
         style = UiTokens.subhead,
     )

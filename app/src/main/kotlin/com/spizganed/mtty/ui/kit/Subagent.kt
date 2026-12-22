@@ -265,7 +265,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
             longTick++
         }
         val shells = remember(all, subSession, longTick) { backgroundTasks(all, subSession) }
-        val pillShape = RoundedCornerShape(50)
+        val pillShape = Corners.pill
         val pillBorder = p.separator
         androidx.compose.runtime.CompositionLocalProvider(LocalCardWidth provides 1f) {
         Box(Modifier.fillMaxSize().background(p.content)) {

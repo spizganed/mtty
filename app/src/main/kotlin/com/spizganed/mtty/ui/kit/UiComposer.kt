@@ -11,6 +11,15 @@ import com.spizganed.mtty.platform.*
 
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PanTool
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.Code
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -145,14 +154,14 @@ internal fun UiComposer(
         val sendShown = draft.isNotBlank() || attachments.isNotEmpty() || busy
         val waveShown = voiceOn && !sendShown && session?.ready == true
         val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
-        Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(UiTokens.groupRadius)).padding(4.dp)) {
+        Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(UiTokens.composerRadius)).padding(COMPOSER_PAD)) {
             Box(
                 Modifier.fillMaxWidth().heightIn(min = 44.dp)
                     .clickable(remember { MutableInteractionSource() }, null) { focusRequester.requestFocus() }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 12.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (draft.isEmpty()) Text(if (session?.external == true) OUTSIDE_LABEL else "Message...", style = UiTokens.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (draft.isEmpty()) Text(if (session?.external == true) OUTSIDE_LABEL else if (commands.isNotEmpty()) "Type / for commands" else "Message...", style = UiTokens.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicTextField(
                     draft, { draft = it },
                     Modifier.fillMaxWidth().focusRequester(focusRequester).semantics { contentDescription = "Message" },
@@ -160,31 +169,24 @@ internal fun UiComposer(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                 )
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            var attachSpin by remember { mutableStateOf(0) }
-            val reduced = Motion.reduced()
-            val attachAngle = androidx.compose.animation.core.animateFloatAsState(if (reduced) 0f else attachSpin * 90f, UiMotion.settle(), label = "attachTurn")
-            Box(
-                Modifier.pressScale().size(BOX_BUTTON).clip(CircleShape).clickable(role = Role.Button) { attachSpin++; pick() }.semantics { contentDescription = "Attach a file" },
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Add, null, Modifier.size(22.dp).graphicsLayer { rotationZ = attachAngle.value }, tint = p.secondary) }
-            // The model pill: the model, the effort, then the permission mode in a colour (bypass red).
-            // The rest of the row: the pill sits at its start, so a long model name ends in "…" only when the row is full.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+            UiAttachButton(pick) { if (commands.isNotEmpty()) UiMenuItem("Commands", Icons.Rounded.Code) { it(); draft = "/"; focusRequester.requestFocus() } }
+            // The permission mode of the chat: one round icon, so the model pill has the room. The sheet of the pill changes it.
+            session?.mode?.let { m -> PERMISSION_MODES.firstOrNull { it.first == m }?.second?.let { label ->
+                ComposerButton("Permission mode: $label", onOpenModel) { Icon(modeIcon(m), null, Modifier.size(20.dp), tint = if (m == "bypassPermissions") p.accent else p.secondary) }
+            } }
+            // The model pill sits at the start of the free room, so a long model name ends in "…" only when the row is full.
             Box(Modifier.weight(1f)) { androidx.compose.animation.AnimatedVisibility(
                 modelLabel != null,
                 enter = fadeIn(UiMotion.fade()) + scaleIn(UiMotion.settle(), initialScale = 0.9f), exit = fadeOut(UiMotion.fade()),
             ) {
-                val modeName = session?.mode?.let { m -> PERMISSION_MODES.firstOrNull { it.first == m }?.second }
-                val modeInk = if (session?.mode == "bypassPermissions") MaterialTheme.colorScheme.error else p.accentText
                 ModelAgentPill(
                     harness = session?.window, name = modelLabel.orEmpty(), effort = usage?.effort,
-                    label = "Change agent, model or effort", maxWidth = Dp.Infinity,
-                    suffix = modeName?.let { androidx.compose.ui.text.AnnotatedString(it, androidx.compose.ui.text.SpanStyle(color = modeInk)) },
-                    onClick = onOpenModel,
+                    label = "Change agent, model or effort", maxWidth = Dp.Infinity, onClick = onOpenModel,
                 )
             } }
             if (voiceOn) Box(
-                Modifier.pressScale().size(BOX_BUTTON).clip(CircleShape).clickable(role = Role.Button, enabled = session?.ready == true) {
+                Modifier.pressScale().size(UiTokens.composerButton).clip(Corners.pill).clickable(role = Role.Button, enabled = session?.ready == true) {
                     when {
                         listening -> dictation.stop()
                         !dictation.available -> android.widget.Toast.makeText(context, "No speech service on this phone", android.widget.Toast.LENGTH_SHORT).show()
@@ -196,7 +198,7 @@ internal fun UiComposer(
             ) {
                 // While it listens: an accent disc behind the mic that grows with the voice.
                 val pulse by androidx.compose.animation.core.animateFloatAsState(if (listening) 0.7f + 0.5f * voiceLevel else 0f, UiMotion.fade(), label = "voice")
-                if (listening) Box(Modifier.size(BOX_BUTTON).graphicsLayer { scaleX = pulse; scaleY = pulse; alpha = if (pulse > 0f) 1f else 0f }.clip(CircleShape).background(p.accent.copy(alpha = 0.25f)))
+                if (listening) Box(Modifier.size(UiTokens.composerButton).graphicsLayer { scaleX = pulse; scaleY = pulse; alpha = if (pulse > 0f) 1f else 0f }.clip(CircleShape).background(p.accent.copy(alpha = 0.25f)))
                 Icon(Icons.Rounded.Mic, null, Modifier.size(20.dp), tint = if (listening) p.accent else p.secondary)
             }
             // Voice mode, as the Claude app has it: the wave button sits where Send is while the box is empty.
@@ -206,7 +208,7 @@ internal fun UiComposer(
                 exit = scaleOut(UiMotion.fade(), targetScale = 0.6f) + fadeOut(UiMotion.fade()) + androidx.compose.animation.shrinkHorizontally(UiMotion.settle()),
             ) {
                 Box(
-                    Modifier.padding(1.dp).pressScale().size(36.dp).uiButtonSurface(CircleShape, accent = true)
+                    Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(Corners.pill, accent = true)
                         .clickable(role = Role.Button) {
                             when {
                                 !dictation.available -> android.widget.Toast.makeText(context, "No speech service on this phone", android.widget.Toast.LENGTH_SHORT).show()
@@ -225,8 +227,8 @@ internal fun UiComposer(
                 // While the agent works and the box is empty the button stops the turn (a square); with text it sends.
                 val stop = draft.isBlank() && attachments.isEmpty() && busy
                 Box(
-                    // Send is the accent (act now); Stop is red (it ends the turn). Both use the unified glass button surface.
-                    Modifier.padding(1.dp).pressScale().size(36.dp).uiButtonSurface(CircleShape, accent = true, tint = if (stop) MaterialTheme.colorScheme.error else null)
+                    // Send is the accent (act now); Stop is red (it ends the turn).
+                    Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(Corners.pill, accent = true, tint = if (stop) MaterialTheme.colorScheme.error else null)
                         .clickable(role = Role.Button) {
                             if (stop) mttyd.send("stop") else {
                                 // A message for a working agent waits in the queue; otherwise the bubble shows at once, with its
@@ -263,17 +265,17 @@ internal fun UiComposer(
 }
 
 /**
- * The file picker of a message box. It takes many files; each goes to mttyd as `upload` (tagged [to]) and comes back as
+ * The pickers of a message box: the system file list, the photo picker and the camera. Each takes many files (the camera one); each goes to mttyd as `upload` (tagged [to]) and comes back as
  * `uploaded` with its path. mttyd pastes an image as an image. [onPending] counts the files on their way: +n at the pick,
  * -1 for a file that could not be read. The `uploaded` reply ends the rest.
  */
 @Composable
-internal fun rememberAttachPicker(mttyd: Mttyd, to: String? = null, onPending: (Int) -> Unit = {}): () -> Unit {
+internal fun rememberAttachPicker(mttyd: Mttyd, to: String? = null, onPending: (Int) -> Unit = {}): AttachPick {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val pending by androidx.compose.runtime.rememberUpdatedState(onPending)
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+    fun attach(uris: List<Uri>) {
+        if (uris.isEmpty()) return
         pending(uris.size)
         // Uploads run off the main thread. Images <= 20 MB are optimized first; all other files stream directly up to 512 MB.
         scope.launch {
@@ -312,7 +314,23 @@ internal fun rememberAttachPicker(mttyd: Mttyd, to: String? = null, onPending: (
             }
         }
     }
-    return remember(launcher) { { launcher.launch(arrayOf("*/*")) } }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { attach(it) }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { attach(it) }
+    // The camera app writes into our cache. The path is saved: Android can stop mtty while the camera is in front.
+    var shot by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> shot?.let { if (ok) attach(listOf(Uri.parse(it))) }; shot = null }
+    return remember(files, photos, camera) {
+        AttachPick(
+            files = { files.launch(arrayOf("*/*")) },
+            photos = { photos.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+            camera = {
+                val dir = java.io.File(context.cacheDir, "share").apply { mkdirs() }
+                val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.share", java.io.File(dir, "photo-${System.currentTimeMillis()}.jpg"))
+                shot = uri.toString()
+                runCatching { camera.launch(uri) }.onFailure { android.widget.Toast.makeText(context, "No camera app on this phone", android.widget.Toast.LENGTH_SHORT).show() }
+            },
+        )
+    }
 }
 
 /** The chips of the files attached to a message box: an image as a thumbnail, another file as a pill. The X removes it. */
@@ -346,8 +364,55 @@ private fun UiAttachedImage(path: String, mttyd: Mttyd, onOpen: (() -> Unit)?, o
     }
 }
 
-/** Ours: a round button in the message box. */
-private val BOX_BUTTON = 38.dp
+/** From the + to the top of a message box with one line in its field. */
+private val ATTACH_LIFT = 52.dp
+
+/** The space between the edge of the message box and what is in it. */
+internal val COMPOSER_PAD = 10.dp
+
+/** A small button in a message box: an icon with no fill. */
+@Composable
+internal fun ComposerButton(label: String, onClick: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) {
+    Box(
+        Modifier.pressScale().size(UiTokens.composerButton).clip(Corners.pill)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+/** The mark of a permission mode ([PERMISSION_MODES]) in the message box. */
+private fun modeIcon(mode: String) = when (mode) {
+    "bypassPermissions" -> Icons.Rounded.WarningAmber
+    "acceptEdits" -> Icons.Rounded.Edit
+    "plan" -> Icons.Rounded.Checklist
+    "auto" -> Icons.Rounded.AutoAwesome
+    else -> Icons.Rounded.PanTool
+}
+
+/**
+ * The + of a message box: a menu over the button with Camera, Photos and Files, then the [more] items of the caller after a line.
+ * [busy]: files on their way; the button spins and takes no tap.
+ */
+@Composable
+internal fun UiAttachButton(pick: AttachPick, enabled: Boolean = true, busy: Boolean = false, more: (@Composable androidx.compose.foundation.layout.ColumnScope.(close: () -> Unit) -> Unit)? = null) {
+    val p = uiPalette()
+    var open by remember { mutableStateOf(false) }
+    Box {
+        ComposerButton(if (busy) "Attaching files" else "Attach", { open = true }, enabled && !busy) {
+            if (busy) WorkingSpinner(18) else Icon(Icons.Rounded.Add, null, Modifier.size(UiTokens.barIcon), tint = p.secondary)
+        }
+        // The offset lifts the menu over the field, so it stands on the message box.
+        UiDropdownMenu(open, { open = false }, offset = androidx.compose.ui.unit.DpOffset(0.dp, ATTACH_LIFT)) {
+            UiMenuItem("Camera", Icons.Rounded.PhotoCamera) { open = false; pick.camera() }
+            UiMenuItem("Photos", Icons.Rounded.Image) { open = false; pick.photos() }
+            UiMenuItem("Files", Icons.Rounded.UploadFile) { open = false; pick.files() }
+            more?.invoke(this) { open = false }
+        }
+    }
+}
+
+/** The ways to attach something to a message ([rememberAttachPicker]). */
+internal class AttachPick(val files: () -> Unit, val photos: () -> Unit, val camera: () -> Unit)
 
 /** Reads at most [max] bytes (readNBytes needs Android 13). */
 private fun java.io.InputStream.readBounded(max: Int): ByteArray {
