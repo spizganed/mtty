@@ -25,11 +25,23 @@ pub fn parse_plan_usage(j: &Value) -> Option<Value> {
     if five.is_none() && seven.is_none() {
         return None;
     }
-    let windows: Vec<Value> = [("seven_day_opus", "Opus"), ("seven_day_sonnet", "Sonnet")].iter().filter_map(|(k, name)| {
+    let mut windows: Vec<Value> = [("seven_day_opus", "Opus"), ("seven_day_sonnet", "Sonnet")].iter().filter_map(|(k, name)| {
         let mut w = window_of(&j[*k])?;
         w["label"] = json!(format!("{name} (7 days)"));
         Some(w)
     }).collect();
+    // The weekly limit of one model (Fable) comes only as a row of `limits`.
+    for l in j["limits"].as_array().into_iter().flatten().filter(|l| l["kind"] == "weekly_scoped") {
+        let Some(name) = l["scope"]["model"]["display_name"].as_str() else { continue };
+        let label = json!(format!("{name} (7 days)"));
+        if windows.iter().any(|w| w["label"] == label) {
+            continue;
+        }
+        if let Some(mut w) = window_of(&json!({ "utilization": l["percent"], "resets_at": l["resets_at"] })) {
+            w["label"] = label;
+            windows.push(w);
+        }
+    }
     Some(json!({ "fiveHour": five, "sevenDay": seven, "windows": windows }))
 }
 
@@ -89,18 +101,16 @@ pub fn pick_limits(base: &Value, base_at: i64, poll: Option<&PollView>) -> Value
     json!({ "fiveHour": or("fiveHour"), "sevenDay": or("sevenDay") })
 }
 
-/// `usage` with the newest limits (see `pick_limits`). The model windows of the poll join the ones that it has.
+/// `usage` with the newest limits (see `pick_limits`). The model windows of the poll join the ones that it has, also when the
+/// status line is newer: it never has them.
 pub fn overlay_usage(usage: &Value, base_at: i64, poll: Option<&PollView>) -> Value {
     if usage.is_null() {
         return Value::Null;
     }
     let base = json!({ "fiveHour": usage["fiveHour"], "sevenDay": usage["sevenDay"] });
     let l = pick_limits(&base, base_at, poll);
-    if l["fiveHour"] == usage["fiveHour"] && l["sevenDay"] == usage["sevenDay"] {
-        return usage.clone();
-    }
     let have = usage["windows"].as_array().cloned().unwrap_or_default();
-    let extra: Vec<Value> = poll.and_then(|p| p.data).and_then(|d| d["windows"].as_array()).map(Vec::as_slice).unwrap_or(&[]).iter().filter(|w| !have.iter().any(|o| o["label"] == w["label"])).cloned().collect();
+    let extra: Vec<Value> = poll.filter(|p| !p.stale).and_then(|p| p.data).and_then(|d| d["windows"].as_array()).map(Vec::as_slice).unwrap_or(&[]).iter().filter(|w| !have.iter().any(|o| o["label"] == w["label"])).cloned().collect();
     let mut out = usage.clone();
     out["fiveHour"] = l["fiveHour"].clone();
     out["sevenDay"] = l["sevenDay"].clone();
@@ -149,6 +159,15 @@ mod tests {
         assert_eq!(p["fiveHour"]["resets_at"], json!(parse_ts("2026-11-17T14:29:59.899272+00:00").unwrap() / 1000));
         assert_eq!(p["sevenDay"]["used_percentage"], json!(77.5));
         assert_eq!(p["windows"].as_array().unwrap().iter().map(|w| w["label"].clone()).collect::<Vec<_>>(), vec![json!("Sonnet (7 days)")]);
+    }
+
+    #[test]
+    fn a_model_limit_comes_from_the_limits_list() {
+        let mut j = api();
+        let row = |kind: &str, scope: Value| json!({ "kind": kind, "percent": 10, "resets_at": "2026-11-21T02:59:59+00:00", "scope": scope });
+        j["limits"] = json!([row("weekly_all", Value::Null), row("weekly_scoped", json!({ "model": { "display_name": "Fable" } })), row("weekly_scoped", json!({ "model": { "display_name": "Sonnet" } })), row("weekly_scoped", Value::Null)]);
+        let w = parse_plan_usage(&j).unwrap()["windows"].clone();
+        assert_eq!(w.as_array().unwrap().iter().map(|w| (w["label"].clone(), w["used_percentage"].clone())).collect::<Vec<_>>(), vec![(json!("Sonnet (7 days)"), json!(12)), (json!("Fable (7 days)"), json!(10))]);
     }
 
     #[test]
@@ -216,7 +235,8 @@ mod tests {
         let o = overlay_usage(&u, 1000, Some(&poll));
         assert_eq!(o["fiveHour"]["used_percentage"], json!(76));
         assert_eq!(o["windows"].as_array().unwrap().iter().map(|w| w["label"].clone()).collect::<Vec<_>>(), vec![json!("Fable (7 days)"), json!("Sonnet (7 days)")]);
-        assert_eq!(overlay_usage(&u, 3000, Some(&poll)), u);
+        let newer = overlay_usage(&u, 3000, Some(&poll));
+        assert_eq!((&newer["fiveHour"], &newer["windows"]), (&Value::Null, &o["windows"]));
         assert_eq!(overlay_usage(&Value::Null, 0, Some(&poll)), Value::Null);
         assert_eq!(overlay_usage(&o, 1000, Some(&poll)), o);
     }
