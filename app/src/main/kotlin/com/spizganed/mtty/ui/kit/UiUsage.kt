@@ -33,6 +33,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.semantics.heading
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -146,7 +149,7 @@ fun UiUsageButton(usage: Usage?, onClick: () -> Unit) {
  * and a bar. The cost and the tokens follow when the harness reports them. Back is the system Back.
  */
 @Composable
-fun UiUsage(usage: Usage?, chat: String, window: String? = null, history: UsageHistory? = null, onClose: (() -> Unit)? = null, onSummarize: (() -> Unit)? = null) {
+fun UiUsage(usage: Usage?, chat: String, window: String? = null, history: UsageHistory? = null, onClose: (() -> Unit)? = null, onSummarize: (() -> Unit)? = null, sheet: Boolean = false) {
     val p = uiPaletteOf()
     // The structure (which bars, their order) does not change with the clock: the 1 s tick lives in [UsageLive].
     val now = System.currentTimeMillis() / 1000
@@ -170,8 +173,8 @@ fun UiUsage(usage: Usage?, chat: String, window: String? = null, history: UsageH
     var editing by remember { androidx.compose.runtime.mutableStateOf(false) }
     val showPct = rememberClockPct()
     // [onClose]: the terminal screen shows this screen in its own window: the back arrow closes it. In the Glass chat the arrow is the system Back.
-    UiPage(
-        "Usage", subtitle = listOfNotNull(chat.ifBlank { null }, usage?.model).joinToString(" · ").ifBlank { null },
+    UsageFrame(
+        sheet, "Usage", subtitle = listOfNotNull(chat.ifBlank { null }, usage?.model).joinToString(" · ").ifBlank { null },
         onBack = onClose,
         actions = {
             if (bars.size > 1) UiIconButton(
@@ -302,6 +305,23 @@ fun UiUsage(usage: Usage?, chat: String, window: String? = null, history: UsageH
                 }
             }
         }
+    }
+}
+
+/** Over a chat the usage is a [sheet]: the chat stays under it. Over the terminal it is a page of its own window. */
+@Composable
+private fun UsageFrame(sheet: Boolean, title: String, subtitle: String?, onBack: (() -> Unit)?, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    if (!sheet) { UiPage(title, subtitle = subtitle, onBack = onBack, actions = actions, content = content); return }
+    val p = uiPaletteOf()
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.gap).padding(bottom = UiTokens.margin)) {
+        Row(Modifier.fillMaxWidth().padding(start = UiTokens.gap, bottom = UiTokens.gap), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, Modifier.semantics { heading() }, style = UiTokens.title2, color = p.label)
+                subtitle?.let { Text(it, style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+            }
+            actions()
+        }
+        content()
     }
 }
 

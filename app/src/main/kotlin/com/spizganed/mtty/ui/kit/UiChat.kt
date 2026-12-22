@@ -165,11 +165,9 @@ fun UiChat(
     // A send to a large chat whose prompt cache expired asks first (ColdCacheDialog). The answer holds for this expiry.
     var coldResume by remember { mutableStateOf<ColdResume?>(null) }
     var coldAsked by remember(name) { mutableStateOf<Long?>(null) }
-    androidx.activity.compose.BackHandler(enabled = usageOpen) { usageOpen = false }
     // The plan usage comes from mttyd's poll: ask for a fresh answer when the screen opens.
     LaunchedEffect(usageOpen) { if (usageOpen) { mttyd.send("usage-refresh"); mttyd.send("usage-history", "days" to USAGE_HISTORY_DAYS) } }
 
-    // Usage is a screen of its own: a push over the chat, with the same motion as every Glass push.
     val reducedMotion = Motion.reduced()
     // LocalOpenImage and LocalUriHandler are static locals: a new value composes all of the content again. Both stay one object.
     val openImage = remember { { src: String -> viewing = src } }
@@ -179,13 +177,8 @@ fun UiChat(
     // drawer (no session switch), so it has no swipe.
     val drawerOpen = remember { mutableStateOf(false) }
     traceEnd()
-    androidx.compose.animation.AnimatedContent(usageOpen, transitionSpec = { UiMotion.push(forward = targetState, reducedMotion) }, label = "usagePush") { showUsage ->
-    if (usageOpen || voiceMode || subagentOpen != null) CoversBottomBar()
-    if (showUsage) UiUsage(
-        usage, session?.title?.ifBlank { null } ?: name, window = session?.window,
-        history = mttyd.usageHistory.collectAsState().value,
-        onSummarize = summarize?.let { go -> { usageOpen = false; go() } },
-    ) else
+    if (voiceMode || subagentOpen != null) CoversBottomBar()
+    Box(Modifier.fillMaxSize()) {
     // A path in a reply opens the file viewer (rememberFileLinks).
     CompositionLocalProvider(LocalMttyd provides mttyd, LocalOpenImage provides openImage, androidx.compose.ui.platform.LocalUriHandler provides rememberFileLinks(mttyd, session?.path), LocalDrawerOpen provides drawerOpen) {
     // The keyboard shrinks the whole screen, so the height of the bars does not change while it opens.
@@ -431,6 +424,14 @@ fun UiChat(
                 agents = mttyd.agentSetup.agents.collectAsState().value, onMove = { h -> modelOpen = false; moveTo(h, items) },
                 focus = modelFocus,
             ) { modelOpen = false }
+        }
+        // The usage lies over the chat, as every quick look: the chat stays where it is.
+        UiSheet(usageOpen, onDismiss = { usageOpen = false }) { _ ->
+            UiUsage(
+                usage, session?.title?.ifBlank { null } ?: name, window = session?.window,
+                history = mttyd.usageHistory.collectAsState().value,
+                onSummarize = summarize?.let { go -> { usageOpen = false; go() } }, sheet = true,
+            )
         }
         traceEnd()
     }

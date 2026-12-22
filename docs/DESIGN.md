@@ -44,6 +44,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - The bottom bar (`UiBottomBar`) is off by default (Settings, Look). The keyboard, Settings, sheets and full screens hide it (`CoversBottomBar`).
 - A chat has no Terminal button: the terminal is a shortcut of the drawer.
 - The top of a chat (`UiSessionTop`): menu, title with agent and folder, then usage, servers, helpers and More. Servers show only when there are any. The helpers button shows once every helper is done: while one works, the team pill takes its place.
+- One screen where possible: the chat stays, and a quick look (usage, model, servers, helpers, folder) is a sheet over it (`UiSheet`). Only a long page (Settings, the file viewer) is a screen of its own.
 - The message box: the field, then + (`UiAttachButton`), the permission mode as an icon, the model pill, the mic, Send.
 
 ## Settings
