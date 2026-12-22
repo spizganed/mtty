@@ -66,8 +66,8 @@ fn claude_last_reply(file: &Path, max: usize) -> Option<String> {
     text
 }
 
-/// Who started the last turn of a Claude Code transcript: 'task-notification' for a finished background task or
-/// subagent, 'human' for a message of the user.
+/// Who started the last turn of a Claude Code transcript: 'task-done' for a finished background task or subagent,
+/// 'task-notification' for a monitor event, 'human' for a message of the user.
 fn claude_turn_origin(file: &Path) -> Option<String> {
     let mut kind = None;
     each_line_back(file, &mut |line| {
@@ -80,6 +80,10 @@ fn claude_turn_origin(file: &Path) -> Option<String> {
         }
         if e["type"] == "attachment" && e.pointer("/attachment/type").and_then(Value::as_str) == Some("queued_command") {
             let a = &e["attachment"];
+            if a["prompt"].as_str().is_some_and(|s| s.contains("<task-notification>") && s.contains("<status>")) {
+                kind = Some("task-done".into());
+                return true;
+            }
             kind = Some(a.pointer("/origin/kind").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| if a["commandMode"] == "task-notification" { "task-notification".into() } else { "human".into() }));
             return true;
         }
@@ -89,6 +93,11 @@ fn claude_turn_origin(file: &Path) -> Option<String> {
         let c = e.pointer("/message/content");
         if c.and_then(Value::as_array).is_some_and(|a| a.iter().any(|b| b["type"] == "tool_result")) {
             return false;
+        }
+        // A background task that ended has a status; a monitor event has none.
+        if c.and_then(Value::as_str).is_some_and(|s| s.starts_with("<task-notification>") && s.contains("<status>")) {
+            kind = Some("task-done".into());
+            return true;
         }
         kind = Some(e.pointer("/origin/kind").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| if c.and_then(Value::as_str).is_some_and(|s| s.starts_with("<task-notification>")) { "task-notification".into() } else { "human".into() }));
         true
@@ -138,6 +147,26 @@ pub(super) async fn expire_subagent_permissions(hub: &Arc<Hub>, now: u64) -> Vec
     expired
 }
 
+/// A turn that ended: its alert, the reply of the stream or the transcript to read it from, the helpers that still work, and
+/// whether a queued message comes next.
+struct Ended {
+    name: String,
+    alert: Value,
+    reply: Option<String>,
+    transcript: Option<std::path::PathBuf>,
+    helpers: u64,
+    more: bool,
+}
+
+/// Whether the end of a turn is news for the user, by what started it ([claude_turn_origin]).
+fn worth_an_alert(origin: Option<&str>, helpers: u64) -> bool {
+    match origin {
+        Some("task-notification") => false,
+        Some("task-done") => helpers == 0,
+        _ => true,
+    }
+}
+
 /// One look at all sessions. Returns true while an agent works.
 async fn look(hub: &Arc<Hub>) -> bool {
     expire_subagent_permissions(hub, now_ms()).await;
@@ -145,8 +174,7 @@ async fn look(hub: &Arc<Hub>) -> bool {
     let clients: Vec<crate::Sender> = hub.clients.lock().await.values().cloned().collect();
     let names: HashSet<String> = all.iter().filter_map(|s| s["name"].as_str().map(str::to_string)).collect();
     let mut drains = vec![];
-    // (session, alert, the reply of the stream, the transcript to read the reply from)
-    let mut done: Vec<(String, Value, Option<String>, Option<std::path::PathBuf>)> = vec![];
+    let mut done: Vec<Ended> = vec![];
     {
         let mut g = lock(hub);
         // A session that is not listed has no start time: its reader reads nothing until the list names it again.
@@ -206,9 +234,16 @@ async fn look(hub: &Arc<Hub>) -> bool {
                 };
                 let title = s["title"].as_str().unwrap_or("").trim_start_matches(|c: char| !c.is_alphanumeric()).trim_start().to_string();
                 let base = path.rsplit('/').next().unwrap_or(&path);
-                let a = json!({ "session": name, "kind": "done", "title": title, "text": format!("{window} finished in {base}") });
+                let helpers = s["helpers"].as_u64().unwrap_or(0);
+                let failed = s["failed"] == json!(true);
+                let a = json!({
+                    "session": name, "kind": if failed { "failed" } else { "done" }, "title": title, "helpers": helpers,
+                    "text": format!("{window} {} in {base}", if failed { "failed" } else { "finished" }),
+                });
+                // A message in the queue starts the next turn at once: the chat is not done yet.
+                let more = g.queues.get(&name).is_some_and(|q| !q.is_empty());
                 // The transcript of Claude Code is read after the lock goes (up to 4 MB twice).
-                done.push((name.clone(), a, parsed.as_ref().map(|(_, r)| r.clone()), transcript));
+                done.push(Ended { name: name.clone(), alert: a, reply: parsed.as_ref().map(|(_, r)| r.clone()), transcript, helpers, more });
             }
             if has_prompt && prompt != was.prompt {
                 let base = path.rsplit('/').next().unwrap_or(&path);
@@ -238,24 +273,24 @@ async fn look(hub: &Arc<Hub>) -> bool {
         g.durable.flush();
     }
     if !done.is_empty() {
-        // The reply goes with the alert: the shade shows it, not only "Done". A turn that a finished subagent or background
-        // task started is no answer to the user: no done alert.
+        // The reply goes with the alert: the shade shows it, not only "Done". A turn that a monitor event started is no answer to
+        // the user: no alert. A turn that a finished helper started counts once no other helper works.
         let read = tokio::task::spawn_blocking(move || {
             done.into_iter()
-                .map(|(name, a, text, transcript)| {
-                    let text = text.or_else(|| transcript.as_ref().and_then(|t| claude_last_reply(t, 300)));
+                .map(|Ended { name, alert, reply, transcript, helpers, more }| {
+                    let text = reply.or_else(|| transcript.as_ref().and_then(|t| claude_last_reply(t, 300)));
                     let reply = text.filter(|t| !t.is_empty()).map(|t| if t.chars().count() > 300 { format!("{}...", super::text::head(&t, 297)) } else { t });
-                    let task = transcript.as_ref().and_then(|t| claude_turn_origin(t)).as_deref() == Some("task-notification");
-                    (name, a, reply, task)
+                    let origin = transcript.as_ref().and_then(|t| claude_turn_origin(t));
+                    (name, alert, reply, !more && worth_an_alert(origin.as_deref(), helpers))
                 })
                 .collect::<Vec<_>>()
         })
         .await
         .unwrap_or_default();
         let mut g = lock(hub);
-        for (name, mut a, reply, task) in read {
+        for (name, mut a, reply, tell) in read {
             g.last_replies.insert(name, (reply.clone().unwrap_or_default(), now_ms()));
-            if !task {
+            if tell {
                 if let Some(r) = &reply {
                     a["reply"] = json!(r);
                 }
@@ -520,6 +555,16 @@ mod tests {
         let tn = json!({ "type": "user", "message": { "content": "<task-notification><summary>x</summary></task-notification>" } });
         std::fs::write(&f, [lines[1].to_string(), tn.to_string()].join("\n")).unwrap();
         assert_eq!(claude_turn_origin(&f).as_deref(), Some("task-notification"));
+        let ended = json!({ "type": "user", "message": { "content": "<task-notification><status>completed</status><summary>x</summary></task-notification>" } });
+        std::fs::write(&f, [lines[1].to_string(), ended.to_string()].join("\n")).unwrap();
+        assert_eq!(claude_turn_origin(&f).as_deref(), Some("task-done"));
         let _ = std::fs::remove_file(f);
+    }
+
+    #[test]
+    fn the_last_helper_that_ends_is_news_and_a_monitor_event_is_not() {
+        assert!(worth_an_alert(Some("human"), 2) && worth_an_alert(None, 0));
+        assert!(!worth_an_alert(Some("task-done"), 1) && worth_an_alert(Some("task-done"), 0));
+        assert!(!worth_an_alert(Some("task-notification"), 0));
     }
 }

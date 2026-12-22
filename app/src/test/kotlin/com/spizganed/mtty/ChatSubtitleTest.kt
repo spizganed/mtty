@@ -21,9 +21,9 @@ class ChatSubtitleTest {
     }
 
     @Test fun theSecondLineIsTheFolder() {
-        assertEquals("mtty", chatSubtitle("mtty", false))
-        assertEquals("", chatSubtitle(" ", false))
+        assertEquals("mtty", chatSubtitle("mtty", null))
+        assertEquals("", chatSubtitle(" ", null))
     }
 
-    @Test fun aQuestionComesFirst() = assertEquals("Waiting for you · mtty", chatSubtitle("mtty", true))
+    @Test fun theStatusComesFirst() = assertEquals("Needs you · mtty", chatSubtitle("mtty", "Needs you"))
 }

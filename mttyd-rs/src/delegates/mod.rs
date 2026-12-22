@@ -21,6 +21,21 @@ pub struct State {}
 /// How long a timed-out `mttyd delegate` has after SIGTERM: it stops its agent group with a 2 s grace first.
 const DELEGATE_TERM_GRACE: Duration = Duration::from_secs(10);
 
+/// How many tasks that [session] handed to other agents run now. Every look at the sessions asks: a folder where none ran is read
+/// again only when it changed (each write of a meta file renames it into place).
+pub fn running(session: &str) -> usize {
+    static IDLE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, std::time::SystemTime>>> = std::sync::LazyLock::new(Default::default);
+    let Some(at) = engine::safe_id(session).then(|| engine::delegates_dir().join(session)).and_then(|d| std::fs::metadata(d).ok()?.modified().ok()) else { return 0 };
+    if IDLE.lock().unwrap_or_else(|e| e.into_inner()).get(session) == Some(&at) {
+        return 0;
+    }
+    let n = engine::list_delegates(session, &engine::delegates_dir()).iter().filter(|m| !m.get("done").is_some_and(engine::is_truthy)).count();
+    if n == 0 {
+        IDLE.lock().unwrap_or_else(|e| e.into_inner()).insert(session.to_string(), at);
+    }
+    n
+}
+
 /// The rows of the `delegates` message: the delegates of [session], newest first. With [only] (the ids that the chat on
 /// screen started, from `delegate_ids_in`) the others are left out: a new chat in the same session shows none of the old ones.
 pub fn list_rows(session: &str, only: Option<&HashSet<String>>) -> Vec<Value> {

@@ -635,8 +635,21 @@ async fn link(hub: Arc<Hub>, ws: WebSocket) {
     let _ = writer.await;
 }
 
-/// Watches the session list. A session that another client started or ended reaches every open link; the `wake` mark
-/// tells the app while an agent works. A poke runs a look at once.
+/// What a list of chats shows of each session: who it is and its state. Every chat that is not on the screen of an app has its state
+/// only from the list, so a change of any of these sends it again. The numbers that move all the time (shells, times) stay out.
+fn list_shape(all: &[Value]) -> String {
+    let mut rows: Vec<String> = all
+        .iter()
+        .map(|s| {
+            json!([s["name"], s["window"], s["title"], s["busy"], s["ready"], s["prompt"]["id"], s["prompt"]["question"], s["login"].is_null(), s["limit"].is_null(), s["helpers"], s["failed"], s["external"].is_null(), s["chat"], s["mode"]]).to_string()
+        })
+        .collect();
+    rows.sort();
+    rows.join(",")
+}
+
+/// Watches the session list. A session that another client started or ended, and a new state of any session, reaches every open
+/// link; the `wake` mark tells the app while an agent works. A poke runs a look at once.
 async fn watch_sessions(hub: Arc<Hub>) {
     let mut shape: Option<String> = None;
     let mut wake_busy = false;
@@ -644,9 +657,7 @@ async fn watch_sessions(hub: Arc<Hub>) {
     loop {
         let ran = tokio::time::Instant::now();
         let all = hub.sessions().await;
-        let mut names: Vec<String> = all.iter().map(|s| format!("{}:{}", s["name"].as_str().unwrap_or(""), s["window"].as_str().unwrap_or(""))).collect();
-        names.sort();
-        let now = names.join(",");
+        let now = list_shape(&all);
         if shape.as_ref().is_some_and(|old| *old != now) {
             hub.broadcast(json!({ "t": "sessions", "list": all, "harness": harness::list(&hub.cfg.conf) })).await;
         }
@@ -812,6 +823,16 @@ mod tests {
         assert_eq!(clean_name("my app"), "my-app");
         assert_eq!(clean_name("__x"), "x");
         assert_eq!(clean_name(""), "home");
+    }
+
+    #[test]
+    fn the_list_goes_out_again_on_a_new_state_only() {
+        let row = |busy: bool, shells: u64, prompt: Value| json!([{ "name": "a", "window": "claude", "title": "t", "busy": busy, "shells": shells, "prompt": prompt }]);
+        let shape = |v: Value| list_shape(v.as_array().unwrap());
+        let idle = shape(row(false, 0, Value::Null));
+        assert_eq!(idle, shape(row(false, 3, Value::Null)));
+        assert_ne!(idle, shape(row(true, 0, Value::Null)));
+        assert_ne!(shape(row(true, 0, Value::Null)), shape(row(true, 0, json!({ "id": "p1", "question": "Allow Bash?" }))));
     }
 
     #[test]

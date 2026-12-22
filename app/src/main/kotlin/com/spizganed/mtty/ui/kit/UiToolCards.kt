@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Check
@@ -79,7 +80,7 @@ import androidx.compose.ui.unit.dp
  * the result, each in an inset box. A second tap closes it. The height change is animated.
  */
 @Composable
-internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette) {
+internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean = false) {
     val pic = pictureOf(item)
     // A Read of a picture starts open, so the picture shows at once (the user asked); closed, a thumbnail stays.
     var open by remember(item.id) { mutableStateOf(pic != null) }
@@ -99,7 +100,7 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette) {
             if (item.subagent && item.harness != null) SubagentBadge(item.harness, p)
             else ToolBadge(if (isMonitorTool(item)) Icons.Rounded.Visibility else toolIcon(item.name), p)
             val plain = AppTheme.stepWords == StepWords.Plain && !item.subagent
-            val title = if (item.subagent && item.harness != null) harnessLabel(item.harness) else if (plain) toolPhrase(item) else item.name
+            val title = if (item.subagent && item.harness != null) harnessLabel(item.harness) else if (plain) (if (held) "Waits for you" else toolPhrase(item)) else item.name
             val meta = if (item.subagent) subagentMeta(null, item.model, item.effort) else ""
             val collapsed = listOfNotNull((if (plain) plainDetail(item) else summary(item, null)).ifBlank { null }, meta.ifBlank { null }).joinToString(" · ")
             // The words may be long ("Reading a_long_name.kt"): they give way before the state mark.
@@ -122,8 +123,8 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette) {
                     longRunning = true
                 }
             }
-            if (toolRunning(item) && !item.subagent && (monitorOrCron || longRunning)) UiTaskClock(item, p)
-            ToolState(toolRunning(item), item.error, open, p)
+            if (!held && toolRunning(item) && !item.subagent && (monitorOrCron || longRunning)) UiTaskClock(item, p)
+            ToolState(toolRunning(item), item.error, open, p, held)
         }
         if (open) {
             if (item.subagent) {
@@ -174,15 +175,16 @@ private fun SubagentBadge(harness: String, p: UiTokens.Palette) {
  * an error (the color rule), then a chevron that turns when it is [open]. The state changes cross-fade.
  */
 @Composable
-private fun ToolState(running: Boolean, error: Boolean, open: Boolean, p: UiTokens.Palette) {
+private fun ToolState(running: Boolean, error: Boolean, open: Boolean, p: UiTokens.Palette, held: Boolean = false) {
     val red = MaterialTheme.colorScheme.error
     val spec = UiMotion.fade<Float>()
     var wasRunning by remember { mutableStateOf(running) }
     if (running) wasRunning = true
-    androidx.compose.animation.Crossfade(when { error -> 2; running -> 0; else -> 1 }, animationSpec = spec, label = "toolState") { st ->
+    androidx.compose.animation.Crossfade(when { held -> 3; error -> 2; running -> 0; else -> 1 }, animationSpec = spec, label = "toolState") { st ->
         when (st) {
             0 -> ToolHammerMark(UiTokens.toolIcon)
             1 -> AnimatedCheckMark(UiTokens.toolIcon, p.green, animate = wasRunning)
+            3 -> Icon(Icons.Rounded.PanTool, "Waits for you", Modifier.size(UiTokens.toolIcon), tint = p.accent)
             else -> AnimatedErrorXMark(UiTokens.toolIcon, red, animate = wasRunning)
         }
     }
@@ -339,11 +341,11 @@ internal val GLASS_IMAGE = Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNO
 
 /** A run of tool calls and interleaved thinking in Compact mode: one capsule with the step count. A tap opens it and shows each item in order. */
 @Composable
-internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette) {
+internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette, held: Boolean = false) {
     var open by remember(run.first().key) { mutableStateOf(false) }
     val tools = run.filterIsInstance<ChatItem.Tool>()
     val plain = AppTheme.stepWords == StepWords.Plain
-    val (title, more) = remember(run, plain) { if (plain) runPhrase(tools) else (if (tools.size == 1) "1 step" else "${tools.size} steps") to runNames(tools) }
+    val (title, more) = remember(run, plain, held) { if (plain) (if (held) "Waits for you" to runPhrase(tools.filter { it.result != null }.ifEmpty { tools }).first else runPhrase(tools)) else (if (tools.size == 1) "1 step" else "${tools.size} steps") to runNames(tools) }
     // It opens with the settle spring and closes faster, with no overshoot.
     Column(Modifier.animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // The pill grows and shrinks with its text (a new step, a new name); the count cross-fades.
@@ -358,7 +360,7 @@ internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette) {
             if (more.isNotEmpty()) Text(more, Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // The pictures that the steps read, as thumbnails: they show without a tap.
             if (!open) tools.mapNotNull(::pictureOf).take(RUN_THUMBS).forEach { ToolThumb(it, p) }
-            ToolState(tools.any(::toolRunning), tools.any { it.error }, open, p)
+            ToolState(tools.any(::toolRunning), tools.any { it.error }, open, p, held)
         }
         if (open) run.forEach { item ->
             when (item) {
@@ -397,7 +399,7 @@ internal fun backgroundTasks(items: List<ChatItem>, session: Session?, now: Long
     val lastTurnIdx = items.indexOfLast { it is ChatItem.User || (it is ChatItem.Reply && it.text.isNotBlank()) }
     return items.withIndex().mapNotNull { (idx, item) ->
         val t = item as? ChatItem.Tool ?: return@mapNotNull null
-        val fg = session.busy && !t.subagent && toolRunning(t) && t.input["run_in_background"] != "true"
+        val fg = session.busy && session.prompt == null && !t.subagent && toolRunning(t) && t.input["run_in_background"] != "true"
         val fgMonitor = fg && isMonitorTool(t)
         val fgLong = fg && idx > lastTurnIdx && t.ts != null && now - t.ts >= LONG_TOOL_MS
         val activeWakeup = t.name == "ScheduleWakeup" && idx > lastTurnIdx && (taskExpiryMs(t, now)?.let { it > now } == true)

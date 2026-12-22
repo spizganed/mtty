@@ -27,7 +27,10 @@ class Unread {
     /** How many windows show each session now. */
     private val shown = mutableMapOf<String, Int>()
 
-    fun done(session: String) { if ((shown[session] ?: 0) == 0) sessions.value += session }
+    fun done(session: String) { if (!isShown(session)) sessions.value += session }
+
+    /** True while a window in front shows [session]: it needs no alert and no mark. */
+    fun isShown(session: String) = (shown[session] ?: 0) > 0
 
     /** Mark as Read (the menu of an open chat): the mark goes, the next reply marks it again. */
     fun read(session: String) { sessions.value -= session }
@@ -58,9 +61,9 @@ internal fun SeenEffect(session: String?) {
     }
 }
 
-/** The open sessions of [sessions], other than [current], with a reply not seen yet: the count on the menu button. */
+/** The open sessions of [sessions], other than [current], that need you or have a reply not seen yet: the count on the menu button. */
 @Composable
 internal fun unreadCount(sessions: List<Session>, current: String?): Int {
     val unread = unreadSessions()
-    return sessions.count { it.name != current && it.name in unread }
+    return sessions.count { it.name != current && chatStatus(it, it.name in unread).let { s -> s == ChatStatus.NeedsYou || s == ChatStatus.Done || s == ChatStatus.Failed } }
 }

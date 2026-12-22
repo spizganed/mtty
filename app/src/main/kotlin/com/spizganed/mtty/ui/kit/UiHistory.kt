@@ -207,12 +207,10 @@ internal fun LazyListScope.historyItems(
     // The chats whose messages hold the text: the quote of the first hit is the detail line.
     if (s.inText.isNotEmpty()) item(key = "in-text") { HistoryHeader(p, "In Messages") }
     itemsIndexed(s.inText, key = { _, h -> "text:${h.entry.harness}:${h.entry.id}" }) { _, h ->
-        UiGroupRow(
-            brand = h.entry.harness,
-            title = h.entry.title.ifBlank { "Chat" }, detail = h.snippet.ifBlank { "${agentLabel(h.entry.harness)} · ${historyFolder(h.entry.cwd)}" },
-            iconPath = h.entry.cwd.takeIf { h.snippet.isBlank() },
-            trailing = if (h.count > 1) "${h.count} hits" else historyTime(h.entry.modified, now), trailingColor = p.secondary, onClick = { onResume(h.entry) }, onLongClick = { onHold(h.entry) },
-        )
+        PastChatRow(
+            h.entry.harness, h.entry.title, if (h.count > 1) "${h.count} hits" else historyTime(h.entry.modified, now), detail = h.snippet.ifBlank { historyFolder(h.entry.cwd) },
+            onLongClick = { onHold(h.entry) },
+        ) { onResume(h.entry) }
     }
     if (s.more && s.inText.isNotEmpty()) item(key = "in-text-more") {
         Text("Only the newest chats were searched. Type more to narrow it.", Modifier.padding(start = UiTokens.margin, top = 8.dp), style = UiTokens.footnote, color = p.secondary)
@@ -238,7 +236,7 @@ private fun LazyListScope.groupedHistory(
     val first = hg.first
     val groups = hg.all
     val allGroups = MORE_GROUPS in expanded
-    if (earlier.isNotEmpty()) item(key = "s-history") { Box(uiItem()) { SectionLabel("History", top = true) } }
+    if (earlier.isNotEmpty()) item(key = "s-history") { ChatsHeader("Earlier", quiet = true, modifier = uiItem()) }
     (if (allGroups) groups else first).forEach { g ->
         val chats = hg.byGroup[g].orEmpty()
         val open = g in expanded
@@ -293,15 +291,11 @@ internal fun groupTime(at: Long, now: Long, zone: java.time.ZoneId = java.time.Z
 private fun androidx.compose.foundation.lazy.LazyItemScope.HistoryRow(
     e: HistoryEntry, group: String?, time: String, p: UiTokens.Palette, onResume: (HistoryEntry) -> Unit, onHold: (HistoryEntry) -> Unit,
 ) {
-    UiGroupRow(
-        brand = e.harness, title = e.title.ifBlank { "Chat" },
-        detail = listOfNotNull(folderDetail(e.cwd, e.project, group), agentLabel(e.harness)).joinToString(" · "),
-        // A run that never ran a turn says so in red; a tap opens it read only (T-29).
-        trailing = if (e.failed != null) "Failed" else time,
-        trailingColor = if (e.failed != null) MaterialTheme.colorScheme.error else p.secondary,
-        iconPath = e.cwd.takeIf { folderDetail(e.cwd, e.project, group) != null },
-        modifier = uiItem(), onClick = { onResume(e) }, onLongClick = { onHold(e) },
-    )
+    // A run that never ran a turn says so in red; a tap opens it read only (T-29).
+    PastChatRow(
+        e.harness, e.title, listOfNotNull(folderDetail(e.cwd, e.project, group), if (e.failed != null) "Failed" else time).joinToString(" · "), uiItem(),
+        noteColor = if (e.failed != null) MaterialTheme.colorScheme.error else null, onLongClick = { onHold(e) },
+    ) { onResume(e) }
 }
 
 /** The header of one group of earlier chats. */

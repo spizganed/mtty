@@ -237,13 +237,13 @@ fun UiChat(
         // The top: the sessions button, the title in a glass capsule, the buttons. The terminal draws the same bar (UiSessionTop).
         run {
             // The title of the chat, then the agent mark and the folder. The model and the effort are in the chip over the message
-            // box, where they change. Only a question for you adds words.
-            val waiting = session?.prompt != null
+            // box, where they change. The state of the chat comes before the folder, in its colour.
+            val status = session?.let { chatStatus(it, false) } ?: ChatStatus.Idle
             traceBegin("UiChat:top")
             UiSessionTop(
                 title = chatTitle(session?.title),
-                sub = chatSubtitle(folderName(session?.path), waiting),
-                subColor = if (waiting) p.accent else p.secondary, brand = brandOfHarness(session?.window ?: ""),
+                sub = chatSubtitle(folderName(session?.path), session?.let { statusWords(it, status) }),
+                subColor = statusColor(status), brand = brandOfHarness(session?.window ?: ""),
                 titleLabel = "Chat options", onTitle = { modelFocus = null; modelOpen = true },
                 tabs = sessions, current = name, onTab = if (onSwitch != null) ::switchTo else null, active = attached == name,
                 // A bubble window floats under the system's own frame: no status bar inset there (onSwitch is null in a bubble).

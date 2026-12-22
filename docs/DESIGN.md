@@ -58,6 +58,13 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - Thinking is a full block, or one row with Collapse thinking (`UiThinkingCapsule`).
 - How much to show (Simple, Detailed) sets the tool steps, the thinking and the effort. Each can be changed alone after it.
 
+## Chats and their state
+- One status for each open chat (`ChatStatus`): Needs you, Working, Failed, Done (not seen), At the limit, Idle. The drawer, the Chats page, the bar of the chat, a bubble and an alert all take it from there. Never word a state in a screen.
+- An open chat is a card (`OpenChatCard`) with a round face and a status ring. A past chat is one quiet line (`PastChatRow`). They never look alike.
+- A bubble is a main way to use the app: its icon carries the same status ring, its words are the state now.
+- An alert comes when no window in front shows the chat. It goes when it is not true any more. A turn that leaves helpers at work, or a queued message next, is not done.
+- The tool call that an approval holds back says "Waits for you", never "Running".
+
 ## Words
 - Say what the user gets, then stop. A button is a verb. No path, program name or log line outside details.
 - An error says what happened, what is safe, and the one thing to do.

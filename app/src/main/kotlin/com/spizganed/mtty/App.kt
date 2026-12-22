@@ -11,6 +11,7 @@ import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import android.Manifest
 import android.app.Application
 import android.app.Notification
@@ -172,15 +173,23 @@ class App : Application() {
         }
         // The home screen widget follows the list and the states.
         scope.launch { kotlinx.coroutines.flow.combine(services.list, services.states) { l, st -> l to st }.collect { ServicesWidget.update(this@App) } }
-        // An alert comes only while the app is out of focus: with the app in front the user sees the sessions.
+        // An alert comes when no window in front shows its chat. With the app in front, a chat that needs you says so inside the app
+        // ([Event.Alert] in MainActivity) and a finished one marks the menu button.
         scope.launch {
             mttyd.events.collect { e ->
-                if (e is Event.Alert && e.kind == "done") unread.done(e.session)
-                if (e is Event.Alert && !foreground) {
-                    val s = mttyd.sessions.value.firstOrNull { it.name == e.session }
-                    Notify.alert(this@App, e, s?.window, s?.prompt, s?.path)
-                }
+                if (e !is Event.Alert || unread.isShown(e.session)) return@collect
+                val s = mttyd.sessions.value.firstOrNull { it.name == e.session }
+                // Helpers work on: the chat is not done yet, and its last helper brings the alert.
+                if (e.kind != "waiting" && e.helpers > 0) return@collect
+                if (e.kind != "waiting") unread.done(e.session)
+                if (!foreground) Notify.alert(this@App, e, s)
             }
+        }
+        // What is on the phone outside the app follows the chats: a bubble shows its state, an answered question goes away.
+        scope.launch {
+            kotlinx.coroutines.flow.combine(mttyd.sessions, unread.sessions, mttyd.connected) { l, u, up -> if (up) l.map { it to chatStatus(it, it.name in u) } else null }
+                .distinctUntilChanged { a, b -> a?.map { (s, st) -> listOf(s.name, st, s.prompt?.id, s.title) } == b?.map { (s, st) -> listOf(s.name, st, s.prompt?.id, s.title) } }
+                .collect { l -> if (l != null) Notify.sync(this@App, l) }
         }
     }
 }
@@ -209,8 +218,13 @@ fun projectName(path: String?): String? = path?.trimEnd('/')?.let { if (it.isEmp
 fun sessionTitle(harness: String?, path: String?): String? =
     harness?.let { listOfNotNull(agentName(it), projectName(path)).joinToString(" · ") }
 
+/** The name of a chat outside the app: its own title, so two chats of one project differ. A chat with none has the agent and folder. */
+fun chatName(s: Session?, session: String): String = s?.title?.ifBlank { null } ?: sessionTitle(s?.window, s?.path) ?: session
+
 object Notify {
-    const val ALERTS = "alerts"
+    /** A chat that needs an answer. [DONE]: a chat that finished or failed. Two channels, so each has its own sound. The dev app is silent: it runs next to the real one. */
+    val ALERTS = if (BuildConfig.DEBUG) "alerts_dev" else "alerts"
+    val DONE = if (BuildConfig.DEBUG) "done_dev" else "done"
     const val LINK = "link_quiet"
     const val BUBBLES = "bubbles"
     /** Chat bubbles are on until the user turns them off. */
@@ -268,14 +282,16 @@ object Notify {
 
     fun channels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
+        if (BuildConfig.DEBUG) listOf("alerts", "done").forEach(nm::deleteNotificationChannel)
         nm.deleteNotificationChannel("link") // A silent one, hidden on the lock screen.
         nm.createNotificationChannels(
             listOf(
-                NotificationChannel(ALERTS, "Agent finished or waits", NotificationManager.IMPORTANCE_HIGH),
-                NotificationChannel(OPENED, "Bubble of a new session", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
+                NotificationChannel(ALERTS, "An agent needs you", NotificationManager.IMPORTANCE_HIGH).apply { if (BuildConfig.DEBUG) setSound(null, null) },
+                NotificationChannel(DONE, "An agent is done", NotificationManager.IMPORTANCE_HIGH).apply { if (BuildConfig.DEBUG) setSound(null, null) },
+                NotificationChannel(OPENED, "Bubbles of open chats", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
                 NotificationChannel(SERVICES, "Services that run", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
-                NotificationChannel(SCRIPTS, "From your scripts (mtty-api notify)", NotificationManager.IMPORTANCE_DEFAULT),
-                NotificationChannel(QUESTIONS, "Questions from your scripts (mtty-api dialog)", NotificationManager.IMPORTANCE_HIGH),
+                NotificationChannel(SCRIPTS, "From your scripts", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(QUESTIONS, "Questions from your scripts", NotificationManager.IMPORTANCE_HIGH),
                 NotificationChannel(STOPPED, "Android stopped the Linux system", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(LINK, "Background service", NotificationManager.IMPORTANCE_MIN).apply {
                     setShowBadge(false)
@@ -319,15 +335,26 @@ object Notify {
     @androidx.annotation.RequiresApi(30)
     fun openBubble(context: Context, session: String, harness: String?, path: String? = null) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val b = Notification.Builder(context, OPENED)
-            .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
-            .setContentTitle(sessionTitle(harness, path) ?: session)
-            .setContentText("Session started")
-            .setContentIntent(open(context, session))
-        bubble(context, b, session, "Session started", harness, expand = true, path = path)
-        context.getSystemService(NotificationManager::class.java).notify(session.hashCode(), b.build())
+        val s = (context.applicationContext as App).mttyd.sessions.value.firstOrNull { it.name == session }
+            ?: Session(session, path.orEmpty(), harness.orEmpty(), "", busy = false, mode = null, prompt = null, login = null)
+        context.getSystemService(NotificationManager::class.java).notify(session.hashCode(), quietBubble(context, s, ChatStatus.Idle, expand = true))
     }
 
+    /** The bubble of a chat with no news: its state in words and as a ring, no entry in the shade and no sound. */
+    @androidx.annotation.RequiresApi(30)
+    private fun quietBubble(context: Context, s: Session, status: ChatStatus, expand: Boolean = false): Notification {
+        val text = statusWords(s, status) ?: "Ready"
+        val b = Notification.Builder(context, OPENED)
+            .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
+            .setContentTitle(chatName(s, s.name)).setContentText(text).setSubText(sessionTitle(s.window, s.path))
+            .setContentIntent(open(context, s.name)).setOnlyAlertOnce(true)
+            .addExtras(android.os.Bundle().apply { putString(STATE, status.name) })
+        bubble(context, b, s, s.name, text, status, expand = expand, suppress = true)
+        return b.build()
+    }
+
+    /** The extra of a notification that names the [ChatStatus] it shows. */
+    private const val STATE = "mtty.state"
     const val BACKGROUND = "bg"
 
     /**
@@ -338,19 +365,33 @@ object Notify {
     fun showBackgroundBubbles(context: Context, sessions: List<Session>) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val nm = context.getSystemService(NotificationManager::class.java)
+        val unread = (context.applicationContext as App).unread.sessions.value
         sessions.filter { it.window != "shell" }.forEach { s ->
             // A session that has its own bubble already (a new one, or an alert) keeps it.
             if (nm.activeNotifications.any { it.id == s.name.hashCode() && it.tag == null }) return@forEach
-            val text = when { s.prompt != null -> "Waiting for you"; s.busy -> "Working"; else -> "Idle" }
-            val b = Notification.Builder(context, OPENED)
-                .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
-                .setContentTitle(sessionTitle(s.window, s.path) ?: s.name)
-                .setContentText(text)
-                .setContentIntent(open(context, s.name))
-            runCatching {
-                bubble(context, b, s.name, text, s.window, suppress = true, path = s.path)
-                nm.notify(BACKGROUND, s.name.hashCode(), b.build())
-            }.onFailure { Logs.e("Notify", "background bubble failed", it) }
+            runCatching { nm.notify(BACKGROUND, s.name.hashCode(), quietBubble(context, s, chatStatus(s, s.name in unread))) }
+                .onFailure { Logs.e("Notify", "background bubble failed", it) }
+        }
+    }
+
+    /**
+     * Brings what is on the phone outside the app in line with the chats: a question that got its answer (in the app, in a bubble, by
+     * a timeout) loses its alert with the dead buttons, a chat that was seen is no news any more, and a bubble shows the state now.
+     * Silent. An alert that is still true stays as it is. [states]: every open chat with its status.
+     */
+    fun sync(context: Context, states: List<Pair<Session, ChatStatus>>) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val on = nm.activeNotifications.filter { it.tag == null || it.tag == BACKGROUND }
+        if (on.isEmpty()) return
+        states.forEach { (s, status) ->
+            val n = on.firstOrNull { it.id == s.name.hashCode() } ?: return@forEach
+            val shown = n.notification.extras.getString(STATE) ?: return@forEach
+            if (shown == status.name + s.prompt?.id.orEmpty() || shown == status.name) return@forEach
+            // The alert itself comes with its own event: only the way back to quiet is done here.
+            if (status == ChatStatus.NeedsYou) return@forEach
+            if (Build.VERSION.SDK_INT >= 30 && n.notification.bubbleMetadata != null)
+                runCatching { nm.notify(n.tag, n.id, quietBubble(context, s, status)) }.onFailure { Logs.e("Notify", "bubble update failed", it) }
+            else nm.cancel(n.tag, n.id)
         }
     }
 
@@ -372,7 +413,7 @@ object Notify {
     fun clearAlerts(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.activeNotifications
-            .filter { it.notification.channelId == ALERTS && it.notification.bubbleMetadata == null }
+            .filter { (it.notification.channelId == ALERTS || it.notification.channelId == DONE) && it.notification.bubbleMetadata == null }
             .forEach { nm.cancel(it.id) }
     }
 
@@ -395,52 +436,48 @@ object Notify {
         return PendingIntent.getBroadcast(context, session.hashCode() * 31 + code, intent, flags)
     }
 
-    /** One notification for each session: a new alert replaces the last one. */
-    fun alert(context: Context, a: Event.Alert, harness: String? = null, prompt: Prompt? = null, path: String? = null) {
+    /** One notification for each session: a new alert replaces the last one. [s]: the session, null when the list does not have it yet. */
+    fun alert(context: Context, a: Event.Alert, s: Session?) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        // The agent is the sender, by its own name ("Claude", never the window name "claude_2"). The folder is the sub text.
+        // The chat is the sender, by its title. The agent and the folder are the sub text.
+        val prompt = s?.prompt
         val waiting = a.kind == "waiting"
-        val sessionLabel = agentName(harness)
-        val subAgent = a.agent ?: prompt?.agent
+        val status = if (waiting) ChatStatus.NeedsYou else if (a.kind == "failed") ChatStatus.Failed else ChatStatus.Done
+        val agent = agentName(s?.window)
+        val tool = a.tool ?: prompt?.tool
         val detail = a.detail.ifBlank { prompt?.detail.orEmpty() }
-        val reason = a.reason ?: prompt?.reason
         val options = a.options.ifEmpty { prompt?.options.orEmpty() }
         val requestId = a.id ?: prompt?.id
-        val heading = when {
-            waiting && subAgent != null -> "$sessionLabel: $subAgent waits for approval"
-            waiting -> "$sessionLabel: Approval needed"
-            else -> "$sessionLabel is done"
+        val permission = waiting && tool != null && a.title.endsWith("Allow $tool?")
+        // The same plain words as the card in the chat, then the command itself. A done alert shows the reply: the user reads and answers it from the shade.
+        val body = when {
+            permission -> askPhrase((a.agent ?: prompt?.agent)?.let { "$it, a helper of $agent," } ?: agent, tool!!, detail) + detail.trim().let { if (it.isEmpty()) "" else "\n${it.take(300)}" }
+            waiting -> listOf(a.title, detail).filter { it.isNotBlank() }.joinToString("\n").ifBlank { "Needs your answer" }
+            status == ChatStatus.Failed -> a.reply?.let { "Stopped with an error\n$it" } ?: "Stopped with an error"
+            else -> a.reply ?: "Done"
         }
-        // The window title of a done alert is the task: "Fix the login bug". With no title, the state words of the background bubbles.
-        // A done alert shows the reply when mttyd sends it (Claude Code): the user reads and answers it from the shade (T-30).
-        val body = if (waiting) {
-            val main = detail.ifBlank { a.title.ifBlank { "Waiting for you" } }
-            if (!reason.isNullOrBlank()) "$reason\n$main" else main
-        } else {
-            a.reply ?: a.title.ifBlank { "Done" }
-        }
-        val b = Notification.Builder(context, ALERTS)
+        val b = Notification.Builder(context, if (waiting) ALERTS else DONE)
             .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
-            .setContentTitle(heading)
+            .setContentTitle(chatName(s, a.session))
             .setContentText(body)
-            .setSubText(projectName(path))
+            .setSubText(sessionTitle(s?.window, s?.path))
             .setCategory(if (waiting) Notification.CATEGORY_REMINDER else Notification.CATEGORY_STATUS)
             .setContentIntent(open(context, a.session))
             .setAutoCancel(true)
-        if (waiting) b.setStyle(Notification.BigTextStyle().bigText(body))
-        // Buttons: a typed reply, and for a question the first and the last answer (the rest are in the app).
-        val reply = Notification.Action.Builder(null, "Reply", receiver(context, a.session, ACTION_REPLY, 0, mutable = true))
-            .addRemoteInput(android.app.RemoteInput.Builder(KEY_REPLY).setLabel("Reply to $sessionLabel").build()).build()
-        if (waiting && options.isNotEmpty()) {
-            val picks = listOf(0, options.lastIndex).distinct()
-            picks.forEach { i ->
-                b.addAction(Notification.Action.Builder(null, options[i].take(20), receiver(context, a.session, ACTION_ANSWER, i + 1, extra = i, requestId = requestId)).build())
-            }
+            .setStyle(Notification.BigTextStyle().bigText(body))
+            .addExtras(android.os.Bundle().apply { putString(STATE, status.name + if (waiting) requestId.orEmpty() else "") })
+        // The first and the last answer of a question (the rest are in the app). A typed reply only where text is an answer: not on an approval.
+        if (waiting) listOf(0, options.lastIndex).filter { it >= 0 && !isTypedOption(options[it]) }.distinct().forEach { i ->
+            b.addAction(Notification.Action.Builder(null, askLabel(options[i]).take(24), receiver(context, a.session, ACTION_ANSWER, i + 1, extra = i, requestId = requestId)).build())
         }
-        b.addAction(reply)
+        if (!permission) b.addAction(
+            Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_notify), "Reply", receiver(context, a.session, ACTION_REPLY, 0, mutable = true))
+                .addRemoteInput(android.app.RemoteInput.Builder(KEY_REPLY).setLabel("Reply to $agent").build())
+                .setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY).build(),
+        )
         // A bubble that fails must not lose the alert: the plain notification still goes out.
         if (Build.VERSION.SDK_INT >= 30 && context.getSharedPreferences("mtty", Context.MODE_PRIVATE).getBoolean(BUBBLES, BUBBLES_DEFAULT)) {
-            runCatching { bubble(context, b, a.session, body, harness, path = path) }.onFailure { Logs.e("Notify", "bubble failed", it) }
+            runCatching { bubble(context, b, s, a.session, body, status) }.onFailure { Logs.e("Notify", "bubble failed", it) }
         }
         // The app was in the background: the session floats already as a background bubble. Update that one in place.
         // A second notification (another tag) for the same conversation shows a second bubble.
@@ -451,8 +488,10 @@ object Notify {
 
     /** The alert becomes a conversation with a bubble: a tap opens [BubbleActivity] on the session, over any app. */
     @androidx.annotation.RequiresApi(30)
-    private fun bubble(context: Context, b: Notification.Builder, session: String, text: String, harness: String?, expand: Boolean = false, suppress: Boolean = expand, path: String? = null) {
-        // Each session is a person of its own: the agent and its folder ("Claude Code · QuickBuds"). The face is the project (its initials
+    private fun bubble(context: Context, b: Notification.Builder, s: Session?, session: String, text: String, status: ChatStatus, expand: Boolean = false, suppress: Boolean = expand) {
+        val harness = s?.window
+        val path = s?.path
+        // Each session is a person of its own, by the title of the chat. The face is the project (its initials
         // and colour, projectBitmap), so two bubbles of one agent differ at a glance.
         // A project with its own icon (Project.icon) shows that. Not loaded yet: it loads now for the next alert, this one keeps the agent face.
         val m = (context.applicationContext as App).mttyd
@@ -461,7 +500,7 @@ object Notify {
         if (src != null && pic == null) m.icon(src)
         val face = pic?.let { iconBitmap(it.bitmap.asAndroidBitmap(), 288) } ?: projectBitmap(brandOfHarness(harness ?: ""), path?.let { folderName(it) }, 288)
         val icon = android.graphics.drawable.Icon.createWithAdaptiveBitmap(face)
-        val name = sessionTitle(harness, path) ?: session
+        val name = chatName(s, session)
         val person = android.app.Person.Builder().setKey(session).setName(name).setIcon(icon).build()
         val shortcut = android.content.pm.ShortcutInfo.Builder(context, session)
             .setShortLabel(name).setLongLived(true)
@@ -480,7 +519,7 @@ object Notify {
         b.setLargeIcon(icon).setShortcutId(session).setLocusId(android.content.LocusId(session))
         // The tallest bubble that fits: the whole screen with the keyboard down. With the keyboard up, Android shrinks it.
         b.setBubbleMetadata(
-            Notification.BubbleMetadata.Builder(intent, icon)
+            Notification.BubbleMetadata.Builder(intent, android.graphics.drawable.Icon.createWithAdaptiveBitmap(statusFace(face, status)))
                 .setDesiredHeight(4000).setAutoExpandBubble(expand).setSuppressNotification(suppress).build(),
         )
     }

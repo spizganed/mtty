@@ -300,7 +300,7 @@ class MainActivity : ComponentActivity() {
                             Main(
                                 mttyd, term, hidden, launch, app.mainWindow, wantServices = wantServices, servicesOpened = { wantServices = false },
                                 wantSettings = wantSettings, settingsOpened = { wantSettings = null }, wantPath = wantPath, pathOpened = { wantPath = null },
-                                wantShell = wantShell, shellOpened = { wantShell = null },
+                                wantShell = wantShell, shellOpened = { wantShell = null }, wantChat = wantChat, chatOpened = { wantChat = null },
                             )
                         }
                         else -> SetupScreen(
@@ -339,7 +339,11 @@ class MainActivity : ComponentActivity() {
     /** A tap on an alert opens its session; a tap on the services notification opens the Services screen. */
     private fun openFrom(intent: Intent?) {
         // MainActivity is exported: any app can send these extras, so each one is checked.
-        intent?.getStringExtra(Notify.EXTRA_SESSION)?.takeIf { SESSION_NAME.matches(it) }?.let { mttyd.attach(it) }
+        intent?.getStringExtra(Notify.EXTRA_SESSION)?.takeIf { SESSION_NAME.matches(it) }?.let {
+            mttyd.attach(it)
+            // A page, a file or a shell that a bubble asks for opens in its own way.
+            if (listOf(EXTRA_OPEN_SHELL, EXTRA_SETTINGS_PAGE, EXTRA_OPEN_PATH).none(intent::hasExtra)) wantChat = it
+        }
         if (intent?.getBooleanExtra(Notify.EXTRA_SERVICES, false) == true) wantServices = true
         // A bubble asks the app to open a shell window in the folder of its chat (EXTRA_OPEN_SHELL).
         if (intent?.getBooleanExtra(EXTRA_OPEN_SHELL, false) == true) intent.getStringExtra(Notify.EXTRA_SESSION)?.takeIf { SESSION_NAME.matches(it) }?.let { wantShell = it }
@@ -355,6 +359,9 @@ class MainActivity : ComponentActivity() {
 
     /** Set by a bubble: the next frame opens Settings on this page. */
     private var wantSettings by mutableStateOf<String?>(null)
+
+    /** Set by an alert or a bubble: this chat opens, over whatever the app shows. */
+    private var wantChat by mutableStateOf<String?>(null)
 
     /** Set by a bubble: the shell window of this chat opens (EXTRA_OPEN_SHELL). */
     private var wantShell by mutableStateOf<String?>(null)
@@ -415,6 +422,7 @@ private fun Main(
     wantServices: Boolean = false, servicesOpened: () -> Unit = {},
     wantSettings: String? = null, settingsOpened: () -> Unit = {},
     wantShell: String? = null, shellOpened: () -> Unit = {},
+    wantChat: String? = null, chatOpened: () -> Unit = {},
     wantPath: Event.Opened? = null, pathOpened: () -> Unit = {},
 ) {
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -514,6 +522,11 @@ private fun Main(
     LaunchedEffect(sessions, connected) {
         if (connected && wanted == null && sessions.isNotEmpty()) mttyd.attach((sessions.firstOrNull { it.name == launch.lastSession } ?: sessions.first()).name)
     }
+    val openChat = { name: String ->
+        mttyd.attach(name)
+        uiNewChat.value = false
+        if (mttyd.sessions.value.firstOrNull { it.name == name }?.headless != false) { uiChat = name; screen = Screen.Glass } else { terminalWanted = true; screen = Screen.Main }
+    }
     // The Go plan models of OpenCode need the key before the first window. The model list loads once.
     LaunchedEffect(connected) { if (connected) mttyd.send("models", "harness" to "opencode") }
     LaunchedEffect(Unit) {
@@ -525,7 +538,11 @@ private fun Main(
                 is Event.Trashed -> snackbar.showSnackbar("${e.name} moved to trash")
                 is Event.Cloned -> snackbar.showSnackbar("${e.name} cloned")
                 is Event.Reported -> snackbar.showSnackbar("Report saved: ${e.path}")
-                is Event.Alert -> {} // App posts the notification
+                // App posts the notification. With the app in front, a chat that needs you and is not on screen says so here.
+                is Event.Alert -> if (e.kind == "waiting" && appContext.foreground && !appContext.unread.isShown(e.session)) launch {
+                    val name = mttyd.sessions.value.firstOrNull { it.name == e.session }
+                    if (snackbar.showSnackbar("${chatName(name, e.session)} needs you", actionLabel = "Open", withDismissAction = true) == androidx.compose.material3.SnackbarResult.ActionPerformed) openChat(e.session)
+                }
                 is Event.Uploaded -> {} // The session pane makes the chip
             }
         }
@@ -601,6 +618,12 @@ private fun Main(
     LaunchedEffect(screen, wanted, terminalWanted, wantedHeadless) {
         if (screen == Screen.Main && (wanted == null || !terminalWanted)) screen = Screen.Glass
         else if (screen == Screen.Main && wantedHeadless) { uiChat = wanted; screen = Screen.Glass }
+    }
+    // An alert or a bubble opens its chat. After a cold start it waits for the session list.
+    LaunchedEffect(wantChat, sessions) {
+        if (sessions.none { it.name == wantChat }) return@LaunchedEffect
+        openChat(wantChat!!)
+        chatOpened()
     }
     // A bubble asked for the terminal of its chat: the shell window of that chat opens here.
     LaunchedEffect(wantShell, sessions) {
@@ -721,9 +744,8 @@ internal fun folderName(path: String?): String? = when {
     else -> path.trimEnd('/').substringAfterLast('/').ifEmpty { "/" }
 }
 
-/** The second line of the top bar of a chat: the folder, after "Waiting for you" when the agent asks. The title is on top ([chatTitle]). */
-internal fun chatSubtitle(folder: String?, waiting: Boolean): String =
-    listOfNotNull(if (waiting) "Waiting for you" else null, folder?.ifBlank { null }).joinToString(" · ")
+/** The second line of the top bar of a chat: the folder, after the [status] words when it has any. The title is on top ([chatTitle]). */
+internal fun chatSubtitle(folder: String?, status: String?): String = listOfNotNull(status, folder?.ifBlank { null }).joinToString(" · ")
 
 /** The first line of the chat bar: the title of the chat (the user asked: the title on top, the project under it). */
 internal fun chatTitle(title: String?): String = title?.ifBlank { null } ?: "New chat"

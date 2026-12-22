@@ -184,12 +184,9 @@ internal val LocalSessionNav = androidx.compose.runtime.staticCompositionLocalOf
 internal const val DRAWER_RECENT = 5
 
 /**
- * The open sessions in the order of the drawer and the Chats page: the ones that wait for you, then the working ones, then the
- * ones with a reply not seen yet ([unread]), then the rest. Inside a rank the order of mttyd stays (the order they opened).
+ * The open sessions in the order of the drawer and the Chats page, by [ChatStatus]. Inside a rank the order of mttyd stays (the order they opened).
  */
-internal fun activeOrder(sessions: List<Session>, unread: Set<String>): List<Session> = sessions.sortedBy { s ->
-    when { s.prompt != null -> 0; s.busy -> 1; s.name in unread -> 2; else -> 3 }
-}
+internal fun activeOrder(sessions: List<Session>, unread: Set<String>): List<Session> = sessions.sortedBy { s -> chatStatus(s, s.name in unread) }
 
 /**
  * The earlier chats of the drawer: the newest [DRAWER_RECENT], in one flat list (the user asked: no project to open first). A chat
@@ -309,48 +306,30 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                     Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.gap)
                         .animateContentSize(UiMotion.settle()),
                 ) {
-                    // Flat rows, as the Claude app lists its chats: no card for each row. The session on screen has a soft pill.
+                    // An open chat is a card with its status, a past one a quiet line: the two never look alike.
                     if (tabs.isEmpty()) { if (!searching) UiNote("No chat is open. Start one below.") }
-                    else if (!searching) DrawerSection("Active") {
-                        active.forEach { s ->
-                            val harness = s.window.takeIf { it != "shell" }
-                            val new = s.name in unread && s.name != current
-                            val waiting = s.prompt != null
-                            val state = when { waiting -> "Waiting for you"; s.busy -> "Working"; new -> "New reply"; harness == null -> "Shell"; else -> "Ready" }
-                            val title = if (harness == null) s.title.ifBlank { s.name } else s.title.ifBlank { "New chat" }
-                            DrawerRow(s.name == current) {
-                                UiRow(
-                                    title, detail = if (harness == null) state else "${folderName(s.path) ?: "root"} · $state", copy = false, detailColor = if (waiting) p.accent else null, compact = true,
-                                    detailIconPath = s.path.takeIf { harness != null },
-                                    leading = { DrawerMark(harness, p.label) },
-                                    trailing = {
-                                      // The marks keep a gap: the working mark touched the unread dot and the close button.
-                                      Row(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                                        if (s.busy && !waiting) UiSpinner()
-                                        // Apple Mail: an accent dot marks what is new. The detail says "New reply" too.
-                                        if (new) Box(Modifier.size(UiTokens.unreadDot).clip(CircleShape).background(p.accent))
-                                        if (nav != null) DrawerClose(title, armed == s.name) {
+                    else if (!searching) {
+                        ChatsHeader("Open", active.size)
+                        Column(verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) { active.forEach { s ->
+                            androidx.compose.runtime.key(s.name) {
+                                OpenChatCard(
+                                    s, chatStatus(s, s.name in unread && s.name != current), current = s.name == current,
+                                    trailing = if (nav == null) null else ({
+                                        DrawerClose(s.title.ifBlank { s.name }, armed == s.name) {
                                             if (armed == s.name) { armed = null; nav.close(s); if (s.name == current) close() } else armed = s.name
                                         }
-                                      }
-                                    },
+                                    }),
                                 ) { close(); if (s.name != current) onTab(s) }
                             }
-                        }
+                        } }
                     }
                     if (searching && query.isNotBlank() && earlier.isEmpty()) UiNote("No chat matches.")
-                    if (earlier.isNotEmpty() || (nav != null && !searching)) DrawerSection("Recent") {
+                    if (earlier.isNotEmpty() || (nav != null && !searching)) {
                         val now = System.currentTimeMillis()
-                        earlier.forEach { e ->
-                            DrawerRow(false) {
-                                UiRow(
-                                    e.title.ifBlank { "Chat" }, detail = "${folderName(e.cwd) ?: "root"} · ${groupTime(e.modified, now)}", copy = false, compact = true,
-                                    detailIconPath = e.cwd,
-                                    leading = { DrawerMark(e.harness, p.secondary) },
-                                ) { close(); nav?.resume?.invoke(e) }
-                            }
-                        }
-                        if (nav != null) DrawerRow(false) { UiRow("All Chats", copy = false, compact = true, chevron = true, leading = { Icon(Icons.Rounded.History, null, Modifier.size(UiTokens.compactMark), tint = p.secondary) }) { close(); nav.page("chats") } }
+                        ChatsHeader("Earlier", quiet = true, end = if (nav != null) ({
+                            Text("All chats", Modifier.clip(Corners.pill).clickable(role = Role.Button) { close(); nav.page("chats") }.padding(horizontal = 8.dp, vertical = 6.dp), style = UiTokens.footnote, color = p.accentText)
+                        }) else null)
+                        earlier.forEach { e -> PastChatRow(e.harness, e.title, listOfNotNull(folderName(e.cwd), groupTime(e.modified, now)).joinToString(" · ")) { close(); nav?.resume?.invoke(e) } }
                     }
                 }
                 if (nav != null) DrawerFoot(page, nav, query, { query = it }, close)
@@ -372,31 +351,6 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
             }
         }
     }
-}
-
-/** A section of the drawer: a small grey header over flat rows. */
-@Composable
-private fun DrawerSection(header: String, rows: @Composable ColumnScope.() -> Unit) {
-    val p = uiPaletteOf()
-    Text(uiTitle(header), Modifier.padding(start = UiTokens.gap, top = UiTokens.gap, bottom = Space.xs), style = UiTokens.footnote, color = p.secondary)
-    Column(Modifier.fillMaxWidth().animateContentSize(UiMotion.settle()), content = rows)
-    Spacer(Modifier.height(Space.sm))
-}
-
-/** A flat row of the drawer. [on]: the session or page on screen, under a soft pill that fades in and out. */
-@Composable
-private fun DrawerRow(on: Boolean, content: @Composable () -> Unit) {
-    val p = uiPaletteOf()
-    val fill by androidx.compose.animation.animateColorAsState(if (on) p.label.copy(alpha = UiTokens.SELECTED) else Color.Transparent, UiMotion.fade(), label = "drawerRow")
-    Box(Modifier.pressScale(UiMotion.PRESS_CARD).fillMaxWidth().clip(RoundedCornerShape(UiTokens.fieldRadius)).background(fill)) { content() }
-}
-
-/** The mark of a session or an earlier chat in the drawer: the brand of its agent, or the terminal for a shell. */
-@Composable
-private fun DrawerMark(harness: String?, tint: Color) {
-    val brand = harness?.takeIf { it != "shell" }?.let(::brandOfHarness)
-    if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, tint, UiTokens.compactMark)
-    else Icon(Icons.Rounded.Terminal, null, Modifier.size(UiTokens.compactMark), tint = tint)
 }
 
 /** One shortcut of the drawer grid. [id] is the key in the pinned list. */
@@ -561,17 +515,17 @@ internal fun UiTerminalBar(
     // The terminal of a session shows its replies too: it is read.
     SeenEffect(session?.name)
     val harness = session?.window?.takeIf { it != "shell" }
-    val waiting = session?.prompt != null
+    val status = session?.let { chatStatus(it, false) } ?: ChatStatus.Idle
     val sub = when {
         !connected -> "Not connected"
         // A shell: the title is its folder already.
         else -> if (harness == null) "Shell"
         // The same words as the chat: a switch changes nothing in the bar. The agent's own screen shows its model.
-        else chatSubtitle(folderName(session?.path), waiting)
+        else chatSubtitle(folderName(session?.path), session?.let { statusWords(it, status) })
     }
     UiSessionTop(
         title = if (harness != null) chatTitle(session?.title) else session?.title?.ifBlank { null } ?: session?.name ?: "mtty",
-        sub = sub, subColor = if (!connected) MaterialTheme.colorScheme.error else if (waiting) p.accent else p.secondary,
+        sub = sub, subColor = if (!connected) MaterialTheme.colorScheme.error else statusColor(status),
         brand = harness?.let(::brandOfHarness), titleLabel = "Chat options", onTitle = { menu = true },
         tabs = sessions, current = session?.name, onTab = onTab,
         menu = { SessionMenu(menu, { menu = false }, if (harness != null) "Close Chat" else "Close Shell", onClose, onSearch) },

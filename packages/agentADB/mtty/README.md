@@ -31,6 +31,20 @@ PX_DISTRO=debian PX_MODE=proot px 'uname -a'
 
 It runs the system as the app does: fastroot for `files/ubuntu`, through `packages/fastroot/bench/run-in.sh` of the mtty repo (copied to the cache of the app). `PX_RUNIN` names another copy of that script. Debug build only (run-as).
 
+## `bin/fake-agent.mjs`: an agent with no model
+
+It makes approvals, long turns, silence, edits and errors on demand, with no account and no tokens. It speaks ACP, so it runs in the place of Grok. Put it in a project folder of the dev app and start it there with a small `grok` script that comes first on `PATH`:
+
+```sh
+# in the Linux system of the dev app (px): ~/projects/fake-agent/fake-agent.mjs, and as ~/.local/bin/grok
+case $PWD in */fake-agent) exec node $PWD/fake-agent.mjs "$@";; esac   # else run the real Grok
+
+PT_HEADLESS=1 pt new fake /root/projects/fake-agent grok
+pt send fake 'edit ask slow 20'
+```
+
+The words of a message are its steps: `ask`, `askedit`, `slow N`, `quiet N`, `edit`, `fail`.
+
 ## `tests/claude-canary.mjs`: a real Claude Code through mttyd
 
 ```sh

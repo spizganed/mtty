@@ -10,6 +10,7 @@ import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
 import android.content.Context
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Terminal
@@ -228,6 +229,26 @@ fun projectBitmap(brand: String?, folder: String?, size: Int): android.graphics.
         canvas.drawText(folderInitials(folder), c, c + size * 0.07f, paint)
     }
     return bmp
+}
+
+/** The face [face] of a bubble with the status of its chat as a ring at the edge of what Android shows, the same colours as [ChatFace]. */
+internal fun statusFace(face: android.graphics.Bitmap, status: ChatStatus): android.graphics.Bitmap {
+    val color = when (status) {
+        ChatStatus.NeedsYou, ChatStatus.Limit -> UiTokens.dark.accent
+        ChatStatus.Done -> UiTokens.dark.green
+        ChatStatus.Failed -> Color(0xFFFF8A80)
+        ChatStatus.Working -> UiTokens.dark.secondary
+        ChatStatus.Idle -> return face
+    }
+    val out = face.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+    val size = out.width.toFloat()
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color.toArgb(); style = android.graphics.Paint.Style.STROKE; strokeWidth = size * 0.045f; strokeCap = android.graphics.Paint.Cap.ROUND
+        // Work in progress is a dashed ring: a bubble icon cannot turn.
+        if (status == ChatStatus.Working) pathEffect = android.graphics.DashPathEffect(floatArrayOf(size * 0.05f, size * 0.09f), 0f)
+    }
+    android.graphics.Canvas(out).drawCircle(size / 2, size / 2, size * 0.325f, paint)
+    return out
 }
 
 /** The brand key for the display name of a service ("Anthropic (API key)", "GitHub Copilot", "Google Gemini"), or null. */

@@ -726,8 +726,6 @@ internal fun uiTabIndex(id: String) = GLASS_TABS.indexOfFirst { it.id == id }.co
 /** Ours: a second Back on Welcome within this time closes the app. */
 private const val EXIT_WINDOW_MS = 2000L
 
-private val COLLAPSE_SPACE = Regex("\\s+")
-
 /**
  * The Glass home. One top page shows at a time ([GLASS_TABS]); the menu drawer ([SessionsDrawer]) moves between them and opens the
  * sessions, the same drawer as in a chat. A page change cross-fades. A chat opens as a push over the page. The system Back goes
@@ -882,7 +880,9 @@ internal fun UiShell(
                 }
             }
             // The messages of the home pages (Undo of a close, a trash, a clone). A chat shows them in its own host, over its composer.
+            // On the home screen the message box is at the bottom: the message shows under the bar at the top.
             if (shown == null) UiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = UiTokens.margin + bottomBarPad))
+            else if (shown == NEW_CHAT) UiSnackbarHost(snackbar, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = MENU_TOP + UiTokens.hit))
             androidx.compose.animation.AnimatedVisibility(
                 showBottomBar && (LocalOverlay.current?.covers ?: 0) == 0, Modifier.align(Alignment.BottomCenter),
                 enter = androidx.compose.animation.fadeIn(UiMotion.fade()), exit = androidx.compose.animation.fadeOut(UiMotion.fade()),
@@ -983,53 +983,6 @@ private fun UiFailedRun(e: HistoryEntry) {
 private const val NEW_CHAT = "\u0000new"
 /** The content key of every chat in the Glass shell: a switch between chats keeps one UiChat. */
 private const val CHAT_PAGE = "\u0000chat"
-
-/**
- * One chat in a list of chats: a flat row on the ground, as the Claude app lists its chats (the user asked: glass only on the
- * floating parts, flat rows), with the brand mark, a title, one detail line and a short note at the end. A touch shows a
- * rounded wash.
- */
-@Composable
-internal fun UiGroupRow(
-    brand: String, title: String, detail: String, trailing: String, trailingColor: Color,
-    onClick: () -> Unit, onLongClick: (() -> Unit)? = null, modifier: Modifier = Modifier, quote: String? = null, mark: Boolean = false,
-    pinned: Boolean = false, busy: Boolean = false, iconPath: String? = null,
-) {
-    traceBegin("Chats:groupRow")
-    val p = uiPaletteOf()
-    // The ground fill hides the colour of a swipe under the row.
-    Column(
-        modifier.pressScale(UiMotion.PRESS_CARD).fillMaxWidth().clip(RoundedCornerShape(UiTokens.fieldRadius)).background(p.content),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = UiTokens.rowHeight).combinedClickable(onClick = onClick, onLongClick = onLongClick)
-                .padding(horizontal = UiTokens.gap, vertical = UiTokens.rowPad),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            brandOfHarness(brand)?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.label, UiTokens.rowIcon); Spacer(Modifier.width(UiTokens.margin)) }
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (pinned) Icon(androidx.compose.material.icons.Icons.Rounded.PushPin, "Pinned", Modifier.size(14.dp), tint = p.secondary)
-                    Text(title, Modifier.weight(1f, fill = false), style = UiTokens.body, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                // [iconPath]: a path in a project; its icon stands before the detail, which starts with the project folder.
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    if (iconPath != null) ProjectIconAt(iconPath, UiTokens.detailIcon)
-                    Text(detail, Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                // The first part of the last reply: what the chat said, without opening it.
-                quote?.takeIf { it.isNotBlank() }?.let { Text(it.replace(COLLAPSE_SPACE, " "), style = UiTokens.footnote, color = p.label.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            }
-            Spacer(Modifier.width(8.dp))
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(trailing, style = UiTokens.footnote, color = trailingColor)
-                if (busy) UiSpinner(16.dp)
-                else if (mark) Box(Modifier.size(UiTokens.unreadDot).clip(CircleShape).background(p.accent).semantics { contentDescription = "New reply" })
-            }
-        }
-    }
-    traceEnd()
-}
 
 
 /**

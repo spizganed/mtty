@@ -148,20 +148,16 @@ fun UiChatList(
             }
             // Pinned: the open chats and the earlier chats that the user pinned, on top.
             val pinCount = pinnedLive.size + pinnedEarlier.size
-            if (pinCount > 0) item(key = "pinned") { SectionLabel("Pinned") }
+            if (pinCount > 0) item(key = "pinned") { ChatsHeader("Pinned") }
             itemsIndexed(pinnedLive, key = { _, s -> "pin-${s.name}" }) { _, s ->
                 SessionRow(mttyd, s, pinned = true, new = s.name in unread,
                     menu = menuOf == s.name, onMenu = { menuOf = if (it) s.name else null }, onOpen = { onOpen(s.name) }, onPin = { app.pins.toggle(Pins.of(s)) },
                     onRead = { app.unread.read(s.name) }, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(s.path)) }, onClose = { close(s) }, modifier = uiItem())
             }
             itemsIndexed(pinnedEarlier, key = { _, e -> "pin-${e.harness}:${e.id}" }) { _, e ->
-                UiGroupRow(
-                    brand = e.harness, title = e.title.ifBlank { "Chat" },
-                    detail = "${historyFolder(e.cwd)} · ${agentLabel(e.harness)}", trailing = historyTime(e.modified, System.currentTimeMillis()), trailingColor = p.secondary,
-                    pinned = true, iconPath = e.cwd, modifier = uiItem(), onClick = { onResume(e) }, onLongClick = { held = e },
-                )
+                PastChatRow(e.harness, e.title, listOf(historyFolder(e.cwd), historyTime(e.modified, System.currentTimeMillis())).joinToString(" · "), uiItem(), pinned = true, onLongClick = { held = e }) { onResume(e) }
             }
-            if (shown.isNotEmpty()) item(key = "open") { SectionLabel("Active", top = pinCount > 0) }
+            if (shown.isNotEmpty()) item(key = "open") { ChatsHeader("Open", shown.size) }
             itemsIndexed(shown, key = { _, s -> s.name }) { _, s ->
                 SessionRow(mttyd, s, pinned = false, new = s.name in unread,
                     menu = menuOf == s.name, onMenu = { menuOf = if (it) s.name else null }, onOpen = { onOpen(s.name) }, onPin = { app.pins.toggle(Pins.of(s)) },
@@ -224,12 +220,6 @@ fun UiChatList(
     }
 }
 
-/** The small grey label over a group of the Chats page. */
-@Composable
-internal fun SectionLabel(text: String, top: Boolean = false) {
-    Text(text, Modifier.padding(start = UiTokens.margin, top = if (top) UiTokens.margin else 0.dp, bottom = 8.dp), style = UiTokens.footnote, color = uiPaletteOf().secondary)
-}
-
 /**
  * One open chat of the Chats page. A swipe to the start pins it (or unpins it), a swipe to the end closes it (Apple: swipe
  * actions of a list row); the row springs back after a pin, and after 2 s when a close did not take. A hold opens its menu.
@@ -242,7 +232,7 @@ private fun SessionRow(
 ) {
     traceBegin("Chats:sessionRow")
     val p = uiPaletteOf()
-    val shape = RoundedCornerShape(UiTokens.groupRadius)
+    val shape = RoundedCornerShape(UiTokens.fieldRadius)
     val view = androidx.compose.ui.platform.LocalView.current
     val swipe = rememberSwipeToDismissBoxState(positionalThreshold = { it * 0.25f }, confirmValueChange = {
         if (it != SwipeToDismissBoxValue.Settled) Haptic.threshold(view)
@@ -255,14 +245,7 @@ private fun SessionRow(
             else -> {}
         }
     }
-    val waiting = s.prompt != null
-    val state = when {
-        s.external -> OUTSIDE_LABEL
-        waiting -> "Waiting for you"
-        s.busy -> "Working"
-        s.replyAt > 0 -> historyTime(s.replyAt, System.currentTimeMillis())
-        else -> "Ready"
-    }
+    val status = chatStatus(s, new)
     Box(modifier) {
         SwipeToDismissBox(
             swipe,
@@ -285,12 +268,10 @@ private fun SessionRow(
                 }
             },
         ) {
-            UiGroupRow(
-                brand = s.window, title = s.title.ifBlank { s.name },
-                detail = "${historyFolder(s.path)} · ${agentLabel(s.window)}", quote = s.reply?.takeIf { !waiting && !s.busy },
-                trailing = state, trailingColor = if (waiting) p.accent else p.secondary, mark = new, busy = s.busy && !waiting, pinned = pinned, iconPath = s.path,
-                onClick = onOpen, onLongClick = { onMenu(true) },
-            )
+            // The ground hides the colour of a swipe under the card.
+            Box(Modifier.background(p.content)) {
+                OpenChatCard(s, status, pinned = pinned, quote = s.reply?.takeIf { status != ChatStatus.NeedsYou && status != ChatStatus.Working }, onLongClick = { onMenu(true) }, onClick = onOpen)
+            }
         }
         // Apple: a context menu holds the actions of one item. "Close" removes the chat from the list; its history stays.
         UiDropdownMenu(menu, { onMenu(false) }) {

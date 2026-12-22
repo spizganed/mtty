@@ -72,6 +72,9 @@ data class Session(
     val replyAt: Long = 0,
     /** The project of [path] (the first folder under ~/projects); null: a folder of the phone. */
     val project: String? = null,
+    /** Chat only: the subagents that work on after the turn, and whether the last turn ended with an error (a limit is [limit]). */
+    val helpers: Int = 0,
+    val failed: Boolean = false,
 )
 
 /** The capability booleans of a session or an agent. A key that mttyd leaves out is false. */
@@ -442,6 +445,8 @@ sealed interface Event {
         val session: String, val kind: String, val title: String, val text: String, val reply: String? = null,
         val detail: String = "", val options: List<String> = emptyList(),
         val id: String? = null, val agent: String? = null, val tool: String? = null, val reason: String? = null,
+        /** A turn that ended while this many helpers still work: the chat is not done yet. */
+        val helpers: Int = 0,
     ) : Event
 }
 
@@ -1131,10 +1136,10 @@ class Mttyd(private val url: String) {
                 val opts = m.optJSONArray("options")?.let { arr -> List(arr.length()) { arr.getString(it) } }.orEmpty()
                 val a = Event.Alert(
                     m.getString("session"), m.getString("kind"), m.optString("title"), m.optString("text"), m.optString("reply").ifBlank { null },
-                    m.optString("detail"), opts, m.text("id"), m.text("agent"), m.text("tool"), m.text("reason"),
+                    m.optString("detail"), opts, m.text("id"), m.text("agent"), m.text("tool"), m.text("reason"), m.optInt("helpers"),
                 )
                 // The end of a turn: the session rows show the new reply now, not at the next session list.
-                if (a.kind == "done") sessions.value = sessions.value.map { if (it.name == a.session) it.copy(reply = a.reply, replyAt = System.currentTimeMillis()) else it }
+                if (a.kind != "waiting") sessions.value = sessions.value.map { if (it.name == a.session) it.copy(reply = a.reply, replyAt = System.currentTimeMillis()) else it }
                 events.tryEmit(a)
             }
             "trashed" -> events.tryEmit(Event.Trashed(m.getString("name"), m.getString("to")))
@@ -1205,6 +1210,7 @@ class Mttyd(private val url: String) {
         o.text("reply"),
         o.optLong("replyAt"),
         o.text("project"),
+        helpers = o.optInt("helpers"), failed = o.optBoolean("failed"),
     )
 
     /** mttyd marks the subagent calls and results itself: it sends `caps`, which came in the same version. */

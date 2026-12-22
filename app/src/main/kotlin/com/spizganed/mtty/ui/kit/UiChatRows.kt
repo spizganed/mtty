@@ -135,6 +135,8 @@ internal fun UiChatRows(
         }
         out
     }
+    // The call that an approval holds back: it waits, it does not run.
+    val lastTool = remember(items, runs) { items.lastOrNull { it is ChatItem.Tool && it.result == null }?.let { t -> runs.entries.firstOrNull { e -> e.value.any { it.key == t.key } }?.key ?: t.key } }
     val changes = remember(items, busy) { turnChanges(items, busy) }
     // Read once for the list, not in each row: the queued message of each pending bubble, and the Read Aloud voice.
     val queue by mttyd.queue.collectAsState()
@@ -209,14 +211,14 @@ internal fun UiChatRows(
                 // Once for each row: the answer stays while the row is on screen, and firstPop is false when it comes back.
                 val popped = remember(item.key) { item.id == items.lastOrNull()?.id && item.id in liveIds && ChatMotionMemory.firstPop(name, item.key) }
                 if (item is ChatItem.Image) UiUserImages(imageRuns[item.key].orEmpty(), mttyd)
-                else if (run != null) UiToolRun(run, p)
+                else if (run != null) UiToolRun(run, p, held = pendingApproval && item.key == lastTool)
                 else if (item is ChatItem.Failure && signInAgent != null && needsSignIn(item.text)) {
                     Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
                         UiChatItem(item, p, mttyd, popped = popped)
                         UiButton("Sign In", icon = Icons.AutoMirrored.Rounded.Login, prominent = true) { signingIn = true }
                     }
                 } else Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) { UiChatItem(
-                    item, p, mttyd, popped = popped, reaction = reactions[item.key], images = bubbleImages[item.key].orEmpty(),
+                    item, p, mttyd, held = pendingApproval && item.key == lastTool, popped = popped, reaction = reactions[item.key], images = bubbleImages[item.key].orEmpty(),
                     queuedNow = queuedFor[item.key], readAloud = if (item is ChatItem.Reply) readAloud else ReadAloud.Off,
                     thinkingLive = busy && item.id == items.lastOrNull()?.id,
                 )
@@ -251,7 +253,7 @@ internal fun UiWorkingRow(
     // The last sign of life: a new row, more text or another state. After [QUIET_S] with none the row says so.
     val sign = remember(items, working) { System.currentTimeMillis() / 1000 }
     val turnStart = remember(items) { items.lastOrNull { it is ChatItem.User && !it.id.startsWith(PENDING) }?.let { (it as ChatItem.User).ts }?.div(1000) }
-    val visible = pendingApproval || showSubagents || ((working != null || busy) && (!toolSpins || working?.detail != null))
+    val visible = !pendingApproval && (showSubagents || ((working != null || busy) && (!toolSpins || working?.detail != null)))
     Box(modifier) {
         androidx.compose.animation.AnimatedVisibility(
             visible,
@@ -271,7 +273,6 @@ internal fun UiWorkingRow(
                 val online by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).syncNetwork.online.collectAsState()
                 val why = working?.detail ?: if (!online) "No internet. The agent waits for the network." else null
                 val statusKey = when {
-                    pendingApproval -> "approval"
                     why != null -> "why:$why"
                     showSubagents -> "sub:$workingSubagents"
                     else -> "thinking"
@@ -280,7 +281,6 @@ internal fun UiWorkingRow(
                 val quiet = now - sign
                 androidx.compose.animation.Crossfade(statusKey, Modifier.weight(1f), animationSpec = UiMotion.fade(), label = "workingWhy") { key ->
                     when {
-                        key == "approval" -> ShimmerText("Waiting for approval", style = UiTokens.subhead, color = p.accent)
                         key.startsWith("why:") -> Text(key.removePrefix("why:"), style = UiTokens.footnote, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         key.startsWith("sub:") -> {
                             val n = key.removePrefix("sub:").toIntOrNull() ?: workingSubagents
@@ -310,7 +310,7 @@ private val REACTION_DROP = 18.dp
 
 @Composable
 internal fun UiChatItem(
-    item: ChatItem, p: UiTokens.Palette, mttyd: Mttyd, popped: Boolean = false, reaction: String? = null, images: List<String> = emptyList(),
+    item: ChatItem, p: UiTokens.Palette, mttyd: Mttyd, held: Boolean = false, popped: Boolean = false, reaction: String? = null, images: List<String> = emptyList(),
     queuedNow: Queued? = null, readAloud: ReadAloud = ReadAloud.Off, thinkingLive: Boolean = false,
 ) {
     CountRedraws("UiChatItem")
@@ -424,7 +424,7 @@ internal fun UiChatItem(
             } }
         }
         // A new call pops in, as a new bubble does.
-        is ChatItem.Tool -> Box(Modifier.popIn(popped)) { planSteps(item)?.let { UiPlanCard(it, p) } ?: UiToolCapsule(item, p) }
+        is ChatItem.Tool -> Box(Modifier.popIn(popped)) { planSteps(item)?.let { UiPlanCard(it, p) } ?: UiToolCapsule(item, p, held) }
         is ChatItem.Failure -> Text(item.text, style = UiTokens.subhead, color = Color(0xFFFF453A))
         // A system line (a recap, a finished task, a scheduled prompt): a full message, in grey text, so it reads whole.
         // A short line (a finished task) is a small grey caption, not a bubble. A recap or a long text reads whole, as below.
