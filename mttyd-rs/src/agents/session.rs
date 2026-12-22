@@ -129,7 +129,11 @@ pub fn fresh_status(cfg: &Config, session: &str, harness: &str, restore: Option<
         std::fs::create_dir_all(&keep)?;
         for file in files {
             if let Some(n) = file.file_name() {
-                let _ = std::fs::copy(&file, keep.join(n));
+                // The folder goes after this: an error here must stop, or the only copy of the session is lost.
+                let to = keep.join(n);
+                if std::fs::rename(&file, &to).is_err() {
+                    std::fs::copy(&file, &to)?;
+                }
             }
         }
     }
@@ -735,6 +739,12 @@ mod tests {
         fresh_status(&c, "s2", "pi", Some("a.jsonl")).unwrap();
         assert!(c.status.join("s2.pi.json.pi/a.jsonl").exists(), "restored into the new window");
         assert_eq!(fresh_status(&c, "s3", "pi", Some("../x")).unwrap_err().to_string(), "bad session file");
+        // A session that cannot be kept stays where it is.
+        std::fs::create_dir_all(&pi).unwrap();
+        std::fs::write(pi.join("b.jsonl"), "x").unwrap();
+        std::fs::create_dir_all(pi_history(&c, "pi").join("b.jsonl")).unwrap();
+        assert!(fresh_status(&c, "s1", "pi", None).is_err());
+        assert!(pi.join("b.jsonl").exists());
         let _ = std::fs::remove_dir_all(&c.home);
     }
 

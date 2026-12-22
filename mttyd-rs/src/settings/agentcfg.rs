@@ -3,7 +3,8 @@
 //! file, changes the keys of the request, and saves it again. A value of null removes the key.
 
 use super::common::{jstr, to_json_indent};
-use super::mcpconf::{js_string, plain, read_object, truthy};
+use super::mcpconf::{js_string, plain, truthy};
+use crate::util::{read_object, write_user_file};
 use anyhow::{Result, bail};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -196,7 +197,7 @@ pub fn config_request(m: &Value, home: &Path) -> Value {
             }
         }
         for (k, doc) in docs {
-            crate::util::write_atomic(&path_of(home, &harness, &k), (to_json_indent(&Value::Object(doc), 2) + "\n").as_bytes())?;
+            write_user_file(&path_of(home, &harness, &k), (to_json_indent(&Value::Object(doc), 2) + "\n").as_bytes())?;
         }
         config_list(&harness, home)
     })();

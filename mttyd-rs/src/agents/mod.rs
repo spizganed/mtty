@@ -133,54 +133,41 @@ pub fn ensure_setup(hub: &Arc<Hub>) {
         let _ = std::fs::create_dir_all(keys::pi_dir(cfg));
         // The keys live in the folder of pi first: Oh My Pi gets a copy (it also gets them as variables).
         if let Ok(auth) = std::fs::read_to_string(keys::pi_dir(cfg).join("auth.json")) {
-            let _ = keys::to_pi_dirs(cfg, "auth.json", &auth, true);
+            let _ = keys::auth_to_pi_dirs(cfg, &auth);
         }
         commands::write_scripts(cfg);
         let _ = keys::write_omp_env(cfg, &hub.agents);
         write_agent_notes(cfg, &hub.agents);
-        let _ = keys::to_pi_dirs(cfg, "models.json", &(serde_json::to_string_pretty(&json!({ "$schema": "https://pi.dev/schemas/models.schema.json", "providers": {} })).unwrap_or_default() + "\n"), false);
+        keys::add_pi_models(cfg);
     });
 }
 
 /// The notes of the agents that read one file for all sessions. Claude Code gets its own file for each start.
+/// The user can edit these files: the notes go in a marked block, the rest stays. A file that does not read is left alone.
 pub fn write_agent_notes(cfg: &Config, _st: &State) {
-    let go = || -> std::io::Result<()> {
-        let f = session::notes_facts(cfg);
-        let h = home(cfg);
-        // The user can edit these files: the notes go in a marked block, the rest stays.
-        let put = |file: std::path::PathBuf, kind: &str| -> std::io::Result<()> {
-            if let Some(d) = file.parent() {
-                std::fs::create_dir_all(d)?;
-            }
-            let old = std::fs::read_to_string(&file).unwrap_or_default();
-            let next = notes::with_block(&old, &notes::env_notes(&f, kind, None));
+    let facts = session::notes_facts(cfg);
+    let h = home(cfg);
+    let put = |file: PathBuf, kind: &str| {
+        let go = || -> Result<()> {
+            let old = String::from_utf8(crate::util::read_user_file(&file)?.unwrap_or_default())?;
+            let next = notes::with_block(&old, &notes::env_notes(&facts, kind, None));
             if next != old {
-                std::fs::write(&file, next)?;
+                crate::util::write_user_file(&file, next.as_bytes())?;
             }
             Ok(())
         };
-        put(keys::pi_dir(cfg).join("AGENTS.md"), "pi")?; // pi and Oh My Pi read AGENTS.md in their agent folder
-        put(keys::omp_dir(cfg).join("AGENTS.md"), "pi")?;
-        put(h.join(".config/opencode/AGENTS.md"), "opencode")?;
-        put(h.join(".codex/AGENTS.md"), "codex")?; // Codex reads it as its global instructions
-        // Antigravity reads ~/.gemini/AGENTS.md as global rules; Hermes reads ~/.hermes/SOUL.md in each session. The user can
-        // edit both: the notes go in a marked block. SOUL.md only when Hermes made it: its installer writes the default persona.
-        std::fs::create_dir_all(h.join(".gemini"))?;
-        for file in [h.join(".gemini/AGENTS.md"), h.join(".hermes/SOUL.md")] {
-            let hermes = file.to_string_lossy().contains(".hermes");
-            if hermes && !file.exists() {
-                continue;
-            }
-            let old = std::fs::read_to_string(&file).unwrap_or_default();
-            let next = notes::with_block(&old, &notes::env_notes(&f, if hermes { "hermes" } else { "antigravity" }, None));
-            if next != old {
-                std::fs::write(&file, next)?;
-            }
+        if let Err(e) = go() {
+            crate::util::log_error(conf(cfg), &format!("agent notes {}", file.display()), &format!("{e:#}"));
         }
-        Ok(())
     };
-    if let Err(e) = go() {
-        eprintln!("agent notes: {e}");
+    put(keys::pi_dir(cfg).join("AGENTS.md"), "pi"); // pi and Oh My Pi read AGENTS.md in their agent folder
+    put(keys::omp_dir(cfg).join("AGENTS.md"), "pi");
+    put(h.join(".config/opencode/AGENTS.md"), "opencode");
+    put(h.join(".codex/AGENTS.md"), "codex"); // Codex reads it as its global instructions
+    put(h.join(".gemini/AGENTS.md"), "antigravity"); // Antigravity reads it as global rules
+    // Hermes reads SOUL.md in each session. Only when Hermes made it: its installer writes the default persona.
+    if h.join(".hermes/SOUL.md").exists() {
+        put(h.join(".hermes/SOUL.md"), "hermes");
     }
 }
 
@@ -318,4 +305,24 @@ pub fn caps(harness: &str, chat: bool) -> Value {
 /// Starts a session for a `new` message. Each session runs one program in the PTY host.
 pub async fn new_session(hub: &Arc<Hub>, m: &Value) -> Result<String> {
     session::new_session_with(hub, session::NewArgs::from_message(m)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_notes_leave_a_file_that_is_not_utf8() {
+        let home = crate::settings::common::temp_dir("notes");
+        let conf = home.join("conf");
+        std::fs::create_dir_all(&conf).unwrap();
+        let cfg = Config { status: home.join("s"), ptyhost_sock: home.join("p"), home: home.clone(), conf, port: 1, dir: home.clone(), token: "t".into() };
+        let codex = home.join(".codex/AGENTS.md");
+        std::fs::create_dir_all(home.join(".codex")).unwrap();
+        std::fs::write(&codex, b"my rules \xff").unwrap();
+        write_agent_notes(&cfg, &State::default());
+        assert_eq!(std::fs::read(&codex).unwrap(), b"my rules \xff");
+        assert!(home.join(".gemini/AGENTS.md").exists(), "the other files still get the notes");
+        let _ = std::fs::remove_dir_all(&home);
+    }
 }

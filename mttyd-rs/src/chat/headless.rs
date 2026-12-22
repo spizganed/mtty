@@ -140,7 +140,9 @@ pub struct Pending {
     pub input: Value,
     pub suggestions: Vec<Value>,
     pub at: u64,
+    /// The subagent that asks (its task id). None: the main turn.
     pub agent_id: Option<String>,
+    pub tool_use_id: Option<String>,
     pub reason: Option<String>,
 }
 
@@ -329,6 +331,28 @@ impl Parser {
         }
     }
 
+    /// A request ends with the result of its tool call, or with the subagent that asked. The answers go to the input pipe, not
+    /// to the stream: a mttyd restart reads the stream from the start and must not show the answered requests again.
+    /// Runs after `track_shells`, which drops an ended subagent from `agents`.
+    fn track_pending(&mut self, e: &Value) {
+        let st = &mut self.state;
+        if st.pending.is_empty() {
+            return;
+        }
+        if s(e, "type") == Some("system") {
+            if let Some(task) = s(e, "task_id").filter(|t| matches!(s(e, "subtype"), Some("task_updated" | "task_notification")) && !st.agents.contains_key(*t)) {
+                st.pending.retain(|_, p| p.agent_id.as_deref() != Some(task));
+            }
+        }
+        if s(e, "type") == Some("user") {
+            for b in e.pointer("/message/content").and_then(Value::as_array).into_iter().flatten().filter(|b| s(b, "type") == Some("tool_result")) {
+                if let Some(id) = s(b, "tool_use_id") {
+                    st.pending.retain(|_, p| p.tool_use_id.as_deref() != Some(id));
+                }
+            }
+        }
+    }
+
     fn delete_cron(&mut self, id: &str) {
         if id.is_empty() {
             return;
@@ -386,6 +410,7 @@ impl Parser {
         self.track_shells(&e);
         self.track_crons(&e);
         self.track_tools(&e);
+        self.track_pending(&e);
         let st = &mut self.state;
         match s(&e, "type").unwrap_or("") {
             "command_lifecycle" => {
@@ -576,9 +601,8 @@ impl Parser {
                 st.think.clear();
                 st.retry = None;
                 st.tool_live = None;
-                // A turn that ended asks nothing more. The answers go to the input pipe, not to the stream: a mttyd restart
-                // reads the stream from the start and must not show the answered questions again.
-                st.pending.clear();
+                // A turn that ended asks nothing more, but a background subagent still waits for its answer (see `track_pending`).
+                st.pending.retain(|_, p| p.agent_id.is_some());
                 if let Some(c) = e.get("total_cost_usd").filter(|v| !v.is_null()) {
                     st.cost = Some(c.clone());
                 }
@@ -652,6 +676,7 @@ impl Parser {
                             suggestions: r.get("permission_suggestions").and_then(Value::as_array).cloned().unwrap_or_default(),
                             at: now_ms(),
                             agent_id,
+                            tool_use_id: s(r, "tool_use_id").filter(|x| !x.is_empty()).map(str::to_string),
                             reason,
                         },
                     );
@@ -850,6 +875,26 @@ mod tests {
         p.feed(&line(json!({ "type": "control_request", "request_id": "7", "request": { "subtype": "can_use_tool", "tool_name": "Bash", "input": { "command": "date" } } })), &mut items);
         assert_eq!(p.state.pending.len(), 1);
         p.feed(&line(json!({ "type": "result", "subtype": "success", "is_error": false, "result": "" })), &mut items);
+        assert!(p.state.pending.is_empty());
+    }
+
+    #[test]
+    fn a_request_of_a_background_subagent_outlives_the_main_turn() {
+        let mut p = Parser::new();
+        let start = line(json!({ "type": "system", "subtype": "task_started", "task_id": "ag1", "task_type": "local_agent" }));
+        let ask = |id: &str, tool: &str| line(json!({ "type": "control_request", "request_id": id, "request": { "subtype": "can_use_tool", "tool_name": "Bash", "input": {}, "tool_use_id": tool, "agent_id": "ag1" } }));
+        let end = line(json!({ "type": "result", "subtype": "success", "is_error": false, "result": "" }));
+        for l in [&start, &ask("r1", "t1"), &ask("r2", "t2"), &end] {
+            p.feed(l, &mut items);
+        }
+        assert_eq!(p.state.pending.len(), 2);
+        // The result of the call: the request was answered (a stream that is read again has no answers).
+        p.feed(&line(json!({ "type": "user", "parent_tool_use_id": "a", "message": { "content": [{ "type": "tool_result", "tool_use_id": "t1", "content": "" }] } })), &mut items);
+        assert_eq!(p.state.pending.keys().collect::<Vec<_>>(), ["r2"]);
+        // The subagent goes on, then ends.
+        p.feed(&line(json!({ "type": "system", "subtype": "task_updated", "task_id": "ag1", "patch": { "is_backgrounded": true } })), &mut items);
+        assert_eq!(p.state.pending.len(), 1);
+        p.feed(&line(json!({ "type": "system", "subtype": "task_updated", "task_id": "ag1", "patch": { "status": "killed" } })), &mut items);
         assert!(p.state.pending.is_empty());
     }
 

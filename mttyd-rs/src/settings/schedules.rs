@@ -5,7 +5,8 @@
 
 use super::common::{head, is_word, jstr};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
+use std::path::Path;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Schedule {
@@ -217,10 +218,29 @@ pub fn is_due(s: &Schedule, now: i64, since: i64) -> bool {
     next_run(s, if s.last != 0 { s.last } else { since }).is_some_and(|t| t <= now)
 }
 
+/// Reads the list of `file`, lets `f` change it, and writes it only when it changed. The user and agents edit the file too: one
+/// that does not parse is an error and stays, and an entry that cannot run stays in the file as it is.
+pub fn edit_file<T>(file: &Path, f: impl FnOnce(&mut Vec<Schedule>) -> T) -> anyhow::Result<T> {
+    let mut doc = crate::util::read_object(file)?;
+    let raw = match doc.get("list") {
+        None => vec![],
+        Some(Value::Array(l)) => l.clone(),
+        Some(_) => anyhow::bail!("{}: \"list\" is not a list", file.display()),
+    };
+    let mut list: Vec<Schedule> = raw.iter().filter_map(clean_schedule).collect();
+    let out = f(&mut list);
+    let mut next: Vec<Value> = list.iter().map(|s| json!(s)).collect();
+    next.extend(raw.iter().filter(|x| clean_schedule(x).is_none()).cloned());
+    if next != raw {
+        doc.insert("list".into(), next.into());
+        crate::util::write_user_file(file, super::common::to_json_indent(&doc, 1).as_bytes())?;
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn base() -> serde_json::Map<String, Value> {
         json!({ "cwd": "/root/projects/x", "harness": "claude", "prompt": "Check the build" }).as_object().unwrap().clone()
@@ -287,6 +307,31 @@ mod tests {
         let start = t + 20_000;
         assert!(!is_due(&s, start + 5_000, start));
         assert!(is_due(&s, start + 5_000, start.min(t - 60_000)));
+    }
+
+    #[test]
+    fn an_edit_keeps_a_broken_file_and_refused_entries_and_writes_only_a_change() {
+        let d = crate::settings::common::temp_dir("schedules");
+        let f = d.join("schedules.json");
+        std::fs::write(&f, r#"{"list": [{"id": "a"},]}"#).unwrap();
+        assert!(edit_file(&f, |l| l.clear()).is_err());
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), r#"{"list": [{"id": "a"},]}"#);
+
+        let refused = json!({ "id": "bad", "repeat": "yearly", "note": 1 });
+        let good = mk(json!({ "id": "a", "repeat": "daily", "at": "07:30" })).unwrap();
+        std::fs::write(&f, json!({ "list": [good, refused] }).to_string()).unwrap();
+        let stamp = crate::util::file_stamp(&f);
+        assert_eq!(edit_file(&f, |l| l.len()).unwrap(), 1);
+        assert_eq!(crate::util::file_stamp(&f), stamp, "no change, no write");
+        edit_file(&f, |l| l.clear()).unwrap();
+        assert_eq!(crate::util::read_json(&f), json!({ "list": [refused] }));
+
+        // An entry with no id gets one, and keeps it.
+        std::fs::write(&f, json!({ "list": [{ "cwd": "/x", "harness": "pi", "prompt": "p", "repeat": "hours", "every": 2 }] }).to_string()).unwrap();
+        let id = edit_file(&f, |l| l[0].id.clone()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        assert_eq!(edit_file(&f, |l| l[0].id.clone()).unwrap(), id);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

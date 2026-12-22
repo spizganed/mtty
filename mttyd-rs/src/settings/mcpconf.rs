@@ -5,7 +5,8 @@
 //! hold env values and headers (secrets): a list gives their keys only.
 
 use super::common::{jstr, to_json_indent};
-use anyhow::{Result, anyhow, bail};
+use crate::util::{read_object, write_user_file};
+use anyhow::{Result, bail};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
@@ -37,15 +38,6 @@ pub fn js_string(v: &Value) -> String {
 /// `!!v` of JavaScript.
 pub fn truthy(v: &Value) -> bool {
     crate::util::is_truthy(v)
-}
-
-/// A JSON file as an object: missing is empty; a broken file is an error (never write over it).
-pub fn read_object(file: &Path) -> Result<Map<String, Value>> {
-    if !file.exists() {
-        return Ok(Map::new());
-    }
-    let v: Value = serde_json::from_slice(&std::fs::read(file)?).map_err(|e| anyhow!("{e}"))?;
-    Ok(plain(Some(&v)))
 }
 
 /// The builtin servers that mtty adds to every antigravity session. The user cannot change them.
@@ -233,7 +225,7 @@ pub fn mcp_request(m: &Value, home: &Path) -> Value {
     }
     let done = (|| -> Result<Value> {
         let next = apply_mcp(&harness, &read_object(&file)?, m)?;
-        crate::util::write_atomic(&file, (to_json_indent(&Value::Object(next), 2) + "\n").as_bytes())?;
+        write_user_file(&file, (to_json_indent(&Value::Object(next), 2) + "\n").as_bytes())?;
         mcp_list(&harness, home)
     })();
     match done {

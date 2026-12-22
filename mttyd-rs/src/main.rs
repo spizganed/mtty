@@ -59,14 +59,13 @@ impl Config {
 /// The token of the WebSocket link: `~/.config/mtty/token`, made on the first start.
 fn token(conf: &Path) -> Result<String> {
     let path = conf.join("token");
-    if let Ok(t) = std::fs::read_to_string(&path) {
-        return Ok(t.trim().to_string());
+    // A file with less was cut (a full disk, a kill during the write): an empty token would let every app in.
+    if let Some(t) = std::fs::read_to_string(&path).ok().map(|t| t.trim().to_string()).filter(|t| t.len() >= 32) {
+        return Ok(t);
     }
     let bytes: [u8; 24] = rand::random();
     let t: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    use std::os::unix::fs::OpenOptionsExt;
-    use std::io::Write;
-    std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&path)?.write_all(format!("{t}\n").as_bytes())?;
+    util::write_atomic_private(&path, format!("{t}\n").as_bytes())?;
     Ok(t)
 }
 
@@ -678,12 +677,14 @@ async fn watch_sessions(hub: Arc<Hub>) {
     }
 }
 
-/// Compares the token in the same time for every wrong token.
 pub fn good_token(hub: &Hub, t: Option<&String>) -> bool {
+    same_token(&hub.cfg.token, t.map(String::as_str).unwrap_or(""))
+}
+
+/// Compares the token in the same time for every wrong token. An empty server token lets nobody in.
+fn same_token(server: &str, given: &str) -> bool {
     use subtle::ConstantTimeEq;
-    let a = t.map(String::as_bytes).unwrap_or(b"");
-    let b = hub.cfg.token.as_bytes();
-    a.len() == b.len() && bool::from(a.ct_eq(b))
+    !server.is_empty() && server.len() == given.len() && bool::from(server.as_bytes().ct_eq(given.as_bytes()))
 }
 
 fn upload_token(headers: &HeaderMap, q: &HashMap<String, String>) -> Option<String> {
@@ -852,6 +853,21 @@ mod tests {
         assert_eq!(upload_token(&h, &q).as_deref(), Some("btok"));
         h.insert("x-mtty-token", "htok".parse().unwrap());
         assert_eq!(upload_token(&h, &q).as_deref(), Some("htok"));
+    }
+
+    #[test]
+    fn a_short_token_file_gets_a_new_token_and_an_empty_token_lets_nobody_in() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = settings::common::temp_dir("token");
+        for old in ["", "\n", "abc"] {
+            std::fs::write(d.join("token"), old).unwrap();
+            let t = token(&d).unwrap();
+            assert_eq!(t.len(), 48);
+            assert_eq!(token(&d).unwrap(), t, "a good token stays");
+            assert_eq!(std::fs::metadata(d.join("token")).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        assert!(!same_token("", "") && !same_token("abc", "") && !same_token("abc", "abd") && same_token("abc", "abc"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

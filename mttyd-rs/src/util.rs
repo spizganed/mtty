@@ -1,6 +1,7 @@
 //! Small helpers that every module uses.
 
-use serde_json::Value;
+use anyhow::{Context, Result, bail};
+use serde_json::{Map, Value};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -75,6 +76,47 @@ pub fn write_atomic_mode(path: &Path, data: &[u8], mode: u32) -> std::io::Result
 /// Like `write_atomic`, but the file is readable by the owner only (mode 0600 from the first byte).
 pub fn write_atomic_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     write_via_tmp(path, data, 0o600, false)
+}
+
+/// A file that the user can edit, or None when it is missing. Any other read error is an error: never write over such a file.
+pub fn read_user_file(path: &Path) -> Result<Option<Vec<u8>>> {
+    match std::fs::read(path) {
+        Ok(b) => Ok(Some(b)),
+        // A link to a missing file is not "missing": a write would replace the link.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && path.symlink_metadata().is_err() => Ok(None),
+        Err(e) => Err(e).with_context(|| path.display().to_string()),
+    }
+}
+
+/// A JSON object that the user can edit: missing is empty; a file that does not read or parse is an error (never write over it).
+pub fn read_object(path: &Path) -> Result<Map<String, Value>> {
+    let Some(b) = read_user_file(path)? else { return Ok(Map::new()) };
+    match serde_json::from_slice(&b).with_context(|| path.display().to_string())? {
+        Value::Object(o) => Ok(o),
+        _ => bail!("{}: not a JSON object", path.display()),
+    }
+}
+
+/// Writes a file that the user can edit: atomic, through a link to the file it names, with the mode of the old file (0600 for a new one).
+pub fn write_user_file(path: &Path, data: &[u8]) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    if path.symlink_metadata().is_err() {
+        return Ok(write_atomic_private(path, data)?);
+    }
+    let file = std::fs::canonicalize(path).with_context(|| path.display().to_string())?;
+    let mode = std::fs::metadata(&file)?.permissions().mode() & 0o7777;
+    Ok(write_atomic_mode(&file, data, mode)?)
+}
+
+/// Lets `f` change a JSON object that the user can edit, and writes it when it changed.
+pub fn edit_object(path: &Path, f: impl FnOnce(&mut Map<String, Value>)) -> Result<()> {
+    let old = read_object(path)?;
+    let mut o = old.clone();
+    f(&mut o);
+    if o != old {
+        write_user_file(path, (serde_json::to_string_pretty(&o)? + "\n").as_bytes())?;
+    }
+    Ok(())
 }
 
 /// `s` as one shell word. A plain path stays as it is; anything else goes in single quotes.
@@ -203,6 +245,38 @@ mod tests {
         write_atomic_private(&f, b"x").unwrap();
         assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
         assert_eq!(std::fs::read(&f).unwrap(), b"x");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn edit_object_never_writes_over_a_file_that_does_not_parse() {
+        let dir = scratch("obj");
+        let f = dir.join("a.json");
+        let edit = || edit_object(&f, |o| drop(o.insert("k".into(), 1.into())));
+        for bad in ["{\"a\": 1,}", "\u{feff}{\"a\": 1}", "", "[1]"] {
+            std::fs::write(&f, bad).unwrap();
+            assert!(edit().is_err(), "{bad:?}");
+            assert_eq!(std::fs::read_to_string(&f).unwrap(), bad);
+        }
+        std::fs::remove_file(&f).unwrap();
+        edit().unwrap();
+        assert_eq!(read_json(&f), serde_json::json!({ "k": 1 }));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn edit_object_follows_a_link_and_keeps_the_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("link");
+        let (real, link) = (dir.join("real.json"), dir.join("link.json"));
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(edit_object(&link, |o| drop(o.insert("k".into(), 1.into()))).is_err(), "a link to nothing stays");
+        std::fs::write(&real, "{\"a\":1}").unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o640)).unwrap();
+        edit_object(&link, |o| drop(o.insert("k".into(), 1.into()))).unwrap();
+        assert!(link.symlink_metadata().unwrap().is_symlink());
+        assert_eq!(read_json(&real), serde_json::json!({ "a": 1, "k": 1 }));
+        assert_eq!(std::fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o640);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

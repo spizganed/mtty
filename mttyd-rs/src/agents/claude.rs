@@ -4,7 +4,7 @@
 use super::{conf, home, keep_prev};
 use crate::Config;
 use crate::harness;
-use crate::util::{read_json, write_atomic};
+use crate::util::{edit_object, log_error, read_json, write_atomic};
 use anyhow::{Result, bail};
 use regex::Regex;
 use serde_json::{Map, Value, json};
@@ -190,61 +190,42 @@ pub fn account_remove(cfg: &Config, id: &str) -> Result<()> {
 /// message sent into those screens is lost. The app answers them here, before the window starts.
 pub fn onboard(cfg: &Config, harness: &str, cwd: &str) {
     let dir = config_dir(cfg, harness);
-    let go = || -> Result<()> {
-        std::fs::create_dir_all(&dir)?;
-        let path = dir.join(".claude.json");
-        let mut c = read_json(&path);
-        if !c.is_object() {
-            c = json!({});
+    // A file that does not parse stays as it is: Claude Code itself tells the user about it.
+    let edit = |name: &str, f: &dyn Fn(&mut Map<String, Value>)| {
+        if let Err(e) = edit_object(&dir.join(name), f) {
+            log_error(conf(cfg), "claude onboarding", &format!("{e:#}"));
         }
-        let mut changed = false;
+    };
+    let theme = |o: &mut Map<String, Value>| {
+        if !o.get("theme").and_then(Value::as_str).is_some_and(|t| !t.is_empty()) {
+            o.insert("theme".into(), json!("dark"));
+        }
+    };
+    edit(".claude.json", &|c| {
         // An account with no login keeps the first-start flow: its sign-in menu becomes the sign-in card of the chat.
-        if c.get("hasCompletedOnboarding") != Some(&json!(true)) && signed_in(cfg, harness) {
-            c["hasCompletedOnboarding"] = json!(true);
-            changed = true;
+        if signed_in(cfg, harness) {
+            c.insert("hasCompletedOnboarding".into(), json!(true));
         }
         // Claude Code asks for the theme at a window with no theme in this file, whatever settings.json holds.
-        if !c.get("theme").is_some_and(|t| t.as_str().is_some_and(|s| !s.is_empty())) {
-            c["theme"] = json!("dark");
-            changed = true;
+        theme(c);
+        let projects = c.entry("projects").or_insert_with(|| json!({}));
+        if !projects.is_object() {
+            *projects = json!({});
         }
-        let known = c.get("projects").and_then(|p| p.get(cwd)).cloned();
-        if known.as_ref().and_then(|k| k.get("hasTrustDialogAccepted")) != Some(&json!(true)) {
-            let mut k = known.unwrap_or_else(|| json!({}));
-            k["hasTrustDialogAccepted"] = json!(true);
-            if !c.get("projects").is_some_and(Value::is_object) {
-                c["projects"] = json!({});
-            }
-            c["projects"][cwd] = k;
-            changed = true;
+        let project = &mut projects[cwd];
+        if !project.is_object() {
+            *project = json!({});
         }
-        if changed {
-            write_atomic(&path, serde_json::to_string_pretty(&c)?.as_bytes())?;
-        }
-        // The theme lives in settings.json, which the picker asks for at a window with no theme.
-        let sp = dir.join("settings.json");
-        let mut s = read_json(&sp);
-        if !s.is_object() {
-            s = json!({});
-        }
+        project["hasTrustDialogAccepted"] = json!(true);
+    });
+    // The theme lives in settings.json, which the picker asks for at a window with no theme.
+    edit("settings.json", &|s| {
+        theme(s);
         // A second account takes the bypass consent of the main one, so its first window does not ask again.
-        let consent = read_json(&home(cfg).join(".claude").join("settings.json")).get("skipDangerousModePermissionPrompt") == Some(&json!(true))
-            && !s.get("skipDangerousModePermissionPrompt").is_some_and(|v| v.as_bool() == Some(true));
-        let themed = s.get("theme").is_some_and(|t| t.as_str().is_some_and(|x| !x.is_empty()));
-        if !themed || consent {
-            if !themed {
-                s["theme"] = json!("dark");
-            }
-            if consent {
-                s["skipDangerousModePermissionPrompt"] = json!(true);
-            }
-            write_private(&sp, (serde_json::to_string_pretty(&s)? + "\n").as_bytes())?;
+        if read_json(&home(cfg).join(".claude").join("settings.json")).get("skipDangerousModePermissionPrompt") == Some(&json!(true)) {
+            s.insert("skipDangerousModePermissionPrompt".into(), json!(true));
         }
-        Ok(())
-    };
-    if let Err(e) = go() {
-        eprintln!("claude onboarding: {e}");
-    }
+    });
 }
 
 /// Writes a file that only the owner reads, through a temporary file of its own and a rename.
@@ -525,6 +506,23 @@ mod tests {
         assert_eq!(j["theme"], json!("dark"));
         assert_eq!(j.get("hasCompletedOnboarding"), None, "an account with no login keeps its first-start flow");
         assert_eq!(read_json(&c.home.join(".claude").join("settings.json"))["theme"], json!("dark"));
+        let _ = std::fs::remove_dir_all(&c.home);
+    }
+
+    #[test]
+    fn onboarding_leaves_a_file_that_does_not_parse() {
+        let c = cfg("onboard-bad");
+        let dir = c.home.join(".claude");
+        std::fs::create_dir_all(&dir).unwrap();
+        let bad = "{\"hooks\": {}, \"env\": {},}";
+        for f in ["settings.json", ".claude.json"] {
+            std::fs::write(dir.join(f), bad).unwrap();
+        }
+        onboard(&c, "claude", "/x/y");
+        for f in ["settings.json", ".claude.json"] {
+            assert_eq!(std::fs::read_to_string(dir.join(f)).unwrap(), bad);
+        }
+        assert!(std::fs::read_to_string(c.conf.join("errors.log")).unwrap().contains("settings.json"));
         let _ = std::fs::remove_dir_all(&c.home);
     }
 

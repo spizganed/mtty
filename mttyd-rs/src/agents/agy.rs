@@ -155,20 +155,17 @@ pub fn orchestrator_state(cfg: &Config) -> Value {
 
 pub fn orchestrator_save(cfg: &Config, planner: Option<&str>, executor: Option<&str>) -> anyhow::Result<Value> {
     let path = settings_path(cfg);
-    let mut doc = crate::util::read_json(&path);
-    if !doc.is_object() {
-        doc = json!({});
-    }
     let valid = |s: Option<&str>| s.map(str::trim).filter(|s| (3..=80).contains(&s.chars().count()) && s.chars().all(|c| c.is_alphanumeric() || c == '_' || " .()-".contains(c))).map(str::to_string);
-    let mut next = doc.get("orchestrator").filter(|o| o.is_object()).cloned().unwrap_or_else(|| json!({}));
-    if let Some(p) = valid(planner) {
-        next["planner"] = json!(p);
-    }
-    if let Some(e) = valid(executor) {
-        next["executor"] = json!(e);
-    }
-    doc["orchestrator"] = next;
-    crate::util::write_atomic(&path, (serde_json::to_string_pretty(&doc)? + "\n").as_bytes())?;
+    crate::util::edit_object(&path, |doc| {
+        let mut next = doc.get("orchestrator").filter(|o| o.is_object()).cloned().unwrap_or_else(|| json!({}));
+        if let Some(p) = valid(planner) {
+            next["planner"] = json!(p);
+        }
+        if let Some(e) = valid(executor) {
+            next["executor"] = json!(e);
+        }
+        doc.insert("orchestrator".into(), next);
+    })?;
     Ok(orchestrator_state(cfg))
 }
 

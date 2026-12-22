@@ -7,7 +7,7 @@
 
 mod agentcfg;
 #[allow(dead_code)]
-mod common;
+pub(crate) mod common;
 mod files;
 mod installed;
 mod mcpconf;
@@ -32,7 +32,7 @@ use crate::{Hub, Link, Sender};
 use anyhow::{Result, anyhow, bail};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use common::{jstr, to_json_indent};
+use common::jstr;
 use schedules::{Schedule, clean_schedule, is_due, next_run};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -55,7 +55,8 @@ pub struct State {
     /// Capped at `MCP_STATES_MAX`: the entry used longest ago goes first.
     mcp_states: StdMutex<HashMap<String, (std::time::Instant, String)>>,
     /// Held over each read-modify-write of schedules.json, so two writers (two schedules due in one tick) keep each other's change.
-    schedules_lock: StdMutex<()>,
+    /// The text is the last error: the 30 s tick logs it once.
+    schedules_lock: StdMutex<String>,
     /// The start of mttyd in ms: a schedule that never ran waits for its next time after it.
     started: AtomicU64,
     sys: StdMutex<sysops::Sys>,
@@ -96,18 +97,16 @@ fn schedules(hub: &Hub) -> Vec<Schedule> {
     crate::util::read_json(&schedules_file(hub)).get("list").and_then(Value::as_array).map(|l| l.iter().filter_map(clean_schedule).collect()).unwrap_or_default()
 }
 
-fn save_schedules(hub: &Hub, list: &[Schedule]) -> Result<()> {
-    crate::util::write_atomic(&schedules_file(hub), to_json_indent(&json!({ "list": list }), 1).as_bytes())?;
-    Ok(())
-}
-
-/// Reads the list, lets `f` change it and writes it back, all under the lock. `f` returns what the caller needs.
+/// Reads the list, lets `f` change it and writes a change back, all under the lock. `f` returns what the caller needs.
 fn edit_schedules<T>(hub: &Hub, f: impl FnOnce(&mut Vec<Schedule>) -> T) -> Result<T> {
-    let _g = hub.settings.schedules_lock.lock_ok();
-    let mut list = schedules(hub);
-    let out = f(&mut list);
-    save_schedules(hub, &list)?;
-    Ok(out)
+    let mut last = hub.settings.schedules_lock.lock_ok();
+    let res = schedules::edit_file(&schedules_file(hub), f);
+    let err = res.as_ref().err().map(|e| format!("{e:#}")).unwrap_or_default();
+    if !err.is_empty() && err != *last {
+        crate::util::log_error(&hub.cfg.conf, "schedules", &err);
+    }
+    *last = err;
+    res
 }
 
 /// The schedules that are due at `now`, each marked as run in the same locked step: a second tick or a wake finds the mark
@@ -121,11 +120,8 @@ fn claim_due(hub: &Hub, now: i64, since: i64) -> Vec<Schedule> {
         }
         due
     })
-    .unwrap_or_else(|e| {
-        // Not saved: do not start them, or the next tick starts them again.
-        eprintln!("mttyd: schedules not saved: {e}");
-        Vec::new()
-    })
+    // Not saved: do not start them, or the next tick starts them again.
+    .unwrap_or_default()
 }
 
 fn started(hub: &Hub) -> i64 {

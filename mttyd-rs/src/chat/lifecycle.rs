@@ -33,8 +33,10 @@ pub(crate) fn decorate_limit(g: &mut Inner, name: &str, sf: &Path, st: Option<&h
     let unknown_reset = l.get("resetsAt").is_none_or(Value::is_null);
     let retries = g.durable.get("limitRetries", name).and_then(Value::as_u64).unwrap_or(0);
     let capped = unknown_reset && retries >= MAX_UNKNOWN_LIMIT_RETRIES;
-    // Every limit waits by itself: the last message goes again after the reset, or after 15 min when no reset is known.
-    if !g.durable.has("limitDeclined", name) && !g.durable.has("limitWaits", name) && !capped {
+    // The account can be at 100 % because of another chat: only a limit that failed the last turn of this chat waits by itself.
+    let failed = err.is_some_and(|e| notices::limit_info(e, 0).is_some());
+    // The last message goes again after the reset, or after 15 min when no reset is known.
+    if failed && !g.durable.has("limitDeclined", name) && !g.durable.has("limitWaits", name) && !capped {
         let at = l.get("resetsAt").and_then(Value::as_f64).unwrap_or(now_sec + 15.0 * 60.0);
         g.durable.set("limitWaits", name, json!(at));
         if unknown_reset {
@@ -340,11 +342,29 @@ mod tests {
         let mut g2 = Inner::new(&d, &d, &d);
         assert!(decorate_limit(&mut g2, "s", &sf, None, Some(raw), 10_000.0).is_none());
 
-        // A later, different limit (new resetsAt) is NOT dismissed and auto-arms again.
+        // A later, different limit (new resetsAt) that fails a turn is NOT dismissed and auto-arms again.
+        let st = headless::StreamState { error: Some("You've hit your limit · resets 6pm".into()), ..Default::default() };
         let newer = json!({ "resetsAt": 30_000.0, "accounts": [], "retry": false });
-        let out = decorate_limit(&mut g2, "s", &sf, None, Some(newer), 10_000.0).unwrap();
+        let out = decorate_limit(&mut g2, "s", &sf, Some(&st), Some(newer), 10_000.0).unwrap();
         assert_eq!(out["wait"], json!(true));
         assert_eq!(out["mode"], json!("auto"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_limit_that_another_chat_hit_arms_no_wait() {
+        let d = std::env::temp_dir().join(format!("mttyd-other-limit-{}-{}", std::process::id(), now_ms()));
+        std::fs::create_dir_all(&d).unwrap();
+        let mut g = Inner::new(&d, &d, &d);
+        let sf = d.join("s.claude.json");
+        let raw = json!({ "resetsAt": 20_000.0, "accounts": [], "retry": false });
+        // The last turn ended well, or failed for another reason: the card shows, and nothing is sent again.
+        for error in [None, Some("Credit balance is too low".to_string())] {
+            let st = headless::StreamState { error, ..Default::default() };
+            let out = decorate_limit(&mut g, "s", &sf, Some(&st), Some(raw.clone()), 10_000.0).unwrap();
+            assert_eq!((&out["wait"], &out["at"]), (&json!(false), &json!(20_000.0)));
+            assert!(!g.durable.has("limitWaits", "s"));
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 

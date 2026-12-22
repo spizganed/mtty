@@ -1,7 +1,7 @@
 //! The card of a permission request of a chat-only agent (`can_use_tool` of claude -p and of the bridges). Pure functions:
 //! tests run them on recorded payloads. Port of permission.js.
 
-use super::text::head;
+use super::text::{char_len, head};
 use serde_json::{Value, json};
 
 fn suggestion_label(u: &Value) -> String {
@@ -57,6 +57,21 @@ fn str_of(v: &Value) -> String {
     }
 }
 
+/// The most characters of a command or plan that a card shows. The card scrolls.
+const MAX_DETAIL: usize = 20_000;
+
+/// The text that the user approves: all of it. A longer one keeps its start and its end, and says first how much is hidden.
+fn detail_text(s: &str) -> String {
+    let n = char_len(s);
+    if n <= MAX_DETAIL {
+        return s.to_string();
+    }
+    let hidden = n - MAX_DETAIL;
+    let start = head(s, MAX_DETAIL / 2);
+    let end = &s[head(s, n - MAX_DETAIL / 2).len()..];
+    format!("[Too long: {hidden} characters in the middle are hidden]\n{start}\n[… {hidden} characters hidden …]\n{end}")
+}
+
 /// The card of a request: the question, what the tool will do, and the options. `choices` maps an option to its answer.
 pub fn permission_card(tool: &str, input: &Value, suggestions: &[Value]) -> Card {
     // The questions of Claude Code: the app shows a form and sends the answers back as `answers` (question -> label,
@@ -88,12 +103,12 @@ pub fn permission_card(tool: &str, input: &Value, suggestions: &[Value]) -> Card
         c.push(Choice { label: no.into(), answer: json!({ "behavior": "deny" }) });
         c
     };
-    // A plan to approve (ExitPlanMode of Claude Code, the plan of Antigravity): the card shows the start of the plan, not its JSON.
+    // A plan to approve (ExitPlanMode of Claude Code, the plan of Antigravity): the card shows the text of the plan, not its JSON.
     if tool == "ExitPlanMode" {
         if let Some(plan) = input.get("plan").and_then(Value::as_str) {
             let choices = with_suggestions("Yes", "No, keep planning");
             let lines: Vec<String> = plan.split('\n').map(|l| l.trim_start_matches('#').trim().to_string()).filter(|l| !l.is_empty()).collect();
-            let detail = head(&lines.join("\n"), 800).to_string();
+            let detail = detail_text(&lines.join("\n"));
             return Card { prompt: json!({ "kind": "permission", "question": "Start with this plan?", "detail": detail, "options": options(&choices), "selected": 0 }), choices };
         }
     }
@@ -102,7 +117,7 @@ pub fn permission_card(tool: &str, input: &Value, suggestions: &[Value]) -> Card
         Some(v) => str_of(v),
         None => input.to_string(),
     };
-    let detail = head(&detail_full, 800).to_string();
+    let detail = detail_text(&detail_full);
     let choices = with_suggestions("Yes", "No");
     // An ACP agent names the call by its command (Antigravity): the description then repeats the command.
     let about = input.get("description").filter(|d| crate::chat::headless::truthy(Some(d))).map(str_of).filter(|d| d.trim() != detail.trim());
@@ -147,6 +162,16 @@ mod tests {
         assert_eq!(card.prompt["detail"], "date");
         let other = permission_card("Bash", &json!({ "command": "ls", "description": "List the files" }), &[]);
         assert_eq!(other.prompt["detail"], "List the files\nls");
+    }
+
+    #[test]
+    fn a_long_command_shows_its_end_and_what_is_hidden() {
+        let detail = |cmd: &str| permission_card("Bash", &json!({ "command": cmd }), &[]).prompt["detail"].as_str().unwrap().to_string();
+        let cmd = format!("echo {}; rm -rf ~/x", "é".repeat(5000));
+        assert_eq!(detail(&cmd), cmd);
+        let huge = detail(&format!("{}; rm -rf ~/x", "é".repeat(MAX_DETAIL + 88)));
+        assert!(huge.starts_with("[Too long: 100 characters in the middle are hidden]\né"), "{}", head(&huge, 80));
+        assert!(huge.contains("\n[… 100 characters hidden …]\n") && huge.ends_with("é; rm -rf ~/x"));
     }
 
     #[test]

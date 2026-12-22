@@ -19,17 +19,22 @@ pub fn omp_dir(cfg: &crate::Config) -> PathBuf {
     conf(cfg).join("omp-agent")
 }
 
-/// Writes one file of mtty (AGENTS.md, models.json, auth.json) into the agent folders of pi and Oh My Pi.
-pub fn to_pi_dirs(cfg: &crate::Config, name: &str, text: &str, private: bool) -> std::io::Result<()> {
+/// Writes auth.json into the agent folders of pi and Oh My Pi.
+pub fn auth_to_pi_dirs(cfg: &crate::Config, text: &str) -> std::io::Result<()> {
     for d in [pi_dir(cfg), omp_dir(cfg)] {
         std::fs::create_dir_all(&d)?;
-        if private {
-            write_private(&d.join(name), text.as_bytes())?;
-        } else {
-            std::fs::write(d.join(name), text)?;
-        }
+        write_private(&d.join("auth.json"), text.as_bytes())?;
     }
     Ok(())
+}
+
+/// models.json of pi and Oh My Pi, with no provider. The user adds custom providers to it: only a missing file is written.
+pub fn add_pi_models(cfg: &crate::Config) {
+    for f in [pi_dir(cfg), omp_dir(cfg)].map(|d| d.join("models.json")) {
+        if f.symlink_metadata().is_err() {
+            let _ = write_private(&f, b"{\n  \"$schema\": \"https://pi.dev/schemas/models.schema.json\",\n  \"providers\": {}\n}\n");
+        }
+    }
 }
 
 /// The keys of auth.json as the environment variables that omp reads.
@@ -72,6 +77,18 @@ mod tests {
         let conf = home.join(".config/mtty");
         std::fs::create_dir_all(&conf).unwrap();
         (Config { status: home.join("st"), ptyhost_sock: conf.join("p.sock"), home, conf, port: 1, dir: PathBuf::from("/x"), token: "t".into() }, State::default())
+    }
+
+    #[test]
+    fn a_start_keeps_the_custom_providers_of_pi() {
+        let (c, _) = hub("models");
+        let pi = pi_dir(&c).join("models.json");
+        std::fs::create_dir_all(pi_dir(&c)).unwrap();
+        std::fs::write(&pi, r#"{"providers":{"ollama":{}}}"#).unwrap();
+        add_pi_models(&c);
+        assert_eq!(std::fs::read_to_string(&pi).unwrap(), r#"{"providers":{"ollama":{}}}"#);
+        assert_eq!(read_json(&omp_dir(&c).join("models.json"))["providers"], serde_json::json!({}));
+        let _ = std::fs::remove_dir_all(&c.home);
     }
 
     #[test]
