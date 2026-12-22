@@ -85,11 +85,7 @@ internal fun ServicesScreen(
     val states by services.states.collectAsState()
     val reasons by services.reasons.collectAsState()
     val since by services.since.collectAsState()
-    val live by services.logs.collectAsState()
     val context = LocalContext.current
-    // The last log line of each service: the live lines first, else the end of its log file, read once.
-    var fileLast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    LaunchedEffect(list.map { it.id }) { fileLast = list.mapNotNull { e -> services.readLog(e.id, 1).lastOrNull()?.let { e.id to it } }.toMap() }
     // The Tailscale address, while Tailscale runs: a service with a port also answers there.
     val userland = (context.applicationContext as App).userland
     val tsRunning = states["tailscale"] == SvcState.Running
@@ -102,8 +98,9 @@ internal fun ServicesScreen(
     var logOf by remember { mutableStateOf<SvcEntry?>(null) }
     // Tailscale has a setup page of its own: install, sign in, address.
     var setupOf by remember { mutableStateOf<String?>(null) }
-    val nowSec by rememberNow(true) // seconds
-    val now = nowSec * 1000
+    // How long each service runs, in words: the page draws again when a text changes, not each second.
+    val clock = rememberNow(true) // seconds
+    val ups by remember { androidx.compose.runtime.derivedStateOf { since.mapValues { uptime(clock.value * 1000 - it.value) } } }
     // The system Back closes the inner page first: setup, edit and log go back to the page of the service, that page to the list.
     BackHandler(setupOf != null) { setupOf = null; services.refreshFeatures() }
     BackHandler(editing != null && setupOf == null) { editing = null }
@@ -145,12 +142,12 @@ internal fun ServicesScreen(
         pg.id == "log" && pg.entry != null -> ServiceLogs(services, pg.entry, onBack = { logOf = null })
         pg.depth == 1 -> list.firstOrNull { it.id == pg.id }?.let { s ->
             ServiceDetail(
-                services, s, states[s.id] ?: SvcState.Stopped, reasons[s.id], since[s.id]?.let { now - it },
+                services, s, states[s.id] ?: SvcState.Stopped, reasons[s.id], ups[s.id],
                 onEdit = { if (s.feature) setupOf = s.id else { editingNew = false; editing = s } }, onLogs = { logOf = s },
                 onRemoved = { detailOf = null }, onBack = { detailOf = null },
             )
         }
-        else -> ServiceList(services, list, states, reasons, since, live, fileLast, tsIp, now, onAdd = { adding = true }, onOpen = { detailOf = it }, onBack = onBack ?: {}, onMenu = onMenu, bottomBarHeight = bottomBarHeight)
+        else -> ServiceList(services, list, states, reasons, ups, tsIp, onAdd = { adding = true }, onOpen = { detailOf = it }, onBack = onBack ?: {}, onMenu = onMenu, bottomBarHeight = bottomBarHeight)
     }
     }
 
@@ -168,8 +165,7 @@ private data class SvcPage(val depth: Int, val id: String, val entry: SvcEntry?)
 /** The list of services, or a note and an Add button while it is empty. */
 @Composable
 private fun ServiceList(
-    services: Services, list: List<SvcEntry>, states: Map<String, SvcState>, reasons: Map<String, String>, since: Map<String, Long>,
-    live: Map<String, List<String>>, fileLast: Map<String, String>, tsIp: String?, now: Long,
+    services: Services, list: List<SvcEntry>, states: Map<String, SvcState>, reasons: Map<String, String>, ups: Map<String, String>, tsIp: String?,
     onAdd: () -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit,
     onMenu: (() -> Unit)? = null, bottomBarHeight: Dp = 0.dp,
 ) {
@@ -191,15 +187,14 @@ private fun ServiceList(
                       Box(Modifier.animateContentSize(UiMotion.settle())) {
                         val st = states[sv.id] ?: SvcState.Stopped
                         val on = st == SvcState.Running || st == SvcState.Starting
-                        val last = (live[sv.id]?.lastOrNull() ?: fileLast[sv.id])?.trim()?.takeIf { it.isNotEmpty() }?.take(160)
                         val crashed = st == SvcState.Failed || sv.error != null
-                        val up = since[sv.id]?.let { uptime(now - it) }
+                        val up = ups[sv.id]
                         val tsAddress = if (sv.port != null && tsIp != null && st == SvcState.Running) "$tsIp:${sv.port}" else null
                         UiInfoRow(
                             sv.label, leading = { ServiceMark(sv, st) },
-                            // A crash is a red row: the reason first, then the last line of the log.
+                            // A crash is a red row with its reason. The log is on the page of the service.
                             error = if (crashed) (sv.error ?: reasons[sv.id] ?: "It stopped with an error. Open the log.") else null,
-                            detail = if (crashed) last?.let { "Last log line: $it" } else reasons[sv.id] ?: last,
+                            detail = reasons[sv.id].takeIf { !crashed },
                             status = stateText(st).takeIf { st != SvcState.Stopped || sv.error == null },
                             tone = when (st) { SvcState.Running -> PillTone.Good; SvcState.Starting -> PillTone.Act; SvcState.Failed -> PillTone.Bad; SvcState.Stopped -> PillTone.Neutral },
                             facts = listOfNotNull(
@@ -261,7 +256,7 @@ internal fun uptime(ms: Long): String {
 /** The page of one service: what it does now, its newest log lines, and its settings. */
 @Composable
 private fun ServiceDetail(
-    services: Services, s: SvcEntry, state: SvcState, reason: String?, up: Long?,
+    services: Services, s: SvcEntry, state: SvcState, reason: String?, up: String?,
     onEdit: () -> Unit, onLogs: () -> Unit, onRemoved: () -> Unit, onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -282,7 +277,7 @@ private fun ServiceDetail(
                             ServiceMark(s, state)
                             Spacer(Modifier.width(UiTokens.gap))
                             Column(Modifier.weight(1f)) {
-                                Text(stateText(state) + (up?.let { " for ${uptime(it)}" } ?: ""), style = UiTokens.title2, color = if (state == SvcState.Failed) MaterialTheme.colorScheme.error else p.label)
+                                Text(stateText(state) + (up?.let { " for $it" } ?: ""), style = UiTokens.title2, color = if (state == SvcState.Failed) MaterialTheme.colorScheme.error else p.label)
                                 (s.error ?: reason)?.let { Text(it, style = UiTokens.footnote, color = p.secondary) }
                             }
                             Crossfade(state == SvcState.Starting, animationSpec = UiMotion.fade(), label = "svc-spin") { if (it) UiSpinner() else Spacer(Modifier) }
