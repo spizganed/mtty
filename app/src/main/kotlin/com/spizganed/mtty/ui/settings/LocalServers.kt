@@ -32,6 +32,8 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.automirrored.rounded.Article
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
@@ -147,7 +149,7 @@ fun UiServersButton(label: String, onClick: () -> Unit, onLongClick: () -> Unit)
 /** Every local server of the chat: status dot, name, address and the actions. Same glass alert as the subagents list. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LocalServersDialog(servers: List<LocalServerEntry>, onClose: () -> Unit) {
+fun LocalServersDialog(servers: List<LocalServerEntry>, onKeep: (LocalServerEntry) -> Unit, onClose: () -> Unit) {
     val p = uiPaletteOf()
     val context = LocalContext.current
     val services = (context.applicationContext as App).services
@@ -171,7 +173,9 @@ fun LocalServersDialog(servers: List<LocalServerEntry>, onClose: () -> Unit) {
                                 context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("url", s.url))
                             }
                             val id = s.serviceId
-                            if (id != null) {
+                            // A server that the agent started by hand ends with its command: the agent makes a service of it.
+                            if (id == null) UiButton("Keep It Running", icon = Icons.Rounded.PushPin, small = true) { onKeep(s); onClose() }
+                            else {
                                 if (s.running) {
                                     UiButton("Restart", icon = Icons.Rounded.Refresh, small = true) { services.restart(id) }
                                     UiButton("Stop", icon = Icons.Rounded.Stop, small = true, destructive = true) { services.stop(id) }
@@ -186,5 +190,40 @@ fun LocalServersDialog(servers: List<LocalServerEntry>, onClose: () -> Unit) {
         dismiss = if (stoppable.size >= 2) {
             { UiAlertButton("Stop All", destructive = true) { stoppable.forEach { services.stop(it.serviceId!!) } } }
         } else null,
+    )
+}
+
+/** The message that asks the agent of the chat to make a service of the server on [port]. */
+internal fun keepRequest(port: Int) = "Keep the server on port $port running: add it to ~/.config/mtty/services.toml as a service with port, autostart and restart, " +
+    "stop the copy that you started, start the service with mtty-svc and check that the port answers."
+
+/** The buttons under the newest step of the service [id] in a chat: what it can do now, not what it could at the time of the step. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ServiceStepActions(id: String) {
+    val context = LocalContext.current
+    val services = (context.applicationContext as App).services
+    val s = services.list.collectAsState().value.firstOrNull { it.id == id } ?: return
+    val states by services.states.collectAsState()
+    val on = states[id] == SvcState.Running || states[id] == SvcState.Starting
+    var log by remember { mutableStateOf<List<String>?>(null) }
+    var logOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(logOpen) { log = if (logOpen) services.readLog(id, 60) else null }
+    FlowRow(Modifier.padding(start = UiTokens.margin), horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+        if (on && s.port != null) UiButton("Open", icon = Icons.Rounded.OpenInBrowser, small = true) { openLink(context, "http://127.0.0.1:${s.port}/") }
+        UiButton("Log", icon = Icons.AutoMirrored.Rounded.Article, small = true) { logOpen = true }
+        if (on) UiButton("Stop", icon = Icons.Rounded.Stop, small = true) { services.stop(id) }
+        else UiButton("Start", icon = Icons.Rounded.PlayArrow, small = true, enabled = s.error == null) { services.start(id) }
+    }
+    if (logOpen) UiAlert(
+        onDismiss = { logOpen = false }, title = { Text("Log of ${s.label}") },
+        text = {
+            Text(
+                log?.joinToString("\n")?.ifBlank { "No lines yet." }.orEmpty(), Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                style = UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = uiPaletteOf().label,
+            )
+        },
+        confirm = { UiAlertButton("Close") { logOpen = false } },
+        dismiss = null,
     )
 }

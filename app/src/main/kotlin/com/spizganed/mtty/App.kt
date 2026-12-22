@@ -151,7 +151,7 @@ class App : Application() {
                 try { kotlinx.coroutines.awaitCancellation() } finally { audio.stop() }
             }
         }
-        mttyd.onServices = { cmd, id, lines -> services.handle(cmd, id, lines) }
+        mttyd.onServices = { cmd, id, lines, chat -> services.handle(cmd, id, lines, chat) }
         ScriptsWidget.update(this)
         mttyd.onApi = { cmd, text, who -> ApiCommand.run(this, cmd, text, who) }
         mttyd.onRun = { m, out, stop -> RunCommand.run(userland, m, out, stop) }
@@ -301,7 +301,7 @@ object Notify {
                 NotificationChannel(SERVICES, "Services that run", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
                 NotificationChannel(SCRIPTS, "From your scripts", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(QUESTIONS, "Questions from your scripts", NotificationManager.IMPORTANCE_HIGH),
-                NotificationChannel(STOPPED, "Android stopped the Linux system", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(STOPPED, "A server or the Linux system stopped", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(LINK, "Background service", NotificationManager.IMPORTANCE_MIN).apply {
                     setShowBadge(false)
                     lockscreenVisibility = Notification.VISIBILITY_SECRET
@@ -324,13 +324,37 @@ object Notify {
         )
         val b = Notification.Builder(context, SERVICES)
             .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
-            .setContentTitle(if (n == 1) "1 service running" else "$n services running")
+            .setContentTitle(if (n == 1) "1 server running" else "$n servers running")
             .setContentIntent(intent)
             .setOngoing(true)
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_SERVICE)
         nm.notify(SERVICES_ID, b.build())
     }
+
+    /** A service crashed for good. The button opens a new chat with the request to fix it, ready to send ([fixRequest]). */
+    fun serviceFailed(context: Context, s: SvcEntry, reason: String?) {
+        if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        fun to(code: Int, fill: Intent.() -> Unit) = PendingIntent.getActivity(
+            context, code, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK).apply(fill),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val text = reason ?: "It stopped with an error."
+        context.getSystemService(NotificationManager::class.java).notify(
+            SERVICE_TAG, s.id.hashCode(),
+            Notification.Builder(context, STOPPED).setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle("${s.label} stopped")
+                .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setAutoCancel(true)
+                .setContentIntent(to(s.id.hashCode()) { putExtra(EXTRA_SERVICES, true) })
+                .addAction(Notification.Action.Builder(null, "Ask an agent to fix it", to(s.id.hashCode() + 1) { putExtra(EXTRA_FIX, s.id) }).build())
+                .build(),
+        )
+    }
+
+    /** The service runs again: its alert is old news. */
+    fun serviceFine(context: Context, id: String) = context.getSystemService(NotificationManager::class.java).cancel(SERVICE_TAG, id.hashCode())
+
+    private const val SERVICE_TAG = "service"
+    const val EXTRA_FIX = "fix"
 
     /** Opens MainActivity on [session]. */
     fun open(context: Context, session: String?): PendingIntent = PendingIntent.getActivity(

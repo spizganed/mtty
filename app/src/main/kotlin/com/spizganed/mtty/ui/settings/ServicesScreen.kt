@@ -32,6 +32,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
@@ -128,7 +131,7 @@ internal fun ServicesScreen(
     when {
         pg.depth == 2 && pg.entry == null && pg.id != "log" -> {
             val id = pg.id
-            ScreenFrame("Tailscale", { setupOf = null; services.refreshFeatures() }) {
+            ScreenFrame("Tunnel", { setupOf = null; services.refreshFeatures() }) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.lg).padding(bottom = uiFoot())) {
                     TailscaleSettings()
                 }
@@ -169,46 +172,38 @@ private fun ServiceList(
     onAdd: () -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit,
     onMenu: (() -> Unit)? = null, bottomBarHeight: Dp = 0.dp,
 ) {
-    val context = LocalContext.current
-    ScreenFrame("Servers and services", onBack, action = { UiButton("Add", icon = Icons.Rounded.Add, small = true, onClick = onAdd) }, icon = Icons.Rounded.Dns, menu = onMenu) {
+    val startedBy by services.startedBy.collectAsState()
+    ScreenFrame("Servers", onBack, action = { UiButton("Add", icon = Icons.Rounded.Add, small = true, onClick = onAdd) }, icon = Icons.Rounded.Dns, menu = onMenu) {
         val running = list.count { (states[it.id] ?: SvcState.Stopped).let { st -> st == SvcState.Running || st == SvcState.Starting } }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = uiFoot() + bottomBarHeight)) {
             androidx.compose.animation.Crossfade(list.isEmpty(), animationSpec = UiMotion.fade(), label = "services-empty") { empty ->
             if (empty) Column {
-                UiNote("No service yet. A service is a program that keeps running in the Linux system: a web server, a bot, a sync tool. It runs while the app runs, also with the screen off.")
-                UiGroup { row { UiActionRow("Add a Service", icon = Icons.Rounded.Add, onClick = onAdd) } }
+                UiNote("Nothing here yet. A server is a program that keeps running: a website, a bot, a sync tool. It runs while the app runs, also with the screen off. You can ask an agent to set one up.")
+                UiGroup { row { UiActionRow("Add a Server", icon = Icons.Rounded.Add, onClick = onAdd) } }
             } else UiGroup(
                 header = "$running of ${list.size} running",
-                footer = "Tap a service for its page: its log, its address and its settings. Start and Stop work on the row.",
+                footer = "Tap one for its log, address and settings.",
             ) {
                 list.forEach { sv ->
                     row {
-                      // The row grows and shrinks when its pills and buttons change.
-                      Box(Modifier.animateContentSize(UiMotion.settle())) {
                         val st = states[sv.id] ?: SvcState.Stopped
                         val on = st == SvcState.Running || st == SvcState.Starting
-                        val crashed = st == SvcState.Failed || sv.error != null
-                        val up = ups[sv.id]
-                        val tsAddress = if (sv.port != null && tsIp != null && st == SvcState.Running) "$tsIp:${sv.port}" else null
-                        UiInfoRow(
-                            sv.label, leading = { ServiceMark(sv, st) },
-                            // A crash is a red row with its reason. The log is on the page of the service.
-                            error = if (crashed) (sv.error ?: reasons[sv.id] ?: "It stopped with an error. Open the log.") else null,
-                            detail = reasons[sv.id].takeIf { !crashed },
-                            status = stateText(st).takeIf { st != SvcState.Stopped || sv.error == null },
-                            tone = when (st) { SvcState.Running -> PillTone.Good; SvcState.Starting -> PillTone.Act; SvcState.Failed -> PillTone.Bad; SvcState.Stopped -> PillTone.Neutral },
-                            facts = listOfNotNull(
-                                if (st == SvcState.Running && up != null) "Up $up" else null,
-                                sv.port?.let { "Port $it" }, tsAddress?.let { "Tailscale $it" }, if (sv.autostart) "Starts with the app" else null,
-                            ),
-                            actions = listOfNotNull(
-                                if (sv.port != null && st == SvcState.Running) RowAction("Open in Browser", Icons.Rounded.OpenInBrowser) { openLink(context, "http://127.0.0.1:${sv.port}/") } else null,
-                                if (on) RowAction("Stop", Icons.Rounded.Stop) { services.stop(sv.id) }
-                                else RowAction("Start", Icons.Rounded.PlayArrow, enabled = sv.error == null) { services.start(sv.id) },
-                            ),
-                            onClick = { onOpen(sv.id) },
-                        )
-                      }
+                        val problem = sv.error ?: reasons[sv.id] ?: if (st == SvcState.Failed) "It stopped with an error. Tap for the log." else null
+                        // One line under the name: a problem, what runs, or what the service is for.
+                        val detail = problem ?: when {
+                            st == SvcState.Starting -> "Starting"
+                            on -> listOfNotNull(
+                                ups[sv.id]?.let { "Up $it" }, sv.port?.let { "Port $it" }, if (sv.id == "tailscale") tsIp else null, startedBy[sv.id]?.let { "by \u201c$it\u201d" },
+                            ).joinToString(" · ").ifEmpty { "Running" }
+                            sv.id == "tailscale" -> TUNNEL_WHAT
+                            else -> "Off"
+                        }
+                        UiRow(
+                            sv.label, detail, copy = false, detailLines = if (problem != null) 2 else 1,
+                            detailColor = if (st == SvcState.Failed || sv.error != null) MaterialTheme.colorScheme.error else null,
+                            leading = { ServiceMark(sv, st) },
+                            trailing = { Box(Modifier.semantics { contentDescription = sv.label }) { UiSwitch(on, enabled = sv.error == null) { if (it) services.start(sv.id) else services.stop(sv.id) } } },
+                        ) { onOpen(sv.id) }
                     }
                 }
             }
@@ -234,6 +229,16 @@ private fun ServiceMark(s: SvcEntry, state: SvcState) {
         dot?.let { Box(Modifier.size(10.dp).align(Alignment.BottomEnd).clip(CircleShape).background(p.content).padding(1.5.dp).clip(CircleShape).background(it)) }
     }
 }
+
+private const val TUNNEL_WHAT = "Reach this phone from your other devices"
+
+/** The request to an agent to repair a service that failed. */
+internal fun fixRequest(s: SvcEntry, reason: String?) =
+    "The service \"${s.id}\" (${s.label}) of this phone does not run" + (reason?.let { ": $it" } ?: ".") +
+        "\nRead `mtty-svc logs ${s.id}` and its entry in ~/.config/mtty/services.toml, find the cause, fix it, start it with `mtty-svc start ${s.id}` and check that it stays up."
+
+/** Opens Home with [fixRequest] in the message box: the user picks the agent and sends it. */
+internal fun askToFix(app: App, s: SvcEntry) { Shared.waiting.value = Shared(fixRequest(s, s.error ?: app.services.reasons.value[s.id]), emptyList()) }
 
 private fun stateText(s: SvcState) = when (s) {
     SvcState.Running -> "Running"
@@ -266,6 +271,7 @@ private fun ServiceDetail(
     LaunchedEffect(s.id) { lines = services.readLog(s.id, 8) }
     LaunchedEffect(live[s.id]) { live[s.id]?.let { lines = it.takeLast(8) } }
     var removing by remember { mutableStateOf(false) }
+    val startedBy by services.startedBy.collectAsState()
     val on = state == SvcState.Running || state == SvcState.Starting
     ScreenFrame(s.label, onBack) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin)) {
@@ -290,6 +296,7 @@ private fun ServiceDetail(
                         }
                     }
                 }
+                if (state == SvcState.Failed || s.error != null) row { UiActionRow("Ask an Agent to Fix It", icon = Icons.Rounded.AutoAwesome) { askToFix(context.applicationContext as App, s) } }
                 if (s.port != null && on) row { UiActionRow("Open in Browser", icon = Icons.Rounded.OpenInBrowser) { openLink(context, "http://127.0.0.1:${s.port}/") } }
             }
             // The newest lines of the log, live.
@@ -305,6 +312,7 @@ private fun ServiceDetail(
             // Tailscale: its own setup (sign-in, address and SSH) on this page.
             if (s.id == "tailscale") TailscaleSettings(embedded = true)
             UiGroup(header = "Settings") {
+                startedBy[s.id]?.let { chat -> row { UiRow("Started by the chat", icon = Icons.Rounded.Forum, value = chat, copy = false) } }
                 if (s.port != null) row { UiRow("Address", icon = Icons.Rounded.Dns, value = "127.0.0.1:${s.port}", copy = false) }
                 if (!s.feature) row { UiRow("Command", icon = Icons.Rounded.Terminal, detail = s.command, chevron = true, onClick = onEdit) }
                 if (!s.feature) row { UiRow("Folder", icon = Icons.Rounded.Folder, value = s.cwd, copy = false) }
@@ -336,10 +344,10 @@ private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit, onFeat
     val hermes = SvcEntry("hermes-gateway", "Hermes gateway", "/root/.local/bin/hermes gateway run", "/root", null, false, true, emptyMap())
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Add a Service") },
+        title = { Text("Add a Server") },
         text = {
             Column {
-                UiRow("Tailscale", icon = Icons.Rounded.VpnLock, detail = "Reach this phone from your other devices.", chevron = true) { onFeature("tailscale") }
+                UiRow("Tunnel", icon = Icons.Rounded.VpnLock, detail = "$TUNNEL_WHAT, with Tailscale.", chevron = true) { onFeature("tailscale") }
                 UiRow("Web server", icon = Icons.Rounded.Dns, detail = "Serves the files of a folder on a port.", chevron = true) { onPick(web) }
                 UiRow("Hermes gateway", icon = Icons.Rounded.Forum, detail = "Hermes in your chat apps. Needs Hermes and hermes gateway setup.", chevron = true) { onPick(hermes) }
                 UiRow("Run a script", icon = Icons.Rounded.Terminal, detail = "A command that keeps running.", chevron = true) { onPick(script) }

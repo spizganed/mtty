@@ -18,7 +18,8 @@ env = { REPORT_PORT = "48766" }
 - Control: `mtty-svc list [--json] | status <id> | start <id> | stop <id> | restart <id> | logs <id> [lines]`. It waits for the real state. Exit 0 ok, 1 the app said no, 3 no answer.
 - `mtty-svc` does not change the file. For a lasting change, edit `services.toml`.
 - Logs: `~/.config/mtty/logs/<id>.log` (cut to 1000 lines past 512 KB). Python services get `PYTHONUNBUFFERED=1`.
-- The user sees each service in Settings, Servers: state, log, Start, Stop, Edit.
+- The user sees each service on the Servers page (state, log, a switch, Edit) and in the chat: `mtty-svc start|stop|restart` shows as a row with Open, Log and Stop.
+- A server that the user wants to keep: make a service of it. A server from a plain command ends with that command.
 - Tailscale is an app feature, not an entry of the file (see `mtty-help network`).
 - The user reaches a port from other devices over Tailscale: `http://<phone name>:<port>`.
 

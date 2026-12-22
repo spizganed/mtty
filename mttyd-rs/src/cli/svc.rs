@@ -27,7 +27,7 @@ pub fn run(args: &[String]) -> i32 {
             return 3;
         }
     };
-    let mut req = json!({ "t": "svc", "cmd": cmd });
+    let mut req = json!({ "t": "svc", "cmd": cmd, "session": std::env::var("MTTY_SESSION").unwrap_or_default() });
     if let Some(i) = id {
         req["id"] = json!(i);
     }

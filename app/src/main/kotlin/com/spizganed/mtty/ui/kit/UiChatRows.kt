@@ -142,6 +142,10 @@ internal fun UiChatRows(
     }
     // The call that an approval holds back: it waits, it does not run.
     val lastTool = remember(items, runs) { items.lastOrNull { it is ChatItem.Tool && it.result == null }?.let { t -> runs.entries.firstOrNull { e -> e.value.any { it.key == t.key } }?.key ?: t.key } }
+    // The newest finished step of each service: its buttons show under it.
+    val serviceSteps = remember(items) {
+        items.filterIsInstance<ChatItem.Tool>().filter { !toolRunning(it) }.mapNotNull { t -> serviceStep(t)?.let { it.second to t.key } }.toMap().entries.associate { (id, key) -> key to id }
+    }
     val changes = remember(items, busy) { turnChanges(items, busy) }
     // Read once for the list, not in each row: the queued message of each pending bubble.
     val queue by mttyd.queue.collectAsState()
@@ -226,6 +230,7 @@ internal fun UiChatRows(
                     queuedNow = queuedFor[item.key],
                     thinkingLive = busy && item.id == items.lastOrNull()?.id,
                 )
+                serviceSteps[item.key]?.let { ServiceStepActions(it) }
                 changes[item.key]?.let { UiTurnChanges(it, p) } }
                 traceEnd()
             }

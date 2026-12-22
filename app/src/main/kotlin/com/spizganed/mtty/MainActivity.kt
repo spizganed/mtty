@@ -347,6 +347,7 @@ class MainActivity : ComponentActivity() {
             if (listOf(EXTRA_OPEN_SHELL, EXTRA_SETTINGS_PAGE, EXTRA_OPEN_PATH).none(intent::hasExtra)) wantChat = it
         }
         if (intent?.getBooleanExtra(Notify.EXTRA_SERVICES, false) == true) wantServices = true
+        intent?.getStringExtra(Notify.EXTRA_FIX)?.let { id -> app.services.list.value.firstOrNull { it.id == id } }?.let { askToFix(app, it) }
         // A bubble asks the app to open a shell window in the folder of its chat (EXTRA_OPEN_SHELL).
         if (intent?.getBooleanExtra(EXTRA_OPEN_SHELL, false) == true) intent.getStringExtra(Notify.EXTRA_SESSION)?.takeIf { SESSION_NAME.matches(it) }?.let { wantShell = it }
         // A bubble asks the app to open a page of Settings (BubbleHost).

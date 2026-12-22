@@ -101,7 +101,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> bool {
                     w.send(json!({ "t": "svc-res", "req": req, "ok": false, "error": NO_ANSWER }));
                 }
             });
-            to_others(&l.hub, &l.tx, &json!({ "t": "svc", "req": req, "cmd": m.get("cmd"), "id": m.get("id"), "lines": m.get("lines") })).await;
+            to_others(&l.hub, &l.tx, &json!({ "t": "svc", "req": req, "cmd": m.get("cmd"), "id": m.get("id"), "lines": m.get("lines"), "session": m.get("session").and_then(Value::as_str).filter(|s| session_ok(s)) })).await;
             true
         }
         "api" => {

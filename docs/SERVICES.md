@@ -6,7 +6,7 @@ Quick start: add an entry to `services.toml`, then run `mtty-svc status <id>`. T
 
 ## The screen
 
-Settings, Servers and remote access, Servers, or the Servers shortcut of the menu drawer (title "Servers and services"). A header line says how many run. One row for each entry: its mark (Tailscale, a server with a port, a script) with a dot for its state (green runs, accent starts, red failed), the name, the state line (state and uptime, the port, "starts with the app", or the error), and a switch.
+Settings, Servers and remote access, Servers, or the Servers shortcut of the menu drawer (title "Servers"). A header line says how many run. One row for each entry: its mark (the tunnel, a server with a port, a script) with a dot for its state (green runs, accent starts, red failed), the name, one line (the uptime, the port and the chat that started it; a problem in red; or "Off"), and a switch. Tailscale shows as "Tunnel": its id stays `tailscale`.
 
 A tap opens the page of the service (`ServiceDetail` in `ServicesScreen.kt`):
 - the state card: the state and the uptime (`Services.since`), Start or Stop and Restart, and Open in Browser for a service with a port that runs;
@@ -14,12 +14,19 @@ A tap opens the page of the service (`ServiceDetail` in `ServicesScreen.kt`):
 - Tailscale: sign-in, name, address and SSH (`TailscaleSettings(embedded = true)`);
 - the settings: address, command, folder, "Start with the app", "Start again when it stops", **Edit**, and **Remove Service** (not for Tailscale).
 
-**Add** offers five presets: Tailscale, Web server (`python3 -m http.server 8080`), Hermes gateway (`hermes gateway run`), Run a script and Custom. Tailscale opens its setup page (install); once installed, it is a row of the list.
+**Add** offers five presets: Tunnel (Tailscale), Web server (`python3 -m http.server 8080`), Hermes gateway (`hermes gateway run`), Run a script and Custom. Tailscale opens its setup page (install); once installed, it is a row of the list.
 
 The form: name, command, working folder, port, "Start with the app", "Start again when it stops", and environment (one `NAME=value` per line). Save says why it cannot save: no command, a port outside 1024 to 65535, a port that another service uses, or an environment line with no `=`.
 Wi-Fi only (`SyncNetwork.kt`): mtty sync runs only on a network that is not metered, unless "Use mobile data" is on (its page; pref `sync_mobile_data`, off by default). On a metered network the app stops it and its page says "Waits for Wi-Fi"; on Wi-Fi it starts it again. A start on a metered network waits the same way. Not tested on mobile data yet.
 Each service gets `PYTHONUNBUFFERED=1`, so a Python service writes its log lines at once.
 One notification shows while services run: "N services running". A tap opens this screen. A wake lock keeps the CPU on.
+
+## In a chat
+
+- A step of an agent that starts, stops or restarts a service is a row of its own ("Restarted report"; `serviceStep` in `ToolWords.kt`). The newest such step of each service has buttons under it: Open, Log, and Stop or Start (`ServiceStepActions`).
+- The Servers button of the chat bar lists the ports that the chat names. A server that is no service has **Keep It Running**: it sends the agent the request to make a service of it (`keepRequest`).
+- `mtty-svc` sends `$MTTY_SESSION`: the row and the page of the service name the chat that started it (`Services.startedBy`, in memory only).
+- A service that failed for good posts an alert. "Ask an agent to fix it" (also on its page) opens Home with the request in the message box (`fixRequest`); the user sends it.
 
 ## The file
 

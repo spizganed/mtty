@@ -260,6 +260,9 @@ class Services(private val context: Context, private val userland: Userland) {
     fun file(): File = File(dir(), "services.toml")
     private fun logFile(id: String) = File(dir(), "logs/$id.log").apply { parentFile?.mkdirs() }
 
+    /** The chat that started each service with `mtty-svc`. A start by hand or by the app has no entry. */
+    val startedBy = MutableStateFlow<Map<String, String>>(emptyMap())
+
     fun state(id: String) = states.value[id] ?: SvcState.Stopped
 
     /** Reads the file and starts the services that ask for it. The features of the app join the list. */
@@ -310,7 +313,7 @@ class Services(private val context: Context, private val userland: Userland) {
     private val ended = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Process, Boolean>())
 
     /** Starts the service. A start by the user (or the app) clears the crash count; a restart after a crash does not. */
-    fun start(id: String) { lane(id).execute { startNow(id, afterCrash = false) } }
+    fun start(id: String) { startedBy.update { it - id }; lane(id).execute { startNow(id, afterCrash = false) } }
 
     fun stop(id: String) {
         stopped += id
@@ -440,7 +443,7 @@ class Services(private val context: Context, private val userland: Userland) {
      */
     private fun features(): List<SvcEntry> = buildList {
         if (userland.tailscaleInstalled()) add(SvcEntry(
-            id = "tailscale", label = "Tailscale", command = userland.tailscaledCommand, cwd = "/root", port = null,
+            id = "tailscale", label = "Tunnel", command = userland.tailscaledCommand, cwd = "/root", port = null,
             autostart = prefs.getBoolean("ts", false), restart = true, env = emptyMap(), feature = true,
         ))
     }
@@ -469,7 +472,7 @@ class Services(private val context: Context, private val userland: Userland) {
     }
 
     /** The CLI: list, status, start, stop, restart or logs. The answer is the JSON that `mtty-svc --json` prints. */
-    fun handle(cmd: String, id: String?, lines: Int): JSONObject {
+    fun handle(cmd: String, id: String?, lines: Int, chat: String? = null): JSONObject {
         fun one(s: SvcEntry) = JSONObject()
             .put("id", s.id).put("label", s.label).put("state", state(s.id).name.lowercase())
             .put("port", s.port ?: JSONObject.NULL).put("error", s.error ?: JSONObject.NULL)
@@ -483,6 +486,7 @@ class Services(private val context: Context, private val userland: Userland) {
                 else {
                     // The answer comes when the queue of the service has done the command: the state is the real one.
                     if (cmd == "stop") stopped += id!!
+                    else if (chat != null) startedBy.update { it + (id!! to chat) }
                     val job = lane(id!!).submit {
                         when (cmd) { "start" -> startNow(id, afterCrash = false); "stop" -> stopNow(id); else -> { stopNow(id); startNow(id, afterCrash = false) } }
                     }
@@ -585,6 +589,8 @@ class Services(private val context: Context, private val userland: Userland) {
     private fun setState(id: String, s: SvcState) {
         val was = states.value[id]
         states.update { it + (id to s) }
+        if (s == SvcState.Failed && was != SvcState.Failed) failed += id
+        else if (s != SvcState.Failed) { failed -= id; if (was == SvcState.Failed) Notify.serviceFine(context, id) }
         if (s == SvcState.Running && was != SvcState.Running) since.update { it + (id to System.currentTimeMillis()) }
         else if (s != SvcState.Running) since.update { it - id }
     }
@@ -618,7 +624,11 @@ class Services(private val context: Context, private val userland: Userland) {
     }
 
     /** One notification while a service runs: "N services running". A tap opens the Services screen. */
+    /** Services that failed and have no alert yet: [notifyState] runs after the reason is known. */
+    private val failed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     private fun notifyState() {
+        for (id in failed.toList()) if (failed.remove(id)) list.value.firstOrNull { it.id == id }?.let { Notify.serviceFailed(context, it, reasons.value[id]) }
         keepAwake()
         val n = procs.values.count { it.isAlive }
         Notify.services(context, n)

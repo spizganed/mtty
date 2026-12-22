@@ -277,7 +277,7 @@ fun UiChat(
             }
             traceEnd()
         }
-        if (serversOpen) LocalServersDialog(localServers) { serversOpen = false }
+        if (serversOpen) LocalServersDialog(localServers, onKeep = { s -> pinned = true; keepRequest(s.port).let { mttyd.sendMessage(it, emptyList(), it) } }) { serversOpen = false }
         // One subagent opens at once; with more, a small glass list showing working/done state.
         if (subagentsOpen) SubagentsDialog(subagents, onPick = { subagentOpen = it }) { subagentsOpen = false }
         // The bottom: the permission card (when the agent asks) over the composer. Both are glass: they are controls.
