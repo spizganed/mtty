@@ -6,7 +6,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFi
 import { DatabaseSync } from 'node:sqlite';
 import { startMttyd } from '../lib/mttyd.mjs';
 
-const dir = resolve(process.argv[2] || process.env.MTTYD_DIR || [`${process.env.HOME}/projects/mtty/mtty/mttyd`, `${process.env.HOME}/projects/Purrminal/mttyd`].find(existsSync));
+const dir = resolve(process.argv[2] || process.env.MTTYD_DIR || `${import.meta.dirname}/../../../../mttyd`);
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`); };
