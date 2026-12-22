@@ -15,10 +15,9 @@ const COMMANDS: &[&str] = &["clipboard-get", "clipboard-set", "speak", "toast", 
 pub fn call(cmd: &str, text: &str, from: &str) -> Value {
     let fail = |code: i64, error: String| json!({ "ok": false, "code": code, "error": error });
     let Ok(token) = net::token() else { return fail(3, "no token in ~/.config/mtty/token. Open mtty first.".into()) };
-    let port = net::port();
-    let mut ws = match Ws::connect(&port, &token) {
+    let mut ws = match Ws::connect(&token) {
         Ok(w) => w,
-        Err(e) => return fail(3, format!("cannot reach mttyd on 127.0.0.1:{port}: {e}")),
+        Err(e) => return fail(3, format!("cannot reach mttyd: {e}")),
     };
     // location waits up to 8 s for a fix; dialog waits up to 5 minutes for the user.
     let secs = match cmd { "dialog" => 320, "delegate" | "delegate_wait" => 620, _ => 20 };

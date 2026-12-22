@@ -24,14 +24,13 @@ import android.content.Intent
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 
-private const val MTTYD_URL = "ws://127.0.0.1:${BuildConfig.MTTYD_PORT}"
 
 /** Owns the mttyd link and the userland, so they live on while the app is in the background. */
 /** How long the link of a closed bubble stays open. */
 private const val BUBBLE_KEEP_MS = 10 * 60 * 1000L
 
 class App : Application() {
-    val mttyd by lazy { Mttyd(MTTYD_URL) }
+    val mttyd by lazy { newLink() }
     val userland by lazy { Userland(this) }
     /** Always-on ADB setup (Settings, Always-on ADB). */
     val adb by lazy { AdbSetup(this) }
@@ -44,7 +43,7 @@ class App : Application() {
     val pins by lazy { Pins(getSharedPreferences("mtty", MODE_PRIVATE)) }
 
     /** A link of its own to mttyd. A bubble follows one session; the shared link follows the one in the app. */
-    fun newLink() = Mttyd(MTTYD_URL)
+    fun newLink() = Mttyd("ws://127.0.0.1") { userland.installed.value?.let(userland::mttydSocket) }
 
     /** Opens [link] with the token of the userland. */
     suspend fun connectLink(link: Mttyd) {

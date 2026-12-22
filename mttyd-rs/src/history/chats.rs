@@ -354,11 +354,7 @@ pub fn chat_files(env: &Env) -> Vec<ChatFile> {
     }
     // A file name once: the live copy and the kept copy are the same chat. The folder says the agent.
     let mut kept: HashMap<String, ChatFile> = HashMap::new();
-    let mut pi_dirs: Vec<(PathBuf, &str)> = vec![(env.pi_history("pi"), "pi"), (env.pi_history("pimono"), "pimono")];
-    for f in crate::util::safe_list(&env.status).into_iter().filter(|f| f.ends_with(".pi")) {
-        pi_dirs.push((env.status.join(&f), if f.ends_with(".pimono.json.pi") { "pimono" } else { "pi" }));
-    }
-    for (dir, harness) in pi_dirs {
+    for (dir, harness) in env.pi_dirs() {
         for file in pi_files(&dir) {
             let Some(modified) = mtime_ms(&file) else { continue };
             let name = file.file_name().unwrap().to_string_lossy().into_owned();

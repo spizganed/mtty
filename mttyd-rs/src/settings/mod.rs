@@ -33,7 +33,7 @@ use anyhow::{Result, anyhow, bail};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use common::jstr;
-use schedules::{Schedule, clean_schedule, is_due, next_run};
+use schedules::{Schedule, clean_schedule, next_run};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::Path;
@@ -57,8 +57,6 @@ pub struct State {
     /// Held over each read-modify-write of schedules.json, so two writers (two schedules due in one tick) keep each other's change.
     /// The text is the last error: the 30 s tick logs it once.
     schedules_lock: StdMutex<String>,
-    /// The start of mttyd in ms: a schedule that never ran waits for its next time after it.
-    started: AtomicU64,
     sys: StdMutex<sysops::Sys>,
     storage: OnceLock<Arc<storage::Storage>>,
     /// One scan at a time for each connection: a new one stops sending the old one.
@@ -111,21 +109,9 @@ fn edit_schedules<T>(hub: &Hub, f: impl FnOnce(&mut Vec<Schedule>) -> T) -> Resu
 
 /// The schedules that are due at `now`, each marked as run in the same locked step: a second tick or a wake finds the mark
 /// and does not start the schedule again.
-fn claim_due(hub: &Hub, now: i64, since: i64) -> Vec<Schedule> {
-    edit_schedules(hub, |list| {
-        let mut due = Vec::new();
-        for x in list.iter_mut().filter(|x| is_due(x, now, since)) {
-            due.push(x.clone());
-            x.last = now;
-        }
-        due
-    })
+fn claim_due(hub: &Hub, now: i64) -> Vec<Schedule> {
     // Not saved: do not start them, or the next tick starts them again.
-    .unwrap_or_default()
-}
-
-fn started(hub: &Hub) -> i64 {
-    hub.settings.started.load(Ordering::SeqCst) as i64
+    edit_schedules(hub, |list| schedules::claim(list, now)).unwrap_or_default()
 }
 
 fn schedule_view(hub: &Hub) -> Vec<Value> {
@@ -133,7 +119,7 @@ fn schedule_view(hub: &Hub) -> Vec<Value> {
     schedules(hub)
         .into_iter()
         .map(|s| {
-            let next = next_run(&s, if s.last != 0 { s.last } else { now.max(started(hub)) });
+            let next = next_run(&s, now);
             let mut v = serde_json::to_value(&s).unwrap_or(Value::Null);
             v["next"] = json!(next);
             v
@@ -174,8 +160,8 @@ async fn start_schedule(hub: &Arc<Hub>, s: &Schedule) -> Result<()> {
 }
 
 /// Starts each schedule that is due at `now`.
-fn spawn_due(hub: &Arc<Hub>, now: i64, since: i64) {
-    for s in claim_due(hub, now, since) {
+fn spawn_due(hub: &Arc<Hub>, now: i64) {
+    for s in claim_due(hub, now) {
         let hub = hub.clone();
         tokio::spawn(async move {
             if let Err(e) = start_schedule(&hub, &s).await {
@@ -234,10 +220,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
         "schedules" => l.reply(json!({ "t": "schedules", "list": schedule_view(&hub) })),
         "schedule-save" => {
             let Some(s) = m.get("schedule").and_then(clean_schedule) else { bail!("This schedule cannot run: check the prompt, the folder and the time.") };
-            edit_schedules(&hub, |list| match list.iter().position(|x| x.id == s.id) {
-                Some(i) => list[i] = Schedule { last: list[i].last, ..s },
-                None => list.push(Schedule { last: 0, ..s }),
-            })?;
+            edit_schedules(&hub, |list| schedules::save(list, s, crate::util::now_ms() as i64))?;
             tell_schedules(&hub).await;
         }
         "schedule-remove" => {
@@ -245,13 +228,8 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
             edit_schedules(&hub, |list| list.retain(|x| x.id != rid))?;
             tell_schedules(&hub).await;
         }
-        // An alarm of the app started it at `at` (ScheduleAlarm.kt): run what is due. A schedule that never ran is due when its
-        // time came after the alarm was set; mttyd started after that time, so its own start (the 30 s tick) misses it.
-        "schedule-wake" => {
-            let now = crate::util::now_ms() as i64;
-            let at = m.get("at").and_then(Value::as_f64).filter(|x| *x != 0.0).map(|x| x as i64).unwrap_or(now);
-            spawn_due(&hub, now, started(&hub).min(at - 60_000));
-        }
+        // An alarm of the app started it (ScheduleAlarm.kt): run what is due now, not at the next 30 s tick.
+        "schedule-wake" => spawn_due(&hub, crate::util::now_ms() as i64),
         "schedule-run" => {
             let rid = m.get("id").and_then(Value::as_str).unwrap_or("").to_string();
             let Some(s) = schedules(&hub).into_iter().find(|x| x.id == rid) else { bail!("No such schedule") };
@@ -351,20 +329,22 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
             let send: storage::Send_ = Arc::new(move |r| reply(with_t(&name, r)));
             let st = hub.settings.storage(&hub);
             let fresh = m.get("fresh").is_some_and(mcpconf::truthy);
+            let h = hub.clone();
             tokio::spawn(async move {
                 match kind {
                     0 => st.storage_caches(send, live, fresh).await,
-                    _ => st.storage_safe(send, live).await,
+                    _ => st.storage_safe(&sysops::open_chats(&h).await, send, live).await,
                 }
             });
         }
         "storage-clean" => {
             let cid = jstr(m.get("id").unwrap_or(&Value::Null));
-            let freed = hub.settings.storage(&hub).storage_clean(&cid).await?;
+            let freed = hub.settings.storage(&hub).storage_clean(&cid, &sysops::open_chats(&hub).await).await?;
             l.reply(json!({ "t": "storage-cleaned", "id": m.get("id"), "freed": freed }));
         }
         "storage-delete" => {
-            let freed = hub.settings.storage(&hub).storage_delete(&jstr(m.get("path").unwrap_or(&Value::Null)))?;
+            let (st, path) = (hub.settings.storage(&hub), jstr(m.get("path").unwrap_or(&Value::Null)));
+            let freed = tokio::task::spawn_blocking(move || st.storage_delete(&path)).await??;
             l.reply(json!({ "t": "storage-deleted", "path": m.get("path"), "freed": freed }));
         }
         "tmp-clean-state" => l.reply(sysops::tmp_clean_reply(&hub)),
@@ -424,7 +404,8 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
             };
             let base = if m.get("cwd").and_then(Value::as_str).is_some_and(|c| c.starts_with('/')) { skills::normalize(m["cwd"].as_str().unwrap()) } else { base };
             // Also a phone storage path ("Download/x.apk") and a bare file name, found under the folder (openpath).
-            let Some(full) = openpath::resolve_named(&raw, &base, &h, &openpath::RealFs, "/sdcard") else {
+            let raw2 = raw.clone();
+            let Some(full) = tokio::task::spawn_blocking(move || openpath::resolve_named(&raw2, &base, &h, &openpath::RealFs, "/sdcard")).await? else {
                 let b = raw.trim_end_matches('/').rsplit('/').next().unwrap_or(&raw);
                 bail!("Cannot find {b}. It is not in this chat folder, your home folder or the phone storage.");
             };
@@ -506,8 +487,7 @@ pub async fn mcp_http(hub: Arc<Hub>, method: &str, path: &str, headers: &HeaderM
 /// Startup work and background jobs: schedules, the /tmp clean, process rules, fake /proc files, CLI links.
 pub async fn start(hub: Arc<Hub>) {
     let st = &hub.settings;
-    st.started.store(crate::util::now_ms(), Ordering::SeqCst);
-    // One port file: a file of the older daemon name goes (the mtty-* commands read mttyd.port).
+    // One port file: a file of the older daemon name goes (mtty sync reads mttyd.port).
     for f in crate::util::safe_list(&hub.cfg.conf) {
         if f.ends_with(".port") && f != "mttyd.port" {
             let _ = std::fs::remove_file(hub.cfg.conf.join(f));
@@ -532,8 +512,7 @@ pub async fn start(hub: Arc<Hub>) {
         tick.tick().await;
         loop {
             tick.tick().await;
-            let now = crate::util::now_ms() as i64;
-            spawn_due(&h, now, started(&h));
+            spawn_due(&h, crate::util::now_ms() as i64);
         }
     });
     // The process rules, 5 s after the start and then every 30 s.

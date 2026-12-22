@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The answer of a request that is still open.
+type Answer = oneshot::Receiver<Result<Value, RpcErr>>;
+
 impl B {
     // ---- the session ---------------------------------------------------------------------------------------------------
 
@@ -143,8 +146,9 @@ impl B {
     }
 
     /// Calls `session/load` with both the overall RPC timeout and a replay-idle fallback: if the agent streams replay
-    /// updates and then stalls without sending the JSON-RPC response, treat the load as complete once replay goes idle.
-    async fn call_load_session(&self, params: Value) -> Result<Value, RpcErr> {
+    /// updates and then stalls without sending the JSON-RPC response, open the chat once replay goes idle. The request stays
+    /// open then, and the second value waits for its answer.
+    async fn call_load_session(&self, params: Value) -> Result<(Value, Option<Answer>), RpcErr> {
         let id = self.seq.get() + 1;
         self.seq.set(id);
         let (tx, mut rx) = oneshot::channel();
@@ -164,7 +168,7 @@ impl B {
         tokio::pin!(idle_sleep);
         loop {
             tokio::select! {
-                res = &mut rx => return res.unwrap_or_else(|_| Err(err_of("the agent ended"))),
+                res = &mut rx => return res.unwrap_or_else(|_| Err(err_of("the agent ended"))).map(|r| (r, None)),
                 _ = &mut rpc_deadline => {
                     self.pending.borrow_mut().remove(&id);
                     return Err(err_of(format!("session/load timed out after {}ms", rpc_limit.as_millis())));
@@ -175,10 +179,7 @@ impl B {
                         idle_sleep.as_mut().reset(tokio::time::Instant::now() + idle_limit);
                     }
                 }
-                _ = &mut idle_sleep, if replayed => {
-                    self.pending.borrow_mut().remove(&id);
-                    return Ok(json!({}));
-                }
+                _ = &mut idle_sleep, if replayed => return Ok((json!({}), Some(rx))),
             }
         }
     }
@@ -186,8 +187,10 @@ impl B {
     /// `resume`: session/load continues an earlier chat. The agent replays the old messages as updates first. A transcript that
     /// has the chat skips them; a missing or empty one gets them (a chat begun in another client, or a lost file).
     pub(super) async fn start_session(self: &Rc<Self>, resume: Option<String>) -> Result<(), RpcErr> {
+        let start = self.st(|s| { s.late = false; s.loading = resume.is_some(); s.starts += 1; s.starts });
+        let mut late = None;
         let r = if let Some(resume) = &resume {
-            self.st(|s| { s.loading = true; s.sent = true; });
+            self.st(|s| s.sent = true);
             let file = self.dir.join(format!("{resume}.jsonl"));
             let had = std::fs::read_to_string(&file).is_ok_and(|t| !t.trim().is_empty());
             // MTTY_AGY_REPLAY=1 (a switch from the terminal): the transcript misses the turns of the terminal, so the replay replaces it.
@@ -196,10 +199,15 @@ impl B {
             // session/resume (DeepSeek Harness) does not replay the chat; session/load does.
             let use_resume = self.st(|s| !s.caps.load_session && truthy(&s.caps.session_capabilities["resume"]));
             let params = self.session_params(Some(resume));
-            let res = if use_resume { self.call_rpc("session/resume", params).await } else { self.call_load_session(params).await };
-            self.st(|s| s.loading = false);
-            let r = res?;
-            let replay = self.st(|s| { s.session = Some(resume.clone()); s.replay.take() }).unwrap_or_default();
+            let res = if use_resume { self.call_rpc("session/resume", params).await.map(|r| (r, None)) } else { self.call_load_session(params).await };
+            self.st(|s| { s.late = matches!(res, Ok((_, Some(_)))); s.loading = s.late; });
+            let r;
+            (r, late) = res?;
+            let replay = self.st(|s| {
+                s.session = Some(resume.clone());
+                let next = s.replay.as_ref().filter(|_| s.late).map(|_| vec![]);
+                std::mem::replace(&mut s.replay, next)
+            }).unwrap_or_default();
             if !replay.is_empty() {
                 let text: String = replay_lines(&replay, &|t, m| self.line(t, m)).iter().map(|l| format!("{l}\n")).collect();
                 let _ = std::fs::write(&file, text);
@@ -225,8 +233,31 @@ impl B {
             self.renewing.set(false);
             r
         };
-        let cat = acp_model_catalog(&r);
-        let modes = modes_of(&r);
+        self.open_session(&r, resume.is_some()).await;
+        if resume.is_some() && !self.notes_only { self.reopen_subagents(); }
+        if let Some(answer) = late {
+            let me = Rc::clone(self);
+            spawn_local(async move {
+                let Ok(Ok(r)) = answer.await else { return };
+                if me.st(|s| s.starts != start) { return; }
+                me.end_replay();
+                me.open_session(&r, true).await; // the modes, the models and the levels come only with the answer
+            });
+        }
+        Ok(())
+    }
+
+    /// The end of a replay that went on after the chat opened: its rest goes into the transcript, and updates are live again.
+    pub(super) fn end_replay(&self) {
+        if !self.st(|s| std::mem::take(&mut s.late)) { return; }
+        let rest = self.st(|s| { s.loading = false; s.replay.take() }).unwrap_or_default();
+        for l in replay_lines(&rest, &|t, m| self.line(t, m)) { self.append(&l); }
+    }
+
+    /// Takes what the answer of session/new or session/load says, sets the wanted model, mode and level, and tells the app.
+    async fn open_session(self: &Rc<Self>, r: &Value, resume: bool) {
+        let cat = acp_model_catalog(r);
+        let modes = modes_of(r);
         let plan = plan_option_of(&r["configOptions"], self.row.plan_option);
         self.st(|s| {
             s.modes = modes;
@@ -257,8 +288,7 @@ impl B {
         let session = self.st(|s| s.session.clone()).unwrap_or_default();
         let transcript = self.dir.join(format!("{}.jsonl", Path::new(&session).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()));
         self.st(|s| s.transcript = Some(transcript.clone()));
-        if !self.notes_only && (resume.is_none() || !transcript.exists()) { let _ = std::fs::write(&transcript, ""); }
-        if resume.is_some() && !self.notes_only { self.reopen_subagents(); }
+        if !self.notes_only && (!resume || !transcript.exists()) { let _ = std::fs::write(&transcript, ""); }
         // The mode and the thinking level that the window was started with go to the new session too (a /new keeps them).
         let (want_mode, want_effort) = self.st(|s| (s.want_mode.clone(), s.want_effort.clone()));
         if let Some(m) = want_mode.filter(|m| !m.is_empty()) { let _ = self.set_mode(&m).await; }
@@ -271,8 +301,7 @@ impl B {
         init["mcp_servers"] = json!(self.servers().iter().map(|s| json!({ "name": s["name"], "status": "connected" })).collect::<Vec<_>>());
         self.out(init);
         // A new chat with a known window shows 0 % at once.
-        if resume.is_none() { self.context(0.0); }
-        Ok(())
+        if !resume { self.context(0.0); }
     }
 
     /// The context of the chat for the app: used tokens of the window of the model, when its size is known.

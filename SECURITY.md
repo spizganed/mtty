@@ -8,7 +8,7 @@ Give the version (About, in the app), the steps, and what an attacker gains. You
 
 ## What is in scope
 
-- **mttyd** listens on `127.0.0.1` only. Each connection needs the token in `~/.config/mtty/token`. Another app on the phone cannot read that file.
+- **mttyd** listens on a socket in the private files of the app, and on `127.0.0.1`. The app uses only the socket. Each connection needs the token in `~/.config/mtty/token`. Another app on the phone cannot read that file.
 - **The desktop** helper and the VNC fallback need the secret in `~/.config/mtty/desktop-token`.
 - **The app** exports one component: the launcher activity (it checks its extras). Its Android backup is off, because the agent logins are in the app data.
 - **Updates** come only from GitHub releases of `spizganed/mtty`, over https.

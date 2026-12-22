@@ -106,6 +106,9 @@ class Userland(internal val context: Context) {
 
     fun root(d: Distro) = File(files, d.name.lowercase())
 
+    /** The socket of mttyd: the link of the app. The port is for the programs of the Linux system. */
+    fun mttydSocket(d: Distro) = File(root(d), "root/.config/mtty/mttyd.sock")
+
     internal fun mark(d: Distro, step: Int) = File(files, "${d.name.lowercase()}.step$step")
 
     internal fun tarball(d: Distro) = File(files, "${d.name.lowercase()}.tar.gz")

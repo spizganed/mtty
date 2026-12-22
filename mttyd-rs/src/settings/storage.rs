@@ -19,6 +19,12 @@ pub const DAY_MS: f64 = 86_400_000.0;
 pub type Send_ = Arc<dyn Fn(Value) + Send + Sync>;
 pub type Live = Arc<dyn Fn() -> bool + Send + Sync>;
 
+/// The names of the open sessions and the ids of their chats: a clean keeps their files, also when they are quiet.
+pub struct OpenChats {
+    pub sessions: Vec<String>,
+    pub chats: Vec<String>,
+}
+
 /// The entries (`path`, `newest` = ms of the newest file in it) that no file touched for `max_age` ms.
 pub fn old_paths(list: &[(String, f64)], now: f64, max_age: f64) -> Vec<String> {
     list.iter().filter(|(_, n)| n.is_finite() && now - n >= max_age).map(|(p, _)| p.clone()).collect()
@@ -313,7 +319,7 @@ impl Storage {
         }
     }
 
-    async fn safe_paths(&self, id: &str) -> Vec<String> {
+    async fn safe_paths(&self, id: &str, open: &OpenChats) -> Vec<String> {
         let now_f = now() as f64;
         let home = &self.home;
         let one = |p: PathBuf| if p.exists() { vec![p.display().to_string()] } else { vec![] };
@@ -333,7 +339,7 @@ impl Storage {
             }
             "status-streams" => {
                 let base = home.join(".cache/mtty/status");
-                let list: Vec<(String, f64)> = crate::util::safe_list(&base).into_iter().filter(|f| f.ends_with(".stream")).filter_map(|f| mtime(&base.join(&f)).map(|m| (base.join(f).display().to_string(), m))).collect();
+                let list: Vec<(String, f64)> = crate::util::safe_list(&base).into_iter().filter(|f| f.ends_with(".stream") && !open.sessions.iter().any(|s| f.starts_with(&format!("{s}.")))).filter_map(|f| mtime(&base.join(&f)).map(|m| (base.join(f).display().to_string(), m))).collect();
                 old_paths(&list, now_f, DAY_MS)
             }
             "gradle-logs" => {
@@ -363,7 +369,7 @@ impl Storage {
                     }
                     for s in crate::util::safe_list(&base.join(&proj)) {
                         let p = base.join(&proj).join(&s);
-                        if p.is_dir() {
+                        if p.is_dir() && !open.chats.contains(&s) {
                             let n = self.newest_in(&p.display().to_string()).await;
                             list.push((p.display().to_string(), n));
                         }
@@ -386,10 +392,10 @@ impl Storage {
     }
 
     /// Sends one `storage-safe` message with every item that has something to remove, then ends with done.
-    pub async fn storage_safe(self: &Arc<Self>, send: Send_, live: Live) {
+    pub async fn storage_safe(self: &Arc<Self>, open: &OpenChats, send: Send_, live: Live) {
         let mut items: Vec<Value> = Vec::new();
         for (id, label, detail) in SAFE {
-            let paths = self.safe_paths(id).await;
+            let paths = self.safe_paths(id, open).await;
             if !live() {
                 return;
             }
@@ -405,19 +411,16 @@ impl Storage {
     }
 
     /// Removes what a safe clean names now. Returns the bytes freed.
-    pub async fn storage_clean(self: &Arc<Self>, id: &str) -> Result<u64> {
+    pub async fn storage_clean(self: &Arc<Self>, id: &str, open: &OpenChats) -> Result<u64> {
         if !SAFE.iter().any(|s| s.0 == id) {
             bail!("No such clean: {id}");
         }
-        let paths = self.safe_paths(id).await;
+        let paths = self.safe_paths(id, open).await;
         let freed = self.paths_bytes(&paths).await;
         let home = format!("{}/", self.home.display());
         let claude_tmp = format!("{}/claude-0/", self.tmp.display());
-        for p in &paths {
-            if p.starts_with(&home) || p.starts_with(&claude_tmp) {
-                remove_path(Path::new(p));
-            }
-        }
+        let gone: Vec<String> = paths.iter().filter(|p| p.starts_with(&home) || p.starts_with(&claude_tmp)).cloned().collect();
+        tokio::task::spawn_blocking(move || gone.iter().for_each(|p| remove_path(Path::new(p)))).await?;
         if id == "claude-tmp" {
             // A project folder that has no session left goes too.
             let base = self.tmp.join("claude-0");
@@ -520,26 +523,36 @@ mod tests {
         let tmp = temp_dir("storage-tmp");
         fs::create_dir_all(home.join(".cache/pip")).unwrap();
         fs::write(home.join(".cache/pip/w.whl"), "x".repeat(3000)).unwrap();
-        for id in ["old", "new"] {
+        for id in ["old", "new", "quiet"] {
             fs::create_dir_all(tmp.join("claude-0/proj").join(id)).unwrap();
             fs::write(tmp.join("claude-0/proj").join(id).join("f.txt"), "hi").unwrap();
         }
         let day = std::time::UNIX_EPOCH + Duration::from_secs_f64((now() as f64 - 3.0 * DAY_MS) / 1000.0);
-        for p in [tmp.join("claude-0/proj/old/f.txt"), tmp.join("claude-0/proj/old")] {
-            fs::File::open(&p).unwrap().set_modified(day).unwrap();
+        let status = home.join(".cache/mtty/status");
+        let (open_stream, old_stream) = (status.join("open.claude.json.stream"), status.join("open-2.claude.json.stream"));
+        fs::create_dir_all(&status).unwrap();
+        fs::write(&open_stream, "x").unwrap();
+        fs::write(&old_stream, "x").unwrap();
+        for p in [&tmp.join("claude-0/proj/old/f.txt"), &tmp.join("claude-0/proj/old"), &tmp.join("claude-0/proj/quiet/f.txt"), &tmp.join("claude-0/proj/quiet"), &open_stream, &old_stream] {
+            fs::File::open(p).unwrap().set_modified(day).unwrap();
         }
         let s = Storage::new(&home, &home.join("c"), &tmp, false);
         let (got, send) = collect();
-        s.storage_safe(send, Arc::new(|| true)).await;
+        let open = OpenChats { sessions: vec!["open".into()], chats: vec!["quiet".into()] };
+        s.storage_safe(&open, send, Arc::new(|| true)).await;
         let items = got.lock_ok().last().unwrap()["items"].as_array().unwrap().clone();
         assert!(items.iter().find(|i| i["id"] == "pip").unwrap()["bytes"].as_u64().unwrap() >= 3000);
         assert_eq!(items.iter().find(|i| i["id"] == "claude-tmp").unwrap()["count"], 1);
-        s.storage_clean("claude-tmp").await.unwrap();
+        assert_eq!(items.iter().find(|i| i["id"] == "status-streams").unwrap()["count"], 1);
+        s.storage_clean("status-streams", &open).await.unwrap();
+        assert!(open_stream.exists() && !old_stream.exists());
+        s.storage_clean("claude-tmp", &open).await.unwrap();
+        assert!(tmp.join("claude-0/proj/quiet").exists());
         assert!(!tmp.join("claude-0/proj/old").exists());
         assert!(tmp.join("claude-0/proj/new").exists());
-        s.storage_clean("pip").await.unwrap();
+        s.storage_clean("pip", &open).await.unwrap();
         assert!(!home.join(".cache/pip").exists());
-        assert!(s.storage_clean("../etc").await.unwrap_err().to_string().contains("No such clean"));
+        assert!(s.storage_clean("../etc", &open).await.unwrap_err().to_string().contains("No such clean"));
     }
 
     #[test]

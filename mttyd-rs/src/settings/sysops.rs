@@ -465,6 +465,12 @@ fn leftover_spots(hub: &Hub, open: &[String], chats: &[String]) -> Vec<Job> {
     jobs
 }
 
+pub async fn open_chats(hub: &Arc<Hub>) -> super::storage::OpenChats {
+    let open = hub.sessions().await;
+    let all = |k: &str| open.iter().filter_map(|x| x[k].as_str().filter(|c| !c.is_empty()).map(str::to_string)).collect();
+    super::storage::OpenChats { sessions: all("name"), chats: all("chat") }
+}
+
 /// Cleans /tmp of entries untouched for `max_age` ms (`why`: hourly, closed or manual). `done` gets the new state.
 pub async fn tmp_clean(hub: &Arc<Hub>, max_age: f64, why: &str, done: impl FnOnce(Value)) {
     if why != "manual" && tmp_clean_state(hub).get("off") == Some(&json!(true)) {
@@ -474,10 +480,8 @@ pub async fn tmp_clean(hub: &Arc<Hub>, max_age: f64, why: &str, done: impl FnOnc
         return;
     }
     // The folders of the open chats in /tmp/claude-0 have the session id of the chat as their name: they stay.
-    let open = hub.sessions().await;
-    let open_names: Vec<String> = open.iter().filter_map(|x| x["name"].as_str().map(str::to_string)).collect();
-    let chats: Vec<String> = open.iter().filter_map(|x| x["chat"].as_str().filter(|c| !c.is_empty()).map(str::to_string)).collect();
-    let spots = leftover_spots(hub, &open_names, &chats);
+    let super::storage::OpenChats { sessions, chats } = open_chats(hub).await;
+    let spots = leftover_spots(hub, &sessions, &chats);
     let names: HashSet<String> = chats.into_iter().collect();
     let r = tokio::task::spawn_blocking(move || tmpclean::clean_all("/tmp", max_age, &names, &spots, crate::util::now_ms() as f64)).await;
     hub.settings.tmp_cleaning.store(false, Ordering::SeqCst);

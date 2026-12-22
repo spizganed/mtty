@@ -6,6 +6,7 @@ use super::claude::{self, Opts};
 use super::{commands, conf, home, notes, opensessions};
 use crate::util::{read_json, write_atomic};
 use crate::{Config, Hub};
+use crate::history::env::{Env, pi_files};
 use anyhow::{Result, bail};
 use regex::Regex;
 use serde_json::{Map, Value, json};
@@ -89,48 +90,29 @@ fn host_env(id: &str, status: &Path) -> Map<String, Value> {
 
 // ---- the status files
 
-/// Oh My Pi (harness pi) keeps the old folder; pi (pimono) has its own, so History resumes a chat with the agent that wrote it.
-fn pi_history(cfg: &Config, harness: &str) -> PathBuf {
-    home(cfg).join(".local/share/mtty").join(if harness == "pimono" { "pimono-history" } else { "pi-history" })
-}
-
-/// The session files of pi below [dir]. A session of Oh My Pi keeps its subagents in a folder with its own name: those files
-/// are not chats of the user.
-fn pi_files(dir: &Path) -> Vec<PathBuf> {
-    fn walk(d: &Path, depth: u32, out: &mut Vec<PathBuf>) {
-        for f in crate::util::safe_list(d) {
-            let path = d.join(&f);
-            let Ok(md) = std::fs::metadata(&path) else { continue };
-            if md.is_dir() && depth < 2 {
-                walk(&path, depth + 1, out);
-            } else if f.ends_with(".jsonl") && !PathBuf::from(format!("{}.jsonl", path.parent().map(|p| p.display().to_string()).unwrap_or_default())).exists() {
-                out.push(path);
-            }
-        }
-    }
-    let mut out = vec![];
-    walk(dir, 0, &mut out);
-    out
-}
-
 static RESTORE_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_.-]+\.jsonl$").unwrap());
 
 /// A new window starts with an empty status file: no old transcript, and the reader waits for the new one. pi sessions that a
-/// new window would delete are kept first, so History can resume them. [restore]: the name of a kept pi session file; it goes
-/// into the session folder of the new window. The chat reader drops the run of an older window by the identity of its marker file (`Inner::run_for`).
+/// new window would delete are kept first, so History can resume them. [restore]: the name of a pi session file; its newest copy
+/// goes into the session folder of the new window. The chat reader drops the run of an older window by the identity of its marker file (`Inner::run_for`).
 pub fn fresh_status(cfg: &Config, session: &str, harness: &str, restore: Option<&str>) -> Result<PathBuf> {
     std::fs::create_dir_all(&cfg.status)?;
     let f = cfg.status.join(format!("{session}.{harness}.json"));
     std::fs::write(&f, "{}")?;
     let pi = PathBuf::from(format!("{}.pi", f.display()));
+    let env = Env::of_cfg(cfg);
     let files = pi_files(&pi);
     if !files.is_empty() {
-        let keep = pi_history(cfg, harness);
+        let keep = env.pi_history(harness);
         std::fs::create_dir_all(&keep)?;
         for file in files {
             if let Some(n) = file.file_name() {
                 // The folder goes after this: an error here must stop, or the only copy of the session is lost.
                 let to = keep.join(n);
+                let at = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
+                if to.is_file() && at(&to) > at(&file) {
+                    continue; // the chat went on in another window
+                }
                 if std::fs::rename(&file, &to).is_err() {
                     std::fs::copy(&file, &to)?;
                 }
@@ -142,8 +124,9 @@ pub fn fresh_status(cfg: &Config, session: &str, harness: &str, restore: Option<
         if !RESTORE_OK.is_match(r) {
             bail!("bad session file");
         }
+        let Some(from) = env.pi_file(harness, r) else { bail!("The file of this chat is gone: {r}") };
         std::fs::create_dir_all(&pi)?;
-        std::fs::copy(pi_history(cfg, harness).join(r), pi.join(r))?;
+        std::fs::copy(from, pi.join(r))?;
     }
     for x in ["headless", "stream", "in", "err", "external"] {
         let _ = std::fs::remove_file(format!("{}.{x}", f.display()));
@@ -735,14 +718,30 @@ mod tests {
         fresh_status(&c, "s1", "pi", None).unwrap();
         assert!(!pi.exists());
         assert!(!PathBuf::from(format!("{}.stream", f.display())).exists());
-        assert!(pi_history(&c, "pi").join("a.jsonl").exists(), "kept for History");
+        assert!(Env::of_cfg(&c).pi_history("pi").join("a.jsonl").exists(), "kept for History");
         fresh_status(&c, "s2", "pi", Some("a.jsonl")).unwrap();
         assert!(c.status.join("s2.pi.json.pi/a.jsonl").exists(), "restored into the new window");
         assert_eq!(fresh_status(&c, "s3", "pi", Some("../x")).unwrap_err().to_string(), "bad session file");
+        // The chat is only in the folder of another window, then a newer copy is there.
+        let b = c.status.join("s-2.pi.json.pi/b2.jsonl");
+        std::fs::create_dir_all(b.parent().unwrap()).unwrap();
+        std::fs::write(&b, "one").unwrap();
+        fresh_status(&c, "s4", "pi", Some("b2.jsonl")).unwrap();
+        fresh_status(&c, "s4", "pi", None).unwrap(); // keeps "one"
+        std::fs::write(&b, "one two").unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        std::fs::File::options().write(true).open(&b).unwrap().set_modified(later).unwrap();
+        fresh_status(&c, "s5", "pi", Some("b2.jsonl")).unwrap();
+        assert_eq!(std::fs::read_to_string(c.status.join("s5.pi.json.pi/b2.jsonl")).unwrap(), "one two");
+        // An older copy never replaces the kept one.
+        fresh_status(&c, "s-2", "pi", None).unwrap();
+        fresh_status(&c, "s5", "pi", None).unwrap();
+        assert_eq!(std::fs::read_to_string(Env::of_cfg(&c).pi_history("pi").join("b2.jsonl")).unwrap(), "one two");
+        assert!(fresh_status(&c, "s6", "pi", Some("nope.jsonl")).unwrap_err().to_string().contains("is gone"));
         // A session that cannot be kept stays where it is.
         std::fs::create_dir_all(&pi).unwrap();
         std::fs::write(pi.join("b.jsonl"), "x").unwrap();
-        std::fs::create_dir_all(pi_history(&c, "pi").join("b.jsonl")).unwrap();
+        std::fs::create_dir_all(Env::of_cfg(&c).pi_history("pi").join("b.jsonl")).unwrap();
         assert!(fresh_status(&c, "s1", "pi", None).is_err());
         assert!(pi.join("b.jsonl").exists());
         let _ = std::fs::remove_dir_all(&c.home);

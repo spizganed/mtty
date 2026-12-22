@@ -101,8 +101,7 @@ fn parse_args(argv: &[String]) -> Option<Opts> {
 /// Best-effort WebSocket notification to the local mttyd. Never fails the delegate if mttyd is unreachable.
 fn notify_mttyd(msg: &Value) {
     let Ok(token) = net::token() else { return };
-    let port = net::port();
-    if let Ok(mut ws) = Ws::connect(&port, &token) {
+    if let Ok(mut ws) = Ws::connect(&token) {
         let _ = ws.send(msg);
         ws.close();
     }

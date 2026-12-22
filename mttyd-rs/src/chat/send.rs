@@ -345,6 +345,7 @@ pub(super) async fn send_message(hub: Arc<Hub>, session: String, m: Value, cid: 
     let done = |queued: bool| {
         lock(&hub).remember_cid(cid.as_deref(), queued);
         if let Some(c) = &cid {
+            lock(&hub).drop_failed(&session, c);
             crate::send_json(&reply, json!({ "t": "sent", "session": session, "cid": c, "queued": queued }));
         }
     };
@@ -437,7 +438,7 @@ pub(super) fn drain_queue(hub: Arc<Hub>, session: String) {
     let next = {
         let mut g = lock(&hub);
         let Some(q) = g.queues.get_mut(&session) else { return };
-        let Some(x) = q.iter_mut().find(|x| !truthy(x.get("claude")) && !truthy(x.get("sending"))) else { return }; // Claude Code sends its own queue
+        let Some(x) = q.iter_mut().find(|x| sessionstate::to_send(x)) else { return };
         x["sending"] = json!(true);
         let next = x.clone();
         g.drain_sent_at.insert(session.clone(), now_ms());
@@ -448,14 +449,13 @@ pub(super) fn drain_queue(hub: Arc<Hub>, session: String) {
     let (job, _) = hub.chat.chain.send(&session, None, {
         let (hub, session) = (hub.clone(), session.clone());
         async move {
-            // A queued message that cannot go in is not lost in silence: its bubble turns red.
-            if let Err(e) = send_queued(&hub, &session, &next).await {
-                eprintln!("mttyd: queued send failed: {e}");
-                if let Some(c) = next.get("cid") {
-                    lock(&hub).to_session(&session, &json!({ "t": "send-failed", "session": session, "cid": c, "error": e.to_string() }));
-                }
-            }
+            let sent = send_queued(&hub, &session, &next).await;
             let mut g = lock(&hub);
+            if let Err(e) = sent {
+                eprintln!("mttyd: queued send failed: {e}");
+                g.queue_failed(&session, &next, &e.to_string());
+                return Ok(());
+            }
             let rest: Vec<Value> = g.queues.get(&session).cloned().unwrap_or_default().into_iter().filter(|x| x.get("id") != next.get("id")).collect();
             g.set_queue(&session, rest);
             g.tell_queue(&session);

@@ -22,8 +22,8 @@ import java.io.File
  */
 /** The daemon binary in the userland (`mttyd-rs`, packed by setup/pack-mttyd.sh). */
 private const val DAEMON = "/opt/mtty/mttyd/mttyd"
-/** pkill patterns of the daemon: the binary (the end of its command line), and the Node mttyd of app versions before 2.0. */
-private val DAEMON_PATTERNS = listOf("$DAEMON$", "node server.js")
+/** The pkill pattern of the daemon: the end of its command line. */
+private const val DAEMON_PATTERN = "$DAEMON$"
 
 internal class DaemonProcess(private val u: Userland) {
     private var mttyd: Process? = null
@@ -58,12 +58,11 @@ internal class DaemonProcess(private val u: Userland) {
 
     /** The SHA-1 of the packed mttyd tar, once per process (startMttydOnce). */
     /**
-     * Stops the daemon: the Rust binary, and a Node mttyd of an app version before 2.0 that still holds the port.
-     * The binary pattern ends at the binary name: its bridge children (`mttyd acp-bridge ...`) keep running, as the
+     * Stops the daemon. The pattern ends at the binary name: its bridge children (`mttyd acp-bridge ...`) keep running, as the
      * chats of the PTY host do.
      */
     private fun killDaemons() {
-        for (pattern in DAEMON_PATTERNS) Logs.tryLog("Userland", "pkill of $pattern") { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
+        Logs.tryLog("Userland", "pkill of $DAEMON_PATTERN") { ProcessBuilder("/system/bin/pkill", "-f", DAEMON_PATTERN).start().waitFor() }
     }
     @Volatile private var packedTarSha: ByteArray? = null
 
@@ -82,16 +81,13 @@ internal class DaemonProcess(private val u: Userland) {
         Notify.stopped(context)
     }
 
-    /** True when mttyd answers on its port. mttyd of a previous run of the app keeps the port open. */
-    private fun portOpen(): Boolean = runCatching {
-        java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", BuildConfig.MTTYD_PORT), 250) }
-        true
-    }.getOrDefault(false)
+    /** True when mttyd answers on its socket. mttyd of a previous run of the app still answers. */
+    private fun listens(): Boolean = u.installed.value?.let { answers(u.mttydSocket(it)) } ?: false
 
     /**
      * Starts mttyd in the installed userland, if it does not run. The app's mttyd (the static binary, its helpers and
      * the shell hooks) is assets/mttyd.tar; each start unpacks it again, so an app update updates it.
-     * Returns mttyd's token when mttyd answers on its port, or null if it does not answer in 15 s.
+     * Returns mttyd's token when mttyd answers on its socket, or null if it does not answer in 15 s.
      */
     suspend fun startMttyd(): String? = mttydLock.withLock { startMttydOnce() }
 
@@ -105,12 +101,12 @@ internal class DaemonProcess(private val u: Userland) {
             mttyd = null
             killDaemons()
             var waited = 0
-            while (portOpen() && waited < 40) { Thread.sleep(250); waited++ }
+            while (listens() && waited < 40) { Thread.sleep(250); waited++ }
         }
         startMttydOnce()
     }
 
-    /** The app and the restart watch can both start mttyd: one start at a time, or two daemons race for the port. */
+    /** The app and the restart watch can both start mttyd: one start at a time, or two daemons race for the socket. */
     private val mttydLock = kotlinx.coroutines.sync.Mutex()
 
     /**
@@ -140,7 +136,7 @@ internal class DaemonProcess(private val u: Userland) {
         Logs.tryLog("Userland", "move of old names") { Migration.moveOldNames(u.root(d)) }
         syncTimeZone(u.root(d))
         val t0 = android.os.SystemClock.elapsedRealtime()
-        if (!portOpen() && selfTest(d) != null) return@withContext null
+        if (!listens() && selfTest(d) != null) return@withContext null
         val tTest = android.os.SystemClock.elapsedRealtime()
         val tokenFile = File(u.root(d), "root/.config/mtty/token")
         val versionFile = File(u.files, "mttyd.version")
@@ -166,18 +162,18 @@ internal class DaemonProcess(private val u: Userland) {
             }
             val version = sha.digest().joinToString("") { "%02x".format(it) }
             // A mttyd that outlived the app keeps its sessions, and that is wanted. But after an app update it still runs the
-            // old code and holds the port: when the packed mttyd changed, stop the old one first.
+            // old code: when the packed mttyd changed, stop the old one first.
             val changed = versionFile.takeIf { it.exists() }?.readText() != version
             if (changed) {
                 mttyd?.let { ownStops += it }
                 killDaemons()
-                // A new daemon that binds before the old one let go of the port stops with "address in use", and the app
-                // stays unconnected. Wait for the port itself, not for a fixed time.
+                // A new daemon stops when the old one still answers, and the app stays unconnected. Wait for the socket itself,
+                // not for a fixed time.
                 var waited = 0
-                while (portOpen() && waited < 20) { Thread.sleep(250); waited++ }
+                while (listens() && waited < 20) { Thread.sleep(250); waited++ }
             }
             // A mttyd of the same version that still answers is the one to use: a second daemon could not bind anyway.
-            if (mttyd?.isAlive != true && !portOpen()) {
+            if (mttyd?.isAlive != true && !listens()) {
                 val dir = File(u.root(d), "opt/mtty/mttyd")
                 // /opt/mtty holds only the daemon: a folder of an older name (before the rename to mttyd) goes, and so does
                 // a leftover .new or .old of an unpack that stopped half way.
@@ -216,12 +212,12 @@ internal class DaemonProcess(private val u: Userland) {
             Logs.e("Mttyd", "mttyd did not start", e)
             return@withContext null
         }
-        // The token file is there before the new daemon listens: the port is the sign that mttyd is ready.
+        // The token file is there before the new daemon listens: the socket is the sign that mttyd is ready.
         val tSpawn = android.os.SystemClock.elapsedRealtime()
         // A start that never listens tests Linux again at the next start (selfTest).
         // Checked every 100 ms for up to 15 s: a check every 500 ms lost up to half a second of each start.
         repeat(150) {
-            if (portOpen() && tokenFile.exists() && tokenFile.length() > 0) {
+            if (listens() && tokenFile.exists() && tokenFile.length() > 0) {
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (now - tSpawn > 100) Logs.i("Mttyd", "start: self test ${tTest - t0} ms, unpack and spawn ${tSpawn - tTest} ms, until it listens ${now - tSpawn} ms")
                 return@withContext tokenFile.readText().trim()
@@ -254,7 +250,7 @@ internal class DaemonProcess(private val u: Userland) {
         // Every Linux program runs under fastroot: "libfastroot" matches the shim (libfastroot.so) and the launcher
         // (libfastroot-launch.so), so programs whose parent is gone (a dbus-daemon of the desktop) end too. pkill reaches
         // only the processes of this app. A program that ignores SIGTERM gets SIGKILL after the wait.
-        for (pattern in DAEMON_PATTERNS + "libfastroot") Logs.tryLog("Userland", "pkill of $pattern") { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
+        for (pattern in listOf(DAEMON_PATTERN, "libfastroot")) Logs.tryLog("Userland", "pkill of $pattern") { ProcessBuilder("/system/bin/pkill", "-f", pattern).start().waitFor() }
         Thread.sleep(500)
         Logs.tryLog("Userland", "pkill -9 of libfastroot") { ProcessBuilder("/system/bin/pkill", "-9", "-f", "libfastroot").start().waitFor() }
     }

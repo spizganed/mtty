@@ -21,10 +21,8 @@ impl B {
         let caps = self.st(|s| s.caps.prompt.clone());
         let prompt = prompt_of(&message["content"], &caps, &|p| std::fs::read(p).ok().map(|b| base64(&b)), &file_text);
         let session = self.st(|s| s.session.clone());
-        if prompt.is_empty() {
-            self.out(json!({ "type": "result", "subtype": "success", "is_error": false, "result": "", "session_id": session }));
-            return;
-        }
+        if prompt.is_empty() { return self.no_turn_result(); }
+        self.end_replay(); // what comes from here on can be the reply
         if self.st(|s| s.busy) && !self.can_steer() {
             self.st(|s| s.queue.push_back(message));
             return;
@@ -152,8 +150,14 @@ impl B {
             Ok(())
         }.await;
         if let Err(e) = r { self.say(&echo, &format!("The command failed: {}", e.message)); }
-        let session = self.st(|s| s.session.clone());
-        self.out(json!({ "type": "result", "subtype": "success", "is_error": false, "result": "", "session_id": session }));
+        self.no_turn_result();
+    }
+
+    /// Ends what was no turn of the agent. A turn that runs beside it ends with its own result: a `result` now would take its
+    /// permission card away.
+    fn no_turn_result(&self) {
+        let (busy, session) = self.st(|s| (s.busy, s.session.clone()));
+        if !busy { self.out(json!({ "type": "result", "subtype": "success", "is_error": false, "result": "", "session_id": session })); }
     }
 
     pub(super) fn control(self: &Rc<Self>, m: &Value) {

@@ -26,6 +26,11 @@ pub fn proc_start(pid: i64, proc: &Path) -> Option<String> {
     stat_rest(pid, proc)?.get(19).cloned()
 }
 
+/// True when `pid` runs and is the process that had the start time `start` (a pid can go to another process).
+pub fn runs_since(pid: i64, start: &str) -> bool {
+    stat_rest(pid, Path::new("/proc")).is_some_and(|s| s[0] != "Z" && s.get(19).is_some_and(|x| x == start))
+}
+
 /// The parent of `pid`, or None.
 pub fn parent_of(pid: i64, proc: &Path) -> Option<i64> {
     stat_rest(pid, proc)?.get(1)?.parse().ok().filter(|p| *p != 0)

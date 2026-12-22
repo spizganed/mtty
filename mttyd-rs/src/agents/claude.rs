@@ -136,6 +136,11 @@ pub fn account_list(cfg: &Config) -> Vec<Value> {
     list
 }
 
+/// A claude-accounts.json that does not parse is an error and stays.
+fn save_accounts(cfg: &Config, list: Vec<Value>) -> Result<()> {
+    crate::util::edit_object(&accounts_file(cfg), |o| drop(o.insert("accounts".into(), list.into())))
+}
+
 pub fn account_add(cfg: &Config, name: &str) -> Result<()> {
     let name: String = name.trim().chars().take(30).collect();
     let mut id = String::new();
@@ -162,7 +167,7 @@ pub fn account_add(cfg: &Config, name: &str) -> Result<()> {
     std::fs::create_dir_all(conf(cfg))?;
     let mut all = list;
     all.push(a);
-    write_atomic(&accounts_file(cfg), serde_json::to_string_pretty(&json!({ "accounts": all }))?.as_bytes())?;
+    save_accounts(cfg, all)?;
     let h = account_harness(&id);
     std::fs::create_dir_all(config_dir(cfg, &h))?;
     share_claude_config(cfg, &h);
@@ -182,8 +187,7 @@ pub fn account_remove(cfg: &Config, id: &str) -> Result<()> {
         let _ = std::fs::remove_dir_all(&dir);
     }
     let rest: Vec<Value> = list.into_iter().filter(|a| a.get("id").and_then(Value::as_str) != Some(id)).collect();
-    write_atomic(&accounts_file(cfg), serde_json::to_string_pretty(&json!({ "accounts": rest }))?.as_bytes())?;
-    Ok(())
+    save_accounts(cfg, rest)
 }
 
 /// Claude Code asks three things on its first start in a folder: the theme, the security notes and trust in the folder. A
@@ -429,6 +433,20 @@ mod tests {
         let conf = home.join(".config").join("mtty");
         std::fs::create_dir_all(&conf).unwrap();
         Config { status: home.join(".cache/mtty/status"), ptyhost_sock: conf.join("ptyhost.sock"), home, conf, port: 8767, dir: PathBuf::from("/opt/mtty/mttyd"), token: "tok".into() }
+    }
+
+    #[test]
+    fn a_new_account_leaves_an_accounts_file_that_does_not_parse() {
+        let c = cfg("accounts-bad");
+        let bad = r#"{"accounts": [{"id": "work"},]}"#;
+        std::fs::write(accounts_file(&c), bad).unwrap();
+        assert!(account_add(&c, "Home").is_err());
+        assert_eq!(std::fs::read_to_string(accounts_file(&c)).unwrap(), bad);
+        std::fs::write(accounts_file(&c), r#"{"accounts": [], "note": 1}"#).unwrap();
+        account_add(&c, "Home").unwrap();
+        assert_eq!(read_json(&accounts_file(&c))["note"], 1);
+        assert_eq!(accounts(&c)[0]["id"], "home");
+        let _ = std::fs::remove_dir_all(&c.home);
     }
 
     #[test]

@@ -53,7 +53,8 @@ impl B {
         cmd.current_dir(if truthy(&p["cwd"]) { PathBuf::from(jstr(&p["cwd"])) } else { self.cwd.clone() });
         cmd.env_clear().envs(&self.env.vars);
         for e in p["env"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) { cmd.env(jstr0(&e["name"]), jstr0(&e["value"])); }
-        cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        // ACP has no way to write to it: a program that reads its stdin must see the end, not wait.
+        cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
         // Its own process group: a kill ends the command and the programs it started, not only the shell.
         cmd.process_group(0);
         // The agent names the limit; a huge one would keep all the output in memory.
@@ -67,13 +68,14 @@ impl B {
             Ok(mut child) => {
                 t.borrow_mut().pid = child.id();
                 spawn_local(async move {
-                    let _stdin = child.stdin.take();
                     let (so, se) = (child.stdout.take(), child.stderr.take());
-                    tokio::join!(me.pump(so, &tt), me.pump(se, &tt));
+                    let (m2, t2) = (Rc::clone(&me), Rc::clone(&tt));
+                    let mut pumps = spawn_local(async move { tokio::join!(m2.pump(so, &t2), m2.pump(se, &t2)); });
                     let exit = match child.wait().await {
                         Ok(st) => json!({ "exitCode": st.code(), "signal": signal_name(&st) }),
                         Err(_) => json!({ "exitCode": 127, "signal": null }),
                     };
+                    let _ = tokio::time::timeout(Duration::from_millis(TERM_DRAIN_MS), &mut pumps).await;
                     me.term_end(&tt, exit);
                 });
             }
@@ -102,7 +104,11 @@ impl B {
         loop {
             match r.read(&mut buf).await {
                 Ok(0) | Err(_) => break,
-                Ok(n) => { t.borrow_mut().out.push(&buf[..n]); self.term_live(t); }
+                Ok(n) => {
+                    t.borrow_mut().out.push(&buf[..n]);
+                    // The card of a command that ended shows its result: a background child writes on without it.
+                    if t.borrow().exit.is_none() { self.term_live(t); }
+                }
             }
         }
     }

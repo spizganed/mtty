@@ -32,7 +32,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
     // A link that a screen shows reads its chat fast: the pace of its feed follows it.
     if let Some(s) = &l.session {
         if let Some(f) = lock(&hub).feeds.get_mut(s) {
-            f.links.add(l.tx.clone(), l.visible);
+            f.links.set_visible(&l.tx, l.visible); // a late message must not join a feed that the link left
         }
     }
     match t {
@@ -340,39 +340,12 @@ fn schedule_claude_stop_confirm(hub: Arc<Hub>, sf: PathBuf, wait: Duration) {
 mod tests {
     use super::*;
 
-    fn test_hub(dir: &Path) -> Arc<Hub> {
-        Arc::new(Hub {
-            cfg: crate::Config {
-                home: dir.to_path_buf(),
-                conf: dir.to_path_buf(),
-                status: dir.to_path_buf(),
-                port: 0,
-                dir: dir.to_path_buf(),
-                ptyhost_sock: dir.join("ptyhost.sock"),
-                token: "tok".into(),
-            },
-            host: tokio::sync::Mutex::new(None),
-            host_list: tokio::sync::Mutex::new(vec![]),
-            clients: tokio::sync::Mutex::new(HashMap::new()),
-            next_client: std::sync::atomic::AtomicU64::new(1),
-            new_lock: tokio::sync::Mutex::new(()),
-            poke: tokio::sync::watch::channel(0).0,
-            chat: Default::default(),
-            agents: Default::default(),
-            history: Default::default(),
-            settings: Default::default(),
-            delegates: Default::default(),
-            subagent_perm_timeout_mins: std::sync::atomic::AtomicU64::new(0),
-            me: std::sync::OnceLock::new(),
-        })
-    }
-
     #[tokio::test]
     async fn claude_stop_confirm_terminates_wedged_process_and_clears_busy() {
         use std::os::unix::fs::OpenOptionsExt;
         let d = std::env::temp_dir().join(format!("mttyd-stop-confirm-{}-{}", std::process::id(), now_ms()));
         std::fs::create_dir_all(&d).unwrap();
-        let hub = test_hub(&d);
+        let hub = Hub::for_test(&d);
         let sf = d.join("s.claude.json");
         std::fs::write(side(&sf, "headless"), "{}").unwrap();
         let in_path = side(&sf, "in");
@@ -413,7 +386,7 @@ mod tests {
         use std::os::unix::fs::OpenOptionsExt;
         let d = std::env::temp_dir().join(format!("mttyd-answer-id-{}-{}", std::process::id(), now_ms()));
         std::fs::create_dir_all(&d).unwrap();
-        let hub = test_hub(&d);
+        let hub = Hub::for_test(&d);
         let sf = d.join("s.claude.json");
         std::fs::write(side(&sf, "headless"), "{}").unwrap();
         let in_path = side(&sf, "in");
@@ -462,7 +435,7 @@ mod tests {
         use std::os::unix::fs::OpenOptionsExt;
         let d = std::env::temp_dir().join(format!("mttyd-auto-deny-{}-{}", std::process::id(), now_ms()));
         std::fs::create_dir_all(&d).unwrap();
-        let hub = test_hub(&d);
+        let hub = Hub::for_test(&d);
         hub.set_subagent_perm_timeout_mins(2);
         let sf = d.join("s.claude.json");
         std::fs::write(side(&sf, "headless"), "{}").unwrap();

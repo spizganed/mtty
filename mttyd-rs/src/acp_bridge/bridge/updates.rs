@@ -6,14 +6,16 @@ impl B {
     // ---- the updates of the agent --------------------------------------------------------------------------------------
 
     pub(super) fn on_update(self: &Rc<Self>, u: &Value) {
+        let kind = u["sessionUpdate"].as_str().unwrap_or("");
         if self.st(|s| s.loading) {
             // the replay of a resumed chat
             self.st(|s| if let Some(r) = s.replay.as_mut() { r.push(u.clone()) });
-            let next = *self.replay_seq.borrow() + 1;
-            let _ = self.replay_seq.send(next);
+            // The list of commands can come long before the replay: only a line of the chat starts the idle clock.
+            if kind.ends_with("_chunk") || kind.starts_with("tool_call") || kind == "plan" {
+                self.replay_seq.send_modify(|n| *n += 1);
+            }
             return;
         }
-        let kind = u["sessionUpdate"].as_str().unwrap_or("");
         match kind {
             "agent_message_chunk" => {
                 let t = jstr0(&u["content"]["text"]);

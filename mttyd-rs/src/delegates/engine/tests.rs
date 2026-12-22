@@ -316,6 +316,31 @@ fn list_marks_a_dead_pid_done() {
     let m = &list_delegates("s1", &root)[0];
     assert_eq!(m["done"], true);
     assert!(m["endedAt"].as_u64().unwrap() > 0);
+    assert_eq!(delegate_state(m), "failed");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_run_that_its_runner_still_ends_is_not_dead_and_its_end_stays() {
+    let root = tmp("dead-late");
+    let me = std::process::id() as i64;
+    let start = crate::history::external::proc_start(me, Path::new("/proc"));
+    let running = json!({ "id": "del-r", "done": false, "pid": 999_999_999, "runner": me, "runnerStart": start, "startedAt": 1 });
+    save_delegate_meta("s1", &running, &root);
+    assert_eq!(delegate_state(&find_delegate("del-r", Some("s1"), &root).unwrap().1), "running");
+    // The pid of the runner belongs to another process now.
+    let mut other = running.clone();
+    other["runnerStart"] = json!("1");
+    save_delegate_meta("s1", &other, &root);
+    assert_eq!(delegate_state(&find_delegate("del-r", Some("s1"), &root).unwrap().1), "failed");
+    // A reader with an old copy does not write over the end of the run.
+    let ended = json!({ "id": "del-r", "done": true, "error": "limit", "result": "x", "pid": 999_999_999, "startedAt": 1 });
+    save_delegate_meta("s1", &ended, &root);
+    let mut old = other;
+    let path = root.join("s1/del-r.meta.json");
+    mark_dead(&mut old, &path);
+    assert_eq!(old, ended);
+    assert_eq!(crate::util::read_json(&path), ended);
     let _ = std::fs::remove_dir_all(root);
 }
 

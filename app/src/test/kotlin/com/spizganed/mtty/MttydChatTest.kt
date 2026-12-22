@@ -109,6 +109,18 @@ class MttydChatTest {
         assertEquals(cid to Send.Failed, back.cid to back.send)
     }
 
+    /** A queued message that could not go in is red after a reload, and a tap leaves no copy of it in the chat. */
+    @Test fun aFailedQueuedMessageGoesBackToTheBox() {
+        val link = Mttyd("ws://127.0.0.1:1")
+        link.attach("s")
+        val item = JSONObject().put("id", "q1").put("text", "fix it").put("cid", "c1").put("failed", "gone")
+        link.handle(JSONObject().put("t", "queue").put("session", "s").put("list", JSONArray(listOf(item))))
+        val bubble = link.chat.value.single() as ChatItem.User
+        assertEquals(Send.Failed to "gone", bubble.send to bubble.error)
+        link.retry(bubble)
+        assertEquals(emptyList<ChatItem>(), link.chat.value)
+    }
+
     /** The session list can open the new chat before `created` comes: the first message shows there once, never later. */
     @Test fun aFirstMessageShowsWhenTheListOpensTheChatFirst() {
         val link = Mttyd("ws://127.0.0.1:1")

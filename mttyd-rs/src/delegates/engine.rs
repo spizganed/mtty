@@ -735,7 +735,9 @@ pub fn run_delegate(o: RunOpts) -> Result<Run, String> {
         // Start of normalized prompt + sha1 prefix: matches parent tool_use while running or after MCP timeout.
         "head": prompt_head(&o.prompt), "promptHash": prompt_hash(&o.prompt),
         "model": o.model, "effort": o.effort, "cwd": o.cwd,
-        "done": false, "stopped": false, "waiting": null, "error": null, "startedAt": now_ms(), "endedAt": null, "pid": std::process::id(), "result": "", "resultFile": null,
+        "done": false, "stopped": false, "waiting": null, "error": null, "startedAt": now_ms(), "endedAt": null, "pid": std::process::id(),
+        // This process writes the end of the run: see `mark_dead`.
+        "runner": std::process::id(), "runnerStart": crate::history::external::proc_start(std::process::id() as i64, Path::new("/proc")), "result": "", "resultFile": null,
     });
     save_delegate_meta(&o.session, &meta, &o.root);
     let sh = Arc::new(Shared {
@@ -1041,15 +1043,29 @@ pub fn list_delegates(session: &str, root: &Path) -> Vec<Value> {
     out
 }
 
-/// A meta whose process is gone is done.
+/// True when the agent and its runner are gone and nobody wrote the end of the run. While the runner lives, the end comes.
+fn is_dead(m: &Value) -> bool {
+    let n = |k: &str| m.get(k).and_then(Value::as_i64).unwrap_or(0);
+    !m.get("done").is_some_and(is_truthy) && n("pid") != 0 && !pid_alive(n("pid")) && !crate::history::external::runs_since(n("runner"), str_of(m, "runnerStart"))
+}
+
+/// A run with no process left has failed: its last text is no result.
 fn mark_dead(m: &mut Value, path: &Path) {
-    let done = m.get("done").is_some_and(is_truthy);
-    let pid = m.get("pid").and_then(Value::as_i64).unwrap_or(0);
-    if !done && pid != 0 && !pid_alive(pid) {
+    if !is_dead(m) {
+        return;
+    }
+    let Some(dir) = path.parent() else { return };
+    let session = dir.file_name().unwrap_or_default().to_string_lossy();
+    let _lock = meta_lock(dir.parent().unwrap_or(dir), &session, str_of(m, "id"));
+    // The copy of the caller can be old: the runner may have written the end since.
+    let disk = crate::util::read_json(path);
+    if disk.is_object() {
+        *m = disk;
+    }
+    if is_dead(m) {
         m["done"] = json!(true);
-        if !m.get("endedAt").is_some_and(is_truthy) {
-            m["endedAt"] = json!(now_ms());
-        }
+        m["error"] = json!("The delegate ended without a result");
+        m["endedAt"] = json!(now_ms());
         let _ = crate::util::write_atomic(path, m.to_string().as_bytes());
     }
 }

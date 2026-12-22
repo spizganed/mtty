@@ -99,8 +99,9 @@ pub fn held_paths(root: &str, proc: &str) -> HashSet<String> {
     out
 }
 
-fn mtime_ms(m: &std::fs::Metadata) -> f64 {
-    m.mtime() as f64 * 1000.0 + m.mtime_nsec() as f64 / 1e6
+/// When a file came or changed. tar, unzip and `cp -p` give a new file its old mtime: its ctime is the time it came.
+fn touched_ms(m: &std::fs::Metadata) -> f64 {
+    (m.mtime() as f64 * 1000.0 + m.mtime_nsec() as f64 / 1e6).max(m.ctime() as f64 * 1000.0 + m.ctime_nsec() as f64 / 1e6)
 }
 
 /// The newest change time and the size of `path` and everything in it. newest is None when the walk passed WALK_MAX entries.
@@ -113,7 +114,7 @@ fn measure(path: &Path) -> (Option<f64>, u64) {
             return (None, bytes);
         }
         let Ok(st) = std::fs::symlink_metadata(&p) else { continue };
-        newest = newest.max(mtime_ms(&st));
+        newest = newest.max(touched_ms(&st));
         bytes += st.size();
         if st.is_dir() {
             if let Ok(rd) = std::fs::read_dir(&p) {
@@ -152,7 +153,7 @@ fn entries_of(dir: &Path, depth: usize, pass: &dyn Fn(&str) -> bool) -> Vec<Entr
             continue;
         }
         let kind = kind_of(&st);
-        let (newest, bytes) = if kind == Kind::Dir { measure(&path) } else { (Some(mtime_ms(&st)), st.size()) };
+        let (newest, bytes) = if kind == Kind::Dir { measure(&path) } else { (Some(touched_ms(&st)), st.size()) };
         out.push(Entry { path: path.display().to_string(), name, kind, newest, bytes });
     }
     out
@@ -285,9 +286,27 @@ mod tests {
     }
 
     #[test]
+    fn a_file_just_unpacked_with_an_old_mtime_stays() {
+        let root = temp_dir("tmpclean-tar");
+        fs::create_dir(root.join("src")).unwrap();
+        fs::write(root.join("src/f"), "x").unwrap();
+        fs::write(root.join("one"), "x").unwrap();
+        for p in ["src/f", "src", "one"] {
+            set_time(&root.join(p), 1_700_000_000.0);
+        }
+        assert_eq!(clean_tmp(&root.display().to_string(), 6.0 * H, &HashSet::new(), now_ms()).count, 0);
+        assert_eq!(clean_tmp(&root.display().to_string(), 6.0 * H, &HashSet::new(), now_ms() + 7.0 * H).count, 2);
+    }
+
+    /// A test cannot set the ctime: the cleans below run 10 h from now, and a new entry has its mtime there.
+    fn later() -> f64 {
+        now_ms() + 10.0 * H
+    }
+
+    #[test]
     fn clean_tmp_removes_an_old_folder_keeps_a_new_one_and_cleans_claude_0_one_session_at_a_time() {
         let root = temp_dir("tmpclean");
-        let old = (now_ms() - 10.0 * H) / 1000.0;
+        let new = later() / 1000.0;
         let mk = |p: &str, t: Option<f64>| {
             fs::create_dir_all(root.join(p)).unwrap();
             fs::write(root.join(p).join("f"), "x").unwrap();
@@ -296,11 +315,11 @@ mod tests {
                 set_time(&root.join(p), t);
             }
         };
-        mk("stale", Some(old));
-        mk("fresh", None);
-        mk("claude-0/-root-x/old-session", Some(old));
-        mk("claude-0/-root-x/live-session", None);
-        let r = clean_tmp(&root.display().to_string(), 6.0 * H, &HashSet::new(), now_ms());
+        mk("stale", None);
+        mk("fresh", Some(new));
+        mk("claude-0/-root-x/old-session", None);
+        mk("claude-0/-root-x/live-session", Some(new));
+        let r = clean_tmp(&root.display().to_string(), 6.0 * H, &HashSet::new(), later());
         assert!(!root.join("stale").exists());
         assert!(root.join("fresh").exists());
         assert!(!root.join("claude-0/-root-x/old-session").exists());
@@ -318,46 +337,41 @@ mod tests {
     #[test]
     fn clean_spot_old_names_go_kept_prefixes_other_names_new_entries_and_a_busy_spot_stay() {
         let root = temp_dir("cleanspot");
-        let old = (now_ms() - 10.0 * H) / 1000.0;
         let mk = |n: &str, t: Option<f64>| {
             fs::write(root.join(n), "x").unwrap();
             if let Some(t) = t {
                 set_time(&root.join(n), t);
             }
         };
-        mk("a.deb", Some(old));
-        mk("b.deb", None);
-        mk("lock", Some(old));
-        mk("open.claude.json.stream", Some(old));
-        mk("gone.claude.json.stream", Some(old));
+        mk("a.deb", None);
+        mk("b.deb", Some(later() / 1000.0));
+        mk("lock", None);
+        mk("open.claude.json.stream", None);
+        mk("gone.claude.json.stream", None);
         let dir = root.display().to_string();
         let spot = |f: &dyn Fn(&mut Spot)| {
             let mut s = Spot { dir: dir.clone(), max_age: 6.0 * H, ..Default::default() };
             f(&mut s);
             s
         };
-        assert_eq!(clean_spot(&spot(&|s| s.only = Some(is_deb)), now_ms()).0, 1);
+        assert_eq!(clean_spot(&spot(&|s| s.only = Some(is_deb)), later()).0, 1);
         assert!(!root.join("a.deb").exists());
         assert!(root.join("b.deb").exists());
         assert!(root.join("lock").exists());
-        clean_spot(&spot(&|s| s.keep = vec!["open.".into()]), now_ms());
+        clean_spot(&spot(&|s| s.keep = vec!["open.".into()]), later());
         assert!(root.join("open.claude.json.stream").exists());
         assert!(!root.join("gone.claude.json.stream").exists());
-        mk("c.deb", Some(old));
+        mk("c.deb", None);
         let busy = temp_dir("cleanspot-busy");
         let _fd = fs::File::create(busy.join("lock")).unwrap();
-        assert_eq!(clean_spot(&spot(&|s| s.busy = Some(busy.display().to_string())), now_ms()).0, 0);
+        assert_eq!(clean_spot(&spot(&|s| s.busy = Some(busy.display().to_string())), later()).0, 0);
         assert!(root.join("c.deb").exists());
     }
 
     #[test]
     fn a_dead_lock_goes_a_held_lock_stays_empty_files_go_and_trim_log_empties_a_big_log() {
         let root = temp_dir("cleanspot-lock");
-        let old = (now_ms() - 3.0 * H) / 1000.0;
-        let mk = |n: &str, body: &str| {
-            fs::write(root.join(n), body).unwrap();
-            set_time(&root.join(n), old);
-        };
+        let mk = |n: &str, body: &str| fs::write(root.join(n), body).unwrap();
         mk("dead.lock", "");
         mk("held.lock", "");
         mk("empty.json", "");
@@ -365,11 +379,11 @@ mod tests {
         let dir = root.display().to_string();
         let held = fs::File::open(root.join("held.lock")).unwrap();
         let locks = Spot { dir: dir.clone(), max_age: H, only: Some(is_lock), locks: true, ..Default::default() };
-        assert_eq!(clean_spot(&locks, now_ms()).0, 1);
+        assert_eq!(clean_spot(&locks, later()).0, 1);
         drop(held);
         assert!(!root.join("dead.lock").exists());
         assert!(root.join("held.lock").exists());
-        assert_eq!(clean_spot(&Spot { dir, max_age: H, empty: true, ..Default::default() }, now_ms()).0, 1);
+        assert_eq!(clean_spot(&Spot { dir, max_age: H, empty: true, ..Default::default() }, later()).0, 1);
         assert!(!root.join("empty.json").exists());
         assert!(root.join("full.json").exists());
         let log = root.join("dpkg.log");

@@ -62,6 +62,12 @@ pub fn queues_from_file(data: &Value) -> (Vec<(String, Vec<Value>)>, u64) {
     (list, seq)
 }
 
+/// True for a message that mttyd must still send: not one in the queue of Claude Code, in the write, or that could not go in
+/// (`failed`: it waits for the user).
+pub fn to_send(x: &Value) -> bool {
+    !["claude", "sending", "failed"].iter().any(|k| truthy(x.get(k)))
+}
+
 /// A terminal shows its spinner a moment after a send: no second queued message goes in sooner than this after one.
 pub const DRAIN_QUIET_MS: u64 = 8000;
 
@@ -81,7 +87,7 @@ pub struct Seen {
 /// its queue sends it, whatever the last look saw. Only one queued message is in the write at a time.
 pub fn drain_due(q: Option<&Vec<Value>>, s: &Value, was: Option<&Seen>, now: u64, sent_at: u64) -> bool {
     let Some(q) = q else { return false };
-    if !q.iter().any(|x| !truthy(x.get("claude")) && !truthy(x.get("sending"))) || q.iter().any(|x| truthy(x.get("sending"))) {
+    if !q.iter().any(to_send) || q.iter().any(|x| truthy(x.get("sending"))) {
         return false;
     }
     let b = |k: &str| truthy(s.get(k));

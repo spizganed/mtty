@@ -4,7 +4,7 @@ WebSocket messages between the app (or the `pt` test client) and mttyd. Settings
 
 ## Connection
 
-The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the Dev app uses port 18767). The token is in `~/.config/mtty/token`. A wrong token closes the socket with code 4001.
+The app connects over the socket `~/.config/mtty/mttyd.sock` with the path `/?token=<token>`. `pt` and mtty sync use `ws://127.0.0.1:8767/?token=<token>` (the release app; the Dev app uses port 18767). The token is in `~/.config/mtty/token`. A wrong token closes the socket with code 4001.
 
 - Binary frames carry terminal bytes: the output of the attached session to the app, and keys from the app.
 - Text frames carry JSON with a type in `t`. A message can have an `id`; an error echoes it.
@@ -103,14 +103,14 @@ The app connects to `ws://127.0.0.1:8767/?token=<token>` (the release app; the D
 | `cloned` | `name` |
 | `chat` | `session`: the session of the items; `items`: chat items (a `user` item has `cid` when it came from an app message with that `cid`); `reset`: true when `items` replaces the list; `available`: false when the window has no transcript. The app drops a `chat`, `usage` or `working` message whose `session` is not the session that it shows: after a tab switch, a message of the tab before can still be on the way. It replaces the bubble of the `cid` of a `user` item, and matches by text only when the item has no `cid` |
 | `working` | `session`; `working`: `{ detail }` or null: the agent works, from the state of a chat-only window. The app shows a spinner only. `detail` is null, or why the agent waits: a failed request retry ("Retry 2/10: No connection to the service · next try in 4 s" from an `api_retry` event), "No answer from the service for N s" for a silent chat-only turn (20 s, no running tool), or "No answer since your message for N s. If it stays, close the chat and resume it from History". Null when work stops |
-| `queue` | `session`; `list`: `{ id, text, files, claude?, cid? }` (`text` holds the file names when the message has no words), messages that wait for the turn to end (`claude`: in Claude Code's own queue). Sent on change and on `attach` |
+| `queue` | `session`; `list`: `{ id, text, files, claude?, cid?, failed? }` (`text` holds the file names when the message has no words), messages that wait for the turn to end (`claude`: in Claude Code's own queue; `failed`: the cause why it could not go in, it stays until the same `cid` goes again or `unqueue`). Sent on change and on `attach` |
 | `usage` | `session`; `usage`: `{ fiveHour, sevenDay, context, model, modelId, effort, cost, tokens, windows }` or null. Claude Code: from the status line JSON, plus one model's weekly window ("Fable (7 days)") in `windows`. Codex: rollout `rate_limits` (300 minutes or less is `fiveHour`, 10080 is `sevenDay`, any other goes in `windows` as `{ label, used_percentage, resets_at }`). OpenCode: `cost` (dollars, 0 on a plan) and `tokens` from `opencode session export`. pi: the same two, summed from the chat file. A new connection gets it again. `fiveHour` and `sevenDay` are `{ used_percentage, resets_at }`; `context` is the status line `context_window` object. Claude Code plan limits are live: mttyd polls the usage API (`usage-refresh`) and the newest sample wins by its own time (a status line: the time of its last request). The usage message is sent again when a poll changes the limits. On a 401 the poll data is stale and the status line numbers show |
 | `commands` | `list`: `{ name, description }`: built-ins, then skills and command files of `~/.claude` and `<project>/.claude` |
 | `image` | `src`, `session` as asked; `mime`, `data` (base64) and `mtime`, or `unchanged`, or `error` |
 | `models` | `harness`; `list`: `{ id, name, group, note, usable, efforts }` (`efforts` only for Codex, from `~/.codex/models_cache.json`); `efforts`; `ready`: false while the harness has no login; `info`: text for the Settings list |
 | `alert` | `session`, `kind` (`done`, `failed` or `waiting`), `title`, `text`, `helpers` (the subagents that work on after this turn), `reply` (a done alert: the last reply, at most 300 characters; for Claude Code, and for chat only of every agent): to every app |
 | `error` | `error`, `id` |
-| `wake` | `busy`: true while an agent of some session works. Sent on change, once a minute, and to each new client. The app holds its wake lock only while there is work |
+| `wake` | `busy`: true while an agent of some session works. Sent on change and to each new client. The app holds its wake lock only while there is work |
 | `sent` | `session`, `cid`, `queued`: the message with that `cid` is in the window (`queued` false) or in a queue (`queued` true). The app shows "Sent" until the transcript line replaces the bubble |
 | `send-failed` | `session`, `cid`, `error`: the message did not reach the agent (the chat is closed, the paste failed, or a queued message could not go in when the turn ended). The app marks the bubble red; a tap sends the same `cid` again |
 

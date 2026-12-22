@@ -1,9 +1,9 @@
 //! What the commands share: where mttyd is, a small WebSocket client over std (no async runtime: a command talks to
-//! 127.0.0.1 only), and the JavaScript string and number rules that the Node commands printed with.
+//! the socket of mttyd only), and the JavaScript string and number rules that the Node commands printed with.
 
 use serde_json::Value;
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -16,14 +16,6 @@ pub fn token() -> Result<String, ()> {
     std::fs::read_to_string(home().join(".config/mtty/token")).map(|t| t.trim().to_string()).map_err(|_| ())
 }
 
-/// MTTY_PORT, else the port file (for a shell that has no MTTY_PORT: a service, a script, a plain login), else 8767.
-pub fn port() -> String {
-    if let Some(p) = std::env::var("MTTY_PORT").ok().filter(|p| !p.is_empty()) {
-        return p;
-    }
-    std::fs::read_to_string(home().join(".config/mtty/mttyd.port")).map(|p| p.trim().to_string()).ok().filter(|p| !p.is_empty()).unwrap_or_else(|| "8767".into())
-}
-
 pub enum Ev {
     Text(String),
     Timeout,
@@ -33,7 +25,7 @@ pub enum Ev {
 const MAX_WS_FRAME: usize = 64 * 1024 * 1024;
 
 pub struct Ws {
-    stream: TcpStream,
+    stream: UnixStream,
     buf: Vec<u8>,
     frag: Vec<u8>,
 }
@@ -55,15 +47,15 @@ fn b64(data: &[u8]) -> String {
 }
 
 impl Ws {
-    /// Connects to ws://127.0.0.1:<port>/?token=<token>. The error text is what the user reads after "cannot reach mttyd".
-    pub fn connect(port: &str, token: &str) -> Result<Ws, String> {
-        let p: u16 = port.parse().map_err(|_| format!("Invalid URL: ws://127.0.0.1:{port}/"))?;
-        let mut stream = TcpStream::connect(("127.0.0.1", p)).map_err(|e| match e.kind() {
-            std::io::ErrorKind::ConnectionRefused => format!("connect ECONNREFUSED 127.0.0.1:{port}"),
+    /// Connects to the socket of mttyd, never to the port: another app can listen there and read the token. The error text is
+    /// what the user reads after "cannot reach mttyd".
+    pub fn connect(token: &str) -> Result<Ws, String> {
+        let mut stream = UnixStream::connect(crate::socket_path(&home().join(".config/mtty"))).map_err(|e| match e.kind() {
+            std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::NotFound => "it does not run".into(),
             _ => e.to_string(),
         })?;
         let key = b64(&rand::random::<[u8; 16]>());
-        let req = format!("GET /?token={token} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n");
+        let req = format!("GET /?token={token} HTTP/1.1\r\nHost: mttyd\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n");
         stream.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
         stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
         let mut head = Vec::new();
@@ -83,7 +75,6 @@ impl Ws {
         if code != "101" {
             return Err(format!("Unexpected server response: {code}"));
         }
-        stream.set_nodelay(true).ok();
         Ok(Ws { stream, buf: Vec::new(), frag: Vec::new() })
     }
 
@@ -275,8 +266,8 @@ pub fn pretty(v: &Value) -> String {
 }
 
 /// The text of a command that cannot reach mttyd, as the Node commands printed it.
-pub fn cannot_reach(name: &str, port: &str, e: &str) -> String {
-    format!("{name}: cannot reach mttyd on 127.0.0.1:{port}: {e}")
+pub fn cannot_reach(name: &str, e: &str) -> String {
+    format!("{name}: cannot reach mttyd: {e}")
 }
 
 #[cfg(test)]
@@ -284,8 +275,7 @@ mod ws_tests {
     use super::*;
 
     fn ws_with(buf: &[u8]) -> Ws {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let stream = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        let stream = UnixStream::pair().unwrap().0;
         Ws { stream, buf: buf.to_vec(), frag: Vec::new() }
     }
 

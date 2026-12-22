@@ -35,11 +35,10 @@ pub fn run(args: &[String]) -> i32 {
         eprintln!("mtty-screen: no token in ~/.config/mtty/token. Open mtty first.");
         return 3;
     };
-    let port = net::port();
-    let mut ws = match Ws::connect(&port, &token) {
+    let mut ws = match Ws::connect(&token) {
         Ok(w) => w,
         Err(e) => {
-            eprintln!("{}", cannot_reach("mtty-screen", &port, &e));
+            eprintln!("{}", cannot_reach("mtty-screen", &e));
             return 3;
         }
     };

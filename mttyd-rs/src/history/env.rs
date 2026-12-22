@@ -49,7 +49,10 @@ fn re(cell: &'static OnceLock<Regex>, p: &str) -> &'static Regex {
 
 impl Env {
     pub fn of(hub: &Hub) -> Env {
-        Env { home: hub.cfg.home.clone(), conf: hub.cfg.conf.clone(), status: hub.cfg.status.clone() }
+        Env::of_cfg(&hub.cfg)
+    }
+    pub fn of_cfg(cfg: &crate::Config) -> Env {
+        Env { home: cfg.home.clone(), conf: cfg.conf.clone(), status: cfg.status.clone() }
     }
 
     pub fn cache_dir(&self) -> PathBuf {
@@ -57,6 +60,19 @@ impl Env {
     }
     pub fn pi_history(&self, harness: &str) -> PathBuf {
         self.home.join(".local/share/mtty").join(if harness == "pimono" { "pimono-history" } else { "pi-history" })
+    }
+    /// The folders with sessions of Oh My Pi (`pi`) and pi (`pimono`): the kept ones and the one of each window.
+    pub fn pi_dirs(&self) -> Vec<(PathBuf, &'static str)> {
+        let mut dirs = vec![(self.pi_history("pi"), "pi"), (self.pi_history("pimono"), "pimono")];
+        for f in crate::util::safe_list(&self.status).into_iter().filter(|f| f.ends_with(".pi")) {
+            dirs.push((self.status.join(&f), if f.ends_with(".pimono.json.pi") { "pimono" } else { "pi" }));
+        }
+        dirs
+    }
+    /// The newest copy of the session file `name` of `harness`: the one that History lists.
+    pub fn pi_file(&self, harness: &str, name: &str) -> Option<PathBuf> {
+        let files = self.pi_dirs().into_iter().filter(|(_, h)| (*h == "pimono") == (harness == "pimono")).flat_map(|(d, _)| pi_files(&d));
+        files.filter(|f| f.file_name().is_some_and(|n| n == name)).max_by_key(|f| f.metadata().and_then(|m| m.modified()).ok())
     }
     pub fn pi_chat(&self) -> PathBuf {
         self.home.join(".local/share/mtty/pi-chat")

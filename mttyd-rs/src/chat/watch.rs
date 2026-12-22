@@ -241,7 +241,7 @@ async fn look(hub: &Arc<Hub>) -> bool {
                     "text": format!("{window} {} in {base}", if failed { "failed" } else { "finished" }),
                 });
                 // A message in the queue starts the next turn at once: the chat is not done yet.
-                let more = g.queues.get(&name).is_some_and(|q| !q.is_empty());
+                let more = g.queues.get(&name).is_some_and(|q| q.iter().any(|x| !truthy(x.get("failed"))));
                 // The transcript of Claude Code is read after the lock goes (up to 4 MB twice).
                 done.push(Ended { name: name.clone(), alert: a, reply: parsed.as_ref().map(|(_, r)| r.clone()), transcript, helpers, more });
             }

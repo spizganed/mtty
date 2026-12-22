@@ -1,6 +1,7 @@
 //! Scheduled chats: a prompt that starts a chat with an agent at set times. Times are local.
 //! A schedule: { id, name, cwd, harness, model, prompt, repeat: once | daily | weekdays | hours, at: "HH:MM"
-//! (once: "YYYY-MM-DDTHH:MM"), every: hours (repeat hours), on, last: ms of the last run }.
+//! (once: "YYYY-MM-DDTHH:MM"), every: hours (repeat hours), on, last: ms of the last run,
+//! since: ms of the save that set its time or switched it on }.
 //! Port of schedules.js. The file, the tick and the run are in mod.rs.
 
 use super::common::{head, is_word, jstr};
@@ -21,6 +22,7 @@ pub struct Schedule {
     pub every: Option<i64>,
     pub on: bool,
     pub last: i64,
+    pub since: i64,
 }
 
 fn word_id(s: &str, max: usize) -> bool {
@@ -147,6 +149,7 @@ pub fn clean_schedule(s: &Value) -> Option<Schedule> {
     if repeat == "hours" && !(1..=168).contains(&every) {
         return None;
     }
+    let ms = |k: &str| o.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|x| x.trim().parse().ok()))).filter(|x| x.is_finite()).unwrap_or(0.0) as i64;
     let id = o.get("id").and_then(Value::as_str).filter(|x| word_id(x, 40)).map(str::to_string).unwrap_or_else(|| format!("s{}", to_base36(crate::util::now_ms())));
     let name = { let n = f("name"); head((if n.is_empty() { prompt.as_str() } else { n.as_str() }).trim(), 80) };
     Some(Schedule {
@@ -160,7 +163,8 @@ pub fn clean_schedule(s: &Value) -> Option<Schedule> {
         at,
         every: (repeat == "hours").then_some(every),
         on: o.get("on") != Some(&Value::Bool(false)),
-        last: o.get("last").and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|x| x.trim().parse().ok()))).filter(|x| x.is_finite()).unwrap_or(0.0) as i64,
+        last: ms("last"),
+        since: ms("since"),
     })
 }
 
@@ -177,17 +181,46 @@ fn to_base36(mut n: u64) -> String {
     String::from_utf8(out).unwrap()
 }
 
-/// The next run of `s` after `from` (ms), or None when it will not run again.
-pub fn next_run(s: &Schedule, from: i64) -> Option<i64> {
+/// Puts `s` from a client into the list at `now`. A new time, a new schedule and a switch to on count from now: a time that
+/// passed before is not a missed run.
+pub fn save(list: &mut Vec<Schedule>, s: Schedule, now: i64) {
+    let Some(old) = list.iter_mut().find(|x| x.id == s.id) else {
+        list.push(Schedule { last: 0, since: now, ..s });
+        return;
+    };
+    let moved = (&old.repeat, &old.at, old.every) != (&s.repeat, &s.at, s.every);
+    let since = if moved || (s.on && !old.on) { now } else { old.since };
+    // "once" with a new time runs once more.
+    let last = if moved && s.repeat == "once" { 0 } else { old.last };
+    *old = Schedule { last, since, ..s };
+}
+
+/// Marks each schedule that is due at `now` as run and returns it.
+pub fn claim(list: &mut [Schedule], now: i64) -> Vec<Schedule> {
+    let mut due = Vec::new();
+    for x in list {
+        if is_due(x, now) {
+            due.push(x.clone());
+            x.last = now;
+        } else if x.last.max(x.since) == 0 {
+            x.since = now; // an entry that an agent wrote into the file
+        }
+    }
+    due
+}
+
+/// The next run of `s` after its last run or its `since`, or None when it will not run again. It is in the past for a missed run.
+pub fn next_run(s: &Schedule, now: i64) -> Option<i64> {
     if !s.on {
         return None;
     }
+    let from = Some(s.last.max(s.since)).filter(|t| *t != 0).unwrap_or(now);
     match s.repeat.as_str() {
         "once" => {
             let t = parse_date(&s.at)?;
             if s.last != 0 { None } else { Some(t) }
         }
-        "hours" => Some((if s.last != 0 { s.last } else { from }) + s.every.unwrap_or(0) * 3_600_000),
+        "hours" => Some(from + s.every.unwrap_or(0) * 3_600_000),
         _ => {
             let (h, m) = hhmm(&s.at)?;
             let secs = from.div_euclid(1000) as libc::time_t;
@@ -210,12 +243,9 @@ pub fn next_run(s: &Schedule, from: i64) -> Option<i64> {
     }
 }
 
-/// True when `s` must run at `now`: its next run after its last run (or after `since`, mttyd's start) is due.
-pub fn is_due(s: &Schedule, now: i64, since: i64) -> bool {
-    if !s.on {
-        return false;
-    }
-    next_run(s, if s.last != 0 { s.last } else { since }).is_some_and(|t| t <= now)
+/// True when `s` must run at `now`.
+pub fn is_due(s: &Schedule, now: i64) -> bool {
+    next_run(s, now).is_some_and(|t| t <= now)
 }
 
 /// Reads the list of `file`, lets `f` change it, and writes it only when it changed. The user and agents edit the file too: one
@@ -295,18 +325,50 @@ mod tests {
     fn is_due_a_missed_daily_run_catches_up_once_and_a_new_schedule_waits() {
         let daily = mk(json!({ "repeat": "daily", "at": "07:30" })).unwrap();
         let start = at(2026, 11, 21, 9, 0);
-        assert!(!is_due(&daily, start, start));
-        assert!(is_due(&Schedule { last: at(2026, 11, 20, 7, 30), ..daily.clone() }, start, start));
-        assert!(!is_due(&Schedule { last: at(2026, 11, 21, 9, 0), ..daily }, start, start));
+        assert!(!is_due(&daily, start));
+        assert!(is_due(&Schedule { last: at(2026, 11, 20, 7, 30), ..daily.clone() }, start));
+        assert!(!is_due(&Schedule { last: at(2026, 11, 21, 9, 0), ..daily }, start));
     }
 
     #[test]
-    fn an_alarm_wake_makes_a_never_run_schedule_due_that_mttyd_started_after() {
-        let t = at(2026, 11, 25, 8, 0);
+    fn a_new_an_edited_and_a_switched_on_schedule_wait_for_their_next_time() {
+        let (d21, d22) = (|h, m| at(2026, 11, 21, h, m), |h, m| at(2026, 11, 22, h, m));
         let s = mk(json!({ "id": "a", "repeat": "daily", "at": "08:00" })).unwrap();
-        let start = t + 20_000;
-        assert!(!is_due(&s, start + 5_000, start));
-        assert!(is_due(&s, start + 5_000, start.min(t - 60_000)));
+        let mut l = vec![];
+        save(&mut l, s.clone(), d21(10, 0));
+        assert!(claim(&mut l, d21(10, 1)).is_empty());
+        assert_eq!(next_run(&l[0], d21(10, 1)), Some(d22(8, 0)));
+        assert_eq!(claim(&mut l, d22(8, 0)).len(), 1);
+        // 09:00, saved at 10:00: tomorrow. A new prompt alone changes no time.
+        save(&mut l, Schedule { at: "09:00".into(), ..s.clone() }, d22(10, 0));
+        assert!(claim(&mut l, d22(10, 1)).is_empty());
+        save(&mut l, Schedule { at: "09:00".into(), prompt: "new".into(), ..s.clone() }, at(2026, 11, 23, 10, 0));
+        assert_eq!(claim(&mut l, at(2026, 11, 23, 10, 1)).len(), 1, "a missed run still runs");
+        save(&mut l, Schedule { at: "09:00".into(), on: false, ..s.clone() }, at(2026, 11, 23, 11, 0));
+        save(&mut l, Schedule { at: "09:00".into(), ..s }, at(2026, 12, 5, 11, 0));
+        assert!(claim(&mut l, at(2026, 12, 5, 11, 1)).is_empty());
+        // "once" that ran, with a new date.
+        let once = mk(json!({ "id": "o", "repeat": "once", "at": "2026-11-21T08:00" })).unwrap();
+        let mut l = vec![Schedule { last: d21(8, 0), ..once.clone() }];
+        save(&mut l, Schedule { at: "2026-11-22T08:00".into(), ..once }, d21(9, 0));
+        assert!(claim(&mut l, d21(10, 0)).is_empty());
+        assert_eq!(claim(&mut l, d22(8, 0)).len(), 1);
+    }
+
+    #[test]
+    fn every_n_hours_runs_when_the_alarm_starts_mttyd() {
+        let t = at(2026, 11, 25, 8, 0);
+        let mut l = vec![];
+        save(&mut l, mk(json!({ "id": "a", "repeat": "hours", "every": 24 })).unwrap(), t);
+        // mttyd ended, and the alarm at `next` starts a new one: only the file knows the time of the save.
+        let mut l: Vec<Schedule> = l.iter().map(|s| clean_schedule(&json!(s)).unwrap()).collect();
+        let next = next_run(&l[0], t + 1).unwrap();
+        assert_eq!(next, t + 24 * 3_600_000);
+        assert_eq!(claim(&mut l, next).len(), 1);
+        // An entry with no time in the file counts from the first look.
+        let mut l = vec![mk(json!({ "repeat": "hours", "every": 2 })).unwrap()];
+        assert!(claim(&mut l, t).is_empty());
+        assert_eq!(claim(&mut l, t + 2 * 3_600_000).len(), 1);
     }
 
     #[test]

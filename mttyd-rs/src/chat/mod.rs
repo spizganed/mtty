@@ -305,6 +305,33 @@ impl Inner {
         }
     }
 
+    /// A queued message that could not go in stays in the queue as `failed`: its bubble turns red, and a tap (the same `cid`
+    /// again) or a take-back still finds it.
+    fn queue_failed(&mut self, session: &str, item: &Value, error: &str) {
+        for x in self.queues.get_mut(session).into_iter().flatten().filter(|x| x.get("id") == item.get("id")) {
+            x["failed"] = json!(error);
+            if let Some(o) = x.as_object_mut() {
+                o.remove("sending");
+            }
+        }
+        self.tell_queue(session);
+        if let Some(c) = item.get("cid").and_then(Value::as_str) {
+            self.durable.delete("sentCids", c);
+            self.durable.flush();
+            self.to_session(session, &json!({ "t": "send-failed", "session": session, "cid": c, "error": error }));
+        }
+    }
+
+    /// The message `cid` went out again: its failed copy leaves the queue.
+    fn drop_failed(&mut self, session: &str, cid: &str) {
+        let Some(q) = self.queues.get(session) else { return };
+        let left: Vec<Value> = q.iter().filter(|x| !(truthy(x.get("failed")) && x.get("cid").and_then(Value::as_str) == Some(cid))).cloned().collect();
+        if left.len() != q.len() {
+            self.set_queue(session, left);
+            self.tell_queue(session);
+        }
+    }
+
     fn remember_cid(&mut self, cid: Option<&str>, queued: bool) {
         let Some(cid) = cid else { return };
         self.durable.set("sentCids", cid, json!(queued));
@@ -584,31 +611,7 @@ mod tests {
     use axum::http::StatusCode;
 
     fn test_hub() -> Arc<Hub> {
-        let tmp = std::env::temp_dir().join("mttyd-test-hub");
-        Arc::new(Hub {
-            cfg: crate::Config {
-                home: tmp.clone(),
-                conf: tmp.clone(),
-                status: tmp.clone(),
-                port: 0,
-                dir: tmp.clone(),
-                ptyhost_sock: tmp.join("ptyhost.sock"),
-                token: "test-token".into(),
-            },
-            host: tokio::sync::Mutex::new(None),
-            host_list: tokio::sync::Mutex::new(vec![]),
-            clients: tokio::sync::Mutex::new(HashMap::new()),
-            next_client: std::sync::atomic::AtomicU64::new(1),
-            new_lock: tokio::sync::Mutex::new(()),
-            poke: tokio::sync::watch::channel(0).0,
-            chat: Default::default(),
-            agents: Default::default(),
-            history: Default::default(),
-            settings: Default::default(),
-            delegates: Default::default(),
-            subagent_perm_timeout_mins: std::sync::atomic::AtomicU64::new(0),
-            me: std::sync::OnceLock::new(),
-        })
+        crate::Hub::for_test(&std::env::temp_dir().join("mttyd-test-hub"))
     }
 
     #[tokio::test]
@@ -617,6 +620,35 @@ mod tests {
         let sf = std::env::temp_dir().join("mttyd-test-hub").join("x.claude.json");
         assert!(!try_local_command(&hub, "x", &sf, "/İtest").await.unwrap());
         assert!(!try_local_command(&hub, "x", &sf, "/İ").await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_queued_message_that_cannot_go_in_stays_and_can_go_again() {
+        let d = crate::settings::common::temp_dir("queue-failed");
+        let hub = Hub::for_test(&d);
+        {
+            let mut g = lock(&hub);
+            g.remember_cid(Some("c1"), true);
+            g.set_queue("gone", vec![json!({ "id": "q1", "text": "hi", "files": [], "cid": "c1" }), json!({ "id": "q2", "text": "two", "files": [] })]);
+        }
+        drain_queue(hub.clone(), "gone".into());
+        for _ in 0..200 {
+            if truthy(lock(&hub).queues["gone"][0].get("failed")) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        // The file has it too: a restart does not lose it, and does not send it by itself.
+        let (list, _) = sessionstate::queues_from_file(&read_json(&d.join("queue.json")));
+        assert_eq!(list[0].1[0]["text"], "hi");
+        assert!(!sessionstate::to_send(&list[0].1[0]) && sessionstate::to_send(&list[0].1[1]));
+        let mut g = lock(&hub);
+        assert!(!truthy(g.queues["gone"][0].get("sending")));
+        assert_eq!(g.durable.get("sentCids", "c1"), None, "the same cid can go again");
+        g.drop_failed("gone", "c1");
+        assert_eq!(g.queues["gone"].len(), 1);
+        drop(g);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

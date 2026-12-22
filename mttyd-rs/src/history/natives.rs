@@ -249,7 +249,7 @@ pub fn resume_settings(env: &Env, harness: &str, cwd: &str, id: &str) -> Value {
     let last = match env.kind_of(harness) {
         "claude" => claude_last(&env.config_dir(harness).join("projects").join(super::env::slug(cwd)).join(format!("{id}.jsonl"))),
         "codex" => codex_resume_file(&env.home, id).map(|f| codex_last(&f)).unwrap_or(none),
-        "pi" if R1.get_or_init(|| Regex::new(r"^[0-9A-Za-z_.-]+\.jsonl$").unwrap()).is_match(id) => pi_last(&env.pi_history(harness).join(id)),
+        "pi" if R1.get_or_init(|| Regex::new(r"^[0-9A-Za-z_.-]+\.jsonl$").unwrap()).is_match(id) => env.pi_file(harness, id).map(|f| pi_last(&f)).unwrap_or(none),
         "opencode" => with_db(&env.oc_db(), |db| Ok(opencode_last(db, id))).unwrap_or(none),
         "antigravity" if R2.get_or_init(|| Regex::new(r"^[0-9A-Za-z_-]{1,80}$").unwrap()).is_match(id) => agy_last(&env.acp_chat_dir("antigravity").unwrap().join(format!("{id}.jsonl"))),
         _ => none,

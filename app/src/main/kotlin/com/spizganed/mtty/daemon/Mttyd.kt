@@ -339,8 +339,8 @@ internal fun HistoryEntry.whenText() = if (external) OUTSIDE_LABEL else if (fail
  */
 data class Working(val detail: String? = null)
 
-/** A message that waits for the running turn to end. mttyd sends it when the agent stops. */
-data class Queued(val id: String, val text: String, val cid: String? = null) {
+/** A message that waits for the running turn to end. mttyd sends it when the agent stops. [failed]: why it could not go in; it waits for the user. */
+data class Queued(val id: String, val text: String, val cid: String? = null, val failed: String? = null) {
     /** The pictures that the message attaches: the bubble shows them while it waits. */
     val images: List<String> get() = IMAGE_TAG.findAll(text).map { it.value.trim().removePrefix("@") }.toList()
 }
@@ -461,12 +461,14 @@ sealed interface Event {
  * The WebSocket link to mttyd (docs/PROTOCOL.md). It connects again 2 s after a drop.
  * Every callback runs on the main thread.
  */
-class Mttyd(private val url: String) {
+class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     val connected = MutableStateFlow(false)
     val sessions = MutableStateFlow<List<Session>>(emptyList())
 
     /** True after the first session list of this run: before it, an empty list means nothing. */
     val sessionsKnown = MutableStateFlow(false)
+    /** The session of the last `created` answer. The screen that starts one sets null first, then opens the session named here. */
+    val newSession = MutableStateFlow<String?>(null)
     val projects = MutableStateFlow<List<Project>>(emptyList())
     /** The branches of the workspace that New chat asked about. */
     val branchInfo = MutableStateFlow<BranchInfo?>(null)
@@ -661,7 +663,7 @@ class Mttyd(private val url: String) {
     }
     // A ping every 15 s: a mttyd whose event loop hangs keeps the socket open but sends no pong. OkHttp then fails the link,
     // and the app connects again (and App starts mttyd again when the link stays down).
-    private val http = OkHttpClient.Builder().pingInterval(15, java.util.concurrent.TimeUnit.SECONDS).build()
+    private val http = OkHttpClient.Builder().socketFactory(UnixSocketFactory(socket)).proxy(java.net.Proxy.NO_PROXY).pingInterval(15, java.util.concurrent.TimeUnit.SECONDS).build()
     private val uploadHttp by lazy {
         http.newBuilder()
             .pingInterval(0, java.util.concurrent.TimeUnit.SECONDS)
@@ -679,6 +681,9 @@ class Mttyd(private val url: String) {
 
     /** True after a refused token: the error shows once, not at each try. */
     private var refused = false
+
+    /** The reason of the last drop: a link that fails each 2 s for one reason logs it once. */
+    private var lastDrop: String? = null
 
     /** True after [close] and until the next [open]: Exit in the notification closed the link. */
     @Volatile private var shut = false
@@ -753,6 +758,7 @@ class Mttyd(private val url: String) {
                 if (webSocket !== ws) return@post
                 connected.value = true
                 refused = false
+                lastDrop = null
                 if (!visible) send("visible", "on" to false)
                 send("list")
                 // The schedules set the alarm for a run with the app closed (ScheduleAlarm); an alarm that started the app wakes them.
@@ -823,6 +829,7 @@ class Mttyd(private val url: String) {
 
     private fun dropped(socket: WebSocket, reason: String) = main.post {
         if (socket !== ws) return@post
+        if (reason != lastDrop) { lastDrop = reason; Logs.w("Mttyd", "link down: $reason") }
         connected.value = false
         // A pending first message from an in-flight New Chat must not leak into a restored session after reconnect.
         if (firstMessage?.session == null) firstMessage = null
@@ -968,6 +975,7 @@ class Mttyd(private val url: String) {
                 // Bind any pending first message from New Chat to this exact created session.
                 firstMessage?.takeIf { it.session == null }?.let { firstMessage = it.copy(session = created) }
                 send("list")
+                newSession.value = created
                 attach(created)
                 showFirst(created) // the session list came first and opened the chat already
             }
@@ -1088,7 +1096,7 @@ class Mttyd(private val url: String) {
                 if (m.has("session") && m.optString("session") != wanted.value) return
                 if (m.optString("session") == settling) settling = null
                 val list = m.getJSONArray("list")
-                queue.value = (0 until list.length()).map { list.getJSONObject(it).let { o -> Queued(o.getString("id"), o.getString("text"), o.text("cid")) } }
+                queue.value = (0 until list.length()).map { list.getJSONObject(it).let { o -> Queued(o.getString("id"), o.getString("text"), o.text("cid"), o.text("failed")) } }
                 showQueued()
             }
             "working" -> working.value = m.optJSONObject("working")?.let { s ->
@@ -1295,8 +1303,9 @@ class Mttyd(private val url: String) {
 
     /** Sends a failed message again, with its id: mttyd types it only once. */
     fun retry(item: ChatItem.User) {
-        val cid = item.cid ?: return
-        if (cid !in outbox) return expire(cid)
+        val cid = item.cid
+        // mttyd took it into the queue and could not send it: this app has no copy any more, so the text goes back to the box.
+        if (cid == null || cid !in outbox) return queuedOf(item)?.let(::takeBack) ?: cid?.let(::expire) ?: Unit
         sendState(cid, Send.Sending, null)
         deliver(cid)
     }
@@ -1395,7 +1404,7 @@ class Mttyd(private val url: String) {
         // A row key must stay unique: a bubble that a transcript line replaced keeps the key of the queued bubble.
         val shownQids = users.flatMap { listOf(it.id, it.key) }.filter { it.startsWith(QUEUED) }.map { it.removePrefix(QUEUED) }.toSet()
         val missing = q.filter { (it.cid == null || it.cid !in cids) && it.id !in shownQids }
-        items = items + missing.map { ChatItem.User("$QUEUED${it.id}", shownText(it.text), null, images = it.images) }
+        items = items + missing.map { ChatItem.User("$QUEUED${it.id}", shownText(it.text), null, images = it.images, send = if (it.failed != null) Send.Failed else null, error = it.failed) }
         if (items != chat.value) chat.value = items
     }
 

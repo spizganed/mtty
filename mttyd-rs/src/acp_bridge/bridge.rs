@@ -34,7 +34,9 @@ const SUBAGENT_POLL_MS: u64 = 3000;
 const IDLE_FLUSH_MS: u64 = 1500;
 const RPC_TIMEOUT_MS: u64 = 30_000;
 const CANCEL_TIMEOUT_MS: u64 = 10_000;
-const LOAD_IDLE_TIMEOUT_MS: u64 = 5_000;
+const LOAD_IDLE_TIMEOUT_MS: u64 = 15_000;
+/// After a command ends: how long its last output may take. A background child can hold the pipes for ever.
+const TERM_DRAIN_MS: u64 = 200;
 const STDERR_TAIL_BYTES: usize = 4096;
 const STDERR_DRAIN_MS: u64 = 250;
 
@@ -174,6 +176,10 @@ struct S {
     windows: Vec<(String, f64)>,
     ctx: Option<(f64, f64)>,
     loading: bool,
+    /// The replay went quiet with no answer to session/load: the chat is open, and `loading` drops the rest of the replay.
+    late: bool,
+    /// Counts the starts: a late answer belongs to its own start only.
+    starts: u64,
     sent: bool,
     replay: Option<Vec<Value>>,
     extra_dirs: Vec<String>,

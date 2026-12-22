@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::{Mutex, mpsc};
 
@@ -100,6 +100,8 @@ pub struct Hub {
     host_list: Mutex<Vec<Value>>,
     pub clients: Mutex<HashMap<u64, Sender>>,
     next_client: AtomicU64,
+    /// True while an agent works (the last `wake`).
+    busy: AtomicBool,
     /// One start at a time: two starts with one name must not choose the same id.
     pub new_lock: Mutex<()>,
     /// A change that the links must see now: each link checks its session at once.
@@ -243,6 +245,16 @@ impl Hub {
         rows
     }
 
+    /// A new link gets the messages for all links, first the busy state: `wake` goes out only on a change.
+    async fn add_client(&self, tx: &Sender) -> u64 {
+        let id = self.next_client.fetch_add(1, Ordering::SeqCst);
+        let mut clients = self.clients.lock().await;
+        clients.insert(id, tx.clone());
+        // Under the lock, so a change at this moment goes out after it.
+        send_json(tx, json!({ "t": "wake", "busy": self.busy.load(Ordering::SeqCst) }));
+        id
+    }
+
     pub async fn broadcast(&self, v: Value) {
         let text = v.to_string();
         for tx in self.clients.lock().await.values() {
@@ -298,8 +310,25 @@ pub struct Link {
     /// The window and the folder of the followed session, from the last status.
     pub window: Option<String>,
     pub cwd: Option<String>,
-    /// The module task of this link: messages of chat, agents, history, settings and delegates.
-    modules: mpsc::UnboundedSender<ModuleMsg>,
+    /// The module queues of this link (`queue_of`), each with its task: messages of chat, agents, history, settings and delegates.
+    modules: HashMap<&'static str, mpsc::UnboundedSender<ModuleMsg>>,
+}
+
+/// The queue of a module message. A queue runs in order, beside the others: Send, Stop and Answer (`chat`) never wait for a
+/// search, a model list or a big delete. Messages whose order matters share a queue.
+fn queue_of(t: &str) -> &'static str {
+    match t {
+        "models" | "oc-auth-list" => "models",
+        "history" | "history-hide" | "history-peek" | "chat-size" | "subagent" => "history",
+        "history-search" => "search",
+        "usage-all" | "usage-history" | "usage-refresh" | "agy-usage" => "usage",
+        "projects" | "project-new" | "project-trash" | "workspace-add" | "workspace-remove" | "branches" | "branch-use" => "projects",
+        "repos" | "project-clone" => "github",
+        "workspace-find" => "find",
+        "storage-clean" | "storage-delete" => "storage",
+        "open" | "cat" | "save" => "files",
+        _ => "chat",
+    }
 }
 
 /// A module message with the state of its link when it came.
@@ -311,12 +340,16 @@ struct ModuleMsg {
     visible: bool,
 }
 
-/// Runs the module messages of one link in order. A slow one (a model list, a scan) does not hold the keys, the resize or
-/// the attach of the link, as in the Node mttyd, where handlers ran side by side.
+/// Runs the messages of one module queue of a link in order, beside the keys, the resize and the attach of the link.
 async fn module_task(hub: Arc<Hub>, tx: Sender, mut rx: mpsc::UnboundedReceiver<ModuleMsg>) {
-    let (dummy, _) = mpsc::unbounded_channel();
-    let mut l = Link { hub: hub.clone(), tx, session: None, term: None, last_status: String::new(), visible: true, attach_gen: 0, window: None, cwd: None, modules: dummy };
-    while let Some(x) = rx.recv().await {
+    let mut l = Link { hub: hub.clone(), tx, session: None, term: None, last_status: String::new(), visible: true, attach_gen: 0, window: None, cwd: None, modules: HashMap::new() };
+    while let Some(mut x) = rx.recv().await {
+        // The app shows only the search for the text that is in the field now.
+        if util::s(&x.m, "t") == "history-search" {
+            while let Ok(newer) = rx.try_recv() {
+                x = newer;
+            }
+        }
         l.session = x.session;
         l.window = x.window;
         l.cwd = x.cwd;
@@ -516,8 +549,13 @@ impl Link {
                 self.reply(json!({ "t": "killed", "session": s }));
             }
             _ => {
-                // A module message runs on the module task of this link (see `link`): in order, and apart from the keys.
-                let _ = self.modules.send(ModuleMsg { m: m.clone(), session: self.session.clone(), window: self.window.clone(), cwd: self.cwd.clone(), visible: self.visible });
+                let (hub, tx) = (&self.hub, &self.tx);
+                let queue = self.modules.entry(queue_of(&t)).or_insert_with(|| {
+                    let (mtx, mrx) = mpsc::unbounded_channel();
+                    tokio::spawn(module_task(hub.clone(), tx.clone(), mrx));
+                    mtx
+                });
+                let _ = queue.send(ModuleMsg { m: m.clone(), session: self.session.clone(), window: self.window.clone(), cwd: self.cwd.clone(), visible: self.visible });
             }
         }
         Ok(())
@@ -528,9 +566,7 @@ impl Link {
 async fn link(hub: Arc<Hub>, ws: WebSocket) {
     let (mut sink, mut stream) = ws.split();
     let (tx, mut rx) = mpsc::unbounded_channel::<Out>();
-    let id = hub.next_client.fetch_add(1, Ordering::SeqCst);
-    hub.clients.lock().await.insert(id, tx.clone());
-    send_json(&tx, json!({ "t": "wake", "busy": false }));
+    let id = hub.add_client(&tx).await;
     chat::replay_alerts(&hub, &tx).await;
     // The writer: the only task that writes to the socket. A link that answers no ping in 60 s goes.
     let writer = tokio::spawn(async move {
@@ -547,9 +583,7 @@ async fn link(hub: Arc<Hub>, ws: WebSocket) {
             }
         }
     });
-    let (mtx, mrx) = mpsc::unbounded_channel();
-    let modules = tokio::spawn(module_task(hub.clone(), tx.clone(), mrx));
-    let mut l = Link { hub: hub.clone(), tx: tx.clone(), session: None, term: None, last_status: String::new(), visible: true, attach_gen: 0, window: None, cwd: None, modules: mtx };
+    let mut l = Link { hub: hub.clone(), tx: tx.clone(), session: None, term: None, last_status: String::new(), visible: true, attach_gen: 0, window: None, cwd: None, modules: HashMap::new() };
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     let mut skip = 0u64;
     let mut last_tick = tokio::time::Instant::now() - Duration::from_secs(1);
@@ -629,7 +663,6 @@ async fn link(hub: Arc<Hub>, ws: WebSocket) {
     }
     hub.clients.lock().await.remove(&id);
     drop(l);
-    let _ = modules.await;
     drop(tx);
     let _ = writer.await;
 }
@@ -651,7 +684,7 @@ fn list_shape(all: &[Value]) -> String {
 /// link; the `wake` mark tells the app while an agent works. A poke runs a look at once.
 async fn watch_sessions(hub: Arc<Hub>) {
     let mut shape: Option<String> = None;
-    let mut wake_busy = false;
+
     let mut poke_rx = hub.poke.subscribe();
     loop {
         let ran = tokio::time::Instant::now();
@@ -662,8 +695,7 @@ async fn watch_sessions(hub: Arc<Hub>) {
         }
         shape = Some(now);
         let busy = all.iter().any(|s| s["busy"] == json!(true));
-        if busy != wake_busy {
-            wake_busy = busy;
+        if hub.busy.swap(busy, Ordering::SeqCst) != busy {
             hub.broadcast(json!({ "t": "wake", "busy": busy })).await;
         }
         tokio::select! {
@@ -759,6 +791,11 @@ async fn serve() -> Result<()> {
     let conf = cfg.conf.clone();
     std::panic::set_hook(Box::new(move |info| util::log_error(&conf, "panic", &info.to_string())));
     let port = cfg.port;
+    // Before anything starts: a second copy must not touch the state of the first.
+    let Some(socket) = listen(&socket_path(&cfg.conf))? else {
+        eprintln!("mttyd: another mttyd runs: this copy stops.");
+        std::process::exit(1);
+    };
     std::fs::write(cfg.conf.join("mttyd.port"), port.to_string())?;
     let subagent_timeout = std::fs::read_to_string(cfg.conf.join("subagent-perm-timeout"))
         .ok()
@@ -770,6 +807,7 @@ async fn serve() -> Result<()> {
         host_list: Mutex::new(vec![]),
         clients: Mutex::new(HashMap::new()),
         next_client: AtomicU64::new(1),
+        busy: AtomicBool::new(false),
         new_lock: Mutex::new(()),
         poke: tokio::sync::watch::channel(0).0,
         chat: Default::default(),
@@ -798,26 +836,89 @@ async fn serve() -> Result<()> {
     });
     tokio::spawn(watch_sessions(hub.clone()));
     let app = Router::new().fallback(upgrade).with_state(hub.clone());
-    // A second copy finds the port taken: it can never serve, so it stops.
-    let listener = match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("mttyd: {e}. Another mttyd holds the port: this copy stops.");
-            std::process::exit(1);
+    // The port is for the MCP servers of the agents and for tests. The app and the mtty commands use the socket: another app can
+    // take the port first, but it cannot reach this file. A taken port must not stop the app, so the bind tries again.
+    let tcp = app.clone();
+    tokio::spawn(async move {
+        let mut told = false;
+        loop {
+            match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
+                Ok(l) => {
+                    println!("mttyd on ws://127.0.0.1:{port}");
+                    let _ = axum::serve(l, tcp).await;
+                    return;
+                }
+                Err(e) if !told => eprintln!("mttyd: port {port}: {e}. The phone tools of the agents wait for it."),
+                Err(_) => {}
+            }
+            told = true;
+            tokio::time::sleep(Duration::from_secs(1)).await;
         }
-    };
-    println!("mttyd on ws://127.0.0.1:{port}, token in {}", hub.cfg.conf.join("token").display());
+    });
     let shutdown = async {
         let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
         term.recv().await;
     };
-    axum::serve(listener, app).with_graceful_shutdown(shutdown).await?;
+    axum::serve(socket, app).with_graceful_shutdown(shutdown).await?;
     Ok(())
+}
+
+/// The socket of mttyd: only the app and its Linux system reach it.
+pub fn socket_path(conf: &Path) -> PathBuf {
+    conf.join("mttyd.sock")
+}
+
+/// Listens on `path`. None: another mttyd answers there. The file of a killed one stays behind and goes here.
+fn listen(path: &Path) -> std::io::Result<Option<tokio::net::UnixListener>> {
+    if std::os::unix::net::UnixStream::connect(path).is_ok() {
+        return Ok(None);
+    }
+    let _ = std::fs::remove_file(path);
+    let l = tokio::net::UnixListener::bind(path)?;
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    Ok(Some(l))
+}
+
+#[cfg(test)]
+impl Hub {
+    /// A hub with all its files in `dir` and no PTY host.
+    pub fn for_test(dir: &Path) -> Arc<Hub> {
+        let d = dir.to_path_buf();
+        Arc::new(Hub {
+            cfg: Config { home: d.clone(), conf: d.clone(), status: d.clone(), port: 0, dir: d.clone(), ptyhost_sock: d.join("ptyhost.sock"), token: "test-token".into() },
+            host: Mutex::new(None),
+            host_list: Mutex::new(vec![]),
+            clients: Mutex::new(HashMap::new()),
+            next_client: AtomicU64::new(1),
+            busy: AtomicBool::new(false),
+            new_lock: Mutex::new(()),
+            poke: tokio::sync::watch::channel(0).0,
+            chat: Default::default(),
+            agents: Default::default(),
+            history: Default::default(),
+            settings: Default::default(),
+            delegates: Default::default(),
+            subagent_perm_timeout_mins: AtomicU64::new(0),
+            me: std::sync::OnceLock::new(),
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_one_mttyd_listens_and_a_stale_socket_file_goes() {
+        let d = settings::common::temp_dir("sock");
+        let path = socket_path(&d);
+        let first = listen(&path).unwrap().unwrap();
+        assert!(listen(&path).unwrap().is_none());
+        drop(first); // killed: the file stays
+        assert!(path.exists() && listen(&path).unwrap().is_some());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn names_are_cleaned() {
@@ -834,6 +935,51 @@ mod tests {
         assert_eq!(idle, shape(row(false, 3, Value::Null)));
         assert_ne!(idle, shape(row(true, 0, Value::Null)));
         assert_ne!(shape(row(true, 0, Value::Null)), shape(row(true, 0, json!({ "id": "p1", "question": "Allow Bash?" }))));
+    }
+
+    fn test_link(hub: &Arc<Hub>) -> (Link, mpsc::UnboundedReceiver<Out>) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        (Link { hub: hub.clone(), tx, session: None, term: None, last_status: String::new(), visible: true, attach_gen: 0, window: None, cwd: None, modules: HashMap::new() }, rx)
+    }
+
+    async fn next_json(rx: &mut mpsc::UnboundedReceiver<Out>) -> Value {
+        match tokio::time::timeout(Duration::from_secs(5), rx.recv()).await {
+            Ok(Some(Out::Text(t))) => serde_json::from_str(&t).unwrap(),
+            _ => panic!("no message"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_slow_scan_holds_no_chat_message_and_one_queue_keeps_its_order() {
+        let d = settings::common::temp_dir("queues");
+        let hub = Hub::for_test(&d);
+        let (mut l, mut rx) = test_link(&hub);
+        let scan = hub.history.scan.lock().await; // a usage scan that does not end
+        l.handle(json!({ "t": "usage-history" })).await.unwrap();
+        l.handle(json!({ "t": "commands" })).await.unwrap();
+        l.handle(json!({ "t": "answer", "session": "none" })).await.unwrap();
+        assert_eq!(next_json(&mut rx).await["t"], "commands");
+        assert_eq!(next_json(&mut rx).await["t"], "error");
+        drop(scan);
+        for t in ["send", "stop", "answer", "mode", "window", "schedule-save", "mcp"] {
+            assert_eq!(queue_of(t), "chat");
+        }
+        assert_eq!(queue_of("project-new"), queue_of("projects"));
+        assert_eq!(queue_of("history-hide"), queue_of("history"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[tokio::test]
+    async fn a_new_link_gets_the_busy_state() {
+        let d = settings::common::temp_dir("wake");
+        let hub = Hub::for_test(&d);
+        for busy in [true, false] {
+            hub.busy.store(busy, Ordering::SeqCst);
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            hub.add_client(&tx).await;
+            assert_eq!(next_json(&mut rx).await, json!({ "t": "wake", "busy": busy }));
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

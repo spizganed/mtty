@@ -29,13 +29,12 @@ pub fn run(args: &[String]) -> i32 {
         eprintln!("mtty-run: no token in ~/.config/mtty/token. Open mtty first.");
         return 3;
     };
-    let port = net::port();
     // Closing the link cancels the command in the app.
     net::catch_sigint();
-    let mut ws = match Ws::connect(&port, &token) {
+    let mut ws = match Ws::connect(&token) {
         Ok(w) => w,
         Err(e) => {
-            eprintln!("{}", cannot_reach("mtty-run", &port, &e));
+            eprintln!("{}", cannot_reach("mtty-run", &e));
             return 3;
         }
     };

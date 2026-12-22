@@ -714,3 +714,90 @@ createInterface({ input: process.stdin }).on('line', l => {
         assert_eq!(texts, [json!("replayed reply")]);
     });
 }
+
+#[test]
+fn a_late_answer_of_session_load_sets_the_mode_and_the_replay_never_shows_as_new() {
+    for had in [true, false] {
+        block(async move {
+            let agent = tmp("acp-agent-").join("late-load.mjs");
+            std::fs::write(&agent, r#"import { createInterface } from 'node:readline';
+const w = o => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
+const upd = u => w({ method: 'session/update', params: { sessionId: 'r1', update: u } });
+const say = text => upd({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
+createInterface({ input: process.stdin }).on('line', l => {
+  const m = JSON.parse(l);
+  if (m.method === 'initialize') w({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
+  else if (m.method === 'session/load') {
+    upd({ sessionUpdate: 'available_commands_update', availableCommands: [] });
+    setTimeout(() => say('OLD ONE'), 500);
+    setTimeout(() => { say('OLD TWO'); w({ id: m.id, result: { modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'plan', name: 'Plan' }] } } }); }, 1200);
+  }
+  else if (m.method === 'session/set_mode') { process.stderr.write(`SET ${m.params.modeId}\n`); w({ id: m.id, result: {} }); }
+  else if (m.method === 'session/prompt') { say('NEW'); w({ id: m.id, result: { stopReason: 'end_turn' } }); }
+});
+"#).unwrap();
+            let dir = tmp("acp-");
+            let file = dir.join("r1.jsonl");
+            if had { std::fs::write(&file, "{\"type\":\"user\",\"message\":{\"content\":\"kept\"}}\n").unwrap(); }
+            let b = start_in(dir, tmp("acp-home-"), &[("MTTY_AGY_COMMAND", &agent.to_string_lossy()), ("MTTY_AGY_RESUME", "r1"), ("MTTY_AGY_MODE", "plan"), ("MTTY_ACP_LOAD_IDLE_MS", "300")]);
+            b.wait(is_init).await;
+            assert!(had || std::fs::read_to_string(&file).unwrap().contains("OLD ONE"), "the list of commands alone does not open the chat");
+            b.wait(|m| is_init(m) && m["permissionMode"] == "plan").await;
+            assert!(b.err.borrow().contains("SET plan"));
+            b.user("go");
+            b.wait(is_result).await;
+            let live = b.seen.borrow().iter().map(|m| m["event"]["delta"]["text"].as_str().unwrap_or("").to_string()).collect::<String>();
+            assert_eq!(live, "NEW");
+            let text = std::fs::read_to_string(&file).unwrap();
+            for old in ["OLD ONE", "OLD TWO"] { assert_eq!(text.matches(old).count(), if had { 0 } else { 1 }); }
+        });
+    }
+}
+
+#[test]
+fn a_client_terminal_has_no_stdin_and_a_background_child_does_not_hold_its_end() {
+    block(async {
+        let agent = tmp("acp-agent-").join("term.mjs");
+        std::fs::write(&agent, r#"import { createInterface } from 'node:readline';
+const w = o => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n');
+let prompt;
+createInterface({ input: process.stdin }).on('line', l => {
+  const m = JSON.parse(l);
+  if (m.method === 'initialize') w({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+  else if (m.method === 'session/new') w({ id: m.id, result: { sessionId: 's1' } });
+  else if (m.method === 'session/prompt') { prompt = m.id; w({ id: 'c', method: 'terminal/create', params: { command: 'cat; echo end; sleep 8 & echo started' } }); }
+  else if (m.id === 'c') { globalThis.t = m.result.terminalId; w({ id: 'x', method: 'terminal/wait_for_exit', params: { terminalId: t } }); }
+  else if (m.id === 'x') { process.stderr.write(`EXIT ${JSON.stringify(m.result)}\n`); w({ id: 'o', method: 'terminal/output', params: { terminalId: t } }); }
+  else if (m.id === 'o') { process.stderr.write(`OUT ${JSON.stringify(m.result.output)}\n`); w({ id: prompt, result: { stopReason: 'end_turn' } }); }
+});
+"#).unwrap();
+        let b = start(&[("MTTY_AGY_COMMAND", &agent.to_string_lossy())]);
+        b.wait(is_init).await;
+        let at = std::time::Instant::now();
+        b.user("run");
+        b.wait(is_result).await;
+        assert!(at.elapsed() < Duration::from_secs(5));
+        b.until(|| b.err.borrow().contains("OUT ")).await;
+        let err = b.err.borrow().clone();
+        assert!(err.contains(r#"EXIT {"exitCode":0"#) && err.contains(r#"OUT "end\nstarted\n""#), "{err}");
+    });
+}
+
+#[test]
+fn a_slash_command_during_a_turn_does_not_end_the_turn() {
+    block(async {
+        let b = start(&[]);
+        b.user("list");
+        let (_, req) = b.wait(|m| m["type"] == "control_request").await;
+        b.ctl("slash", json!({ "command": "status", "args": "" }));
+        b.until(|| b.lines("s1").iter().any(|l| l.to_string().contains("**Status**"))).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(b.count(is_result), 0);
+        answer_perm(&b, &req, true);
+        b.wait(is_result).await;
+        assert_eq!(b.count(is_result), 1);
+        // With no turn the command ends itself.
+        b.ctl("slash", json!({ "command": "status", "args": "" }));
+        b.until(|| b.count(is_result) == 2).await;
+    });
+}

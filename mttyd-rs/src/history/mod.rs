@@ -71,7 +71,7 @@ pub struct State {
     /// The outside chats, kept for 2 s: History and the session list both ask.
     external: Mutex<Option<(Instant, Arc<HashMap<String, Outside>>)>>,
     /// One usage scan at a time.
-    scan: tokio::sync::Mutex<()>,
+    pub(crate) scan: tokio::sync::Mutex<()>,
     plan: Mutex<HashMap<String, PollEntry>>,
     plan_version: AtomicU64,
     /// The last limits of each account (limits.json), read once: mttyd is the only writer.
