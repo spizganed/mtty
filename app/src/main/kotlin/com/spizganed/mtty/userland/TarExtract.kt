@@ -13,7 +13,12 @@ import android.system.Os
 import java.io.EOFException
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.attribute.BasicFileAttributes
+import java.util.zip.ZipException
 
 /**
  * Unpacks a tar stream (ustar, pax, GNU long names) into a folder with plain file calls of the app. No program of the
@@ -29,12 +34,47 @@ import java.io.InputStream
  * [fixModes]: writes no file. A file at mode 0600 gets the mode of the archive, and its owner when [owners]. A folder gets its
  * owner. [onFixed] gets true for each file it fixed, and false for a fixed file that differs from the archive in size or time
  * (a newer tarball: the mode is a guess by path).
+ * [dry]: writes nothing. It gets the place and the size of each entry (see [check]).
  */
 object TarExtract {
-    fun extract(input: InputStream, root: File, skip: List<String>, lenient: Boolean = false, linkTarget: (String) -> String = { it }, owners: Boolean = false, fixModes: Boolean = false, onFixed: (Boolean) -> Unit = {}, onEntry: () -> Unit = {}): List<String> {
+    /**
+     * Reads a whole backup and writes nothing: a damaged or cut one throws. Returns the most free bytes that an unpack into
+     * [root] needs at one time: a file that replaces another one frees the old one first. [onEntry] gets the place of each entry.
+     */
+    fun check(input: InputStream, root: File, onEntry: (File) -> Unit = {}): Long {
+        var grown = 0L
+        var most = 0L
+        try {
+            extract(input, root, emptyList(), dry = { f, size ->
+                onEntry(f)
+                val old = runCatching { Files.readAttributes(f.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS) }.getOrNull()
+                grown += onDisk(size) - (old?.let { onDisk(if (it.isRegularFile) it.size() else 0L) } ?: 0L)
+                most = maxOf(most, grown)
+            })
+            // The checksum of a gzip file comes after the end mark of the tar: read to the end, so gzip compares it.
+            val rest = ByteArray(1 shl 16)
+            while (input.read(rest) >= 0) { }
+        } catch (e: EOFException) {
+            throw IOException("The backup file is cut short.", e)
+        } catch (e: ZipException) {
+            throw IOException("The backup file is damaged.", e)
+        }
+        return most
+    }
+
+    /** The space of a file of [size] bytes: whole blocks of 4 KB, and one for its inode. */
+    private fun onDisk(size: Long) = (size + 4095) / 4096 * 4096 + 4096
+
+    /** The files that SQLite keeps beside a database. */
+    private val JOURNALS = listOf("-wal", "-shm", "-journal")
+
+    private fun isDatabase(f: File) = f.inputStream().use { s -> ByteArray(16).also { s.read(it) } }.contentEquals("SQLite format 3\u0000".toByteArray())
+
+    fun extract(input: InputStream, root: File, skip: List<String>, lenient: Boolean = false, linkTarget: (String) -> String = { it }, owners: Boolean = false, fixModes: Boolean = false, dry: ((File, Long) -> Unit)? = null, onFixed: (Boolean) -> Unit = {}, onEntry: () -> Unit = {}): List<String> {
         val failed = mutableListOf<String>()
         val rootPath = root.canonicalPath
         val safe = HashSet<String>()
+        val journals = HashSet<String>() // the journal files that this archive brought
         val header = ByteArray(512)
         val buf = ByteArray(1 shl 16)
         var longName: String? = null
@@ -58,7 +98,10 @@ object TarExtract {
         }
 
         while (true) {
-            if (!readBlock(input, header)) break
+            if (!readBlock(input, header)) {
+                if (dry != null) throw EOFException("The archive has no end mark")
+                break
+            }
             if (header.all { it == 0.toByte() }) break
             onEntry()
             var name = str(header, 0, 100)
@@ -91,6 +134,7 @@ object TarExtract {
             if (leave) { skipFully(input, buf, data + pad(data)); continue }
 
             val f = File(root, rel)
+            if (dry != null) { dry(f, data); skipFully(input, buf, data + pad(data)); continue }
             if (fixModes) {
                 skipFully(input, buf, data + pad(data))
                 try {
@@ -140,6 +184,9 @@ object TarExtract {
                     // A new file is 0600: the mode of the archive, plus u+rw so that the app can change and delete it.
                     if ((mode and 511) or 384 != 384) Os.chmod(f.path, (mode and 511) or 384)
                     if (owners) Owners.set(f, uid, gid)
+                    // SQLite would replay the journal of the old database into the new one. A journal of this archive stays.
+                    if (JOURNALS.any { f.name.endsWith(it) }) journals += f.path
+                    for (j in JOURNALS) File(f.path + j).let { if (it.path !in journals && it.exists() && isDatabase(f)) it.delete() }
                     // The time of the file: a cache that compares it (the plugin cache of VLC) stays valid after a restore.
                     if (mtime > 0) f.setLastModified(mtime * 1000)
                 }

@@ -96,6 +96,9 @@ class Userland(internal val context: Context) {
     val log = MutableStateFlow<List<String>>(emptyList())
     internal fun logLine(l: String) { log.value = (log.value + l).takeLast(200) }
 
+    /** True from [App.stopLinux] until the app restarts: no program of the Linux system starts. */
+    @Volatile var halted = false
+
     private val installer = DistroInstaller(this)
     private val daemon = DaemonProcess(this)
     private val tailscale = TailscaleHost(this)
@@ -357,6 +360,7 @@ class Userland(internal val context: Context) {
      * [extra] are "host:guest" folders. Every system of [Distro] is glibc, so it has a loader.
      */
     internal fun linuxCmd(d: Distro, vararg cmd: String, extra: List<String> = emptyList()): List<String> {
+        if (halted) return listOf("/system/bin/sh", "-c", "echo 'The Linux system is stopped. Restart the app.'; exit 1")
         val ld = loader(d) ?: error("${d.label} has no glibc loader: the system is broken. Install it again.")
         val r = root(d).canonicalPath // the kernel shows /data/data/..., not /data/user/0/...: fastroot compares strings
         // The shim starts after ld.so has found the libraries of a program, so an absolute RUNPATH such as /usr/lib/aarch64-linux-gnu/libproxy
@@ -456,7 +460,7 @@ class Userland(internal val context: Context) {
      * marks the process, so [killService] finds it. The output goes to the caller.
      */
     fun serviceProcess(s: SvcEntry): Process? {
-        val d = installed.value ?: return null
+        val d = installed.value?.takeIf { !halted } ?: return null
         // PYTHONUNBUFFERED: Python writes each line at once, so the log shows it while the service runs (not when its buffer fills).
         val env = (mapOf("PYTHONUNBUFFERED" to "1") + s.env + mapOf("MTTY_SVC" to s.id)).entries.joinToString(" ") { "${it.key}=${sh(it.value)}" }
         val script = "cd ${sh(s.cwd.ifBlank { "/root" })} 2>/dev/null || cd /root; $env exec /bin/bash -c ${sh(s.command)}"

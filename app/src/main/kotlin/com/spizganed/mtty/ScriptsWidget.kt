@@ -9,7 +9,6 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
-import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -18,7 +17,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
@@ -92,7 +90,7 @@ class ScriptsWidget : AppWidgetProvider() {
         }
 
         private fun notify(context: Context, name: String, code: Int, last: String) {
-            if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+            if (!notifyAllowed(context)) return
             val b = Notification.Builder(context, Notify.ALERTS)
                 .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
                 .setContentTitle(if (code == 0) "$name finished" else "$name failed (exit $code)")

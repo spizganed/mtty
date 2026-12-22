@@ -223,7 +223,7 @@ internal fun AccessReminder(onOpen: () -> Unit) {
     )
 }
 
-private fun notifyAllowed(context: Context) =
+internal fun notifyAllowed(context: Context) =
     Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
 /**

@@ -297,7 +297,7 @@ class Services(private val context: Context, private val userland: Userland) {
     suspend fun watch() = withContext(Dispatchers.IO) {
         while (true) {
             val m = runCatching { file().lastModified() }.getOrDefault(0L)
-            if (m != mtime) { mtime = m; reload() }
+            if (m != mtime && !userland.halted) { mtime = m; reload() }
             kotlinx.coroutines.delay(1000)
         }
     }
@@ -338,6 +338,7 @@ class Services(private val context: Context, private val userland: Userland) {
     }
 
     private fun startNow(id: String, afterCrash: Boolean) {
+        if (userland.halted) return
         if (!loaded) reload()
         val s = list.value.firstOrNull { it.id == id } ?: return
         if (s.error != null) return

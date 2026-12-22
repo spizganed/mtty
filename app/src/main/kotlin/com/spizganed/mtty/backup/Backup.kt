@@ -68,7 +68,8 @@ object Backup {
         try {
             // toybox tar keeps no xattrs: the stored owners of fastroot go into a list in each system.
             for (d in Distro.entries) File(dir, d.name.lowercase()).takeIf { it.isDirectory }?.let { Owners.save(it) }
-            val skip = mutableListOf("./shm", "./*.tar.gz", "./*.part", "./*.sums")
+            val skip = mutableListOf("./shm")
+            skip += downloads()
             for (d in Distro.entries) {
                 if (!File(dir, d.name.lowercase()).isDirectory) continue
                 val r = "./${d.name.lowercase()}"
@@ -91,12 +92,27 @@ object Backup {
                 tar.destroy()
                 throw e
             }
-            // tar goes on after a file it cannot read and exits with 1 at the end.
-            return if (tar.waitFor() != 0) "Some files could not be read: " + err.readLines().firstOrNull().orEmpty().take(160) else null
+            return tarResult(tar.waitFor()) { err.readLines().firstOrNull().orEmpty() }
         } finally {
             prefsFile.delete()
             passphrase?.fill('\u0000')
         }
+    }
+
+    /**
+     * The downloads of an install (DistroInstaller) at the top of the data folder. Exact names: in the toybox tar of Android 9
+     * to 13 a "*" also matches "/", so a pattern for the top folder left out the files of the user too.
+     */
+    internal fun downloads() = Distro.entries.flatMap { d -> "./${d.name.lowercase()}".let { listOf("$it.tar.gz", "$it.tar.gz.part", "$it.sums") } } + "./archlinux.sums"
+
+    /**
+     * Null, or a warning. tar goes on after a file it cannot read and exits with 1 at the end. Any other [code] (137: Android
+     * killed it) means a cut backup: it throws, and the caller deletes the file.
+     */
+    internal fun tarResult(code: Int, error: () -> String): String? = when (code) {
+        0 -> null
+        1 -> "Some files could not be read: " + error().take(160)
+        else -> throw IOException("tar stopped with code $code: the backup is not complete. Try again.")
     }
 
     /**
@@ -117,16 +133,51 @@ object Backup {
     fun isPlain(head: ByteArray) = head.size >= MAGIC_PLAIN.length && String(head, 0, MAGIC_PLAIN.length, Charsets.ISO_8859_1) == MAGIC_PLAIN
 
     /**
-     * Restores [input]. A full backup goes into the app data folder; an old home backup goes into the home folder of
-     * [distro]. [beforeWrite] runs after the passphrase check and before the first file changes: it stops the Linux
-     * system. Start the app again after it. Returns null, or a warning that names the entries that could not be written.
-     * [passphrase] is ignored for a plain file.
+     * Restores the file that [open] opens. A full backup goes into the app data folder; an old home backup goes into the home
+     * folder of [distro]. It reads the file two times: the first pass checks all of it and the free space, and changes nothing.
+     * [beforeWrite] runs between the two: it stops the Linux system. Start the app again after it. Returns null, or a warning
+     * that names the entries that could not be written. [passphrase] is ignored for a plain file. [progress] gets the name of
+     * the pass and the bytes read.
      */
-    fun import(context: Context, distro: Distro?, input: InputStream, passphrase: CharArray, beforeWrite: () -> Unit, progress: (Long) -> Unit): String? =
-        try { importAll(context, distro, input, passphrase, beforeWrite, progress) } finally { passphrase.fill('\u0000') }
+    fun import(context: Context, distro: Distro?, open: () -> InputStream, passphrase: CharArray, beforeWrite: () -> Unit, progress: (String, Long) -> Unit): String? =
+        try { importAll(context, distro, open, passphrase, beforeWrite, progress) } finally { passphrase.fill('\u0000') }
 
-    private fun importAll(context: Context, distro: Distro?, input: InputStream, passphrase: CharArray, beforeWrite: () -> Unit, progress: (Long) -> Unit): String? {
-        val counted = java.io.PushbackInputStream(Counting.reader(input, progress), MAGIC_PLAIN.length)
+    /** The marks of the finished install steps (Userland.mark), at the top of a full backup. */
+    private val STEP_MARK = Regex("[a-z]+\\.step\\d+")
+    /** The free space that a restore leaves: the Linux system still runs during the check. */
+    private const val SPARE = 200L shl 20
+
+    /** Reads all of [tar] before a restore into [dir] writes anything: throws when it is damaged or does not fit. */
+    internal fun check(tar: InputStream, dir: File, onEntry: (File) -> Unit = {}) {
+        val missing = TarExtract.check(tar, dir, onEntry) + SPARE - dir.usableSpace
+        if (missing > 0) throw IOException("Not enough free space. Free ${(missing shr 20) + 1} MB, then restore again.")
+    }
+
+    /** Runs the part of a restore that writes. An error in it leaves old and new files mixed: the text says so. */
+    internal fun <T> write(work: () -> T): T = try { work() } catch (e: Exception) {
+        throw IOException("The restore did not finish, so old and new files are mixed. Restore again. ${e.message ?: e}", e)
+    }
+
+    private fun importAll(context: Context, distro: Distro?, open: () -> InputStream, passphrase: CharArray, beforeWrite: () -> Unit, progress: (String, Long) -> Unit): String? {
+        fun folder(full: Boolean) = if (full) context.filesDir else home(context, distro ?: throw IOException("This backup is from an older version: install a Linux system first, then restore it."))
+        val marks = mutableListOf<File>()
+        open().use { input ->
+            val (tar, full) = unpacked(Counting.reader(input) { progress("Checking", it) }, passphrase)
+            val dir = folder(full)
+            check(tar, dir) { if (full && it.parentFile == dir && STEP_MARK.matches(it.name)) marks += it }
+        }
+        beforeWrite()
+        return write {
+            open().use { input ->
+                val (tar, full) = unpacked(Counting.reader(input) { progress("Restoring", it) }, passphrase)
+                writeAll(context, tar, full, folder(full), marks)
+            }
+        }
+    }
+
+    /** The tar in the backup file [input], and true for a full backup or false for an old home backup. */
+    private fun unpacked(input: InputStream, passphrase: CharArray): Pair<InputStream, Boolean> {
+        val counted = java.io.PushbackInputStream(input, MAGIC_PLAIN.length)
         val head = ByteArray(MAGIC_PLAIN.length)
         var got = 0
         while (got < head.size) { val r = counted.read(head, got, head.size - got); if (r < 0) break; got += r }
@@ -135,12 +186,12 @@ object Backup {
             counted.unread(head, 0, got)
             Decrypt(counted, passphrase).also { it.open() }
         }
-        val full = plain || (dec as Decrypt).magic == MAGIC
-        if (!full && distro == null) throw IOException("This backup is from an older version: install a Linux system first, then restore it.")
-        beforeWrite()
-        val dir = if (full) context.filesDir else home(context, distro!!)
+        return GZIPInputStream(dec, 1 shl 16) to (plain || (dec as Decrypt).magic == MAGIC)
+    }
+
+    private fun writeAll(context: Context, tar: InputStream, full: Boolean, dir: File, marks: List<File>): String? {
         // Our own unpack, not toybox tar: toybox stops at a read-only folder of the old system and follows its absolute symlinks.
-        val failed = GZIPInputStream(dec, 1 shl 16).use { gz -> TarExtract.extract(gz, dir, emptyList(), lenient = true, linkTarget = { moveLink(it, context.packageName) }) }
+        val failed = TarExtract.extract(tar, dir, marks.map { it.name }, lenient = true, linkTarget = { moveLink(it, context.packageName) })
         val prefs = context.getSharedPreferences("mtty", Context.MODE_PRIVATE)
         val prefsFile = File(dir, if (full) ALL_PREFS else PREFS_FILE)
         if (prefsFile.exists()) {
@@ -158,6 +209,8 @@ object Backup {
             if (root.isDirectory) android.system.Os.chmod(root.path, 493)
             if (root.isDirectory) Owners.restore(root)
         }
+        // Last: with its marks a system counts as installed, and Install skips its steps.
+        marks.forEach { it.createNewFile() }
         return if (failed.isEmpty()) null else "${failed.size} entries could not be written, for example ${failed.first().take(160)}"
     }
 

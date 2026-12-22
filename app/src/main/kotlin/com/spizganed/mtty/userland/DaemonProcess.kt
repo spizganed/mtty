@@ -133,7 +133,7 @@ internal class DaemonProcess(private val u: Userland) {
     fun syncTimeZoneNow(id: String? = null) { u.installed.value?.let { syncTimeZone(u.root(it), id ?: java.util.TimeZone.getDefault().id) } }
 
     private suspend fun startMttydOnce(): String? = withContext(Dispatchers.IO) {
-        val d = u.installed.value ?: return@withContext null
+        val d = u.installed.value?.takeIf { !u.halted } ?: return@withContext null
         Logs.tryLog("Userland", "chmod 1777 of /tmp") { android.system.Os.chmod(File(u.root(d), "tmp").path, 1023) }
         // A system from an older install or a restore can still have "/" at 0700. Set it again at each start.
         Logs.tryLog("Userland", "mode of /") { u.fixRootMode(u.root(d)) }

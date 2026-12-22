@@ -33,6 +33,8 @@ object CloudBackup {
     private const val JOB_ID = 4021
     private const val WORK = ".cache/mtty-cloud"
     private const val SMALL_PREFIX = "mtty-small-"
+    /** The names of the full backups. The small ones start with "mtty-" too, so the ending counts. */
+    internal const val FULL = "mtty-*.mttybak"
 
     /** The repo folders that rclone leaves out. A pattern without a leading slash matches at any depth. */
     private val REPO_EXCLUDES = listOf(".git/objects/tmp/**", "build/**", "node_modules/**", ".venv*/**")
@@ -82,9 +84,9 @@ object CloudBackup {
 
     /**
      * Uploads [file] (in the home folder of the Linux system, path relative to it), deletes the local copy, keeps the newest [KEEP]
-     * files with [prefix] in the target folder, and syncs the repos when the user asked. Returns null, or a short message.
+     * files of its [kind] (a name pattern) in the target folder, and syncs the repos when the user asked. Returns null, or a short message.
      */
-    private fun upload(c: Context, rel: String, prefix: String, onLine: (String) -> Unit): String? {
+    private fun upload(c: Context, rel: String, kind: String, onLine: (String) -> Unit): String? {
         val u = (c.applicationContext as App).userland
         val d = u.installed.value ?: return "No Linux system yet."
         if (remote(c) == null) return "Pick a remote first."
@@ -95,13 +97,19 @@ object CloudBackup {
             appendLine("rclone copyto ${q(rel)} ${q(target(c, name))} --stats-one-line -v 2>&1; st=\$?")
             appendLine("rm -f ${q(rel)}")
             appendLine("[ \$st = 0 ] || exit \$st")
-            // Prune: names carry the time, so a name sort is a time sort.
-            appendLine("rclone lsf ${q(target(c))} --files-only --include ${q("$prefix*")} 2>/dev/null | sort -r | tail -n +${KEEP + 1} | while read -r f; do rclone deletefile ${q(target(c))}/\"\$f\"; done")
+            appendLine(prune(q(target(c)), q(kind), q(name)))
             if (repos(c)) appendLine("rclone copy \"\$HOME/projects\" ${q(target(c, "projects"))} $excludes --stats-one-line -v 2>&1")
         }
         val code = u.runIn(d, script, onLine = onLine)
         return if (code == 0) null else "The upload failed (rclone exit $code). Check the remote in a terminal: rclone lsd ${remote(c)}"
     }
+
+    /**
+     * The shell line that deletes the old backups that match [kind]. [name], the file just uploaded, always stays, and the newest
+     * [KEEP] - 1 others: names carry the time, so a name sort is a time sort. The arguments come quoted for the shell.
+     */
+    internal fun prune(target: String, kind: String, name: String) =
+        "rclone lsf $target --files-only --include $kind 2>/dev/null | grep -Fxv -- $name | sort -r | tail -n +$KEEP | while read -r f; do rclone deletefile $target/\"\$f\"; done"
 
     /** The full backup now: exports the `.mttybak` into the Linux system, uploads it, and removes the local copy. */
     fun backUpNow(c: Context, passphrase: CharArray?, progress: (String) -> Unit): String {
@@ -113,7 +121,7 @@ object CloudBackup {
         try {
             val warn = file.outputStream().use { out -> Backup.export(c, out, passphrase) { progress("Writing the backup · ${it / (1 shl 20)} MB") } }
             progress("Uploading to ${remote(c)}")
-            upload(c, "$WORK/$name", "mtty-", { progress(it.take(120)) })?.let { error(it) }
+            upload(c, "$WORK/$name", FULL, { progress(it.take(120)) })?.let { error(it) }
             prefs(c).edit().putLong("cloud.last", System.currentTimeMillis()).apply()
             return "Uploaded $name to ${target(c)}." + (warn?.let { " $it" } ?: "")
         } finally {
@@ -132,7 +140,7 @@ object CloudBackup {
         val moved = File(home, "$WORK/$name").also { it.parentFile!!.mkdirs() }
         return try {
             if (!archive.renameTo(moved)) archive.copyTo(moved, overwrite = true)
-            upload(c, "$WORK/$name", SMALL_PREFIX) {}.also { if (it == null) prefs(c).edit().putLong("cloud.last", System.currentTimeMillis()).apply() }
+            upload(c, "$WORK/$name", "$SMALL_PREFIX*") {}.also { if (it == null) prefs(c).edit().putLong("cloud.last", System.currentTimeMillis()).apply() }
         } finally {
             moved.delete()
             archive.parentFile?.deleteRecursively()

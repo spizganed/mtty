@@ -58,7 +58,7 @@ object SmallBackup {
 
     /** True when the phone charges and the last backup is old enough: the nightly run. */
     fun due(c: Context, now: Long = System.currentTimeMillis()): Boolean {
-        if (mode(c) != Mode.Auto || now - last(c) < EVERY_MS) return false
+        if (mode(c) != Mode.Auto || now - last(c) < EVERY_MS || (c.applicationContext as App).userland.halted) return false
         val battery = c.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
         return battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)?.let { it != 0 } == true
     }
@@ -70,16 +70,18 @@ object SmallBackup {
         for d in "${'$'}HOME"/projects/*/; do
           [ -d "${'$'}d.git" ] || continue
           n=${'$'}(basename "${'$'}d")
-          if [ "${'$'}(git -C "${'$'}d" rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0)" != 0 ]; then
-            git -C "${'$'}d" bundle create "${'$'}out/git/${'$'}n.bundle" '@{u}..HEAD' >/dev/null 2>&1
+          # The commits that no remote has, also of a branch with no upstream and of a repo that was never pushed.
+          if [ -n "${'$'}(git -C "${'$'}d" rev-list -n 1 --branches HEAD --not --remotes 2>/dev/null)" ]; then
+            git -C "${'$'}d" bundle create "${'$'}out/git/${'$'}n.bundle" --branches HEAD --not --remotes >/dev/null 2>&1
           fi
-          git -C "${'$'}d" diff HEAD > "${'$'}out/git/${'$'}n.patch" 2>/dev/null
+          git -C "${'$'}d" diff --binary HEAD > "${'$'}out/git/${'$'}n.patch" 2>/dev/null
           [ -s "${'$'}out/git/${'$'}n.patch" ] || rm -f "${'$'}out/git/${'$'}n.patch"
         done
         cat > "${'$'}out/RESTORE.txt" <<'NOTE'
         mtty small backup. Restore: tar -xzf <this file> -C /root
         The folder .cache/mtty-small/git holds, for each repo, a .bundle (unpushed commits) and a .patch (open changes).
-        In the repo: git pull <name>.bundle HEAD, then git apply <name>.patch.
+        In the repo: git fetch <name>.bundle 'refs/heads/*:refs/heads/saved/*', then git apply <name>.patch.
+        A repo that was never pushed: git clone <name>.bundle. Stashes and files that git does not track are not in it.
         This backup has no logins, no keys and no tokens (auth files, .env files, provider model files of pi and Oh My Pi).
         Sign in again, or restore the encrypted backup.
         NOTE
@@ -105,6 +107,7 @@ object SmallBackup {
     fun pack(c: Context): Pair<File?, String?> {
         val userland = (c.applicationContext as App).userland
         val distro = userland.installed.value ?: return null to "No Linux system yet."
+        if (userland.halted) return null to "The Linux system is stopped. Restart the app."
         val home = File(userland.root(distro), "root")
         File(home, ".cache/mtty-small").mkdirs()
         File(home, ".cache/mtty-small/run.sh").writeText(SCRIPT + "\n")
@@ -145,13 +148,15 @@ object SmallBackup {
     fun isSmall(head: ByteArray) = head.size >= 2 && head[0] == 0x1f.toByte() && head[1] == 0x8b.toByte()
 
     /**
-     * Restores a small backup from [input] into the home folder of [distro]. [beforeWrite] stops the Linux system first.
-     * Files with the same name are replaced. Returns null, or a warning that names the entries that could not be written.
+     * Restores the small backup that [open] opens into the home folder of [distro]: a first pass checks all of it, then
+     * [beforeWrite] stops the Linux system. Files with the same name are replaced. Returns null, or a warning that names the
+     * entries that could not be written.
      */
-    fun restore(c: Context, distro: Distro, input: InputStream, beforeWrite: () -> Unit): String? {
+    fun restore(c: Context, distro: Distro, open: () -> InputStream, beforeWrite: () -> Unit): String? {
         val home = File((c.applicationContext as App).userland.root(distro), "root")
+        open().use { Backup.check(GZIPInputStream(it, 1 shl 16), home) }
         beforeWrite()
-        val failed = GZIPInputStream(input, 1 shl 16).use { TarExtract.extract(it, home, emptyList(), lenient = true) }
+        val failed = Backup.write { open().use { TarExtract.extract(GZIPInputStream(it, 1 shl 16), home, emptyList(), lenient = true) } }
         return if (failed.isEmpty()) null else "${failed.size} entries could not be written, for example ${failed.first().take(160)}"
     }
 

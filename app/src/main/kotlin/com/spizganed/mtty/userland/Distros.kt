@@ -199,9 +199,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                         is DistroAsk.Install -> { installing = a.d; app.install(a.d) }
                         is DistroAsk.Use -> scope.launch {
                             withContext(Dispatchers.IO) {
-                                app.services.stopAll()
-                                app.mttyd.close()
-                                userland.stopAll()
+                                app.stopLinux()
                                 userland.use(a.d)
                             }
                             restartApp(context)
@@ -266,7 +264,7 @@ internal fun PhoneStorageToggle() {
     fun apply(on: Boolean) {
         storage = on
         if (userland.installed.value == null) { userland.phoneStorage = on; return }
-        scope.launch { withContext(Dispatchers.IO) { app.services.stopAll(); app.mttyd.close(); userland.stopAll(); userland.phoneStorage = on }; restartApp(context) }
+        scope.launch { withContext(Dispatchers.IO) { app.stopLinux(); userland.phoneStorage = on }; restartApp(context) }
     }
     val askAccess = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { if (hasAllFilesAccess()) apply(true) }
     UiToggleRow("Agents can use phone storage", detail = "Files in /sdcard: photos, downloads. Android asks for All files access.", checked = storage, icon = androidx.compose.material.icons.Icons.Rounded.SdStorage) { on ->

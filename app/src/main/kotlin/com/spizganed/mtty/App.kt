@@ -13,7 +13,6 @@ import com.spizganed.mtty.platform.*
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import android.Manifest
 import android.app.Application
 import android.app.Notification
 import android.os.Build
@@ -22,7 +21,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 
@@ -95,9 +93,20 @@ class App : Application() {
         }
     }
 
+    /**
+     * Stops all of the Linux system: the services, the mttyd link, then every program. Nothing starts again in this process
+     * ([Userland.halted]), so the caller can replace its files. The app must restart after it. Call off the main thread.
+     */
+    fun stopLinux() {
+        userland.halted = true
+        services.stopAll()
+        mttyd.close()
+        userland.stopAll()
+    }
+
     /** Installs [d] and keeps the process alive with the foreground service while it runs. */
     fun install(d: Distro, modules: Set<String> = emptySet()) {
-        if (userland.running.value || installing) return
+        if (userland.running.value || installing || userland.halted) return
         installing = true
         if (!LinkService.running) startForegroundService(Intent(this, LinkService::class.java))
         scope.launch { try { userland.install(d, modules) } finally { installing = false } }
@@ -263,7 +272,7 @@ object Notify {
 
     /** The nightly small backup failed: say why. A tap opens the app. The next failure replaces this alert. */
     fun backupFailed(context: Context, error: String) {
-        if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (!notifyAllowed(context)) return
         val target = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
         val tap = PendingIntent.getActivity(context, BACKUP_FAILED_ID, target, PendingIntent.FLAG_IMMUTABLE)
         context.getSystemService(NotificationManager::class.java).notify(
@@ -274,7 +283,7 @@ object Notify {
     }
 
     fun stopped(context: Context) {
-        if (Build.VERSION.SDK_INT < 31 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (Build.VERSION.SDK_INT < 31 || !notifyAllowed(context)) return
         val prefs = context.getSharedPreferences("mtty", Context.MODE_PRIVATE)
         if (System.currentTimeMillis() - prefs.getLong(STOPPED_AT, 0L) < 24 * 3600_000L) return
         prefs.edit().putLong(STOPPED_AT, System.currentTimeMillis()).apply()
@@ -316,7 +325,7 @@ object Notify {
     fun services(context: Context, n: Int) {
         val nm = context.getSystemService(NotificationManager::class.java)
         if (n <= 0) { nm.cancel(SERVICES_ID); return }
-        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (!notifyAllowed(context)) return
         val intent = PendingIntent.getActivity(
             context, SERVICES_ID,
             Intent(context, MainActivity::class.java).putExtra(EXTRA_SERVICES, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -334,7 +343,7 @@ object Notify {
 
     /** A service crashed for good. The button opens a new chat with the request to fix it, ready to send ([fixRequest]). */
     fun serviceFailed(context: Context, s: SvcEntry, reason: String?) {
-        if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (!notifyAllowed(context)) return
         fun to(code: Int, fill: Intent.() -> Unit) = PendingIntent.getActivity(
             context, code, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK).apply(fill),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -367,7 +376,7 @@ object Notify {
     /** A new session opens in its own bubble, already expanded. Each session has its own bubble. */
     @androidx.annotation.RequiresApi(30)
     fun openBubble(context: Context, session: String, harness: String?, path: String? = null) {
-        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (!notifyAllowed(context)) return
         val s = (context.applicationContext as App).mttyd.sessions.value.firstOrNull { it.name == session }
             ?: Session(session, path.orEmpty(), harness.orEmpty(), "", busy = false, mode = null, prompt = null, login = null)
         context.getSystemService(NotificationManager::class.java).notify(session.hashCode(), quietBubble(context, s, ChatStatus.Idle, expand = true))
@@ -396,7 +405,7 @@ object Notify {
      */
     @androidx.annotation.RequiresApi(30)
     fun showBackgroundBubbles(context: Context, sessions: List<Session>) {
-        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (!notifyAllowed(context)) return
         val nm = context.getSystemService(NotificationManager::class.java)
         val unread = (context.applicationContext as App).unread.sessions.value
         sessions.filter { it.window != "shell" }.forEach { s ->
@@ -469,9 +478,12 @@ object Notify {
         return PendingIntent.getBroadcast(context, session.hashCode() * 31 + code, intent, flags)
     }
 
+    /** The most characters of a command in an alert. */
+    private const val ALERT_DETAIL = 300
+
     /** One notification for each session: a new alert replaces the last one. [s]: the session, null when the list does not have it yet. */
     fun alert(context: Context, a: Event.Alert, s: Session?) {
-        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (!notifyAllowed(context)) return
         // The chat is the sender, by its title. The agent and the folder are the sub text.
         val prompt = s?.prompt
         val waiting = a.kind == "waiting"
@@ -482,9 +494,11 @@ object Notify {
         val options = a.options.ifEmpty { prompt?.options.orEmpty() }
         val requestId = a.id ?: prompt?.id
         val permission = waiting && tool != null && a.title.endsWith("Allow $tool?")
+        // A command too long for the shade gets no buttons here: the user must see all of what they allow, in the chat.
+        val cut = permission && detail.trim().length > ALERT_DETAIL
         // The same plain words as the card in the chat, then the command itself. A done alert shows the reply: the user reads and answers it from the shade.
         val body = when {
-            permission -> askPhrase((a.agent ?: prompt?.agent)?.let { "$it, a helper of $agent," } ?: agent, tool!!, detail) + detail.trim().let { if (it.isEmpty()) "" else "\n${it.take(300)}" }
+            permission -> askPhrase((a.agent ?: prompt?.agent)?.let { "$it, a helper of $agent," } ?: agent, tool!!, detail) + detail.trim().let { if (it.isEmpty()) "" else "\n${it.take(ALERT_DETAIL)}" + if (cut) "…\nOpen the chat to see all of it and answer." else "" }
             waiting -> listOf(a.title, detail).filter { it.isNotBlank() }.joinToString("\n").ifBlank { "Needs your answer" }
             status == ChatStatus.Failed -> a.reply?.let { "Stopped with an error\n$it" } ?: "Stopped with an error"
             else -> a.reply ?: "Done"
@@ -500,7 +514,7 @@ object Notify {
             .setStyle(Notification.BigTextStyle().bigText(body))
             .addExtras(android.os.Bundle().apply { putString(STATE, status.name + if (waiting) requestId.orEmpty() else "") })
         // The first and the last answer of a question (the rest are in the app). A typed reply only where text is an answer: not on an approval.
-        if (waiting) listOf(0, options.lastIndex).filter { it >= 0 && !isTypedOption(options[it]) }.distinct().forEach { i ->
+        if (waiting && !cut) listOf(0, options.lastIndex).filter { it >= 0 && !isTypedOption(options[it]) }.distinct().forEach { i ->
             b.addAction(Notification.Action.Builder(null, askLabel(options[i]).take(24), receiver(context, a.session, ACTION_ANSWER, i + 1, extra = i, requestId = requestId)).build())
         }
         if (!permission) b.addAction(

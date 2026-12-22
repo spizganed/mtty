@@ -71,7 +71,7 @@ import java.time.format.DateTimeFormatter
  * screen shows the same job. Only one job runs at a time.
  */
 internal object BackupJob {
-    data class State(val busy: Boolean = false, val text: String? = null, val failed: Boolean = false, val restored: Boolean = false, val canCancel: Boolean = false)
+    data class State(val busy: Boolean = false, val text: String? = null, val failed: Boolean = false, val canCancel: Boolean = false)
 
     val state = MutableStateFlow(State())
     @Volatile private var cancel = false
@@ -83,7 +83,7 @@ internal object BackupJob {
         state.value = State(busy = true, text = label, canCancel = canCancel)
         app.scope.launch {
             state.value = try {
-                State(text = withContext(Dispatchers.IO) { work() }, restored = state.value.restored)
+                State(text = withContext(Dispatchers.IO) { work() })
             } catch (e: Exception) {
                 if (cancel) State(text = "Cancelled. No file was kept.")
                 else { Logs.e("Backup", label, e); State(text = e.message ?: e.toString(), failed = true) }
@@ -96,8 +96,6 @@ internal object BackupJob {
         if (cancel) throw IOException("Cancelled.")
         state.update { it.copy(text = text) }
     }
-
-    fun markRestored() { state.update { it.copy(restored = true) } }
 
     fun cancel() { cancel = true }
 }
@@ -180,6 +178,11 @@ internal fun BackupSettings() {
     fun backUpToCloud(secret: CharArray?) {
         BackupJob.start(app, "Writing the backup", canCancel = true) { CloudBackup.backUpNow(context, secret) { BackupJob.progress(it) } }
     }
+    /** Just before a restore writes. An install writes the same folders. */
+    fun stopForRestore() {
+        if (userland.running.value) throw IOException("Wait until the install ends, then restore.")
+        app.stopLinux()
+    }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val after = backUpAfterPick
         backUpAfterPick = false
@@ -229,7 +232,8 @@ internal fun BackupSettings() {
         } else {
             row { UiActionRow("Back Up Now", icon = Icons.Rounded.Save, enabled = distro != null) { start() } }
         }
-        if (job.restored) {
+        // After a restore, also after one that failed while it wrote.
+        if (!job.busy && userland.halted) {
             row { UiActionRow("Restart App", icon = Icons.Rounded.RestartAlt) { restartApp(context) } }
         }
     }
@@ -338,21 +342,17 @@ internal fun BackupSettings() {
                     restoreUri = null
                     if (kind == RestoreKind.Small) BackupJob.start(app, "Restoring the small backup") {
                         val d = distro ?: error("Install a Linux system first, then restore the small backup.")
-                        val warn = context.contentResolver.openInputStream(uri)!!.use { SmallBackup.restore(context, d, it) { userland.stopAll() } }
-                        BackupJob.markRestored()
+                        val warn = SmallBackup.restore(context, d, { context.contentResolver.openInputStream(uri)!! }) { stopForRestore() }
                         "Restored. Start the app again." + (warn?.let { " $it" } ?: "")
                     } else BackupJob.start(app, "Checking the backup") {
                         val secret = if (kind == RestoreKind.Plain) CharArray(0) else Backup.passphraseFor({ context.contentResolver.openInputStream(uri)!! }, typedPass)
                         val warn = try {
-                            context.contentResolver.openInputStream(uri)!!.use { input ->
-                                Backup.import(context, distro, input, secret, beforeWrite = { userland.stopAll() }) { BackupJob.progress("Restoring · ${mb(it)}") }
-                            }
+                            Backup.import(context, distro, { context.contentResolver.openInputStream(uri)!! }, secret, beforeWrite = { stopForRestore() }) { pass, n -> BackupJob.progress("$pass · ${mb(n)}") }
                         } catch (e: IOException) {
                             // A wrong passphrase changes nothing on the phone: the dialog opens again for a new try.
                             if (e.message?.startsWith("Wrong passphrase") == true) withContext(Dispatchers.Main) { restoreError = e.message; restorePass = typedPass; restoreKind = kind; restoreUri = uri }
                             throw e
                         }
-                        BackupJob.markRestored()
                         "Restored. Start the app again." + (warn?.let { " $it" } ?: "")
                     }
                 })
