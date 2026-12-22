@@ -87,6 +87,8 @@ fun UiChat(
     mttyd: Mttyd, state: SessionScreenState, snackbar: androidx.compose.material3.SnackbarHostState? = null,
     onTerminal: () -> Unit = {}, onOpenApp: (() -> Unit)? = null, onClosed: () -> Unit = {},
     onSwitch: ((String, Boolean) -> Unit)? = null, onAccounts: (() -> Unit)? = null,
+    /** A new chat starts from this one (a move to another agent, a summary): the app opens it when it shows up. */
+    onStarted: () -> Unit = {},
     /** The room of the bottom bar of the app under the message box (0: no bar, as in a bubble). */
     bottomBarHeight: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
@@ -103,9 +105,16 @@ fun UiChat(
     SeenEffect(name.takeIf { attached == name })
     // A short reset with no rows (a new link, a status write) keeps the old rows (steadyItems). Keyed by the chat: a switch
     // never holds the rows of the chat before. UiChatRows shows these rows for the chat in front.
-    val items = androidx.compose.runtime.key(name) { steadyItems(if (attached == name) live else kept) }
+    val rows = androidx.compose.runtime.key(name) { steadyItems(if (attached == name) live else kept) }
     val sessions by mttyd.sessions.collectAsState()
     val session = sessions.firstOrNull { it.name == name }
+    KeepDraft(state, session?.chat)
+    // The state of the chat and its rows come in separate messages: the chat counts as idle after a moment, and at once when it opens idle.
+    val idleNow = session != null && !session.busy && session.prompt == null
+    var idle by remember(name) { mutableStateOf(idleNow) }
+    LaunchedEffect(name, idleNow) { if (idleNow) kotlinx.coroutines.delay(IDLE_AFTER_MS); idle = idleNow }
+    val helpersNow = session?.helpers ?: 0
+    val items = remember(rows, idle && idleNow, helpersNow) { stoppedCalls(rows, idle && idleNow, helpersNow) }
     // [onSwitch] (the main app only; a bubble has its own row of bubbles): go to another open chat. The Boolean is true for the
     // chat before this one, so the push slides back. Shells have no chat: they are not in the order. The order is that of mttyd.
     // The tabs: every open session. A shell tab opens its terminal (the caller of onSwitch).
@@ -113,18 +122,12 @@ fun UiChat(
     // The draft, the files, the scroll place and the open subagent live in the session state: a re-host keeps them.
     var subagentOpen by state::subagentOpen
     fun switchTo(target: Session) { if (target.name != name) onSwitch?.invoke(target.name, sessions.indexOf(target) < here) }
-    // A move to another agent (the chat sheet): the new chat starts with this chat as its first message. When it shows in the
-    // list, the screen goes to it.
-    var movedFrom by remember { mutableStateOf<Set<String>?>(null) }
-    LaunchedEffect(sessions, movedFrom) {
-        val old = movedFrom ?: return@LaunchedEffect
-        sessions.firstOrNull { it.name !in old && it.window != "shell" }?.let { movedFrom = null; switchTo(it) }
-    }
+    // A move to another agent (the chat sheet): the new chat starts with this chat as its first message.
     val moveContext = androidx.compose.ui.platform.LocalContext.current
     val moveLaunch = remember { LaunchPrefs(moveContext.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)) }
     fun moveTo(harness: String, items: List<ChatItem>) {
         val s = session ?: return
-        movedFrom = sessions.map { it.name }.toSet()
+        onStarted()
         mttyd.send(
             "new", "cwd" to s.path, "harness" to harness, "text" to handoffPrompt(agentLabel(s.window), items),
             *(if (moveLaunch.headlessFor(harness)) arrayOf("headless" to true) else emptyArray()),
@@ -167,6 +170,7 @@ fun UiChat(
     val reducedMotion = Motion.reduced()
     // LocalOpenImage and LocalUriHandler are static locals: a new value composes all of the content again. Both stay one object.
     val openImage = remember { { src: String -> viewing = src } }
+    val openHelper = remember(state) { { t: ChatItem.Tool -> state.subagentOpen = t } }
     val canSummarize = session != null && items.any { it is ChatItem.User || (it is ChatItem.Reply && it.text.isNotBlank()) }
     val summarize: (() -> Unit)? = if (canSummarize) { { moveTo(session.window, items) } } else null
     // The menu drawer: the sessions button of the bar and a swipe to the right on the chat open it (drawerSwipe). A bubble has no
@@ -176,7 +180,7 @@ fun UiChat(
     if (subagentOpen != null) CoversBottomBar()
     Box(Modifier.fillMaxSize()) {
     // A path in a reply opens the file viewer (rememberFileLinks).
-    CompositionLocalProvider(LocalMttyd provides mttyd, LocalOpenImage provides openImage, androidx.compose.ui.platform.LocalUriHandler provides rememberFileLinks(mttyd, session?.path), LocalDrawerOpen provides drawerOpen) {
+    CompositionLocalProvider(LocalMttyd provides mttyd, LocalOpenImage provides openImage, LocalOpenHelper provides openHelper, androidx.compose.ui.platform.LocalUriHandler provides rememberFileLinks(mttyd, session?.path), LocalDrawerOpen provides drawerOpen) {
     // The keyboard shrinks the whole screen, so the height of the bars does not change while it opens.
     Box(Modifier.fillMaxSize().background(p.content).imePadding().drawerSwipe(enabled = onSwitch != null) { drawerOpen.value = true }) {
         // The helpers of this chat: native subagents and the agents of mtty-delegate.
@@ -386,7 +390,7 @@ fun UiChat(
                     coldResume = null
                     val s = session ?: return@ColdCacheDialog
                     val text = (listOf(c.text) + c.files.map { "@$it" }).filter { it.isNotBlank() }.joinToString(" ")
-                    movedFrom = sessions.map { it.name }.toSet()
+                    onStarted()
                     mttyd.send("new", "cwd" to s.path, "harness" to s.window, "text" to text, *(if (moveLaunch.headlessFor(s.window)) arrayOf("headless" to true) else emptyArray()))
                     state.draft = ""; attachments.clear()
                 },

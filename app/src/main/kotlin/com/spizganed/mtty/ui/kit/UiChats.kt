@@ -50,7 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -76,11 +76,12 @@ private val CONTINUE_AGENTS = listOf("claude", "opencode", "pi", "pimono", "code
  * letters also ask mttyd for chats whose messages hold the text.
  * An open row: a tap opens it, a swipe to the start pins it, a swipe to the end closes it, a hold opens its menu. An earlier
  * row: a tap resumes it, a hold opens its actions (Preview, Pin, Continue In, Copy Path, Hide).
- * [onStarted] runs when this page starts a new chat ("Continue with"): the home opens it when it shows up.
+ * [onStarted] runs when this page starts a new chat ("Continue with"): the home opens it when it shows up. [starting]: a start waits
+ * for mttyd, so the start buttons take no second tap.
  */
 @Composable
 fun UiChatList(
-    mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit, onOpen: (String) -> Unit, onResume: (HistoryEntry) -> Unit, onStarted: () -> Unit,
+    mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit, onOpen: (String) -> Unit, onResume: (HistoryEntry) -> Unit, onStarted: () -> Unit, starting: Boolean = false,
     snackbar: androidx.compose.material3.SnackbarHostState? = null,
     bottomBarHeight: Dp = 0.dp,
 ) {
@@ -174,7 +175,7 @@ fun UiChatList(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (preset != null) {
-                        UiButton("New in ${folderName(preset.cwd) ?: "/"}", icon = Icons.Rounded.Add, prominent = true, small = true, copy = false) {
+                        UiButton("New in ${folderName(preset.cwd) ?: "/"}", icon = Icons.Rounded.Add, prominent = true, small = true, enabled = !starting, copy = false) {
                             mttyd.send("new", "cwd" to preset.cwd, "harness" to preset.harness, "model" to preset.model, "effort" to preset.effort, *launch.fields(),
                                 *(if (launch.headlessFor(preset.harness)) arrayOf("headless" to true) else emptyArray()))
                             onStarted()
@@ -183,11 +184,12 @@ fun UiChatList(
                         UiButton("New Chat", icon = Icons.Rounded.Add, prominent = true, small = true) { nav.newChat() }
                     }
                     if (last != null) {
-                        UiButton("Last Chat", icon = Icons.Rounded.PlayArrow, small = true) { onResume(last) }
+                        UiButton("Last Chat", icon = Icons.Rounded.PlayArrow, small = true, enabled = !starting) { onResume(last) }
                     }
                     if (nav != null) {
-                        UiButton("Shell", icon = Icons.Rounded.Terminal, small = true) { nav.newShell() }
+                        UiButton("Shell", icon = Icons.Rounded.Terminal, small = true, enabled = !starting) { nav.newShell() }
                     }
+                    if (starting) UiSpinner()
                 }
             }
             historyItems(search, history, cq.text, limit, p, onMore = { limit += HISTORY_PAGE }, onResume = onResume, onHold = { held = it }, pinned = pins, openHits = live.isNotEmpty(),
@@ -235,10 +237,14 @@ private fun SessionRow(
     val p = uiPaletteOf()
     val shape = RoundedCornerShape(UiTokens.fieldRadius)
     val view = androidx.compose.ui.platform.LocalView.current
-    val swipe = rememberSwipeToDismissBoxState(positionalThreshold = { it * 0.25f }, confirmValueChange = {
-        if (it != SwipeToDismissBoxValue.Settled) Haptic.threshold(view)
-        true
-    })
+    // Plain remember: rememberSwipeToDismissBoxState saves the swiped state, and a row that comes back (Wake, Unpin) ran its action again.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val swipe = remember {
+        SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, density, confirmValueChange = {
+            if (it != SwipeToDismissBoxValue.Settled) Haptic.threshold(view)
+            true
+        }, positionalThreshold = { it * 0.25f })
+    }
     LaunchedEffect(swipe.currentValue) {
         when (swipe.currentValue) {
             SwipeToDismissBoxValue.EndToStart -> { onClose(); kotlinx.coroutines.delay(2000); swipe.reset() }

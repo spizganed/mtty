@@ -114,11 +114,11 @@ object Combo {
     private const val PLAIN = "`1234567890-=[]\\;',./"
     private const val SHIFTED = "~!@#$%^&*()_+{}|:\"<>?"
 
-    /** The bytes of the combo for the program in the terminal, or null when the combo is not valid. */
-    fun encode(t: com.spizganed.mtty.term.TermCore, combo: String): String? {
+    /** The bytes of the combo for the program in the terminal, or null when the combo is not valid. [latched]: the modifiers that the keys row holds. */
+    fun encode(t: com.spizganed.mtty.term.TermCore, combo: String, latched: Int = 0): String? {
         val parts = combo.split('+')
         val base = parts.last()
-        var mods = 0
+        var mods = latched
         parts.dropLast(1).forEach {
             mods = mods or when (it) {
                 "ctrl" -> com.spizganed.mtty.term.Keys.CTRL; "alt" -> com.spizganed.mtty.term.Keys.ALT; "shift" -> com.spizganed.mtty.term.Keys.SHIFT; else -> 0
@@ -172,15 +172,19 @@ fun keyBytes(send: String): ByteArray {
 /** The keys a phone keyboard lacks: two rows of 8, like a PC keyboard. */
 val DEFAULT_KEYS = listOf(
     KeyDef("Esc", "\\e"), KeyDef("Tab", "\\t"), KeyDef("⇧Tab", "\\e[Z"), KeyDef("Ctrl", latch = "ctrl"),
-    KeyDef("Alt", latch = "alt"), KeyDef("^C", "^C"), KeyDef("↑", "\\e[A"), KeyDef("⏎", "\\r"),
+    KeyDef("Alt", latch = "alt"), KeyDef("^C", "^C"), KeyDef("↑", combo = "up"), KeyDef("⏎", "\\r"),
     KeyDef("Home", combo = "home"), KeyDef("End", combo = "end"), KeyDef("PgUp", combo = "pgup"), KeyDef("PgDn", combo = "pgdn"),
-    KeyDef("|", "|"), KeyDef("←", "\\e[D"), KeyDef("↓", "\\e[B"), KeyDef("→", "\\e[C"),
+    KeyDef("|", "|"), KeyDef("←", combo = "left"), KeyDef("↓", combo = "down"), KeyDef("→", combo = "right"),
 )
+
+/** An arrow as raw text (a row saved by an older version, or a text key) as its combo: a full screen program reads another sequence than a shell. */
+private val ARROWS = mapOf("\\e[A" to "up", "\\e[B" to "down", "\\e[C" to "right", "\\e[D" to "left")
+internal fun KeyDef.arrowAsCombo() = ARROWS[send]?.let { KeyDef(label, combo = it) } ?: this
 
 /** Keys that repeat while held: the arrows, Tab, Shift+Tab, Del and the page keys. Ctrl, Alt, Esc, Enter and symbols do not. */
 fun KeyDef.repeats() = send in REPEAT_SENDS || combo in REPEAT_COMBOS
-private val REPEAT_SENDS = setOf("\\e[A", "\\e[B", "\\e[C", "\\e[D", "\\t", "\\e[Z")
-private val REPEAT_COMBOS = setOf("pgup", "pgdn", "delete")
+private val REPEAT_SENDS = setOf("\\t", "\\e[Z")
+private val REPEAT_COMBOS = setOf("up", "down", "left", "right", "pgup", "pgdn", "delete")
 const val KEY_REPEAT_DELAY = 400L
 const val KEY_REPEAT_EVERY = 50L
 
@@ -221,13 +225,13 @@ class KeysPrefs(private val prefs: SharedPreferences) {
     private fun load(): List<KeyDef> = Logs.tryLog("Keys", "read of the saved keys row") {
         val a = JSONArray(prefs.getString(KEYS, null) ?: return@tryLog null)
         (0 until a.length()).map { i ->
-            a.getJSONObject(i).let { o -> KeyDef(o.getString("label"), o.optString("send"), o.optString("latch").ifEmpty { null }, o.optString("combo").ifEmpty { null }) }
+            a.getJSONObject(i).let { o -> KeyDef(o.getString("label"), o.optString("send"), o.optString("latch").ifEmpty { null }, o.optString("combo").ifEmpty { null }) }.arrowAsCombo()
         }
     }?.distinct()?.takeIf { it.isNotEmpty() } ?: DEFAULT_KEYS
 
     fun set(all: List<KeyDef>) {
         // Each key once: the editor grid tells the tiles apart by the key.
-        val list = all.distinct().take(MAX_KEYS)
+        val list = all.map { it.arrowAsCombo() }.distinct().take(MAX_KEYS)
         keys.value = list
         val a = JSONArray()
         list.forEach { a.put(JSONObject().put("label", it.label).put("send", it.send).put("latch", it.latch ?: "").put("combo", it.combo ?: "")) }

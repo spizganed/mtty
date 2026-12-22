@@ -561,6 +561,30 @@ internal val LocalCardWidth = androidx.compose.runtime.compositionLocalOf { 0.94
 /** A tool call runs: it has no result yet, or its result is the live output of a command that runs now (not a subagent). */
 internal fun toolRunning(t: ChatItem.Tool) = t.result == null || (t.running && !t.subagent)
 
+/** The result of a call whose process ended first. */
+internal const val STOPPED_RESULT = "Stopped before it ended."
+
+/** Ours: a chat is idle, and a call with no result is old, only after this time: the state and the rows come in separate messages. */
+internal const val IDLE_AFTER_MS = 3_000L
+
+/**
+ * [items] where each call that gets no result any more is stopped: Android killed the agent, or its process died. A tool call is over
+ * when the chat is [idle] or a later message of the user is there; a helper only when none of the [helpers] of the chat works.
+ */
+internal fun stoppedCalls(items: List<ChatItem>, idle: Boolean, helpers: Int, now: Long = System.currentTimeMillis()): List<ChatItem> {
+    val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
+    val lastUser = items.indexOfLast { it is ChatItem.User && !it.id.startsWith(PENDING) }
+    fun over(i: Int, t: ChatItem.Tool): Boolean {
+        if (!(if (t.subagent) helpers == 0 && subagentWorking(t, ended) else toolRunning(t))) return false
+        return (idle && now - (t.ts ?: 0L) >= IDLE_AFTER_MS) || (i < lastUser && (t.result == null || !t.subagent))
+    }
+    return items.mapIndexed { i, item ->
+        if (item !is ChatItem.Tool || !over(i, item)) item
+        // The live output of a command stays; the first answer of a background helper ("launched") says nothing.
+        else item.copy(result = listOfNotNull(item.result.takeIf { !item.subagent }, STOPPED_RESULT).joinToString("\n"), running = false, error = true)
+    }
+}
+
 /** One step of the checklist of an agent: [status] is pending, in_progress or completed. */
 internal data class PlanStep(val text: String, val status: String)
 

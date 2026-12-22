@@ -36,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -158,10 +160,23 @@ private fun List<KeyValue>.toJson(): JSONObject = JSONObject().also { o ->
 internal fun McpEditPage(mttyd: Mttyd, harness: String, name: String, onDone: () -> Unit) {
     LaunchedEffect(harness) { mttyd.listMcp(harness) }
     val all by mttyd.mcpServers.collectAsState()
-    val s = all?.takeIf { it.harness == harness }
+    val answer = all?.takeIf { it.harness == harness }
+    // The last list stays while a change waits for its answer: the form must not close under the user.
+    var s by remember(harness) { mutableStateOf(answer) }
+    if (answer != null) s = answer
+    // A save or a remove leaves the page only when mttyd took it. Else the reason shows and the form keeps its text.
+    var sending by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf<String?>(null) }
+    fun change(send: () -> Unit) { refused = null; mttyd.mcpServers.value = null; sending = true; send() }
+    LaunchedEffect(sending) {
+        if (!sending) return@LaunchedEffect
+        val error = mttyd.mcpServers.filterNotNull().first { it.harness == harness }.error
+        if (error == null) onDone() else { refused = error; sending = false }
+    }
+    LaunchedEffect(mttyd) { mttyd.events.collect { if (sending && it is Event.Failed) { refused = it.error; sending = false } } }
     if (s == null && name.isNotEmpty()) { UiSkeletonRows(); return }
     val old = s?.servers?.firstOrNull { it.name == name }
-    if (name.isNotEmpty() && old == null) { UiNote("This server is gone."); return }
+    if (name.isNotEmpty() && old == null && !sending) { UiNote("This server is gone."); return }
     if (old?.builtin == true) { UiNote("${old.name} is part of mtty. It cannot be changed here."); return }
 
     var newName by rememberSaveable(name) { mutableStateOf(name) }
@@ -211,20 +226,20 @@ internal fun McpEditPage(mttyd: Mttyd, harness: String, name: String, onDone: ()
         KeyValueEditor("Headers", "Add Header", "Name", headers)
     }
     if (tried && (nameBad || targetBad)) UiNote(if (nameBad) "Enter a name." else if (local) "Enter the command." else "Enter the address.", error = true)
-    UiButton("Save", Modifier.fillMaxWidth(), prominent = true, small = true) {
+    refused?.let { UiNote(it, error = true) }
+    UiButton(if (sending) "Saving" else "Save", Modifier.fillMaxWidth(), prominent = true, small = true, enabled = !sending) {
         tried = true
         if (nameBad || targetBad) return@UiButton
-        mttyd.saveMcp(
+        change { mttyd.saveMcp(
             harness, "name" to newName, "oldName" to name.takeIf { it.isNotEmpty() && it != newName }, "transport" to transport, "enabled" to (old?.enabled ?: true),
             *(if (local) arrayOf("command" to command, "args" to JSONArray(args.lines().map { it.trim() }.filter { it.isNotEmpty() }), "env" to env.toJson())
             else arrayOf("url" to url, "headers" to headers.toJson())),
-        )
-        onDone()
+        ) }
     }
     if (old != null) UiGroup { row { UiActionRow("Remove Server", icon = Icons.Rounded.Delete, destructive = true) { removing = true } } }
     if (removing) UiAlert(
         { removing = false }, { Text("Remove ${old?.name}?") }, { Text("The agent loses its tools. Its saved keys and values are deleted.") },
-        { UiAlertButton("Remove", destructive = true, main = true) { mttyd.removeMcp(harness, name); removing = false; onDone() } },
+        { UiAlertButton("Remove", destructive = true, main = true) { removing = false; change { mttyd.removeMcp(harness, name) } } },
         { UiAlertButton("Cancel") { removing = false } },
     )
 }

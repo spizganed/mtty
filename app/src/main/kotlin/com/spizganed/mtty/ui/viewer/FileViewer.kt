@@ -302,7 +302,8 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
         value = next
     }
     LaunchedEffect(saved) {
-        if (editing && saving && saved?.first == f.path) {
+        // The answer names the real file, which has another path behind a link. Only one save runs at a time ([startEdit] clears the last answer).
+        if (editing && saving && saved != null) {
             saving = false
             mttyd.send("cat", "path" to f.path) // the viewer shows the saved text
             editing = false

@@ -743,7 +743,7 @@ internal fun UiShell(
     onTerminal: (String) -> Unit, onDesktop: () -> Unit,
     onSettings: (String) -> Unit,
     window: SessionWindow, snackbar: androidx.compose.material3.SnackbarHostState,
-    newChatState: androidx.compose.runtime.MutableState<Boolean>, opening: androidx.compose.runtime.MutableState<Set<String>?>,
+    newChatState: androidx.compose.runtime.MutableState<Boolean>, opening: androidx.compose.runtime.MutableState<Boolean>, onStarted: () -> Unit,
     resuming: androidx.compose.runtime.MutableState<HistoryEntry?>,
     servers: @Composable (openMenu: () -> Unit, bottomBarHeight: Dp, onSubpage: (Boolean) -> Unit) -> Unit,
     settings: @Composable (menu: () -> Unit) -> Unit,
@@ -780,20 +780,21 @@ internal fun UiShell(
     val known by mttyd.sessionsKnown.collectAsState()
     SessionGoneEffect(mttyd, chat) { chat?.let(nav::closed) }
     // After "Start" or a resume the new session shows up in the list: open its chat as soon as it does.
-    var before by opening
+    var waiting by opening
     // A shell and an agent in a terminal window have no chat: they open in the terminal (the terminal screen). A chat-only agent
     // opens its chat.
     val noChat = { s: Session? -> s != null && !s.headless }
     // New Chat stays on screen until its session opens: then it turns into the chat ([UiNewChat], StartingChat).
     fun open(s: Session) { if (noChat(s)) onTerminal(s.name) else { mttyd.attach(s.name); onChat(s.name) }; newChat = false }
-    LaunchedEffect(sessions, before) {
-        val old = before ?: return@LaunchedEffect
-        sessions.firstOrNull { it.name !in old }?.let { before = null; open(it) }
+    // The session is the one that mttyd names in `created`: other sessions can come into the list in the wait.
+    val created by mttyd.newSession.collectAsState()
+    LaunchedEffect(sessions, created, waiting) {
+        if (waiting) sessions.firstOrNull { it.name == created }?.let { waiting = false; open(it) }
     }
-    // If mttyd drops/restarts or reports an error while waiting for a new session, clear [before] so a restored session does not hijack the screen.
+    // mttyd dropped or reported an error: the start failed.
     val linkUp by mttyd.connected.collectAsState()
-    LaunchedEffect(linkUp) { if (!linkUp && before != null) before = null }
-    LaunchedEffect(Unit) { mttyd.events.collect { if (it is Event.Failed && before != null) before = null } }
+    LaunchedEffect(linkUp) { if (!linkUp) waiting = false }
+    LaunchedEffect(Unit) { mttyd.events.collect { if (it is Event.Failed) waiting = false } }
     // A run that never ran a turn opens read only with its error (T-29).
     var failedRun by remember { mutableStateOf<HistoryEntry?>(null) }
     val resume: (HistoryEntry) -> Unit = resume@{ e ->
@@ -808,7 +809,7 @@ internal fun UiShell(
     // An earlier chat that the menu drawer resumes (SessionNav.resume), from any screen.
     LaunchedEffect(resuming.value) { resuming.value?.let { resuming.value = null; resume(it) } }
     fun resumeNow(e: HistoryEntry) {
-        before = sessions.map { it.name }.toSet()
+        onStarted()
         mttyd.send("new", "cwd" to e.cwd, "harness" to e.harness, "resume" to e.id, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray()))
     }
     val sizeAnswer by mttyd.chatSize.collectAsState()
@@ -826,7 +827,7 @@ internal fun UiShell(
             s.tokens ?: 0,
             onFresh = {
                 bigChat = null
-                before = sessions.map { it.name }.toSet()
+                onStarted()
                 mttyd.send("new", "cwd" to e.cwd, "harness" to e.harness, *(if (launch.headlessFor(e.harness)) arrayOf("headless" to true) else emptyArray()))
             },
             onResume = { bigChat = null; resumeNow(e) },
@@ -863,8 +864,8 @@ internal fun UiShell(
                 contentKey = { if (isChat(it)) CHAT_PAGE else it },
             ) { name ->
                 // Welcome is the root: its top-left button opens the menu drawer (onCancel), never a page under it.
-                if (name == NEW_CHAT) UiNewChat(mttyd, launch, sessions.map { it.path }.toSet(), onCancel = openMenu, bottomBarHeight = bottomBarPad, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }) { before = sessions.map { it.name }.toSet() }
-                else if (name != null) androidx.compose.runtime.CompositionLocalProvider(LocalSliding provides remember { { transition.currentState == androidx.compose.animation.EnterExitState.PreEnter } }) { UiChat(mttyd, window.of(name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, bottomBarHeight = bottomBarPad, onSwitch = { other, _ ->
+                if (name == NEW_CHAT) UiNewChat(mttyd, launch, window.newChat, sessions.map { it.path }.toSet(), onCancel = openMenu, bottomBarHeight = bottomBarPad, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onStart = onStarted)
+                else if (name != null) androidx.compose.runtime.CompositionLocalProvider(LocalSliding provides remember { { transition.currentState == androidx.compose.animation.EnterExitState.PreEnter } }) { UiChat(mttyd, window.of(name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, onStarted = onStarted, bottomBarHeight = bottomBarPad, onSwitch = { other, _ ->
                     // A shell has no chat: its tab opens its terminal.
                     if (noChat(sessions.firstOrNull { it.name == other })) onTerminal(other)
                     else { Timing.start("switch:$other"); mttyd.attach(other); onChat(other) }
@@ -874,7 +875,7 @@ internal fun UiShell(
                     transitionSpec = { androidx.compose.animation.fadeIn(pageIn) togetherWith androidx.compose.animation.fadeOut(pageOut) },
                 ) { i ->
                     when (GLASS_TABS[i].id) {
-                        "chats" -> UiChatList(mttyd, onMenu = openMenu, onSettings = onSettings, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onStarted = { before = sessions.map { it.name }.toSet() }, snackbar = snackbar, bottomBarHeight = bottomBarPad)
+                        "chats" -> UiChatList(mttyd, onMenu = openMenu, onSettings = onSettings, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onStarted = onStarted, starting = waiting && created == null, snackbar = snackbar, bottomBarHeight = bottomBarPad)
                         "servers" -> servers(openMenu, bottomBarPad) { serversSubpage = it }
                         else -> settings(openMenu)
                     }

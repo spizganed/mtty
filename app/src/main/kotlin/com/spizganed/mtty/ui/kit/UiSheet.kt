@@ -33,9 +33,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -107,7 +109,7 @@ fun UiSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (expan
             Column(
                 Modifier.align(Alignment.BottomCenter)
                     .animateEnterExit(enter = slideInVertically(UiMotion.settle()) { it }, exit = slideOutVertically(UiMotion.fade(Motion.SCREEN)) { it })
-                    .padding(horizontal = Space.sm).navigationBarsPadding().padding(bottom = Space.sm)
+                    .padding(horizontal = Space.sm).statusBarsPadding().imePadding().navigationBarsPadding().padding(bottom = Space.sm)
                     // The sheet is as tall as its content, up to the detent: a short sheet leaves no empty glass (the user asked).
                     .fillMaxWidth().heightIn(max = height).animateContentSize(UiMotion.settle())
                     .clip(shape).background(ground).border(UiTokens.sheetBorderWidth, edge, shape),

@@ -387,11 +387,11 @@ private fun ServiceEditScreen(
         portNum in usedPorts -> "${usedPorts[portNum]} uses this port already."
         else -> null
     }
-    val badEnv = env.lines().filter { it.isNotBlank() && it.indexOf('=') <= 0 }
+    val badEnv = env.lines().filter { it.isNotBlank() && !ServicesToml.ENV_NAME.matches(it.substringBefore('=', "").trim()) }
     val why = when {
         command.isBlank() -> "Type the command."
         portError != null -> portError
-        badEnv.isNotEmpty() -> "Each environment line is NAME=value: ${badEnv.first().take(30)}"
+        badEnv.isNotEmpty() -> "Each environment line is NAME=value, the name with only letters, digits and _: ${badEnv.first().take(30)}"
         else -> null
     }
     fun save() = onSave(s.copy(id = id, label = label.ifBlank { id }, command = command.trim(), cwd = cwd.ifBlank { "/root" }, port = portNum, autostart = autostart, restart = restart, env = parseEnv(env)))
@@ -423,10 +423,8 @@ private fun ServiceEditScreen(
     }
 }
 
-private fun slug(name: String): String {
-    val s = name.lowercase().map { if (it.isLetterOrDigit()) it else '-' }.joinToString("").trim('-').replace(Regex("-+"), "-")
-    return s.ifBlank { "service" }.take(40)
-}
+/** The id of a new service from its name: only what a section name of services.toml can hold, with room for a "-2" (40 characters at most). */
+internal fun slug(name: String): String = name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(36).trimEnd('-').ifEmpty { "service" }
 
 private fun parseEnv(text: String): Map<String, String> = text.lines().mapNotNull { line ->
     val i = line.indexOf('=')

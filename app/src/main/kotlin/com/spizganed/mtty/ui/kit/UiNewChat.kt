@@ -80,12 +80,12 @@ import androidx.compose.ui.unit.dp
 /**
  * New chat in the Glass style, a full screen (a push over the pages, like a chat). It has these choices:
  * the agent, the Claude Code account, the folder with its branch, the model, the effort and the permission mode. The screen opens
- * with the choices of the last chat. [onStart] runs after the message is sent. The Folder group also clones a repo, finds repos, and
+ * with the choices of the last chat. [draft] holds the message box: it stays while another screen shows. [onStart] runs after the message is sent. The Folder group also clones a repo, finds repos, and
  * (hold a folder) moves it to the trash or takes a saved folder off the list. A Go plan model of OpenCode asks for the Go key first.
  */
 @Composable
 fun UiNewChat(
-    mttyd: Mttyd, launch: LaunchPrefs, busyPaths: Set<String>, onCancel: () -> Unit,
+    mttyd: Mttyd, launch: LaunchPrefs, draft: SessionScreenState, busyPaths: Set<String>, onCancel: () -> Unit,
     bottomBarHeight: Dp = 0.dp,
     onOpen: (String) -> Unit = {},
     onStart: () -> Unit,
@@ -175,10 +175,11 @@ fun UiNewChat(
     // The home screen (after the Claude app): a greeting, Quick Start, and a message box with pills for the folder, the agent
     // and the model. [sheet]: the picker that is open.
     var sheet by remember { mutableStateOf<String?>(null) }
-    var firstText by remember { mutableStateOf("") }
+    var firstText by draft::draft
+    KeepDraft(draft, NEW_CHAT_DRAFT)
     // The files of the first message: paths from `uploaded` (tagged "new", so no open chat takes them). [uploading]: files on
     // their way; Start waits for them, so no file is left out of the `new`.
-    val firstFiles = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    val firstFiles = draft.attachments
     var uploading by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         mttyd.events.collect { e ->
@@ -227,7 +228,27 @@ fun UiNewChat(
             if (mttyd.firstMessage?.session == null) mttyd.firstMessage = null
         }
     }
+    // Starts the chat with what is in the message box. One start at a time: the buttons stay on screen for a moment after a tap.
+    fun start(real: String, vararg fields: Pair<String, Any?>) {
+        val text = firstText.trim()
+        val files = firstFiles.toList()
+        mttyd.send(
+            "new", "harness" to real, *fields, *launch.fields(),
+            *(if (launch.headlessFor(real)) arrayOf("headless" to true) else emptyArray()),
+            // The first message of the home screen goes in with the start (the same field as Continue With Another Agent),
+            // with its files: mttyd sends both as one message when the agent is ready.
+            *(text.takeIf { it.isNotEmpty() }?.let { arrayOf("text" to it) } ?: emptyArray()),
+            *(if (files.isNotEmpty()) arrayOf("files" to org.json.JSONArray(files)) else emptyArray()),
+        )
+        // The bubble as the chat shows a sent message (UiComposer): the words, "@path" for each file that is no image, the pictures.
+        val images = files.filter { GLASS_IMAGE.containsMatchIn(it) }
+        val shown = (listOf(text) + files.filterNot { GLASS_IMAGE.containsMatchIn(it) }.map { "@$it" }).filter { it.isNotBlank() }.joinToString(" ")
+        starting = shown; startingImages = images; firstText = ""; firstFiles.clear()
+        mttyd.firstMessage = if (shown.isNotEmpty() || images.isNotEmpty()) Mttyd.FirstMessage(shown, images) else null
+        onStart()
+    }
     fun startChat(at: String?) {
+        if (starting != null) return
         Haptic.confirm(view)
         launch.saveLast(project, harness, choice.model, choice.effort, choice.modelSource)
         if (harness == "claude") launch.saveAccount(choice.account)
@@ -237,36 +258,14 @@ fun UiNewChat(
         val level = choice.effort?.takeIf { it in effortsFor(real, choice.model, models) }
         // The folder of the pick, not a worktree that a branch made: the preset starts in the project.
         cwd?.let { launch.savePreset(Preset(real, it, choice.model, source, level)) }
-        val text = firstText.trim()
-        val files = firstFiles.toList()
-        val fields = arrayOf<Pair<String, Any?>>(
-            "cwd" to at, "harness" to real, "model" to choice.model, "effort" to level, *launch.fields(),
-            *(if (launch.headlessFor(real)) arrayOf("headless" to true) else emptyArray()),
-            // The first message of the home screen goes in with the start (the same field as Continue With Another Agent),
-            // with its files: mttyd sends both as one message when the agent is ready.
-            *(text.takeIf { it.isNotEmpty() }?.let { arrayOf("text" to it) } ?: emptyArray()),
-            *(if (files.isNotEmpty()) arrayOf("files" to org.json.JSONArray(files)) else emptyArray()),
-        )
-        // A Go plan model of OpenCode needs the Go key before the first chat: ask for it, then start.
-        mttyd.send("new", *fields)
-        // The bubble as the chat shows a sent message (UiComposer): the words, "@path" for each file that is no image, the pictures.
-        val images = files.filter { GLASS_IMAGE.containsMatchIn(it) }
-        val shown = (listOf(text) + files.filterNot { GLASS_IMAGE.containsMatchIn(it) }.map { "@$it" }).filter { it.isNotBlank() }.joinToString(" ")
-        starting = shown; startingImages = images; firstText = ""; firstFiles.clear()
-        mttyd.firstMessage = if (shown.isNotEmpty() || images.isNotEmpty()) Mttyd.FirstMessage(shown, images) else null
-        onStart()
+        start(real, "cwd" to at, "model" to choice.model, "effort" to level)
     }
-    // A preset chip: the chat starts at once with its agent, folder, model and effort.
+    // A preset chip: the chat starts at once with its agent, folder, model and effort. A file on its way must come first.
     fun startPreset(pr: Preset) {
+        if (starting != null || uploading > 0) return
         Haptic.confirm(view)
         launch.saveLast(pr.cwd, if (pr.harness.startsWith("claude")) "claude" else pr.harness, pr.model, pr.effort, pr.source)
-        val fields = arrayOf<Pair<String, Any?>>(
-            "cwd" to pr.cwd, "harness" to pr.harness, "model" to pr.model, "effort" to pr.effort, *launch.fields(),
-            *(if (launch.headlessFor(pr.harness)) arrayOf("headless" to true) else emptyArray()),
-        )
-        mttyd.send("new", *fields)
-        starting = ""
-        onStart()
+        start(pr.harness, "cwd" to pr.cwd, "model" to pr.model, "effort" to pr.effort)
     }
     fun useBranch(how: String) {
         waitBranch = true
@@ -283,8 +282,8 @@ fun UiNewChat(
         }
     }
     // The collector lives on: it must call the newest startChat, with the agent that is picked now.
-    val start by androidx.compose.runtime.rememberUpdatedState({ at: String? -> startChat(at) })
-    LaunchedEffect(Unit) { mttyd.branchReady.collect { path -> if (waitBranch) { waitBranch = false; start(path) } } }
+    val startIn by androidx.compose.runtime.rememberUpdatedState({ at: String? -> startChat(at) })
+    LaunchedEffect(Unit) { mttyd.branchReady.collect { path -> if (waitBranch) { waitBranch = false; startIn(path) } } }
 
         val quick = presets.filter { pr -> projects.isEmpty() || pr.cwd == "/" || pr.cwd == "/sdcard" || choices.any { it.path == pr.cwd } }.take(HOME_QUICK)
         val ready = cwd != null && harness in chips && starting == null && uploading == 0

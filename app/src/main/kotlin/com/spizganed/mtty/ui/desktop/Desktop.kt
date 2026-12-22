@@ -793,9 +793,6 @@ private val NAMED_KEYSYMS = mapOf(
     "right" to 0xff53, "home" to 0xff50, "end" to 0xff57, "pgup" to 0xff55, "pgdn" to 0xff56, "insert" to 0xff63, "delete" to 0xffff, "space" to 0x20,
 ) + (1..12).associate { "f$it" to 0xffbe + it - 1 }
 
-/** The terminal sequences of the default keys, as X keys. */
-private val SEQUENCES = mapOf("\\e[A" to 0xff52, "\\e[B" to 0xff54, "\\e[C" to 0xff53, "\\e[D" to 0xff51)
-
 /** Presses [keysym] with the modifiers [mods] down. */
 private fun chord(link: DesktopLink, mods: List<Int>, keysym: Int) {
     mods.forEach { link.key(it, true) }
@@ -815,7 +812,6 @@ private fun desktopKey(link: DesktopLink, k: KeyDef) {
             val base = parts.last()
             (NAMED_KEYSYMS[base] ?: base.singleOrNull()?.code)?.let { chord(link, mods, it) }
         }
-        k.send in SEQUENCES -> link.tap(SEQUENCES.getValue(k.send))
         k.send == "\\e[Z" -> chord(link, listOf(KEY_SHIFT), RfbClient.KEY_TAB)
         else -> for (b in String(keyBytes(k.send)).codePoints().toArray()) when {
             b == 27 -> link.tap(RfbClient.KEY_ESCAPE)
@@ -833,8 +829,8 @@ internal const val KEY_SHIFT = 0xffe1
 
 /** The X key of a key of the row that stays down while the finger does (arrows, named keys, one letter); else null. */
 private fun holdKeysym(k: KeyDef): Int? {
-    if (k.latch != null || k.combo != null) return null
-    SEQUENCES[k.send]?.let { return it }
+    if (k.latch != null) return null
+    if (k.combo != null) return NAMED_KEYSYMS[k.combo]
     val cp = k.send.codePoints().toArray()
     return when {
         cp.size != 1 -> null

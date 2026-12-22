@@ -450,9 +450,10 @@ private fun Main(
     var uiChat by nav::chat
     // The first screen is the home: after the first install its empty state shows the first steps (choose agents, accounts).
     var screen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(home) }
-    // The new chat page of Glass, and the sessions before a start (the new one opens when it shows up).
+    // The new chat page of Glass, and whether a start waits for its session ([Mttyd.newSession] names it; it opens when it shows up).
     val uiNewChat = nav.newChatState
-    val uiOpening = remember { mutableStateOf<Set<String>?>(null) }
+    val uiOpening = remember { mutableStateOf(false) }
+    val onStarted = remember { { mttyd.newSession.value = null; uiOpening.value = true } }
     val uiResume = remember { mutableStateOf<HistoryEntry?>(null) }
     // Android ended the app for memory: say so once. The agents' chats are saved; the user starts them again.
     var killedNotice by remember { mutableStateOf(LowMemory.consume(appContext)) }
@@ -496,6 +497,8 @@ private fun Main(
 
     // First connect: open the first session, or ask for a new one.
     LaunchedEffect(wanted) { wanted?.let { launch.saveSession(it) } }
+    // Settings shows only with no chat and no New Chat over it.
+    val showSettings = remember { { page: String -> settingsStart = page; uiTab = GLASS_SETTINGS_TAB; uiChat = null; uiNewChat.value = false; screen = Screen.Glass } }
     // What the shared session screen asks of the app: a file, Settings, and what to show when a session ends.
     val host = remember {
         object : SessionHost {
@@ -512,7 +515,7 @@ private fun Main(
             override fun openPath(opened: Event.Opened) {
                 if (opened.dir) openSystemFiles(appContext, "linux") else { filesTarget = opened; screen = Screen.Viewer }
             }
-            override fun openSettings(page: String) { settingsStart = page; uiTab = GLASS_SETTINGS_TAB; screen = Screen.Glass }
+            override fun openSettings(page: String) = showSettings(page)
         }
     }
     SessionGoneEffect(mttyd, wanted, host::onGone)
@@ -560,17 +563,16 @@ private fun Main(
         SessionNav(
             newChat = { uiChat = null; uiNewChat.value = true; screen = Screen.Glass },
             newShell = {
-                uiOpening.value = mttyd.sessions.value.map { it.name }.toSet()
+                onStarted()
                 mttyd.send("new", "harness" to "shell", *launch.fields())
                 uiChat = null; screen = Screen.Glass
             },
-            openNew = { start -> uiOpening.value = mttyd.sessions.value.map { it.name }.toSet(); start(); screen = Screen.Glass },
+            openNew = { start -> onStarted(); start(); screen = Screen.Glass },
             page = { id -> uiChat = null; uiNewChat.value = false; uiTab = uiTabIndex(id); screen = Screen.Glass },
             // The Desktop row (Settings, Look): Settings, Advanced, Desktop starts it.
             desktop = {
                 DesktopLaunch.request.value = true
-                settingsStart = "Desktop"; uiTab = GLASS_SETTINGS_TAB
-                uiChat = null; uiNewChat.value = false; screen = Screen.Glass
+                showSettings("Desktop")
             },
             // Servers is a top tab of the Glass shell.
             services = { uiChat = null; uiNewChat.value = false; uiTab = uiTabIndex("servers"); screen = Screen.Glass },
@@ -579,7 +581,7 @@ private fun Main(
             // The Glass home resumes it: a big chat asks first, a failed run opens read only.
             resume = { e -> uiChat = null; uiNewChat.value = false; uiResume.value = e; screen = Screen.Glass },
             // The drawer tiles Scheduled and Tunnel: that Settings page, as the Desktop row.
-            settings = { page -> settingsStart = page; uiTab = GLASS_SETTINGS_TAB; uiChat = null; uiNewChat.value = false; screen = Screen.Glass },
+            settings = showSettings,
             // The Usage tile: the usage screen of the session in front, over any screen (SessionSheets).
             usage = { window.usageOpen = true },
         )
@@ -703,9 +705,9 @@ private fun Main(
                     if (s?.headless == true) sessionNav.openNew { openShellOf(mttyd, s) }
                     else { mttyd.attach(name); terminalWanted = true; screen = Screen.Main }
                 },
-                onDesktop = { settingsStart = "Desktop"; uiTab = GLASS_SETTINGS_TAB },
-                onSettings = { settingsStart = it; uiTab = GLASS_SETTINGS_TAB },
-                window = window, snackbar = snackbar, newChatState = uiNewChat, opening = uiOpening, resuming = uiResume,
+                onDesktop = { showSettings("Desktop") },
+                onSettings = showSettings,
+                window = window, snackbar = snackbar, newChatState = uiNewChat, opening = uiOpening, onStarted = onStarted, resuming = uiResume,
                 servers = { menu, bottomPad, onSubpage -> ServicesScreen(appContext.services, onMenu = menu, bottomBarHeight = bottomPad, onSubpageChange = onSubpage) },
             ) { menu -> settingsScreen(menu) } }
             Screen.Services -> ServicesScreen(appContext.services, onBack = { screen = home })

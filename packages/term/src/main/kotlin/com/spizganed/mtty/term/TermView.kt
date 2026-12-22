@@ -1077,7 +1077,17 @@ class TermView(context: Context, private val client: Client) : View(context) {
             Keys.key(t, k, mods, action)
         } else {
             val meta = event.metaState and (KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK or KeyEvent.META_META_MASK).inv()
-            val cp = event.getUnicodeChar(meta)
+            var cp = event.getUnicodeChar(meta)
+            // AltGr: many layouts type @ { [ € with the right Alt. The character goes in with no Alt. A layout that gives the same
+            // character for the left Alt (US) has no AltGr: there the right Alt stays Alt.
+            if (event.metaState and KeyEvent.META_ALT_RIGHT_ON != 0) {
+                val altGr = event.getUnicodeChar(meta or KeyEvent.META_ALT_ON or KeyEvent.META_ALT_RIGHT_ON)
+                val left = event.getUnicodeChar(meta or KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON)
+                if (altGr != 0 && altGr != cp && altGr != left && altGr and android.view.KeyCharacterMap.COMBINING_ACCENT == 0) {
+                    cp = altGr
+                    mods = (mods and Keys.ALT.inv()) or (client.latchedModifiers() and Keys.ALT)
+                }
+            }
             if (cp == 0 || cp and android.view.KeyCharacterMap.COMBINING_ACCENT != 0) return false
             // The latched Shift of the key row is not in the meta state: it makes the letter upper case here.
             Keys.text(t, if (mods and Keys.SHIFT != 0 && Character.isLetter(cp)) Character.toUpperCase(cp) else cp, mods and Keys.SHIFT.inv(), action)

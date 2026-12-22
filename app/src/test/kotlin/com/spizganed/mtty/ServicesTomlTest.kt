@@ -48,6 +48,22 @@ class ServicesTomlTest {
         assertEquals(false, ServicesToml.parse("[service.a]\ncommand = \"x\"\nrestart = \"no\"\n").single().restart)
     }
 
+    @Test fun aChangeKeepsALineThatDoesNotParse() {
+        val text = "[service.a]\ncommand = \"x\"\nport = 99999\nenv = { MY-KEY = \"1\", B = \"2\" }\nrestart = \"always\"\n"
+        val e = ServicesToml.parse(text).single()
+        assertEquals(text, ServicesToml.put(text, e))
+        assertEquals(text.trimEnd() + "\nautostart = true\n", ServicesToml.put(text, e.copy(autostart = true)))
+        assertEquals(mapOf("B" to "2"), ServicesToml.parse(ServicesToml.put(text, e.copy(env = mapOf("B" to "2")))).single().env)
+    }
+
+    @Test fun aNewIdIsAlwaysASectionName() {
+        assertEquals("caf", slug("Café"))
+        assertEquals("service", slug("Кафе"))
+        assertEquals("my-web-server", slug(" My  web_server! "))
+        val id = slug("a".repeat(60)) + "-2"
+        assertEquals(id, ServicesToml.parse("[service.$id]\ncommand = \"x\"\n").single().id)
+    }
+
     @Test fun quoteRoundTrips() {
         val raw = "a\\n\"q\"\\"
         val e = ServicesToml.parse("[service.a]\ncommand = ${ServicesToml.quote(raw)}\n").single()

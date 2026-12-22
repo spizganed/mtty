@@ -43,7 +43,7 @@ enum class SvcState { Stopped, Starting, Running, Failed }
 object ServicesToml {
     private val SECTION = Regex("""^\[service\.([A-Za-z0-9_-]{1,40})]\s*$""")
     private val KEY = Regex("""^([A-Za-z0-9_-]+)\s*=\s*(.*)$""")
-    private val ENV_NAME = Regex("[A-Za-z_][A-Za-z0-9_]*")
+    internal val ENV_NAME = Regex("[A-Za-z_][A-Za-z0-9_]*")
     private val OTHER_SECTION = Regex("""^\s*\[[^\]]+]\s*$""")
 
     /** The service entries of [text], in file order. A bad entry gets an error and does not stop the others. */
@@ -213,6 +213,23 @@ object ServicesToml {
 
     /** The value of the env key: { A = "1", B = "2" }. */
     fun envLine(env: Map<String, String>) = "{ " + env.entries.joinToString(", ") { "${it.key} = ${quote(it.value)}" } + " }"
+
+    /**
+     * [text] with the entry [s]: a new one at the end, else only the keys that differ from the entry in the file. A line that the
+     * parser cannot read (a bad env or port) stays until the user gives a new value.
+     */
+    fun put(text: String, s: SvcEntry): String {
+        val old = parse(text).firstOrNull { it.id == s.id } ?: return add(text, s)
+        var t = text
+        if (s.label != old.label) t = set(t, s.id, "label", quote(s.label))
+        if (s.command != old.command) t = set(t, s.id, "command", quote(s.command))
+        if (s.cwd != old.cwd) t = set(t, s.id, "cwd", quote(s.cwd))
+        if (s.port != old.port) t = set(t, s.id, "port", s.port?.toString())
+        if (s.autostart != old.autostart) t = set(t, s.id, "autostart", s.autostart.toString())
+        if (s.restart != old.restart) t = set(t, s.id, "restart", s.restart.toString())
+        if (s.env != old.env) t = set(t, s.id, "env", if (s.env.isEmpty()) null else envLine(s.env))
+        return t
+    }
 
     /** [text] with the entry [s] added at the end. */
     fun add(text: String, s: SvcEntry): String {
@@ -532,16 +549,7 @@ class Services(private val context: Context, private val userland: Userland) {
             return
         }
         val text = read() ?: return
-        if (list.value.none { it.id == s.id }) { write(ServicesToml.add(text, s)); reload(); return }
-        var t = text
-        t = ServicesToml.set(t, s.id, "label", ServicesToml.quote(s.label))
-        t = ServicesToml.set(t, s.id, "command", ServicesToml.quote(s.command))
-        t = ServicesToml.set(t, s.id, "cwd", ServicesToml.quote(s.cwd))
-        t = ServicesToml.set(t, s.id, "port", s.port?.toString())
-        t = ServicesToml.set(t, s.id, "autostart", s.autostart.toString())
-        t = ServicesToml.set(t, s.id, "restart", s.restart.toString())
-        t = ServicesToml.set(t, s.id, "env", if (s.env.isEmpty()) null else ServicesToml.envLine(s.env))
-        write(t)
+        write(ServicesToml.put(text, s))
         reload()
     }
 

@@ -143,10 +143,10 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
         view.clearFocus()
     }
 
-    /** Types a key combo of the keys row ("ctrl+shift+t"), encoded for the key modes of the program. */
+    /** Types a key combo of the keys row ("ctrl+shift+t"), with the latched Ctrl, Alt and Shift, encoded for the key modes of the program. */
     fun combo(combo: String) {
         val t = terminal ?: return
-        Combo.encode(t, combo)?.let { mttyd.keys(it.toByteArray()) }
+        Combo.encode(t, combo, latchedModifiers())?.let { mttyd.keys(it.toByteArray()); onTyped() }
     }
 
     /** Sends bytes as if typed. Ctrl, Alt and Shift stay latched for the next typed key only. */

@@ -30,12 +30,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 
@@ -51,6 +55,9 @@ class SessionScreenState(val name: String) {
     /** The draft and the list of attached files of the chat box. */
     var draft by mutableStateOf("")
     val attachments = mutableStateListOf<String>()
+
+    /** The saved draft is in the box already ([KeepDraft]). */
+    var draftRead = false
 
     /** The subagent that shows as a chat of its own, or null. */
     var subagentOpen by mutableStateOf<ChatItem.Tool?>(null)
@@ -73,11 +80,57 @@ class SessionWindow {
 
     private val states = mutableMapOf<String, SessionScreenState>()
 
+    /** The message box of New Chat: its text and files stay while another screen shows ([KeepDraft]). */
+    val newChat = SessionScreenState("")
+
     /** The state of [name]. The first call makes it. */
     fun of(name: String): SessionScreenState = states.getOrPut(name) { SessionScreenState(name) }
 
     /** Drops the state of every session that is not in [names] (it ended). */
     fun retain(names: Set<String>) { states.keys.retainAll(names) }
+}
+
+/** What a message box holds before Send. */
+internal data class Draft(val text: String = "", val files: List<String> = emptyList()) {
+    fun json(): String = org.json.JSONObject().put("text", text).put("files", org.json.JSONArray(files)).toString()
+
+    companion object {
+        fun from(json: String): Draft = org.json.JSONObject(json).let { o -> Draft(o.optString("text"), o.optJSONArray("files")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()) }
+    }
+}
+
+/** The key of the New Chat draft in the drafts file. A chat uses its chat id. */
+internal const val NEW_CHAT_DRAFT = "new"
+
+/** The pause in typing before a draft goes to the disk. */
+private const val DRAFT_SAVE_MS = 500L
+
+/**
+ * Keeps the draft of [state] in a small prefs file under [key], so it outlives the process, a bubble and the sleep of its chat.
+ * An empty box takes the saved draft; a text that came first (a share from another app) goes after it. Null [key]: the chat has no id yet, so nothing is kept.
+ */
+@Composable
+internal fun KeepDraft(state: SessionScreenState, key: String?) {
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    LaunchedEffect(state, key) {
+        if (key == null) return@LaunchedEffect
+        val prefs = withContext(Dispatchers.IO) { context.getSharedPreferences("drafts", android.content.Context.MODE_PRIVATE).also { it.contains(key) } }
+        var saved = prefs.getString(key, null)?.let { runCatching { Draft.from(it) }.getOrNull() } ?: Draft()
+        if (state.draft.isBlank() && state.attachments.isEmpty() || !state.draftRead) {
+            state.draft = if (state.draft.isBlank()) saved.text else joinDraft(saved.text, state.draft)
+            state.attachments.addAll(0, saved.files)
+        }
+        state.draftRead = true
+        fun save() {
+            val now = Draft(state.draft, state.attachments.toList())
+            if (now == saved) return
+            saved = now
+            prefs.edit().apply { if (now == Draft()) remove(key) else putString(key, now.json()) }.apply()
+        }
+        try {
+            snapshotFlow { state.draft to state.attachments.toList() }.collectLatest { delay(DRAFT_SAVE_MS); save() }
+        } finally { save() }
+    }
 }
 
 /** Adds [text] to a draft on a new line. */

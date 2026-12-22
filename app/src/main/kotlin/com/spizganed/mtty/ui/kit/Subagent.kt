@@ -171,6 +171,9 @@ class Helpers(val from: String?, list: List<SubagentEntry>) {
 
 val LocalHelpers = androidx.compose.runtime.staticCompositionLocalOf { Helpers(null, emptyList()) }
 
+/** Opens the page of a helper. The screen holds the page, not the card: a card that scrolls off the list must not close it. */
+internal val LocalOpenHelper = androidx.compose.runtime.staticCompositionLocalOf<(ChatItem.Tool) -> Unit> { {} }
+
 internal fun helperStatus(e: SubagentEntry) = if (e.working) ChatStatus.Working else if (e.error) ChatStatus.Failed else ChatStatus.Done
 
 /** The first line of what a helper answered, without the marker line of `mtty-delegate` and markdown signs. */
@@ -188,13 +191,12 @@ internal fun HandOverCard(item: ChatItem.Tool) {
     val entry = helpers.byTool[item.id] ?: SubagentEntry(item, subagentWorking(item, emptySet()), item.error)
     val t = entry.tool
     val status = helperStatus(entry)
-    var open by remember(item.id) { mutableStateOf(false) }
-    if (open) SubagentScreen(t) { open = false }
+    val openHelper = LocalOpenHelper.current
     val shape = RoundedCornerShape(UiTokens.groupRadius)
     val who = t.harness?.let(::harnessLabel) ?: "Helper"
     Row(
         Modifier.pressScale(UiMotion.PRESS_CARD).fillMaxWidth(LocalCardWidth.current).clip(shape).background(p.group).border(1.dp, p.edge, shape)
-            .clickable(role = Role.Button, onClickLabel = "Open the work of $who") { open = true }.padding(horizontal = 12.dp, vertical = 10.dp),
+            .clickable(role = Role.Button, onClickLabel = "Open the work of $who") { openHelper(t) }.padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -339,7 +341,11 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
         val shells = remember(all, subSession, longTick) { backgroundTasks(all, subSession) }
         val pillShape = Corners.pill
         val pillBorder = p.separator
-        androidx.compose.runtime.CompositionLocalProvider(LocalCardWidth provides 1f) {
+        // A helper of this helper opens over this page.
+        var child by remember { mutableStateOf<ChatItem.Tool?>(null) }
+        val openChild = remember { { t: ChatItem.Tool -> child = t } }
+        child?.let { SubagentScreen(it) { child = null } }
+        androidx.compose.runtime.CompositionLocalProvider(LocalCardWidth provides 1f, LocalOpenHelper provides openChild) {
         Box(Modifier.fillMaxSize().background(p.content)) {
             LazyColumn(
                 Modifier.fillMaxSize(), list,

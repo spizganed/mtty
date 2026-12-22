@@ -43,6 +43,18 @@ class ComboTest {
         assertEquals(" ", Combo.encode(t, "space"))
     }
 
+    @Test fun arrowsFollowTheCursorKeyModeAndTheLatchedKeys() {
+        assertEquals("\u001b[A", Combo.encode(t, "up"))
+        assertEquals("\u001b[1;5D", Combo.encode(t, "left", com.spizganed.mtty.term.Keys.CTRL))
+        t.feed("\u001b[?1h".toByteArray())
+        assertEquals("\u001bOA", Combo.encode(t, "up"))
+    }
+
+    @Test fun aSavedRawArrowBecomesACombo() {
+        assertEquals(KeyDef("↑", combo = "up"), KeyDef("↑", "\\e[A").arrowAsCombo())
+        assertEquals(KeyDef("Esc", "\\e"), KeyDef("Esc", "\\e").arrowAsCombo())
+    }
+
     @Test fun labels() {
         assertEquals("^⇧T", Combo.shortLabel("ctrl+shift+t"))
         assertEquals("Ctrl+Shift+T", Combo.pretty("ctrl+shift+t"))
