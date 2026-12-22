@@ -763,7 +763,8 @@ pub fn tick(hub: &Arc<Hub>, session: &str) {
         return;
     }
     let msgs = reader.finish(&mut g, raw);
-    for m in msgs {
+    for mut m in msgs {
+        super::picsize::add(&mut m, &images, &cx.home, Path::new(&row.cwd));
         f.links.send(&m);
         f.log.record(&m);
     }

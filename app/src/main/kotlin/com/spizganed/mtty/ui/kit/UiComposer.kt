@@ -241,6 +241,7 @@ internal fun UiComposer(
                                     val shown = (listOf(draft.trim()) + attachments.filterNot { GLASS_IMAGE.containsMatchIn(it) }.map { "@$it" }).filter { it.isNotBlank() }.joinToString(" ")
                                     onSent()
                                     mttyd.sendMessage(draft.trim(), attachments.toList(), shown, attachments.filter { GLASS_IMAGE.containsMatchIn(it) })
+                                    dictation.destroy() // a late result would put the sent words back into the box
                                     draft = ""; attachments.clear()
                                 }
                             }

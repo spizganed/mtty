@@ -95,6 +95,20 @@ class MttydChatTest {
         assertEquals(listOf("x1"), link.chat.value.map { it.id })
     }
 
+    /** A message that did not go stays in its chat when the user looks at another one and comes back. */
+    @Test fun anUnsentMessageStaysInItsChat() {
+        val link = Mttyd("ws://127.0.0.1:1")
+        link.attach("a")
+        link.sendMessage("fix it", emptyList(), "fix it")
+        val cid = (link.chat.value.single() as ChatItem.User).cid
+        link.attach("b")
+        assertEquals(emptyList<ChatItem>(), link.chat.value)
+        link.handle(JSONObject().put("t", "send-failed").put("session", "a").put("cid", cid).put("error", "no link"))
+        link.attach("a")
+        val back = link.chat.value.single() as ChatItem.User
+        assertEquals(cid to Send.Failed, back.cid to back.send)
+    }
+
     /** The session list can open the new chat before `created` comes: the first message shows there once, never later. */
     @Test fun aFirstMessageShowsWhenTheListOpensTheChatFirst() {
         val link = Mttyd("ws://127.0.0.1:1")

@@ -15,6 +15,7 @@ mod local_commands;
 #[allow(dead_code)]
 mod notices;
 mod permission;
+mod picsize;
 mod pins;
 mod reader;
 #[allow(dead_code)]

@@ -359,7 +359,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
             val cp = row.cp[x]
             val style = row.style[x]
             val ul = row.underlineColorAt(x)
-            if (cp <= 0 || cp == ' '.code) {
+            if (cp <= 0 || cp == ' '.code || cp == 0x7F) { // DEL has no picture, and the ASCII run below would never pass it
                 decorate(c, t, style, x, x + 1, py, linkCells[x], ul)
                 x++
                 continue
@@ -769,8 +769,9 @@ class TermView(context: Context, private val client: Client) : View(context) {
     private var scrollRemainder = 0f
 
     private fun cell(e: MotionEvent): Pair<Int, Int> {
-        val col = (e.x / cellWidth).toInt().coerceIn(0, maxOf(columns - 1, 0))
-        val row = (e.y / cellHeight).toInt().coerceIn(0, maxOf(rows - 1, 0))
+        // The view takes a new size at once, the terminal a moment later: a cell that only the view has would crash the read.
+        val col = (e.x / cellWidth).toInt().coerceIn(0, maxOf(minOf(columns, terminal?.columns ?: columns) - 1, 0))
+        val row = (e.y / cellHeight).toInt().coerceIn(0, maxOf(minOf(rows, terminal?.rows ?: rows) - 1, 0))
         return col to row
     }
 

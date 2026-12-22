@@ -159,7 +159,7 @@ fun UiChatList(
                 PastChatRow(e.harness, e.title, listOf(historyFolder(e.cwd), historyTime(e.modified, System.currentTimeMillis())).joinToString(" · "), uiItem(), pinned = true, onLongClick = { held = e }) { onResume(e) }
             }
             if (shown.isNotEmpty()) item(key = "open") { ChatsHeader("Open", shown.size) }
-            itemsIndexed(shown, key = { _, s -> s.name }) { _, s ->
+            itemsIndexed(shown, key = { _, s -> "live-${s.name}" }) { _, s ->
                 SessionRow(mttyd, s, pinned = false, new = s.name in unread,
                     menu = menuOf == s.name, onMenu = { menuOf = if (it) s.name else null }, onOpen = { onOpen(s.name) }, onPin = { app.pins.toggle(Pins.of(s)) },
                     onRead = { app.unread.read(s.name) }, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(s.path)) }, onClose = { close(s) }, modifier = uiItem())

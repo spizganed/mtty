@@ -116,4 +116,10 @@ class ChatMergeTest {
         assertEquals(listOf("u", "r", "${PENDING}c"), items.map { it.id })
         assertEquals(listOf("u", "r", "live-think", "${PENDING}c"), mergeThinking(items, ChatItem.Thinking("live-think", "t")).map { it.id })
     }
+
+    @Test fun theSameErrorWithNewWordsKeepsOneRow() {
+        fun error(text: String) = JSONObject().put("id", "turn-error-0").put("kind", "error").put("text", text)
+        val m = ChatMerger(emptyList()).all(error("Resets in 32m"), error("Resets in 31m"))
+        assertEquals(listOf("Resets in 31m"), m.items.map { (it as ChatItem.Failure).text })
+    }
 }

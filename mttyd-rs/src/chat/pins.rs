@@ -14,6 +14,9 @@ const MAX: usize = 300;
 const FRESH_MS: i64 = 2 * 60 * 1000;
 const MAX_BYTES: u64 = 15 * 1024 * 1024;
 
+/// A picture in the Markdown of a reply: group 1 is its source.
+pub static PIC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!\[[^\]]*\]\(<?([^)>\s]+)>?[^)]*\)").unwrap());
+
 /// The item id to its pictures: `{ id, pics: { src: copy } }`, the oldest first.
 pub struct Pins {
     dir: PathBuf,
@@ -27,7 +30,6 @@ pub fn dir(home: &Path) -> PathBuf {
 
 /// Copies the pictures that the fresh reply `item` names. Call it with no lock: it reads files. None: nothing to pin.
 pub fn take(dir: &Path, item: &Value, home: &Path, cwd: &Path) -> Option<Map<String, Value>> {
-    static PIC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!\[[^\]]*\]\(<?([^)>\s]+)>?[^)]*\)").unwrap());
     // Only a real id: a short one ("live", "3") can come again in another chat.
     if item["kind"] != "text" || item["id"].as_str().is_none_or(|i| i.len() < 16) {
         return None;

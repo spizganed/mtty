@@ -114,7 +114,11 @@ internal class ChatMerger(
             is ChatEntry.Text -> text(e.id, e.text, e.ts, e.pics)
             is ChatEntry.Think -> think(e.item)
             is ChatEntry.Notice -> if (e.item.id !in ids) appendBeforePending(e.item)
-            is ChatEntry.Failure -> appendBeforePending(e.item)
+            is ChatEntry.Failure -> {
+                // The same error with new words ("Resets in 31m"): a second row with its id crashes the list.
+                val at = find(ChatItem.Failure::class.java, e.item.id)
+                if (at >= 0) set(at, e.item) else appendBeforePending(e.item)
+            }
             is ChatEntry.Image -> image(e.item)
             is ChatEntry.Tool -> tool(e.item.copy(subagent = subagentCall(e.item.name, e.marked, marksSubagents)))
             is ChatEntry.Result -> {

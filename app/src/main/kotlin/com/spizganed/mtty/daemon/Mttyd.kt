@@ -848,7 +848,7 @@ class Mttyd(private val url: String) {
     }
 
     private fun decodePayload(m: JSONObject): DecodedPayload? = when (m.optString("t")) {
-        "chat", "subagent" -> DecodedPayload.Chat(chatEntries(m.getJSONArray("items")))
+        "chat", "subagent" -> { keepSizes(m); DecodedPayload.Chat(chatEntries(m.getJSONArray("items"))) }
         "sessions" -> decodeSessions(m)
         "projects" -> DecodedPayload.Projects(decodeProjects(m))
         "history" -> DecodedPayload.History(decodeHistory(m))
@@ -1235,7 +1235,7 @@ class Mttyd(private val url: String) {
     fun attach(name: String) {
         // The chat and the usage on screen belong to the session before: drop them, so they do not show under the new one.
         if (wanted.value != name) {
-            chat.value = chatCache[name].orEmpty(); queue.value = emptyList(); usage.value = null; working.value = null; delegates.value = emptyList(); subagent.value = null
+            chat.value = chatCache[name].orEmpty() + outbox.values.filter { it.session == name }.mapNotNull { it.bubble }; queue.value = emptyList(); usage.value = null; working.value = null; delegates.value = emptyList(); subagent.value = null
             showFirst(name)
             settling = name; settleUntil = System.currentTimeMillis() + SETTLE_MS
             // The chat of the new session is asked for at once. The terminal view attaches later, after the frame that shows the
@@ -1255,8 +1255,11 @@ class Mttyd(private val url: String) {
         chat.value = chat.value + ChatItem.User("${PENDING}first", f.shown, System.currentTimeMillis(), send = Send.Sending, images = f.images)
     }
 
-    /** A message on its way: kept until mttyd answers "sent", so a retry sends the same text and files with the same id. */
-    private data class Outgoing(val text: String, val files: List<String>, var attempt: Int = 0, var failedAt: Long = 0L)
+    /**
+     * A message on its way: kept until mttyd answers "sent", so a retry sends the same text and files with the same id to the same
+     * chat. [bubble]: its row, which comes back when the user returns to that chat ([attach]).
+     */
+    private data class Outgoing(val text: String, val files: List<String>, val session: String?, var bubble: ChatItem.User?, var attempt: Int = 0, var failedAt: Long = 0L)
 
     /** The messages of this app that mttyd has not answered yet, by their id (cid). The main thread only. */
     private val outbox = LinkedHashMap<String, Outgoing>()
@@ -1268,9 +1271,10 @@ class Mttyd(private val url: String) {
     fun sendMessage(text: String, files: List<String>, shown: String, images: List<String> = emptyList()) {
         takenBackText = null
         val cid = java.util.UUID.randomUUID().toString()
-        if (shown.isNotBlank() || images.isNotEmpty()) chat.value = chat.value + ChatItem.User("$PENDING$cid", shown, System.currentTimeMillis(), cid = cid, send = Send.Sending, images = images)
+        val bubble = if (shown.isBlank() && images.isEmpty()) null else ChatItem.User("$PENDING$cid", shown, System.currentTimeMillis(), cid = cid, send = Send.Sending, images = images)
+        if (bubble != null) chat.value = chat.value + bubble
         pruneOutbox()
-        outbox[cid] = Outgoing(text, files)
+        outbox[cid] = Outgoing(text, files, wanted.value, bubble)
         deliver(cid)
     }
 
@@ -1300,7 +1304,7 @@ class Mttyd(private val url: String) {
     private fun deliver(cid: String) {
         val out = outbox[cid] ?: return
         val attempt = ++out.attempt
-        val json = JSONObject().put("t", "send").put("text", out.text).put("files", org.json.JSONArray(out.files)).put("cid", cid)
+        val json = JSONObject().put("t", "send").put("text", out.text).put("files", org.json.JSONArray(out.files)).put("cid", cid).put("session", out.session)
         // No link: say so now. Requests for state wait for the link (PendingRequests); a message must not go in late unseen.
         // The link is starting or back in a moment: the message waits for it ([LINK_WAIT_MS]).
         if (!connected.value && !shut) return queue(json.toString(), cid)
@@ -1338,7 +1342,7 @@ class Mttyd(private val url: String) {
     /** Sets the way of the bubble of [cid]. A message with no bubble (files only) that fails shows its error as an event. */
     private fun sendState(cid: String, send: Send, error: String?) {
         if (send == Send.Sent) outbox.remove(cid)
-        else outbox[cid]?.failedAt = if (send == Send.Failed) System.currentTimeMillis() else 0L
+        else outbox[cid]?.let { it.failedAt = if (send == Send.Failed) System.currentTimeMillis() else 0L; it.bubble = it.bubble?.copy(send = send, error = error) }
         var found = false
         val items = chat.value.map { if (it is ChatItem.User && it.cid == cid) { found = true; it.copy(send = send, error = error) } else it }
         if (found) chat.value = items else if (send == Send.Failed) events.tryEmit(Event.Failed("Not sent: ${error ?: "unknown error"}"))
@@ -1444,6 +1448,8 @@ class Mttyd(private val url: String) {
     fun send(type: String, vararg fields: Pair<String, Any?>): Boolean {
         val o = JSONObject().put("t", type)
         for ((k, v) in fields) o.put(k, v)
+        // The chat that the user acts on: the link can follow another one, or none yet, when the message arrives.
+        if (type in OF_CHAT && !o.has("session")) o.put("session", wanted.value)
         val text = o.toString()
         if (!connected.value && pending.keep(type, o.optString("harness").ifEmpty { o.optString("path") }.ifEmpty { null }, text)) return true
         if (connected.value && ws?.send(text) == true) return true
@@ -1473,6 +1479,12 @@ class Mttyd(private val url: String) {
 
     /** The size in px of each picture file seen, by key. It outlives the bitmap, so the box of a dropped picture keeps its shape. */
     private val picSizes = java.util.concurrent.ConcurrentHashMap<String, androidx.compose.ui.unit.IntSize>()
+
+    /** The sizes that mttyd read for the pictures of a chat message, before the first of them loads. */
+    private fun keepSizes(m: JSONObject) {
+        val sizes = m.optJSONObject("sizes") ?: return
+        for (src in sizes.keys()) sizes.getJSONArray(src).let { picSizes[picKey(src, m.text("session"))] = androidx.compose.ui.unit.IntSize(it.getInt(0), it.getInt(1)) }
+    }
 
     fun picSize(key: String): androidx.compose.ui.unit.IntSize? = picSizes[key]
 
@@ -1532,6 +1544,9 @@ class Mttyd(private val url: String) {
  * opens). With no link they go with no error. Only a user action (send, model, mode, effort, account) reports "No link".
  */
 private val QUIET = setOf("resize", "scrollbar", "scroll-end", "scroll-to", "image", "keys", "attach", "visible")
+
+/** The actions on the open chat. */
+private val OF_CHAT = setOf("send", "stop", "answer", "unqueue", "mode", "model", "effort")
 
 /** A string field, or null when it is missing, JSON null or blank. */
 internal fun JSONObject.text(key: String) = if (isNull(key)) null else optString(key).ifBlank { null }
