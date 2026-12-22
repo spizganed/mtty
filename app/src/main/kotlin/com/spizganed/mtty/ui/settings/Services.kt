@@ -41,7 +41,7 @@ enum class SvcState { Stopped, Starting, Running, Failed }
  * the app does not know stay as they are. Agents edit the same file.
  */
 object ServicesToml {
-    private val SECTION = Regex("""^\[service\.([A-Za-z0-9_-]{1,40})]\s*$""")
+    private val SECTION = Regex("""^\[service\.([A-Za-z0-9_-]{1,40})]\s*(?:#.*)?$""")
     private val KEY = Regex("""^([A-Za-z0-9_-]+)\s*=\s*(.*)$""")
     internal val ENV_NAME = Regex("[A-Za-z_][A-Za-z0-9_]*")
     private val OTHER_SECTION = Regex("""^\s*\[[^\]]+]\s*$""")
@@ -62,7 +62,7 @@ object ServicesToml {
             if (OTHER_SECTION.matches(line)) { close(); continue }
             if (id == null) continue
             val m = KEY.matchEntire(line) ?: continue
-            fields[m.groupValues[1]] = m.groupValues[2].trim()
+            fields[m.groupValues[1]] = noComment(m.groupValues[2]).trim()
         }
         close()
         val seen = mutableSetOf<String>()
@@ -92,6 +92,21 @@ object ServicesToml {
             env = env ?: emptyMap(),
             error = error,
         )
+    }
+
+    /** [raw] without the comment at its end: a "#" that is not in a quoted string. */
+    private fun noComment(raw: String): String {
+        var quoted = false
+        var i = 0
+        while (i < raw.length) {
+            when (raw[i]) {
+                '\\' -> if (quoted) i++
+                '"' -> quoted = !quoted
+                '#' -> if (!quoted) return raw.take(i)
+            }
+            i++
+        }
+        return raw
     }
 
     /** A quoted string, or a bare word. */

@@ -21,7 +21,7 @@ import android.os.Build
  * which starts mttyd; the app then sends `schedule-wake` with the alarm time, and mttyd runs each due schedule (a schedule
  * that never ran before is due too, see `schedule-wake` in `settings/mod.rs` of mttyd).
  * With the permission "Alarms and reminders" the alarm is exact and fires in Doze too. Without it Android may delay it by
- * some minutes. After a restart of the phone no alarm is left until the app opens (mtty has no boot receiver).
+ * some minutes and refuse the start of the service: a notification then asks the user to open the app. After a restart of the phone no alarm is left until the app opens (mtty has no boot receiver).
  */
 object ScheduleAlarm {
     /** The time of the alarm that started the app, until the link to mttyd opens. 0: none. */
@@ -60,8 +60,9 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
         app.mttyd.agentsBusy.value = true
         if (app.mttyd.connected.value) app.mttyd.send("schedule-wake", "at" to at)
         else ScheduleAlarm.wakeAt = at
-        if (!LinkService.running) Logs.tryLog("Schedules", "start the service from the alarm") {
-            context.startForegroundService(Intent(context, LinkService::class.java))
-        }
+        // Android refuses the start after an alarm that is not exact: the user must open the app for this run.
+        if (!LinkService.running && Logs.tryLog("Schedules", "start the service from the alarm") {
+                context.startForegroundService(Intent(context, LinkService::class.java)); true
+            } == null) Notify.scheduleWaits(context)
     }
 }

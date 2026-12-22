@@ -122,7 +122,7 @@ fun SchedulesSettings(mttyd: Mttyd) {
     if (editorShown) lastEdit?.let { e -> Column { ScheduleEditor(e, installed, onSave = { mttyd.send("schedule-save", "schedule" to it.json()); editing = null }) { editing = null } } }
     else Column {
         UiGroup(footer = if (exact) "A scheduled chat runs on time also when mtty is closed. After a restart of the phone, open mtty once. A run that was missed runs once when the app is back."
-            else "Without exact alarms Android can start a scheduled chat some minutes late when mtty is closed. After a restart of the phone, open mtty once.") {
+            else "Without exact alarms a scheduled chat can wait for you when mtty is closed: a notification asks you to open the app. After a restart of the phone, open mtty once.") {
             row {
                 UiActionRow("Schedule a Chat", icon = Icons.Rounded.Schedule, enabled = installed.isNotEmpty()) {
                     editing = Schedule("", "", "/root/projects", installed.firstOrNull()?.id ?: "claude", "", "daily", "08:00", null, true, 0, null)

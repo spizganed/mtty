@@ -67,21 +67,25 @@ object SmallBackup {
         cd "${'$'}HOME" || exit 1
         out="${'$'}HOME/.cache/mtty-small"
         rm -rf "${'$'}out"; mkdir -p "${'$'}out/git"
-        for d in "${'$'}HOME"/projects/*/; do
+        for d in "${'$'}HOME"/projects/*/ "${'$'}HOME"/projects/*/*/; do # a group folder holds repos too
           [ -d "${'$'}d.git" ] || continue
-          n=${'$'}(basename "${'$'}d")
+          n=${'$'}{d#"${'$'}HOME"/projects/}; n=${'$'}{n%/}; n=${'$'}{n//\//__}
           # The commits that no remote has, also of a branch with no upstream and of a repo that was never pushed.
           if [ -n "${'$'}(git -C "${'$'}d" rev-list -n 1 --branches HEAD --not --remotes 2>/dev/null)" ]; then
             git -C "${'$'}d" bundle create "${'$'}out/git/${'$'}n.bundle" --branches HEAD --not --remotes >/dev/null 2>&1
           fi
           git -C "${'$'}d" diff --binary HEAD > "${'$'}out/git/${'$'}n.patch" 2>/dev/null
           [ -s "${'$'}out/git/${'$'}n.patch" ] || rm -f "${'$'}out/git/${'$'}n.patch"
+          # New files that git does not track yet, up to 10 MB each.
+          (cd "${'$'}d" && git ls-files -o --exclude-standard -z | find -files0-from - -maxdepth 0 -type f -size -10M -print0 2>/dev/null > "${'$'}out/new"
+            [ ! -s "${'$'}out/new" ] || tar -czf "${'$'}out/git/${'$'}n.new.tar.gz" --ignore-case ${SECRETS.joinToString(" ") { "--exclude='$it'" }} --null -T "${'$'}out/new" 2>/dev/null)
+          rm -f "${'$'}out/new"
         done
         cat > "${'$'}out/RESTORE.txt" <<'NOTE'
         mtty small backup. Restore: tar -xzf <this file> -C /root
-        The folder .cache/mtty-small/git holds, for each repo, a .bundle (unpushed commits) and a .patch (open changes).
-        In the repo: git fetch <name>.bundle 'refs/heads/*:refs/heads/saved/*', then git apply <name>.patch.
-        A repo that was never pushed: git clone <name>.bundle. Stashes and files that git does not track are not in it.
+        The folder .cache/mtty-small/git holds, for each repo, a .bundle (unpushed commits), a .patch (open changes) and a .new.tar.gz (new files). A repo in a folder: <folder>__<repo>.
+        In the repo: git fetch <name>.bundle 'refs/heads/*:refs/heads/saved/*', then git apply <name>.patch and tar -xzf <name>.new.tar.gz.
+        A repo that was never pushed: git clone <name>.bundle. Stashes and new files over 10 MB are not in it.
         This backup has no logins, no keys and no tokens (auth files, .env files, provider model files of pi and Oh My Pi).
         Sign in again, or restore the encrypted backup.
         NOTE
@@ -94,7 +98,7 @@ object SmallBackup {
           --exclude='.claude*/paste-cache' --exclude='.claude*/session-env' \
           --exclude='.opencode/bin' --exclude='.opencode/node_modules' --exclude='.omp/natives' --exclude='.omp/logs' \
           --exclude='.local/share/mtty/cache' --exclude='.local/share/mtty/lfm3/node' --exclude='.cache/mtty-small/backup.tar.gz' \
-          ${SECRETS.joinToString(" ") { "--exclude='$it'" }} \
+          --ignore-case ${SECRETS.joinToString(" ") { "--exclude='$it'" }} \
           "${'$'}{present[@]}"
         st=${'$'}?
         [ "${'$'}st" -le 1 ]

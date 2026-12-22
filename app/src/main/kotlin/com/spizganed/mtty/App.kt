@@ -261,6 +261,7 @@ object Notify {
     /** Android stopped a process of the Linux system (the child process limit). */
     const val STOPPED = "stopped"
     private const val STOPPED_ID = 3
+    private const val SCHEDULE_ID = 5
     private const val STOPPED_AT = "stopped.at"
 
     /**
@@ -294,6 +295,17 @@ object Notify {
             STOPPED_ID,
             Notification.Builder(context, STOPPED).setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle("Android stopped the Linux system")
                 .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(tap).setAutoCancel(true).build(),
+        )
+    }
+
+    /** The time of a schedule came, and Android did not let the closed app start. A tap opens the app, which runs it. */
+    fun scheduleWaits(context: Context) {
+        if (!notifyAllowed(context)) return
+        val tap = PendingIntent.getActivity(context, SCHEDULE_ID, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+        context.getSystemService(NotificationManager::class.java).notify(
+            SCHEDULE_ID,
+            Notification.Builder(context, ALERTS).setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle("A scheduled chat waits")
+                .setContentText("Tap to open mtty and run it.").setContentIntent(tap).setAutoCancel(true).build(),
         )
     }
 

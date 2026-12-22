@@ -69,4 +69,14 @@ class ServicesTomlTest {
         val e = ServicesToml.parse("[service.a]\ncommand = ${ServicesToml.quote(raw)}\n").single()
         assertEquals(raw, e.command)
     }
+
+    /** The example of `mtty-help services` has comments after its values. */
+    @Test fun aCommentAfterAValueIsNoPartOfIt() {
+        val s = ServicesToml.parse("[service.a] # mine\ncommand = \"echo '#1' \\\"#2\\\"\" # say\nport = 8080   # optional\nautostart = true # yes\nenv = { A = \"#x\" } # env").single()
+        assertEquals("echo '#1' \"#2\"", s.command)
+        assertEquals(8080, s.port)
+        assertEquals(true, s.autostart)
+        assertEquals(mapOf("A" to "#x"), s.env)
+        assertEquals(null, s.error)
+    }
 }
