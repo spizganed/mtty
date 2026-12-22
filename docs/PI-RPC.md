@@ -5,7 +5,7 @@ How mtty runs pi (`pimono`) and Oh My Pi (`omp`) with no terminal screen. Source
 ## The parts
 
 - `mttyd pi-bridge` (`mttyd-rs/src/pi_bridge/`) runs `<omp.sh|pimono.sh> --mode rpc --session-dir "$MTTY_STATUS.pi"` (plus `--model`, `--thinking`, `-c`). It emits the Claude `stream-json` shape to mttyd (`pi_headless_command` in `agents/commands.rs`).
-- The chat is the session file that pi writes to the session folder of the window. History and chat only read the same store (`pi_items` in `history/items.rs`).
+- The chat is the session file that pi writes to the session folder of the window. The chat list and chat only read the same store (`pi_items` in `history/items.rs`).
 - Live text and usage come from the bridge stdout stream (`StreamState` in `chat/headless.rs`). Terminal mode runs as a plain terminal with no extension.
 
 ## The stream
@@ -33,7 +33,7 @@ An `agent_start` while busy (a retry) starts no new turn. `agent_end` is not the
 
 ## The conversation id
 
-The id is the name of the session file (`get_state` `sessionFile`). History lists pi chats by the same name. A resume copies that file into the new session folder and starts with `-c`.
+The id is the name of the session file (`get_state` `sessionFile`). The chat list shows pi chats by the same name. A resume copies that file into the new session folder and starts with `-c`.
 
 ## Start and failures
 

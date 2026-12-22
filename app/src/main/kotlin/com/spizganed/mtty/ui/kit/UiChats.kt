@@ -143,7 +143,7 @@ fun UiChatList(
             // First start (docs/PLAN.md): no agent yet. The two first steps show as rows, not a New chat with no agent in it.
             val noAgent = agents.isNotEmpty() && agents.none { it.installed }
             if (sessions.isEmpty() && noAgent) item(key = "first-start") {
-                UiGroup(header = "Get started", footer = "Install an agent first. Then tap + to start a chat.") {
+                UiGroup(header = "Get started", footer = "Install an agent first. Then start a chat from the menu.") {
                     row { UiRow("Choose Your Agents", icon = androidx.compose.material.icons.Icons.Rounded.SmartToy, detail = "Claude Code, Codex, OpenCode and more", chevron = true) { onSettings("agents") } }
                 }
             }

@@ -2,7 +2,7 @@
 
 How a Linux desktop (KDE Plasma) runs on the phone and reaches the screen. For developers who change `Desktop.kt`, `screen.sh` or the X server.
 
-One tap in Settings, System, Desktop installs and starts a desktop. It shows full screen. Each install brings Firefox ESR, a file manager, a text editor, an image viewer, a PDF viewer, a terminal and a system monitor. The terminal starts `mtty-shell` (written by mttyd): the same shell, PATH and `IS_SANDBOX` as a mtty window.
+One tap in Settings, Advanced, Desktop installs and starts a desktop. It shows full screen. Each install brings Firefox ESR, a file manager, a text editor, an image viewer, a PDF viewer, a terminal and a system monitor. The terminal starts `mtty-shell` (written by mttyd): the same shell, PATH and `IS_SANDBOX` as a mtty window.
 
 - **KDE Plasma** (X11, picked first) needs `kwin-x11`: Debian 13 and Ubuntu 26.04. Ubuntu has no `startplasma-x11`, so the script starts `kwin_x11`, `kded6` and `plasmashell` itself. Colours: `plasma/mtty.colors`, `plasma/theme.sh` (OLED black, orange accent, wallpaper).
 - Arch and Fedora have no built-in desktop. A folder in `~/.config/mtty/desktops` adds one.

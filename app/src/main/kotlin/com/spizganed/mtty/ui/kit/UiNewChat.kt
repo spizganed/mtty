@@ -326,7 +326,7 @@ fun UiNewChat(
                 }
                 if (quick.isEmpty() && !noAgent) HOME_EXAMPLES.forEach { t ->
                     Spacer(Modifier.height(8.dp))
-                    UiChip(t, false, null, null) { firstText = t }
+                    UiChip(t, false, null, null, modifier = Modifier.heightIn(min = UiTokens.hit)) { firstText = t }
                 }
                 if (quick.isNotEmpty() && !noAgent) {
                     Spacer(Modifier.height(14.dp))
@@ -335,7 +335,7 @@ fun UiNewChat(
                         quick.forEach { pr ->
                             val what = pr.model?.let(::modelName) ?: harnessLabel(pr.harness)
                             val dirLabel = if (pr.cwd == "/sdcard") "Phone Storage" else folderName(pr.cwd) ?: "/"
-                            UiChip("$dirLabel · $what", false, brandOfHarness(pr.harness), null) { startPreset(pr) }
+                            UiChip("$dirLabel · $what", false, brandOfHarness(pr.harness), null, modifier = Modifier.heightIn(min = UiTokens.hit)) { startPreset(pr) }
                         }
                     }
                 }
@@ -683,7 +683,7 @@ internal val GREET_ANYTIME = listOf(
     "Point me at a repo",
     "Less bloat, more speed",
     "Code is the truth",
-    "Spin up a subagent",
+    "Bring in a helper",
     "Ready to delegate",
     "Small diff, big win",
     "Zero boilerplate",

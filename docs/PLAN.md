@@ -15,8 +15,8 @@ The product decisions of mtty: shape, first start, network, screens, plans. Code
 
 ## First start
 
-One screen shows the steps, with a progress bar for each download and install. The foreground service continues when the user leaves. The app downloads the distro, unpacks it, sets up the package manager, runs a full upgrade and installs bash, tmux, node, git, curl, gh, glab, fastfetch, python3 and agent tools. Then mttyd starts. Nothing else is installed.
-With no chat and no agent installed, the Chats page shows one row: **Choose Your Agents** (Settings, Agents).
+The setup guide asks one question a page (8 pages): the Linux system installs while the user answers the first ones, then come the agent, extras and a ready check (`docs/ARCHITECTURE.md`). The install shows its steps with progress bars. The foreground service continues when the user leaves. The app downloads the distro, unpacks it, sets up the package manager, runs a full upgrade and installs bash, tmux, node, git, curl, gh, glab, fastfetch, python3 and agent tools. Then mttyd starts. Nothing else is installed.
+A new install asks when a step is risky (permission mode `auto`).
 
 Downloads and images (`Userland.kt`, `Pgp.kt`, `TarExtract.kt`):
 - A download goes to `name.part`. A restart sends `Range: bytes=N-` and appends on a 206 answer.
@@ -24,7 +24,7 @@ Downloads and images (`Userland.kt`, `Pgp.kt`, `TarExtract.kt`):
 - Android's toybox `sha256sum -c` returns 0 for a wrong hash, so the app compares the hash in Kotlin.
 - `TarExtract.kt` reads the gzip tar with plain file calls while the download still writes it: no program of the Linux system runs yet.
 
-Built: the phantom process killer (Android 12 and later). The app reads the setting, records a kill of mttyd, and opens Settings, Phone access, Child process limit with the fix. The setup flow also asks for the battery exemption. Planned: optional package checkmarks (shells, archives, editors, build tools); agent and account cards inside the setup flow.
+Built: the phantom process killer (Android 12 and later). The app reads the setting, records a kill of mttyd, and opens Settings, Phone access, Child process limit with the fix. The setup guide also asks for the battery exemption. Planned: optional package checkmarks (shells, archives, editors, build tools); account cards inside the setup guide.
 
 ## Network
 
@@ -41,23 +41,24 @@ A session runs one harness. New session picks it, and the model picks the real c
 
 ## Screens
 
-- **Main:** top bar (menu button; one pill with the folder and, under it, the agent icon and the chat title; usage ring), the chat or terminal, prompt card, the model chip (model and effort, a tap changes them), composer. The empty screen has two buttons and the newest chats.
-- **Chat:** bubbles, live streaming, thinking cards, tool cards, diffs, images, error cards, file links.
-- **Terminal:** the editable keys row (Esc, Tab, Shift-Tab, Ctrl, Alt, Ctrl-C, arrows, `/ @ | ~ -`; Ctrl and Alt latch for one key) and orange links. Settings, Advanced, Terminal and windows, Keys row adds keys: a label and the text to send (`\e` Escape, `\t` Tab, `^D` Ctrl+D).
-- **Others:** image viewer, Files (viewer with find, editor), Settings (8 rows, group pages, a search), New session (project, agent, model list, effort). Sheets are for short pickers only: model, effort, mode, usage, keys.
+- **Home:** up to 3 chats that need you, work or are done, a greeting, and the message box with folder and agent pills. One sheet holds every folder choice.
+- **Chat:** top bar (menu, title with agent and folder, usage ring, servers, helpers, More), replies as plain text at full width (a bubble is a choice), your messages as bubbles, live streaming, thinking cards, tool cards, diffs, images, error cards, file links. The message box holds attach, permission mode, model pill (model and effort), mic and Send.
+- **Terminal:** the editable keys row (Esc, Tab, Shift-Tab, Ctrl, Alt, Ctrl-C, arrows, `/ @ | ~ -`; Ctrl and Alt latch for one key) and orange links. Settings, Advanced, Terminal, Keys row adds keys: a label and the text to send (`\e` Escape, `\t` Tab, `^D` Ctrl+D).
+- **Others:** image viewer, Files (viewer with find, editor), Settings (8 rows, group pages, a search). Usage, model, servers, helpers and folder are sheets over the chat.
+- **Outside the app:** Share sends text and files into the message box. A home screen widget shows the chats with news, New chat and the servers.
 
 ## Projects and sessions
 
 - Every project lives in `~/projects`. mttyd watches the folder, so a new folder shows in the app at once, with the git branch and the count of changed files.
 - "+" makes a folder with `git init -b main`, or clones a repo with `gh repo clone`. Trash moves a folder to `~/.local/share/mtty/trash`. Nothing is deleted.
 - A session is one project folder and one harness. Many run at once and keep running when the app closes. The app attaches again when it opens, and a notification comes when an agent finishes or waits.
-- The Chats page of Glass has a row for each session (title, agent, folder, state; swipe or hold to close), the recent chats. New Chat and Settings are at the foot of the menu drawer; Terminal is a shortcut in its grid.
+- The Chats page has one list of chats: open ones (title, agent, folder, state; swipe or hold to put to sleep) and sleeping ones by project. A tap wakes a sleeping chat. New Chat, Settings and Search are at the foot of the menu drawer; Terminal is a shortcut in its grid.
 - Planned: a PC on Tailscale as a remote host (an SSH tunnel to its `mttyd`, same protocol). Claude Remote Control in the official app is a separate path; mtty does not use its private protocol.
 - `LinkService` is a foreground service of type `specialUse`: it keeps the link and alerts alive, holds a partial wakelock while there is work and has the action "Stop mtty".
 
 ## Subagents across harnesses
 
-An agent hands work to an agent of another harness with `mtty-delegate` (or the MCP tool `delegate`). The run uses `delegates/engine.rs`, and the chat shows it as a subagent: the subagents button and `SubagentsDialog` list it, and a running one can be stopped. `docs/ARCHITECTURE.md` has the details. Open: the child limit on a low-memory phone, cost warnings for paid models.
+An agent hands work to an agent of another harness with `mtty-delegate` (or the MCP tool `delegate`). The run uses `delegates/engine.rs`, and the chat shows it as a helper: `HandOverCard`, `TeamPill` and `SubagentsDialog` show it, and a running one can be stopped. `docs/ARCHITECTURE.md` has the details. Open: the child limit on a low-memory phone, cost warnings for paid models.
 
 ## Logo and icons
 

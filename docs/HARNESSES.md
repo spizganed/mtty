@@ -5,8 +5,8 @@ What each agent (harness) can do in mtty. The feature table in `mttyd-rs/src/age
 ## The agents
 
 - **Claude Code** (`claude`, accounts `claude_<id>`, and `openrouter`): chat only runs `claude -p` with `stream-json` (`chat/headless.rs`). Login: Claude account or API key.
-- **Codex** (`codex`): chat only runs the Codex ACP adapter (`@agentclientprotocol/codex-acp`) through `mttyd acp-bridge` (`ACP_AGENTS.codex`). Chat only and History read its rollout JSONL (`history/items.rs`).
-- **OpenCode** (`opencode`): chat only runs `opencode acp` through `mttyd acp-bridge` (`ACP_AGENTS.opencode`). Chat only and History read its database (`history/items.rs`).
+- **Codex** (`codex`): chat only runs the Codex ACP adapter (`@agentclientprotocol/codex-acp`) through `mttyd acp-bridge` (`ACP_AGENTS.codex`). Chat only and the chat list read its rollout JSONL (`history/items.rs`).
+- **OpenCode** (`opencode`): chat only runs `opencode acp` through `mttyd acp-bridge` (`ACP_AGENTS.opencode`). Chat only and the chat list read its database (`history/items.rs`).
 - **Oh My Pi** (`omp`, kind `pi`) and **pi** (`pimono`): chat only runs `--mode rpc` through `mttyd pi-bridge` (`docs/PI-RPC.md`). pi uses `~/.config/mtty/pi-agent`, and Oh My Pi uses `~/.config/mtty/omp-agent`. mttyd writes `models.json` and `auth.json` into both, and its notes into AGENTS.md as a marked block (text of the user outside the block stays) (`to_pi_dirs` in `agents/keys.rs`).
 - **Antigravity, Hermes, Cursor, Grok, DeepSeek**: chat only runs through the ACP bridge (`mttyd acp-bridge`) using one preset table (`ACP_AGENTS` in `mttyd-rs/src/acp_bridge/presets.rs`).
 - **Terminal mode**: plain terminal for every harness except DeepSeek (no terminal). mttyd reads no screen of it. Busy state comes from OSC 7501.
@@ -36,11 +36,11 @@ Each cell reflects `agent_parts` (`mttyd-rs/src/agents/table.rs`).
 | Live chat title | Own (transcript) | Made (Haiku) | Own (database) | Made (Haiku) | Own (database) | Own (`session_info_update`) | Own (`session_info_update`) or made | Made (Haiku) |
 | Retry beside working spinner | Chat only | No | No | Chat only | No | No | No | No |
 | Done alert and unread mark | Chat only (`Stop` hook), terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only |
-| History preview and Continue In | Yes | Yes | Yes (database) | Yes | Yes (database) | Yes (transcript) | Yes (ACP list / transcript) | Yes (ACP list / transcript) |
+| Preview and Continue with another agent | Yes | Yes | Yes (database) | Yes | Yes (database) | Yes (transcript) | Yes (ACP list / transcript) | Yes (ACP list / transcript) |
 | Show Steps (subagents) | Yes (`subagents/`) | Yes (`spawn_agent` rollout) | Yes (child chat) | Yes (`<chat>/<agent>.jsonl`) | Yes (`state.db`) | Yes (`brain/`) | No | No |
 | Cross-harness delegates | Yes (`delegates/engine.rs`) | Yes (`delegates/engine.rs`) | Yes (`delegates/engine.rs`) | Yes (`delegates/engine.rs`) | Yes (`delegates/engine.rs`) | Yes (`delegates/engine.rs`) | No | No |
 | `@Agent` in a message hands work over | Yes (notes) | Yes (notes) | Yes (notes) | Yes (notes) | Yes (notes) | Yes (notes) | Chat only (`delegate` tool) | Chat only (`delegate` tool) |
-| Resume from History | Both modes | Both modes (`codex resume`, ACP) | Both modes (`opencode --session`, ACP) | Both modes (`-c`) | Both modes (`hermes chat -r`, ACP) | Both modes (`agy --conversation`, ACP) | Chat only (ACP) | Chat only (ACP) |
+| Wake a sleeping chat | Both modes | Both modes (`codex resume`, ACP) | Both modes (`opencode --session`, ACP) | Both modes (`-c`) | Both modes (`hermes chat -r`, ACP) | Both modes (`agy --conversation`, ACP) | Chat only (ACP) | Chat only (ACP) |
 | Slash hints | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
 | Voice mode (`VoiceMode.kt`) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
 | Working mark and Thinking | Chat only (terminal: OSC 7501) | Chat only (terminal: OSC 7501) | Chat only (terminal: OSC 7501) | Chat only (terminal: OSC 7501) | Chat only (terminal: OSC 7501) | Chat only (terminal: OSC 7501) | Chat only (terminal: OSC 7501) | Chat only |

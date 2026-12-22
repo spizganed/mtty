@@ -267,7 +267,7 @@ internal fun UiWorkingRow(
         ) {
             Row(
                 Modifier.fillMaxWidth()
-                    .let { m -> if (showSubagents && onOpenSubagents != null) m.clickable(role = Role.Button, onClickLabel = "Show subagents") { onOpenSubagents() } else m }
+                    .let { m -> if (showSubagents && onOpenSubagents != null) m.clickable(role = Role.Button, onClickLabel = "Show the helpers") { onOpenSubagents() } else m }
                     .padding(vertical = 4.dp)
                     .semantics(mergeDescendants = true) { contentDescription = "Working" },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -289,7 +289,7 @@ internal fun UiWorkingRow(
                         key.startsWith("why:") -> Text(key.removePrefix("why:"), style = UiTokens.footnote, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         key.startsWith("sub:") -> {
                             val n = key.removePrefix("sub:").toIntOrNull() ?: workingSubagents
-                            val label = if (n == 1) "Waiting on 1 subagent" else "Waiting on $n subagents"
+                            val label = if (n == 1) "1 helper works" else "$n helpers work"
                             ShimmerText(label, style = UiTokens.subhead, color = p.accent)
                         }
                         quiet >= QUIET_S -> ShimmerText("Still working, last sign ${quiet / 60} min ago", style = UiTokens.subhead, color = p.secondary)

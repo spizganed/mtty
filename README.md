@@ -19,11 +19,11 @@
 
 ## Key Features
 
-*   **Multi-Agent ACP Harness:** Drive your favorite terminal coding agents natively over ACP/CLI. Spin up cross-harness subagents (e.g., an Antigravity session delegating work to Claude Code or Codex) and track their live progress in a floating subagents sheet.
+*   **Multi-Agent ACP Harness:** Drive your favorite terminal coding agents natively over ACP/CLI. Spin up cross-harness subagents (e.g., an Antigravity session delegating work to Claude Code or Codex) and track these helpers live in a sheet over the chat.
 *   **Native Linux Userland (`fastroot`):** Run Ubuntu, Debian, Fedora, or Arch Linux directly on your phone with full terminal access, background services, Tailscale/WireGuard tunnels, and optional KDE Plasma desktop support.
 *   **Built for OLED & Speed:** True `#000000` OLED dark UI (`ui/kit`) with frosted floating chrome, responsive swipe drawer (single `≡` button moving with the header), compact task/monitor timer pills (`20/30s`, `1m30s/5m`), and 120 Hz adaptive frame pacing.
-*   **Live Appearance Preview & Custom Marks:** Customize theme, UI scale, effort style, chat font/density, and thinking animations (**Wave** default, plus Sphere, Yarn, Laser, Knot, Cube, and Lattice) with a live chat preview card right in **Settings → Appearance**, paired with animated tool/status marks (swinging hammer, draw-on checkmark/error X, bobbing download arrow, 2D loading circle).
-*   **Quota & Cache Awareness:** Track 5-hour/7-day limits, context window usage, device RAM, daily token/cost breakdowns, and prompt-cache warmth—with automatic warnings before resuming cold, high-context chats.
+*   **Live Appearance Preview & Custom Marks:** Customize theme, UI scale, effort style, chat font/density, and thinking animations (**Wave** default, plus Sphere, Yarn, Laser, Knot, Cube, and Lattice) with a live chat preview card right in **Settings → Look**, paired with animated tool/status marks (swinging hammer, draw-on checkmark/error X, bobbing download arrow, 2D loading circle).
+*   **Quota & Cache Awareness:** Track 5-hour/7-day limits, context window usage, device RAM, daily token/cost breakdowns, and prompt-cache warmth—with automatic warnings before you wake a cold, high-context chat.
 *   **Raw CLI Authentication:** Zero custom account wrappers. Sign in to any agent through a temporary raw terminal running the agent's own CLI/TUI.
 *   **Android Native Integration:** Reply from anywhere with Android Chat Bubbles, use hands-free Voice Mode, and build/test Android apps directly on-device with optional JDK/ADB developer modules.
 
@@ -32,11 +32,11 @@
 ## Quick Start
 
 1.  **Install the APK** from [Releases](../../releases).
-2.  **Complete the First-Start Setup Guide:**
-    *   Grant background battery & notification permissions so `mttyd` stays alive with the screen off.
-    *   Initialize your Linux distro (Ubuntu 26.04 LTS recommended).
-    *   Install your first coding agent CLI and sign in via its terminal flow.
-3.  **Start Coding:** Land straight on the Welcome composer, pick a project folder and agent, and send your first prompt.
+2.  **Answer the setup guide**, one question a page. Linux installs in the background (Ubuntu 26.04 LTS by default).
+    *   Pick your look and how much agents ask before they act.
+    *   Grant notification and battery permissions so `mttyd` stays alive with the screen off.
+    *   Install your first coding agent CLI. Sign in when its first chat starts.
+3.  **Start Coding:** Pick a project folder and agent on the home screen and send your first prompt.
 
 ---
 
@@ -44,7 +44,7 @@
 
 | Layer | Tech | Responsibility |
 | :--- | :--- | :--- |
-| **Android App** | Kotlin, Jetpack Compose, Haze (`ui/kit`) | OLED UI, Chat, Welcome composer, live Appearance preview, Usage analytics, Voice Mode, Chat Bubbles |
+| **Android App** | Kotlin, Jetpack Compose, Haze (`ui/kit`) | OLED UI, Chat, home composer, live Look preview, Usage analytics, Voice Mode, Chat Bubbles |
 | **Daemon (`mttyd`)** | Rust (`mttyd-rs/`) | Agent process lifecycle, ACP bridge, cross-harness delegation, usage/cache tracking, background services |
 | **Linux Userland** | `fastroot` | Isolated ARM64 Linux environment hosting agent CLIs, Git, compilers, and dev servers |
 

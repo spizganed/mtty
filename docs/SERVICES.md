@@ -6,7 +6,7 @@ Quick start: add an entry to `services.toml`, then run `mtty-svc status <id>`. T
 
 ## The screen
 
-Settings, "Servers" (title "Servers and services"). A header line says how many run. One row for each entry: its mark (Tailscale, a server with a port, a script) with a dot for its state (green runs, accent starts, red failed), the name, the state line (state and uptime, the port, "starts with the app", or the error), and a switch.
+Settings, Servers and remote access, Servers, or the Servers shortcut of the menu drawer (title "Servers and services"). A header line says how many run. One row for each entry: its mark (Tailscale, a server with a port, a script) with a dot for its state (green runs, accent starts, red failed), the name, the state line (state and uptime, the port, "starts with the app", or the error), and a switch.
 
 A tap opens the page of the service (`ServiceDetail` in `ServicesScreen.kt`):
 - the state card: the state and the uptime (`Services.since`), Start or Stop and Restart, and Open in Browser for a service with a port that runs;

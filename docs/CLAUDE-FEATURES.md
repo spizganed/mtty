@@ -18,7 +18,7 @@ Command: `claude -p --input-format stream-json --output-format stream-json --inc
 | Queue and stop | `queue`, `interrupt`, `cancel_async_message` | A message during a turn goes in at once |
 | Done alert | `Stop` hook marker | |
 | Sign-in | `/login` or Sign In opens `claude auth login` in a terminal window | `claude -p` has no sign-in |
-| History and resume | chat files, titles as in `/resume` | |
+| Chat list and wake | chat files, titles as in `/resume` | |
 
 Slash commands: `claude -p` runs some itself (`/context`, `/cost`, `/usage`, `/model`, `/config`, `/mcp`, `/agents`, `/output-style`, `/effort`). `chat/local_commands.rs` answers the rest it can (for example `/status`, `/memory`, `/permissions`, `/hooks`, `/skills`, `/diff`, `/export`, `/doctor`) and names the terminal for the others (`/rewind`). A local answer is not in the transcript: a reload drops it.
 
