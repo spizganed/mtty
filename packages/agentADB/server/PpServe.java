@@ -1,7 +1,9 @@
 // PpServe: a resident screen-dump server for pp. It runs on the phone as the shell user (app_process) and holds one
 // UiAutomation connection, so a dump takes about 100-300 ms instead of the 3 s of a new `uiautomator dump` process.
-// It listens on 127.0.0.1:<port> on the phone. One request per connection: a line "dump <display id or -1>".
-// The answer is a uiautomator-style XML (<node> elements with text, content-desc, bounds and more), then the server closes.
+// It listens on 127.0.0.1:<port> on the phone, which every app can reach. So a request starts with the first word of the secret
+// file (mode 600, for the shell user only) and the answer with the second: no other app reads the screen, and none can answer
+// in place of the server. One request per connection: a line "<word 1> dump <display id or -1>".
+// The answer is the line "<word 2>", then a uiautomator-style XML (<node> elements with text, content-desc, bounds and more), then the server closes.
 // -1 dumps the windows of display 0. The server stops after <idle> seconds with no request, and frees UiAutomation.
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.UiAutomation;
@@ -24,7 +26,9 @@ public class PpServe {
 
     public static void main(String[] args) throws Exception {
         int port = Integer.parseInt(args[0]);
-        int idle = args.length > 1 ? Integer.parseInt(args[1]) : 600;
+        int idle = Integer.parseInt(args[1]);
+        String[] secret = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(args[2])), StandardCharsets.UTF_8).trim().split(" ");
+        if (secret.length != 2 || secret[0].length() < 32) throw new IllegalArgumentException("bad secret file");
         // UiAutomationShellWrapper is in /system/framework/uiautomator.jar (the class that `uiautomator dump` uses).
         Class<?> c = Class.forName("com.android.uiautomator.core.UiAutomationShellWrapper");
         Object w = c.getConstructor().newInstance();
@@ -43,8 +47,10 @@ public class PpServe {
             try (Socket k = s) {
                 k.setSoTimeout(5000);
                 String line = new BufferedReader(new InputStreamReader(k.getInputStream(), StandardCharsets.UTF_8)).readLine();
+                if (line == null || !line.startsWith(secret[0] + " ")) continue;
+                line = line.substring(secret[0].length() + 1);
                 String out;
-                if (line != null && line.startsWith("dump")) {
+                if (line.startsWith("dump")) {
                     String[] p = line.trim().split(" +");
                     int disp = p.length > 1 ? Integer.parseInt(p[1]) : -1;
                     out = dump(disp < 0 ? 0 : disp);
@@ -52,6 +58,7 @@ public class PpServe {
                 else if ("quit".equals(line)) { k.getOutputStream().write("bye\n".getBytes()); break; }
                 else out = "error: unknown request\n";
                 OutputStream o = k.getOutputStream();
+                o.write((secret[1] + "\n").getBytes(StandardCharsets.UTF_8));
                 o.write(out.getBytes(StandardCharsets.UTF_8));
                 o.flush();
             } catch (Throwable t) {

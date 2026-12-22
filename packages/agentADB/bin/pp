@@ -76,15 +76,15 @@ if [ -n "$DISP" ] && [ "$1" != display ]; then
 fi
 # PP_HOME=1: the home screen counts as in front too, for widget and tile work. The home app comes from the HOME intent.
 home_pkg() { adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -1 | tr -d '\r' | cut -d/ -f1; }
+# The top activity of the display in use (the phone screen is 0): the lines between "Display #N" and the next display. The app on
+# the display of another session does not count: the input would go to whatever the person has on the phone screen.
+top_activity() { adb shell dumpsys activity activities | awk -v d="${DISP:-0}" '/^Display #/ { on = ($2 == "#" d) } on && /topResumedActivity/ { print; exit }'; }
 front() {
   if [ "${PP_HOME:-}" = 1 ] && [ -z "$DISP" ]; then
     local home; home=$(home_pkg)
-    adb shell dumpsys activity activities | command grep -m1 "topResumedActivity" | command grep -qE "($PKG|$home)/" && return
+    top_activity | command grep -qE "($PKG|$home)/" && return
   fi
-  if [ -n "$DISP" ]; then
-    # The top activity of that display: the lines between "Display #N" and the next display.
-    adb shell dumpsys activity activities | awk -v d="$DISP" '/^Display #/ { on = ($2 == "#" d) } on && /topResumedActivity/ { print; exit }' | command grep -q "$PKG/"
-  else adb shell dumpsys activity activities | command grep -q "topResumedActivity.*$PKG/"; fi
+  top_activity | command grep -q "$PKG/"
 }
 # OEM overlays (Samsung DeX onboarding and the like) can open on the second display over the app. When the top activity of the
 # display belongs to a package of the list, press back on that display (up to 3 times). Add packages to PP_OVERLAY_PKGS
@@ -94,7 +94,7 @@ dismiss_overlay() {
   [ -n "$DISP" ] && [ "${PP_OVERLAYS:-1}" != 0 ] || return 1
   local i p top cleared=1
   for i in 1 2 3; do
-    top=$(adb shell dumpsys activity activities | awk -v d="$DISP" '/^Display #/ { on = ($2 == "#" d) } on && /topResumedActivity/ { print; exit }')
+    top=$(top_activity)
     for p in $OVERLAY_PKGS; do
       case "$top" in *" $p/"*) adb shell $INPUT keyevent 4; echo "pp: closed the overlay of $p on display $DISP" >&2; cleared=0; sleep 1; continue 2 ;; esac
     done
@@ -127,7 +127,16 @@ scroll() {
 # adb forward reaches it. pp starts it when no answer comes, and it stops itself after 10 min with no request.
 SERVE_PORT=${PP_SERVE_PORT:-9017}
 SERVE_JAR="$HERE/../server/ppserve.jar"
-serve_req() { timeout 8 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$0" && printf "%s\n" "$1" >&3 && cat <&3' "$SERVE_PORT" "$1" 2>/dev/null; }
+# Every app can reach the port: the server answers only the first word of this file, and pp believes only an answer that starts
+# with the second (PpServe.java). Each start of the server makes a new one.
+SERVE_SECRET=/data/local/tmp/ppserve.secret
+serve_raw() { timeout 8 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$0" && printf "%s\n" "$1" >&3 && cat <&3' "$SERVE_PORT" "$1" 2>/dev/null; }
+serve_req() {
+  local ask proof got; [ -s "$OUT/serve.secret" ] || return 1
+  read -r ask proof < "$OUT/serve.secret"
+  got=$(serve_raw "$ask $1") && [ "${got%%$'\n'*}" = "$proof" ] && printf '%s\n' "${got#*$'\n'}"
+}
+serve_secret() { (umask 077; adb shell "cat $SERVE_SECRET 2>/dev/null" | tr -d '\r' > "$OUT/serve.secret"); }
 # The adb forward is for a PC only. On the phone itself, the forward would take the port of the server, and a request
 # would go back into the forward. The same kernel boot_id on both sides means the same machine.
 serve_forward() {
@@ -136,12 +145,17 @@ serve_forward() {
 }
 serve_start() {
   [ -s "$SERVE_JAR" ] || return 1
+  serve_forward
+  # Another session can have started it: its secret is in the file.
+  serve_secret; [ "$(serve_req ping)" = pong ] && return 0
+  serve_raw quit >/dev/null # a server of an older pp still holds the port
   local want have
   want=$(md5sum "$SERVE_JAR" | cut -d' ' -f1); have=$(adb shell md5sum /data/local/tmp/ppserve.jar 2>/dev/null | cut -d' ' -f1)
   [ "$want" = "$have" ] || adb push "$SERVE_JAR" /data/local/tmp/ppserve.jar >/dev/null || return 1
   # setsid and </dev/null: the server must hold no stream of this adb shell, or the adb call waits for it to end.
-  adb shell -T 'ANDROID_DATA=/data/local/tmp CLASSPATH=/data/local/tmp/ppserve.jar:/system/framework/uiautomator.jar setsid nohup app_process / PpServe '"$SERVE_PORT"' 600 > /data/local/tmp/ppserve.log 2>&1 < /dev/null &' < /dev/null
-  serve_forward
+  adb shell "umask 077; rm -f $SERVE_SECRET; echo $(od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n') $(od -An -v -N16 -tx1 /dev/urandom | tr -d ' \n') > $SERVE_SECRET"
+  serve_secret
+  adb shell -T 'ANDROID_DATA=/data/local/tmp CLASSPATH=/data/local/tmp/ppserve.jar:/system/framework/uiautomator.jar setsid nohup app_process / PpServe '"$SERVE_PORT"' 600 '"$SERVE_SECRET"' > /data/local/tmp/ppserve.log 2>&1 < /dev/null &' < /dev/null
   local i; for i in 1 2 3 4 5 6 7 8 9 10; do [ "$(serve_req ping)" = pong ] && return 0; sleep 0.3; done
   echo "$(date '+%F %T') pp: the dump server did not start: $(adb shell cat /data/local/tmp/ppserve.log | tr '\n' ' ')" >> "$OUT/dump-errors.log"
   return 1
