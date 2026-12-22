@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- mtty-api share copies a file here before it hands it to another app (ApiCommand.kt). -->
+<!-- mtty-api share copies a file here before it hands it to another app (ApiCommand.kt). The camera app writes its photo into camera/ (UiComposer.kt). -->
 <paths>
   <cache-path name="share" path="share/" />
+  <cache-path name="camera" path="camera/" />
   <cache-path name="update" path="update/" />
 </paths>

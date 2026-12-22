@@ -196,7 +196,7 @@ fun UiNewChat(
     val linked by mttyd.connected.collectAsState()
     LaunchedEffect(shared, linked) {
         val s = shared ?: return@LaunchedEffect
-        if (!linked) return@LaunchedEffect // the upload needs the link
+        if (s.files.isNotEmpty() && !linked) return@LaunchedEffect // the upload needs the link
         Shared.waiting.value = null
         if (s.text.isNotBlank()) firstText = joinDraft(firstText, s.text)
         pick.attach(s.files)

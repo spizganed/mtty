@@ -1139,7 +1139,7 @@ class Mttyd(private val url: String) {
                     m.optString("detail"), opts, m.text("id"), m.text("agent"), m.text("tool"), m.text("reason"), m.optInt("helpers"),
                 )
                 // The end of a turn: the session rows show the new reply now, not at the next session list.
-                if (a.kind != "waiting") sessions.value = sessions.value.map { if (it.name == a.session) it.copy(reply = a.reply, replyAt = System.currentTimeMillis()) else it }
+                if (a.kind != "waiting") sessions.value = sessions.value.map { if (it.name == a.session) it.copy(reply = a.reply ?: it.reply, replyAt = System.currentTimeMillis()) else it }
                 events.tryEmit(a)
             }
             "trashed" -> events.tryEmit(Event.Trashed(m.getString("name"), m.getString("to")))

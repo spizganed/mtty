@@ -38,6 +38,7 @@ class ToolWordsTest {
         assertEquals("Codex wants to run a command", askPhrase("Codex", "Bash", "npm run format"))
         assertEquals("Codex wants to run a command", askPhrase("Codex", "Bash", "ls charm model"))
         assertEquals("Codex wants to change b.txt", askPhrase("Codex", "Edit", "/a/b.txt"))
+        assertEquals("Codex wants to change a file", askPhrase("Codex", "Edit", ""))
         assertEquals("Allow once", askLabel("Yes"))
         assertEquals("Always allow Bash(ls)", askLabel("Yes, always allow Bash(ls)"))
     }

@@ -30,7 +30,8 @@ pub fn running(session: &str) -> usize {
         return 0;
     }
     let n = engine::list_delegates(session, &engine::delegates_dir()).iter().filter(|m| !m.get("done").is_some_and(engine::is_truthy)).count();
-    if n == 0 {
+    // The clock of the file system ticks every few ms: a folder that changed just now can change again with the same time.
+    if n == 0 && at.elapsed().is_ok_and(|age| age > Duration::from_secs(1)) {
         IDLE.lock().unwrap_or_else(|e| e.into_inner()).insert(session.to_string(), at);
     }
     n

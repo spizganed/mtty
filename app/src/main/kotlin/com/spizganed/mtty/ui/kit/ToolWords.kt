@@ -85,7 +85,7 @@ internal fun runNames(tools: List<ChatItem.Tool>) =
 
 /** What an approval asks for: "Claude wants to delete files". [who] is the agent, [detail] the command, the file or the address. */
 internal fun askPhrase(who: String, tool: String, detail: String): String {
-    val file = detail.lineSequence().last().trim().substringAfterLast('/')
+    val file = detail.lineSequence().last().trim().trimEnd('/').substringAfterLast('/').ifBlank { "a file" }
     val what = when (tool) {
         "Bash" -> RISKS.filter { it.first.containsMatchIn(detail) }.map { it.second }.take(2).joinToString(" and ").ifEmpty { "run a command" }
         "Edit", "MultiEdit", "NotebookEdit" -> "change $file"
