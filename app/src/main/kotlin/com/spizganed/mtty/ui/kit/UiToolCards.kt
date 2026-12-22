@@ -11,6 +11,7 @@ import com.spizganed.mtty.platform.*
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Extension
@@ -58,6 +60,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.VpnLock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -99,9 +102,9 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
             Modifier.clickable(role = Role.Button, onClickLabel = if (open) "Close the tool call" else "Open the tool call") { open = !open },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ToolBadge(taskIcon(item), p)
+            ToolBadge(taskIcon(item), p, !held && toolRunning(item))
             val plain = AppTheme.stepWords == StepWords.Plain
-            val title = if (plain) (if (held) "Waits for you" else toolPhrase(item)) else item.name
+            val title = if (plain || serviceStep(item) != null) (if (held) "Waits for you" else toolPhrase(item)) else item.name
             val collapsed = if (plain) plainDetail(item) else summary(item, null)
             // The words may be long ("Reading a_long_name.kt"): they give way before the state mark.
             UiSwapText(title, UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), p.label, if (collapsed.isEmpty() || open) Modifier.weight(1f, fill = false) else Modifier)
@@ -148,11 +151,29 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
     }
 }
 
-/** The icon of a tool call in a round tint of the label colour (the tool kind, not its state). */
+/**
+ * The icon of a tool call (the tool kind, not its state). It moves only while the step runs ([running]): the hourglass turns over
+ * and rests, every other icon breathes. The motion lives in the draw layer, so it composes nothing.
+ */
 @Composable
-private fun ToolBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, p: UiTokens.Palette) {
-    Box(Modifier.size(UiTokens.toolBadge).clip(CircleShape).background(p.label.copy(alpha = UiTokens.TINT)), contentAlignment = Alignment.Center) {
-        androidx.compose.animation.Crossfade(icon, animationSpec = UiMotion.fade(), label = "toolIcon") { Icon(it, null, Modifier.size(UiTokens.toolIcon), tint = p.label) }
+private fun ToolBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, p: UiTokens.Palette, running: Boolean = false) {
+    val turns = icon == Icons.Rounded.HourglassTop
+    val move = if (running && !Motion.reduced()) androidx.compose.animation.core.rememberInfiniteTransition(label = "toolIcon").animateFloat(
+        0f, if (turns) 360f else 1f,
+        if (turns) androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.keyframes {
+            durationMillis = Motion.PULSE * 4
+            0f at Motion.PULSE; 180f at Motion.PULSE * 2; 180f at Motion.PULSE * 3
+        }) else androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(Motion.PULSE), androidx.compose.animation.core.RepeatMode.Reverse,
+        ), label = "toolMove",
+    ) else null
+    Box(
+        Modifier.size(UiTokens.toolBadge).graphicsLayer {
+            val v = move?.value ?: return@graphicsLayer
+            if (turns) rotationZ = v else { alpha = 1f - 0.5f * v; scaleX = 1f - 0.12f * v; scaleY = scaleX }
+        }, contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.animation.Crossfade(icon, animationSpec = UiMotion.fade(), label = "toolIcon") { Icon(it, null, Modifier.size(UiTokens.toolGlyph), tint = p.label) }
     }
 }
 
@@ -343,7 +364,7 @@ internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette, held: Boolean =
                 .heightIn(min = 40.dp).padding(horizontal = UiTokens.margin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ToolBadge(runIcon(tools), p)
+            ToolBadge(runIcon(tools), p, !held && tools.any(::toolRunning))
             UiSwapText(title, UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), p.label, if (more.isEmpty()) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = RUN_TITLE_MAX))
             if (more.isNotEmpty()) Text(more, Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // The pictures that the steps read, as thumbnails: they show without a tap.
@@ -429,9 +450,10 @@ internal fun taskTitle(t: ChatItem.Tool) = when (t.name) {
 }
 
 internal fun taskIcon(t: ChatItem.Tool) = when {
-    t.name != "Monitor" && isMonitorTool(t) -> Icons.Rounded.HourglassTop // it waits
+    serviceStep(t) != null -> if (serviceStep(t)?.second == "tailscale") Icons.Rounded.VpnLock else Icons.Rounded.Dns
     isTests(t) -> Icons.Rounded.Science
     isBuild(t) -> Icons.Rounded.Construction
+    t.name != "Monitor" && isMonitorTool(t) -> Icons.Rounded.HourglassTop // it waits
     else -> toolIcon(t.name)
 }
 
@@ -480,7 +502,7 @@ internal fun UiShells(shells: List<ChatItem.Tool>) {
                     ) {
                         // The head keeps one shape open or closed: the badge, two lines of title, the kind, the timer and the state.
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                            ToolBadge(taskIcon(t), p)
+                            ToolBadge(taskIcon(t), p, running = true)
                             Column(Modifier.weight(1f)) {
                                 Text(taskTitle(t), style = UiTokens.body.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(what, style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -591,7 +613,7 @@ internal fun toolRuns(items: List<ChatItem>, compact: Boolean): Map<String, List
     var run = mutableListOf<ChatItem>()
     fun close() { if (run.size >= 2 && run.any { it is ChatItem.Tool }) out[run.first().key] = run; run = mutableListOf() }
     for (item in items) {
-        if ((item is ChatItem.Tool && !item.subagent && planSteps(item) == null) || item is ChatItem.Thinking) run += item
+        if ((item is ChatItem.Tool && !item.subagent && planSteps(item) == null && serviceStep(item) == null) || item is ChatItem.Thinking) run += item
         else close()
     }
     close()

@@ -21,7 +21,6 @@ import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Gavel
@@ -217,11 +216,6 @@ private fun NotificationSettings(launch: LaunchPrefs, mttyd: Mttyd) {
     }
 }
 
-/** The way to the Voice page: voice mode, dictation and the voice that reads aloud. */
-private fun UiGroupScope.voiceRows(launch: LaunchPrefs, onOpen: () -> Unit) {
-    row { UiRow("Voice", detail = "Voice mode, dictation and the Doosha voice.", icon = Icons.Rounded.RecordVoiceOver, chevron = true, detailLines = 1, onClick = onOpen) }
-}
-
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Appearance("Look", Icons.Rounded.Palette), Agents("Agents and accounts", Icons.Rounded.SmartToy), 
@@ -231,7 +225,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Tunnel("Tunnel", Icons.Rounded.VpnLock), Desktop("Desktop", Icons.Rounded.DesktopWindows), Tools("Developer tools", Icons.Rounded.Build),
     Linux("Linux systems", Icons.Rounded.Layers), Permissions("Phone access", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
     ChildLimit("Child process limit", Icons.Rounded.AccountTree), Schedules("Scheduled chats", Icons.Rounded.Schedule),
-    MttySync("mtty sync", Icons.Rounded.Sync), Adb("Always-on ADB", Icons.Rounded.Adb), Chat("Chat", Icons.Rounded.Forum), AllAccounts("Accounts", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy), Voice("Voice", Icons.Rounded.RecordVoiceOver),
+    MttySync("mtty sync", Icons.Rounded.Sync), Adb("Always-on ADB", Icons.Rounded.Adb), AllAccounts("Accounts", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy),
     Skills("Skills", Icons.Rounded.AutoAwesome), Skill("Skill", Icons.Rounded.AutoAwesome), ErrorLogs("Errors and logs", Icons.Rounded.Warning),
     Mcp("MCP servers", Icons.Rounded.Dns), McpServer("MCP server", Icons.Rounded.Dns), AgentConfig("CLI settings", Icons.Rounded.Settings),
     ChatsHub("Chats and alerts", Icons.Rounded.Forum), FilesHub("Files and backup", Icons.Rounded.Folder), RemoteHub("Servers and remote access", Icons.Rounded.Dns),
@@ -339,7 +333,6 @@ fun SettingsScreen(
         add(entry(SettingsPage.Agents, SettingsPage.Agents, "Agents and accounts", "Install, sign in, models, tools", "claude codex opencode pi hermes antigravity cursor grok deepseek account key login model skills mcp helper"))
         add(entry(SettingsPage.ChatsHub, SettingsPage.Notifications, "Alerts and bubbles", "When mtty calls you, and chats that float", "notification sound bubble"))
         add(entry(SettingsPage.ChatsHub, SettingsPage.Schedules, "Scheduled chats", "Chats that start by themselves", "cron daily timer repeat"))
-        add(entry(SettingsPage.ChatsHub, SettingsPage.Voice, "Voice", "Speak a message, listen to a reply", "microphone dictation speech read aloud"))
         add(entry(SettingsPage.FilesHub, SettingsPage.Backup, "Backup and restore", "Your chats, settings and files in one locked file", "export import cloud nightly", if (lastBackup > 0) backupTime(lastBackup) else "Never"))
         add(entry(SettingsPage.FilesHub, SettingsPage.MttySync, "mtty sync", "The same folders on all your devices", "syncthing pc share"))
         add(entry(SettingsPage.FilesHub, SettingsPage.Space, "Free up space", "What is safe to clean", "storage cache clean delete disk memory"))
@@ -499,8 +492,6 @@ fun SettingsScreen(
                 }
                 SettingsPage.Notifications -> NotificationSettings(launch, mttyd)
                 SettingsPage.Schedules -> SchedulesSettings(mttyd)
-                SettingsPage.Voice -> VoiceSettingsPage(mttyd)
-                SettingsPage.Chat -> UiGroup { voiceRows(launch) { page = SettingsPage.Voice } }
                 SettingsPage.Linux -> LinuxSystemsPanel()
                 SettingsPage.Permissions -> {
                     // Step 1 of the first-start guide shows the same items.

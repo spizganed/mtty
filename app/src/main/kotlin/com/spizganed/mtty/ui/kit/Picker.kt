@@ -112,14 +112,6 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     /** The program of the shell harness. Null: mttyd uses its own default. */
     val shell = MutableStateFlow(prefs.getString(SHELL, null))
 
-    /** A microphone button in the message box: the speech comes back as text. Off by default. */
-    val voice = MutableStateFlow(prefs.getBoolean(VOICE, true))
-
-    fun setVoice(on: Boolean) {
-        voice.value = on
-        prefs.edit().putBoolean(VOICE, on).apply()
-    }
-
     /** The capabilities of an agent from mttyd (agents.js). The screens that own a link set it. Null result: an old mttyd. */
     var agentCaps: (String) -> Caps? = { null }
 
@@ -209,7 +201,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         const val MODE = "launch.mode"
         private const val BYPASS = "launch.bypass"
         private const val SHELL = "launch.shell"
-        /** The voice buttons switch (Settings, Chats and alerts, Voice; on by default). The Glass chat reads it from the prefs. */
+        /** The microphone button of the message box (Settings, Appearance; on by default). The Glass chat reads it from the prefs. */
         const val VOICE = "voice"
         private const val LAST_PROJECT = "last.project"
         private const val LAST_HARNESS = "last.harness"

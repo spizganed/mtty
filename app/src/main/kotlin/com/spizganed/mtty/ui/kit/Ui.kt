@@ -157,9 +157,11 @@ object UiTokens {
     const val BLUR_SCALE = 0.5f
     /** Ours: the content colour over a tool call capsule behind its arguments and result (an inset box). */
     const val INSET = 0.45f
-    /** Ours: the round badge of a tool call and the icons in its capsule (tool, state, chevron). */
+    /** Ours: the room of the tool icon and the small icons in its capsule (tool, state, chevron). */
     val toolBadge: Dp = 24.dp
     val toolIcon: Dp = 16.dp
+    /** The icon of the tool kind at the start of a step. It has no ground of its own, so it is larger than [toolIcon]. */
+    val toolGlyph: Dp = 20.dp
     /** The least height of a folded capsule row (a tool call, a collapsed thinking). */
     val capsuleMin: Dp = 40.dp
     /** A picture that a tool call read, in its closed capsule. */

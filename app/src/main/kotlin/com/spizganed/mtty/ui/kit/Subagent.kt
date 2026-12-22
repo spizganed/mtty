@@ -324,7 +324,6 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
         var topBar by remember { mutableStateOf(104.dp) }
         var details by remember { mutableStateOf(false) }
         var shellsOpen by remember { mutableStateOf(false) }
-        val readAloud = rememberReadAloud()
         val subBusy = steps != null && steps.found && !steps.done
         val subSession = remember(queryId, harness, subBusy, all) {
             val bgIds = if (subBusy) all.filterIsInstance<ChatItem.Tool>().filter { toolRunning(it) && it.input["run_in_background"] == "true" }.map { it.id } else emptyList()
@@ -354,7 +353,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                     rows.isEmpty() -> item(key = "empty") { Box(uiItem()) { UiNote("The helper has no steps yet.") } }
                     else -> items(rows, key = { it.key }) { item ->
                         Box(uiItem()) {
-                            ChatTextScale { runs[item.key]?.let { UiToolRun(it, p) } ?: UiChatItem(item, p, mttyd, readAloud = if (item is ChatItem.Reply) readAloud else ReadAloud.Off) }
+                            ChatTextScale { runs[item.key]?.let { UiToolRun(it, p) } ?: UiChatItem(item, p, mttyd) }
                         }
                     }
                 }

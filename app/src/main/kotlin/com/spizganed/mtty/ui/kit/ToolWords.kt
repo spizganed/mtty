@@ -27,6 +27,27 @@ private fun host(url: String?) = url?.substringAfter("://")?.substringBefore('/'
 private val SEARCHES = setOf("Grep", "Glob", "ToolSearch")
 private fun isEdit(t: ChatItem.Tool) = t.name in setOf("Edit", "MultiEdit", "NotebookEdit", "Write")
 
+private val SERVICE = Regex("""${START}(?:mtty-svc\s+(start|stop|restart)|systemctl\s+(?:(start|stop|restart)|(enable|disable)\s+--now))\s+([\w@.-]+)""")
+
+/** A step that starts, stops or restarts a service: the action and the service id. The tunnel is the service "tailscale". */
+internal fun serviceStep(t: ChatItem.Tool): Pair<String, String>? {
+    if (t.name != "Bash") return null
+    val g = SERVICE.findAll(t.input["command"].orEmpty()).lastOrNull()?.groupValues ?: return null
+    val action = g[1] + g[2] + when (g[3]) { "enable" -> "start"; "disable" -> "stop"; else -> "" }
+    return action to g[4].removeSuffix(".service")
+}
+
+private fun servicePhrase(action: String, id: String, running: Boolean, failed: Boolean): String {
+    val tunnel = id == "tailscale"
+    val name = if (tunnel) "the tunnel" else id
+    if (failed) return "Could not $action $name"
+    return when (action) {
+        "start" -> (if (tunnel) (if (running) "Turning on" else "Turned on") else if (running) "Starting" else "Started") + " $name"
+        "stop" -> (if (tunnel) (if (running) "Turning off" else "Turned off") else if (running) "Stopping" else "Stopped") + " $name"
+        else -> (if (running) "Restarting" else "Restarted") + " $name"
+    }
+}
+
 internal fun isTests(t: ChatItem.Tool) = t.name == "Bash" && TESTS.containsMatchIn(t.input["command"].orEmpty())
 internal fun isBuild(t: ChatItem.Tool) = t.name == "Bash" && !isTests(t) && BUILDS.containsMatchIn(t.input["command"].orEmpty())
 
@@ -40,6 +61,7 @@ internal fun leadStep(tools: List<ChatItem.Tool>): ChatItem.Tool = tools.lastOrN
 internal fun toolPhrase(t: ChatItem.Tool, running: Boolean = toolRunning(t)): String {
     fun say(now: String, done: String) = if (running) now else done
     val command = t.input["command"].orEmpty()
+    serviceStep(t)?.let { (action, id) -> return servicePhrase(action, id, running, t.error) }
     return when (t.name) {
         "Read" -> say("Reading", "Read") + " " + (fileName(t) ?: "a file")
         "Edit", "MultiEdit", "NotebookEdit" -> say("Editing", "Edited") + " " + (fileName(t) ?: "a file")
@@ -52,6 +74,7 @@ internal fun toolPhrase(t: ChatItem.Tool, running: Boolean = toolRunning(t)): St
         "Bash" -> when {
             TESTS.containsMatchIn(command) -> say("Running the tests", "Ran the tests")
             BUILDS.containsMatchIn(command) -> say("Building", "Ran the build")
+            isMonitorTool(t) -> say("Waiting", "Waited")
             else -> say("Running a command", "Ran a command")
         }
         // mcp__server__tool: the server is the name the user knows.

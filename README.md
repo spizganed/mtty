@@ -25,7 +25,7 @@
 *   **Live Appearance Preview & Custom Marks:** Customize theme, UI scale, effort style, chat font/density, and thinking animations (**Wave** default, plus Sphere, Yarn, Laser, Knot, Cube, and Lattice) with a live chat preview card right in **Settings → Look**, paired with animated tool/status marks (swinging hammer, draw-on checkmark/error X, bobbing download arrow, 2D loading circle).
 *   **Quota & Cache Awareness:** Track 5-hour/7-day limits, context window usage, device RAM, daily token/cost breakdowns, and prompt-cache warmth—with automatic warnings before you wake a cold, high-context chat.
 *   **Raw CLI Authentication:** Zero custom account wrappers. Sign in to any agent through a temporary raw terminal running the agent's own CLI/TUI.
-*   **Android Native Integration:** Reply from anywhere with Android Chat Bubbles, use hands-free Voice Mode, and build/test Android apps directly on-device with optional JDK/ADB developer modules.
+*   **Android Native Integration:** Reply from anywhere with Android Chat Bubbles, dictate messages, and build/test Android apps directly on-device with optional JDK/ADB developer modules.
 
 ---
 
@@ -44,7 +44,7 @@
 
 | Layer | Tech | Responsibility |
 | :--- | :--- | :--- |
-| **Android App** | Kotlin, Jetpack Compose, Haze (`ui/kit`) | OLED UI, Chat, home composer, live Look preview, Usage analytics, Voice Mode, Chat Bubbles |
+| **Android App** | Kotlin, Jetpack Compose, Haze (`ui/kit`) | OLED UI, Chat, home composer, live Look preview, Usage analytics, Chat Bubbles |
 | **Daemon (`mttyd`)** | Rust (`mttyd-rs/`) | Agent process lifecycle, ACP bridge, cross-harness delegation, usage/cache tracking, background services |
 | **Linux Userland** | `fastroot` | Isolated ARM64 Linux environment hosting agent CLIs, Git, compilers, and dev servers |
 

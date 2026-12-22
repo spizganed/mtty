@@ -143,12 +143,11 @@ internal fun UiChatRows(
     // The call that an approval holds back: it waits, it does not run.
     val lastTool = remember(items, runs) { items.lastOrNull { it is ChatItem.Tool && it.result == null }?.let { t -> runs.entries.firstOrNull { e -> e.value.any { it.key == t.key } }?.key ?: t.key } }
     val changes = remember(items, busy) { turnChanges(items, busy) }
-    // Read once for the list, not in each row: the queued message of each pending bubble, and the Read Aloud voice.
+    // Read once for the list, not in each row: the queued message of each pending bubble.
     val queue by mttyd.queue.collectAsState()
     val queuedFor = remember(queue, items) {
         items.mapNotNull { item -> mttyd.queuedOf(item)?.let { item.key to it } }.toMap()
     }
-    val readAloud = rememberReadAloud()
     val rows = remember(items, runs, imageRuns, reactions) {
         val hidden = runs.values.flatMap { r -> r.drop(1).map { it.key } }.toSet()
         // imageRuns lists only the runs that show as their own row: the others are in a bubble.
@@ -224,7 +223,7 @@ internal fun UiChatRows(
                     }
                 } else Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) { UiChatItem(
                     item, p, mttyd, held = pendingApproval && item.key == lastTool, popped = popped, reaction = reactions[item.key], images = bubbleImages[item.key].orEmpty(),
-                    queuedNow = queuedFor[item.key], readAloud = if (item is ChatItem.Reply) readAloud else ReadAloud.Off,
+                    queuedNow = queuedFor[item.key],
                     thinkingLive = busy && item.id == items.lastOrNull()?.id,
                 )
                 changes[item.key]?.let { UiTurnChanges(it, p) } }
@@ -316,7 +315,7 @@ private val REACTION_DROP = 18.dp
 @Composable
 internal fun UiChatItem(
     item: ChatItem, p: UiTokens.Palette, mttyd: Mttyd, held: Boolean = false, popped: Boolean = false, reaction: String? = null, images: List<String> = emptyList(),
-    queuedNow: Queued? = null, readAloud: ReadAloud = ReadAloud.Off, thinkingLive: Boolean = false,
+    queuedNow: Queued? = null, thinkingLive: Boolean = false,
 ) {
     CountRedraws("UiChatItem")
     when (item) {
@@ -413,7 +412,6 @@ internal fun UiChatItem(
             // The copy button and the time, under a finished reply.
             if (item.id != "live") Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 UiCopy(body, p)
-                UiReadAloud(item.key, body, p, readAloud)
                 item.ts?.let { Text(formatTime(it), style = UiTokens.caption1, color = p.secondary) }
             }
         }
@@ -527,50 +525,6 @@ private fun androidx.compose.foundation.layout.BoxScope.ReactionMark(reaction: S
             .semantics { contentDescription = "The agent reacted $reaction" },
         style = UiTokens.subhead,
     )
-}
-
-/**
- * What Read Aloud needs, read once for a whole list of rows ([rememberReadAloud]): [dir] is the voice folder ("" with no voice),
- * [speaking] is the key of the reply that plays now.
- */
-@androidx.compose.runtime.Immutable
-internal data class ReadAloud(val dir: String, val speaking: String?) {
-    companion object { val Off = ReadAloud("", null) }
-}
-
-/** The voice of Settings, Chats and alerts, Voice (the set one, else the first found) and the reply that plays. One read for the list, not one per row. */
-@Composable
-internal fun rememberReadAloud(): ReadAloud {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val app = context.applicationContext as App
-    val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
-    val status by app.mttyd.voiceStatus.collectAsState()
-    val set = rememberPref(prefs, VoicePrefs.TTS_DIR) { it.getString(VoicePrefs.TTS_DIR, "").orEmpty() }
-    val speaking by app.speaker.speaking.collectAsState()
-    val dir = set.ifEmpty { status?.voices?.firstOrNull()?.dir.orEmpty() }
-    return remember(dir, speaking) { ReadAloud(dir, speaking) }
-}
-
-/** Read Aloud under a reply, when a voice is set or found (Settings, Chats and alerts, Voice): mttyd speaks it offline; a second tap stops it. */
-@Composable
-private fun UiReadAloud(key: String, text: String, p: UiTokens.Palette, readAloud: ReadAloud) {
-    val dir = readAloud.dir
-    if (!dir.startsWith("/")) return
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val speaker = (context.applicationContext as App).speaker
-    val playing = readAloud.speaking == key
-    val label = if (playing) "Stop reading" else "Read aloud"
-    Box(
-        Modifier.pressScale().size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label) {
-            val speed = context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE).getFloat(VoicePrefs.TTS_SPEED, 1f)
-            if (playing) speaker.stop() else speaker.say(key, text, dir, speed)
-        }.semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        androidx.compose.animation.Crossfade(playing, label = "readAloud") { on ->
-            Icon(if (on) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(16.dp), tint = p.secondary)
-        }
-    }
 }
 
 /** A small copy button under a reply: it puts the text on the clipboard. */

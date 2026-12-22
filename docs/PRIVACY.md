@@ -9,8 +9,7 @@ mtty has no telemetry. It has no account, no analytics and no ads. The app sends
 - **Downloads.** Installing a Linux system, an agent or a tool downloads files from their public servers (for example GitHub, the Ubuntu mirrors, npm).
 - **Sync.** mtty sync (repos and agent data) sends folders only to the devices that you pair. Sync runs on Wi-Fi by default.
 - **Tailscale.** When you turn it on, it talks to the Tailscale servers with your account.
-- **Voice input.** Dictation and voice mode use the speech service of Android. It turns your voice into text and can send the audio to its maker.
-- **Offline Read Aloud.** Doosha runs in the Linux system. For a Piper or VITS voice, Settings, Chats and alerts, Voice downloads the sherpa-onnx package from npm. The text of a reply does not leave the phone.
+- **Voice input.** Dictation uses the speech service of Android. It turns your voice into text and can send the audio to its maker.
 
 ## What stays on the phone
 

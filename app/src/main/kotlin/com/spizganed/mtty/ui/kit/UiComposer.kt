@@ -88,7 +88,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * The composer of [UiChat]: attachment chips, slash-command autocomplete, and the message box with `+`, model pill,
- * voice dictation / voice mode, and send / stop.
+ * dictation, and send / stop.
  */
 @Composable
 internal fun UiComposer(
@@ -103,7 +103,6 @@ internal fun UiComposer(
     p: UiTokens.Palette,
     onOpenModel: () -> Unit,
     onOpenImage: (String) -> Unit,
-    onVoiceMode: () -> Unit,
     onSent: () -> Unit,
     /** Runs before a send with the text and the files; it calls `send` to go on (the cold-cache warning of [UiChat] can hold it). */
     beforeSend: (text: String, files: List<String>, send: () -> Unit) -> Unit = { _, _, send -> send() },
@@ -126,9 +125,8 @@ internal fun UiComposer(
             android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
-    var micFor by remember { mutableStateOf("dictation") }
     val askMic = rememberPermissionAsk(android.Manifest.permission.RECORD_AUDIO) { ok ->
-        if (ok) { if (micFor == "voice") onVoiceMode() else listen() } else android.widget.Toast.makeText(context, "Voice input needs the microphone permission.", android.widget.Toast.LENGTH_SHORT).show()
+        if (ok) listen() else android.widget.Toast.makeText(context, "Voice input needs the microphone permission.", android.widget.Toast.LENGTH_SHORT).show()
     }
     // The model and the effort of the chat, first in the row: a tap opens the sheet on the model. The pill is icon first
     // (ModelAgentPill): the agent mark, the short name and the effort mark. No level set: no mark.
@@ -172,7 +170,6 @@ internal fun UiComposer(
         // model pill (model, effort, permission mode) and the buttons.
         val busy = working != null || session?.busy == true
         val sendShown = draft.isNotBlank() || attachments.isNotEmpty() || busy
-        val waveShown = voiceOn && !sendShown && session?.ready == true
         val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
         Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(UiTokens.composerRadius)).padding(COMPOSER_PAD)) {
             Box(
@@ -216,7 +213,7 @@ internal fun UiComposer(
                         listening -> dictation.stop()
                         !dictation.available -> android.widget.Toast.makeText(context, "No speech service on this phone", android.widget.Toast.LENGTH_SHORT).show()
                         androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED -> listen()
-                        else -> { micFor = "dictation"; askMic() }
+                        else -> askMic()
                     }
                 }.semantics { contentDescription = if (listening) "Stop listening" else "Speak a message" },
                 contentAlignment = Alignment.Center,
@@ -225,24 +222,6 @@ internal fun UiComposer(
                 val pulse by androidx.compose.animation.core.animateFloatAsState(if (listening) 0.7f + 0.5f * voiceLevel else 0f, UiMotion.fade(), label = "voice")
                 if (listening) Box(Modifier.size(UiTokens.composerButton).graphicsLayer { scaleX = pulse; scaleY = pulse; alpha = if (pulse > 0f) 1f else 0f }.clip(CircleShape).background(p.accent.copy(alpha = 0.25f)))
                 Icon(Icons.Rounded.Mic, null, Modifier.size(20.dp), tint = if (listening) p.accent else p.secondary)
-            }
-            // Voice mode, as the Claude app has it: the wave button sits where Send is while the box is empty.
-            AnimatedVisibility(
-                waveShown,
-                enter = scaleIn(UiMotion.settle(), initialScale = 0.6f) + fadeIn(UiMotion.fade()) + androidx.compose.animation.expandHorizontally(UiMotion.settle()),
-                exit = scaleOut(UiMotion.fade(), targetScale = 0.6f) + fadeOut(UiMotion.fade()) + androidx.compose.animation.shrinkHorizontally(UiMotion.settle()),
-            ) {
-                Box(
-                    Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(Corners.pill, accent = true)
-                        .clickable(role = Role.Button) {
-                            when {
-                                !dictation.available -> android.widget.Toast.makeText(context, "No speech service on this phone", android.widget.Toast.LENGTH_SHORT).show()
-                                androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED -> onVoiceMode()
-                                else -> { micFor = "voice"; askMic() }
-                            }
-                        }.semantics { contentDescription = "Voice mode" },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.GraphicEq, null, Modifier.size(20.dp), tint = p.accentText) }
             }
             AnimatedVisibility(
                 sendShown,

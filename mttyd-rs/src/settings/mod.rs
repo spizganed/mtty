@@ -1,8 +1,8 @@
 //! Settings and the system: schedules, skills, MCP servers, agent CLI settings, projects,
-//! workspaces and branches, storage and /tmp clean, files (cat, save, open), voice, the system update, tools info,
+//! workspaces and branches, storage and /tmp clean, files (cat, save, open), the system update, tools info,
 //! the svc/api/run relays to the app, the phone tools over HTTP (`POST /mcp`), process rules and the fake /proc files.
 //! Port of schedules.js, skills.mjs, mcp.mjs, agent-config.mjs, workspaces.js, storage.js, storageinfo.js, tmpclean.js,
-//! openpath.js, projecticon.js, voice.js, system-update.js, procs.js, installed.js, mcp-phone.mjs and those parts of server.js.
+//! openpath.js, projecticon.js, system-update.js, procs.js, installed.js, mcp-phone.mjs and those parts of server.js.
 //! Owner: the settings worker.
 
 mod agentcfg;
@@ -25,7 +25,6 @@ mod sysops;
 mod sysupdate;
 mod tmpclean;
 #[allow(dead_code)]
-mod voice;
 mod workspaces;
 
 use crate::util::LockExt;
@@ -61,7 +60,6 @@ pub struct State {
     started: AtomicU64,
     sys: StdMutex<sysops::Sys>,
     storage: OnceLock<Arc<storage::Storage>>,
-    voice: OnceLock<Arc<voice::Voice>>,
     /// One scan at a time for each connection: a new one stops sending the old one.
     scans: StdMutex<Vec<(Sender, [Arc<AtomicU64>; 2])>>,
     tmp_cleaning: AtomicBool,
@@ -72,19 +70,6 @@ pub struct State {
 impl State {
     fn storage(&self, hub: &Hub) -> Arc<storage::Storage> {
         self.storage.get_or_init(|| storage::Storage::new(&hub.cfg.home, &hub.cfg.conf, Path::new("/tmp"), true)).clone()
-    }
-
-    fn voice(&self, hub: &Arc<Hub>) -> Arc<voice::Voice> {
-        self.voice
-            .get_or_init(|| {
-                let h = hub.clone();
-                let say: voice::Say = Arc::new(move |v| {
-                    let h = h.clone();
-                    tokio::spawn(async move { h.broadcast(v).await });
-                });
-                voice::Voice::new(hub.cfg.home.join(".local/share/mtty/voice"), hub.cfg.home.clone(), say)
-            })
-            .clone()
     }
 
     /// The scan counter of this link for kind 0 (folders), 1 (caches) or 2 (safe cleans).
@@ -242,7 +227,7 @@ fn split_line(p: &str) -> (String, Option<u64>) {
 
 /// Messages: svc, api, run (relays), schedules, schedule-*, skills, skill-*, mcp, agent_config,
 /// projects, project-*, repos, workspace-*, branches, branch-use, storage-*, tmp-clean*, tools-info, cat, save, open,
-/// voice-*, system, system-update, shells.
+/// system, system-update, shells.
 pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
     let hub = l.hub.clone();
     let home = hub.cfg.home.clone();
@@ -448,26 +433,6 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
                 bail!("Cannot find {b}. It is not in this chat folder, your home folder or the phone storage.");
             };
             l.reply(json!({ "t": "opened", "path": full, "dir": Path::new(&full).is_dir(), "line": line }));
-        }
-        // Voice
-        "voice-status" => l.reply(hub.settings.voice(&hub).status()),
-        "voice-install" => {
-            let v = hub.settings.voice(&hub);
-            tokio::spawn(async move { v.install().await });
-        }
-        "voice-remove" => hub.settings.voice(&hub).remove(),
-        "voice-say" => {
-            let vid = m.get("id").map(|x| common::jstr_nullish(Some(x))).unwrap_or_default();
-            let (text, dir, speed) = (jstr(m.get("text").unwrap_or(&Value::Null)), jstr(m.get("dir").unwrap_or(&Value::Null)), m.get("speed").cloned().unwrap_or(Value::Null));
-            let v = hub.settings.voice(&hub);
-            let tx = l.tx.clone();
-            tokio::spawn(async move {
-                let (id2, tx2) = (vid.clone(), tx.clone());
-                let out: voice::Out = Arc::new(move |a| crate::send_json(&tx2, with_t("voice-speech", json!({ "id": id2 })).as_object().cloned().map(|mut o| { if let Value::Object(x) = a { o.extend(x); } Value::Object(o) }).unwrap()));
-                if let Err(e) = v.speak(&text, &dir, &speed, out).await {
-                    crate::send_json(&tx, json!({ "t": "voice-speech", "id": vid, "error": e.to_string(), "last": true }));
-                }
-            });
         }
         // The system
         "system" => l.reply(sysops::system_state(&hub)),

@@ -61,6 +61,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
@@ -157,7 +158,7 @@ internal fun TermFontList() {
 }
 
 /**
- * Settings, Look: the look (theme, UI scale, effort style, blur) and the chat (text, font, tool steps, quick reactions, chat only, voice).
+ * Settings, Look: the look (theme, UI scale, effort style, blur) and the chat (text, font, tool steps, quick reactions, the microphone button, chat only).
  * The terminal font is on the Terminal page.
  */
 @Composable
@@ -239,6 +240,10 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
             val userland = (context.applicationContext as App).userland
             var react by remember { mutableStateOf(userland.quickReactions) }
             UiToggleRow("Quick reactions", "A message that needs no full answer gets an emoji or one short line. About 80 tokens more for each new chat.", react, icon = Icons.Rounded.EmojiEmotions) { react = it; userland.quickReactions = it }
+        }
+        row {
+            var mic by remember { mutableStateOf(prefs.getBoolean(LaunchPrefs.VOICE, true)) }
+            UiToggleRow("Microphone button", "Types what you say, with the speech service of the phone.", mic, icon = Icons.Rounded.Mic) { mic = it; prefs.edit().putBoolean(LaunchPrefs.VOICE, it).apply() }
         }
         row {
             val userland = (context.applicationContext as App).userland

@@ -143,10 +143,6 @@ fun UiChat(
     val context = androidx.compose.ui.platform.LocalContext.current
     val dictation = remember { Dictation(context) }
     androidx.compose.runtime.DisposableEffect(dictation) { onDispose { dictation.destroy() } }
-    // Voice mode (VoiceMode.kt): the wave button of the empty box opens it.
-    var voiceMode by remember { mutableStateOf(false) }
-    // The status names the voices for Read Aloud and voice mode (a Doosha voice found in the Linux system).
-    LaunchedEffect(voiceMode) { if (voiceMode || mttyd.voiceStatus.value == null) mttyd.send("voice-status") }
     // The shells that Claude Code left in the background (the footer count; chat only names them by call id).
     var shellsOpen by remember { mutableStateOf(false) }
     var limitSheetOpen by remember(name) { mutableStateOf(false) }
@@ -177,7 +173,7 @@ fun UiChat(
     // drawer (no session switch), so it has no swipe.
     val drawerOpen = remember { mutableStateOf(false) }
     traceEnd()
-    if (voiceMode || subagentOpen != null) CoversBottomBar()
+    if (subagentOpen != null) CoversBottomBar()
     Box(Modifier.fillMaxSize()) {
     // A path in a reply opens the file viewer (rememberFileLinks).
     CompositionLocalProvider(LocalMttyd provides mttyd, LocalOpenImage provides openImage, androidx.compose.ui.platform.LocalUriHandler provides rememberFileLinks(mttyd, session?.path), LocalDrawerOpen provides drawerOpen) {
@@ -373,7 +369,6 @@ fun UiChat(
                 commands = commands, usage = usage, models = models, dictation = dictation, p = p,
                 onOpenModel = { modelFocus = "model"; modelOpen = true },
                 onOpenImage = { viewing = it },
-                onVoiceMode = { voiceMode = true },
                 onSent = { pinned = true },
                 beforeSend = { text, files, send ->
                     val cold = coldCacheTokens(usage, System.currentTimeMillis() / 1000)
@@ -398,15 +393,6 @@ fun UiChat(
                 onResume = { coldAsked = usage?.cache?.expiresAt; coldResume = null; c.send() },
                 onDismiss = { coldResume = null },
             )
-        }
-        if (voiceMode) {
-            val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
-            val newest = items.lastOrNull { it is ChatItem.Reply && it.id != "live" } as ChatItem.Reply?
-            VoiceMode(
-                dictation, busy = working != null || session?.busy == true, reply = newest?.let { it.key to it.text },
-                voiceDir = readAloudDir(prefs, mttyd.voiceStatus.value), speed = prefs.getFloat(VoicePrefs.TTS_SPEED, 1f),
-                onSend = { text -> pinned = true; mttyd.sendMessage(text, emptyList(), text) },
-            ) { voiceMode = false }
         }
         LaunchedEffect(session?.limit == null) { if (session?.limit == null) limitSheetOpen = false }
         UiSheet(limitSheetOpen && session?.limit != null, onDismiss = { limitSheetOpen = false }) { _ ->

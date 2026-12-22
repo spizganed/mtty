@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DesktopWindows
-import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.VpnLock
 import androidx.compose.material3.Icon
@@ -191,7 +190,6 @@ private fun GuidePick(title: String, detail: String, on: Boolean, onClick: () ->
 private fun ColumnScope.GuideExtras() {
     KeepAliveItems(keep = false)
     UiGroup(header = "Later, in Settings") {
-        row { UiRow("Voice", "Speak a message, listen to a reply. In Chats and alerts.", icon = Icons.Rounded.RecordVoiceOver, copy = false) }
         row { UiRow("Backup", "One locked file with everything. In Files and backup.", icon = Icons.Rounded.Save, copy = false) }
         row { UiRow("Remote access", "Reach this phone from your other devices.", icon = Icons.Rounded.VpnLock, copy = false) }
         row { UiRow("Desktop", "A Linux desktop on this phone. In Advanced.", icon = Icons.Rounded.DesktopWindows, copy = false) }

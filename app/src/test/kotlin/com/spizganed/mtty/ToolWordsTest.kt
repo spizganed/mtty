@@ -18,9 +18,22 @@ class ToolWordsTest {
         assertEquals("Ran the tests", toolPhrase(bash("cd app && sh gradlew testDebugUnitTest")))
         assertEquals("Ran the build", toolPhrase(bash("cargo build --release")))
         assertEquals("Ran a command", toolPhrase(bash("ls -la")))
+        assertEquals("Waited", toolPhrase(bash("sleep 30")))
         assertEquals("Read example.com", toolPhrase(tool("WebFetch", "url" to "https://www.example.com/a")))
         assertEquals("Used claude ai Gmail", toolPhrase(tool("mcp__claude_ai_Gmail__send", "a" to "b")))
         assertEquals("some_tool", toolPhrase(tool("some_tool")))
+    }
+
+    /** A service step says what changed and stays out of a run, so the chat shows it. */
+    @Test fun aServiceStepIsARowOfItsOwn() {
+        val on = bash("cd /x && mtty-svc start tailscale")
+        assertEquals("Turned on the tunnel", toolPhrase(on))
+        assertEquals("Stopping report", toolPhrase(bash("mtty-svc stop report", null)))
+        assertEquals("Started postgresql", toolPhrase(bash("systemctl enable --now postgresql.service")))
+        assertEquals("Could not restart report", toolPhrase(bash("mtty-svc restart report").copy(error = true)))
+        assertEquals("Ran a command", toolPhrase(bash("mtty-svc status report")))
+        assertEquals("Ran a command", toolPhrase(bash("rg 'mtty-svc start x' docs")))
+        assertEquals(emptyMap<String, List<ChatItem>>(), toolRuns(listOf(on, bash("ls").copy(id = "z")), compact = true))
     }
 
     @Test fun aRunLeadsWithWhatMatters() {

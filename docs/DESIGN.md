@@ -62,6 +62,8 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - The animated tool marks (hammer, check, X) and the thinking marks are part of the brand. They stay.
 - Thinking is a full block, or one row with Collapse thinking (`UiThinkingCapsule`).
 - How much to show (Simple, Detailed) sets the tool steps, the thinking and the effort. Each can be changed alone after it.
+- A step starts with the icon of what it does (`taskIcon`), with no ground behind it. A run of steps shows the icon of its main step (`runIcon`). The icon moves only while the step runs.
+- A step that starts, stops or restarts a service or the tunnel is a row of its own, never part of a run (`serviceStep`).
 
 ## Chats and their state
 - One status for each open chat (`ChatStatus`): Needs you, Working, Failed, Done (not seen), At the limit, Idle. The drawer, the Chats page, the bar of the chat, a bubble and an alert all take it from there. Never word a state in a screen.

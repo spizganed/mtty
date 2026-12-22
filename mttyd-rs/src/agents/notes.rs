@@ -84,7 +84,7 @@ pub fn env_notes(facts: &Facts, kind: &str, headless: Option<bool>) -> String {
     add("- A program that refuses root (makepkg, Homebrew, a browser, PostgreSQL): \"mtty-as-user <program>\" runs it as the normal user \"user\". sudo works there with no password.");
     add("- mtty-run runs a command in another installed Linux system or copies files into this one: \"mtty-run list\", \"mtty-run ubuntu <command>\", \"mtty-run copy debian projects|logins|everything\".");
     if has("tailscale") {
-        add("- Tailscale: the user's other devices reach a port at http://<name>:<port>. The name: tailscale --socket=$HOME/.local/share/tailscale/tailscaled.sock status.");
+        add("- Tailscale: the user's other devices reach a port at http://<name>:<port>. The name: tailscale --socket=$HOME/.local/share/tailscale/tailscaled.sock status. \"mtty-svc start tailscale\" and \"mtty-svc stop tailscale\" turn this tunnel on and off: you may do it when the task needs it. Tell the user.");
     }
     if facts.android_builds {
         add("- Android builds are set up (JDK 21, the SDK in ~/android-sdk). No Gradle is installed: use the gradlew of the project.");

@@ -491,9 +491,6 @@ class Mttyd(private val url: String) {
     val usageHistory = MutableStateFlow<UsageHistory?>(null)
     /** The plan limits of each Claude Code account and of Codex, for the Usage page of all agents (usage-all). */
     val usageAll = MutableStateFlow<List<AccountUsage>?>(null)
-    /** Offline text-to-speech (mttyd `settings/voice.rs`): the state of the install, and the listener of Read Aloud. */
-    val voiceStatus = MutableStateFlow<VoiceStatus?>(null)
-    @Volatile var onVoiceSpeech: ((JSONObject) -> Unit)? = null
 
     /** The steps of the subagent that the app asked for last ([askSubagent]). Null until mttyd answers. */
     val subagent = MutableStateFlow<Subagent?>(null)
@@ -1000,12 +997,6 @@ class Mttyd(private val url: String) {
             }
             "history" -> history.value = (decoded as? DecodedPayload.History)?.list ?: decodeHistory(m)
             "schedules" -> Schedules.list.value = Schedule.list(m.getJSONArray("list"))
-            "voice-status" -> voiceStatus.value = VoiceStatus(
-                m.optBoolean("ready"), m.optString("installing").takeIf { !m.isNull("installing") && it.isNotEmpty() }, m.optLong("bytes"),
-                m.optString("error").ifEmpty { null },
-                m.optJSONArray("voices")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).let { o -> FoundVoice(o.optString("name"), o.getString("dir")) } } } ?: emptyList(),
-            )
-            "voice-speech" -> onVoiceSpeech?.invoke(m)
             "usage-all" -> {
                 val list = m.getJSONArray("list")
                 usageAll.value = (0 until list.length()).map { i ->
