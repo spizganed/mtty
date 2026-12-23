@@ -75,9 +75,12 @@ internal fun ColumnScope.SessionPane(mttyd: Mttyd, term: Term, launch: LaunchPre
             // INVISIBLE keeps the size for tmux but stops the drawing on each byte while the chat or a screen covers it.
             // A native view draws over the blurred picture of the drawer and takes its touches: hide it while the picture covers the screens.
             val overlay = LocalOverlay.current
+            val shown = terminal && !covered && overlay?.screensHidden != true
+            // A hardware keyboard types into the terminal at once, with no tap first. The focus alone opens no screen keyboard.
+            LaunchedEffect(shown, wanted) { if (shown) term.view.post { if (!term.finding.value) term.view.requestFocus() } }
             AndroidView(
                 { term.hostView() },
-                update = { it.visibility = if (terminal && !covered && overlay?.screensHidden != true) View.VISIBLE else View.INVISIBLE },
+                update = { it.visibility = if (shown) View.VISIBLE else View.INVISIBLE },
                 // The terminal keeps a dark ground in every theme: its default text is white.
                 modifier = if (terminal) Modifier.fillMaxSize().background(LocalAppColors.current.terminal).padding(horizontal = Space.sm, vertical = Space.xs)
                 else Modifier.align(Alignment.TopStart).fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
