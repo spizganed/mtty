@@ -269,6 +269,9 @@ pub(super) async fn send_with_files(hub: &Arc<Hub>, session: &str, text: &str, f
     let sent_dir = lock(hub).sent.dir();
     for f in files {
         let abs = Path::new(&cwd).join(f);
+        if abs.starts_with(super::attach_dir()) && !abs.exists() {
+            bail!("The attached file {} is gone. Attach it again.", abs.file_name().unwrap_or_default().to_string_lossy());
+        }
         let mime = abs.extension().and_then(|e| attachments::image_mime(&e.to_string_lossy()));
         let small = std::fs::metadata(&abs).is_ok_and(|m| m.is_file() && m.len() <= MAX_IMAGE);
         match (mime, small) {
@@ -393,7 +396,9 @@ pub(super) async fn send_message(hub: Arc<Hub>, session: String, m: Value, cid: 
     let steer = claude || kinds::steers(&kinds::kind_of(&conf, &window));
     let (busy, queued) = {
         let mut g = lock(&hub);
-        let busy = g.runs.get(&sf).is_some_and(|r| r.parser.state.busy);
+        // The messages that wait go first, also in the moment between two turns. One that failed waits for the user, not for the agent.
+        let waits = !steer && g.queues.get(&session).is_some_and(|q| q.iter().any(|x| !truthy(x.get("failed"))));
+        let busy = waits || g.runs.get(&sf).is_some_and(|r| r.parser.state.busy);
         g.queue_seq += 1;
         let mut q = json!({ "id": format!("q{}", g.queue_seq), "text": text, "files": files });
         if let Some(c) = &cid {

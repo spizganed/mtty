@@ -47,8 +47,8 @@ pub(super) fn image_file(src: &str, home: &Path, cwd: Option<&Path>, if_mtime: O
     Ok(ImageResult::Data { mime: mime.to_string(), data: b64(&std::fs::read(&file)?), mtime })
 }
 
-/// Attachments live in the temp folder, never in a project. A file stays for 10 min: the agent reads an image when it is
-/// sent, and a text file when the message arrives. A file of a queued message stays until the message goes in.
+/// Attachments live in the temp folder, never in a project. A file stays for a day: the user can pick it
+/// long before the send, and a draft keeps it. A file of a queued message stays until the message goes in.
 pub(super) fn attach_dir() -> PathBuf {
     std::env::temp_dir().join("mtty-attach")
 }
@@ -57,7 +57,7 @@ pub(super) fn sweep_attachments(g: &Inner) {
     let queued: HashSet<String> = g.queues.values().flatten().flat_map(|x| x.get("files").and_then(Value::as_array).cloned().unwrap_or_default()).filter_map(|f| f.as_str().map(str::to_string)).collect();
     for f in crate::util::safe_list(&attach_dir()) {
         let p = attach_dir().join(&f);
-        let old = std::fs::metadata(&p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d > Duration::from_secs(600));
+        let old = std::fs::metadata(&p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d > Duration::from_secs(24 * 3600));
         if old && !queued.contains(&p.display().to_string()) {
             let _ = std::fs::remove_file(&p);
         }

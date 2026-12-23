@@ -29,8 +29,9 @@ pub fn entry_of(s: &Value, id: Option<&str>, extra: Map<String, Value>) -> Value
     Value::Object(e)
 }
 
-pub fn save_open(file: &Path, entries: &[Value]) -> std::io::Result<()> {
-    let doc = json!({ "at": crate::util::now_ms(), "sessions": entries });
+/// `restoring`: a restore of these sessions runs. An mttyd that ends in the middle of it leaves the mark for the next one.
+pub fn save_open(file: &Path, entries: &[Value], restoring: bool) -> std::io::Result<()> {
+    let doc = json!({ "at": crate::util::now_ms(), "sessions": entries, "restoring": restoring });
     crate::util::write_atomic(file, doc.to_string().as_bytes())
 }
 
@@ -43,10 +44,18 @@ pub fn read_open(file: &Path) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-/// The sessions to open again at the start of mttyd: only when no session runs (the whole app ended). After a restart of
-/// mttyd alone the sessions still run, and nothing opens twice.
-pub fn to_restore(saved: Vec<Value>, running: &[Value]) -> Vec<Value> {
-    if running.is_empty() { saved } else { vec![] }
+/// True when a restore of the saved sessions did not run to its end.
+pub fn is_restoring(file: &Path) -> bool {
+    crate::util::read_json(file)["restoring"] == json!(true)
+}
+
+/// The sessions to open again at the start of mttyd: when no session runs (the whole app ended), or when the last restore was cut
+/// off (`restoring`). After a restart of mttyd alone the sessions still run. A session that runs never opens twice.
+pub fn to_restore(saved: Vec<Value>, running: &[Value], restoring: bool) -> Vec<Value> {
+    if !running.is_empty() && !restoring {
+        return vec![];
+    }
+    saved.into_iter().filter(|e| !running.iter().any(|r| r["name"] == e["name"])).collect()
 }
 
 #[cfg(test)]
@@ -80,8 +89,11 @@ mod tests {
         let d = tmp("file");
         let f = d.join("open.json");
         let e = json!({ "name": "a", "cwd": "/x", "harness": "shell", "headless": false });
-        save_open(&f, &[e.clone()]).unwrap();
-        assert_eq!(read_open(&f), vec![e]);
+        save_open(&f, &[e.clone()], true).unwrap();
+        assert!(is_restoring(&f));
+        assert_eq!(read_open(&f), vec![e.clone()]);
+        save_open(&f, &[e], false).unwrap();
+        assert!(!is_restoring(&f));
         std::fs::write(&f, r#"{"sessions":[{"name":1}]"#).unwrap();
         assert!(read_open(&f).is_empty());
         std::fs::write(&f, r#"{"sessions":[{"name":1}]}"#).unwrap();
@@ -93,7 +105,10 @@ mod tests {
     #[test]
     fn sessions_open_again_only_when_none_runs() {
         let saved = vec![json!({ "name": "a", "cwd": "/x", "harness": "shell" })];
-        assert_eq!(to_restore(saved.clone(), &[]), saved);
-        assert!(to_restore(saved, &[json!({ "name": "a" })]).is_empty());
+        assert_eq!(to_restore(saved.clone(), &[], false), saved);
+        assert!(to_restore(saved.clone(), &[json!({ "name": "a" })], false).is_empty());
+        // A restore that was cut off after the first session goes on with the rest.
+        let two = vec![saved[0].clone(), json!({ "name": "b", "cwd": "/x", "harness": "shell" })];
+        assert_eq!(to_restore(two.clone(), &[json!({ "name": "a" })], true), two[1..]);
     }
 }

@@ -176,12 +176,16 @@ pub fn write_agent_notes(cfg: &Config, _st: &State) {
 pub async fn start(hub: Arc<Hub>) {
     ensure_setup(&hub);
     agy::load_cache(&hub);
-    session::restore_open_sessions(&hub).await;
+    session::restore_open_sessions(&hub, false).await;
     // The Antigravity plan poll runs every 5 s like pollPlanAll, only while an app is connected.
     let mut tick = 0u32;
     loop {
         let epoch = hub.agents.open.lock_ok().epoch;
         let rows = hub.sessions().await;
+        if hub.host_replaced.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            session::restore_open_sessions(&hub, true).await;
+            continue;
+        }
         session::save_open_sessions(&hub, &rows, epoch);
         tokio::time::sleep(Duration::from_secs(2)).await;
         tick += 1;

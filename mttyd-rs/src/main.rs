@@ -98,6 +98,8 @@ pub struct Hub {
     host: Mutex<Option<Arc<Conn>>>,
     /// The live sessions of the host at the last list, with the last OSC 7501 status of each.
     host_list: Mutex<Vec<Value>>,
+    /// A new PTY host took the place of one that died with sessions in it: agents::start opens them again.
+    pub host_replaced: AtomicBool,
     pub clients: Mutex<HashMap<u64, Sender>>,
     next_client: AtomicU64,
     /// True while an agent works (the last `wake`).
@@ -140,6 +142,7 @@ impl Hub {
                 return Ok(c.clone());
             }
         }
+        let had_host = std::os::unix::net::UnixStream::connect(&self.cfg.ptyhost_sock).is_ok();
         let (tx, mut rx) = mpsc::unbounded_channel();
         let c = ptyhost::ensure_host(&self.cfg.ptyhost_sock, &ptyhost::host_binary(&self.cfg.dir), tx).await?;
         let hub = self.clone();
@@ -152,6 +155,10 @@ impl Hub {
                 }
             }
         });
+        // Android can end the host alone. The next list is empty then, and the file of open sessions must not follow it.
+        if g.is_some() && !self.host_list.lock().await.is_empty() && !had_host {
+            self.host_replaced.store(true, Ordering::SeqCst);
+        }
         *g = Some(c.clone());
         Ok(c)
     }
@@ -184,14 +191,15 @@ impl Hub {
         }
     }
 
-    /// The live host sessions. An ended one is forgotten. No host runs: none.
+    /// The live host sessions. An ended one is forgotten. No host runs: none. A host that gives no answer (a phone under load): the last
+    /// list, for an empty one would end the queues and the saved sessions of chats that still run.
     pub async fn host_sessions(self: &Arc<Self>) -> Vec<Value> {
         if !self.cfg.ptyhost_sock.exists() {
             self.host_list.lock().await.clear();
             return vec![];
         }
-        let Ok(c) = self.host().await else { return vec![] };
-        let Ok(r) = c.request("list", json!({})).await else { return vec![] };
+        let Ok(c) = self.host().await else { return self.host_list.lock().await.clone() };
+        let Ok(r) = c.request("list", json!({})).await else { return self.host_list.lock().await.clone() };
         let all = r.get("list").and_then(Value::as_array).cloned().unwrap_or_default();
         let mut live = Vec::new();
         let old = self.host_list.lock().await.clone();
@@ -805,6 +813,7 @@ async fn serve() -> Result<()> {
         cfg,
         host: Mutex::new(None),
         host_list: Mutex::new(vec![]),
+        host_replaced: AtomicBool::new(false),
         clients: Mutex::new(HashMap::new()),
         next_client: AtomicU64::new(1),
         busy: AtomicBool::new(false),
@@ -889,6 +898,7 @@ impl Hub {
             cfg: Config { home: d.clone(), conf: d.clone(), status: d.clone(), port: 0, dir: d.clone(), ptyhost_sock: d.join("ptyhost.sock"), token: "test-token".into() },
             host: Mutex::new(None),
             host_list: Mutex::new(vec![]),
+            host_replaced: AtomicBool::new(false),
             clients: Mutex::new(HashMap::new()),
             next_client: AtomicU64::new(1),
             busy: AtomicBool::new(false),

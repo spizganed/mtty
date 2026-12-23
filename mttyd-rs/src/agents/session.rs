@@ -620,7 +620,7 @@ pub fn save_open_sessions(hub: &Arc<Hub>, all: &[Value], epoch: u64) {
     if st.epoch != epoch || st.last_entries == entries_json {
         return;
     }
-    match opensessions::save_open(&open_file(&hub.cfg), &entries) {
+    match opensessions::save_open(&open_file(&hub.cfg), &entries, false) {
         Ok(()) => st.last_entries = entries_json,
         Err(e) => eprintln!("open sessions save: {e}"),
     }
@@ -638,15 +638,23 @@ pub fn forget_open(hub: &Arc<Hub>, name: &str) {
     st.sig.clear();
     st.last_entries.clear();
     let rest: Vec<Value> = saved.into_iter().filter(|e| e["name"] != json!(name)).collect();
-    if let Err(e) = opensessions::save_open(&f, &rest) {
+    if let Err(e) = opensessions::save_open(&f, &rest, opensessions::is_restoring(&f)) {
         eprintln!("open sessions save: {e}");
     }
 }
 
-/// Opens the saved sessions again after the whole app ended (restoreOpenSessions).
-pub async fn restore_open_sessions(hub: &Arc<Hub>) {
+/// Opens the saved sessions again after the whole app ended (restoreOpenSessions). `host_died`: only the PTY host ended.
+pub async fn restore_open_sessions(hub: &Arc<Hub>, host_died: bool) {
     let running = hub.sessions().await;
-    for e in opensessions::to_restore(opensessions::read_open(&open_file(&hub.cfg)), &running) {
+    let f = open_file(&hub.cfg);
+    let saved = opensessions::read_open(&f);
+    let todo = opensessions::to_restore(saved.clone(), &running, host_died || opensessions::is_restoring(&f));
+    if !todo.is_empty() {
+        if let Err(e) = opensessions::save_open(&f, &saved, true) {
+            eprintln!("open sessions save: {e}");
+        }
+    }
+    for e in todo {
         let name = e["name"].as_str().unwrap_or("").to_string();
         let harness = e["harness"].as_str().unwrap_or("").to_string();
         // A harness that was removed since: the entry goes, with no error.
