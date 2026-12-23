@@ -79,3 +79,7 @@ Local fallback on `beta`. Takes the version from `VERSION` and the notes from it
 - Collect the lines of the coming release under "## Next". At the release, rename that heading to the version.
 - A beta has no section: its notes are the commit subjects. Write each commit subject as a line that a user can read.
 - After a stable release, raise `VERSION` before the next beta, or let `beta.sh` take z + 1.
+
+## Licences
+
+`app/src/main/assets/licenses.txt` holds the licence text of each part that the APK ships. After a change of a crate, a Gradle library, libghostty-vt or the X server, run `python3 -I tools/licenses.py`.

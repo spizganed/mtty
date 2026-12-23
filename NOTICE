@@ -54,4 +54,5 @@ Copyright (c) 2026 Happy Coder Contributors. The code is our own.
 
 The APK also ships libghostty-vt (Ghostty, MIT), an X server built from the X.Org sources (MIT and others),
 musl libc (MIT), OkHttp, Haze and the AndroidX and Compose libraries (Apache License 2.0), icons of Lobe Icons (MIT),
-and the Rust crates listed in mttyd-rs/Cargo.lock (mostly MIT or Apache License 2.0).
+and the Rust crates of mttyd. app/src/main/assets/licenses.txt has the licence text of each part; the app shows it in
+Settings, About, Licenses. tools/licenses.py writes it.

@@ -550,6 +550,8 @@ fun AboutScreen(onBack: () -> Unit) {
     val p = uiPaletteOf()
     val muted = p.secondary
     val build = remember { BuildInfo(context) }
+    var licenses by rememberSaveable { mutableStateOf(false) }
+    if (licenses) { LicensesScreen { licenses = false }; return }
     ScreenFrame("About", onBack, icon = Icons.Rounded.Info) {
         Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(Space.lg))
@@ -577,14 +579,35 @@ fun AboutScreen(onBack: () -> Unit) {
                 row { UiRow("Ko-fi", icon = androidx.compose.material.icons.Icons.Rounded.Favorite, chevron = true) { links.openUri("https://ko-fi.com/spizganed") } }
                 appUpdateRows()
                 row { UiRow("Changelog", icon = androidx.compose.material.icons.Icons.Rounded.NewReleases, chevron = true) { links.openUri("https://github.com/spizganed/mtty/releases") } }
+                row { UiRow("Licenses", icon = androidx.compose.material.icons.Icons.Rounded.Description, detail = "The work of others that mtty ships.", chevron = true) { licenses = true } }
                 row { UiRow("GNU AGPL v3.0 only", icon = androidx.compose.material.icons.Icons.Rounded.Gavel, detail = "Free and open source. Read the full text.", chevron = true) { links.openUri("https://www.gnu.org/licenses/agpl-3.0.txt") } }
             }
         }
     }
 }
 
+/** The licence texts of all code of others in the app (assets/licenses.txt, written by tools/licenses.py). About 650 KB: one row for each block. */
+@Composable
+private fun LicensesScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val p = uiPaletteOf()
+    val blocks by androidx.compose.runtime.produceState<List<String>>(emptyList()) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { context.assets.open("licenses.txt").bufferedReader().readText().split(Regex("\n={20,}\n")).map { it.trim() } }
+    }
+    androidx.activity.compose.BackHandler(onBack = onBack)
+    ScreenFrame("Licenses", onBack) {
+        // After the first words the parts alternate: the names of the projects, then the text.
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.padding(horizontal = Space.lg)) {
+            items(blocks.size) { i ->
+                if (i % 2 == 1) Text(blocks[i], Modifier.padding(top = Space.xl), style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+                else Text(blocks[i], Modifier.padding(top = Space.sm), style = UiTokens.footnote, color = p.secondary)
+            }
+        }
+    }
+}
+
 /** Fades the edge of a scroll area that has more content behind it, so no row ends in a hard cut. */
-internal fun Modifier.fadeEdges(state: androidx.compose.foundation.ScrollState, horizontal: Boolean, fade: androidx.compose.ui.unit.Dp = 24.dp): Modifier = this
+internal fun Modifier.fadeEdges(state: androidx.compose.foundation.ScrollState, horizontal: Boolean, fade: androidx.compose.ui.unit.Dp = 24.dp, start: Boolean = true): Modifier = this
     .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
@@ -596,7 +619,7 @@ internal fun Modifier.fadeEdges(state: androidx.compose.foundation.ScrollState, 
             val lo = minOf(from, to)
             drawRect(brush, if (horizontal) Offset(lo, 0f) else Offset(0f, lo), if (horizontal) Size(px, size.height) else Size(size.width, px), blendMode = BlendMode.DstIn)
         }
-        if (state.value > 0) ramp(0f, px, true)
+        if (start && state.value > 0) ramp(0f, px, true)
         if (state.value < state.maxValue) ramp(len - px, len, false)
     }
 
