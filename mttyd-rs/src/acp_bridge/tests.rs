@@ -611,7 +611,7 @@ createInterface({ input: process.stdin }).on('line', l => {
 }
 
 #[test]
-fn initialize_advertises_protocol_v2_and_rpc_timeout_bounds_wedged_boot() {
+fn initialize_asks_for_protocol_v1_and_rpc_timeout_bounds_wedged_boot() {
     block(async {
         let agent = tmp("acp-agent-").join("wedged-boot.mjs");
         std::fs::write(&agent, r#"import { createInterface } from 'node:readline';
@@ -630,7 +630,7 @@ createInterface({ input: process.stdin }).on('line', l => {
         assert_eq!(r["is_error"], true);
         let msg = r["result"].as_str().unwrap();
         assert!(msg.contains("session/new timed out"), "{msg}");
-        assert!(b.err.borrow().contains("PROTO=2"), "stderr: {}", b.err.borrow());
+        assert!(b.err.borrow().contains("PROTO=1"), "stderr: {}", b.err.borrow());
     });
 }
 

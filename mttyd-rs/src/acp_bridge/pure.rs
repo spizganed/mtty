@@ -304,6 +304,27 @@ pub fn permission_pick(options: &[Value], answer: &Value) -> Option<Value> {
     options.iter().find(|x| x["kind"].as_str().is_some_and(|k| k.starts_with(prefix))).cloned()
 }
 
+/// The input of a permission card for the call. The card shows only the command or the path when there is one, so a blank one
+/// gives way to the raw input of the agent. The title, and what a plain Yes or No does when the agent has only a standing answer
+/// for it, go into the description, next to a description that the tool has itself.
+pub fn permission_input(call: &Value, options: &[Value]) -> Value {
+    let mut input = tool_of(call).input.as_object().cloned().unwrap_or_default();
+    if ["command", "file_path"].iter().any(|k| input.get(*k).is_some_and(|v| v == "")) {
+        input = raw_of(call).as_object().cloned().unwrap_or_default();
+    }
+    if input.get("description").is_some_and(|d| !d.is_string() && !d.is_null()) { return Value::Object(input); }
+    let only_always = |kind: &str| !options.iter().any(|o| o["kind"] == format!("{kind}_once")) && options.iter().any(|o| o["kind"] == format!("{kind}_always"));
+    let mut about = vec![title_of(call)];
+    if input.get("command").and_then(Value::as_str) == Some(about[0].as_str()) { about.clear(); }
+    if let Some(d) = input.get("description").and_then(Value::as_str) { about.push(d.to_string()); }
+    if only_always("allow") { about.push("Yes allows this from now on: the agent offers no Yes for one time.".into()); }
+    if only_always("reject") { about.push("No refuses this from now on: the agent offers no No for one time.".into()); }
+    about.retain(|t| !t.trim().is_empty());
+    about.dedup();
+    if !about.is_empty() { input.insert("description".into(), json!(about.join("\n"))); }
+    Value::Object(input)
+}
+
 static REDACT_BEARER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}").unwrap());
 static REDACT_KEYS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(?:sk-ant-|sk-|xai-|AIza|ghp_|gho_)[A-Za-z0-9_-]{12,}").unwrap());
 static REDACT_KV: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)\b((?:api[_-]?key|access[_-]?token|auth[_-]?token|secret[_-]?key)\s*[=:]\s*["']?)([^\s"']{8,})"#).unwrap());

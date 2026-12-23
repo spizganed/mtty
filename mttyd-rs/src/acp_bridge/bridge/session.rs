@@ -146,8 +146,8 @@ impl B {
     }
 
     /// Calls `session/load` with both the overall RPC timeout and a replay-idle fallback: if the agent streams replay
-    /// updates and then stalls without sending the JSON-RPC response, open the chat once replay goes idle. The request stays
-    /// open then, and the second value waits for its answer.
+    /// updates and then stalls without sending the JSON-RPC response, open the chat once replay goes idle. A replay that still runs has
+    /// no other limit: a long chat takes its time. The request stays open then, and the second value waits for its answer.
     async fn call_load_session(&self, params: Value) -> Result<(Value, Option<Answer>), RpcErr> {
         let id = self.seq.get() + 1;
         self.seq.set(id);
@@ -159,7 +159,7 @@ impl B {
         let mut replay_rx = self.replay_seq.subscribe();
         self.pending.borrow_mut().insert(id, tx);
         self.write(json!({ "id": id, "method": "session/load", "params": params }));
-        let rpc_limit = self.timeout_ms("MTTY_ACP_RPC_TIMEOUT_MS", RPC_TIMEOUT_MS);
+        let rpc_limit = self.timeout_ms("MTTY_ACP_RPC_TIMEOUT_MS", SESSION_TIMEOUT_MS);
         let idle_limit = self.timeout_ms("MTTY_ACP_LOAD_IDLE_MS", LOAD_IDLE_TIMEOUT_MS);
         let rpc_deadline = tokio::time::sleep(rpc_limit);
         tokio::pin!(rpc_deadline);
@@ -169,7 +169,7 @@ impl B {
         loop {
             tokio::select! {
                 res = &mut rx => return res.unwrap_or_else(|_| Err(err_of("the agent ended"))).map(|r| (r, None)),
-                _ = &mut rpc_deadline => {
+                _ = &mut rpc_deadline, if !replayed => {
                     self.pending.borrow_mut().remove(&id);
                     return Err(err_of(format!("session/load timed out after {}ms", rpc_limit.as_millis())));
                 }
@@ -184,9 +184,22 @@ impl B {
         }
     }
 
+    /// Opens a session (`open_or_new`). The messages that came meanwhile go to it at its end, or to the old session when the start
+    /// failed; with no session at all they stay.
+    pub(super) async fn start_session(self: &Rc<Self>, resume: Option<String>) -> Result<(), RpcErr> {
+        self.st(|s| s.ready = false);
+        let r = self.open_or_new(resume).await;
+        self.renewing.set(false);
+        if self.st(|s| { s.ready = s.session.is_some(); s.ready }) {
+            let backlog = std::mem::take(&mut *self.backlog.borrow_mut());
+            for m in backlog { self.handle(&m); }
+        }
+        r
+    }
+
     /// `resume`: session/load continues an earlier chat. The agent replays the old messages as updates first. A transcript that
     /// has the chat skips them; a missing or empty one gets them (a chat begun in another client, or a lost file).
-    pub(super) async fn start_session(self: &Rc<Self>, resume: Option<String>) -> Result<(), RpcErr> {
+    async fn open_or_new(self: &Rc<Self>, resume: Option<String>) -> Result<(), RpcErr> {
         let start = self.st(|s| { s.late = false; s.loading = resume.is_some(); s.starts += 1; s.starts });
         let mut late = None;
         let r = if let Some(resume) = &resume {
@@ -194,12 +207,13 @@ impl B {
             let file = self.dir.join(format!("{resume}.jsonl"));
             let had = std::fs::read_to_string(&file).is_ok_and(|t| !t.trim().is_empty());
             // MTTY_AGY_REPLAY=1 (a switch from the terminal): the transcript misses the turns of the terminal, so the replay replaces it.
-            let replace = self.var("MTTY_AGY_REPLAY") == Some("1");
+            // Only at the start of the bridge: a later load (/add-dir) would drop what the bridge wrote since.
+            let replace = self.var("MTTY_AGY_REPLAY") == Some("1") && self.st(|s| s.session.is_none());
             self.st(|s| s.replay = if self.notes_only || (had && !replace) { None } else { Some(vec![]) });
             // session/resume (DeepSeek Harness) does not replay the chat; session/load does.
             let use_resume = self.st(|s| !s.caps.load_session && truthy(&s.caps.session_capabilities["resume"]));
             let params = self.session_params(Some(resume));
-            let res = if use_resume { self.call_rpc("session/resume", params).await.map(|r| (r, None)) } else { self.call_load_session(params).await };
+            let res = if use_resume { self.call_timeout("session/resume", params, self.timeout_ms("MTTY_ACP_RPC_TIMEOUT_MS", SESSION_TIMEOUT_MS)).await.map(|r| (r, None)) } else { self.call_load_session(params).await };
             self.st(|s| { s.late = matches!(res, Ok((_, Some(_)))); s.loading = s.late; });
             let r;
             (r, late) = res?;
@@ -221,16 +235,16 @@ impl B {
             let (old, can_close) = self.st(|s| (s.session.take(), truthy(&s.caps.session_capabilities["close"])));
             self.renewing.set(old.is_some());
             if let (Some(old), true) = (old.clone(), can_close) { let _ = self.call_rpc("session/close", json!({ "sessionId": old })).await; }
-            let r = match self.call_rpc("session/new", self.session_params(None)).await {
+            let r = match self.call_timeout("session/new", self.session_params(None), self.timeout_ms("MTTY_ACP_RPC_TIMEOUT_MS", SESSION_TIMEOUT_MS)).await {
                 Ok(r) => r,
                 Err(e) => {
-                    self.renewing.set(false);
                     self.st(|s| if s.session.is_none() { s.session = old });
                     return Err(e);
                 }
             };
+            // The background tasks belong to the old chat, and its files are not read any more. `transcript` is still the old one.
+            for (id, task) in self.st(|s| s.bg.0.clone()) { self.end_task(&id, &task, "stopped", None); }
             self.st(|s| s.session = Some(jstr0(&r["sessionId"])));
-            self.renewing.set(false);
             r
         };
         self.open_session(&r, resume.is_some()).await;

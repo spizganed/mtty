@@ -58,10 +58,16 @@ impl B {
     // ---- requests of the agent ---------------------------------------------------------------------------------------
 
     pub(super) fn on_request(self: &Rc<Self>, id: &Value, method: &str, p: &Value) {
+        // A request that crossed a Stop on its way: nothing of this turn may start any more.
+        let stopping = self.st(|s| s.stopping());
+        if stopping && method == "terminal/create" {
+            return self.write(json!({ "id": id, "error": { "code": -32000, "message": "The user stopped the turn" } }));
+        }
         if method.starts_with("terminal/") { return self.terminal(id, method, p); }
         if method != "session/request_permission" {
             return self.write(json!({ "id": id, "error": { "code": -32601, "message": format!("unsupported: {method}") } }));
         }
+        if stopping { return self.write(json!({ "id": id, "result": { "outcome": { "outcome": "cancelled" } } })); }
         let options: Vec<Value> = p["options"].as_array().cloned().unwrap_or_default();
         if self.st(|s| s.bypass) {
             let outcome = match permission_pick(&options, &json!({ "behavior": "allow" })) {
@@ -70,13 +76,15 @@ impl B {
             };
             return self.write(json!({ "id": id, "result": { "outcome": outcome } }));
         }
-        let t = tool_of(&p["toolCall"]);
+        // `toolCall` can hold only what changed: the card needs the whole call.
+        let known = self.st(|s| s.tools.get(&jstr0(&p["toolCall"]["toolCallId"])).cloned());
+        let call = tool_step(known.as_ref(), &p["toolCall"], 0).call;
+        let t = tool_of(&call);
+        let input = permission_input(&call, &options);
         let key = jstr(id);
-        self.st(|s| s.waiting.insert(key.clone(), options.clone()));
         // An "always" option of the agent is the "always" button of the app: a suggestion that the answer sends back.
         let always = if options.iter().any(|o| o["kind"] == "allow_always") { json!([{ "type": "addRules", "behavior": "allow", "destination": "session", "rules": [{ "toolName": t.name }] }]) } else { json!([]) };
-        let mut input = t.input.as_object().cloned().unwrap_or_default();
-        input.insert("description".into(), if truthy(&p["toolCall"]["title"]) { p["toolCall"]["title"].clone() } else { json!("") });
+        self.st(|s| s.waiting.insert(key.clone(), (id.clone(), options)));
         self.out(json!({ "type": "control_request", "request_id": key, "request": { "subtype": "can_use_tool", "tool_name": t.name, "input": input, "permission_suggestions": always } }));
     }
 
@@ -86,16 +94,23 @@ impl B {
             self.ask_answer(rest, &m["response"]["response"]);
             return;
         }
-        let Some(options) = self.st(|s| s.waiting.remove(&id)) else { return };
+        let Some((id, options)) = self.st(|s| s.waiting.remove(&id)) else { return };
         let pick = permission_pick(&options, &m["response"]["response"]);
         let outcome = match pick { Some(p) => json!({ "outcome": "selected", "optionId": p["optionId"] }), None => json!({ "outcome": "cancelled" }) };
-        self.write(json!({ "id": id_value(&id), "result": { "outcome": outcome } }));
+        self.write(json!({ "id": id, "result": { "outcome": outcome } }));
     }
 
     // ---- the two input streams -----------------------------------------------------------------------------------------
 
     pub(super) fn on_agent_line(self: &Rc<Self>, line: &str) {
-        let Ok(m) = serde_json::from_str::<Value>(line) else { return };
+        let m = match parse_line(line) {
+            Ok(m) => m,
+            Err(e) => {
+                // A plain log line of the agent on its stdout is no loss.
+                if line.starts_with('{') { (self.err)(&format!("bad line of the agent ({e}): {}\n", line.chars().take(200).collect::<String>())); }
+                return;
+            }
+        };
         if !m.is_object() { return; }
         let has_id = m.get("id").is_some();
         let method = m["method"].as_str().filter(|s| !s.is_empty());
@@ -141,7 +156,7 @@ impl B {
     pub(super) fn on_input_line(self: &Rc<Self>, line: &str) {
         let Ok(m) = serde_json::from_str::<Value>(line) else { return };
         if !m.is_object() { return; }
-        if self.st(|s| s.session.is_some()) { return self.handle(&m); }
+        if self.st(|s| s.ready) { return self.handle(&m); }
         if self.renewing.get() {
             // The old turn is over: its permission answer has no request, and its interrupt has nothing to stop.
             match m["type"].as_str() {
@@ -156,12 +171,13 @@ impl B {
         self.backlog.borrow_mut().push(m);
     }
 
-    /// The start: initialize, then the session (with a sign-in on the way when the agent asks), then the messages that came
-    /// before the session.
+    /// The start: initialize, then the session (with a sign-in on the way when the agent asks).
     pub(super) async fn boot(self: &Rc<Self>) {
-        let r = self.call_rpc("initialize", json!({ "protocolVersion": 2, "clientCapabilities": { "terminal": true } })).await;
+        let r = self.call_rpc("initialize", json!({ "protocolVersion": 1, "clientCapabilities": { "terminal": true } })).await;
         let res = match r {
             Err(e) => Err(e),
+            // A newer protocol has other messages: the bridge would lose them with no word.
+            Ok(r) if r["protocolVersion"].as_u64().is_some_and(|v| v > 1) => Err(err_of(format!("it speaks ACP version {}, mtty speaks version 1", r["protocolVersion"]))),
             Ok(r) => {
                 let ac = &r["agentCapabilities"];
                 self.st(|s| {
@@ -180,18 +196,14 @@ impl B {
             }
         };
         match res {
-            Ok(()) => {
-                let backlog = std::mem::take(&mut *self.backlog.borrow_mut());
-                for m in backlog { self.handle(&m); }
-            }
+            Ok(()) => {}
             Err(e) => {
                 let name = self.row.name;
-                let signin = SIGNIN_ERR.is_match(&e.message);
+                let signin = e.code == Some(-32000) || crate::pi_bridge::LOGIN_ERR.is_match(&e.message);
                 let tail = if signin { String::new() } else { self.drain_stderr().await };
                 // The next step of each agent: the Sign In button under this error opens its sign-in page (AgentSignIn).
-                let step = acp_sign_in(&self.kind);
                 let msg = if signin {
-                    step
+                    format!("{}\n{}", acp_sign_in(&self.kind), e.message)
                 } else if tail.is_empty() || e.message.contains(&tail) {
                     format!("{name} did not start: {}", e.message)
                 } else {

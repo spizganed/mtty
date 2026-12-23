@@ -133,15 +133,8 @@ impl B {
         // The tool calls go to the transcript only: the stream says that one runs, so mttyd does not take a long tool for a
         // silent service (headless.js, trackTools).
         if !step.done && self.st(|s| s.running.insert(id.clone())) { self.out(json!({ "type": "system", "subtype": "tool_started", "tool_use_id": id })); }
-        if step.done && self.st(|s| s.running.remove(&id)) { self.out(json!({ "type": "system", "subtype": "tool_ended", "tool_use_id": id })); }
         if step.done {
-            self.st(|s| s.tools.remove(&id));
-            // The final result follows: no live output may come after it.
-            for (_, t) in self.terms.borrow().iter() {
-                let mut t = t.borrow_mut();
-                if t.tool.as_deref() == Some(id.as_str()) { t.timer_on = false; t.timer_gen += 1; t.tool = None; }
-            }
-            if self.live_tools.borrow_mut().remove(&id) { self.out(json!({ "type": "tool_progress", "tool_use_id": id, "done": true })); }
+            self.tool_ended(&id); // the final result follows: no live output may come after it
             let failed = step.call["status"] == "failed";
             // A started Antigravity subagent works on after its call: the result says so in the words of Claude Code, so mttyd
             // and the app mark the tab as running. The tab ends with the notice of watch_subagents.

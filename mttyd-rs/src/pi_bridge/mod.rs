@@ -122,13 +122,15 @@ pub fn ui_questions(req: &Value) -> Option<Value> {
     }
 }
 
+/// The error of an agent about a missing or refused login (the ACP bridge asks this too).
+pub static LOGIN_ERR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)no api key|api key (is )?(missing|not (set|found)|required)|not (logged|signed) in|please (log|sign).?in|(log|sign).?in (is )?required|unauthori[sz]ed|\b401\b|no credentials|invalid (api )?key|authenticat").unwrap()
+});
+
 /// An error of pi as the chat shows it. An error about a missing or refused login becomes "<name> is not signed in. Tap Sign
 /// In." with the error after it: the app gives that text a Sign In button (needsSignIn). Other errors stay as they are.
 pub fn sign_in_error(text: &str, name: &str) -> String {
-    static LOGIN: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)no api key|api key (is )?(missing|not (set|found)|required)|not (logged|signed) in|unauthori[sz]ed|\b401\b|no credentials|invalid (api )?key|authenticat").unwrap()
-    });
-    if LOGIN.is_match(text) { format!("{name} is not signed in. Tap Sign In.\n{text}") } else { text.to_string() }
+    if LOGIN_ERR.is_match(text) { format!("{name} is not signed in. Tap Sign In.\n{text}") } else { text.to_string() }
 }
 
 /// The extension_ui_response for the answer of the app to the dialog [req] (AskUserQuestion: answers question -> text).

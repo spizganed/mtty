@@ -18,12 +18,18 @@ impl B {
     }
 
     pub(super) async fn send_inner(self: &Rc<Self>, message: Value) {
+        // The session can go between the line of the app and this task (a `/new` just before it).
+        if !self.st(|s| s.ready) {
+            self.backlog.borrow_mut().push(json!({ "type": "user", "message": message }));
+            return;
+        }
         let caps = self.st(|s| s.caps.prompt.clone());
         let prompt = prompt_of(&message["content"], &caps, &|p| std::fs::read(p).ok().map(|b| base64(&b)), &file_text);
         let session = self.st(|s| s.session.clone());
         if prompt.is_empty() { return self.no_turn_result(); }
         self.end_replay(); // what comes from here on can be the reply
-        if self.st(|s| s.busy) && !self.can_steer() {
+        // After a Stop the message waits for the end of the stopped turn: as a part of it, it would be cancelled too.
+        if self.st(|s| s.busy && s.stopping()) || (self.st(|s| s.busy) && !self.can_steer()) {
             self.st(|s| s.queue.push_back(message));
             return;
         }
@@ -45,9 +51,22 @@ impl B {
         let res = self.call("session/prompt", json!({ "sessionId": session, "prompt": prompt })).await;
         if self.st(|s| s.turn_gen != turn_gen) { return; } // cancel-confirm timer already resolved this turn
         let left = self.st(|s| { s.in_flight = (s.in_flight - 1).max(0); s.in_flight });
-        if left > 0 { return; } // a newer steering prompt owns the active turn and will emit the final result
+        if left > 0 {
+            // Another prompt owns the active turn and will emit the final result. A refused one must still be seen.
+            if let (Err(e), false) = (&res, self.st(|s| s.stopping())) {
+                self.flush();
+                self.note("assistant", json!({ "role": "assistant", "content": [{ "type": "text", "text": format!("The agent refused a message: {}", e.message) }] }));
+                self.end_live();
+            }
+            return;
+        }
         if let Some(h) = self.st(|s| s.cancel_watch.take()) { h.abort(); }
         self.flush();
+        match &res {
+            Err(_) => self.close_tools("The turn failed before this ended"),
+            Ok(r) if r["stopReason"] == "cancelled" => self.close_tools("Stopped"),
+            Ok(_) => {}
+        }
         let session = self.st(|s| s.session.clone());
         match res {
             Err(e) => {
@@ -96,11 +115,7 @@ impl B {
             match name {
                 "new" => {
                     self.ask_close();
-                    let r = self.start_session(None).await;
-                    // The messages that came during the start go now, to the new session (or to the old one after a failure).
-                    let backlog = std::mem::take(&mut *self.backlog.borrow_mut());
-                    for m in backlog { self.handle(&m); }
-                    r?;
+                    self.start_session(None).await?;
                     self.say(&echo, "A new conversation started.");
                 }
                 "model" if !args.is_empty() => {
@@ -173,10 +188,9 @@ impl B {
             self.write(json!({ "method": "session/cancel", "params": { "sessionId": session } }));
             for (_, t) in self.terms.borrow().iter() { self.term_kill(t); } // a Stop ends the commands that the agent runs here too
             // ACP: every pending permission request gets the outcome "cancelled". The app card goes away too.
-            for id in self.st(|s| s.waiting.keys()) {
-                self.st(|s| s.waiting.remove(&id));
-                self.write(json!({ "id": id_value(&id), "result": { "outcome": { "outcome": "cancelled" } } }));
-                self.out(json!({ "type": "control_cancel_request", "request_id": id }));
+            for (key, (id, _)) in self.st(|s| std::mem::take(&mut s.waiting.0)) {
+                self.write(json!({ "id": id, "result": { "outcome": { "outcome": "cancelled" } } }));
+                self.out(json!({ "type": "control_cancel_request", "request_id": key }));
             }
             // If session/prompt does not finish within 10s of session/cancel, clear busy, emit error, and terminate the wedged agent.
             let timeout = self.timeout_ms("MTTY_ACP_CANCEL_TIMEOUT_MS", CANCEL_TIMEOUT_MS);
@@ -193,6 +207,7 @@ impl B {
                     s.session.clone()
                 });
                 me.flush();
+                me.close_tools("Stopped");
                 me.out(json!({
                     "type": "result",
                     "subtype": "error",

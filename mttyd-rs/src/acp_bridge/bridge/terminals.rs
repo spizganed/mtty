@@ -124,10 +124,41 @@ impl B {
         open.iter().rev().find(|(_, c)| { let x = cmd_of(c); !x.is_empty() && line.contains(&x) }).or(open.last()).map(|(k, _)| k.clone())
     }
 
+    /// The tool call ended: its card gets no live output any more.
+    pub(super) fn tool_ended(&self, id: &str) {
+        if self.st(|s| s.running.remove(id)) { self.out(json!({ "type": "system", "subtype": "tool_ended", "tool_use_id": id })); }
+        self.st(|s| s.tools.remove(id));
+        for (_, t) in self.terms.borrow().iter() {
+            let mut t = t.borrow_mut();
+            if t.tool.as_deref() == Some(id) { t.timer_on = false; t.timer_gen += 1; t.tool = None; }
+        }
+        if self.live_tools.borrow_mut().remove(id) { self.out(json!({ "type": "tool_progress", "tool_use_id": id, "done": true })); }
+    }
+
+    /// A turn that was stopped or that failed: the agent says nothing more about its open calls, and a tool_use with no result
+    /// spins for ever. An open question stays: its card ends with the answer.
+    pub(super) fn close_tools(&self, why: &str) {
+        let open: Vec<String> = self.st(|s| s.tools.keys().into_iter().filter(|id| !s.asks.has(id)).collect());
+        if open.is_empty() { return; }
+        for id in open {
+            self.tool_ended(&id);
+            self.log("user", json!({ "role": "user", "content": [{ "type": "tool_result", "tool_use_id": id, "content": why, "is_error": true }] }));
+        }
+        self.end_live();
+    }
+
     pub(super) fn term_kill(&self, t: &TermRef) {
         let g = t.borrow();
         if g.exit.is_none() {
-            if let Some(pid) = g.pid { unsafe { libc::kill(-(pid as i32), libc::SIGTERM); } }
+            let Some(pid) = g.pid.map(|p| p as i32) else { return };
+            unsafe { libc::kill(-pid, libc::SIGTERM); }
+            // A command that ignores TERM would hold the agent, which waits for its end.
+            let t = t.clone();
+            spawn_local(async move {
+                tokio::time::sleep(Duration::from_millis(TERM_KILL_MS)).await;
+                // Ended: its number can belong to another program by now.
+                if t.borrow().exit.is_none() { unsafe { libc::kill(-pid, libc::SIGKILL); } }
+            });
         }
     }
 

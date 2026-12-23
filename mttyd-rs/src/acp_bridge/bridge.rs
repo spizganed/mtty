@@ -33,8 +33,12 @@ mod updates;
 const SUBAGENT_POLL_MS: u64 = 3000;
 const IDLE_FLUSH_MS: u64 = 1500;
 const RPC_TIMEOUT_MS: u64 = 30_000;
+/// session/new and session/load: the agent starts the MCP servers of the user first, and `npx -y` downloads one on its first run.
+const SESSION_TIMEOUT_MS: u64 = 120_000;
 const CANCEL_TIMEOUT_MS: u64 = 10_000;
 const LOAD_IDLE_TIMEOUT_MS: u64 = 15_000;
+/// How long a command may take to end after TERM, before KILL.
+const TERM_KILL_MS: u64 = 2000;
 /// After a command ends: how long its last output may take. A background child can hold the pipes for ever.
 const TERM_DRAIN_MS: u64 = 200;
 const STDERR_TAIL_BYTES: usize = 4096;
@@ -139,6 +143,8 @@ struct Caps {
 struct S {
     quiet: HashSet<String>,
     session: Option<String>,
+    /// The session has its model, transcript and mode: messages can go to the agent. Until then they wait in the backlog.
+    ready: bool,
     transcript: Option<PathBuf>,
     model: Option<String>,
     models: Vec<Value>,
@@ -152,7 +158,8 @@ struct S {
     text: String,
     thought: String,
     live_block: bool,
-    waiting: OMap<Vec<Value>>,
+    /// The open permission requests: the key for the app, then the id as the agent sent it ("1" is not 1) and its options.
+    waiting: OMap<(Value, Vec<Value>)>,
     tools: OMap<Value>,
     running: HashSet<String>,
     queue: VecDeque<Value>,
@@ -183,6 +190,13 @@ struct S {
     sent: bool,
     replay: Option<Vec<Value>>,
     extra_dirs: Vec<String>,
+}
+
+impl S {
+    /// From a Stop to the end of its turn.
+    fn stopping(&self) -> bool {
+        self.cancel_watch.is_some()
+    }
 }
 
 /// A client terminal (ACP terminal/*) that the agent asked the bridge to run.
@@ -221,7 +235,7 @@ pub struct B {
     term_seq: Cell<u32>,
     live_tools: RefCell<HashSet<String>>,
     backlog: RefCell<Vec<Value>>,
-    /// True while a /new has taken the old session and the new one is not set: control frames of the old turn do not queue.
+    /// True while a /new starts the new session: control frames of the old turn do not queue.
     renewing: Cell<bool>,
     agent_pid: Cell<Option<u32>>,
     stderr_tail: RefCell<TailBuffer>,
@@ -329,20 +343,11 @@ impl B {
 }
 
 static AUTH_ERR: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)auth|sign.?in|log.?in|api key").unwrap());
-static SIGNIN_ERR: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)auth|sign|login|log in|provider|api key").unwrap());
 
 fn set_window(s: &mut S, k: String, w: f64) {
     match s.windows.iter_mut().find(|(x, _)| *x == k) {
         Some(e) => e.1 = w,
         None => s.windows.push((k, w)),
-    }
-}
-
-/// A request id back as the agent sent it: a number when the text is one.
-fn id_value(id: &str) -> Value {
-    match id.parse::<f64>() {
-        Ok(n) if !id.trim().is_empty() => if n.fract() == 0.0 { json!(n as i64) } else { json!(n) },
-        _ => json!(id),
     }
 }
 

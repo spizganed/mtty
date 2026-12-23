@@ -5,6 +5,36 @@ use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// The JSON of one line of a JavaScript agent. Such an agent can cut a text in the middle of an emoji and send half of it
+/// ("\\ud83d"), which serde_json refuses: the half becomes U+FFFD, so the rest of the line is not lost.
+pub fn parse_line(line: &str) -> serde_json::Result<Value> {
+    serde_json::from_str(line).or_else(|_| serde_json::from_str(&mend_surrogates(line)))
+}
+
+fn mend_surrogates(line: &str) -> String {
+    let b = line.as_bytes();
+    let unit = |i: usize| (b.get(i) == Some(&b'\\') && b.get(i + 1) == Some(&b'u')).then(|| line.get(i + 2..i + 6)).flatten().and_then(|h| u16::from_str_radix(h, 16).ok());
+    let (mut out, mut from, mut i) = (String::with_capacity(line.len()), 0, 0);
+    while i < b.len() {
+        if b[i] != b'\\' {
+            i += 1;
+            continue;
+        }
+        match unit(i) {
+            Some(0xd800..=0xdbff) if matches!(unit(i + 6), Some(0xdc00..=0xdfff)) => i += 12,
+            Some(0xd800..=0xdfff) => {
+                out.push_str(&line[from..i]);
+                out.push_str("\\ufffd");
+                i += 6;
+                from = i;
+            }
+            _ => i += 2, // an escape of two characters: its second one starts nothing
+        }
+    }
+    out.push_str(line.get(from..).unwrap_or(""));
+    out
+}
+
 /// JavaScript truthiness of a JSON value (`undefined` is `Null` here).
 pub fn truthy(v: &Value) -> bool {
     crate::util::is_truthy(v)
