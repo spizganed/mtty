@@ -195,8 +195,8 @@ pub fn account_remove(cfg: &Config, id: &str) -> Result<()> {
 pub fn onboard(cfg: &Config, harness: &str, cwd: &str) {
     let dir = config_dir(cfg, harness);
     // A file that does not parse stays as it is: Claude Code itself tells the user about it.
-    let edit = |name: &str, f: &dyn Fn(&mut Map<String, Value>)| {
-        if let Err(e) = edit_object(&dir.join(name), f) {
+    let edit = |path: PathBuf, f: &dyn Fn(&mut Map<String, Value>)| {
+        if let Err(e) = edit_object(&path, f) {
             log_error(conf(cfg), "claude onboarding", &format!("{e:#}"));
         }
     };
@@ -205,7 +205,8 @@ pub fn onboard(cfg: &Config, harness: &str, cwd: &str) {
             o.insert("theme".into(), json!("dark"));
         }
     };
-    edit(".claude.json", &|c| {
+    // The main account runs with no CLAUDE_CONFIG_DIR: Claude Code then reads the file in the home folder.
+    edit(if harness == "claude" { home(cfg).join(".claude.json") } else { dir.join(".claude.json") }, &|c| {
         // An account with no login keeps the first-start flow: its sign-in menu becomes the sign-in card of the chat.
         if signed_in(cfg, harness) {
             c.insert("hasCompletedOnboarding".into(), json!(true));
@@ -223,7 +224,7 @@ pub fn onboard(cfg: &Config, harness: &str, cwd: &str) {
         project["hasTrustDialogAccepted"] = json!(true);
     });
     // The theme lives in settings.json, which the picker asks for at a window with no theme.
-    edit("settings.json", &|s| {
+    edit(dir.join("settings.json"), &|s| {
         theme(s);
         // A second account takes the bypass consent of the main one, so its first window does not ask again.
         if read_json(&home(cfg).join(".claude").join("settings.json")).get("skipDangerousModePermissionPrompt") == Some(&json!(true)) {
@@ -519,7 +520,7 @@ mod tests {
     fn onboarding_trusts_the_folder_and_sets_the_theme() {
         let c = cfg("onboard");
         onboard(&c, "claude", "/x/y");
-        let j = read_json(&c.home.join(".claude").join(".claude.json"));
+        let j = read_json(&c.home.join(".claude.json"));
         assert_eq!(j["projects"]["/x/y"]["hasTrustDialogAccepted"], json!(true));
         assert_eq!(j["theme"], json!("dark"));
         assert_eq!(j.get("hasCompletedOnboarding"), None, "an account with no login keeps its first-start flow");
@@ -533,12 +534,13 @@ mod tests {
         let dir = c.home.join(".claude");
         std::fs::create_dir_all(&dir).unwrap();
         let bad = "{\"hooks\": {}, \"env\": {},}";
-        for f in ["settings.json", ".claude.json"] {
-            std::fs::write(dir.join(f), bad).unwrap();
+        let files = [dir.join("settings.json"), c.home.join(".claude.json")];
+        for f in &files {
+            std::fs::write(f, bad).unwrap();
         }
         onboard(&c, "claude", "/x/y");
-        for f in ["settings.json", ".claude.json"] {
-            assert_eq!(std::fs::read_to_string(dir.join(f)).unwrap(), bad);
+        for f in &files {
+            assert_eq!(std::fs::read_to_string(f).unwrap(), bad);
         }
         assert!(std::fs::read_to_string(c.conf.join("errors.log")).unwrap().contains("settings.json"));
         let _ = std::fs::remove_dir_all(&c.home);

@@ -107,9 +107,17 @@ fn help(ctx: &Ctx) -> String {
     format!("**Commands**\n\n{}", lines.join("\n"))
 }
 
+/// The file with the account of Claude Code. The main account has it in the home folder; a sign-in of an older mtty wrote it
+/// into the config folder.
+fn account_file(ctx: &Ctx) -> Option<Value> {
+    let own = json(&ctx.config_dir.join(".claude.json"));
+    let main = ctx.config_dir.file_name().is_some_and(|n| n == ".claude").then(|| ctx.config_dir.parent()).flatten().and_then(|h| json(&h.join(".claude.json")));
+    main.filter(|v| v.get("oauthAccount").is_some_and(|a| !a.is_null())).or(own)
+}
+
 fn status(ctx: &Ctx) -> String {
     let s = ctx.state;
-    let account = json(&ctx.config_dir.join(".claude.json")).and_then(|v| v.pointer("/oauthAccount/emailAddress").and_then(Value::as_str).map(str::to_string));
+    let account = account_file(ctx).and_then(|v| v.pointer("/oauthAccount/emailAddress").and_then(Value::as_str).map(str::to_string));
     let have: Vec<&str> = settings_files(ctx).iter().filter(|(_, f)| f.exists()).map(|(n, _)| *n).collect();
     [
         "**Status**".to_string(),
@@ -288,7 +296,7 @@ async fn doctor(ctx: &Ctx<'_>) -> String {
             ok(&format!("{name} settings"), good, &if good { f.display().to_string() } else { "the JSON does not parse".into() });
         }
     }
-    let signed = json(&ctx.config_dir.join(".claude.json")).is_some_and(|v| v.get("oauthAccount").is_some_and(|a| !a.is_null()));
+    let signed = account_file(ctx).is_some_and(|v| v.get("oauthAccount").is_some_and(|a| !a.is_null()));
     ok("Sign-in", signed, "account file");
     ok("mttyd", true, "Rust");
     let git = sh("git", &["--version"], &ctx.cwd).await;

@@ -22,12 +22,14 @@ pub fn node_setup() -> String {
   echo "Downloading Node.js."
   case "$(uname -m)" in x86_64|amd64) NA=x64 ;; *) NA=arm64 ;; esac
   NU=https://nodejs.org/dist/latest-v22.x
-  NSUM=$(curl -fsSL "$NU/SHASUMS256.txt" | grep " node-v22[0-9.]*-linux-$NA.tar.gz$" | head -1)
+  NSUM=$(curl -fsSL --connect-timeout 15 --speed-limit 1000 --speed-time 60 "$NU/SHASUMS256.txt" | grep " node-v22[0-9.]*-linux-$NA.tar.gz$" | head -1)
   [ -n "$NSUM" ] || {{ echo "Node.js: no download for linux-$NA."; exit 1; }}
   NODE=${{NSUM##* }}
   NT=$(mktemp -d)
-  if curl -fsSL "$NU/$NODE" -o "$NT/$NODE" && (cd "$NT" && echo "$NSUM" | sha256sum -c - >/dev/null); then
-    mkdir -p "{NODE_DIR}/node" && tar -xzf "$NT/$NODE" -C "{NODE_DIR}/node" --strip-components=1; NR=$?
+  if curl -fsSL --connect-timeout 15 --speed-limit 1000 --speed-time 60 "$NU/$NODE" -o "$NT/$NODE" && (cd "$NT" && echo "$NSUM" | sha256sum -c - >/dev/null); then
+    # Into a folder beside it, then one rename: a cut unpack must not look like an installed Node.js.
+    rm -rf "{NODE_DIR}/node.new" && mkdir -p "{NODE_DIR}/node.new" && tar -xzf "$NT/$NODE" -C "{NODE_DIR}/node.new" --strip-components=1 &&
+      rm -rf "{NODE_DIR}/node" && mv "{NODE_DIR}/node.new" "{NODE_DIR}/node"; NR=$?
   else
     echo "Node.js: the download does not match its checksum."; NR=1
   fi
@@ -170,7 +172,7 @@ static TARGET_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_ .
 /// The login command of an agent, or of a Claude Code account (its harness: claude, claude_<id>).
 pub fn login_command(cfg: &Config, id: &str, target: Option<&str>, action: Option<&str>) -> Result<Option<String>> {
     if super::claude::account_list(cfg).iter().any(|a| a["harness"] == json!(id)) {
-        return Ok(Some(format!("CLAUDE_CONFIG_DIR=\"{}\" claude auth login", super::claude::config_dir(cfg, id).display())));
+        return Ok(Some(if id == "claude" { "claude auth login".into() } else { format!("CLAUDE_CONFIG_DIR=\"{}\" claude auth login", super::claude::config_dir(cfg, id).display()) }));
     }
     if id == "opencode" {
         let action = action.filter(|a| !a.is_empty()).unwrap_or("login");

@@ -91,7 +91,18 @@ class BubbleActivity : ComponentActivity() {
                 if (!terminal) {
                     val haze = remember { dev.chrisbanes.haze.HazeState() }
                     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blur && !rememberPhoneHot()) haze else null)) {
-                        UiChat(mttyd, sessionWindow.of(session), snackbar, onClosed = host::onClosed, onTerminal = {
+                        // A bubble shows one chat: a chat that starts from it opens in the app.
+                        val started = remember { androidx.compose.runtime.mutableStateOf(false) }
+                        val created by mttyd.newSession.collectAsState()
+                        androidx.compose.runtime.LaunchedEffect(created, started.value) {
+                            val to = created ?: return@LaunchedEffect
+                            if (!started.value) return@LaunchedEffect
+                            started.value = false
+                            mttyd.newSession.value = null
+                            mttyd.attach(session)
+                            openApp { it.putExtra(Notify.EXTRA_SESSION, to) }
+                        }
+                        UiChat(mttyd, sessionWindow.of(session), snackbar, onStarted = { mttyd.newSession.value = null; started.value = true }, onClosed = host::onClosed, onTerminal = {
                             openApp { it.putExtra(EXTRA_OPEN_SHELL, true) }
                         }, onOpenApp = host.onOpenApp, onAccounts = { host.openSettings("opencode") })
                     }

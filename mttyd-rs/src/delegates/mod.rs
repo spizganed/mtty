@@ -102,7 +102,9 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
                     "finished" => {
                         let (full_text, result_file) = engine::delegate_result(&id, Some(&target), &root).unwrap_or_default();
                         let note = engine::format_bg_completion_note(&meta, &full_text, result_file.as_deref());
-                        let _ = crate::chat::send_chained_note(&hub, &target, &note).await;
+                        if let Err(e) = crate::chat::send_chained_note(&hub, &target, &note).await {
+                            eprintln!("mttyd: the finish note of {id} did not reach {target}: {e}");
+                        }
                     }
                     "waiting" => {
                         let w = if !waiting_arg.is_empty() {

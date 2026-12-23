@@ -191,8 +191,19 @@ pub async fn subagents_of(hub: &Arc<Hub>, s: &Value, tool: &str) -> Result<Value
     let path = s["path"].as_str().unwrap_or("").to_string();
     let chat = s["chat"].as_str().unwrap_or("").to_string();
     let transcript = if chat.is_empty() { None } else { Some(env.bridge_transcript(&window, &path, &chat)) };
-    let parent_text = transcript.as_ref().and_then(|t| std::fs::read_to_string(t).ok()).unwrap_or_default();
-    if let Some(mut res) = crate::delegates::steps_with(&name, tool, &parent_text, &|l| crate::chat::feed_items(hub, &name, l)) {
+    // The whole chat is read only when a delegate can be the answer, and never on a thread that serves the links.
+    let delegate = {
+        let (hub, name, tool, transcript) = (hub.clone(), name.clone(), tool.to_string(), transcript.clone());
+        tokio::task::spawn_blocking(move || {
+            if crate::delegates::list_rows(&name, None).is_empty() {
+                return None;
+            }
+            let text = transcript.as_ref().and_then(|t| std::fs::read_to_string(t).ok()).unwrap_or_default();
+            crate::delegates::steps_with(&name, &tool, &text, &|l| crate::chat::feed_items(&hub, &name, l))
+        })
+        .await?
+    };
+    if let Some(mut res) = delegate {
         if let Some(items) = res["items"].as_array().cloned() {
             res["items"] = json!(last_items(items));
         }

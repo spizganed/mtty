@@ -98,13 +98,13 @@ fn parse_args(argv: &[String]) -> Option<Opts> {
     Some(o)
 }
 
-/// Best-effort WebSocket notification to the local mttyd. Never fails the delegate if mttyd is unreachable.
-fn notify_mttyd(msg: &Value) {
-    let Ok(token) = net::token() else { return };
-    if let Ok(mut ws) = Ws::connect(&token) {
-        let _ = ws.send(msg);
-        ws.close();
-    }
+/// Best-effort WebSocket notification to the local mttyd. Never fails the delegate if mttyd is unreachable. False: it did not go.
+fn notify_mttyd(msg: &Value) -> bool {
+    let Ok(token) = net::token() else { return false };
+    let Ok(mut ws) = Ws::connect(&token) else { return false };
+    let sent = ws.send(msg);
+    ws.close();
+    sent
 }
 
 fn fmt_ts(v: Option<&Value>) -> String {
@@ -389,12 +389,12 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     if is_bg {
-        notify_mttyd(&json!({
-            "t": "delegate-notify",
-            "event": "finished",
-            "id": id,
-            "session": session,
-        }));
+        // The chat was told to wait for this note: a restart of mttyd must not lose it.
+        let note = json!({ "t": "delegate-notify", "event": "finished", "id": id, "session": session });
+        let end = Instant::now() + Duration::from_secs(600);
+        while !notify_mttyd(&note) && Instant::now() < end {
+            std::thread::sleep(Duration::from_secs(3));
+        }
     }
     let stopped = stopped || SIGNAL.load(Ordering::SeqCst) != 0;
     let marker = format!("[mtty-delegate:{id}:{harness}]");

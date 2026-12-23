@@ -6,7 +6,7 @@ use std::path::Path;
 /// `curl` the install script into a file and run it with no stdin. An install script runs from a file: in a pipe from curl, a
 /// program that reads stdin eats the rest of the script, and the install stops halfway with no error.
 pub fn from_url(url: &str, name: &str, run: &str, args: &str) -> String {
-    format!("curl -fsSL {url} -o /tmp/mtty-{name}-install.sh && {run} /tmp/mtty-{name}-install.sh{} </dev/null", if args.is_empty() { String::new() } else { format!(" {args}") })
+    format!("curl -fsSL --connect-timeout 15 --speed-limit 1000 --speed-time 60 {url} -o /tmp/mtty-{name}-install.sh && {run} /tmp/mtty-{name}-install.sh{} </dev/null", if args.is_empty() { String::new() } else { format!(" {args}") })
 }
 
 /// OpenCode 2 installs from the dev branch of the project (it adds an `opencode2` shim). opencode.ai/install is the v1 branch.
@@ -109,7 +109,7 @@ D="$HOME/.local/share/mtty/lfm3"
 mkdir -p "$D"
 if [ ! -x "$HOME/.local/bin/omp" ]; then
   echo "Installing Oh My Pi."
-  curl -fsSL https://omp.sh/install -o /tmp/mtty-omp-install.sh && sh /tmp/mtty-omp-install.sh --binary </dev/null >"$D/omp.log" 2>&1 || {
+  curl -fsSL --connect-timeout 15 --speed-limit 1000 --speed-time 60 https://omp.sh/install -o /tmp/mtty-omp-install.sh && sh /tmp/mtty-omp-install.sh --binary </dev/null >"$D/omp.log" 2>&1 || {
     echo "Oh My Pi install failed: $(tail -2 "$D/omp.log" | tr '\n' ' ')"
     exit 1
   }
@@ -137,7 +137,7 @@ mod tests {
 
     #[test]
     fn from_url_runs_the_script_from_a_file() {
-        assert_eq!(from_url("https://x/i", "n", "sh", "--binary"), "curl -fsSL https://x/i -o /tmp/mtty-n-install.sh && sh /tmp/mtty-n-install.sh --binary </dev/null");
+        assert_eq!(from_url("https://x/i", "n", "sh", "--binary"), "curl -fsSL --connect-timeout 15 --speed-limit 1000 --speed-time 60 https://x/i -o /tmp/mtty-n-install.sh && sh /tmp/mtty-n-install.sh --binary </dev/null");
         assert!(from_url("https://x/i", "n", "bash", "").ends_with("install.sh </dev/null"));
     }
 }

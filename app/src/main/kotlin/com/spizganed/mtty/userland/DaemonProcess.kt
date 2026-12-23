@@ -247,6 +247,8 @@ internal class DaemonProcess(private val u: Userland) {
     fun stopAll() {
         mttyd?.let { ownStops += it }
         mttyd = null
+        // The native X server is no Linux program: the patterns below do not match it.
+        u.killService("desktop")
         // Every Linux program runs under fastroot: "libfastroot" matches the shim (libfastroot.so) and the launcher
         // (libfastroot-launch.so), so programs whose parent is gone (a dbus-daemon of the desktop) end too. pkill reaches
         // only the processes of this app. A program that ignores SIGTERM gets SIGKILL after the wait.

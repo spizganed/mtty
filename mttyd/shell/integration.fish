@@ -33,7 +33,10 @@ function __mt_preexec --on-event fish_preexec
     printf '\e]133;C\a'
     set -g __mt_running 1
     if set -q MTTY_STATUS
-        printf '{"start":%s,"cmd":%s,"time":%s}\n' (__mt_line) (__mt_json $argv[1]) (date +%s) >>$MTTY_STATUS.cmds
+        # A space in front keeps a command out of the history of fish: its text stays out of this log too.
+        set -l cmd $argv[1]
+        string match -qr '^\s' -- $cmd; and set cmd "(hidden)"
+        printf '{"start":%s,"cmd":%s,"time":%s}\n' (__mt_line) (__mt_json $cmd) (date +%s) >>$MTTY_STATUS.cmds
     end
 end
 

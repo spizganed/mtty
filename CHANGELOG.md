@@ -30,6 +30,8 @@ Fixed
 - History search finds text with quotes and line breaks, very big chats, and OpenCode chats that it left out.
 - A stopped helper that had finished keeps its result, and one that left a program running no longer hangs.
 - A hardware keyboard types into a terminal at once.
+- A download of an agent on a dead connection stops with an error, and the Node.js of mtty stays up to date.
+- A chat that you start from a bubble opens in the app.
 - The home screen scrolls in landscape and with large text, and dialogs keep their buttons there.
 - The small backup keeps the chats of projects with "token" or "secret" in the name.
 

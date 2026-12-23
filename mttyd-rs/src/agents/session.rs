@@ -128,7 +128,7 @@ pub fn fresh_status(cfg: &Config, session: &str, harness: &str, restore: Option<
         std::fs::create_dir_all(&pi)?;
         std::fs::copy(from, pi.join(r))?;
     }
-    for x in ["headless", "stream", "in", "err", "external"] {
+    for x in ["headless", "stream", "in", "err", "external", "cmds", "run", "events", "pid"] {
         let _ = std::fs::remove_file(format!("{}.{x}", f.display()));
     }
     Ok(f)

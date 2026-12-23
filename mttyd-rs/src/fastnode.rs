@@ -15,9 +15,12 @@ const PREFIX: &str = "mtty-node-";
 /// The folder of an older build, before the version went into the name.
 const LEGACY_DIR: &str = "/usr/local/lib/mtty-node";
 const BIN: &str = "/usr/local/bin";
+const SYSTEM_NODE: &str = "/usr/bin/node";
 
 fn run(cmd: &str, args: &[&str]) -> Result<String> {
-    let out = Command::new(cmd).args(args).output().map_err(|e| anyhow!("{cmd}: {e}"))?;
+    // A dead mobile link must not hold the job for ever.
+    let limits: &[&str] = if cmd == "curl" { &["--connect-timeout", "15", "--speed-limit", "1000", "--speed-time", "60"] } else { &[] };
+    let out = Command::new(cmd).args(limits).args(args).output().map_err(|e| anyhow!("{cmd}: {e}"))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         bail!("{}", err.trim().lines().last().unwrap_or(&format!("{cmd} failed")).to_string());
@@ -37,34 +40,46 @@ pub fn sha_of(sums: &str, file: &str) -> Option<String> {
     sums.lines().find(|l| l.trim().ends_with(&end)).and_then(|l| l.split_whitespace().next()).map(str::to_string)
 }
 
-/// Removes the other `mtty-node-*` folders and the legacy one; `keep` is the folder in use.
-fn prune(keep: &str) {
-    let _ = std::fs::remove_dir_all(LEGACY_DIR);
+/// Removes the other `mtty-node-*` folders and the legacy one. `keep` is the folder in use, `old` the one before it: a program
+/// that runs from it can still start itself again.
+fn prune(keep: &str, old: Option<&Path>) {
+    if old != Some(Path::new(LEGACY_DIR)) {
+        let _ = std::fs::remove_dir_all(LEGACY_DIR);
+    }
     let Ok(rd) = std::fs::read_dir(LIB) else { return };
     for e in rd.flatten() {
         let p = e.path();
-        if e.file_name().to_string_lossy().starts_with(PREFIX) && p != Path::new(keep) {
+        if e.file_name().to_string_lossy().starts_with(PREFIX) && p != Path::new(keep) && old != Some(p.as_path()) {
             let _ = std::fs::remove_dir_all(p);
         }
     }
 }
 
-/// Installs the official node once (`mark` holds the version in place). A failure is only logged; the next start tries again.
+/// Installs the official node and looks for a newer one each week (`mark` holds the version in place). A failure is only logged; the next start tries again.
 pub fn ensure(mark: &Path) -> Result<Option<String>> {
     // The system node tells whether it lacks the snapshot and runs on a CPU that nodejs.org builds for.
-    let probe = run("node", &["-p", "process.config.variables.node_use_node_snapshot === false && ['arm64', 'x64'].includes(process.arch) ? process.versions.node.split('.')[0] + ' ' + process.arch : ''"])?;
+    // Not `node` of PATH: that is our own link, which has the snapshot.
+    if !Path::new(SYSTEM_NODE).exists() {
+        return Ok(None);
+    }
+    let probe = run(SYSTEM_NODE, &["-p", "process.config.variables.node_use_node_snapshot === false && ['arm64', 'x64'].includes(process.arch) ? process.versions.node.split('.')[0] + ' ' + process.arch : ''"])?;
     let probe = probe.trim();
     if probe.is_empty() {
         return Ok(None);
     }
-    if let Ok(v) = std::fs::read_to_string(mark) {
-        if Path::new(&format!("{LIB}/{PREFIX}{}", v.trim())).join("bin/node").exists() {
-            return Ok(None);
-        }
-    }
     let (major, arch) = probe.split_once(' ').ok_or_else(|| anyhow!("bad node probe"))?;
+    let have = std::fs::read_to_string(mark).ok().map(|v| v.trim().to_string()).filter(|v| Path::new(&format!("{LIB}/{PREFIX}{v}")).join("bin/node").exists());
+    // A system upgrade to another major does not wait for the week.
+    let fresh = mark.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() < 7 * 86400);
+    if fresh && have.as_deref().is_some_and(|v| v.starts_with(&format!("v{major}."))) {
+        return Ok(None);
+    }
     let index: Value = serde_json::from_str(&run("curl", &["-fsSL", "https://nodejs.org/dist/index.json"])?)?;
     let version = newest_of(&index, major).ok_or_else(|| anyhow!("no node {major} release on nodejs.org"))?;
+    if have.as_deref() == Some(version.as_str()) {
+        std::fs::write(mark, &version)?; // the look counts for a week
+        return Ok(None);
+    }
     let file = format!("node-{version}-linux-{arch}.tar.xz");
     let base = format!("https://nodejs.org/dist/{version}");
     let sum = sha_of(&run("curl", &["-fsSL", &format!("{base}/SHASUMS256.txt")])?, &file).ok_or_else(|| anyhow!("no checksum for {file}"))?;
@@ -91,6 +106,8 @@ pub fn ensure(mark: &Path) -> Result<Option<String>> {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::rename(&next, &dir)?;
         std::fs::create_dir_all(BIN)?;
+        // <folder>/bin/node of the link so far.
+        let old = std::fs::read_link(format!("{BIN}/node")).ok().and_then(|p| p.parent()?.parent().map(Path::to_path_buf));
         // A new link beside the old one, then one rename over it: `node` always resolves.
         let tmp_link = format!("{BIN}/.node.tmp.{}", std::process::id());
         let _ = std::fs::remove_file(&tmp_link);
@@ -100,7 +117,7 @@ pub fn ensure(mark: &Path) -> Result<Option<String>> {
             return Err(e.into());
         }
         std::fs::write(mark, &version)?;
-        prune(&dir);
+        prune(&dir, old.as_deref());
         Ok(version)
     })();
     let _ = std::fs::remove_dir_all(&work);

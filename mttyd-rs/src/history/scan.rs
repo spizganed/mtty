@@ -86,10 +86,19 @@ fn usage_files(env: &Env) -> Vec<UsageFile> {
     for f in codex {
         add(f, "codex", "codex");
     }
-    for (dir, agent) in [(env.pi_history("pi"), "pi"), (env.pi_history("pimono"), "pimono")] {
+    // The live copy of a chat and the kept one have the same name: the newest counts, once.
+    let mut pi: std::collections::HashMap<std::ffi::OsString, (Option<std::time::SystemTime>, PathBuf, &str)> = Default::default();
+    for (dir, agent) in env.pi_dirs() {
         for f in pi_files(&dir) {
-            add(f, "pi", agent);
+            let at = f.metadata().and_then(|m| m.modified()).ok();
+            let Some(name) = f.file_name().map(|n| n.to_os_string()) else { continue };
+            if pi.get(&name).is_none_or(|o| at > o.0) {
+                pi.insert(name, (at, f, agent));
+            }
         }
+    }
+    for (_, f, agent) in pi.into_values() {
+        add(f, "pi", agent);
     }
     // Antigravity: one transcript for each conversation; its folder comes from conversation_summaries.db.
     let brain = env.agy_brain();

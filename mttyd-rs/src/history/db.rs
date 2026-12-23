@@ -8,9 +8,11 @@ use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use crate::util::LockExt;
 
-type Slot = Arc<Mutex<(u64, Connection)>>;
-static DBS: Mutex<Option<HashMap<PathBuf, Slot>>> = Mutex::new(None);
+type Slot = Arc<Mutex<Connection>>;
+/// The inode stands beside the connection: a look at the map waits for no query.
+static DBS: Mutex<Option<HashMap<PathBuf, (u64, Slot)>>> = Mutex::new(None);
 
 /// Opens a database read only, without a kept connection.
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
@@ -26,19 +28,24 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
 pub fn with_db<T>(path: &Path, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Option<T> {
     let ino = std::fs::metadata(path).ok()?.ino();
     let slot = {
-        let mut g = DBS.lock().ok()?;
+        let mut g = DBS.lock_ok();
         let map = g.get_or_insert_with(HashMap::new);
         match map.get(path) {
-            Some(s) if s.lock().ok()?.0 == ino => s.clone(),
+            Some((i, s)) if *i == ino => s.clone(),
             _ => {
-                let s: Slot = Arc::new(Mutex::new((ino, open(path).ok()?)));
-                map.insert(path.to_path_buf(), s.clone());
+                let s: Slot = Arc::new(Mutex::new(open(path).ok()?));
+                map.insert(path.to_path_buf(), (ino, s.clone()));
                 s
             }
         }
     };
-    let g = slot.lock().ok()?;
-    f(&g.1).ok()
+    let g = slot.lock_ok();
+    f(&g).ok()
+}
+
+/// Runs `f` on a connection of its own: a long search must not hold up the open chats.
+pub fn with_own_db<T>(path: &Path, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Option<T> {
+    path.exists().then(|| open(path).ok()).flatten().and_then(|c| f(&c).ok())
 }
 
 /// The OpenCode 2.x table of chats is `session_v2`, older versions `session`.

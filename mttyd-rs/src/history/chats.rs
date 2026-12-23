@@ -465,10 +465,18 @@ pub fn chat_history(env: &Env, index_mem: &std::sync::Mutex<Option<Value>>, limi
             list.push(row);
         }
     }
+    // The heads past `limit` stay while their file is there: the next search needs them.
+    for (k, v) in old.as_object().into_iter().flatten() {
+        if !index.contains_key(k) && k.split_once(':').is_some_and(|(_, f)| Path::new(f).exists()) {
+            index.insert(k.clone(), v.clone());
+        }
+    }
     let index = Value::Object(index);
-    let _ = std::fs::create_dir_all(env.cache_dir());
-    if crate::util::write_atomic(&index_file, index.to_string().as_bytes()).is_ok() {
-        *index_mem.lock_ok() = Some(index);
+    if index != old {
+        let _ = std::fs::create_dir_all(env.cache_dir());
+        if crate::util::write_atomic(&index_file, index.to_string().as_bytes()).is_ok() {
+            *index_mem.lock_ok() = Some(index);
+        }
     }
     list
 }
@@ -597,7 +605,7 @@ pub fn search_chats(env: &Env, index_mem: &std::sync::Mutex<Option<Value>>, q: &
             "title": g("title").or(h.entry.as_ref().map(|e| e.1.clone())).unwrap_or_else(|| "Chat".into()), "modified": h.modified, "snippet": snip, "count": count }));
     }
     let like = format!("%{}%", escape_like(q));
-    hits.extend(with_db(&env.hermes_db(), |db| {
+    hits.extend(super::db::with_own_db(&env.hermes_db(), |db| {
         let mut st = db.prepare("SELECT s.id, s.cwd, s.title, COALESCE(s.last_activity_at, s.started_at) AS at, m.content FROM messages m JOIN sessions s ON s.id = m.session_id WHERE s.created_source IN ('cli', 'acp') AND m.role IN ('user', 'assistant') AND m.content LIKE ?1 ESCAPE '\\' GROUP BY s.id ORDER BY at DESC LIMIT 20")?;
         let rows = st.query_map([&like], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<f64>>(3)?, r.get::<_, Option<String>>(4)?)))?;
         Ok(rows.flatten().map(|(id, cwd, title, at, content)| {
@@ -607,7 +615,7 @@ pub fn search_chats(env: &Env, index_mem: &std::sync::Mutex<Option<Value>>, q: &
     }).unwrap_or_default());
     // OpenCode 2: the messages of session_message (a user row has text; a reply has content parts of type text), then the titles.
     let oc_text = |data: &str| serde_json::from_str::<Value>(data).ok().map(|d| d["text"].as_str().filter(|t| !t.is_empty()).map(str::to_string).unwrap_or_else(|| d["content"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter(|c| c["type"] == "text").map(|c| c["text"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>().join("\n"))).unwrap_or_default();
-    let oc_hits = with_db(&env.oc_db(), |db| {
+    let oc_hits = super::db::with_own_db(&env.oc_db(), |db| {
         let q1 = format!("SELECT s.id, s.directory, s.title, s.time_updated AS at, m.data FROM session_message m JOIN {} s ON s.id = m.session_id WHERE s.parent_id IS NULL AND s.time_archived IS NULL AND m.type IN ('user', 'assistant') AND m.data LIKE ?1 ESCAPE '\\' ORDER BY at DESC, m.rowid DESC", oc_session_table(db));
         let mut st = db.prepare(&q1)?;
         let like = format!("%{}%", escape_like(&super::search::json_inner(q)));
@@ -625,7 +633,7 @@ pub fn search_chats(env: &Env, index_mem: &std::sync::Mutex<Option<Value>>, q: &
     }).unwrap_or_default();
     let seen: HashSet<String> = oc_hits.iter().filter_map(|h| h["id"].as_str().map(str::to_string)).collect();
     hits.extend(oc_hits);
-    hits.extend(with_db(&env.oc_db(), |db| {
+    hits.extend(super::db::with_own_db(&env.oc_db(), |db| {
         let q2 = format!("SELECT id, directory, title, time_updated AS at FROM {} WHERE parent_id IS NULL AND time_archived IS NULL AND title LIKE ?1 ESCAPE '\\' ORDER BY at DESC LIMIT 20", oc_session_table(db));
         let mut st = db.prepare(&q2)?;
         let rows = st.query_map([&like], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<f64>>(3)?)))?;

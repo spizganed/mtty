@@ -435,7 +435,8 @@ impl Reader {
             _ => None,
         };
         let ids = crate::delegates::delegate_ids_in(file.as_deref(), &mut self.delegate_scan);
-        let list = crate::delegates::list_rows(session, Some(ids));
+        // Most chats start none: no look at the files of the runs.
+        let list = if ids.is_empty() { vec![] } else { crate::delegates::list_rows(session, Some(ids)) };
         let sig = Value::Array(list.clone()).to_string();
         if sig != self.delegates_out {
             self.delegates_out = sig;
