@@ -1031,7 +1031,9 @@ class TermView(context: Context, private val client: Client) : View(context) {
 
         override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
             composing = ""
-            sendText(text)
+            // Several lines at once come from the clipboard of the keyboard: a paste, not typed Enter keys that run each line.
+            val t = terminal
+            if (t != null && text.length > 1 && '\n' in text) t.paste(text.toString()) else sendText(text)
             editable?.clear()
             invalidate()
             return true

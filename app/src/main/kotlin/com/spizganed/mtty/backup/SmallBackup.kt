@@ -43,10 +43,12 @@ object SmallBackup {
         "auth.json", "auth.json.lock", "*.env", ".env", "*token*", "*credential*", "*secret*", ".netrc", ".git-credentials",
         "*.pem", "*.key", "id_rsa*", "id_ed25519*", "id_ecdsa*", "agent.db", "models.json", "models.yml", ".claude.json",
     )
+    private val PROJECT_NAME = Regex("""\.claude[^/]*/projects/(.*/)?|\.cache/mtty-small/git/[^/]+""")
     private val SECRET_RES = SECRETS.map { g -> Regex(g.split('*').joinToString("[^/]*") { Regex.escape(it) }, RegexOption.IGNORE_CASE) }
 
     /** True when the last part of [path] (a name in the archive) is a secret by [SECRETS]. */
     fun isSecret(path: String): Boolean {
+        if (PROJECT_NAME.matches(path)) return false // the name of a project, not of a key
         val name = path.trimEnd('/').substringAfterLast('/')
         return SECRET_RES.any { it.matches(name) }
     }
@@ -93,12 +95,14 @@ object SmallBackup {
         for p in .config/mtty .local/share/mtty .claude .codex .opencode .omp .pi .gitconfig .config/opencode .cache/mtty-small; do
           [ -e "${'$'}p" ] && present+=("${'$'}p")
         done
+        # A chat folder of Claude Code has the name of its project: "my-token-app" is no secret. There only files count. The saved work of a repo has its name too.
+        find "${'$'}{present[@]}" \( ${SECRETS.joinToString(" -o ") { "-iname '$it'" }} \) \( ! -type d -o ! -path '.claude*/projects/*' \) ! -path '.cache/mtty-small/git/*' > "${'$'}out/secrets.txt"
         tar -czf "${'$'}out/backup.tar.gz" \
           --exclude='.claude*/cache' --exclude='.claude*/downloads' --exclude='.claude*/telemetry' --exclude='.claude*/shell-snapshots' \
           --exclude='.claude*/paste-cache' --exclude='.claude*/session-env' \
           --exclude='.opencode/bin' --exclude='.opencode/node_modules' --exclude='.omp/natives' --exclude='.omp/logs' \
           --exclude='.local/share/mtty/cache' --exclude='.local/share/mtty/lfm3/node' --exclude='.cache/mtty-small/backup.tar.gz' \
-          --ignore-case ${SECRETS.joinToString(" ") { "--exclude='$it'" }} \
+          --exclude='.cache/mtty-small/secrets.txt' --anchored --no-wildcards --exclude-from="${'$'}out/secrets.txt" \
           "${'$'}{present[@]}"
         st=${'$'}?
         [ "${'$'}st" -le 1 ]

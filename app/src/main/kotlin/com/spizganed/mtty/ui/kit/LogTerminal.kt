@@ -42,11 +42,16 @@ internal class LogTerm(context: Context) : TermView.Client {
         view.setTextSize(textSize)
     }
 
-    /** Shows [lines] from the top: the terminal is cleared first, so the window always matches the list. */
+    private var shown: List<String> = emptyList()
+
+    /** Shows [lines]. A log that only grew gets its new lines: a scroll back or a selection stays. Else the terminal is cleared first. */
     fun show(lines: List<String>) {
+        val fresh = grownBy(shown, lines)
+        shown = lines
         pending = "\u001bc" + lines.joinToString("\r\n")
         val t = terminal ?: return
-        t.feed(pending.toByteArray())
+        if (fresh?.isEmpty() == true) return
+        t.feed((fresh?.joinToString("") { "\r\n$it" } ?: pending).toByteArray())
         view.onScreenUpdated()
     }
 
@@ -73,4 +78,14 @@ internal class LogTerm(context: Context) : TermView.Client {
     override fun copyOneLineLabel(): String = view.context.getString(R.string.copy_one_line)
     override fun canPaste() = false
     override fun onSelectionEnd() {}
+}
+
+/** The lines that [new] has after [old], also when the first lines of [old] left it (a log keeps its newest lines). Null: another text. */
+internal fun grownBy(old: List<String>, new: List<String>): List<String>? {
+    if (old.isEmpty() || new.isEmpty()) return null
+    for (from in old.indices) {
+        val kept = old.size - from
+        if (kept <= new.size && old[from] == new[0] && old.subList(from, old.size) == new.subList(0, kept)) return new.subList(kept, new.size)
+    }
+    return null
 }

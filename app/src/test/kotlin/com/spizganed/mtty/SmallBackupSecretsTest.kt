@@ -20,6 +20,7 @@ class SmallBackupSecretsTest {
             ".config/mtty/pi-agent/auth.json", ".config/mtty/omp.env", ".config/mtty/opencode.env", ".pi/agent/auth.json",
             ".omp/run/daemons/abc/broker.token", ".claude/.credentials.json", ".claude-second/.credentials.json", ".codex/auth.json",
             ".config/mtty/token", ".config/mtty/pi-agent/agent.db", ".config/mtty/pi-agent/models.json", ".hermes/.env", ".claude.json", ".claude-second/.claude.json",
+            ".claude/projects/-root-x/token.txt", ".codex/credentials/",
         ).forEach { assertTrue(it, SmallBackup.isSecret(it)) }
     }
 
@@ -27,6 +28,7 @@ class SmallBackupSecretsTest {
         listOf(
             ".claude/projects/-root/5e2fc35a.jsonl", ".config/mtty/services.toml", ".config/mtty/", ".codex/config.toml",
             ".config/mtty/pi-agent/settings.json", ".cache/mtty-small/git/app.bundle", ".gitconfig",
+            ".cache/mtty-small/git/my-token-app.bundle", ".claude/projects/-root-projects-my-token-app/", ".claude/projects/-root-projects-my-token-app/5e2fc35a.jsonl",
         ).forEach { assertFalse(it, SmallBackup.isSecret(it)) }
     }
 

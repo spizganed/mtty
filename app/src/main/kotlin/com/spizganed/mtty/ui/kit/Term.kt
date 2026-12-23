@@ -80,7 +80,7 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
 
     private val host = object : TerminalHost {
         override fun write(text: String) = mttyd.keys(text.toByteArray())
-        override fun clipboard(text: String) = clipboard.setPrimaryClip(ClipData.newPlainText("terminal", text))
+        override fun clipboard(text: String) = clip(text)
         override fun colorsChanged() = view.invalidateAll()
     }
 
@@ -254,7 +254,10 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
         shift.value = false
     }
 
-    override fun copy(text: String) = clipboard.setPrimaryClip(ClipData.newPlainText("terminal", text))
+    override fun copy(text: String) = clip(text)
+
+    /** Android refuses a text of about 1 MB with an exception: a program in the terminal must not end the app with one (OSC 52). */
+    private fun clip(text: String) { Logs.tryLog("term", "copy of ${text.length} characters") { clipboard.setPrimaryClip(ClipData.newPlainText("terminal", text)) } }
 
     override fun copyOneLineLabel(): String = context.getString(R.string.copy_one_line)
 

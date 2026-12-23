@@ -100,7 +100,7 @@ object CloudBackup {
             appendLine(prune(q(target(c)), q(kind), q(name)))
             if (repos(c)) appendLine("rclone copy \"\$HOME/projects\" ${q(target(c, "projects"))} $excludes --stats-one-line -v 2>&1")
         }
-        val code = u.runIn(d, script, onLine = onLine)
+        val code = u.runIn(d, script, BackupJob::started, onLine)
         return if (code == 0) null else "The upload failed (rclone exit $code). Check the remote in a terminal: rclone lsd ${remote(c)}"
     }
 
