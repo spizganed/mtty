@@ -19,7 +19,7 @@ A tap opens the page of the service (`ServiceDetail` in `ServicesScreen.kt`):
 The form: name, command, working folder, port, "Start with the app", "Start again when it stops", and environment (one `NAME=value` per line). Save says why it cannot save: no command, a port outside 1024 to 65535, a port that another service uses, or an environment line that is not `NAME=value` with a plain name (letters, digits, `_`).
 Wi-Fi only (`SyncNetwork.kt`): mtty sync runs only on a network that is not metered, unless "Use mobile data" is on (its page; pref `sync_mobile_data`, off by default). On a metered network the app stops it and its page says "Waits for Wi-Fi"; on Wi-Fi it starts it again. A start on a metered network waits the same way. Not tested on mobile data yet.
 Each service gets `PYTHONUNBUFFERED=1`, so a Python service writes its log lines at once.
-One notification shows while services run: "N services running". A tap opens this screen. A wake lock keeps the CPU on.
+One notification shows while services run: "N services running". A tap opens this screen. A wake lock keeps the CPU on while a service runs or an agent works.
 
 ## In a chat
 
@@ -53,7 +53,7 @@ How a service starts and stops:
 - Start, stop and restart of one service run one after the other (one queue for each), so a quick off and on cannot start a second copy.
 - The app finds every process of a service by `MTTY_SVC=<id>` in its environment (`servicePids` in `Userland.kt`). Stop sends SIGKILL to all and waits up to 5 s. Start first ends any copy that still runs, also one of an earlier app process, so a restart never leaves an orphan copy.
 - Tailscale is an app feature, not an entry of `services.toml`. It uses the same start and stop (id `tailscale`, `features()` in `Services.kt`), and the Servers screen lists them. "Start with the app" is an app choice (`ts`). An entry in `services.toml` that runs it leaves the file at the next start; its autostart carries over.
-- tailscaled runs with `--no-logs-no-support`. A watchdog in its command restarts it when `tailscale status` gives no answer (a guard: tailscaled hung in netlink under proot).
+- tailscaled runs with `--no-logs-no-support`. A watchdog in its command asks `tailscale status` every 5 min and restarts it after 2 calls with no answer.
 
 ## The CLI
 

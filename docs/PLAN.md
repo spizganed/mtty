@@ -9,7 +9,7 @@ The product decisions of mtty: shape, first start, network, screens, plans. Code
   - The APK ships `libfastroot-launch.so` and `libfastroot.so` in the native lib folder (`lib*.so`), because Android starts programs only from there.
   - The engine starts the glibc loader of the distro, so glibc programs run with no glibc-runner.
   - Packages come from the official repositories. Agents install with their official install scripts.
-- `mttyd` runs inside the userland; the UI talks to it over a loopback WebSocket.
+- `mttyd` runs inside the userland; the UI talks to it with WebSocket messages over a socket file that only the app can reach.
 - The app provides the Android tools (clipboard, open a link or file, share, notifications). mttyd asks the app over its link (`mtty-api`).
 - `/sdcard` shows in the userland only when Settings, Phone access, "Agents can use phone storage" is on (off by default).
 
