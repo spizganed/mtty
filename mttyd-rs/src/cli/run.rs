@@ -65,8 +65,11 @@ pub fn run(args: &[String]) -> i32 {
                 }
             }
             Ev::Timeout => {}
-            // Node ends when nothing is left to wait for.
-            Ev::Closed => return 0,
+            // mttyd ended before the command did.
+            Ev::Closed => {
+                eprintln!("mtty-run: the link to mttyd closed");
+                return 3;
+            }
         }
     }
 }

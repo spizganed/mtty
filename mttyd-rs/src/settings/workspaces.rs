@@ -9,9 +9,16 @@ use std::path::Path;
 use std::time::Duration;
 
 async fn git(cwd: &str, args: &[&str]) -> Result<String> {
+    git_within(Duration::from_secs(30), cwd, args).await
+}
+
+/// For a checkout: a big repo takes minutes, and a kill leaves a half tree and `.git/index.lock`.
+const CHECKOUT: Duration = Duration::from_secs(15 * 60);
+
+async fn git_within(limit: Duration, cwd: &str, args: &[&str]) -> Result<String> {
     let mut a = vec!["-C", cwd];
     a.extend_from_slice(args);
-    Ok(run("git", &a, RunOpts { timeout: Some(Duration::from_secs(30)), ..Default::default() }).await?.trim().to_string())
+    Ok(run("git", &a, RunOpts { timeout: Some(limit), ..Default::default() }).await?.trim().to_string())
 }
 
 fn is_dir(p: &str) -> bool {
@@ -118,7 +125,7 @@ pub async fn use_branch(path: &str, branch: &str, mode: &str, wt_root: &str) -> 
         bail!("no branch {branch}");
     }
     if mode == "checkout" {
-        git(path, &["checkout", branch]).await?;
+        git_within(CHECKOUT, path, &["checkout", branch]).await?;
         return Ok(path.to_string());
     }
     if mode != "worktree" {
@@ -136,7 +143,7 @@ pub async fn use_branch(path: &str, branch: &str, mode: &str, wt_root: &str) -> 
         if git(path, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{name}")]).await.is_ok() {
             continue;
         }
-        git(path, &["worktree", "add", "-b", &name, &dir, branch]).await?;
+        git_within(CHECKOUT, path, &["worktree", "add", "-b", &name, &dir, branch]).await?;
         return Ok(dir);
     }
     Err(anyhow!("too many worktrees"))

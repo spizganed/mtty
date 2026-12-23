@@ -130,7 +130,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> bool {
                 let next = {
                     let mut g = st.relays.run.lock_ok();
                     match g.get_mut(&req) {
-                        Some(w) if m.get("done").is_some_and(super::mcpconf::truthy) => g.remove(&req).map(|w| w.tx),
+                        Some(_) if m.get("done").is_some_and(super::mcpconf::truthy) => g.remove(&req).map(|w| w.tx),
                         Some(w) => {
                             w.last = Instant::now();
                             Some(w.tx.clone())

@@ -14,5 +14,6 @@ if command -v sudo >/dev/null 2>&1; then
   mkdir -p /etc/sudoers.d && printf 'Defaults !use_pty\n%s ALL=(ALL) NOPASSWD:ALL\n' "$U" > /etc/sudoers.d/mtty-user && chmod 440 /etc/sudoers.d/mtty-user
 fi
 [ $# -eq 0 ] && exec runuser -l "$U"
-cd "/home/$U" 2>/dev/null
+# Stay in the current folder (makepkg reads its PKGBUILD there) when the user can read it.
+runuser -u "$U" -- test -r . -a -x . 2>/dev/null || cd "/home/$U" 2>/dev/null
 exec runuser -u "$U" -- env HOME="/home/$U" USER="$U" LOGNAME="$U" "$@"

@@ -131,8 +131,9 @@ pub fn skill_dirs(harness: &str) -> &'static [&'static str] {
         "claude" => &[".claude/skills"],
         "codex" => &[".codex/skills", ".agents/skills"],
         "opencode" => &[".config/opencode/skills", ".config/opencode/skill"],
-        "pi" => &[".pi/agent/skills"],
-        "pimono" => &[".omp/agent/skills"],
+        // "pi" is Oh My Pi. mtty starts both with its own agent folder (PI_CODING_AGENT_DIR).
+        "pi" => &[".config/mtty/omp-agent/skills"],
+        "pimono" => &[".config/mtty/pi-agent/skills"],
         "hermes" => &[".hermes/skills"],
         "antigravity" => &[".gemini/config/skills", ".agents/skills", ".gemini/antigravity-cli/skills", ".gemini/skills"],
         _ => &[],

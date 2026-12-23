@@ -136,7 +136,7 @@ async fn tell_schedules(hub: &Arc<Hub>) {
 /// the user.
 async fn run_schedule(hub: &Arc<Hub>, s: &Schedule) -> Result<()> {
     let now = crate::util::now_ms() as i64;
-    edit_schedules(hub, |list| list.iter_mut().filter(|x| x.id == s.id).for_each(|x| x.last = now))?;
+    edit_schedules(hub, |list| schedules::ran(list, &s.id, now))?;
     start_schedule(hub, s).await
 }
 
@@ -148,9 +148,10 @@ async fn start_schedule(hub: &Arc<Hub>, s: &Schedule) -> Result<()> {
     if let Some(m) = &s.model {
         args["model"] = json!(m);
     }
+    // Before the chat: its start can fail, and the app needs the next time for its alarm (the old one is used up).
+    tell_schedules(hub).await;
     let since = crate::util::now_ms();
     let name = crate::agents::new_session(hub, &args).await?;
-    tell_schedules(hub).await;
     if crate::chat::ready_soon(hub, &name, 90_000, since).await {
         crate::chat::send(hub, &name, &s.prompt).await?;
         Ok(())
@@ -165,7 +166,10 @@ fn spawn_due(hub: &Arc<Hub>, now: i64) {
         let hub = hub.clone();
         tokio::spawn(async move {
             if let Err(e) = start_schedule(&hub, &s).await {
-                eprintln!("mttyd: schedule {}: {e}", s.id);
+                // No user waits for this run: say that it failed.
+                crate::util::log_error(&hub.cfg.conf, &format!("schedule {}", s.id), &e.to_string());
+                let text = format!("Scheduled chat failed\n{}: {e}", s.name.replace('\n', " "));
+                relay::phone_api(&hub, "notify", &text, "mtty", "").await;
             }
         });
     }
@@ -389,9 +393,11 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
         }
         "save" => {
             let p = jstr(m.get("path").unwrap_or(&Value::Null));
-            match files::save_text_file(&home, &p, m.get("text").unwrap_or(&Value::Null), m.get("mtime").and_then(Value::as_i64)) {
+            // `force`: the user chose to overwrite a file that changed since the load.
+            let mtime = m.get("mtime").and_then(Value::as_i64).filter(|_| !m.get("force").is_some_and(mcpconf::truthy));
+            match files::save_text_file(&home, &p, m.get("text").unwrap_or(&Value::Null), mtime) {
                 Ok(r) => l.reply(with_t("saved", r)),
-                Err(e) => l.reply(json!({ "t": "save-error", "path": m.get("path"), "error": e.to_string() })),
+                Err(e) => l.reply(json!({ "t": "save-error", "path": m.get("path"), "error": e.to_string(), "conflict": e.to_string() == files::CONFLICT })),
             }
         }
         // Resolves a path that an agent named in a reply (relative to the session folder, ~ or absolute, with an optional :line).

@@ -1,7 +1,7 @@
 //! mtty-svc: the Services screen from a shell. It asks the app through mttyd, which runs in the same Linux system.
 //! The list itself is ~/.config/mtty/services.toml: an agent adds an entry there, and the app starts it.
 //!   mtty-svc list [--json] | status <id> [--json] | start|stop|restart <id> | logs <id> [lines]
-//! Exit code 0 on success, 1 when the app says no, 3 when mttyd does not answer. Port of mtty-svc.mjs.
+//! Exit code 0 on success, 1 when the app says no or a start fails, 3 when mttyd does not answer. Port of mtty-svc.mjs.
 
 use super::net::{self, Ws, cannot_reach, js_number, js_str, pretty, truthy};
 use serde_json::{Value, json};
@@ -67,6 +67,10 @@ pub fn run(args: &[String]) -> i32 {
         }
     } else if truthy(m.get("state")) {
         println!("{}: {}", id.unwrap_or("undefined"), js_str(m.get("state")));
+        // The app answers ok also when the start failed. "stopped" is fine: a one-time script can be done already.
+        if cmd.as_str() != "stop" && js_str(m.get("state")) == "failed" {
+            return 1;
+        }
     } else {
         println!("{m}");
     }

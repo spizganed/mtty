@@ -5,6 +5,7 @@
 //! Port of schedules.js. The file, the tick and the run are in mod.rs.
 
 use super::common::{head, is_word, jstr};
+use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, TimeDelta, TimeZone, Weekday};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -40,24 +41,19 @@ fn hhmm(at: &str) -> Option<(u32, u32)> {
     (h < 24 && m < 60).then_some((h, m))
 }
 
-/// `mktime` in milliseconds. None when it fails (-1) or the time is before 1970: a failed call must not become a
-/// timestamp of 1969, which `is_due` would read as long past.
-fn mktime_ms(tm: &mut libc::tm) -> Option<i64> {
-    tm.tm_isdst = -1;
-    let t = unsafe { libc::mktime(tm) };
-    if t < 0 { None } else { (t as i64).checked_mul(1000) }
+/// Milliseconds of a local time, or None before 1970. chrono reads /etc/localtime again when the phone changes its zone;
+/// the `mktime` of static musl does not.
+fn local_of(t: NaiveDateTime) -> Option<i64> {
+    // A time that the clocks skip runs an hour later.
+    let at = |t| Local.from_local_datetime(&t).earliest();
+    let ms = at(t).or_else(|| at(t + TimeDelta::hours(1)))?.timestamp_millis();
+    (ms >= 0).then_some(ms)
 }
 
-/// Milliseconds of a local date and time.
+/// Milliseconds of a local date and time. A day after the end of a month and the hour 24 go into the next one.
 fn local_ms(y: i32, mo: i32, d: i32, h: i32, mi: i32, s: i32) -> Option<i64> {
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    tm.tm_year = y - 1900;
-    tm.tm_mon = mo - 1;
-    tm.tm_mday = d;
-    tm.tm_hour = h;
-    tm.tm_min = mi;
-    tm.tm_sec = s;
-    mktime_ms(&mut tm)
+    let first = NaiveDate::from_ymd_opt(y, mo as u32, 1)?.and_hms_opt(0, 0, 0)?;
+    local_of(first + TimeDelta::days(d as i64 - 1) + TimeDelta::seconds(h as i64 * 3600 + mi as i64 * 60 + s as i64))
 }
 
 /// `Date.parse` for the forms that the app and the schedule file hold: `YYYY-MM-DD` (UTC), `YYYY-MM-DDTHH:MM[:SS[.mmm]]`
@@ -209,6 +205,11 @@ pub fn claim(list: &mut [Schedule], now: i64) -> Vec<Schedule> {
     due
 }
 
+/// Marks the schedule `id` as run by hand (Run Now). A "once" keeps its planned run.
+pub fn ran(list: &mut [Schedule], id: &str, now: i64) {
+    list.iter_mut().filter(|x| x.id == id && x.repeat != "once").for_each(|x| x.last = now);
+}
+
 /// The next run of `s` after its last run or its `since`, or None when it will not run again. It is in the past for a missed run.
 pub fn next_run(s: &Schedule, now: i64) -> Option<i64> {
     if !s.on {
@@ -223,22 +224,14 @@ pub fn next_run(s: &Schedule, now: i64) -> Option<i64> {
         "hours" => Some(from + s.every.unwrap_or(0) * 3_600_000),
         _ => {
             let (h, m) = hhmm(&s.at)?;
-            let secs = from.div_euclid(1000) as libc::time_t;
-            let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-            unsafe { libc::localtime_r(&secs, &mut tm) };
-            tm.tm_sec = 0;
-            tm.tm_hour = h as i32;
-            tm.tm_min = m as i32;
-            let mut t = mktime_ms(&mut tm)?;
-            if t <= from {
-                tm.tm_mday += 1;
-                t = mktime_ms(&mut tm)?;
+            let mut day = Local.timestamp_millis_opt(from).single()?.date_naive();
+            loop {
+                let t = local_of(day.and_hms_opt(h, m, 0)?)?;
+                if t > from && !(s.repeat == "weekdays" && matches!(day.weekday(), Weekday::Sat | Weekday::Sun)) {
+                    return Some(t);
+                }
+                day = day.succ_opt()?;
             }
-            while s.repeat == "weekdays" && (tm.tm_wday == 0 || tm.tm_wday == 6) {
-                tm.tm_mday += 1;
-                t = mktime_ms(&mut tm)?;
-            }
-            Some(t)
         }
     }
 }
@@ -285,13 +278,17 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_mktime_is_none_never_a_timestamp_before_1970() {
-        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-        tm.tm_year = i32::MAX - 2000; // out of range for mktime
-        tm.tm_mday = 1;
-        assert_eq!(mktime_ms(&mut tm), None);
+    fn a_time_before_1970_is_none_and_a_day_past_the_month_goes_on() {
         assert_eq!(local_ms(1960, 1, 1, 0, 0, 0), None);
-        assert!(local_ms(2026, 6, 1, 12, 0, 0).is_some_and(|t| t > 0));
+        assert_eq!(local_ms(2026, 2, 31, 24, 0, 0), local_ms(2026, 3, 4, 0, 0, 0));
+    }
+
+    #[test]
+    fn run_now_keeps_the_planned_run_of_a_once_schedule() {
+        let mut list = vec![mk(json!({ "id": "o", "repeat": "once", "at": "2030-01-01T08:00" })).unwrap(), mk(json!({ "id": "d", "repeat": "daily", "at": "08:00" })).unwrap()];
+        ran(&mut list, "o", 1000);
+        ran(&mut list, "d", 1000);
+        assert_eq!((list[0].last, list[1].last), (0, 1000));
     }
 
     #[test]

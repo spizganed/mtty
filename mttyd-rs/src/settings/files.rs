@@ -61,6 +61,9 @@ pub fn read_text_file(file: &str) -> Result<Value> {
     Ok(json!({ "path": file, "size": size, "mtime": mtime, "binary": false, "truncated": cut, "utf8": text.as_bytes() == &buf[..], "text": text }))
 }
 
+/// The save error that a save with `force` passes.
+pub const CONFLICT: &str = "The file changed after you opened it.";
+
 /// Saves the text of the file editor. `mtime` is the time of the file as the editor loaded it: a file that changed since (an
 /// agent wrote it) is refused, so the save does not throw away the other change. The write goes to a temp file first.
 pub fn save_text_file(home: &Path, path: &str, text: &Value, mtime: Option<i64>) -> Result<Value> {
@@ -73,7 +76,7 @@ pub fn save_text_file(home: &Path, path: &str, text: &Value, mtime: Option<i64>)
     }
     let ms = |m: &std::fs::Metadata| (m.mtime() as f64 * 1000.0 + m.mtime_nsec() as f64 / 1e6).round() as i64;
     if mtime.is_some_and(|m| m != 0 && ms(&st) != m) {
-        bail!("The file changed after you opened it. Open it again, then edit.");
+        bail!(CONFLICT);
     }
     let Some(text) = text.as_str().filter(|t| t.len() as u64 <= MAX_FILE) else { bail!("The text is too long to save here.") };
     crate::util::write_atomic_mode(&file, text.as_bytes(), st.mode() & 0o7777)?;

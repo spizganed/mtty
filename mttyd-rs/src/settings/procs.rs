@@ -72,7 +72,8 @@ pub struct Proc {
 /// The kind of a process, for the screen and the rules.
 pub fn classify(p: &Proc) -> &'static str {
     let a = &p.args;
-    if ["GradleDaemon", "KotlinCompileDaemon", "org.jetbrains.kotlin.daemon", "kotlin-daemon"].iter().any(|x| a.contains(x)) {
+    // Only java: a prompt or a file name can hold these words too.
+    if p.comm == "java" && ["GradleDaemon", "KotlinCompileDaemon", "org.jetbrains.kotlin.daemon", "kotlin-daemon"].iter().any(|x| a.contains(x)) {
         return "build";
     }
     // The Android process of the app itself (its threads draw the screen): /proc shows it next to the Linux system.
@@ -94,10 +95,10 @@ pub fn classify(p: &Proc) -> &'static str {
 /// A short name for people: the program, or the main class of a Java process.
 pub fn name_of(p: &Proc) -> String {
     let a = &p.args;
-    if a.contains("GradleDaemon") {
+    if p.comm == "java" && a.contains("GradleDaemon") {
         return "Gradle daemon".into();
     }
-    if a.contains("KotlinCompileDaemon") || a.contains("kotlin.daemon") {
+    if p.comm == "java" && (a.contains("KotlinCompileDaemon") || a.contains("kotlin.daemon")) {
         return "Kotlin daemon".into();
     }
     if a.contains("server.js") && p.kind == "mtty" {
@@ -294,12 +295,19 @@ pub fn plan(list: &[Proc], mem: &MemInfo, done: &HashSet<u32>) -> Vec<Action> {
 
 /// Runs a 'build' or 'background' action. ionice and taskset are programs (`run`); their failure only leaves the priority as it was.
 pub fn lower(pid: u32, how: &str, cores: &[u32], run: &dyn Fn(&str, Vec<String>)) {
-    unsafe { libc::setpriority(libc::PRIO_PROCESS, pid as libc::id_t, 10) };
+    // Linux sets the priority of one thread: a JVM works in its other threads.
+    let mut tids: Vec<u32> = crate::util::safe_list(Path::new(&format!("/proc/{pid}/task"))).iter().filter_map(|t| t.parse().ok()).collect();
+    if tids.is_empty() {
+        tids.push(pid);
+    }
+    for &t in &tids {
+        unsafe { libc::setpriority(libc::PRIO_PROCESS, t as libc::id_t, 10) };
+    }
     if how == "build" {
         let _ = std::fs::write(format!("/proc/{pid}/oom_score_adj"), "900");
         return;
     }
-    run("ionice", vec!["-c3".into(), "-p".into(), pid.to_string()]);
+    run("ionice", ["-c3".into(), "-p".into()].into_iter().chain(tids.iter().map(u32::to_string)).collect());
     if !cores.is_empty() {
         run("taskset", vec!["-a".into(), "-p".into(), "-c".into(), cores.iter().map(u32::to_string).collect::<Vec<_>>().join(","), pid.to_string()]);
     }
@@ -354,7 +362,8 @@ impl FakeProc {
         let round = |x: f64| (x + 0.5).floor();
         let up = self.up_value + (now as f64 - self.up_at) / 1000.0;
         let running = list.iter().filter(|p| p.state == "R" || p.state == "D").count();
-        let steps = if self.at != 0 { round((now - self.at) as f64 / 5000.0).max(1.0) as usize } else { 1 };
+        // The phone can set its clock back, or far ahead: the loop stays short.
+        let steps = if self.at != 0 { round(now.saturating_sub(self.at) as f64 / 5000.0).clamp(1.0, 1000.0) as usize } else { 1 };
         for _ in 0..steps {
             for k in 0..3 {
                 self.load[k] = self.load[k] * self.decay[k] + running as f64 * (1.0 - self.decay[k]);
@@ -408,6 +417,8 @@ mod tests {
     #[test]
     fn classify_and_name_of_builds_services_chats_mtty_the_rest() {
         assert_eq!(classify(&p("java", "java -cp x org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.9", Some("a"), None)), "build");
+        assert_eq!(classify(&p("claude", "claude -p why does the GradleDaemon die", Some("a"), None)), "chat");
+        assert_eq!(classify(&p("vim", "vim GradleDaemon.kt", None, None)), "other");
         assert_eq!(classify(&p("python", "python server.py", None, Some("web"))), "service");
         assert_eq!(classify(&p("claude", "claude", Some("mtty"), None)), "chat");
         assert_eq!(classify(&p("node", "node server.js", None, None)), "mtty");
@@ -498,5 +509,7 @@ mod tests {
         assert!(first(&a.loadavg) > 0.0);
         assert!(first(&b.loadavg) < first(&a.loadavg));
         assert!(b.stat.contains("btime 5\n"));
+        // A clock that went back.
+        f.texts(&[pr(2, 150, "S")], 1000);
     }
 }

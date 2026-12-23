@@ -126,17 +126,13 @@ pub fn entry_of(unit: &Unit, name: &str, instance: &str) -> Option<Entry> {
         let items: Vec<String> = env.iter().map(|w| { let i = w.find('=').unwrap(); format!("{}={}", &w[..i], quote(&w[i + 1..])) }).collect();
         parts.push(format!("export {}", items.join(" ")));
     }
-    for d in svc.get("RuntimeDirectory").into_iter().flatten() {
-        for x in Regex::new(r"\s+").unwrap().split(d) {
-            parts.push(format!("mkdir -p {}", quote(&format!("/run/{x}"))));
-        }
-    }
     for p in svc.get("ExecStartPre").into_iter().flatten() {
         parts.push(if p.starts_with('-') { format!("{} || true", exec(p)) } else { exec(p) });
     }
     let pid_file = last(svc, "PIDFile");
     if typ == "forking" && pid_file.is_some() {
-        parts.push(format!("{} && i=0 && while [ ! -s {pf} ] && [ \"$i\" -lt 100 ]; do sleep 0.1; i=$((i+1)); done && exec tail --pid=\"$(cat {pf})\" -f /dev/null", exec(start.last().unwrap()), pf = quote(&spec(pid_file.unwrap()))));
+        // A PID file of an earlier run (Android killed the app) would name a dead or foreign process.
+        parts.push(format!("rm -f {pf} && {} && i=0 && while [ ! -s {pf} ] && [ \"$i\" -lt 100 ]; do sleep 0.1; i=$((i+1)); done && exec tail --pid=\"$(cat {pf})\" -f /dev/null", exec(start.last().unwrap()), pf = quote(&spec(pid_file.unwrap()))));
     } else if typ == "oneshot" {
         parts.extend(start.iter().map(|s| exec(s)));
     } else {
@@ -146,8 +142,16 @@ pub fn entry_of(unit: &Unit, name: &str, instance: &str) -> Option<Entry> {
         parts.insert(0, "set -a".into());
     }
     let mut command = parts.join("; ");
-    if let Some(user) = last(svc, "User").filter(|u| !u.is_empty() && *u != "root" && *u != "0") {
+    let user = last(svc, "User").filter(|u| !u.is_empty() && *u != "root" && *u != "0");
+    if let Some(user) = user {
         command = format!("su -s /bin/sh -c {} {}", quote(&command), quote(user));
+    }
+    // Before the `su`: the user cannot make a folder in /run.
+    let dirs: Vec<String> = svc.get("RuntimeDirectory").into_iter().flatten().flat_map(|d| d.split_whitespace()).map(|x| quote(&format!("/run/{x}"))).collect();
+    if !dirs.is_empty() {
+        let dirs = dirs.join(" ");
+        let own = user.map(|u| format!("chown {} {dirs}; ", quote(u))).unwrap_or_default();
+        command = format!("mkdir -p {dirs}; {own}{command}");
     }
     let r = last(svc, "Restart").cloned().unwrap_or_else(|| "no".into());
     let restart = if typ == "oneshot" { Restart::Bool(false) } else if r == "always" { Restart::Bool(true) } else if r == "no" { Restart::Bool(false) } else { Restart::OnFailure };
@@ -242,10 +246,17 @@ fn ensure(arg: &str, autostart: Option<bool>) -> Option<String> {
         eprintln!("{} has no ExecStart.", u.name);
         return None;
     };
-    let file = services_file();
-    let _ = std::fs::create_dir_all(file.parent().unwrap());
-    let toml = std::fs::read_to_string(&file).unwrap_or_default();
-    let _ = crate::util::write_atomic(&file, with_entry(&toml, &e, autostart).as_bytes());
+    let toml = match add_entry(&services_file(), &e, autostart) {
+        Ok(t) => t,
+        Err(err) => {
+            eprintln!("{}: {err:#}", u.name);
+            return None;
+        }
+    };
+    // The entry stays as it is (the user can edit it): say when the unit file no longer matches.
+    if autostart.is_none() && other_command(&toml, &e) {
+        eprintln!("{}: the command in {} differs from the unit file. Edit it, or remove the entry and start again.", u.name, services_file().display());
+    }
     // The app reads the file when it changes: wait until it knows the new service (5 s at most), so a start that follows finds it.
     if find_service_section(&toml, &id).is_none() {
         for _ in 0..20 {
@@ -256,6 +267,23 @@ fn ensure(arg: &str, autostart: Option<bool>) -> Option<String> {
         }
     }
     Some(id)
+}
+
+/// Writes the entry of `e` into services.toml and gives the text from before. A file that does not read stays as it is.
+fn add_entry(file: &Path, e: &Entry, autostart: Option<bool>) -> anyhow::Result<String> {
+    let old = String::from_utf8(crate::util::read_user_file(file)?.unwrap_or_default()).map_err(|_| anyhow::anyhow!("{}: not UTF-8 text", file.display()))?;
+    let new = with_entry(&old, e, autostart);
+    if new != old {
+        crate::util::write_user_file(file, new.as_bytes())?;
+    }
+    Ok(old)
+}
+
+/// True when the entry of `e` is in `toml` with another command line.
+fn other_command(toml: &str, e: &Entry) -> bool {
+    let Some(at) = find_service_section(toml, &e.id) else { return false };
+    let want = format!("command = {}", toml_str(&e.command));
+    !toml[at..].lines().skip(1).take_while(|l| !l.starts_with('[')).any(|l| l.trim() == want)
 }
 
 fn systemctl(argv: &[String]) -> i32 {
@@ -297,8 +325,8 @@ fn systemctl(argv: &[String]) -> i32 {
         }),
         "disable" => each(&mut |u| {
             let id = service_id(&unit_name(u).name);
-            if known(&id) {
-                ensure(u, Some(false));
+            if known(&id) && ensure(u, Some(false)).is_none() {
+                return 1;
             }
             if now && known(&id) { svc(&["stop", &id]) } else { 0 }
         }),
@@ -354,27 +382,42 @@ fn systemctl(argv: &[String]) -> i32 {
     }
 }
 
-fn journalctl(argv: &[String]) -> i32 {
+/// The unit, the number of lines and "follow" of a journalctl call. Short flags join: -xeu nginx, -fu, -unginx, -n50.
+fn journal_args(argv: &[String]) -> (Option<String>, i64, bool) {
     let (mut unit, mut lines, mut follow) = (None::<String>, 200i64, false);
-    let num = |s: Option<&String>| s.and_then(|s| s.trim().parse::<i64>().ok()).filter(|n| *n != 0).unwrap_or(200);
-    let mut i = 0;
-    while i < argv.len() {
-        let a = argv[i].as_str();
-        if a == "-u" || a == "--unit" {
-            i += 1;
-            unit = argv.get(i).cloned();
-        } else if let Some(v) = a.strip_prefix("--unit=") {
-            unit = Some(v.into());
-        } else if a == "-n" || a == "--lines" {
-            i += 1;
-            lines = num(argv.get(i));
-        } else if let Some(v) = a.strip_prefix("--lines=") {
-            lines = num(Some(&v.to_string()));
-        } else if a == "-f" || a == "--follow" {
-            follow = true;
+    let num = |s: Option<String>| s.and_then(|s| s.trim().parse::<i64>().ok()).filter(|n| *n != 0).unwrap_or(200);
+    let mut args = argv.iter();
+    while let Some(a) = args.next() {
+        if let Some(long) = a.strip_prefix("--") {
+            let (name, v) = long.split_once('=').map_or((long, None), |(n, v)| (n, Some(v.to_string())));
+            match name {
+                "unit" => unit = v.or_else(|| args.next().cloned()),
+                "lines" => lines = num(v.or_else(|| args.next().cloned())),
+                "follow" => follow = true,
+                _ => {}
+            }
+        } else if let Some(short) = a.strip_prefix('-') {
+            for (i, c) in short.char_indices() {
+                let rest = Some(short[i + c.len_utf8()..].to_string()).filter(|r| !r.is_empty());
+                match c {
+                    'f' => follow = true,
+                    'u' => unit = rest.or_else(|| args.next().cloned()),
+                    'n' => lines = num(rest.or_else(|| args.next().cloned())),
+                    // Flags with a value that mtty does not use: the rest of the word is that value.
+                    'o' | 'p' | 't' | 'S' | 'U' | 'g' | 'D' | 'M' => {}
+                    _ => continue,
+                }
+                if c != 'f' {
+                    break;
+                }
+            }
         }
-        i += 1;
     }
+    (unit, lines, follow)
+}
+
+fn journalctl(argv: &[String]) -> i32 {
+    let (unit, lines, follow) = journal_args(argv);
     let Some(unit) = unit.filter(|u| !u.is_empty()) else {
         eprintln!("No journal here: journalctl -u <unit> shows the log of an mtty service.");
         return 1;
@@ -435,6 +478,42 @@ mod tests {
         assert_eq!(e.cwd, "/var/lib/redis");
         assert_eq!(e.restart, Restart::Bool(true));
         assert!(entry_of(&parse_unit("[Unit]\nDescription=x\n"), "x.service", "").is_none());
+    }
+
+    #[test]
+    fn runtime_directory_is_made_and_owned_before_su_and_an_old_pid_file_goes() {
+        let e = entry_of(&parse_unit(PG), "postgresql@18-main.service", "18-main").unwrap();
+        let at = |p: &str| e.command.find(p).unwrap_or_else(|| panic!("{p} in {}", e.command));
+        assert!(at("mkdir -p") < at("su -s /bin/sh -c"));
+        assert!(at("chown") < at("su -s /bin/sh -c"));
+        assert!(at("rm -f") < at("pg_ctlcluster"));
+    }
+
+    #[test]
+    fn journalctl_short_forms() {
+        let j = |a: &str| journal_args(&a.split(' ').map(str::to_string).collect::<Vec<_>>());
+        for a in ["-xeu nginx", "-unginx", "-u nginx --no-pager", "--unit=nginx", "-o cat -u nginx"] {
+            assert_eq!(j(a), (Some("nginx".into()), 200, false), "{a}");
+        }
+        assert_eq!(j("-fu nginx -n50"), (Some("nginx".into()), 50, true));
+        assert_eq!(j("-n 20 -ojson-short -u x"), (Some("x".into()), 20, false));
+    }
+
+    #[test]
+    fn a_services_file_that_does_not_read_stays_and_a_changed_unit_is_seen() {
+        let d = crate::settings::common::temp_dir("systemctl");
+        let f = d.join("services.toml");
+        let mut e = Entry { id: "r".into(), label: "r".into(), command: "a".into(), cwd: "/".into(), restart: Restart::Bool(false) };
+        std::fs::write(&f, b"# \xff\n").unwrap();
+        assert!(add_entry(&f, &e, Some(true)).is_err());
+        assert_eq!(std::fs::read(&f).unwrap(), b"# \xff\n");
+        std::fs::remove_file(&f).unwrap();
+        add_entry(&f, &e, None).unwrap();
+        let toml = std::fs::read_to_string(&f).unwrap();
+        assert!(!other_command(&toml, &e));
+        e.command = "b".into();
+        assert!(other_command(&toml, &e));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

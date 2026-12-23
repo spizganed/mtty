@@ -82,7 +82,8 @@ pub fn list_mcp(harness: &str, j: &Map<String, Value>) -> Vec<Value> {
     out
 }
 
-/// The server entry for a save request. `old` is the entry now: a secret value that the request leaves null stays.
+/// The server entry for a save request. `old` is the entry now: a secret value that the request leaves null stays, and so
+/// does a key that this page does not know (timeout, cwd, oauth).
 pub fn build_server(m: &Value, old: &Map<String, Value>) -> Result<Value> {
     let keep = |next: Option<&Value>, was: Option<&Value>| -> Map<String, Value> {
         let was = plain(was);
@@ -109,7 +110,10 @@ pub fn build_server(m: &Value, old: &Map<String, Value>) -> Result<Value> {
         }
         let env = keep(m.get("env"), old.get("env"));
         let args: Vec<Value> = m.get("args").and_then(Value::as_array).map(|a| a.iter().map(|x| Value::String(js_string(x))).collect()).unwrap_or_default();
-        let mut o = Map::new();
+        let mut o = old.clone();
+        for k in ["type", "url", "headers", "env"] {
+            o.shift_remove(k);
+        }
         o.insert("command".into(), json!(command));
         o.insert("args".into(), Value::Array(args));
         if !env.is_empty() {
@@ -122,7 +126,10 @@ pub fn build_server(m: &Value, old: &Map<String, Value>) -> Result<Value> {
         bail!("The URL must start with http:// or https://.");
     }
     let headers = keep(m.get("headers"), old.get("headers"));
-    let mut o = Map::new();
+    let mut o = old.clone();
+    for k in ["command", "args", "env", "headers"] {
+        o.shift_remove(k);
+    }
     o.insert("type".into(), json!(transport));
     o.insert("url".into(), json!(url));
     if !headers.is_empty() {
@@ -281,6 +288,14 @@ mod tests {
         mcp_request(&json!({ "harness": "claude", "action": "save", "name": "s", "command": "c", "env": { "A": "1" } }), &h);
         mcp_request(&json!({ "harness": "claude", "action": "save", "name": "s", "command": "c2", "env": { "A": null, "B": "2" } }), &h);
         assert_eq!(file_json(&h)["mcpServers"]["s"], json!({ "command": "c2", "args": [], "env": { "A": "1", "B": "2" } }));
+    }
+
+    #[test]
+    fn a_save_keeps_unknown_keys_and_drops_those_of_the_other_transport() {
+        let old = plain(Some(&json!({ "command": "a", "env": { "K": "v" }, "timeout": 5, "cwd": "/x" })));
+        assert_eq!(build_server(&json!({ "command": "b" }), &old).unwrap(), json!({ "command": "b", "args": [], "timeout": 5, "cwd": "/x" }));
+        let http = build_server(&json!({ "transport": "http", "url": "https://x.test" }), &old).unwrap();
+        assert_eq!(http, json!({ "type": "http", "url": "https://x.test", "timeout": 5, "cwd": "/x" }));
     }
 
     #[test]

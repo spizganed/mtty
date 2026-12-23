@@ -1,6 +1,7 @@
 //! Projects, the system update, the Tools page, the /tmp clean loop, the process rules and the work at the start of mttyd.
 //! Port of those parts of server.js.
 
+use futures_util::StreamExt;
 use crate::util::LockExt;
 use super::common::{RunOpts, capture, num, run, run_simple};
 use super::installed::{Probe, agent_installed};
@@ -74,24 +75,15 @@ fn base(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// `git` through mtty-fast when it exists: one result for the pinned fast core.
-async fn fast_run(cmd: &str, args: &[&str]) -> Result<String> {
-    if Path::new("/usr/local/bin/mtty-fast").exists() {
-        let mut a = vec![cmd];
-        a.extend_from_slice(args);
-        run("/usr/local/bin/mtty-fast", &a, RunOpts::default()).await
-    } else {
-        run_simple(cmd, args).await
-    }
-}
-
 /// Branch and the count of changed files, from one `git status` call.
 async fn git_state(path: &Path) -> Value {
     if !path.join(".git").exists() {
         return Value::Null;
     }
     let p = path.display().to_string();
-    let Ok(out) = fast_run("git", &["-C", &p, "--no-optional-locks", "status", "--porcelain=v1", "-b"]).await else { return Value::Null };
+    // No mtty-fast: it put every git of the list on one core, and its own start cost more than most of them.
+    let limit = RunOpts { timeout: Some(Duration::from_secs(30)), ..Default::default() };
+    let Ok(out) = run("git", &["-C", &p, "--no-optional-locks", "status", "--porcelain=v1", "-b"], limit).await else { return Value::Null };
     let lines: Vec<&str> = out.split('\n').filter(|l| !l.is_empty()).collect();
     let Some(first) = lines.first() else { return Value::Null };
     let branch = first.strip_prefix("## ").unwrap_or(first).split("...").next().unwrap_or("");
@@ -138,7 +130,9 @@ pub async fn projects(hub: &Arc<Hub>) -> Vec<Value> {
             }
             None => None,
         };
-        let icon = super::projecticon::project_icon(&path).or_else(|| if group.is_some() { super::projecticon::project_icon(&dir) } else { None });
+        // It walks the project: not on the two async threads.
+        let (p, d) = (path.clone(), group.is_some().then(|| dir.clone()));
+        let icon = tokio::task::spawn_blocking(move || super::projecticon::project_icon(&p).or_else(|| d.and_then(|d| super::projecticon::project_icon(&d)))).await.ok().flatten();
         let mut o = serde_json::Map::new();
         o.insert("name".into(), json!(base(&dir)));
         o.insert("path".into(), json!(path.display().to_string()));
@@ -154,7 +148,8 @@ pub async fn projects(hub: &Arc<Hub>) -> Vec<Value> {
         }
         Value::Object(o)
     });
-    let mut list: Vec<Value> = futures_util::future::join_all(work).await;
+    // Four at a time: one git for each repo at once is too much for a phone.
+    let mut list: Vec<Value> = futures_util::stream::iter(work).buffered(4).collect().await;
     list.sort_by(|a, b| b["modified"].as_f64().partial_cmp(&a["modified"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
     list
 }
