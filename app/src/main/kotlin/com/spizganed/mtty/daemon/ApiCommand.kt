@@ -129,7 +129,7 @@ object ApiCommand {
         }
     }
 
-    fun run(context: Context, cmd: String, text: String, who: String = "A script"): JSONObject {
+    fun run(context: Context, cmd: String, text: String, who: String = "A script", session: String = ""): JSONObject {
         fun ok() = JSONObject().put("ok", true)
         return try {
             when (cmd) {
@@ -175,7 +175,9 @@ object ApiCommand {
                     val n = android.app.Notification.Builder(context, Notify.SCRIPTS)
                         .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle(title).setContentText(body)
                         .setStyle(android.app.Notification.BigTextStyle().bigText(body)).setAutoCancel(true)
-                        .setContentIntent(Notify.open(context, null)).build()
+                        // A tap opens the chat that sent it. The chat takes it away once its end was seen ([Notify.seen]).
+                        .addExtras(android.os.Bundle().apply { putString(Notify.EXTRA_SESSION, session) })
+                        .setContentIntent(Notify.open(context, session.ifBlank { null })).build()
                     context.getSystemService(android.app.NotificationManager::class.java).notify(Notify.SCRIPT_TAG, SCRIPT_IDS.getAndIncrement(), n)
                     ok()
                 }

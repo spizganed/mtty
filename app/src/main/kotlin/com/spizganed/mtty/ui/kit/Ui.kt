@@ -324,23 +324,23 @@ object UiMotion {
         if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(ms)
     @Composable
     fun <T> settle(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
-        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 380f)
-    /** A close: shorter than [settle], no overshoot, and it speeds up as it goes (an exit leaves fast). */
+        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 850f)
+    /** A close: shorter than [settle], no overshoot, at full speed from the first frame, so the tap has an answer at once. */
     @Composable
     fun <T> collapse(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
-        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(Motion.SMALL, easing = androidx.compose.animation.core.FastOutLinearInEasing)
+        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(Motion.SMALL, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
 
     /**
      * The close of the menu drawer: the push spring with no overshoot. It takes the speed of a fling as its start speed, so the
-     * panel leaves at the speed of the finger; from rest it slides the whole way in about 300 ms.
+     * panel leaves at the speed of the finger; from rest it slides the whole way in about 230 ms.
      */
     @Composable
     fun <T> drawerClose(): androidx.compose.animation.core.AnimationSpec<T> =
         if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = DRAWER_STIFFNESS)
-    private const val DRAWER_STIFFNESS = 500f
+    private const val DRAWER_STIFFNESS = 800f
 
     /** Ours: the spring of a push and of a tab change. No overshoot, so a screen stops at its edge; it keeps the speed of the finger. */
-    private const val PUSH_STIFFNESS = 300f
+    private const val PUSH_STIFFNESS = 500f
 
 
     /** The spring of the switch between a chat and its terminal ([switchReveal]): the push spring, on a 0..1 value. */

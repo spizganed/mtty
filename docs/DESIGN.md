@@ -54,11 +54,17 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 ## Motion
 - `UiMotion` has a spec for each role. A spring moves what a finger moves, a fade changes what is read.
 - A text that changes on screen is a `UiSwapText`, a number a `UiCountText`, a part that comes and goes a `UiReveal`. A button cross-fades its own label.
+- One spring (`UiMotion.settle`) opens, one short curve (`collapse`) closes. Both start at full speed: a tap has an answer in the first frame.
+- A sheet follows the finger, from the grabber or from the top of its list.
+- A part that only folds (a step, thinking, changes) shows nothing on a touch (`foldTap`): a scroll that starts there moves nothing.
 - `Motion.reduced()` is true with the system animations off or Calm motion on. Then nothing slides or loops.
 - `pp motion` measures a change frame by frame. Goal on a release build: no change in one frame, the biggest frame at most 25 % of the change, no pause over 50 ms.
 
 ## The chat
 - A reply is plain text at full width, or a bubble (Replies). Your message is always a bubble.
+- Under each message: Copy and a menu (`MessageActions`). Select Text opens a sheet with the plain text. The reaction of the agent leads the line under your message.
+- A table fills the width. One that does not fit scrolls sideways at full column width, its first column stays, the cut edge fades (`TableBlock`).
+- An open step is one block (what ran, what came back) and one line of facts (`ToolDetails`). An open run is one card with plain rows.
 - The animated tool marks (hammer, check, X) and the thinking marks are part of the brand. They stay.
 - Thinking is a full block, or one row with Collapse thinking (`UiThinkingCapsule`).
 - How much to show (Simple, Detailed) sets the tool steps, the thinking and the effort. Each can be changed alone after it.
@@ -71,7 +77,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - An open chat is a card (`OpenChatCard`) with a round face and a status ring. A past chat is one quiet line (`PastChatRow`). They never look alike.
 - There is one list of chats, and a tap on any of them opens it. A chat that is not in use sleeps: say "Put to sleep", "sleeps", "Wake", never "close", "history" or "resume". Only a shell closes.
 - A bubble is a main way to use the app: its icon carries the same status ring, its words are the state now.
-- An alert comes when no window in front shows the chat. It goes when it is not true any more. A turn that leaves helpers at work, or a queued message next, is not done.
+- An alert comes when no window in front shows the chat. It goes when it is not true any more, and with each `mtty-api notify` of a chat once the end of that chat was on screen (`Notify.seen`). A turn that leaves helpers at work, or a queued message next, is not done.
 - The tool call that an approval holds back says "Waits for you", never "Running".
 
 ## Helpers

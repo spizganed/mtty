@@ -94,7 +94,7 @@ object Corners {
 object Sizes {
     val thumbnail = 96.dp
     val image = 220.dp
-    val tableColumn = 220.dp
+    val tableColumn = 260.dp
     val tableColumnMin = 96.dp
 }
 

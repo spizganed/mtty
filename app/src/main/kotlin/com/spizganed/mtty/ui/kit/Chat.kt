@@ -87,6 +87,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -401,10 +403,11 @@ private fun summarizeSteps(raw: String?): String {
 internal sealed interface Block {
     data class Code(val text: String, val lang: String) : Block
     data class Heading(val level: Int, val text: String) : Block
-    data class Item(val marker: String, val indent: Int, val text: String) : Block
+    /** [done]: null for a plain item, else the box of a task ("- [x]"). */
+    data class Item(val marker: String, val indent: Int, val text: String, val done: Boolean? = null) : Block
     data class Quote(val text: String) : Block
-    /** [header] is null when the table has no separator row. [end] is true for a column that aligns to the end ("---:"). */
-    data class Table(val header: List<String>?, val rows: List<List<String>>, val end: List<Boolean>) : Block
+    /** [header] is null when the table has no separator row. [align]: of each column, from the separator ("---:" is the end). */
+    data class Table(val header: List<String>?, val rows: List<List<String>>, val align: List<TextAlign>) : Block
     data class Para(val text: String) : Block
     data class Picture(val alt: String, val src: String) : Block
     data object Rule : Block
@@ -414,14 +417,18 @@ private val HEADING = Regex("^(#{1,6})\\s+(.*)")
 private val PICTURE = Regex("^!\\[([^\\]]*)]\\(([^)\\s]+)\\)$")
 private val ITEM = Regex("^(\\s*)([-*+]|\\d+[.)])\\s+(.*)")
 
+private val TASK = Regex("^\\[([ xX])]\\s+")
+
 private val TABLE_SEPARATOR = Regex("^:?-+:?$")
+
+private val LINE_BREAK = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
 
 private val UNESCAPED_PIPE = Regex("(?<!\\\\)\\|")
 
-/** The cells of one table row: the outer pipes go, and an escaped pipe ("\\|") stays in its cell. */
+/** The cells of one table row: the outer pipes go, an escaped pipe ("\\|") stays in its cell, and a "<br>" is a new line. */
 private fun cells(row: String): List<String> {
     val body = row.trim().removePrefix("|").let { if (it.endsWith("|") && !it.endsWith("\\|")) it.dropLast(1) else it }
-    return body.split(UNESCAPED_PIPE).map { it.trim().replace("\\|", "|") }
+    return body.split(UNESCAPED_PIPE).map { it.trim().replace("\\|", "|").replace(LINE_BREAK, "\n") }
 }
 
 internal fun table(lines: List<String>): Block {
@@ -429,7 +436,7 @@ internal fun table(lines: List<String>): Block {
     val separator = rows.getOrNull(1)?.takeIf { r -> r.isNotEmpty() && r.all { TABLE_SEPARATOR.matches(it) } }
     val header = if (separator != null) rows[0] else null
     val body = if (separator != null) rows.drop(2) else rows
-    return Block.Table(header, body, separator?.map { it.endsWith(":") && !it.startsWith(":") } ?: emptyList())
+    return Block.Table(header, body, separator?.map { if (!it.endsWith(":")) TextAlign.Start else if (it.startsWith(":")) TextAlign.Center else TextAlign.End } ?: emptyList())
 }
 
 /** A part of a reply: text for a bubble, or the images of one or more image lines next to each other, for their own row. */
@@ -489,9 +496,18 @@ private fun blocks(md: String): List<Block> {
             t == "---" || t == "***" -> { flush(); out += Block.Rule }
             ITEM.matches(line) -> {
                 flush()
-                ITEM.find(line)!!.let { out += Block.Item(it.groupValues[2], it.groupValues[1].length / 2, it.groupValues[3]) }
+                ITEM.find(line)!!.let {
+                    val task = TASK.find(it.groupValues[3])
+                    out += Block.Item(it.groupValues[2], it.groupValues[1].length / 2, it.groupValues[3].substring(task?.value?.length ?: 0), task?.let { t -> t.groupValues[1] != " " })
+                }
             }
-            t.startsWith(">") -> { flush(); out += Block.Quote(t.removePrefix(">").trim()) }
+            t.startsWith(">") -> {
+                flush()
+                val quote = mutableListOf<String>()
+                while (i < lines.size && lines[i].trim().startsWith(">")) quote += lines[i++].trim().removePrefix(">").trim()
+                out += Block.Quote(quote.joinToString("\n").trim('\n'))
+                continue
+            }
             t.startsWith("|") -> {
                 flush()
                 val rows = mutableListOf<String>()
@@ -522,12 +538,17 @@ internal fun Markdown(md: String, live: Boolean = false, selectable: Boolean = t
                     fontSize = if (b.level <= 2) TextSize.heading else TextSize.reading,
                 )
                 is Block.Item -> Row(Modifier.padding(start = (b.indent * 16).dp)) {
-                    Text(if (b.marker[0].isDigit()) b.marker else "•", Modifier.width(22.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.reading)
+                    if (b.done != null) Icon(
+                        if (b.done) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank, if (b.done) "Done" else "Not done",
+                        Modifier.padding(top = Space.xxs, end = Space.xs).size(18.dp), tint = if (b.done) uiPaletteOf().green else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    else Text(if (b.marker[0].isDigit()) b.marker else "•", Modifier.width(22.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.reading)
                     LinkText(if (live && b === parts.last()) fadeIn(inline(b.text), color) else inline(b.text), color = color, fontSize = TextSize.reading)
                 }
                 is Block.Quote -> LinkText(
                     if (live && b === parts.last()) fadeIn(inline(b.text), MaterialTheme.colorScheme.onSurfaceVariant) else inline(b.text),
-                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(start = Space.md, top = Space.xs, bottom = Space.xs),
+                    uiPaletteOf().accent.let { bar -> Modifier.fillMaxWidth().drawBehind { drawRoundRect(bar, size = Size(3.dp.toPx(), size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx())) } }
+                        .padding(start = Space.md, top = Space.xxs, bottom = Space.xxs),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.reading,
                 )
                 is Block.Table -> TableBlock(b, color)
@@ -539,74 +560,133 @@ internal fun Markdown(md: String, live: Boolean = false, selectable: Boolean = t
     }
 }
 
-/**
- * A table as a grid. Each column takes the width of its widest cell, at most [Sizes.tableColumn]; a longer cell wraps.
- * When the columns do not fit the bubble, the widest ones get narrower, down to [Sizes.tableColumnMin]. A table that
- * still does not fit scrolls sideways. The header row is bold, and a hairline separates the rows.
- */
 /** Markdown representation of [t] for clipboard copy. */
 private fun tableMarkdown(t: Block.Table): String = buildList {
     val cols = (listOfNotNull(t.header) + t.rows).maxOfOrNull { it.size } ?: 0
-    fun line(row: List<String>) = "| " + (0 until cols).joinToString(" | ") { row.getOrElse(it) { "" } } + " |"
+    fun line(row: List<String>) = "| " + (0 until cols).joinToString(" | ") { row.getOrElse(it) { "" }.replace("|", "\\|").replace("\n", "<br>") } + " |"
     t.header?.let { h ->
         add(line(h))
-        add("| " + (0 until cols).joinToString(" | ") { if (t.end.getOrElse(it) { false }) "---:" else "---" } + " |")
+        add("| " + (0 until cols).joinToString(" | ") { when (t.align.getOrNull(it)) { TextAlign.End -> "---:"; TextAlign.Center -> ":---:"; else -> "---" } } + " |")
     }
     t.rows.forEach { add(line(it)) }
 }.joinToString("\n")
 
+/**
+ * A table as a grid, as wide as the chat. Each column takes the width of its widest cell, at most [Sizes.tableColumn]; a longer cell
+ * wraps. When narrower columns make the table fit, the widest ones shrink, down to [Sizes.tableColumnMin]. Else it scrolls sideways
+ * at full column width: its first column stays in place, and the cut edge fades, so it shows that there is more.
+ */
 @Composable
 private fun TableBlock(t: Block.Table, color: Color) {
     val rows = listOfNotNull(t.header) + t.rows
     val cols = rows.maxOf { it.size }.coerceAtLeast(1)
     val line = MaterialTheme.colorScheme.outlineVariant
+    val ground = MaterialTheme.colorScheme.surface
+    val head = if (t.header != null) uiPaletteOf().label.copy(alpha = 0.07f) else Color.Transparent
+    val scroll = rememberScrollState()
     // The row bottoms of the last layout, for the hairlines.
     val bottoms = remember { mutableListOf<Int>() }
     val md = remember(t) { tableMarkdown(t) }
-    Column(Modifier.fillMaxWidth().clip(Corners.medium).background(MaterialTheme.colorScheme.surface)) {
+    fun androidx.compose.ui.graphics.drawscope.DrawScope.grid() {
+        val w = 1.dp.toPx()
+        drawRect(head, size = Size(size.width, bottoms.firstOrNull()?.toFloat() ?: 0f))
+        for (y in bottoms.dropLast(1)) drawRect(line, Offset(0f, y - w / 2), Size(size.width, w))
+    }
+    Column(Modifier.fillMaxWidth().clip(Corners.medium).background(ground)) {
         Row(Modifier.fillMaxWidth().padding(start = Space.md), verticalAlignment = Alignment.CenterVertically) {
-            Text("table", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
+            // The label is not a part of the reply: a selection over it leaves it out.
+            androidx.compose.foundation.text.selection.DisableSelection {
+                Text(if (t.rows.size == 1) "1 row" else "${t.rows.size} rows", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
+            }
             CopyButton(md, "Copy table")
         }
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val room = constraints.maxWidth
-    Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-        Layout(
-            content = {
-                rows.forEachIndexed { r, row ->
-                    for (c in 0 until cols) LinkText(
-                        inline(row.getOrElse(c) { "" }),
-                        Modifier.padding(horizontal = Space.sm, vertical = Space.xs),
-                        color = color, fontSize = TextSize.small,
-                        fontWeight = if (r == 0 && t.header != null) FontWeight.SemiBold else null,
-                        textAlign = if (t.end.getOrElse(c) { false }) TextAlign.End else TextAlign.Start,
-                    )
-                }
-            },
-            modifier = Modifier.drawBehind {
-                val w = 1.dp.toPx()
-                for (y in bottoms.dropLast(1)) drawRect(line, Offset(0f, y - w / 2), Size(size.width, w))
-            },
-        ) { measurables, _ ->
-            val cap = Sizes.tableColumn.roundToPx()
-            val widths = IntArray(cols) { c -> rows.indices.maxOf { r -> measurables[r * cols + c].maxIntrinsicWidth(Constraints.Infinity) }.coerceAtMost(cap) }
-            fitColumns(widths, room, Sizes.tableColumnMin.roundToPx())
-            val placeables = measurables.mapIndexed { i, m -> m.measure(Constraints.fixedWidth(widths[i % cols])) }
-            val heights = IntArray(rows.size) { r -> (0 until cols).maxOf { placeables[r * cols + it].height } }
-            bottoms.clear()
-            heights.fold(0) { y, h -> (y + h).also { bottoms += it } }
-            layout(widths.sum(), heights.sum()) {
-                var y = 0
-                for (r in rows.indices) {
-                    var x = 0
-                    for (c in 0 until cols) { placeables[r * cols + c].placeRelative(x, y); x += widths[c] }
-                    y += heights[r]
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val room = constraints.maxWidth
+            Layout(
+                content = {
+                    rows.forEachIndexed { r, row ->
+                        for (c in 0 until cols) LinkText(
+                            inline(row.getOrElse(c) { "" }),
+                            Modifier.padding(horizontal = Space.md, vertical = Space.sm),
+                            color = color, fontSize = TextSize.small,
+                            fontWeight = if (r == 0 && t.header != null) FontWeight.SemiBold else null,
+                            textAlign = t.align.getOrElse(c) { TextAlign.Start },
+                        )
+                    }
+                    // The ground of the first column, over the cells that scroll under it.
+                    Box(Modifier.drawBehind {
+                        drawRect(ground)
+                        grid()
+                        if (scroll.value > 0) drawRect(line, Offset(size.width - 1.dp.toPx(), 0f), Size(1.dp.toPx(), size.height))
+                    })
+                },
+                modifier = Modifier.fadeEdges(scroll, horizontal = true, start = false).horizontalScroll(scroll).drawBehind { grid() },
+            ) { all, _ ->
+                val cells = all.dropLast(1)
+                val cap = Sizes.tableColumn.roundToPx()
+                val natural = IntArray(cols) { c -> rows.indices.maxOf { r -> cells[r * cols + c].maxIntrinsicWidth(Constraints.Infinity) } }
+                // A very long text gets a wider column, so its row stays about three lines high.
+                val widths = IntArray(cols) { c -> minOf(natural[c], (natural[c] / 3).coerceIn(cap, cap * 2)) }
+                // Narrower columns only when that saves the scroll: else a long note in a thin column makes a row as tall as the screen.
+                widths.copyOf().let { fitColumns(it, room, Sizes.tableColumnMin.roundToPx()); if (it.sum() <= room) it.copyInto(widths) }
+                fillColumns(widths, room)
+                val placeables = cells.mapIndexed { i, m -> m.measure(Constraints.fixedWidth(widths[i % cols])) }
+                val heights = IntArray(rows.size) { r -> (0 until cols).maxOf { placeables[r * cols + it].height } }
+                bottoms.clear()
+                heights.fold(0) { y, h -> (y + h).also { bottoms += it } }
+                // A wide first column would leave too little room for the others: it scrolls with them.
+                val pinned = cols > 1 && widths.sum() > room && widths[0] <= room * PINNED_MAX
+                val under = all.last().measure(if (pinned) Constraints.fixed(widths[0], heights.sum()) else Constraints.fixed(0, 0))
+                layout(widths.sum(), heights.sum()) {
+                    val pin = if (pinned) scroll.value else 0
+                    under.place(pin, 0, 1f)
+                    var y = 0
+                    for (r in rows.indices) {
+                        var x = 0
+                        for (c in 0 until cols) {
+                            if (c == 0) placeables[r * cols].place(pin, y, 2f) else placeables[r * cols + c].place(x, y)
+                            x += widths[c]
+                        }
+                        y += heights[r]
+                    }
                 }
             }
         }
     }
+}
+
+/** Ours: the widest first column that stays in place while a table scrolls, as a share of the chat width. */
+private const val PINNED_MAX = 0.45f
+
+/** Makes narrow columns wider, each by its share, until they fill [room]. */
+internal fun fillColumns(widths: IntArray, room: Int) {
+    val sum = widths.sum()
+    if (sum == 0 || sum >= room) return
+    for (i in widths.indices) widths[i] = (widths[i].toLong() * room / sum).toInt()
+    widths[widths.lastIndex] += room - widths.sum()
+}
+
+/** The text of [md] as it reads on screen, with no Markdown signs. */
+internal fun plainText(md: String): String {
+    fun line(t: String) = buildAnnotatedString { appendInline(t, Color.Unspecified, TextLinkStyles()) }.text
+    val out = StringBuilder()
+    var last: Block? = null
+    for (b in blocks(md)) {
+        // The items of a list stay together; other parts have a blank line between them.
+        if (last != null) out.append(if (last is Block.Item && b is Block.Item) "\n" else "\n\n")
+        out.append(when (b) {
+            is Block.Code -> b.text
+            is Block.Heading -> line(b.text)
+            is Block.Item -> "  ".repeat(b.indent) + (if (b.done != null) (if (b.done) "☑ " else "☐ ") else if (b.marker[0].isDigit()) b.marker + " " else "• ") + line(b.text)
+            is Block.Quote -> line(b.text)
+            is Block.Table -> (listOfNotNull(b.header) + b.rows).joinToString("\n") { r -> r.joinToString(" | ") { line(it).replace('\n', ' ') } }
+            is Block.Para -> line(b.text)
+            is Block.Picture -> b.alt.ifBlank { b.src }
+            Block.Rule -> "———"
+        })
+        last = b
     }
-    }
+    return out.toString()
 }
 
 /**
@@ -664,7 +744,7 @@ private fun LinkText(
     )
 }
 
-private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\(([^)\\s]+)\\)|(?<![\\w*])\\*([^*\\s][^*]*?)\\*(?!\\w)|(?<!\\w)_([^_\\s][^_]*?)_(?!\\w)|((?:https?|file)://[^\\s<>]*[^\\s<>.,;:!?)\\]'\"*_])|(?<![\\w.:/@-])((?:localhost|127\\.0\\.0\\.1):\\d{1,5}(?:/[^\\s<>]*[^\\s<>.,;:!?)\\]'\"*_])?)")
+private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\(([^)\\s]+)\\)|(?<![\\w*])\\*([^*\\s][^*]*?)\\*(?!\\w)|(?<!\\w)_([^_\\s][^_]*?)_(?!\\w)|((?:https?|file)://[^\\s<>]*[^\\s<>.,;:!?)\\]'\"*_])|(?<![\\w.:/@-])((?:localhost|127\\.0\\.0\\.1):\\d{1,5}(?:/[^\\s<>]*[^\\s<>.,;:!?)\\]'\"*_])?)|~~(\\S(?:.*?\\S)?)~~")
 
 /** A path that an agent names: absolute, with ~ or ./, with a file extension, or with two folders. Dates and "and/or" do not match. */
 private val PATH = Regex("""(?<![\w/.~:@-])(?:~/|\.{1,2}/|/)?[\w@.-]+(?:/[\w@.-]+)+/?(?::\d+(?::\d+)?)?""")
@@ -756,6 +836,7 @@ internal fun AnnotatedString.Builder.appendInline(text: String, code: Color, lin
                 withLink(LinkAnnotation.Url(uri, link)) { append(shown) }
             }
             g[8].isNotEmpty() -> withLink(LinkAnnotation.Url(linkTargetUri(g[8]) ?: g[8], link)) { append(g[8]) }
+            g[9].isNotEmpty() -> withStyle(SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)) { appendInline(g[9], code, link) }
             else -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { appendInline(g[5].ifEmpty { g[6] }, code, link) }
         }
         at = m.range.last + 1
@@ -952,7 +1033,9 @@ private fun saveImage(context: android.content.Context, bitmap: ImageBitmap, src
 internal fun CodeBlock(code: String, lang: String) {
     Column(Modifier.fillMaxWidth().clip(Corners.medium).background(MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().padding(start = Space.md), verticalAlignment = Alignment.CenterVertically) {
-            Text(lang.ifEmpty { "code" }, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
+            androidx.compose.foundation.text.selection.DisableSelection {
+                Text(lang.ifEmpty { "code" }, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.caption)
+            }
             CopyButton(code, "Copy code")
         }
         // Code colours by the fence name (```kotlin): Highlights for 17 languages, our scan for JSON and YAML.

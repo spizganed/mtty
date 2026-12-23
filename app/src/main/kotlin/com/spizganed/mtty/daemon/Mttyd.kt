@@ -194,6 +194,8 @@ sealed interface ChatItem {
         val error: Boolean = false,
         val images: List<String> = emptyList(),
         val ts: Long? = null,
+        /** When the result came. Null while it runs, or when the agent gives no time. */
+        val end: Long? = null,
         /** The call starts a subagent: mttyd marks it ([subagentCall] reads the name for an old mttyd). */
         val subagent: Boolean = false,
         /** The subagent works on after the result (a background subagent), until a notice names this call. */
@@ -632,15 +634,15 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         handler(m, { j -> if (j.optBoolean("done")) runs.remove(req); out(j) }, { runs[req] = it })
     }
 
-    /** The calls of `mtty-api` (see [ApiCommand]): the command, its text and who asks in, the answer out. Set by the app. */
-    var onApi: ((String, String, String) -> JSONObject)? = null
+    /** The calls of `mtty-api` (see [ApiCommand]): the command, its text, who asks and the chat of the caller (blank: none) in, the answer out. Set by the app. */
+    var onApi: ((String, String, String, String) -> JSONObject)? = null
 
     /** Answers a call of the CLI (mtty-api). Runs in [apiLane]: the clipboard waits for the main thread. */
     private fun api(m: JSONObject) {
         val req = m.optInt("req", -1)
         // Only the main link answers. A bubble link stays silent, as in [run].
         val handler = onApi ?: return
-        val answer = Logs.tryLog("Mttyd", "mtty-api ${m.optString("cmd")}") { handler(m.optString("cmd"), m.optString("text"), asker(m.optString("from"), m.optString("session"))) }
+        val answer = Logs.tryLog("Mttyd", "mtty-api ${m.optString("cmd")}") { handler(m.optString("cmd"), m.optString("text"), asker(m.optString("from"), m.optString("session")), m.optString("session")) }
             ?: JSONObject().put("ok", false).put("error", "The call failed")
         ws?.send(answer.put("t", "api").put("req", req).toString())
     }

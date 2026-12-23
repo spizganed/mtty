@@ -109,6 +109,10 @@ fun UiChat(
     val sessions by mttyd.sessions.collectAsState()
     val session = sessions.firstOrNull { it.name == name }
     KeepDraft(state, session?.chat)
+    // Select Text and Quote of a message. The picked text stays while its sheet slides out.
+    var picked by remember { mutableStateOf("") }
+    var picking by remember { mutableStateOf(false) }
+    val textActions = remember(state) { ChatTextActions({ picked = it; picking = true }, { state.draft = joinDraft(state.draft, quoted(it)); picking = false }) }
     // The state of the chat and its rows come in separate messages: the chat counts as idle after a moment, and at once when it opens idle.
     val idleNow = session != null && !session.busy && session.prompt == null
     var idle by remember(name) { mutableStateOf(idleNow) }
@@ -201,7 +205,7 @@ fun UiChat(
             val shownSession = sessions.firstOrNull { it.name == shown.name }
             val outer = LocalSliding.current
             val sliding = remember(outer) { { outer() || transition.currentState == androidx.compose.animation.EnterExitState.PreEnter } }
-            CompositionLocalProvider(LocalHelpers provides helpers, LocalSliding provides sliding) { UiChatRows(
+            CompositionLocalProvider(LocalHelpers provides helpers, LocalSliding provides sliding, LocalChatText provides textActions) { UiChatRows(
                 mttyd, shown, attached, items, current = attached == shown.name && shown.name == name,
                 working.takeIf { attached == shown.name }, shownSession?.busy == true,
                 topBar, bottomBar, shownSession?.window,
@@ -404,6 +408,7 @@ fun UiChat(
             val l = s.limit ?: return@UiSheet
             LimitSheet(l, s, mttyd) { limitSheetOpen = false }
         }
+        UiSheet(picking, onDismiss = { picking = false }) { _ -> PickTextSheet(picked, textActions.quote) }
         UiSheet(shellsOpen, onDismiss = { shellsOpen = false }) { _ -> UiShells(shells) }
         UiSheet(modelOpen, onDismiss = { modelOpen = false }) { _ ->
             UiModels(

@@ -161,7 +161,7 @@ class App : Application() {
         }
         mttyd.onServices = { cmd, id, lines, chat -> services.handle(cmd, id, lines, chat) }
         ScriptsWidget.update(this)
-        mttyd.onApi = { cmd, text, who -> ApiCommand.run(this, cmd, text, who) }
+        mttyd.onApi = { cmd, text, who, session -> ApiCommand.run(this, cmd, text, who, session) }
         mttyd.onRun = { m, out, stop -> RunCommand.run(userland, m, out, stop) }
         // Scheduled chats run with the app closed: each new list of mttyd sets the alarm to the next run.
         scope.launch { Schedules.list.collect { it?.let { l -> ScheduleAlarm.arm(this@App, l) } } }
@@ -452,6 +452,18 @@ object Notify {
     fun closeBubble(context: Context, session: String) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.activeNotifications.filter { it.id == session.hashCode() }.forEach { nm.cancel(it.tag, it.id) }
+    }
+
+    /**
+     * The user sees the end of the chat [session]: what it sent to the shade is old news. That is its "done" alert and each `mtty-api notify` of its
+     * agent. A question (`dialog`) stays: the agent waits for its answer. A bubble stays too, [sync] makes it quiet.
+     */
+    fun seen(context: Context, session: String) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.activeNotifications.filter {
+            if (it.tag == SCRIPT_TAG) it.notification.extras.getString(EXTRA_SESSION) == session
+            else it.id == session.hashCode() && it.notification.channelId == DONE && it.notification.bubbleMetadata == null
+        }.forEach { nm.cancel(it.tag, it.id) }
     }
 
     fun hideBackgroundBubbles(context: Context) {

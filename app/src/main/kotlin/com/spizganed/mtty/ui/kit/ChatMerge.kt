@@ -28,7 +28,7 @@ internal sealed interface ChatEntry {
     data class Tool(val item: ChatItem.Tool, val marked: Boolean) : ChatEntry
     data class Result(
         val tool: String, val text: String, val running: Boolean, val subagent: Boolean, val error: Boolean,
-        val images: List<String>, val harness: String?, val delegateId: String?,
+        val images: List<String>, val harness: String?, val delegateId: String?, val ts: Long? = null,
     ) : ChatEntry
 }
 
@@ -60,7 +60,7 @@ internal fun chatEntry(o: JSONObject): ChatEntry? = when (o.getString("kind")) {
         val pics = o.optJSONArray("images")
         ChatEntry.Result(
             o.getString("tool"), o.getString("text"), o.optBoolean("running"), o.optBoolean("subagent"), o.optBoolean("error"),
-            if (pics == null) emptyList() else (0 until pics.length()).map { pics.getString(it) }, o.text("harness"), o.text("delegateId"),
+            if (pics == null) emptyList() else (0 until pics.length()).map { pics.getString(it) }, o.text("harness"), o.text("delegateId"), o.ts(),
         )
     }
     else -> null
@@ -125,7 +125,7 @@ internal class ChatMerger(
                 val at = find(ChatItem.Tool::class.java, e.tool)
                 if (at >= 0) {
                     val old = list[at] as ChatItem.Tool
-                    set(at, withSubagentResult(old, e.text, e.running, e.subagent, marksSubagents).copy(
+                    set(at, withSubagentResult(old, e.text, e.running, e.subagent, marksSubagents).copy(end = e.ts.takeIf { !e.running }, 
                         error = e.error, images = e.images, harness = e.harness ?: old.harness, delegateId = e.delegateId ?: old.delegateId,
                     ))
                 }

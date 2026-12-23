@@ -6,6 +6,24 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+New
+- Tables in a chat are easier to read: they fill the width, and a wide one scrolls sideways while its first column stays in place.
+- Every message, yours too, has Copy and a menu: Select Text, Quote, Copy as Plain Text, Share. Checklists, struck text and long quotes show as such.
+- An open step shows the command and its output in one block, with the time, how long it took and the whole output one tap away.
+- A reaction of the agent sits on the line under your message, not on the bubble.
+- Settings, About, Licenses shows the licences of all parts.
+
+Better
+- Sheets follow your finger, and sheets, menus and steps open and close faster.
+- A step no longer moves while you scroll over it.
+- A notification that an agent sent opens its chat, and goes once you saw the end of that chat.
+- The file editor keeps unsaved text, and asks before it saves over a file that changed.
+- The app asks before it removes a schedule, a synced folder or a device.
+
+Fixed
+- A message that you send while a chat starts is no longer lost, and Stop ends commands that ignore it.
+- Schedules follow a new time zone, and one that fails tells you.
+
 ## 3.0.0
 
 New

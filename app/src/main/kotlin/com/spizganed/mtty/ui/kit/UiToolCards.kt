@@ -10,6 +10,9 @@ import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.composed
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.animateContentSize
@@ -81,25 +84,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
+/** A tap that opens or closes a part of the chat. It shows nothing on a touch: a scroll that starts here must not move the card. */
+internal fun Modifier.foldTap(label: String, onClick: () -> Unit): Modifier = composed {
+    clickable(remember { MutableInteractionSource() }, null, onClickLabel = label, role = Role.Button, onClick = onClick)
+}
+
 /**
  * A tool call: a capsule with the icon of the tool, its name and first argument, and its state at the end (a spinner while it
- * runs, a green check when done, a red mark on an error) with a chevron. A tap opens it in place and shows every argument and
- * the result, each in an inset box. A second tap closes it. The height change is animated.
+ * runs, a green check when done, a red mark on an error) with a chevron. A tap opens it in place and shows what ran, what came
+ * back and the facts ([ToolDetails]). A second tap closes it. The height change is animated. [flat]: a plain row of an open run.
  */
 @Composable
-internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean = false) {
+internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean = false, flat: Boolean = false) {
     val pic = pictureOf(item)
     // A Read of a picture starts open, so the picture shows at once (the user asked); closed, a thumbnail stays.
     var open by remember(item.id) { mutableStateOf(pic != null) }
     val error = MaterialTheme.colorScheme.error
     Column(
-        Modifier.pressScale(if (open) UiMotion.PRESS_CARD else UiMotion.PRESS_PILL).animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse()).clip(RoundedCornerShape(if (open) UiTokens.groupRadius else 50.dp)).background(p.label.copy(alpha = 0.08f))
-            .heightIn(min = 40.dp).padding(horizontal = UiTokens.margin, vertical = 8.dp),
+        Modifier.animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse())
+            .then(if (flat) Modifier.fillMaxWidth() else Modifier.clip(RoundedCornerShape(if (open) UiTokens.groupRadius else 50.dp)).background(p.label.copy(alpha = 0.08f)).padding(horizontal = UiTokens.margin)),
         verticalArrangement = Arrangement.Center,
     ) {
         // Only the header row folds the capsule: the open content below takes a long press to select its text.
         Row(
-            Modifier.clickable(role = Role.Button, onClickLabel = if (open) "Close the tool call" else "Open the tool call") { open = !open },
+            Modifier.foldTap(if (open) "Close the tool call" else "Open the tool call") { open = !open }.heightIn(min = UiTokens.capsuleMin).padding(vertical = Space.sm),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ToolBadge(taskIcon(item), p, !held && toolRunning(item))
@@ -129,25 +137,7 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
             if (!held && toolRunning(item) && (monitorOrCron || longRunning)) UiTaskClock(item, p)
             ToolState(toolRunning(item), item.error, open, p, held)
         }
-        if (open) {
-            val mono = UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-            // An edit shows its change as a diff; the other fields stay as text.
-            val edit = editTexts(item)
-            item.input.forEach { (k, v) ->
-                if (edit != null && k in EDIT_FIELDS) return@forEach
-                ToolLabel(k, v, p)
-                ToolInset(v.take(TOOL_TEXT_MAX), mono, p.label, p)
-            }
-            if (edit != null) EditDiff(edit.first, edit.second, item.input["file_path"].orEmpty())
-            // A Read of a picture shows the picture (tools.js gives every agent the Claude Code names), so a screenshot the
-            // agent looked at is in the chat, not only its path.
-            val mttyd = LocalMttyd.current
-            if (pic != null && mttyd != null) Box(Modifier.padding(top = 8.dp)) { UiImageRow(listOf(pic), mttyd, start = true) }
-            ToolLabel("Result", item.result, p)
-            Box(Modifier.padding(bottom = 4.dp)) {
-                ToolInset(item.result?.take(TOOL_TEXT_MAX)?.ifBlank { "No output" } ?: "Running", mono, if (item.error) error else p.label, p)
-            }
-        }
+        if (open) ToolDetails(item, pic, p)
     }
 }
 
@@ -199,7 +189,7 @@ private fun ToolState(running: Boolean, error: Boolean, open: Boolean, p: UiToke
     Icon(Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.toolIcon).graphicsLayer { rotationZ = turn }, tint = p.secondary)
 }
 
-/** An argument or the result of an open tool call: monospace text in an inset box, darker than the capsule. */
+/** Text in an inset box, darker than the capsule. */
 @Composable
 private fun ToolInset(text: String, style: androidx.compose.ui.text.TextStyle, color: Color, p: UiTokens.Palette) {
     SelectionContainer {
@@ -207,14 +197,91 @@ private fun ToolInset(text: String, style: androidx.compose.ui.text.TextStyle, c
     }
 }
 
-/** The label above an argument or the result of an open tool call, with a small Copy button for its [text] (null: no button). */
+/**
+ * The inside of an open tool call: what the agent asked for and what came back in one block, as in a terminal, then one quiet line
+ * of facts (the time, how long it took, the lines, the small arguments). A long output shows [TOOL_LINES] lines and opens with a tap.
+ */
 @Composable
-private fun ToolLabel(label: String, text: String?, p: UiTokens.Palette) {
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), style = UiTokens.caption1, color = p.secondary)
-        if (!text.isNullOrEmpty()) CopyButton(text, "Copy $label")
+private fun ToolDetails(item: ChatItem.Tool, pic: String?, p: UiTokens.Palette) {
+    val mono = UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+    val error = MaterialTheme.colorScheme.error
+    val edit = editTexts(item)
+    val parts = remember(item.input, item.name) { toolParts(item) }
+    val result = item.result?.trim('\n')
+    val mttyd = LocalMttyd.current
+    Column(Modifier.fillMaxWidth().padding(bottom = Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        parts.about?.let { Text(it, style = UiTokens.footnote, color = p.secondary) }
+        Column(Modifier.fillMaxWidth().clip(Corners.medium).background(p.content.copy(alpha = UiTokens.INSET))) {
+            parts.asked?.let { ToolText((if (item.name == "Bash") "$ " else "") + it, it, "Copy what ran", mono, p.label) }
+            parts.long.forEach { (k, v) -> ToolText("$k: ${v.take(TOOL_TEXT_MAX)}", v, "Copy $k", mono, p.label) }
+            // The answer to an edit says only that it worked: the diff below tells more. A picture shows itself.
+            if (!(edit != null || pic != null) || item.error || result == null) {
+                if (parts.asked != null || parts.long.isNotEmpty()) Box(Modifier.fillMaxWidth().height(1.dp).background(p.edge))
+                if (result.isNullOrBlank()) Text(if (result == null) "Running" else "No output", Modifier.padding(horizontal = Space.md, vertical = Space.sm), style = mono, color = p.secondary)
+                else ToolOutput(result, tail = item.name == "Bash", mono, if (item.error) error else p.secondary, p)
+            }
+        }
+        if (edit != null) EditDiff(edit.first, edit.second, item.input["file_path"].orEmpty())
+        if (pic != null && mttyd != null) UiImageRow(listOf(pic), mttyd, start = true)
+        val facts = toolFacts(item, parts)
+        if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = UiTokens.caption1, color = p.secondary)
     }
 }
+
+/** One text of an open tool call with its Copy button. [copy]: the whole text, when [shown] is a part of it. */
+@Composable
+private fun ToolText(shown: String, copy: String, label: String, style: androidx.compose.ui.text.TextStyle, color: Color) {
+    Row(Modifier.fillMaxWidth().padding(start = Space.md)) {
+        Box(Modifier.weight(1f).padding(vertical = Space.sm)) { SelectionContainer { Text(shown, style = style, color = color) } }
+        CopyButton(copy, label)
+    }
+}
+
+/** The output of a tool call. [tail]: the end of it counts (a command says at the end how it went). */
+@Composable
+private fun ToolOutput(text: String, tail: Boolean, style: androidx.compose.ui.text.TextStyle, color: Color, p: UiTokens.Palette) {
+    var all by remember { mutableStateOf(false) }
+    val lines = remember(text) { text.lines() }
+    val cut = lines.size > TOOL_LINES + 2
+    val shown = if (cut && !all) (if (tail) lines.takeLast(TOOL_LINES) else lines.take(TOOL_LINES)).joinToString("\n") else text
+    val more: @Composable () -> Unit = {
+        if (cut) Text(
+            if (all) "Show less" else "Show all ${lines.size} lines",
+            Modifier.fillMaxWidth().foldTap(if (all) "Show less" else "Show all lines") { all = !all }.padding(horizontal = Space.md, vertical = Space.md),
+            style = UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.accentText,
+        )
+    }
+    if (tail) more()
+    ToolText(if (tail) shown.takeLast(TOOL_ALL_MAX) else shown.take(TOOL_ALL_MAX), text, "Copy the output", style, color)
+    if (!tail) more()
+}
+
+/** The arguments of a call as an open step shows them: [about] in words, [asked] is what ran, [long] the other long ones, [small] the rest. */
+internal data class ToolParts(val about: String?, val asked: String?, val long: List<Pair<String, String>>, val small: List<Pair<String, String>>)
+
+internal fun toolParts(t: ChatItem.Tool): ToolParts {
+    val main = listOf("command", "file_path", "notebook_path", "pattern", "query", "url", "skill").firstOrNull { !t.input[it].isNullOrBlank() }
+    val rest = t.input.filter { (k, v) -> k != main && k != "description" && v.isNotBlank() && !(editTexts(t) != null && k in EDIT_FIELDS) }.toList()
+    val (long, small) = rest.partition { (_, v) -> v.length > SMALL_ARG || '\n' in v }
+    return ToolParts(t.input["description"]?.trim()?.ifEmpty { null }, main?.let { t.input[it]!!.trim() }, long, small)
+}
+
+/** The facts under an open step, the most useful first. */
+internal fun toolFacts(t: ChatItem.Tool, parts: ToolParts): List<String> = buildList {
+    if (t.error) add("Failed")
+    t.ts?.let { add(formatTime(it)) }
+    // Under a second says nothing, and some agents give both ends the same time.
+    if (t.ts != null && t.end != null && t.end - t.ts >= 1000) add("took ${taskElapsed(t.end - t.ts)}")
+    t.result?.trim('\n')?.takeIf { it.isNotBlank() && editTexts(t) == null }?.lines()?.size?.let { if (it > 1) add("$it lines") }
+    parts.small.forEach { (k, v) -> if (v == "true") add(k.replace('_', ' ')) else if (v != "false") add("${k.replace('_', ' ')} $v") }
+}
+
+/** Ours: an argument up to this long, on one line, is a fact and not a text of its own. */
+private const val SMALL_ARG = 48
+
+/** Ours: the lines of an output that show before "Show all", and the most characters after it. */
+private const val TOOL_LINES = 12
+private const val TOOL_ALL_MAX = 40_000
 
 /**
  * The picture that a tool call read, or null: a Read of an image file (tools.js gives every agent the Read name and file_path). The
@@ -239,7 +306,7 @@ internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette) {
     val shape = RoundedCornerShape(UiTokens.fieldRadius)
     Column(Modifier.fillMaxWidth().clip(shape).background(p.group).border(UiTokens.sheetBorderWidth, p.edge, shape).animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse())) {
         Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Hide the changes" else "Show the changes") { open = !open }
+            Modifier.fillMaxWidth().foldTap(if (open) "Hide the changes" else "Show the changes") { open = !open }
                 .heightIn(min = UiTokens.rowHeight).padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
         ) {
@@ -250,7 +317,7 @@ internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette) {
         if (open) changes.forEach { c ->
             var diff by remember(c.path) { mutableStateOf(changes.size == 1) }
             if (changes.size > 1) Row(
-                Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (diff) "Hide the change" else "Show the change") { diff = !diff }
+                Modifier.fillMaxWidth().foldTap(if (diff) "Hide the change" else "Show the change") { diff = !diff }
                     .heightIn(min = UiTokens.rowHeight).padding(horizontal = UiTokens.margin),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
             ) {
@@ -359,12 +426,13 @@ internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette, held: Boolean =
     val plain = AppTheme.stepWords == StepWords.Plain
     val (title, more) = remember(run, plain, held) { if (plain) (if (held) "Waits for you" to runPhrase(tools.filter { it.result != null }.ifEmpty { tools }).first else runPhrase(tools)) else (if (tools.size == 1) "1 step" else "${tools.size} steps") to runNames(tools) }
     // It opens with the settle spring and closes faster, with no overshoot.
-    Column(Modifier.animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // The pill grows and shrinks with its text (a new step, a new name); the count cross-fades.
+    // Open, the steps are plain rows on the one card of the run.
+    Column(
+        Modifier.then(if (open) Modifier.fillMaxWidth(LocalCardWidth.current) else Modifier).animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse())
+            .clip(if (open) RoundedCornerShape(UiTokens.groupRadius) else Corners.pill).background(p.label.copy(alpha = 0.08f)).padding(horizontal = UiTokens.margin),
+    ) {
         Row(
-            Modifier.pressScale(UiMotion.PRESS_PILL).animateContentSize(UiMotion.settle()).clip(Corners.pill).background(p.label.copy(alpha = 0.08f))
-                .clickable(role = Role.Button, onClickLabel = if (open) "Close the tool calls" else "Open the tool calls") { open = !open }
-                .heightIn(min = 40.dp).padding(horizontal = UiTokens.margin, vertical = 8.dp),
+            Modifier.foldTap(if (open) "Close the tool calls" else "Open the tool calls") { open = !open }.heightIn(min = UiTokens.capsuleMin).padding(vertical = Space.sm),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ToolBadge(runIcon(tools), p, !held && tools.any(::toolRunning))
@@ -376,8 +444,9 @@ internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette, held: Boolean =
         }
         if (open) run.forEach { item ->
             when (item) {
-                is ChatItem.Tool -> UiToolCapsule(item, p)
-                is ChatItem.Thinking -> UiThinkingCapsule(item, item.id == "live-think", p)
+                // One step: the head of the run says its name already.
+                is ChatItem.Tool -> if (tools.size == 1) ToolDetails(item, pictureOf(item), p) else UiToolCapsule(item, p, flat = true)
+                is ChatItem.Thinking -> UiThinkingCapsule(item, item.id == "live-think", p, flat = true)
                 else -> {}
             }
         }

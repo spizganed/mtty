@@ -206,10 +206,10 @@ private fun copyText(view: android.view.View, label: String, text: String): Bool
 
 /** A text button that copies [text] to the clipboard. */
 @Composable
-internal fun CopyText(label: String, text: String, wide: Boolean = false) {
+internal fun CopyText(label: String, text: String, wide: Boolean = false, small: Boolean = false) {
     val view = LocalView.current
     val copy: () -> Unit = { copyText(view, label, text) }
-    UiButton(label, if (wide) Modifier.fillMaxWidth() else Modifier, icon = Icons.Rounded.ContentCopy, onClick = copy)
+    UiButton(label, if (wide) Modifier.fillMaxWidth() else Modifier, icon = Icons.Rounded.ContentCopy, small = small, onClick = copy)
 }
 
 /** The page of one file that a chat link or an agent named: it asks mttyd for the file, shows the viewer, Back returns to [onBack]. */
