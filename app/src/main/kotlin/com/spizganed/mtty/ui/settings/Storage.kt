@@ -77,7 +77,11 @@ internal fun StorageSpace(mttyd: Mttyd) {
     val cleaned by mttyd.storage.cleaned.collectAsState()
     val disk = remember(cleaned) { android.os.StatFs(context.filesDir.path) }
     val tmp by mttyd.storage.tmpClean.collectAsState()
-    LaunchedEffect(Unit) { mttyd.storage.scanSafe(); mttyd.storage.tmpCleanState(); mttyd.storage.scanCaches() }
+    LaunchedEffect(Unit) {
+        mttyd.storage.scanSafe(); mttyd.storage.tmpCleanState()
+        // At each open: the client keeps the first list for ever, and a scan that lost the link never ends. mttyd keeps the sizes.
+        mttyd.send("storage-caches")
+    }
     var asking by remember { mutableStateOf<CleanAsk?>(null) }
 
     UiGroup(header = "Phone") {

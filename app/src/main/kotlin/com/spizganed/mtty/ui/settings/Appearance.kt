@@ -117,12 +117,16 @@ internal fun TermFontList() {
                     failed = null
                     Fonts.loading[f] = true
                     scope.launch {
-                        val error = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            runCatching { Fonts.download(context, f) }.exceptionOrNull()
+                        // Leaving the page cancels this: the row must not stay loading.
+                        try {
+                            val error = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching { Fonts.download(context, f) }.exceptionOrNull()
+                            }
+                            version++
+                            if (error == null) Fonts.pick(context, f) else failed = "${f.label}: ${error.message ?: "download failed"}"
+                        } finally {
+                            Fonts.loading.remove(f)
                         }
-                        version++
-                        if (error == null) Fonts.pick(context, f) else failed = "${f.label}: ${error.message ?: "download failed"}"
-                        Fonts.loading.remove(f)
                     }
                 }.padding(horizontal = Space.sm, vertical = Space.xs),
                 verticalAlignment = Alignment.CenterVertically,

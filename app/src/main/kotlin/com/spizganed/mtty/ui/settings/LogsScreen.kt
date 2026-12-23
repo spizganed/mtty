@@ -143,7 +143,8 @@ internal fun LogsScreen(onBack: () -> Unit) {
         confirmButton = {
             UiAlertButton("Clear", destructive = true) {
                 clearing = false
-                for ((_, f) in LOG_FILES) { Logs.file(context, f).delete(); Logs.file(context, "$f.1").delete() }
+                // Cut to nothing, not deleted: mttyd holds mttyd.log open, and its lines go nowhere after a delete.
+                for ((_, f) in LOG_FILES) { Logs.file(context, f).takeIf { it.exists() }?.writeText(""); Logs.file(context, "$f.1").delete() }
                 errorsFile?.takeIf { it.exists() }?.writeText("")
                 reload++
             }

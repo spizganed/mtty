@@ -35,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,7 +47,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -73,15 +71,13 @@ internal fun MttySyncSettings() {
     var pairing by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var showLog by remember { mutableStateOf(false) }
+    var ask by remember { mutableStateOf<SyncAsk?>(null) }
     val progress = remember { SyncProgress() }
 
-    LaunchedEffect(on, tick) {
-        if (!on) { status = null; return@LaunchedEffect }
-        while (true) {
-            val r = withContext(Dispatchers.IO) { sync.status() }
-            r.onSuccess { progress.track(it); status = it; error = null; startError = null }.onFailure { if (!starting) error = it.message }
-            delay(2000)
-        }
+    PollWhileResumed(on, tick, everyMs = 2000) {
+        if (!on) status = null
+        else withContext(Dispatchers.IO) { sync.status() }
+            .onSuccess { progress.track(it); status = it; error = null; startError = null }.onFailure { if (!starting) error = it.message }
     }
     fun turn(v: Boolean) {
         on = v; sync.wanted = v; error = null; startError = null
@@ -163,7 +159,9 @@ internal fun MttySyncSettings() {
                 UiInfoRow(
                     d.name, detail = if (d.online) d.addr else null, icon = Icons.Rounded.Computer,
                     status = if (d.online) "Online" else "Offline", tone = if (d.online) PillTone.Good else PillTone.Neutral,
-                    menu = listOf(RowAction("Remove", Icons.Rounded.Delete, destructive = true) { act("peer-remove", "id" to d.id) }),
+                    menu = listOf(RowAction("Remove", Icons.Rounded.Delete, destructive = true) {
+                        ask = SyncAsk("Remove ${d.name}?", "It stops syncing with this phone. To sync again, pair it again.", "Remove") { act("peer-remove", "id" to d.id) }
+                    }),
                 )
             }
         }
@@ -175,7 +173,10 @@ internal fun MttySyncSettings() {
 
     val plain = s.folders.filter { it.agent == null }
     UiGroup(header = "Folders", footer = if (plain.isEmpty()) "Add your projects folder. Git repos inside it get one writer at a time: the others mirror it." else null) {
-        plain.forEach { f -> row { FolderRow(f, s, progress.done(f)) { t, args -> act(t, *args) } } }
+        plain.forEach { f -> row { FolderRow(f, s, progress.done(f)) { t, args ->
+            if (t == "folder-remove") ask = SyncAsk("Remove ${f.label}?", "mtty sync stops syncing this folder. To sync it again, add it again.", "Remove") { act(t, *args) }
+            else act(t, *args)
+        } } }
         row { UiActionRow("Add a Folder", icon = Icons.Rounded.Add) { adding = true } }
     }
 
@@ -200,8 +201,14 @@ internal fun MttySyncSettings() {
                         Box {
                             UiButton("Resolve", small = true) { menu = true }
                             UiDropdownMenu(menu, { menu = false }) {
-                                UiMenuItem("Keep This", Icons.Rounded.Folder) { menu = false; act("resolve", "id" to c.id, "keep" to "kept") }
-                                UiMenuItem("Use Saved", Icons.Rounded.Folder) { menu = false; act("resolve", "id" to c.id, "keep" to "saved") }
+                                UiMenuItem("Keep This", Icons.Rounded.Folder) {
+                                    menu = false
+                                    ask = SyncAsk("Keep This Version?", "You may not get the saved version of ${c.path.substringAfterLast('/')} back.", "Keep This") { act("resolve", "id" to c.id, "keep" to "kept") }
+                                }
+                                UiMenuItem("Use Saved", Icons.Rounded.Folder) {
+                                    menu = false
+                                    ask = SyncAsk("Use the Saved Version?", "It replaces ${c.path.substringAfterLast('/')} in the folder. You may not get that version back.", "Use Saved") { act("resolve", "id" to c.id, "keep" to "saved") }
+                                }
                                 UiMenuItem("Keep Both", Icons.Rounded.Add) { menu = false; act("resolve", "id" to c.id, "keep" to "both") }
                             }
                         }
@@ -220,6 +227,13 @@ internal fun MttySyncSettings() {
         row { UiExpandRow("Activity", null, showLog, { showLog = !showLog }) { LogBox(s.coloredLog(), Modifier.padding(UiTokens.gap)) } }
     }
 
+    ask?.let { a ->
+        AlertDialog(
+            onDismissRequest = { ask = null }, title = { Text(a.title) }, text = { Text(a.text) },
+            confirmButton = { UiAlertButton(a.button, destructive = true) { ask = null; a.run() } },
+            dismissButton = { UiAlertButton("Cancel") { ask = null } },
+        )
+    }
     if (pairing) {
         var addr by remember { mutableStateOf("") }
         AlertDialog(
@@ -246,6 +260,9 @@ internal fun MttySyncSettings() {
         )
     }
 }
+
+/** A question before an action that drops something. */
+private class SyncAsk(val title: String, val text: String, val button: String, val run: () -> Unit)
 
 /** An item that waits for an answer: the text on the full width, the buttons below it at the end. */
 @Composable

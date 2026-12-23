@@ -302,7 +302,8 @@ internal fun AgentConfigPage(mttyd: Mttyd, harness: String) {
     if (simple.isNotEmpty()) UiGroup {
         simple.forEach { f ->
             when {
-                f.type == "bool" -> row { UiToggleRow(f.title(), checked = f.value == true) { set(f.key to it) } }
+                // No value: the agent has its own default, which can be on. The switch alone would claim "off".
+                f.type == "bool" -> row { UiToggleRow(f.title(), detail = if (f.value == null) "Not set. The agent uses its default." else null, checked = f.value == true) { set(f.key to it) } }
                 f.options.isNotEmpty() -> row { UiChoiceRow(f.title(), null, f.options, f.value as? String) { set(f.key to it) } }
                 else -> row { UiRow(f.title(), value = (f.value as? String)?.ifBlank { null } ?: "Default", chevron = true) { entry = null; editing = f } }
             }

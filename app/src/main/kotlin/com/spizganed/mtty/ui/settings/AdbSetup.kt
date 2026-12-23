@@ -71,7 +71,13 @@ class AdbSetup(private val app: App) {
         @Suppress("DEPRECATION")
         nsd.resolveService(service, object : NsdManager.ResolveListener {
             override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) { Logs.w("adb", "resolve of ${info.serviceName} failed: $errorCode"); done() }
-            override fun onServiceResolved(info: NsdServiceInfo) { done(); app.scope.launch { found(info.port) } }
+            override fun onServiceResolved(info: NsdServiceInfo) {
+                done()
+                // mDNS finds each phone in the network. The port is used on 127.0.0.1, so only a service of this phone counts.
+                @Suppress("DEPRECATION") val host = info.host ?: return
+                if (runCatching { java.net.NetworkInterface.getByInetAddress(host) }.getOrNull() == null) return
+                app.scope.launch { found(info.port) }
+            }
         })
     }
 
@@ -94,8 +100,18 @@ class AdbSetup(private val app: App) {
     fun start(context: Context) {
         stopDiscovery()
         pairPort = null; connectPort = null
+        // The code goes into a notification: with notifications off there is no place to type it.
+        if (!app.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
+            step.value = Step.Failed("Notifications are off for mtty, and you type the code into one. Turn them on, then tap Start.")
+            openSystemPage(context, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName))
+            return
+        }
         step.value = Step.Waiting
-        discover("_adb-tls-pairing._tcp") { port -> if (step.value == Step.Waiting) { pairPort = port; step.value = Step.Code; askCode() } }
+        // Each new pairing dialog has a new port: it also counts after a wrong or late code.
+        discover("_adb-tls-pairing._tcp") { port ->
+            val s = step.value
+            if (s == Step.Waiting || s == Step.Code || s is Step.Failed) { pairPort = port; step.value = Step.Code; askCode() }
+        }
         discover("_adb-tls-connect._tcp") { port -> connectPort = port }
         Logs.tryLog("adb", "open developer options") {
             context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -115,7 +131,7 @@ class AdbSetup(private val app: App) {
             val paired = run("adb pair 127.0.0.1:$port $digits 2>&1").orEmpty()
             if (!paired.contains("Successfully paired")) {
                 step.value = Step.Failed(paired.lines().lastOrNull { it.isNotBlank() }?.take(160) ?: "Pairing failed. Try again.")
-                stopDiscovery(); return@launch
+                return@launch
             }
             step.value = Step.Connecting
             // The connect service shows when Wireless debugging is on; give it a moment after the pairing.

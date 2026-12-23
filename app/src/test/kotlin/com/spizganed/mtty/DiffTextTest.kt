@@ -66,6 +66,14 @@ class DiffTextTest {
         assertTrue(DiffText.find(lines, "", false).isEmpty())
     }
 
+    @Test fun prettyJsonKeepsEveryValue() {
+        assertEquals("{\n  \"u\": \"a/b\",\n  \"n\": 12345678901234567890.5,\n  \"e\": {}\n}", DiffText.prettyJson("{\"u\":\"a/b\", \"n\":12345678901234567890.5,\"e\":{ }}"))
+        // Comments and text after the value would vanish or change: the source shows instead.
+        assertNull(DiffText.prettyJson("{\"a\": 1 // why\n}"))
+        assertNull(DiffText.prettyJson("{\"a\": 1} more"))
+        assertNull(DiffText.prettyJson("[1 2]"))
+    }
+
     @Test fun prettyJson() {
         assertEquals("{\"a\": 1}", DiffText.prettyJson("{\"a\":1}")!!.replace("\n", "").replace("  ", ""))
         assertNull(DiffText.prettyJson("not json"))

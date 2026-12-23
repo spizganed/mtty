@@ -171,15 +171,52 @@ object DiffText {
     /** Ours: the most hits that find counts. More show as "1000+". */
     const val FIND_MAX = 1000
 
-    /** The JSON text indented by 2 spaces, or null when it is not valid JSON. */
-    fun prettyJson(text: String): String? = try {
+    /**
+     * The JSON text indented by 2 spaces, or null when it is not one object or array. Only the space between the parts changes:
+     * each string and number stays as the file has it. A text with comments gives null.
+     */
+    fun prettyJson(text: String): String? {
         val t = text.trim()
-        when {
-            t.startsWith("{") -> org.json.JSONObject(t).toString(2)
-            t.startsWith("[") -> org.json.JSONArray(t).toString(2)
-            else -> null
+        if (!t.startsWith("{") && !t.startsWith("[")) return null
+        val out = StringBuilder(t.length * 2)
+        val open = ArrayDeque<Char>() // the closing sign of each open bracket
+        fun newline() { out.append('\n'); repeat(open.size) { out.append("  ") } }
+        fun literal(c: Char) = c.isLetterOrDigit() || c == '.' || c == '-' || c == '+'
+        fun skipSpace(from: Int): Int { var j = from; while (j < t.length && t[j].isWhitespace()) j++; return j }
+        var i = 0
+        while (i < t.length) {
+            val c = t[i]
+            when {
+                c == '"' -> {
+                    var j = i + 1
+                    while (j < t.length && t[j] != '"') j += if (t[j] == '\\') 2 else 1
+                    if (j >= t.length) return null
+                    out.append(t, i, j + 1)
+                    i = j
+                }
+                c == '{' || c == '[' -> {
+                    val end = if (c == '{') '}' else ']'
+                    val j = skipSpace(i + 1)
+                    out.append(c)
+                    if (t.getOrNull(j) == end) { out.append(end); i = j } else { open.addLast(end); newline() }
+                }
+                c == '}' || c == ']' -> { if (open.removeLastOrNull() != c) return null; newline(); out.append(c) }
+                c == ',' -> { out.append(c); newline() }
+                c == ':' -> out.append(": ")
+                c == '/' -> return null
+                c.isWhitespace() -> {
+                    val j = skipSpace(i)
+                    if (literal(out.last()) && j < t.length && literal(t[j])) return null
+                    i = j - 1
+                }
+                else -> out.append(c)
+            }
+            i++
+            // Nothing may follow the first value.
+            if (open.isEmpty() && i < t.length) return null
         }
-    } catch (_: Exception) { null }
+        return if (open.isEmpty()) out.toString() else null
+    }
 
     /** The lines of a text. A last line end gives no empty last line. */
     fun lines(text: String): List<String> = text.split('\n').let { if (it.size > 1 && it.last().isEmpty()) it.dropLast(1) else it }

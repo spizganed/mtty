@@ -15,6 +15,27 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ServicesTomlTest {
+    @Test fun singleQuotesAreAString() {
+        val e = ServicesToml.parse("[service.a]\ncommand = 'node \"a\".mjs # not a comment' # site\nenv = { A = 'x, y', B = \"it's\" }\n").single()
+        assertEquals("node \"a\".mjs # not a comment", e.command)
+        assertEquals(mapOf("A" to "x, y", "B" to "it's"), e.env)
+    }
+
+    @Test fun replaceFileKeepsALinkAndLeavesNoTempFile() {
+        val dir = java.nio.file.Files.createTempDirectory("svc").toFile()
+        try {
+            val real = java.io.File(dir, "real.toml").apply { writeText("old") }
+            val link = java.io.File(dir, "services.toml")
+            java.nio.file.Files.createSymbolicLink(link.toPath(), real.toPath())
+            replaceFile(link, "new")
+            assertEquals("new", real.readText())
+            assertEquals(true, java.nio.file.Files.isSymbolicLink(link.toPath()))
+            assertEquals(2, dir.list()!!.size)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun portOutOfRangeIsAnError() {
         val e = ServicesToml.parse("[service.a]\ncommand = \"x\"\nport = 70000\n").single()
         assertNotNull(e.error)

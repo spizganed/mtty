@@ -63,6 +63,9 @@ private val KEYWORDS = "null true false yes no on off".split(' ').toSet()
 /** Ours: a text longer than this gets no colours. One scan of a huge file costs more than it gives. */
 private const val COLOR_MAX = 512 * 1024
 
+/** Ours: the limit for Highlights. Its time grows with the square of the length (400 KB: 10 s), and Back does not stop it. */
+private const val HIGHLIGHTS_MAX = 100 * 1024
+
 /**
  * The coloured parts of [text] by its extension or fence name [ext]. Highlights scans the languages it knows; JSON, YAML,
  * TOML and the like get our scan of comments, strings, numbers and a few words. A type that neither knows stays plain.
@@ -71,6 +74,7 @@ fun syntaxSpans(text: String, ext: String): List<SyntaxSpan> {
     if (text.isEmpty() || text.length > COLOR_MAX) return emptyList()
     val lang = HIGHLIGHTS[ext.lowercase()]
     if (lang != null) {
+        if (text.length > HIGHLIGHTS_MAX) return emptyList()
         val s = runCatching { Highlights.Builder(code = text, language = lang).build().getCodeStructure() }.getOrNull() ?: return emptyList()
         val out = ArrayList<SyntaxSpan>()
         fun add(set: Set<dev.snipme.highlights.model.PhraseLocation>, kind: SyntaxKind) =
@@ -88,11 +92,12 @@ fun syntaxSpans(text: String, ext: String): List<SyntaxSpan> {
     if (!hash && ext !in JSON) return emptyList()
     val re = Regex(listOfNotNull(
         if (hash) "(?<c>#[^\\n]*)" else null,
-        """(?<s>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')""",
+        // Possessive: a plain "*" keeps one stack frame for each character, and a long string overflows the stack.
+        """(?<s>"(?:[^"\\\n]++|\\.)*+"|'(?:[^'\\\n]++|\\.)*+')""",
         """(?<n>-?\b\d[\d_.]*(?:[eE][+-]?\d+)?\b)""",
         """(?<k>\b[A-Za-z_]+\b)""",
     ).joinToString("|"))
-    return re.findAll(text).mapNotNull { m ->
+    return runCatching { re.findAll(text).mapNotNull { m ->
         val g = m.groups
         val kind = when {
             hash && g["c"] != null -> SyntaxKind.Comment
@@ -102,7 +107,7 @@ fun syntaxSpans(text: String, ext: String): List<SyntaxSpan> {
             else -> null
         }
         kind?.let { SyntaxSpan(m.range.first, m.range.last + 1, it) }
-    }.toList()
+    }.toList() }.getOrDefault(emptyList())
 }
 
 /** True when [ext] gets colours. */

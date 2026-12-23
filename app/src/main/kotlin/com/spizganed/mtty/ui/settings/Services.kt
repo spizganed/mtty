@@ -96,13 +96,14 @@ object ServicesToml {
 
     /** [raw] without the comment at its end: a "#" that is not in a quoted string. */
     private fun noComment(raw: String): String {
-        var quoted = false
+        var quote: Char? = null
         var i = 0
         while (i < raw.length) {
-            when (raw[i]) {
-                '\\' -> if (quoted) i++
-                '"' -> quoted = !quoted
-                '#' -> if (!quoted) return raw.take(i)
+            val c = raw[i]
+            when {
+                quote == null -> if (c == '#') return raw.take(i) else if (c == '"' || c == '\'') quote = c
+                c == '\\' && quote == '"' -> i++
+                c == quote -> quote = null
             }
             i++
         }
@@ -113,6 +114,8 @@ object ServicesToml {
     private fun string(raw: String?): String? {
         if (raw == null) return null
         val s = raw.trim()
+        // A literal string of TOML: no escapes.
+        if (s.startsWith("'")) return s.drop(1).removeSuffix("'")
         if (!s.startsWith("\"")) return s.ifBlank { null }
         val body = s.removePrefix("\"").let { if (it.endsWith("\"")) it.dropLast(1) else it }
         return unescape(body)
@@ -165,16 +168,16 @@ object ServicesToml {
     private fun splitTop(s: String): List<String> {
         val out = mutableListOf<String>()
         var depth = 0
-        var quoted = false
+        var quote: Char? = null
         var escaped = false
         var start = 0
         for (i in s.indices) {
             val c = s[i]
             when {
-                quoted && escaped -> escaped = false
-                quoted && c == '\\' -> escaped = true
-                c == '"' -> quoted = !quoted
-                quoted -> {}
+                escaped -> escaped = false
+                quote == '"' && c == '\\' -> escaped = true
+                quote != null -> if (c == quote) quote = null
+                c == '"' || c == '\'' -> quote = c
                 c == '{' -> depth++
                 c == '}' -> depth--
                 c == ',' && depth == 0 -> { out += s.substring(start, i); start = i + 1 }
@@ -264,6 +267,21 @@ object ServicesToml {
         while (from > 0 && lines[from - 1].isBlank()) from--
         repeat(end - from) { lines.removeAt(from) }
         return lines.joinToString("\n").trimEnd() + "\n"
+    }
+}
+
+/**
+ * Writes [text] to a temp file next to [f], then renames it over [f]: a full disk or a killed app leaves the old file whole.
+ * A link stays a link: the file that it names gets the text.
+ */
+internal fun replaceFile(f: File, text: String) {
+    val real = f.canonicalFile
+    val tmp = File.createTempFile(real.name, ".tmp", real.parentFile)
+    try {
+        tmp.writeText(text)
+        if (!tmp.renameTo(real)) throw java.io.IOException("The rename to $real failed.")
+    } finally {
+        tmp.delete()
     }
 }
 
@@ -583,7 +601,7 @@ class Services(private val context: Context, private val userland: Userland) {
     fun remove(id: String) {
         stop(id)
         val text = read() ?: return
-        write(ServicesToml.remove(text, id))
+        if (!write(ServicesToml.remove(text, id))) return
         logFile(id).delete()
         File(logFile(id).path + ".1").delete()
         lanes.remove(id)?.shutdown()
@@ -600,11 +618,18 @@ class Services(private val context: Context, private val userland: Userland) {
         return Logs.tryLog("Services", "read of ${f.path}") { f.readText() }
     }
 
-    private fun write(text: String) {
-        val f = file()
-        f.parentFile?.mkdirs()
-        f.writeText(if (text.endsWith("\n")) text else "$text\n")
-        mtime = f.lastModified()
+    /** False, and a note on screen, when the file did not save. The old file stays whole then. */
+    private fun write(text: String): Boolean {
+        val ok = Logs.tryLog("Services", "write of services.toml") {
+            val f = file()
+            f.parentFile?.mkdirs()
+            replaceFile(f, if (text.endsWith("\n")) text else "$text\n")
+            mtime = f.lastModified()
+        } != null
+        if (!ok) android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(context, "services.toml did not save. Check the free space.", android.widget.Toast.LENGTH_LONG).show()
+        }
+        return ok
     }
 
     /** When each running service started to run, for its uptime on the screen. */

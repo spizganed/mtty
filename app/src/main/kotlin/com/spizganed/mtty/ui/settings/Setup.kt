@@ -80,7 +80,8 @@ fun SetupScreen(userland: Userland, onInstall: (Distro, Set<String>) -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
     var step by remember { mutableStateOf(guideStep(prefs)) }
-    var distro by remember { mutableStateOf(Distro.RECOMMENDED) }
+    // The pick is saved: after Android stops the app, the install goes on with it, not with the default.
+    var distro by remember { mutableStateOf(Distro.entries.firstOrNull { it.name == prefs.getString(FIRST_START_DISTRO, null) } ?: Distro.RECOMMENDED) }
     val failed = steps.any { it.state == Step.State.Failed } && !running
     fun go(to: GuideStep) { step = to; saveGuideStep(prefs, to) }
     // The app started again in the middle of the guide: the install goes on too.
@@ -98,8 +99,10 @@ fun SetupScreen(userland: Userland, onInstall: (Distro, Set<String>) -> Unit) {
             val now = steps.firstOrNull { it.state == Step.State.Running }
             UiSwapText(if (failed) "The install stopped. Finish the questions, then try again." else "Setting up in the background" + (now?.let { ": ${it.name}" } ?: ""), UiTokens.footnote, if (failed) MaterialTheme.colorScheme.error else uiPaletteOf().secondary)
         }),
-    ) { s -> if (s == GuideStep.Hello) Hello(distro, need, free, running) { distro = it } else GuideQuestion(s) }
+    ) { s -> if (s == GuideStep.Hello) Hello(distro, need, free, running) { distro = it; prefs.edit().putString(FIRST_START_DISTRO, it.name).apply() } else GuideQuestion(s) }
 }
+
+private const val FIRST_START_DISTRO = "first_start_distro"
 
 /** A setup page: black, in the safe area, the content scrolls, the main action is at the bottom. */
 @Composable

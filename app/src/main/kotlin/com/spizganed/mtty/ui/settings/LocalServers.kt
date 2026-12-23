@@ -44,6 +44,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,6 +102,21 @@ private fun chatTexts(items: List<ChatItem>): Sequence<String> = items.asSequenc
     }
 }
 
+/**
+ * Runs [tick] now and every [everyMs] while the app is in front, and starts again when a key changes. A loop in a plain
+ * LaunchedEffect goes on in the background.
+ */
+@Composable
+internal fun PollWhileResumed(vararg keys: Any?, everyMs: Long, tick: suspend () -> Unit) {
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val run by rememberUpdatedState(tick)
+    LaunchedEffect(owner, *keys) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) { run(); delay(everyMs) }
+        }
+    }
+}
+
 private suspend fun reachable(port: Int): Boolean = withContext(Dispatchers.IO) {
     runCatching { Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 300); true } }.getOrDefault(false)
 }
@@ -123,11 +141,8 @@ fun rememberLocalServers(items: List<ChatItem>): List<LocalServerEntry> {
     val registered = list.filter { (it.port ?: 0) > 0 && !it.feature && it.error == null }
     val ports = (chat.keys + registered.mapNotNull { it.port }).toSortedSet().toList()
     var up by remember { mutableStateOf<Map<Int, Boolean>>(emptyMap()) }
-    LaunchedEffect(ports) {
-        while (true) {
-            up = coroutineScope { ports.map { p -> async { p to reachable(p) } }.awaitAll().toMap() }
-            delay(4000)
-        }
+    PollWhileResumed(ports, everyMs = 4000) {
+        up = coroutineScope { ports.map { p -> async { p to reachable(p) } }.awaitAll().toMap() }
     }
     return ports.mapNotNull { port ->
         val svc = registered.firstOrNull { it.port == port }

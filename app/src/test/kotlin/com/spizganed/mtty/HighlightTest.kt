@@ -24,6 +24,11 @@ class HighlightTest {
         assertTrue(k.entries.any { it.value == SyntaxKind.Comment && it.key.contains("note") })
     }
 
+    @Test fun aVeryLongStringKeepsItsColour() {
+        val long = "\"" + "a".repeat(200_000) + "\""
+        assertEquals(SyntaxKind.String, syntaxSpans("{\"k\": $long}", "json").last().kind)
+    }
+
     @Test fun moreLanguagesThanBefore() {
         listOf("rs" to "fn main() {}", "py" to "def f(): pass", "swift" to "func f() {}", "php" to "<?php function f() {}", "dart" to "void main() {}")
             .forEach { (ext, code) -> assertTrue("$ext has a keyword", syntaxSpans(code, ext).any { it.kind == SyntaxKind.Keyword }) }

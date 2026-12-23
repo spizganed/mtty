@@ -75,11 +75,15 @@ internal object BackupJob {
 
     val state = MutableStateFlow(State())
     @Volatile private var cancel = false
+    @Volatile private var process: Process? = null
+    private var app: App? = null
 
     /** Runs [work] in the app scope. [work] reports progress with [progress]. False when a job runs already. */
     fun start(app: App, label: String, canCancel: Boolean = false, work: suspend () -> String): Boolean {
         if (state.value.busy) return false
         cancel = false
+        process = null
+        this.app = app
         state.value = State(busy = true, text = label, canCancel = canCancel)
         app.scope.launch {
             state.value = try {
@@ -97,7 +101,16 @@ internal object BackupJob {
         state.update { it.copy(text = text) }
     }
 
-    fun cancel() { cancel = true }
+    /** The program that the job runs now (rclone): a cancel ends it. A flag alone waits for its next line, and leaves it running. */
+    fun started(p: Process) { process = p; if (cancel) kill() }
+
+    fun cancel() { cancel = true; kill() }
+
+    private fun kill() {
+        val a = app ?: return
+        val p = process ?: return
+        a.scope.launch(Dispatchers.IO) { a.userland.killTree(p) }
+    }
 }
 
 /** A time for the screen: "Today 14:03", "Yesterday 09:12" or "23 Nov 14:03". */
@@ -252,7 +265,7 @@ internal fun BackupSettings() {
 
     UiGroup(header = "Nightly", footer = "A small file with settings, chats and unpushed work, in the same folder, while the phone charges. No logins and no keys. The newest ${SmallBackup.KEEP} stay.") {
         row {
-            UiToggleRow("Nightly backup", if (lastSmall > 0) "Last ${backupTime(lastSmall)}" else null, small == SmallBackup.Mode.Auto, icon = Icons.Rounded.NightsStay, enabled = canWrite) { on ->
+            UiToggleRow("Nightly backup", if (lastSmall > 0) "Last ${backupTime(lastSmall)}" else null, small == SmallBackup.Mode.Auto, icon = Icons.Rounded.NightsStay, enabled = canWrite || small == SmallBackup.Mode.Auto) { on ->
                 small = if (on) SmallBackup.Mode.Auto else SmallBackup.Mode.Manual; SmallBackup.setMode(context, small)
             }
         }
@@ -289,7 +302,7 @@ internal fun BackupSettings() {
             }
             row { UiToggleRow("Sync Repos", "~/projects without .git/objects/tmp, build, node_modules and .venv*.", cloudRepos, icon = Icons.Rounded.Folder, enabled = !job.busy) { cloudRepos = it; CloudBackup.setRepos(context, it) } }
             row {
-                UiToggleRow("Auto Backup Overnight", "Wi-Fi and charging.${if (lastCloud > 0) " Last ${backupTime(lastCloud)}." else ""}", cloudAuto, icon = Icons.Rounded.NightsStay, enabled = remote != null) {
+                UiToggleRow("Auto Backup Overnight", "Wi-Fi and charging.${if (lastCloud > 0) " Last ${backupTime(lastCloud)}." else ""}", cloudAuto, icon = Icons.Rounded.NightsStay, enabled = remote != null || cloudAuto) {
                     cloudAuto = it; CloudBackup.schedule(context, it)
                 }
             }

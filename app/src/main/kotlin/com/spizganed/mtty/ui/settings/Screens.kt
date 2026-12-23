@@ -646,12 +646,9 @@ internal fun TailscaleSettings(embedded: Boolean = false) {
         context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(label, text))
         view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
     }
-    LaunchedEffect(wanted, installedNow) {
-        while (true) {
-            status = if (wanted && installedNow) userland.tailscaleStatus() else null
-            if (status?.state == "Running") loginUrl = null
-            kotlinx.coroutines.delay(3000)
-        }
+    PollWhileResumed(wanted, installedNow, everyMs = 3000) {
+        status = if (wanted && installedNow) userland.tailscaleStatus() else null
+        if (status?.state == "Running") loginUrl = null
     }
     val I = androidx.compose.material.icons.Icons.Rounded
     if (distro == null) { UiNote("Install a Linux system first."); return }

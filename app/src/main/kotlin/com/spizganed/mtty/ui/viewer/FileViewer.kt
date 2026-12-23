@@ -155,6 +155,13 @@ internal val IMAGE_EXT = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
 /** Ours: the largest file that the editor opens. A bigger one stays read only: one text field with more text is slow. */
 private const val EDIT_MAX = 256 * 1024
 
+/** Ours: a longer Markdown file opens as source: the rendered page lays out all of it at once. */
+private const val RENDER_MAX = 200 * 1024
+
+/** Ours: the most characters of one line that show: with no wrap ([monoWidth] ends at 4000), and with wrap. */
+private const val LINE_MAX = 3900
+private const val WRAP_LINE_MAX = 20_000
+
 /** Ours: a pause in typing this long starts a new undo step. */
 private const val UNDO_PAUSE_MS = 800L
 
@@ -189,14 +196,19 @@ internal fun sizeText(bytes: Long) = when {
     else -> "${bytes / (1024 * 1024)} MB"
 }
 
+/** Copies [text], with a tick. A text over the size limit of Android gives a note, not a crash. */
+private fun copyText(view: android.view.View, label: String, text: String): Boolean {
+    val ok = runCatching { view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text)) }.isSuccess
+    if (ok) view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+    else android.widget.Toast.makeText(view.context, "The text is too long for the clipboard.", android.widget.Toast.LENGTH_LONG).show()
+    return ok
+}
+
 /** A text button that copies [text] to the clipboard. */
 @Composable
 internal fun CopyText(label: String, text: String, wide: Boolean = false) {
     val view = LocalView.current
-    val copy: () -> Unit = {
-        view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
-        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-    }
+    val copy: () -> Unit = { copyText(view, label, text) }
     UiButton(label, if (wide) Modifier.fillMaxWidth() else Modifier, icon = Icons.Rounded.ContentCopy, onClick = copy)
 }
 
@@ -225,16 +237,13 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
     val view = LocalView.current
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
-    fun copy(label: String, text: String) {
-        view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
-        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-    }
+    fun copy(label: String, text: String) = copyText(view, label, text)
     val ext = f.path.substringAfterLast('.', "").lowercase()
     val image = ext in IMAGE_EXT
     val markdown = ext in setOf("md", "markdown")
     val pretty = remember(f.text) { if (ext == "json" && !f.truncated) DiffText.prettyJson(f.text) else null }
     // A link to a line opens the source: the line numbers count the lines of the file, not of a pretty or rendered view.
-    var mode by remember(f.path) { mutableStateOf(if (startLine != null) ViewMode.Code else if (markdown) ViewMode.Rendered else if (pretty != null) ViewMode.Pretty else ViewMode.Code) }
+    var mode by remember(f.path) { mutableStateOf(if (startLine != null) ViewMode.Code else if (markdown && f.text.length <= RENDER_MAX) ViewMode.Rendered else if (pretty != null) ViewMode.Pretty else ViewMode.Code) }
     var wrap by remember { mutableStateOf(prefs.getBoolean("files_wrap", true)) }
     var codeSize by remember { mutableFloatStateOf(prefs.getFloat(PREF_FONT, ZOOM_RANGE.start).coerceIn(ZOOM_RANGE)) }
     var finding by remember(f.path) { mutableStateOf(false) }
@@ -243,7 +252,9 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
     var hit by remember(f.path) { mutableIntStateOf(0) }
     var goTo by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    var editing by remember(f.path) { mutableStateOf(false) }
+    // Edits that another screen covered come back.
+    val kept = remember(f.path) { mttyd.viewer.drafts[f.path]?.takeIf { it.value.text != f.text } }
+    var editing by remember(f.path) { mutableStateOf(kept != null) }
     // A line range picked by taps on the line numbers: the first tap picks a line, a second tap ends the range there.
     // A long press starts a new range. A link "file:42" opens with line 42 picked; the list scrolls to it.
     var rangeStart by remember(f.path) { mutableStateOf<Int?>(startLine?.let { it - 1 }) }
@@ -278,17 +289,24 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
     }
 
     // The editor: its state lives here, so the bar can stay while the body changes.
-    var value by remember(f.path) { mutableStateOf(TextFieldValue("")) }
+    var value by remember(f.path) { mutableStateOf(kept?.value ?: TextFieldValue("")) }
+    // The mtime of the text that the edit started from: mttyd refuses a save over a newer file.
+    var base by remember(f.path) { mutableStateOf(kept?.mtime ?: f.mtime) }
     val undo = remember(f.path) { mutableStateListOf<TextFieldValue>() }
     val redo = remember(f.path) { mutableStateListOf<TextFieldValue>() }
     var lastEdit by remember { mutableStateOf(0L) }
     var saving by remember { mutableStateOf(false) }
     var leave by remember { mutableStateOf(false) }
+    var conflict by remember(f.path) { mutableStateOf(false) }
     val changed = editing && value.text != f.text
+    LaunchedEffect(f.path, editing, value.text) {
+        if (editing && value.text != f.text) mttyd.viewer.drafts[f.path] = FileDraft(value, base) else mttyd.viewer.drafts.remove(f.path)
+    }
     val saveError by mttyd.viewer.saveError.collectAsState()
     val saved by mttyd.viewer.saved.collectAsState()
     fun startEdit() {
-        value = TextFieldValue(f.text); undo.clear(); redo.clear(); saving = false
+        value = TextFieldValue(f.text); undo.clear(); redo.clear(); saving = false; base = f.mtime
+        mode = ViewMode.Code; rangeStart = null; rangeEnd = null
         mttyd.viewer.saveError.value = null; mttyd.viewer.saved.value = null
         editing = true
     }
@@ -309,10 +327,20 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
             editing = false
         }
     }
-    LaunchedEffect(saveError) { if (saveError != null) saving = false }
+    LaunchedEffect(saveError) {
+        if (saveError != null) saving = false
+        // The words of mttyd (`settings/files.rs`) for a file that changed on disk.
+        conflict = saveError?.startsWith("The file changed") == true
+    }
+    fun save(force: Boolean) {
+        saving = true
+        mttyd.viewer.saveError.value = null
+        // mtime 0 skips the check too: an mttyd without "force" still overwrites.
+        mttyd.send("save", "path" to f.path, "text" to value.text, "mtime" to if (force) 0L else base, *(if (force) arrayOf("force" to true) else emptyArray()))
+    }
     BackHandler(enabled = editing) { if (changed) leave = true else editing = false }
     // Not UTF-8: a save would write a replacement mark for each bad byte. Such a file stays read only.
-    val canEditThis = !f.binary && !f.truncated && f.utf8 && f.size <= EDIT_MAX && mode == ViewMode.Code
+    val canEditThis = !f.binary && !f.truncated && f.utf8 && f.size <= EDIT_MAX
 
     val fade = UiMotion.fade<Float>()
     UiFrame(
@@ -329,9 +357,14 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
                         UiIconButton(Icons.AutoMirrored.Rounded.Undo, "Undo", { undo.removeLastOrNull()?.let { redo += value; value = it } })
                         UiIconButton(Icons.AutoMirrored.Rounded.Redo, "Redo", { redo.removeLastOrNull()?.let { undo += value; value = it } })
                         UiReveal(saving) { UiSpinner() }
-                        UiButton("Save", prominent = true, enabled = changed && !saving) { saving = true; mttyd.viewer.saveError.value = null; mttyd.send("save", "path" to f.path, "text" to value.text, "mtime" to f.mtime) }
+                        UiButton("Save", prominent = true, enabled = changed && !saving) { save(force = false) }
                     } else {
-                        if (!f.binary) UiIconButton(Icons.Rounded.Search, if (finding) "Close find" else "Find in the file", { finding = !finding; if (!finding) query = "" })
+                        if (!f.binary) UiIconButton(Icons.Rounded.Search, if (finding) "Close find" else "Find in the file", {
+                            finding = !finding
+                            if (!finding) query = ""
+                            // The hits are lines of the source: a rendered page cannot show them.
+                            else if (mode == ViewMode.Rendered) { anchor = anchorNow(); mode = ViewMode.Code }
+                        })
                         Box {
                             UiIconButton(Icons.Rounded.MoreVert, "More actions", { menu = true })
                             UiDropdownMenu(menu, { menu = false }) {
@@ -368,6 +401,7 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
                     anchor = anchorNow()
                     mode = if (it == "Source") ViewMode.Code else if (markdown) ViewMode.Rendered else ViewMode.Pretty
                     query = ""
+                    if (mode == ViewMode.Rendered) finding = false
                     rangeStart = null; rangeEnd = null // the lines of another view are other lines
                 }
             }
@@ -428,7 +462,11 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
                     ) {
                         Text(label, Modifier.weight(1f), style = UiTokens.subhead, color = p.label)
                         UiButton("Copy") { copy("Lines", text) }
-                        if (ask != null) UiButton("Ask", prominent = true) { ask("About ${shortPath(f.path)}:${r.first + 1}${if (r.last != r.first) "-${r.last + 1}" else ""}\n```\n$text\n```\n") }
+                        if (ask != null) UiButton("Ask", prominent = true) {
+                            // The lines of the pretty view are not the lines of the file: no numbers then.
+                            val at = if (mode == ViewMode.Pretty) "" else ":${r.first + 1}${if (r.last != r.first) "-${r.last + 1}" else ""}"
+                            ask("About ${shortPath(f.path)}$at\n```\n$text\n```\n")
+                        }
                         UiIconButton(Icons.Rounded.Close, "Clear the lines", { rangeStart = null; rangeEnd = null })
                     }
                 }
@@ -443,6 +481,18 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
         { leave = false }, title = { Text("Discard Changes?") }, text = { Text("Your edits of ${f.path.substringAfterLast('/')} are not saved.") },
         confirm = { UiAlertButton("Discard", destructive = true) { leave = false; editing = false } },
         dismiss = { UiAlertButton("Keep Editing") { leave = false } },
+    )
+    if (conflict && editing) UiAlert(
+        { conflict = false }, title = { Text("The File Changed") },
+        text = { Text("${f.path.substringAfterLast('/')} changed on disk after you opened it. Overwrite saves your text over it. Copy and Reload keeps your text on the clipboard and shows the new file.") },
+        confirm = { UiAlertButton("Overwrite", destructive = true) { conflict = false; save(force = true) } },
+        dismiss = {
+            UiAlertButton("Copy and Reload") {
+                conflict = false
+                // The edits stay when the clipboard did not take them.
+                if (copy("My text", value.text)) { editing = false; mttyd.viewer.saveError.value = null; mttyd.send("cat", "path" to f.path) }
+            }
+        },
     )
     LaunchedEffect(rangeStart) { rangeStart?.takeIf { rangeEnd == null }?.let { s -> if (list.layoutInfo.visibleItemsInfo.none { it.index == s }) list.centerOn(s.coerceIn(0, (lines.size - 1).coerceAtLeast(0))) } }
 }
@@ -529,7 +579,10 @@ private fun CodeLines(
             SelectionContainer {
                 LazyColumn(Modifier.fillMaxSize(), state = list) {
                     items(lines.size, key = { it }) { i ->
-                        val line = lines[i]
+                        val full = lines[i]
+                        // A huge line in one Text freezes the screen, and with no wrap its end is out of reach. Copy gives all of it.
+                        val cap = if (wrap) WRAP_LINE_MAX else LINE_MAX
+                        val line = if (full.length <= cap) full else remember(full, cap) { full.take(cap) + " … ${full.length - cap} more characters" }
                         val marks = byLine[i]
                         val text = remember(line, spans, colors, marks, hit) {
                             val coloured = styled(line, spans.getOrElse(i) { emptyList() }, colors)

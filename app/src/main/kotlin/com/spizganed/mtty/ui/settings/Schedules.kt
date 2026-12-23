@@ -99,6 +99,7 @@ fun SchedulesSettings(mttyd: Mttyd) {
     LaunchedEffect(Unit) { mttyd.send("schedules"); mttyd.agentSetup.refreshAgents() }
     var editing by rememberSaveable(stateSaver = DraftSaver) { mutableStateOf<Schedule?>(null) }
     var menu by remember { mutableStateOf<String?>(null) }
+    var removing by remember { mutableStateOf<Schedule?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     // The answer comes from a system screen: read it again while this page shows.
     var exact by remember { mutableStateOf(ScheduleAlarm.exact(context)) }
@@ -107,6 +108,13 @@ fun SchedulesSettings(mttyd: Mttyd) {
         // Allowed now: set the alarm again, as an exact one.
         if (now && !exact) Schedules.list.value?.let { ScheduleAlarm.arm(context, it) }
         exact = now
+    }
+    removing?.let { s ->
+        AlertDialog(
+            onDismissRequest = { removing = null }, title = { Text("Remove ${s.name.ifBlank { "This Chat" }}?") }, text = { Text("Its prompt and times are deleted.") },
+            confirmButton = { UiAlertButton("Remove", destructive = true) { removing = null; mttyd.send("schedule-remove", "id" to s.id) } },
+            dismissButton = { UiAlertButton("Cancel") { removing = null } },
+        )
     }
     val installed = agents.filter { it.installed }
     // The editor is a sub-page: it slides in over the list, and the list slides back when it closes.
@@ -150,7 +158,7 @@ fun SchedulesSettings(mttyd: Mttyd) {
                         UiDropdownMenu(menu == s.id, { menu = null }) {
                             UiMenuItem("Run Now", Icons.Rounded.PlayArrow) { menu = null; mttyd.send("schedule-run", "id" to s.id) }
                             UiMenuItem("Edit…", Icons.Rounded.Edit) { menu = null; editing = s }
-                            UiMenuItem("Remove", Icons.Rounded.Delete, destructive = true) { menu = null; mttyd.send("schedule-remove", "id" to s.id) }
+                            UiMenuItem("Remove", Icons.Rounded.Delete, destructive = true) { menu = null; removing = s }
                         }
                     }
                 }
