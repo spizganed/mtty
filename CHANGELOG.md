@@ -4,7 +4,7 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
-## Next
+## 3.1.0
 
 New
 - Tables in a chat are easier to read: they fill the width, and a wide one scrolls sideways while its first column stays in place.
