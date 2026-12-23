@@ -316,6 +316,9 @@ struct B {
     err_tail: RefCell<String>,
     exit: watch::Sender<Option<i32>>,
     kill: Notify,
+    /// How many turns ended, and how long a Stop may take.
+    settled: Cell<u64>,
+    stop_limit: Duration,
 }
 
 impl B {
@@ -503,9 +506,6 @@ impl B {
         }
         match self.call("prompt", f).await {
             Ok(r) => {
-                if r["disposition"] == "started" {
-                    self.st.borrow_mut().started = true;
-                }
                 // A prompt that an extension handled starts no run: the turn ends here.
                 if r["disposition"] == "handled" && !running {
                     self.done();
@@ -518,10 +518,31 @@ impl B {
         }
     }
 
+    /// Stop. An extension that waits for a dialog would keep the turn open, so each dialog gets its answer first. A pi that does not
+    /// end the turn in time is ended, as an agent over ACP is: else the chat works for ever.
+    fn stop(self: &Rc<Self>) {
+        for (id, req) in self.dialogs.borrow_mut().drain(..) {
+            let _ = self.pi_tx.send(ui_answer(&req, &Value::Null).to_string());
+            self.out(json!({ "type": "control_cancel_request", "request_id": id }));
+        }
+        drop(self.request("abort", json!({})));
+        let (me, turn) = (Rc::clone(self), self.settled.get());
+        spawn_local(async move {
+            tokio::time::sleep(me.stop_limit).await;
+            let runs = { let st = me.st.borrow(); st.busy || st.started };
+            if runs && me.settled.get() == turn {
+                { let mut st = me.st.borrow_mut(); st.busy = false; st.started = false; }
+                let who = me.st.borrow().who.clone();
+                me.out(json!({ "type": "result", "subtype": "error", "is_error": true, "stop_reason": "cancelled", "result": format!("{who} did not stop, so mtty ended it. Send a message to go on.") }));
+                me.kill.notify_one();
+            }
+        });
+    }
+
     fn control(self: &Rc<Self>, m: &Value) {
         let r = &m["request"];
         match r["subtype"].as_str().unwrap_or("") {
-            "interrupt" => drop(self.request("abort", json!({}))),
+            "interrupt" => self.stop(),
             "set_model" if truthy(&r["model"]) => {
                 if let Some((provider, model_id)) = model_ref(&jstr(&r["model"])) {
                     let rx = self.request("set_model", json!({ "provider": provider, "modelId": model_id }));
@@ -603,6 +624,10 @@ impl B {
         match e["type"].as_str().unwrap_or("") {
             "response" => {
                 let Some(p) = e["id"].as_str().filter(|s| !s.is_empty()).and_then(|id| self.pending.borrow_mut().remove(id)) else { return };
+                // Here and not where the answer is awaited: a fast turn has settled by then, and the mark would stay for ever.
+                if e["success"] == true && e["data"]["disposition"] == "started" {
+                    self.st.borrow_mut().started = true;
+                }
                 let r = if e["success"] == true {
                     Ok(e["data"].clone())
                 } else if truthy(&e["error"]) {
@@ -624,6 +649,7 @@ impl B {
             "thinking_level_changed" if truthy(&e["level"]) => self.st.borrow_mut().level = Some(jstr(&e["level"])),
             "agent_settled" => {
                 self.st.borrow_mut().started = false;
+                self.settled.set(self.settled.get() + 1);
                 for (id, _) in self.dialogs.borrow_mut().drain(..) {
                     self.out(json!({ "type": "control_cancel_request", "request_id": id }));
                 }
@@ -678,6 +704,7 @@ pub async fn main(vars: HashMap<String, String>, io: Io) -> i32 {
         seq: Cell::new(0), pending: RefCell::new(HashMap::new()), dialogs: RefCell::new(IndexMap::new()),
         notes: var("MTTY_TRANSCRIPT_DIR").map(PathBuf::from), ready: Cell::new(false), failed: Cell::new(false),
         backlog: RefCell::new(vec![]), err_tail: RefCell::new(String::new()), exit: exit_tx, kill: Notify::new(),
+        settled: Cell::new(0), stop_limit: Duration::from_millis(var("MTTY_PI_STOP_MS").and_then(|v| v.parse().ok()).unwrap_or(10_000)),
     });
 
     let mut stdin = child.stdin.take().expect("piped");

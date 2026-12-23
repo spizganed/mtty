@@ -219,6 +219,33 @@ fn the_pi_bridge_a_dialog_of_an_extension_a_stop_a_steer_and_a_failed_turn() {
 }
 
 #[test]
+fn a_fast_turn_is_over_and_a_stop_answers_dialogs_and_ends_a_deaf_pi() {
+    block(async {
+        let b = start(&[("MTTY_PI_STOP_MS", "300")]);
+        b.wait(|m| m["subtype"] == "init").await;
+        b.user("one", vec![]);
+        b.wait(|m| m["type"] == "result").await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let n = b.len();
+        b.user("two", vec![]);
+        b.wait_from(n, |m| m["type"] == "result").await;
+        assert!(!b.err().contains("steer"), "a message to an idle pi is no steer: {}", b.err());
+        let n = b.len();
+        b.user("ask me", vec![]);
+        b.wait_from(n, |m| m["type"] == "control_request").await;
+        b.put(json!({ "type": "control_request", "request_id": "s1", "request": { "subtype": "interrupt" } }));
+        b.wait_from(n, |m| m["type"] == "result").await;
+        assert!(b.err().contains(r#""cancelled":true"#), "{}", b.err());
+        let n = b.len();
+        b.user("wait, deaf one", vec![]);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        b.put(json!({ "type": "control_request", "request_id": "s2", "request": { "subtype": "interrupt" } }));
+        let r = b.wait_from(n, |m| m["type"] == "result").await;
+        assert!(jstr(&r["result"]).contains("did not stop"), "{r}");
+    });
+}
+
+#[test]
 fn the_pi_bridge_a_pi_that_hangs_at_the_start_ends_with_its_error_text() {
     block(async {
         // The start window must hold a node start of the fake pi under a full parallel test run on a phone.

@@ -30,7 +30,7 @@ if (!process.env.FAKE_PI_HANG) process.stdin.on('data', d => {
     else if (m.type === 'set_thinking_level') { level = m.level; ok(m); w({ type: 'thinking_level_changed', level }); }
     else if (m.type === 'new_session') { session = 's2'; ok(m, { cancelled: false }); }
     else if (m.type === 'get_available_models') ok(m, { models: [model, { id: 'm2', provider: 'prov' }] });
-    else if (m.type === 'abort') { ok(m); if (turn) settle(true); }
+    else if (m.type === 'abort') { ok(m); if (turn && !turn.includes('deaf')) settle(true); }
     else if (m.type === 'extension_ui_response' && uiAsk) { const v = m.value ?? (m.confirmed ? 'yes' : 'cancelled'); uiAsk = null; reply(`picked ${v}`); settle(); }
     else if (m.type === 'prompt') {
       if (turn && m.streamingBehavior !== 'steer') { w({ id: m.id, type: 'response', command: 'prompt', success: false, error: 'busy' }); continue; }
