@@ -68,7 +68,7 @@ object Backup {
         try {
             // toybox tar keeps no xattrs: the stored owners of fastroot go into a list in each system.
             for (d in Distro.entries) File(dir, d.name.lowercase()).takeIf { it.isDirectory }?.let { Owners.save(it) }
-            val skip = mutableListOf("./shm")
+            val skip = mutableListOf("./shm", "./restore-unfinished")
             skip += downloads()
             for (d in Distro.entries) {
                 if (!File(dir, d.name.lowercase()).isDirectory) continue
@@ -167,13 +167,23 @@ object Backup {
             check(tar, dir) { if (full && it.parentFile == dir && STEP_MARK.matches(it.name)) marks += it }
         }
         beforeWrite()
+        // Android can end the app while it writes. The mark stays then, and the next start says so ([unfinished]).
+        val mark = unfinishedMark(context).apply { createNewFile() }
         return write {
             open().use { input ->
                 val (tar, full) = unpacked(Counting.reader(input) { progress("Restoring", it) }, passphrase)
                 writeAll(context, tar, full, folder(full), marks)
-            }
+            }.also { mark.delete() }
         }
     }
+
+    /** The Settings page of the backup, by its name there. */
+    const val PAGE = "Backup"
+
+    private fun unfinishedMark(context: Context) = File(context.filesDir, "restore-unfinished")
+
+    /** True when the last restore stopped while it wrote: old and new files are mixed until a restore runs to its end. */
+    fun unfinished(context: Context) = unfinishedMark(context).exists()
 
     /** The tar in the backup file [input], and true for a full backup or false for an old home backup. */
     private fun unpacked(input: InputStream, passphrase: CharArray): Pair<InputStream, Boolean> {

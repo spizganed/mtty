@@ -163,8 +163,8 @@ internal const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 
 internal object Motion {
     const val PRESS = 100
-    const val SMALL = 180
-    const val SCREEN = 250
+    const val SMALL = 140
+    const val SCREEN = 200
     const val FADE_IN = 220 // a new character of a streaming reply
     const val REVEAL_CPS = 80 // the steady pace of a streaming reply, in characters a second
     const val REVEAL_LAG = 300 // a reply that falls behind speeds up: it is never more than about this many ms behind
@@ -268,6 +268,7 @@ class MainActivity : ComponentActivity() {
         this.term = term
         val hidden = HiddenModels(prefs)
         val launch = LaunchPrefs(prefs)
+        if (savedInstanceState == null && Backup.unfinished(this)) wantSettings = Backup.PAGE
         openFrom(intent)
         setContent {
             MeowTheme { NoTestKeyboard { androidx.compose.runtime.CompositionLocalProvider(LocalSwitchMemory provides app.mainWindow.switch) {

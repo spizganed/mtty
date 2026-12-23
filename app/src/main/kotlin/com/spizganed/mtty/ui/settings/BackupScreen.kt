@@ -230,6 +230,7 @@ internal fun BackupSettings() {
     val p = uiPaletteOf()
 
     // The status group: the last backup and the main action. A running job shows its progress here.
+    val unfinished = remember(job) { Backup.unfinished(context) }
     UiGroup(footer = "One file with everything of the app: the Linux systems, projects, chats, logins and settings. A new phone restores it with no download.") {
         row {
             UiRow(
@@ -245,6 +246,8 @@ internal fun BackupSettings() {
         } else {
             row { UiActionRow("Back Up Now", icon = Icons.Rounded.Save, enabled = distro != null) { start() } }
         }
+        if (!job.busy && !userland.halted && unfinished)
+            row { UiRow("The last restore did not finish", icon = Icons.Rounded.ErrorOutline, detail = "Old and new files are mixed. Restore the backup again.") }
         // After a restore, also after one that failed while it wrote.
         if (!job.busy && userland.halted) {
             row { UiActionRow("Restart App", icon = Icons.Rounded.RestartAlt) { restartApp(context) } }
