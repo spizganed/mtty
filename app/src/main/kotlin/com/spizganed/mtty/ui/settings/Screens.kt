@@ -230,6 +230,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Mcp("MCP servers", Icons.Rounded.Dns), McpServer("MCP server", Icons.Rounded.Dns), AgentConfig("CLI settings", Icons.Rounded.Settings),
     ChatsHub("Chats and alerts", Icons.Rounded.Forum), FilesHub("Files and backup", Icons.Rounded.Folder), RemoteHub("Servers and remote access", Icons.Rounded.Dns),
     Advanced("Advanced", Icons.Rounded.Build), Space("Free up space", Icons.Rounded.DeleteSweep),
+    OpenCodeProvider("Custom provider", Icons.Rounded.Key),
 }
 
 /** One setting that a group page lists and the search finds. [words]: what else a person may type for it. */
@@ -305,6 +306,7 @@ fun SettingsScreen(
     var agentId by rememberSaveable { mutableStateOf<String?>(null) }
     var skillPath by rememberSaveable { mutableStateOf<String?>(null) } // the SKILL.md of the Skill page
     var mcpName by rememberSaveable { mutableStateOf("") } // the MCP server of the McpServer page; "" adds one
+    var ocProviderId by rememberSaveable { mutableStateOf("") } // the custom OpenCode provider; "" adds one
     // The Models page from an agent page shows only the models of that agent. From Settings it shows all agents.
     var modelsOf by rememberSaveable { mutableStateOf<String?>(null) }
     fun back() {
@@ -330,7 +332,7 @@ fun SettingsScreen(
         SettingsEntry(group, title, detail, to.icon, words, value) { if (page == group) openFrom(group, to) else { forward = true; page = to } }
     val entries = buildList {
         add(entry(SettingsPage.Appearance, SettingsPage.Appearance, "Look", "Theme, colours, text size, how much to show", "appearance theme dark oled black light accent corners font blur motion simple detailed bottom bar effort bubbles"))
-        add(entry(SettingsPage.Agents, SettingsPage.Agents, "Agents and accounts", "Install, sign in, models, tools", "claude codex opencode pi hermes antigravity cursor grok deepseek account key login model skills mcp helper"))
+        add(entry(SettingsPage.Agents, SettingsPage.Agents, "Agents and accounts", "Install, sign in, models, tools", "claude codex opencode pi hermes antigravity cursor grok deepseek account key login model skills mcp helper byok provider api openrouter"))
         add(entry(SettingsPage.ChatsHub, SettingsPage.Notifications, "Alerts and bubbles", "When mtty calls you, and chats that float", "notification sound bubble"))
         add(entry(SettingsPage.ChatsHub, SettingsPage.Schedules, "Scheduled chats", "Chats that start by themselves", "cron daily timer repeat"))
         add(entry(SettingsPage.FilesHub, SettingsPage.Backup, "Backup and restore", "Your chats, settings and files in one locked file", "export import cloud nightly", if (lastBackup > 0) backupTime(lastBackup) else "Never"))
@@ -378,10 +380,11 @@ fun SettingsScreen(
         SettingsPage.Skill -> skillName ?: "Skill"
         SettingsPage.Mcp -> "${agents.firstOrNull { it.id == agentId }?.name ?: "Agent"} MCP"
         SettingsPage.McpServer -> mcpName.ifEmpty { "Add Server" }
+        SettingsPage.OpenCodeProvider -> ocProviderId.ifEmpty { "Add Provider" }
         SettingsPage.AgentConfig -> "${agents.firstOrNull { it.id == agentId }?.name ?: "Agent"} Settings"
         else -> shown?.title ?: "Settings"
     }, { if (shown != null) back() else onBack() }, icon = shown?.icon ?: Icons.Rounded.Settings, menu = onMenu.takeIf { shown == null },
-        copy = shown != SettingsPage.Skill && shown != SettingsPage.McpServer) { // a skill or server name stays as it is written
+        copy = shown != SettingsPage.Skill && shown != SettingsPage.McpServer && shown != SettingsPage.OpenCodeProvider) { // a skill or server name stays as it is written
         Column(Modifier.padding(horizontal = UiTokens.margin).scrollFaded(if (shown == null) listScroll else pageScrolls.getOrPut(shown) { androidx.compose.foundation.ScrollState(0) }).padding(bottom = Space.xxl)) {
             when (shown) {
                 null -> {
@@ -473,7 +476,8 @@ fun SettingsScreen(
                 SettingsPage.McpServer -> agentId?.let { id -> McpEditPage(mttyd, id, mcpName) { back() } }
                 SettingsPage.AgentConfig -> agentId?.let { id -> AgentConfigPage(mttyd, id) }
                 SettingsPage.Claude -> ClaudeAccountsPanel(mttyd, claudeAccounts)
-                SettingsPage.OpenCode -> OpenCodeAccounts(mttyd)
+                SettingsPage.OpenCode -> OpenCodeAccounts(mttyd) { id -> ocProviderId = id; openFrom(SettingsPage.OpenCode, SettingsPage.OpenCodeProvider) }
+                SettingsPage.OpenCodeProvider -> OpenCodeProviderEditPage(mttyd, ocProviderId) { back() }
                 SettingsPage.Windows -> {
                     val shell by launch.shell.collectAsState()
                     if (shells.isNotEmpty()) UiGroup(header = "Shell", footer = "For your own terminal windows. Agents always use bash.") {

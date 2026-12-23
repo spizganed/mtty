@@ -11,6 +11,10 @@ decoders in `Mttyd.kt` and `StorageClient.kt`.
 | `agent-install`, `agent-remove` | `id` | Installs or removes one agent. Progress comes as `agents`. |
 | `agent-login-start` | `id`, `target`, `action` | Starts the sign-in of an agent (`agent_login` in `agents/install.rs`: Codex, Grok, Cursor, Antigravity, Hermes, Oh My Pi `pi`, pi `pimono`, OpenCode) or of a Claude Code account (`claude`, `claude_<id>`) in a terminal window, then sends `created` and `agent-login`. OpenCode takes the service as `target` and `login` or `logout` as `action`. |
 | `oc-auth-list` | | Lists the OpenCode accounts: `ocauth-list`. |
+| `oc-providers` | | Lists custom BYOK providers from `~/.config/opencode/opencode.json` (with `hasKey` from `~/.local/share/opencode/auth.json`, never returning raw keys): `oc-providers`. |
+| `oc-provider-save` | `id`, `oldId` (optional), `name`, `npm`, `baseUrl`, `apiKey` (optional), `models`: `[{ id, name }]` | Saves a custom OpenCode provider in `opencode.json` and stores `apiKey` in `auth.json` (mode 0600, leaving existing key untouched when null/empty). Clears the `opencode models` cache and answers `oc-providers`. |
+| `oc-provider-remove` | `id` | Removes a custom OpenCode provider from `opencode.json` and deletes its key from `auth.json`. Clears the `opencode models` cache and answers `oc-providers`. |
+| `oc-provider-test` | `id`, `baseUrl`, `npm`, `apiKey` (optional) | Tests `<baseUrl>/models` live (passing auth headers via `curl -K -` stdin) and discovers model IDs. Answers `oc-provider-test`. |
 | `agy-usage` | | Runs `agy -p "/usage" --output-format json` and answers `agy-usage`. Also cached for `usage-all` and live chat usage. |
 | `agy-orchestrator` | | Reads Antigravity Orchestrator `planner` and `executor` from `~/.gemini/antigravity-cli/settings.json` and answers `agy-orchestrator`. |
 | `agy-orchestrator-set` | `planner`, `executor` (optional strings) | Saves Orchestrator `planner` and/or `executor` into `~/.gemini/antigravity-cli/settings.json` and answers `agy-orchestrator`. |
@@ -35,6 +39,8 @@ decoders in `Mttyd.kt` and `StorageClient.kt`.
 | `agy-orchestrator` | `planner`, `executor`, `planners` (list of planner strings), `executors` (list of executor strings) |
 | `agent-login` | `id`, `kind` (`terminal`), `session` | Opens the sign-in terminal session in the app |
 | `ocauth-list` | `lines`: the text lines of the OpenCode accounts list |
+| `oc-providers` | `providers`: `[{ id, name, npm, baseUrl, hasKey, models: [{ id, name }] }]`, `saved` (optional id), `error` (optional) |
+| `oc-provider-test` | `id`, `ok`, `latencyMs`, `models` (discovered model IDs), `error` (optional) |
 | `storage-caches` | `items`: `{ path, label, project, bytes }`, `done`, `at` |
 | `storage-safe` | `items`: `{ id, label, detail, count, bytes }`, `done` |
 | `storage-cleaned` | `id`, `freed` (bytes) |

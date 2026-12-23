@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Add
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Arrangement
@@ -62,13 +63,14 @@ private fun copy(view: android.view.View, label: String, text: String) {
  * itself asks the questions (`opencode auth login <service>`): the shared sign-in page shows them (AgentSignIn).
  */
 @Composable
-fun OpenCodeAccounts(mttyd: Mttyd) {
+fun OpenCodeAccounts(mttyd: Mttyd, onEditProvider: (String) -> Unit = {}) {
     val accounts by mttyd.ocAuth.accounts.collectAsState()
+    val customProviders by mttyd.ocAuth.providers.collectAsState()
     var target by rememberSaveable { mutableStateOf<String?>(null) }
     var other by rememberSaveable { mutableStateOf("") }
     var signOut by rememberSaveable { mutableStateOf(false) }
     fun start(name: String, out: Boolean = false) { signOut = out; target = name }
-    LaunchedEffect(Unit) { mttyd.ocAuth.listAccounts() }
+    LaunchedEffect(Unit) { mttyd.ocAuth.listAccounts(); mttyd.ocAuth.listProviders() }
 
     // The Settings page scrolls: this column does not.
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -94,6 +96,30 @@ fun OpenCodeAccounts(mttyd: Mttyd) {
                     row { UiRow(cols.first(), copy = false, leading = brandMark(cols.first()), detail = cols.drop(1).joinToString(" · ").ifBlank { null }, trailing = { UiButton("Sign out", destructive = true, small = true) { start(cols.first(), out = true) } }) }
                 }
             }
+        }
+        UiGroup(header = "Custom providers (BYOK)", footer = "OpenAI- or Anthropic-compatible endpoints (OpenRouter, Token Harbor, Ollama, etc.). Keys stay in auth.json.") {
+            val cp = customProviders
+            when {
+                cp == null -> row { UiEnter { UiRow("Loading custom providers", trailing = { WorkingSpinner() }) } }
+                cp.error != null -> row { UiRow(cp.error, destructive = true, copy = false) }
+                cp.providers.isEmpty() -> row { UiRow("No custom providers yet", enabled = false) }
+                else -> cp.providers.forEach { pr ->
+                    val modelCount = if (pr.models.size == 1) "1 model" else "${pr.models.size} models"
+                    val detail = listOfNotNull(pr.baseUrl.ifBlank { null }, modelCount).joinToString(" · ")
+                    row {
+                        UiRow(
+                            pr.name,
+                            detail = detail,
+                            detailLines = 1,
+                            copy = false,
+                            chevron = true,
+                            trailing = { UiPill(if (pr.hasKey) "Key set" else "No key", if (pr.hasKey) PillTone.Good else PillTone.Neutral) },
+                            onClick = { onEditProvider(pr.id) },
+                        )
+                    }
+                }
+            }
+            row { UiActionRow("Add Custom Provider", icon = Icons.Rounded.Add) { onEditProvider("") } }
         }
         UiGroup(header = "Connect") {
             SERVICES.forEach { sv -> row { UiRow(sv.name, leading = brandMark(sv.name), detail = sv.about, chevron = true) { start(sv.name) } } }
