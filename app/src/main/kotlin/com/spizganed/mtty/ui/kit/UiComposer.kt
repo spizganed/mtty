@@ -113,7 +113,7 @@ internal fun UiComposer(
     // The slash hints and the models come from SessionLinkEffects (the window asks on connect; the link keeps a request while it is down).
     // Uploads and taken-back messages reach the draft through SessionInputEffects (one collector for each window).
     // The picker takes many files: each becomes an attachment chip. mttyd pastes an image as an image.
-    val pick = rememberAttachPicker(mttyd)
+    val pick = rememberAttachPicker(mttyd, uploadTo(state.name)) { state.uploading = maxOf(0, state.uploading + it) }
     // Voice input (Settings, Look): a microphone button in the box. Dictation with no dialog: the words go into the box while
     // the user speaks, after the text already there.
     val voiceOn = rememberPref(remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, LaunchPrefs.VOICE) { it.getBoolean(LaunchPrefs.VOICE, true) }
@@ -192,7 +192,7 @@ internal fun UiComposer(
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
-            UiAttachButton(pick) { if (commands.isNotEmpty()) UiMenuItem("Commands", Icons.Rounded.Code) { it(); draft = "/"; focusRequester.requestFocus() } }
+            UiAttachButton(pick, busy = state.uploading > 0) { if (commands.isNotEmpty()) UiMenuItem("Commands", Icons.Rounded.Code) { it(); draft = "/"; focusRequester.requestFocus() } }
             // The permission mode of the chat: one round icon, so the model pill has the room. The sheet of the pill changes it.
             session?.mode?.let { m -> PERMISSION_MODES.firstOrNull { it.first == m }?.second?.let { label ->
                 ComposerButton("Permission mode: $label", onOpenModel) { Icon(modeIcon(m), null, Modifier.size(20.dp), tint = if (m == "bypassPermissions") p.accent else p.secondary) }
@@ -233,7 +233,7 @@ internal fun UiComposer(
                 Box(
                     // Send is the accent (act now); Stop is red (it ends the turn).
                     Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(Corners.pill, accent = true, tint = if (stop) MaterialTheme.colorScheme.error else null)
-                        .clickable(role = Role.Button) {
+                        .clickable(enabled = stop || state.uploading == 0, role = Role.Button) {
                             if (stop) mttyd.send("stop") else {
                                 // A message for a working agent waits in the queue; otherwise the bubble shows at once, with its
                                 // pictures in it (the user asked): the image items of the transcript take their place later.

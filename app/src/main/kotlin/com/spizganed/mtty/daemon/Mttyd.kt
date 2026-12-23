@@ -342,9 +342,11 @@ internal fun HistoryEntry.whenText() = if (external) OUTSIDE_LABEL else if (fail
 data class Working(val detail: String? = null)
 
 /** A message that waits for the running turn to end. mttyd sends it when the agent stops. [failed]: why it could not go in; it waits for the user. */
-data class Queued(val id: String, val text: String, val cid: String? = null, val failed: String? = null) {
+data class Queued(val id: String, val text: String, val cid: String? = null, val failed: String? = null, val files: List<String> = emptyList()) {
     /** The pictures that the message attaches: the bubble shows them while it waits. */
-    val images: List<String> get() = IMAGE_TAG.findAll(text).map { it.value.trim().removePrefix("@") }.toList()
+    val images: List<String> get() = (IMAGE_TAG.findAll(text).map { it.value.trim().removePrefix("@") } + files.filter { GLASS_IMAGE.containsMatchIn(it) }).distinct().toList()
+    /** The words of the message. With files alone mttyd puts their names there. */
+    val words: String get() = if (files.isNotEmpty() && text == files.joinToString(" ") { it.substringAfterLast('/') }) "" else text
 }
 
 /** The id prefix of a message shown at send time, before the transcript has it. */
@@ -1098,7 +1100,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                 if (m.has("session") && m.optString("session") != wanted.value) return
                 if (m.optString("session") == settling) settling = null
                 val list = m.getJSONArray("list")
-                queue.value = (0 until list.length()).map { list.getJSONObject(it).let { o -> Queued(o.getString("id"), o.getString("text"), o.text("cid"), o.text("failed")) } }
+                queue.value = (0 until list.length()).map { list.getJSONObject(it).let { o -> Queued(o.getString("id"), o.getString("text"), o.text("cid"), o.text("failed"), o.optJSONArray("files")?.let { a -> List(a.length()) { i -> a.getString(i) } }.orEmpty()) } }
                 showQueued()
             }
             "working" -> working.value = m.optJSONObject("working")?.let { s ->
@@ -1377,8 +1379,8 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         return if (name == u.model) u else u.copy(model = name)
     }
 
-    /** The text of a queued message that the user took back: the chat box of the open chat adds it. */
-    val backToBox = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** A queued message that the user took back: the chat box of the open chat adds its text and files. */
+    val backToBox = kotlinx.coroutines.flow.MutableSharedFlow<Queued>(extraBufferCapacity = 4)
 
     /**
      * The queued message [q] goes back to the chat box, as the Up key does in Claude Code: the queue drops it and its bubble goes.
@@ -1389,7 +1391,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         takenBackText = q.text
         q.cid?.let { outbox.remove(it) }
         chat.value = chat.value.filterNot { it is ChatItem.User && ((q.cid != null && it.cid == q.cid) || it.id == "$QUEUED${q.id}") }
-        backToBox.tryEmit(q.text)
+        backToBox.tryEmit(q)
     }
 
     /**
@@ -1406,7 +1408,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         // A row key must stay unique: a bubble that a transcript line replaced keeps the key of the queued bubble.
         val shownQids = users.flatMap { listOf(it.id, it.key) }.filter { it.startsWith(QUEUED) }.map { it.removePrefix(QUEUED) }.toSet()
         val missing = q.filter { (it.cid == null || it.cid !in cids) && it.id !in shownQids }
-        items = items + missing.map { ChatItem.User("$QUEUED${it.id}", shownText(it.text), null, images = it.images, send = if (it.failed != null) Send.Failed else null, error = it.failed) }
+        items = items + missing.map { ChatItem.User("$QUEUED${it.id}", shownText(it.words), null, images = it.images, send = if (it.failed != null) Send.Failed else null, error = it.failed) }
         if (items != chat.value) chat.value = items
     }
 
@@ -1427,7 +1429,11 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
      * Closes a session in the UI at once. mttyd kills it in the background. If the session is still listed after 5 s,
      * the close failed: the row comes back and an error shows.
      */
+    /** A chat that the user closed: its alerts and its bubble go. Set by the app. */
+    var onKill: ((String) -> Unit)? = null
+
     fun kill(session: String) {
+        onKill?.invoke(session)
         val name = sessions.value.firstOrNull { it.name == session }?.name ?: session
         Timing.start("close:$session")
         closing += session

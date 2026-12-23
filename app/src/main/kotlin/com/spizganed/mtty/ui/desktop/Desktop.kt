@@ -507,7 +507,7 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
         fun push() { cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(clipContext)?.toString()?.let { fb?.sendClipboard(it) } }
         val listener = android.content.ClipboardManager.OnPrimaryClipChangedListener { push() }
         if (fb != null) {
-            fb.onClipboard = { text -> main.post { cm.setPrimaryClip(android.content.ClipData.newPlainText("Desktop", text)) } }
+            fb.onClipboard = { text -> main.post { Logs.tryLog("desktop", "copy of ${text.length} characters") { cm.setPrimaryClip(android.content.ClipData.newPlainText("Desktop", text)) } } }
             cm.addPrimaryClipChangedListener(listener)
             push()
         }

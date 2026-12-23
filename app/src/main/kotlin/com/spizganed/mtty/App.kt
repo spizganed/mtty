@@ -161,6 +161,7 @@ class App : Application() {
         }
         mttyd.onServices = { cmd, id, lines, chat -> services.handle(cmd, id, lines, chat) }
         ScriptsWidget.update(this)
+        mttyd.onKill = { Notify.closeBubble(this, it) }
         mttyd.onApi = { cmd, text, who, session -> ApiCommand.run(this, cmd, text, who, session) }
         mttyd.onRun = { m, out, stop -> RunCommand.run(userland, m, out, stop) }
         // Scheduled chats run with the app closed: each new list of mttyd sets the alarm to the next run.
@@ -278,7 +279,7 @@ object Notify {
         context.getSystemService(NotificationManager::class.java).notify(
             BACKUP_FAILED_ID,
             Notification.Builder(context, ALERTS).setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle("The small backup failed")
-                .setContentText(error).setStyle(Notification.BigTextStyle().bigText(error)).setContentIntent(tap).setAutoCancel(true).build(),
+                .setContentText(error).setStyle(Notification.BigTextStyle().bigText(error)).setContentIntent(tap).setAutoCancel(true).setOnlyAlertOnce(true).build(),
         )
     }
 

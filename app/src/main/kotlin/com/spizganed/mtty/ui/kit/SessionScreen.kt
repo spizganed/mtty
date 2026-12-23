@@ -56,6 +56,9 @@ class SessionScreenState(val name: String) {
     var draft by mutableStateOf("")
     val attachments = mutableStateListOf<String>()
 
+    /** Files on their way to mttyd. Send waits for them. */
+    var uploading by androidx.compose.runtime.mutableIntStateOf(0)
+
     /** The saved draft is in the box already ([KeepDraft]). */
     var draftRead = false
 
@@ -89,6 +92,10 @@ class SessionWindow {
     /** Drops the state of every session that is not in [names] (it ended). */
     fun retain(names: Set<String>) { states.keys.retainAll(names) }
 }
+
+/** The tag of an upload that belongs to the open chat [name]. */
+internal fun uploadTo(name: String) = UPLOAD_CHAT + name
+private const val UPLOAD_CHAT = "chat:"
 
 /** What a message box holds before Send. */
 internal data class Draft(val text: String = "", val files: List<String> = emptyList()) {
@@ -145,8 +152,23 @@ internal fun joinDraft(draft: String, text: String) = if (draft.isBlank()) text 
 private fun SessionInputEffects(link: Mttyd, window: SessionWindow) {
     val wanted by link.wanted.collectAsState()
     val target by rememberUpdatedState(wanted?.let(window::of))
-    LaunchedEffect(link) { link.events.collect { if (it is Event.Uploaded && it.to == null) target?.attachments?.add(it.path) } }
-    LaunchedEffect(link) { link.backToBox.collect { t -> target?.let { it.draft = joinDraft(it.draft, t) } } }
+    // A file goes to the chat that it was picked in ([uploadTo]), also when another one is open by now.
+    LaunchedEffect(link) {
+        link.events.collect { e ->
+            if (e is Event.Uploaded) (if (e.to == null) target else e.to.takeIf { it.startsWith(UPLOAD_CHAT) }?.let { window.of(it.removePrefix(UPLOAD_CHAT)) })?.let {
+                it.attachments.add(e.path)
+                it.uploading = maxOf(0, it.uploading - 1)
+            }
+        }
+    }
+    LaunchedEffect(link) {
+        link.backToBox.collect { q ->
+            target?.let { s ->
+                if (q.words.isNotBlank()) s.draft = joinDraft(s.draft, q.words)
+                s.attachments += q.files.filter { it !in s.attachments }
+            }
+        }
+    }
     // A Stop that came before the turn ran gives the prompt back. Claude Code puts it in its input box; the app moves the
     // text from its bubble to the chat box, so the user can edit it there. A text in the box stays: the prompt goes after it.
     // The draft and the files of a session that ended go.

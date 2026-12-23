@@ -69,7 +69,7 @@ object CloudBackup {
     fun install(c: Context, onLine: (String) -> Unit): String? {
         val u = (c.applicationContext as App).userland
         val d = u.installed.value ?: return "No Linux system yet."
-        val code = u.runIn(d, "(apt-get update && apt-get install -y rclone) 2>&1 || (pacman -Sy --noconfirm rclone 2>&1) || (apk add rclone 2>&1)", onLine = onLine)
+        val code = u.runIn(d, "(apt-get update && apt-get install -y rclone) 2>&1 || (dnf install -y rclone 2>&1) || (pacman -Sy --noconfirm rclone 2>&1)", onLine = onLine)
         return if (code == 0 && installed(c)) null else "The install of rclone failed. Run it in a terminal: apt install rclone"
     }
 

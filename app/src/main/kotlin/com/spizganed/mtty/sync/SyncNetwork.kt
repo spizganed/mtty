@@ -68,7 +68,7 @@ class SyncNetwork(private val app: App) {
                 if (waiting.isNotEmpty()) Logs.i("SyncNetwork", "mobile data: paused ${waiting.joinToString()}")
             } else {
                 val ids = waiting.toList(); waiting.clear()
-                if ("mtty-sync" in ids) app.mttySync.start()
+                if ("mtty-sync" in ids && app.mttySync.wanted) app.mttySync.start() // the user can turn it off while it waits
                 if (ids.isNotEmpty()) Logs.i("SyncNetwork", "Wi-Fi: started ${ids.joinToString()}")
             }
         }.apply { isDaemon = true }.start()

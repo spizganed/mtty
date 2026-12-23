@@ -55,7 +55,8 @@ class MttySync(private val app: App) {
             ?: "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
         val cmd = "MTTY_SYNC_API_PORT=${BuildConfig.MTTY_SYNC_API_PORT} MTTY_SYNC_PEER_PORT=${BuildConfig.MTTY_SYNC_PEER_PORT} " +
             "MTTY_SYNC_NAME=${userland.sh(name)} exec /usr/local/bin/mtty-sync run > /tmp/mtty-sync.log 2>&1"
-        val p = userland.serviceProcess(SvcEntry(ID, "mtty sync", cmd, "/root", BuildConfig.MTTY_SYNC_API_PORT, false, false, emptyMap()))
+        // A Linux system that is broken or half installed throws here.
+        val p = Logs.tryLog("sync", "start") { userland.serviceProcess(SvcEntry(ID, "mtty sync", cmd, "/root", BuildConfig.MTTY_SYNC_API_PORT, false, false, emptyMap())) }
             ?: return "The Linux system is not ready."
         Thread { runCatching { p.inputStream.copyTo(java.io.OutputStream.nullOutputStream()) } }.apply { isDaemon = true }.start()
         repeat(40) {

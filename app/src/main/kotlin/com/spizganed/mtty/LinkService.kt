@@ -77,10 +77,10 @@ class LinkService : Service() {
         // The nightly small backup: every 30 minutes, check if the phone charges and the last backup is old (see SmallBackup).
         if (nightly == null) nightly = Thread {
             while (alive) {
-                // A failed backup says why in a notification, and the next check tries again.
-                runCatching { if (SmallBackup.due(this)) SmallBackup.run(this) else null }
-                    .getOrElse { it.message ?: it.toString() }?.let { Notify.backupFailed(this, it) }
-                runCatching { Thread.sleep(30 * 60 * 1000L) }
+                // A failed backup says why in a notification. The next try is hours later: the cause (a folder that is gone) stays, and so would the alerts.
+                val error = runCatching { if (SmallBackup.due(this)) SmallBackup.run(this) else null }.getOrElse { it.message ?: it.toString() }
+                error?.let { Notify.backupFailed(this, it) }
+                runCatching { Thread.sleep(if (error == null) 30 * 60 * 1000L else 6 * 3600 * 1000L) }
             }
         }.apply { isDaemon = true; start() }
         // Android can start this service again after it ended the process: nothing else opens the link then, and no alert would arrive.
