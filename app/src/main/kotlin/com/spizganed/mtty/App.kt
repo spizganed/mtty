@@ -181,7 +181,8 @@ class App : Application() {
                     kotlinx.coroutines.delay(500)
                     waited += 500
                     val died = userland.mttydDied.getAndSet(false)
-                    if (!died && waited % 10_000 != 0L) continue
+                    // A mttyd that does not start for 5 minutes gets a try each minute.
+                    if (!died && waited % (if (waited < 300_000L) 10_000L else 60_000L) != 0L) continue
                     // A closed link (Exit in the notification) stays closed.
                     if (!mttyd.linkWanted || userland.installed.value == null || userland.running.value) continue
                     if (waited >= 30_000 && waited % 30_000 == 0L) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { userland.stopMttyd() }
@@ -437,6 +438,9 @@ object Notify {
         val nm = context.getSystemService(NotificationManager::class.java)
         val on = nm.activeNotifications.filter { it.tag == null || it.tag == BACKGROUND }
         if (on.isEmpty()) return
+        // A chat that ended leaves no alert and no bubble with a dead Reply button.
+        val open = states.mapTo(HashSet()) { it.first.name.hashCode() }
+        if (open.isNotEmpty()) on.filter { it.id !in open && it.notification.extras.getString(STATE) != null }.forEach { nm.cancel(it.tag, it.id) }
         states.forEach { (s, status) ->
             val n = on.firstOrNull { it.id == s.name.hashCode() } ?: return@forEach
             val shown = n.notification.extras.getString(STATE) ?: return@forEach

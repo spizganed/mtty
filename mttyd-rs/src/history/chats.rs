@@ -543,8 +543,8 @@ pub fn peek_chat(env: &Env, harness: &str, id: &str) -> Vec<Value> {
         }).unwrap_or_default();
     } else if let Some(h) = chat_files(env).into_iter().find(|f| f.id == id && same_harness(env, &f.harness, harness)) {
         let file = real_file(env, &h);
-        if file != env.hermes_db() && std::fs::metadata(&file).is_ok_and(|m| m.len() <= PEEK_FILE_MAX) {
-            if let Ok(t) = std::fs::read_to_string(&file) {
+        if file != env.hermes_db() {
+            if let Some((t, _)) = read_tail(&file, PEEK_FILE_MAX) {
                 list = t.split('\n').filter_map(line_message).map(|(r, t)| (r.to_string(), t)).collect();
             }
         }
@@ -554,6 +554,16 @@ pub fn peek_chat(env: &Env, harness: &str, id: &str) -> Vec<Value> {
         let text = if text.encode_utf16().count() > PEEK_TEXT { format!("{} […]", text.chars().take(PEEK_TEXT).collect::<String>()) } else { text };
         json!({ "role": role, "text": text })
     }).collect()
+}
+
+/// The last `max` bytes of a file, and whether that is all of it. The first line can be cut: a reader of JSON lines skips it.
+fn read_tail(file: &Path, max: u64) -> Option<(String, bool)> {
+    let mut f = std::fs::File::open(file).ok()?;
+    let from = f.metadata().ok()?.len().saturating_sub(max);
+    f.seek(SeekFrom::Start(from)).ok()?;
+    let mut buf = Vec::new();
+    f.take(max).read_to_end(&mut buf).ok()?;
+    Some((String::from_utf8_lossy(&buf).into_owned(), from == 0))
 }
 
 /// History search: the chats whose messages hold `q` (any case), newest first, with a quote around the first hit. A file store
@@ -574,13 +584,14 @@ pub fn search_chats(env: &Env, index_mem: &std::sync::Mutex<Option<Value>>, q: &
         if file == env.hermes_db() {
             continue;
         }
-        if !std::fs::metadata(&file).is_ok_and(|m| m.len() <= SEARCH_FILE_MAX) {
+        // History leaves out a run of a script, a delegate and a hidden chat: search does too.
+        let meta = title_of(&h.harness, &h.id);
+        if meta.is_none() && h.entry.is_none() {
             continue;
         }
-        let Ok(text) = std::fs::read(&file) else { continue };
-        let text = String::from_utf8_lossy(&text);
+        let Some((text, whole)) = read_tail(&file, SEARCH_FILE_MAX) else { continue };
+        more |= !whole;
         let Some((snip, count)) = search_lines(text.split('\n'), q) else { continue };
-        let meta = title_of(&h.harness, &h.id);
         let g = |k: &str| meta.as_ref().and_then(|m| m[k].as_str()).filter(|s| !s.is_empty()).map(str::to_string);
         hits.push(json!({ "id": h.id, "harness": g("harness").unwrap_or(h.harness.clone()), "cwd": g("cwd").or(h.entry.as_ref().map(|e| e.0.clone())).unwrap_or_default(),
             "title": g("title").or(h.entry.as_ref().map(|e| e.1.clone())).unwrap_or_else(|| "Chat".into()), "modified": h.modified, "snippet": snip, "count": count }));
@@ -597,14 +608,20 @@ pub fn search_chats(env: &Env, index_mem: &std::sync::Mutex<Option<Value>>, q: &
     // OpenCode 2: the messages of session_message (a user row has text; a reply has content parts of type text), then the titles.
     let oc_text = |data: &str| serde_json::from_str::<Value>(data).ok().map(|d| d["text"].as_str().filter(|t| !t.is_empty()).map(str::to_string).unwrap_or_else(|| d["content"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter(|c| c["type"] == "text").map(|c| c["text"].as_str().unwrap_or("").to_string()).collect::<Vec<_>>().join("\n"))).unwrap_or_default();
     let oc_hits = with_db(&env.oc_db(), |db| {
-        let q1 = format!("SELECT s.id, s.directory, s.title, s.time_updated AS at, m.data FROM session_message m JOIN {} s ON s.id = m.session_id WHERE s.parent_id IS NULL AND s.time_archived IS NULL AND m.type IN ('user', 'assistant') AND m.data LIKE ?1 ESCAPE '\\' GROUP BY s.id ORDER BY at DESC LIMIT 20", oc_session_table(db));
+        let q1 = format!("SELECT s.id, s.directory, s.title, s.time_updated AS at, m.data FROM session_message m JOIN {} s ON s.id = m.session_id WHERE s.parent_id IS NULL AND s.time_archived IS NULL AND m.type IN ('user', 'assistant') AND m.data LIKE ?1 ESCAPE '\\' ORDER BY at DESC, m.rowid DESC", oc_session_table(db));
         let mut st = db.prepare(&q1)?;
+        let like = format!("%{}%", escape_like(&super::search::json_inner(q)));
         let rows = st.query_map([&like], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<f64>>(3)?, r.get::<_, String>(4)?)))?;
-        // A hit only in a tool or the reasoning is no hit.
+        // A hit only in a tool or the reasoning is no hit. Each chat gives its newest hit.
+        let mut seen = HashSet::new();
         Ok(rows.flatten().filter_map(|(id, dir, title, at, data)| {
+            if seen.contains(&id) {
+                return None;
+            }
             let s = snippet(&oc_text(&data), q, 90).filter(|s| !s.is_empty())?;
+            seen.insert(id.clone());
             Some(json!({ "id": id, "harness": "opencode", "cwd": dir.unwrap_or_default(), "title": title.filter(|t| !t.is_empty()).unwrap_or_else(|| "Chat".into()), "modified": at.unwrap_or(0.0), "snippet": s, "count": 1 }))
-        }).collect::<Vec<_>>())
+        }).take(20).collect::<Vec<_>>())
     }).unwrap_or_default();
     let seen: HashSet<String> = oc_hits.iter().filter_map(|h| h["id"].as_str().map(str::to_string)).collect();
     hits.extend(oc_hits);

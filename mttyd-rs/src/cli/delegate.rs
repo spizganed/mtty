@@ -455,8 +455,8 @@ mod tests {
         assert_eq!(run_subcommand("wait", &a(&["del-missing"]), Some("s1"), &dir), 1);
         assert_eq!(run_subcommand("stop", &a(&["del-1"]), Some("s1"), &dir), 0);
         assert_eq!(run_subcommand("stop", &a(&["del-missing"]), Some("s1"), &dir), 1);
-        // After stop, wait returns 1 because state is "stopped" != "ok".
-        assert_eq!(run_subcommand("wait", &a(&["del-1"]), Some("s1"), &dir), 1);
+        // A stop after the end keeps the good result.
+        assert_eq!(run_subcommand("wait", &a(&["del-1"]), Some("s1"), &dir), 0);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

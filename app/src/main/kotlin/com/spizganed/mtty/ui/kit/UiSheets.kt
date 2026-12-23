@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
@@ -283,7 +284,7 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
                 )
             }
         }
-        if (prompt.kind == "form") { UiForm(prompt, mttyd); return@Column }
+        if (prompt.kind == "form") { UiForm(prompt, armed, mttyd); return@Column }
         fun sendAnswer(i: Int, extraText: String? = null) {
             val fields = buildList<Pair<String, Any?>> {
                 add("index" to i)
@@ -348,9 +349,16 @@ internal fun promptLayout(options: List<String>): Pair<List<Pair<Int, String>>, 
  * multi-select question. "Send" is prominent and needs an answer for every question. "Skip" closes the form with no answer.
  */
 @Composable
-private fun UiForm(prompt: Prompt, mttyd: Mttyd) {
+private fun UiForm(prompt: Prompt, armed: Boolean, mttyd: Mttyd) {
     val p = uiPalette()
-    var picks by remember(prompt.question) { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
+    var picks by remember(prompt) { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
+    // One answer for each form, with its id: a fast second tap must not close the next question.
+    var sent by remember(prompt) { mutableStateOf(false) }
+    fun answer(answers: org.json.JSONObject?) {
+        if (!armed || sent) return
+        sent = true
+        mttyd.send("answer", *listOfNotNull("index" to -1, prompt.id?.let { "id" to it }, answers?.let { "answers" to it }).toTypedArray())
+    }
     val ready = prompt.form.all { picks[it.question].orEmpty().isNotEmpty() }
     Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
         prompt.form.forEach { q ->
@@ -359,24 +367,28 @@ private fun UiForm(prompt: Prompt, mttyd: Mttyd) {
                 q.options.forEach { o ->
                     val on = o.label in picks[q.question].orEmpty()
                     val bg by androidx.compose.animation.animateColorAsState(if (on) p.accent.copy(alpha = UiTokens.FILL) else p.label.copy(alpha = 0.10f), UiMotion.fade(), label = "formOption")
-                    Column(
+                    Row(
                         Modifier.fillMaxWidth().heightIn(min = UiTokens.hit).clip(Corners.medium).background(bg)
-                            .clickable(role = Role.Checkbox) {
+                            .toggleable(on, role = if (q.multi) Role.Checkbox else Role.RadioButton) {
                                 val now = picks[q.question].orEmpty()
                                 picks = picks + (q.question to if (q.multi) (if (on) now - o.label else now + o.label) else setOf(o.label))
                             }.padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(o.label, style = UiTokens.body, color = if (on) p.accentText else p.label)
-                        if (o.description.isNotBlank()) Text(o.description, style = UiTokens.footnote, color = p.secondary)
+                        Column(Modifier.weight(1f)) {
+                            Text(o.label, style = UiTokens.body, color = if (on) p.accentText else p.label)
+                            if (o.description.isNotBlank()) Text(o.description, style = UiTokens.footnote, color = p.secondary)
+                        }
+                        if (on) Icon(Icons.Rounded.Check, null, Modifier.size(UiTokens.margin), tint = p.accentText)
                     }
                 }
             }
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        UiButton("Skip", Modifier.weight(1f)) { mttyd.send("answer", "index" to -1) }
+        UiButton("Skip", Modifier.weight(1f)) { answer(null) }
         UiButton("Send", Modifier.weight(1f), prominent = true, enabled = ready) {
-            mttyd.send("answer", "index" to -1, "answers" to org.json.JSONObject(picks.mapValues { it.value.joinToString(", ") }))
+            answer(org.json.JSONObject(picks.mapValues { it.value.joinToString(", ") }))
         }
     }
 }

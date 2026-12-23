@@ -30,4 +30,13 @@ class ChatReplyPartsTest {
         val md = "```\n![one](a.png)\n```"
         assertEquals(listOf(ReplyPart.Text(md)), replyParts(md))
     }
+
+    @Test fun `ticks on one line are no fence, and a block ends with as many ticks`() {
+        assertEquals(0, fenceOf("```npm install```"))
+        assertEquals(3, fenceOf("```kotlin"))
+        assertEquals(4, fenceOf("````md"))
+        assertEquals(false, closesFence("```", 4))
+        assertEquals(true, closesFence("````", 3))
+        assertEquals(false, closesFence("```kotlin", 3))
+    }
 }

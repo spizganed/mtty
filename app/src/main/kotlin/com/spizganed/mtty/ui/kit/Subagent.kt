@@ -293,14 +293,11 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
     val session by mttyd.wanted.collectAsState()
     val queryId = tool.delegateId ?: tool.id
     val steps = answer?.takeIf { (it.tool == queryId || it.tool == tool.id) && (it.session == null || it.session == session) }
-    LaunchedEffect(queryId, session) {
-        mttyd.subagent.value = null
-        while (true) {
-            mttyd.askSubagent(queryId, session)
-            delay(SUBAGENT_POLL_MS)
-            val now = mttyd.subagent.value
-            if (now != null && (now.tool == queryId || now.tool == tool.id) && (now.session == null || now.session == session) && now.found && now.done) break
-        }
+    LaunchedEffect(queryId, session) { mttyd.subagent.value = null }
+    // Only while the screen is in front. A helper that ended has no new steps.
+    com.spizganed.mtty.ui.settings.PollWhileResumed(queryId, session, everyMs = SUBAGENT_POLL_MS) {
+        val now = mttyd.subagent.value
+        if (!(now != null && (now.tool == queryId || now.tool == tool.id) && (now.session == null || now.session == session) && now.found && now.done)) mttyd.askSubagent(queryId, session)
     }
     FadeDialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), page = true) { close ->
         val p = uiPaletteOf()
@@ -321,7 +318,10 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
         val runs = remember(all, AppTheme.toolSteps) { toolRuns(all, AppTheme.toolSteps == ToolSteps.Compact) }
         val rows = remember(all, runs) { withoutRunMembers(all, runs) }
         val list = rememberLazyListState()
-        LaunchedEffect(rows.size) { if (rows.isNotEmpty()) list.animateScrollToItem(rows.size) }
+        // New rows pull the list down only for a reader who is at its end.
+        var follow by remember { mutableStateOf(true) }
+        LaunchedEffect(list) { androidx.compose.runtime.snapshotFlow { list.isScrollInProgress }.collect { moving -> if (!moving) follow = !list.canScrollForward } }
+        LaunchedEffect(rows.size) { if (rows.isNotEmpty() && follow) list.animateScrollToItem(rows.size) }
         val density = androidx.compose.ui.platform.LocalDensity.current
         var topBar by remember { mutableStateOf(104.dp) }
         var details by remember { mutableStateOf(false) }

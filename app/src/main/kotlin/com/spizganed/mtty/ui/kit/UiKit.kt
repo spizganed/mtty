@@ -502,7 +502,8 @@ fun UiAlert(onDismiss: () -> Unit, title: (@Composable () -> Unit)?, text: (@Com
             Modifier.widthIn(max = UiTokens.alertWidth).clip(shape)
                 .background(p.sheet).border(1.dp, p.edge, shape),
         ) {
-            Column(Modifier.fillMaxWidth().padding(UiTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // The buttons get their room first: in landscape a long text scrolls in what is left.
+            Column(Modifier.weight(1f, fill = false).fillMaxWidth().padding(UiTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 title?.let {
                     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides UiTokens.headline.copy(textAlign = TextAlign.Center, color = p.label)) { it() }
                 }

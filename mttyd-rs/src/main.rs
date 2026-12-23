@@ -497,6 +497,8 @@ impl Link {
                             if let Err(e) = chat::send_in_order(&hub, &s, json!({ "text": text, "files": files }), &tx).await {
                                 send_json(&tx, json!({ "t": "error", "session": s, "error": e }));
                             }
+                        } else if !chat::queue_first(&hub, &s, &text, &files) {
+                            send_json(&tx, json!({ "t": "error", "session": s, "error": "The chat ended before its first message went in." }));
                         }
                     });
                 }
@@ -867,6 +869,11 @@ async fn serve() -> Result<()> {
     let shutdown = async {
         let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
         term.recv().await;
+        // An open request (a tool call that waits up to 10 min) must not keep this process next to the new one.
+        tokio::spawn(async {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            std::process::exit(0);
+        });
     };
     axum::serve(socket, app).with_graceful_shutdown(shutdown).await?;
     Ok(())

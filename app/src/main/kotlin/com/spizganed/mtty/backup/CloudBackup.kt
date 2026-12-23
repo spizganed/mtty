@@ -132,18 +132,21 @@ object CloudBackup {
     /** The overnight run: the small backup goes to the cloud. Returns null, or a short message. Call off the main thread. */
     fun runOvernight(c: Context): String? {
         if (remote(c) == null) return "Pick a remote first."
-        val (archive, error) = SmallBackup.pack(c)
-        if (archive == null) return error
         val name = SMALL_PREFIX + LocalDateTime.now().toString().take(16).replace(':', '-') + ".tar.gz"
         val u = (c.applicationContext as App).userland
-        val home = File(u.root(u.installed.value!!), "root")
+        val home = File(u.root(u.installed.value ?: return "No Linux system yet."), "root")
         val moved = File(home, "$WORK/$name").also { it.parentFile!!.mkdirs() }
         return try {
-            if (!archive.renameTo(moved)) archive.copyTo(moved, overwrite = true)
+            // The folder backup packs in the same work folder.
+            synchronized(SmallBackup) {
+                val (archive, error) = SmallBackup.pack(c)
+                if (archive == null) return error
+                if (!archive.renameTo(moved)) archive.copyTo(moved, overwrite = true)
+                archive.parentFile?.deleteRecursively()
+            }
             upload(c, "$WORK/$name", "$SMALL_PREFIX*") {}.also { if (it == null) prefs(c).edit().putLong("cloud.last", System.currentTimeMillis()).apply() }
         } finally {
             moved.delete()
-            archive.parentFile?.deleteRecursively()
         }
     }
 

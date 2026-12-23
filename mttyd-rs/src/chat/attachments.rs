@@ -78,10 +78,10 @@ pub struct SentState {
     pub prev_image: bool,
 }
 
-/// The key of one chat: a window with the name and harness of a killed one is a new chat, so its start time and its count
-/// of spawns are part of it. The reader and the record of a sent image use the same key.
-pub fn window_key(session: &str, harness: &str, created: u64, spawns: u64) -> String {
-    format!("{session}.{harness}.{created}.{spawns}")
+/// The key of one chat: a window with the name and harness of a killed one is a new chat, so its start time (ms) is part of
+/// it. It is the same after a restart of mttyd. The reader and the record of a sent image use the same key.
+pub fn window_key(session: &str, harness: &str, created: u64) -> String {
+    format!("{session}.{harness}.{created}")
 }
 
 /// The chat items with the sent images added. A record with text matches the first user item with the same words. A

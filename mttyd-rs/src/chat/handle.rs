@@ -69,7 +69,10 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
                         }
                     }
                     Err(e) => match &cid {
-                        Some(c) => crate::send_json(&tx, json!({ "t": "send-failed", "session": s, "cid": c, "error": e })),
+                        Some(c) => {
+                            lock(&hub2).cids.cancel(&s, c);
+                            crate::send_json(&tx, json!({ "t": "send-failed", "session": s, "cid": c, "error": e }));
+                        }
                         None => crate::send_json(&tx, json!({ "t": "error", "error": e })),
                     },
                 }
@@ -86,9 +89,17 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
                 }
             }
             let mut g = lock(&hub);
-            let q: Vec<Value> = g.queues.get(&target).cloned().unwrap_or_default().into_iter().filter(|x| x.get("id") != Some(&id)).collect();
-            g.set_queue(&target, q);
-            g.tell_queue(&target);
+            let list = g.queues.get(&target).cloned().unwrap_or_default();
+            // A message in the write, or one that left the queue, is with the agent: it cannot come back.
+            let taken = list.iter().find(|x| x.get("id") == Some(&id) && !truthy(x.get("sending"))).cloned();
+            l.reply(json!({ "t": "unqueued", "session": target, "id": id, "ok": taken.is_some() }));
+            if let Some(x) = taken {
+                if let Some(c) = x.get("cid").and_then(Value::as_str) {
+                    g.cids.cancel(&target, c);
+                }
+                g.set_queue(&target, list.into_iter().filter(|x| x.get("id") != Some(&id)).collect());
+                g.tell_queue(&target);
+            }
         }
         "stop" => match headless_of(&hub, &target).await {
             Some(sf) => {
@@ -138,7 +149,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
                 if !EFFORTS.contains(&level.as_str()) {
                     bail!("unknown effort: {level}");
                 }
-                send_text(&hub, &target, &format!("/effort {level}"), None).await?;
+                send_effort(&hub, &target, &sf, &level).await?;
             }
             if let Some(r) = lock(&hub).runs.get_mut(&sf) {
                 r.parser.state.effort = Some(level.clone()); // the bridge takes it for the next turn
@@ -207,8 +218,8 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
                         r.parser.state.frozen_limit = None;
                     }
                     let last = g.last_sent(&target);
-                    let text = if last.trim().is_empty() { "Continue.".into() } else { last.trim().to_string() };
-                    Some((will_hand_off, text))
+                    let files = g.last_files(&target);
+                    Some((will_hand_off, watch::resend_text(&last, &files), files))
                 } else {
                     None
                 };
@@ -216,17 +227,22 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
                 retry
             };
             hub.poke();
-            if let Some((will_hand_off, text)) = retry_now {
+            if let Some((will_hand_off, text, files)) = retry_now {
                 let (hub, target) = (hub.clone(), target.clone());
                 tokio::spawn(async move {
-                    watch::resume_after_limit(hub, target, will_hand_off, text).await;
+                    watch::resume_after_limit(hub, target, will_hand_off, text, files).await;
                 });
             }
         }
         // The same chat on another Claude Code account: the limit card offers it.
         // [retry] (the limit card): the message that hit the limit goes again on the new account.
         "account" => {
-            let last = if m.get("retry").and_then(Value::as_bool).unwrap_or(false) { lock(&hub).last_sent(&target) } else { String::new() };
+            let (last, files) = if m.get("retry").and_then(Value::as_bool).unwrap_or(false) {
+                let g = lock(&hub);
+                (g.last_sent(&target), g.last_files(&target))
+            } else {
+                Default::default()
+            };
             switch_account(&hub, &target, s(m, "to")).await?;
             {
                 let mut g = lock(&hub);
@@ -239,8 +255,8 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
                 g.durable.flush();
             }
             l.reply(json!({ "t": "interface", "session": target, "to": m.get("to") }));
-            if !last.trim().is_empty() {
-                send_chained(&hub, &target, &last).await?;
+            if !last.trim().is_empty() || !files.is_empty() {
+                send_chained(&hub, &target, &last, &files).await?;
             }
         }
         "commands" => {

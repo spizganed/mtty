@@ -35,7 +35,8 @@ internal fun sharedFrom(intent: Intent, ownPackage: String): Shared? {
     @Suppress("DEPRECATION")
     val uris = if (intent.action == Intent.ACTION_SEND) listOfNotNull(if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableExtra(Intent.EXTRA_STREAM))
         else (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)).orEmpty()
-    val files = uris.filter { it.scheme == "content" && it.authority?.startsWith(ownPackage) == false }.take(SHARE_FILES)
+    // Android takes the user part off an authority ("0@com.x"): so does the check.
+    val files = uris.filter { it.scheme == "content" && it.authority?.substringAfterLast('@')?.startsWith(ownPackage) == false }.take(SHARE_FILES)
     val text = listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()).distinct().joinToString("\n").take(SHARE_TEXT)
     return if (text.isBlank() && files.isEmpty()) null else Shared(text, files)
 }

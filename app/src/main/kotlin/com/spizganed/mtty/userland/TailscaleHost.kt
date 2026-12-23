@@ -64,7 +64,7 @@ internal class TailscaleHost(private val u: Userland) {
     // tailscaled. The shell then exits, and Services starts the service again (restart = true).
     val command get() = "mkdir -p $tsDir; tailscaled --tun=userspace-networking --no-logs-no-support --state=$tsDir/tailscaled.state " +
         "--socket=$tsDir/tailscaled.sock --socks5-server=127.0.0.1:$TS_SOCKS & d=\$!; " +
-        "( n=0; while sleep 20; do if timeout 10 $tsCli status --json 2>/dev/null | grep -q BackendState; then n=0; else n=\$((n+1)); fi; " +
+        "( n=0; while sleep 300; do if timeout 10 $tsCli status --json 2>/dev/null | grep -q BackendState; then n=0; else n=\$((n+1)); fi; " +
         "if [ \$n -ge 2 ]; then echo 'mtty: tailscaled does not answer. It starts again.'; kill -9 \$d; exit; fi; done ) & w=\$!; " +
         "trap 'kill \$w \$d 2>/dev/null' TERM INT; wait \$d; s=\$?; kill \$w 2>/dev/null; exit \$s"
 
@@ -95,10 +95,10 @@ internal class TailscaleHost(private val u: Userland) {
         }.getOrNull()
     }
 
-    /** Runs `tailscale up`. [onUrl] gets the sign-in link; the call returns when the sign-in ends. Returns an error text, or null. */
+    /** Runs `tailscale up` (it wants every setting that is not at its default, so SSH goes along). [onUrl] gets the sign-in link; the call returns when the sign-in ends. Returns an error text, or null. */
     suspend fun login(onUrl: (String) -> Unit): String? = withContext(Dispatchers.IO) {
         val d = u.installed.value ?: return@withContext "The Linux system is not installed."
-        val p = u.nativeEnv(ProcessBuilder(u.linuxCmd(d, "/bin/bash", "-c", "$tsCli up --hostname=${BuildConfig.TS_HOSTNAME} --accept-dns=false 2>&1")))
+        val p = u.nativeEnv(ProcessBuilder(u.linuxCmd(d, "/bin/bash", "-c", "$tsCli up --hostname=${BuildConfig.TS_HOSTNAME} --accept-dns=false --ssh=\$($tsCli debug prefs 2>/dev/null | grep -q 'RunSSH.: *true' && echo true || echo false) 2>&1")))
             .redirectErrorStream(true).start()
         loginProcess = p
         val tail = ArrayDeque<String>()

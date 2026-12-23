@@ -41,11 +41,10 @@ pub struct Ctx {
     pub status: PathBuf,
 }
 
-/// What a read takes from the chat state, copied under the lock: the start time of the window, its count of spawns and the
+/// What a read takes from the chat state, copied under the lock: the start time of the window and the
 /// stream state of its chat-only run (None: a terminal window).
 pub struct Snap {
     pub created: u64,
-    pub spawns: u64,
     pub state: Option<StreamState>,
 }
 
@@ -581,7 +580,7 @@ impl Reader {
         let home = cx.home.clone();
         let sf = cx.status.join(format!("{session}.{harness}.json"));
         // A new window with the name and harness of a killed one is a new chat: its start time is part of the key.
-        let window_key = window_key(session, harness, snap.created, snap.spawns);
+        let window_key = window_key(session, harness, snap.created);
         let hl = snap.state;
         // A window that follows a chat of a process outside mtty shows the store of that chat, read only.
         if hl.is_none() {
@@ -744,7 +743,7 @@ pub fn tick(hub: &Arc<Hub>, session: &str) {
             _ => return,
         }
         let state = g.run_for(&sf).map(|r| r.parser.state.clone());
-        let snap = Snap { created: row.created, spawns: g.spawns.get(session).copied().unwrap_or(0), state };
+        let snap = Snap { created: row.created, state };
         let cx = Ctx { home: g.home.clone(), conf: g.conf.clone(), status: g.status.clone() };
         let f = g.feeds.get_mut(session).unwrap();
         (std::mem::take(&mut f.reader), row, snap, cx)

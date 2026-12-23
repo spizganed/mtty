@@ -60,8 +60,20 @@ fn mark_sent_inner(hub: &Hub, sf: &Path, session: &str, text: &str, record_last_
         r.mark_sent();
     }
     if record_last_sent {
-        g.durable.set("lastSent", session, json!(text));
+        g.keep_last(session, text, &[]);
     }
+}
+
+/// `/effort` of a chat-only Claude Code. It is no message of the user: the message that a limit wait sends again stays, and
+/// the limit card stays.
+pub(super) async fn send_effort(hub: &Arc<Hub>, session: &str, sf: &Path, level: &str) -> Result<()> {
+    let limit = lock(hub).runs.get(sf).map(|r| (r.parser.state.error.clone(), r.parser.state.frozen_limit.clone()));
+    send_text_inner(hub, session, &format!("/effort {level}"), None, false).await?;
+    if let (Some(r), Some((error, frozen))) = (lock(hub).runs.get_mut(sf), limit) {
+        r.parser.state.error = error;
+        r.parser.state.frozen_limit = frozen;
+    }
+    Ok(())
 }
 
 /// Types text into a terminal window as one bracketed paste: its line breaks do not send it. A key right after the paste
@@ -88,12 +100,13 @@ async fn send_text_inner(hub: &Arc<Hub>, session: &str, text: &str, uuid: Option
     if window == "shell" {
         hub.host().await?.write(session, format!("{text}\r").as_bytes()).await?;
         if record_last_sent {
-            lock(hub).durable.set("lastSent", session, json!(text));
+            lock(hub).keep_last(session, text, &[]);
         }
         return Ok(());
     }
     if let Some(sf) = headless_of(hub, session).await {
         if try_local_command(hub, session, &sf, text).await? || try_bridge_slash(hub, session, &sf, text).await? {
+            lock(hub).cids.cancel_text(session, text);
             return Ok(());
         }
         // Busy only after a good write: a write that fails leaves no turn that waits for ever.
@@ -110,7 +123,7 @@ async fn send_text_inner(hub: &Arc<Hub>, session: &str, text: &str, uuid: Option
     }
     hub.host().await?.write(session, b"\r").await?;
     if record_last_sent {
-        lock(hub).durable.set("lastSent", session, json!(text));
+        lock(hub).keep_last(session, text, &[]);
     }
     Ok(())
 }
@@ -286,12 +299,14 @@ pub(super) async fn send_with_files(hub: &Arc<Hub>, session: &str, text: &str, f
     // its images. A write that fails takes the record back, so no later message gets these images.
     let record = {
         let mut g = lock(hub);
-        let chat = g.rows.get(session).map(|r| attachments::window_key(session, &window, r.created, g.spawns.get(session).copied().unwrap_or(0))).unwrap_or_default();
+        let chat = g.rows.get(session).map(|r| attachments::window_key(session, &window, r.created)).unwrap_or_default();
         g.sent.record(&cwd, &chat, text, images.iter().map(|(p, _)| p.clone()).collect())
     };
     let r = send_with_images(hub, session, hl, &kind, text, images, names, uuid).await;
-    if let (Err(_), Some(id)) = (&r, &record) {
-        lock(hub).sent.forget(id);
+    match (&r, &record) {
+        (Ok(()), _) => lock(hub).keep_last(session, text, files),
+        (Err(_), Some(id)) => lock(hub).sent.forget(id),
+        _ => {}
     }
     r
 }
@@ -472,10 +487,10 @@ pub(super) fn drain_queue(hub: Arc<Hub>, session: String) {
 
 /// Sends a text of mttyd (the resend of a limit wait, the retry of an account switch) in the order of the session: after
 /// the sends before it, never inside one (a terminal paste and its Return are two writes).
-pub(super) async fn send_chained(hub: &Arc<Hub>, session: &str, text: &str) -> Result<()> {
+pub(super) async fn send_chained(hub: &Arc<Hub>, session: &str, text: &str, files: &[String]) -> Result<()> {
     let (job, _) = hub.chat.chain.send(session, None, {
-        let (hub, s, t) = (hub.clone(), session.to_string(), text.to_string());
-        async move { send_text(&hub, &s, &t, None).await.map_err(|e| e.to_string()) }
+        let (hub, s, x) = (hub.clone(), session.to_string(), json!({ "text": text, "files": files }));
+        async move { send_queued(&hub, &s, &x).await.map_err(|e| e.to_string()) }
     });
     job.await.map_err(|e| anyhow!(e))
 }
@@ -580,5 +595,12 @@ pub(super) async fn answer_headless(hub: &Arc<Hub>, sf: &Path, index: Option<usi
         }
         (p, out)
     };
-    headless_write(hub, sf, &permission_answer(&p.id, &out)).await
+    let sent = headless_write(hub, sf, &permission_answer(&p.id, &out)).await;
+    if sent.is_err() {
+        // The agent still waits: its card comes back.
+        if let Some(r) = lock(hub).runs.get_mut(sf) {
+            r.parser.state.pending.insert(p.id.clone(), p);
+        }
+    }
+    sent
 }

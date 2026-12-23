@@ -161,7 +161,7 @@ internal class DesktopHost(private val u: Userland) {
         val fb = File(root, "tmp/mtty-fb").apply { deleteRecursively(); mkdirs() }
         // The screen in a buffer of the app (step 3): the server draws into it, the app shows it with no copy. The
         // JNI library sends it when the server connects to the socket. Without the library: the screen file.
-        xbufServer?.let { runCatching { it.close() } }
+        closeXbufServer()
         xbufLink?.let { runCatching { it.close() } }
         desktopBuffer?.close()
         desktopBuffer = null
@@ -173,7 +173,8 @@ internal class DesktopHost(private val u: Userland) {
         val name = "mtty-xbuf-${u.context.packageName}"
         val sent = java.util.concurrent.atomic.AtomicBoolean(false)
         if (buffer != null) {
-            val server = android.net.LocalServerSocket(name).also { xbufServer = it }
+            val server = Logs.tryLog("Desktop", "screen buffer socket") { android.net.LocalServerSocket(name) } ?: run { buffer.close(); return false }
+            xbufServer = server
             Thread({
                 Logs.tryLog("Desktop", "screen buffer hand-over") {
                     val link = server.accept()
@@ -205,7 +206,7 @@ internal class DesktopHost(private val u: Userland) {
         pb.environment()["MTTY_XKM_DIR"] = "${root.path}/tmp"
         if (buffer != null) pb.environment()["MTTY_XBUF"] = name
         // A failed start frees the screen buffer and the socket of the buffer.
-        fun fail(): Boolean { runCatching { xbufServer?.close() }; buffer?.close(); return false }
+        fun fail(): Boolean { closeXbufServer(); buffer?.close(); return false }
         val p = runCatching { pb.start() }.getOrElse { Logs.e("Desktop", "The native X server did not start", it); null } ?: return fail()
         // Ready: the socket exists, and the buffer went to the server (else the screen file exists).
         for (i in 0 until 40) {
@@ -223,6 +224,14 @@ internal class DesktopHost(private val u: Userland) {
     /** The screen buffer that the native X server draws into, while the desktop of this app process runs. */
     @Volatile private var desktopBuffer: android.hardware.HardwareBuffer? = null
     private var xbufServer: android.net.LocalServerSocket? = null
+
+    /** Ends a thread that waits in accept() too: a plain close leaves it there, and the name stays taken. */
+    private fun closeXbufServer() {
+        val s = xbufServer ?: return
+        xbufServer = null
+        runCatching { android.system.Os.shutdown(s.fileDescriptor, android.system.OsConstants.SHUT_RDWR) }
+        runCatching { s.close() }
+    }
     /** The socket of the server to the app: it stays open while the server runs. */
     private var xbufLink: android.net.LocalSocket? = null
 
@@ -243,7 +252,7 @@ internal class DesktopHost(private val u: Userland) {
         u.killService("desktop")
         for (i in 0 until 20) { if (!running()) break; Thread.sleep(250) }
         // The server is gone: free its screen buffer and sockets now, not at the next start.
-        runCatching { xbufServer?.close() }
+        closeXbufServer()
         runCatching { xbufLink?.close() }
         runCatching { desktopBuffer?.close() }
         xbufServer = null

@@ -117,7 +117,12 @@ class MttydChatTest {
         link.handle(JSONObject().put("t", "queue").put("session", "s").put("list", JSONArray(listOf(item))))
         val bubble = link.chat.value.single() as ChatItem.User
         assertEquals(Send.Failed to "gone", bubble.send to bubble.error)
+        // The bubble goes only when mttyd took the message out: the agent can have it by then.
         link.retry(bubble)
+        link.handle(JSONObject().put("t", "unqueued").put("session", "s").put("id", "q1").put("ok", false))
+        assertEquals(1, link.chat.value.size)
+        link.retry(bubble)
+        link.handle(JSONObject().put("t", "unqueued").put("session", "s").put("id", "q1").put("ok", true))
         assertEquals(emptyList<ChatItem>(), link.chat.value)
     }
 

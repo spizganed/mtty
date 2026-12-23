@@ -184,9 +184,8 @@ fun UiNewChat(
     LaunchedEffect(Unit) {
         mttyd.events.collect { e ->
             when {
+                // The picker counts a failed upload itself.
                 e is Event.Uploaded && e.to == NEW_UPLOAD -> { firstFiles += e.path; uploading = maxOf(0, uploading - 1) }
-                // A failed request is the answer of an upload too: mttyd answers each request once.
-                e is Event.Failed && uploading > 0 -> uploading--
                 else -> {}
             }
         }
@@ -208,25 +207,22 @@ fun UiNewChat(
     // the session opens with a cross fade into the chat in the same place (the user asked: no jump to another screen).
     var starting by remember { mutableStateOf<String?>(null) }
     var startingImages by remember { mutableStateOf(emptyList<String>()) }
+    // What the message box held at Start: a failed start puts the words and the files back.
+    var startedWith by remember { mutableStateOf("" to emptyList<String>()) }
+    fun giveBack() {
+        starting = null; startingImages = emptyList()
+        if (firstText.isBlank() && firstFiles.isEmpty()) { firstText = startedWith.first; firstFiles += startedWith.second }
+        if (mttyd.firstMessage?.session == null) mttyd.firstMessage = null
+    }
     val connected by mttyd.connected.collectAsState()
     // If starting a chat fails or mttyd disconnects/restarts, leave StartingChat and restore the typed text instead of getting stuck.
     LaunchedEffect(Unit) {
         mttyd.events.collect { e ->
-            if (e is Event.Failed && starting != null) {
-                val restore = starting.orEmpty()
-                starting = null; startingImages = emptyList()
-                if (firstText.isBlank() && restore.isNotBlank()) firstText = restore
-                if (mttyd.firstMessage?.session == null) mttyd.firstMessage = null
-            }
+            if (e is Event.Failed) { waitBranch = false; if (starting != null) giveBack() }
         }
     }
     LaunchedEffect(connected) {
-        if (!connected && starting != null) {
-            val restore = starting.orEmpty()
-            starting = null; startingImages = emptyList()
-            if (firstText.isBlank() && restore.isNotBlank()) firstText = restore
-            if (mttyd.firstMessage?.session == null) mttyd.firstMessage = null
-        }
+        if (!connected) { waitBranch = false; if (starting != null) giveBack() }
     }
     // Starts the chat with what is in the message box. One start at a time: the buttons stay on screen for a moment after a tap.
     fun start(real: String, vararg fields: Pair<String, Any?>) {
@@ -243,6 +239,7 @@ fun UiNewChat(
         // The bubble as the chat shows a sent message (UiComposer): the words, "@path" for each file that is no image, the pictures.
         val images = files.filter { GLASS_IMAGE.containsMatchIn(it) }
         val shown = (listOf(text) + files.filterNot { GLASS_IMAGE.containsMatchIn(it) }.map { "@$it" }).filter { it.isNotBlank() }.joinToString(" ")
+        startedWith = text to files
         starting = shown; startingImages = images; firstText = ""; firstFiles.clear()
         mttyd.firstMessage = if (shown.isNotEmpty() || images.isNotEmpty()) Mttyd.FirstMessage(shown, images) else null
         onStart()
@@ -267,6 +264,8 @@ fun UiNewChat(
         launch.saveLast(pr.cwd, if (pr.harness.startsWith("claude")) "claude" else pr.harness, pr.model, pr.effort, pr.source)
         start(pr.harness, "cwd" to pr.cwd, "model" to pr.model, "effort" to pr.effort)
     }
+    // A chat in a folder below counts too: a branch change or the trash takes the whole folder.
+    fun busyIn(dir: String) = busyPaths.any { it == dir || it.startsWith("$dir/") }
     fun useBranch(how: String) {
         waitBranch = true
         mttyd.send("branch-use", "path" to project, "branch" to branchPick, "mode" to how)
@@ -276,7 +275,7 @@ fun UiNewChat(
         val pick = branchPick
         when {
             pick == null || branches == null || pick == branches.current -> startChat(cwd)
-            project in busyPaths -> useBranch("worktree")
+            project?.let(::busyIn) == true -> useBranch("worktree")
             branches.dirty -> askDirty = true
             else -> useBranch("checkout")
         }
@@ -286,7 +285,7 @@ fun UiNewChat(
     LaunchedEffect(Unit) { mttyd.branchReady.collect { path -> if (waitBranch) { waitBranch = false; startIn(path) } } }
 
         val quick = presets.filter { pr -> projects.isEmpty() || pr.cwd == "/" || pr.cwd == "/sdcard" || choices.any { it.path == pr.cwd } }.take(HOME_QUICK)
-        val ready = cwd != null && harness in chips && starting == null && uploading == 0
+        val ready = cwd != null && harness in chips && starting == null && uploading == 0 && !waitBranch
         Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding().imePadding()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = MENU_TOP),
@@ -302,7 +301,9 @@ fun UiNewChat(
                 transitionSpec = { (fadeIn(fade) + androidx.compose.animation.slideInVertically(rise) { it / 8 }) togetherWith fadeOut(fade) },
             ) { sent ->
             if (sent != null) StartingChat(sent, startingImages, harness, mttyd, p)
-            else Column(Modifier.fillMaxSize().padding(horizontal = UiTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            // Centred when it fits; in landscape, with large fonts or with the keyboard up it scrolls.
+            else androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) { val slot = maxHeight
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = slot).padding(horizontal = UiTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 // What waits for you or just happened comes first; quiet chats are in the menu.
                 val sessions by mttyd.sessions.collectAsState()
                 val unread = unreadSessions()
@@ -338,6 +339,7 @@ fun UiNewChat(
                         }
                     }
                 }
+            }
             }
             }
             // The message box: the first message (it may stay empty), then the pills and Start.
@@ -504,7 +506,7 @@ fun UiNewChat(
     }
     // Hold a folder: a saved folder (outside ~/projects) leaves the list; a project folder moves to the trash. Nothing is deleted.
     held?.let { pr ->
-        val busy = pr.path in busyPaths
+        val busy = busyIn(pr.dir ?: pr.path)
         UiAlert(
             onDismiss = { held = null },
             title = { Text(if (pr.saved) "Remove ${pr.name} from the list?" else "Move ${pr.name} to the trash?") },

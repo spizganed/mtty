@@ -145,8 +145,6 @@ pub(crate) struct Inner {
     pub sent: attachments::SentStore,
     /// The pictures of the replies as they were when they came.
     pub pins: pins::Pins,
-    /// A kill and a start again with one name: a new chat (part of the key of the reader).
-    pub spawns: HashMap<String, u64>,
     pub claude_version: Option<String>,
     /// The last plan limits seen for each Claude Code account (limitOf).
     pub seen_limits: HashMap<String, Value>,
@@ -186,7 +184,6 @@ impl Inner {
             last_replies: HashMap::new(),
             sent: attachments::SentStore::new(home.join(".local").join("share").join("mtty").join("sent")),
             pins: pins::Pins::new(pins::dir(&home)),
-            spawns: HashMap::new(),
             claude_version: None,
             seen_limits: HashMap::new(),
             live_titles: HashMap::new(),
@@ -256,6 +253,21 @@ impl Inner {
         self.durable.get("lastSent", session).and_then(Value::as_str).unwrap_or("").to_string()
     }
 
+    /// The files of the message in `last_sent`.
+    pub fn last_files(&self, session: &str) -> Vec<String> {
+        self.durable.get("lastFiles", session).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()
+    }
+
+    /// Keeps a message of the user: a limit wait or an account switch sends it again.
+    fn keep_last(&mut self, session: &str, text: &str, files: &[String]) {
+        self.durable.set("lastSent", session, json!(text));
+        if files.is_empty() {
+            self.durable.delete("lastFiles", session);
+        } else {
+            self.durable.set("lastFiles", session, json!(files));
+        }
+    }
+
     fn save_queues(&self) {
         let data = sessionstate::queue_file_data(&self.queues);
         if let Err(e) = write_atomic(&self.conf.join("queue.json"), data.to_string().as_bytes()) {
@@ -316,6 +328,7 @@ impl Inner {
         }
         self.tell_queue(session);
         if let Some(c) = item.get("cid").and_then(Value::as_str) {
+            self.cids.cancel(session, c);
             self.durable.delete("sentCids", c);
             self.durable.flush();
             self.to_session(session, &json!({ "t": "send-failed", "session": session, "cid": c, "error": error }));
@@ -354,11 +367,6 @@ impl Inner {
         self.save_queues();
         let pre = format!("{name}.");
         self.runs.retain(|sf, _| !sf.file_name().is_some_and(|f| f.to_string_lossy().starts_with(&pre)));
-    }
-
-    /// A new session started with this name, or the old one was killed: the reader treats it as a new chat.
-    pub fn respawned(&mut self, name: &str) {
-        *self.spawns.entry(name.to_string()).or_default() += 1;
     }
 
     /// An alert for the app notifications. With no link (the app starts, or Android stopped it) it waits, and the next
@@ -573,6 +581,20 @@ pub async fn send_in_order(hub: &Arc<Hub>, session: &str, m: Value, reply: &Send
         async move { send_message(hub, s, m, None, tx).await.map_err(|e| e.to_string()) }
     });
     job.await
+}
+
+/// The first message of a chat whose agent is not ready yet (a sign-in that takes long) waits in the queue. False: no such chat.
+pub fn queue_first(hub: &Hub, session: &str, text: &str, files: &[Value]) -> bool {
+    let mut g = lock(hub);
+    if !g.rows.contains_key(session) {
+        return false;
+    }
+    g.queue_seq += 1;
+    let mut list = g.queues.get(session).cloned().unwrap_or_default();
+    list.insert(0, json!({ "id": format!("q{}", g.queue_seq), "text": text, "files": files }));
+    g.set_queue(session, list);
+    g.tell_queue(session);
+    true
 }
 
 /// Waits until the agent of `session` is ready for a message (at most `ms`). False: it never got ready. A chat-only window

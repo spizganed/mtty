@@ -1164,8 +1164,9 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                 if (firstMessage?.session == null) firstMessage = null
                 events.tryEmit(Event.Failed(m.optString("error").ifEmpty { m.optString("message", "Unknown error") }))
             }
-            "sent" -> sendState(m.getString("cid"), Send.Sent, null)
-            "send-failed" -> { outbox[m.getString("cid")]?.attempt = -1; sendState(m.getString("cid"), Send.Failed, m.text("error")) }
+            "unqueued" -> takingBack.remove(m.getString("id"))?.let { if (m.optBoolean("ok")) tookBack(it) else events.tryEmit(Event.Failed("The agent already has this message")) }
+            "sent" -> { sendResults.tryEmit(m.getString("cid") to null); sendState(m.getString("cid"), Send.Sent, null) }
+            "send-failed" -> { sendResults.tryEmit(m.getString("cid") to (m.text("error") ?: "unknown error")); outbox[m.getString("cid")]?.attempt = -1; sendState(m.getString("cid"), Send.Failed, m.text("error")) }
         }
     }
 
@@ -1384,10 +1385,20 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
 
     /**
      * The queued message [q] goes back to the chat box, as the Up key does in Claude Code: the queue drops it and its bubble goes.
-     * Send queues it again if the turn still runs.
+     * Send queues it again if the turn still runs. The agent can have it by now: the bubble goes only when mttyd says that it took it out.
      */
     fun takeBack(q: Queued) {
+        takingBack[q.id] = q
         send("unqueue", "id" to q.id)
+    }
+
+    /** The take-backs that wait for the answer of mttyd, by the id of the queued message. */
+    private val takingBack = HashMap<String, Queued>()
+
+    /** The end of each send, by its cid: null, or the error. A reply typed in a notification waits for it. */
+    val sendResults = kotlinx.coroutines.flow.MutableSharedFlow<Pair<String, String?>>(extraBufferCapacity = 16)
+
+    private fun tookBack(q: Queued) {
         takenBackText = q.text
         q.cid?.let { outbox.remove(it) }
         chat.value = chat.value.filterNot { it is ChatItem.User && ((q.cid != null && it.cid == q.cid) || it.id == "$QUEUED${q.id}") }

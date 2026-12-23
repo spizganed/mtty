@@ -370,11 +370,13 @@ async fn usage_all(hub: &Arc<Hub>) -> Vec<Value> {
             "fiveHour": if d["fiveHour"].is_object() { d["fiveHour"].clone() } else { Value::Null }, "sevenDay": if d["sevenDay"].is_object() { d["sevenDay"].clone() } else { Value::Null },
             "windows": if d["windows"].is_array() { d["windows"].clone() } else { json!([]) }, "at": a.at }));
     }
-    let codex = blocking(move || chats::chat_files(&env).into_iter().find(|f| f.harness == "codex").and_then(|f| items::codex_usage(std::path::Path::new(&f.file)).map(|u| (u, f.modified)))).await;
+    let codex = blocking(move || {
+        // A new chat has no limits before its first reply: the chat before it has them.
+        let has = |u: &Value| u["fiveHour"].is_object() || u["sevenDay"].is_object() || u["windows"].as_array().is_some_and(|w| !w.is_empty());
+        chats::chat_files(&env).into_iter().filter(|f| f.harness == "codex").take(5).find_map(|f| items::codex_usage(std::path::Path::new(&f.file)).filter(has).map(|u| (u, f.modified)))
+    }).await;
     if let Some((cu, modified)) = codex {
-        if cu["fiveHour"].is_object() || cu["sevenDay"].is_object() || cu["windows"].as_array().is_some_and(|w| !w.is_empty()) {
-            list.push(json!({ "harness": "codex", "agent": "codex", "name": "Codex", "signedIn": true, "stale": true, "fiveHour": cu["fiveHour"], "sevenDay": cu["sevenDay"], "windows": cu["windows"], "at": modified }));
-        }
+        list.push(json!({ "harness": "codex", "agent": "codex", "name": "Codex", "signedIn": true, "stale": true, "fiveHour": cu["fiveHour"], "sevenDay": cu["sevenDay"], "windows": cu["windows"], "at": modified }));
     }
     list
 }

@@ -56,6 +56,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -321,9 +322,17 @@ class RfbClient(private val port: Int, private val token: String) : DesktopLink 
         send(byteArrayOf(5, m.toByte(), (px shr 8).toByte(), px.toByte(), (py shr 8).toByte(), py.toByte()))
     }
 
+    /** The part of a pixel that slow finger moves leave: it counts for the next move. */
+    private var restX = 0f
+    private var restY = 0f
+
     override fun move(dx: Float, dy: Float) {
-        px = (px + dx.toInt()).coerceIn(0, (width - 1).coerceAtLeast(0))
-        py = (py + dy.toInt()).coerceIn(0, (height - 1).coerceAtLeast(0))
+        restX += dx; restY += dy
+        val x = restX.toInt(); val y = restY.toInt()
+        restX -= x; restY -= y
+        if (x == 0 && y == 0) return
+        px = (px + x).coerceIn(0, (width - 1).coerceAtLeast(0))
+        py = (py + y).coerceIn(0, (height - 1).coerceAtLeast(0))
         sendPointer()
     }
 
@@ -563,8 +572,13 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
                 (client as? FbClient)?.takeIf { it.shared }?.let { fb ->
                     LaunchedEffect(fb) {
                         var last = 0L
-                        while (true) androidx.compose.runtime.withFrameNanos { now ->
-                            if (now - fb.lastChange < LIVE_NS && now - last >= REDRAW_NS) { last = now; fb.redraw() }
+                        while (true) {
+                            // A still picture asks for no frames: the next report of the helper changes the tick.
+                            val seen = fb.tick
+                            if (System.nanoTime() - fb.lastChange >= LIVE_NS) androidx.compose.runtime.snapshotFlow { fb.tick }.first { it != seen }
+                            androidx.compose.runtime.withFrameNanos { now ->
+                                if (now - fb.lastChange < LIVE_NS && now - last >= REDRAW_NS) { last = now; fb.redraw() }
+                            }
                         }
                     }
                 }

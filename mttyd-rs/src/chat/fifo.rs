@@ -17,6 +17,10 @@ pub const GONE: &str = "The agent is not running. Close the chat and resume it f
 #[derive(Default)]
 pub struct Pipe {
     fd: Option<File>,
+    /// The rest of a line that a stall cut: the agent has its first half, so the next write to the same pipe ends it first.
+    tail: Vec<u8>,
+    /// Counts the opens: a write that began in one pipe must not go on in the pipe of a new run.
+    opens: u64,
 }
 
 impl Pipe {
@@ -34,7 +38,11 @@ impl Pipe {
         }
         if self.fd.is_none() {
             match std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(&path) {
-                Ok(f) => self.fd = Some(f),
+                Ok(f) => {
+                    self.fd = Some(f);
+                    self.tail.clear();
+                    self.opens += 1;
+                }
                 Err(e) if e.raw_os_error() == Some(libc::ENXIO) || e.kind() == ErrorKind::NotFound => bail!(GONE),
                 Err(e) => return Err(e.into()),
             }
@@ -50,10 +58,18 @@ impl Pipe {
     /// buffer (64 KiB), and the agent reads its input only after its start: the write goes on while the agent reads. It
     /// fails only after `stall` with no progress. A reader that went away fails with GONE.
     pub async fn write(&mut self, sf: &Path, data: &[u8], stall: Duration) -> Result<()> {
+        self.fd(sf)?;
+        let run = self.opens;
+        let old = self.tail.len();
+        let buf = [self.tail.as_slice(), data].concat();
         let mut at = 0;
         let mut last = Instant::now();
-        while at < data.len() {
-            let r = self.fd(sf)?.write(&data[at..]);
+        while at < buf.len() {
+            self.fd(sf)?;
+            if self.opens != run {
+                bail!("The agent started again while the message went in. Send it again.");
+            }
+            let r = self.fd(sf)?.write(&buf[at..]);
             match r {
                 // A write of a pipe never takes 0 bytes of a non-empty buffer: if it does, it is a fault, not progress.
                 Ok(0) => return Err(anyhow!("The input pipe of the agent took no bytes.")),
@@ -66,9 +82,14 @@ impl Pipe {
                     bail!(GONE);
                 }
                 Err(e) if e.kind() == ErrorKind::WouldBlock && last.elapsed() <= stall => tokio::time::sleep(Duration::from_millis(20)).await,
-                Err(_) => return Err(anyhow!("The agent does not read its input. Close the chat and resume it from History.")),
+                Err(_) => {
+                    // What the agent still needs for a whole line. A message that did not begin is not in it.
+                    self.tail = if at <= old { buf[at..old].to_vec() } else { buf[at..].to_vec() };
+                    return Err(anyhow!("The agent does not read its input. Close the chat and resume it from History."));
+                }
             }
         }
+        self.tail.clear();
         Ok(())
     }
 
@@ -98,6 +119,22 @@ mod tests {
         let mut buf = [0u8; 16];
         let n = std::io::Read::read(&mut &reader, &mut buf).unwrap();
         assert_eq!(&buf[..n], b"hello\n");
+        // A stall cuts a line: the next write ends it first, so each line stays whole.
+        let big = [vec![b'a'; 200_000], b"\n".to_vec()].concat();
+        assert!(pipe.write(&sf, &big, Duration::from_millis(50)).await.is_err());
+        let r2 = reader.try_clone().unwrap();
+        let read = tokio::task::spawn_blocking(move || {
+            let (mut all, mut b) = (vec![], [0u8; 65536]);
+            while !all.ends_with(b"next\n") {
+                match std::io::Read::read(&mut &r2, &mut b) {
+                    Ok(n) => all.extend_from_slice(&b[..n]),
+                    Err(_) => std::thread::sleep(Duration::from_millis(5)),
+                }
+            }
+            all
+        });
+        pipe.write(&sf, b"next\n", Duration::from_secs(5)).await.unwrap();
+        assert!(read.await.unwrap() == [big, b"next\n".to_vec()].concat());
         drop(reader);
         assert_eq!(pipe.write(&sf, b"x\n", Duration::from_secs(1)).await.unwrap_err().to_string(), GONE);
         let _ = std::fs::remove_dir_all(d);

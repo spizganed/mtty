@@ -277,9 +277,17 @@ class FbClient(private val file: File?, private val buffer: android.hardware.Har
     /** The Xvfb screen has the size that the app gave at the start: no change while it runs. */
     override fun requestSize(w: Int, h: Int) = Unit
 
+    /** The part of a pixel that slow finger moves leave: it counts for the next move. */
+    private var restX = 0f
+    private var restY = 0f
+
     override fun move(dx: Float, dy: Float) {
-        px = (px + dx.toInt()).coerceIn(0, (width - 1).coerceAtLeast(0))
-        py = (py + dy.toInt()).coerceIn(0, (height - 1).coerceAtLeast(0))
+        restX += dx; restY += dy
+        val x = restX.toInt(); val y = restY.toInt()
+        restX -= x; restY -= y
+        if (x == 0 && y == 0) return
+        px = (px + x).coerceIn(0, (width - 1).coerceAtLeast(0))
+        py = (py + y).coerceIn(0, (height - 1).coerceAtLeast(0))
         send(byteArrayOf('M'.code.toByte()) + u16(px) + u16(py))
     }
 

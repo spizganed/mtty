@@ -241,18 +241,12 @@ pub async fn replay_alerts(hub: &Arc<Hub>, tx: &Sender) {
     }
 }
 
-/// A session ended by `kill`: the chat forgets it (forgetSession and respawned of server.js), and its send chain ends.
+/// A session ended by `kill`: the chat forgets it (forgetSession of server.js), and its send chain ends.
 pub fn forget(hub: &Hub, name: &str) {
     let mut g = lock(hub);
     g.forget_session(name);
-    g.respawned(name);
     drop(g);
     hub.chat.chain.forget(name);
-}
-
-/// A session started (`newSession` of server.js): a new chat for the reader, whatever name it has.
-pub fn respawned(hub: &Hub, name: &str) {
-    lock(hub).respawned(name);
 }
 
 /// A `new` message made session `session`: a new chat waits for its first message (it makes the title); a resume does not.

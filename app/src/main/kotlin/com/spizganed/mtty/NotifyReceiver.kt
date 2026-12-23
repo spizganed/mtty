@@ -16,6 +16,7 @@ import android.content.Context
 import android.content.Intent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -49,13 +50,19 @@ class NotifyReceiver : BroadcastReceiver() {
         val pending = goAsync()
         app.scope.launch {
             try {
-                val sent = withTimeoutOrNull(8_000) {
+                var error: String? = "No answer from the Linux system"
+                withTimeoutOrNull(8_000) {
                     if (!mttyd.connected.value) {
                         app.connectLink(mttyd)
                         mttyd.connected.first { it }
                     }
                     when (action) {
-                        Notify.ACTION_REPLY -> mttyd.send("send", "session" to session, "text" to text)
+                        // Mttyd tells how the send with this cid ended: the text must not vanish with the alert.
+                        Notify.ACTION_REPLY -> {
+                            val cid = java.util.UUID.randomUUID().toString()
+                            error = mttyd.sendResults.onSubscription { mttyd.send("send", "session" to session, "text" to text, "cid" to cid) }.first { it.first == cid }.second
+                            return@withTimeoutOrNull
+                        }
                         Notify.ACTION_ANSWER -> if (requestId != null) {
                             mttyd.send("answer", "session" to session, "index" to index, "id" to requestId)
                         } else {
@@ -63,11 +70,17 @@ class NotifyReceiver : BroadcastReceiver() {
                         }
                     }
                     delay(300) // The socket sends from its own thread: let the message go out.
-                    true
+                    error = null
                 }
-                if (sent == true) {
+                val nm = context.getSystemService(NotificationManager::class.java)
+                if (error != null && action == Notify.ACTION_REPLY) {
+                    // The alert stays, with the text in it.
+                    nm.activeNotifications.filter { it.id == session.hashCode() && (it.tag == null || it.tag == Notify.BACKGROUND) }.forEach {
+                        nm.notify(it.tag, it.id, android.app.Notification.Builder.recoverBuilder(context, it.notification)
+                            .setRemoteInputHistory(arrayOf<CharSequence>("Not sent: $error", text)).setOnlyAlertOnce(true).build())
+                    }
+                } else if (error == null) {
                     // The alert has done its job: the next alert of the session comes as a new one. A background alert has a tag.
-                    val nm = context.getSystemService(NotificationManager::class.java)
                     nm.cancel(session.hashCode())
                     nm.cancel(Notify.BACKGROUND, session.hashCode())
                 }

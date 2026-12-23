@@ -193,10 +193,28 @@ impl CidMatcher {
     pub fn sent(&mut self, session: &str, cid: Option<&str>, text: &str) {
         let Some(cid) = cid.filter(|c| !c.is_empty()) else { return };
         let l = self.pending.entry(session.to_string()).or_default();
+        l.retain(|(c, _)| c != cid);
         l.push((cid.to_string(), words(text)));
         if l.len() > 50 {
             let n = l.len() - 50;
             l.drain(..n);
+        }
+    }
+
+    /// The message `cid` makes no line: its send failed, or the user took it back.
+    pub fn cancel(&mut self, session: &str, cid: &str) {
+        if let Some(l) = self.pending.get_mut(session) {
+            l.retain(|(c, _)| c != cid);
+        }
+    }
+
+    /// The newest message with `text` makes no line: mttyd answered it (a slash command).
+    pub fn cancel_text(&mut self, session: &str, text: &str) {
+        let w = words(text);
+        if let Some(l) = self.pending.get_mut(session) {
+            if let Some(i) = l.iter().rposition(|(_, p)| *p == w) {
+                l.remove(i);
+            }
         }
     }
 
@@ -299,6 +317,18 @@ pub async fn nap(ms: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_taken_back_leaves_its_line_to_the_next_send() {
+        let mut m = CidMatcher::default();
+        m.sent("a", Some("c1"), "hello");
+        m.cancel("a", "c1");
+        m.sent("a", Some("c2"), "hello");
+        m.sent("a", Some("c3"), "/cost");
+        m.cancel_text("a", "/cost");
+        assert_eq!(m.cid_of("a", "l1", "hello").as_deref(), Some("c2"));
+        assert_eq!(m.cid_of("a", "l2", "/cost"), None);
+    }
 
     #[test]
     fn the_queue_file_keeps_the_queue_of_mttyd_not_the_queue_of_claude_code() {

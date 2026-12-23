@@ -72,7 +72,7 @@ pub fn poll_step(state: Option<&PollState>, status: u16, data: Option<Value>, no
         stale: status == 401 || state.is_some_and(|s| s.stale),
         fails,
         slow: status == 429 || slow,
-        next: now + if status == 429 { (SLOW_MS * 2i64.pow(fails - 1)).min(MAX_MS) } else if status == 401 || slow { SLOW_MS } else { POLL_MS },
+        next: now + if status == 429 { (SLOW_MS * 2i64.pow((fails - 1).min(4))).min(MAX_MS) } else if status == 401 || slow { SLOW_MS } else { POLL_MS },
     }
 }
 

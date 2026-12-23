@@ -777,6 +777,7 @@ pub fn run_delegate(o: RunOpts) -> Result<Run, String> {
     {
         let mut st = sh.st.lock_ok();
         st.meta["pid"] = json!(pid);
+        st.meta["pidStart"] = json!(crate::history::external::proc_start(pid as i64, Path::new("/proc")));
         save_run_meta(&o.session, &mut st.meta, &o.root);
     }
     let stdin = Arc::new(Mutex::new(ch.stdin.take()));
@@ -832,8 +833,13 @@ pub fn run_delegate(o: RunOpts) -> Result<Run, String> {
     let session = o.session.clone();
     let id = o.id.clone();
     let root = o.root.clone();
+    let grace = o.grace_ms;
     std::thread::spawn(move || {
         let status = child.wait();
+        // A child that the agent left behind keeps the output open: the run would wait for it. It ends with its group.
+        if group_alive(pid) {
+            kill_group(pid as i64, grace);
+        }
         let _ = t_out.join();
         let _ = t_err.join();
         done_stop.store(true, Ordering::SeqCst);
@@ -1043,10 +1049,19 @@ pub fn list_delegates(session: &str, root: &Path) -> Vec<Value> {
     out
 }
 
+/// True while the process of the run lives. After a restart of the phone its pid can belong to another program.
+fn agent_runs(m: &Value) -> bool {
+    let pid = m.get("pid").and_then(Value::as_i64).unwrap_or(0);
+    match str_of(m, "pidStart") {
+        "" => pid_alive(pid),
+        start => crate::history::external::runs_since(pid, start),
+    }
+}
+
 /// True when the agent and its runner are gone and nobody wrote the end of the run. While the runner lives, the end comes.
 fn is_dead(m: &Value) -> bool {
     let n = |k: &str| m.get(k).and_then(Value::as_i64).unwrap_or(0);
-    !m.get("done").is_some_and(is_truthy) && n("pid") != 0 && !pid_alive(n("pid")) && !crate::history::external::runs_since(n("runner"), str_of(m, "runnerStart"))
+    !m.get("done").is_some_and(is_truthy) && n("pid") != 0 && !agent_runs(m) && !crate::history::external::runs_since(n("runner"), str_of(m, "runnerStart"))
 }
 
 /// A run with no process left has failed: its last text is no result.
@@ -1231,8 +1246,12 @@ pub fn stop_delegate(session: &str, id: &str, root: &Path, grace_ms: u64) -> boo
     let _lock = meta_lock(root, session, id);
     let Some(mut meta) = std::fs::read(&meta_path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return false };
     // The agent leads its own process group: its tool commands and MCP servers end with it.
+    // A run that ended a moment before the tap keeps its result.
+    if meta.get("done").is_some_and(is_truthy) {
+        return true;
+    }
     let pid = meta.get("pid").and_then(Value::as_i64).unwrap_or(0);
-    if pid != 0 && !meta.get("done").is_some_and(is_truthy) {
+    if pid != 0 && agent_runs(&meta) {
         std::thread::spawn(move || {
             kill_group(pid, grace_ms);
         });

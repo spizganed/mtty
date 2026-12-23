@@ -152,7 +152,7 @@ object TarExtract {
             }
             try { when (type) {
                 '5' -> { ensureDir(f); Os.chmod(f.path, (mode and 511) or 448); if (owners) Owners.set(f, uid, gid) }
-                '2' -> { ensureDir(f.parentFile!!); f.delete(); Os.symlink(linkTarget(link), f.path) }
+                '2' -> { ensureDir(f.parentFile!!); f.delete(); Os.symlink(linkTarget(link), f.path); safe.clear() } // a link in the place of a checked folder can lead out
                 '1' -> {
                     ensureDir(f.parentFile!!)
                     val linkRel = link.removePrefix("./").trimStart('/')
@@ -165,9 +165,7 @@ object TarExtract {
                     }
                 }
                 '0', '\u0000', '7' -> {
-                    ensureDir(f.parentFile!!)
-                    f.delete()
-                    val stream = try { FileOutputStream(f) } catch (e: java.io.IOException) {
+                    val stream = try { ensureDir(f.parentFile!!); f.delete(); FileOutputStream(f) } catch (e: Exception) {
                         if (!lenient) throw e
                         failed += "$rel: ${e.message}"; skipFully(input, buf, size + pad(size)); continue
                     }

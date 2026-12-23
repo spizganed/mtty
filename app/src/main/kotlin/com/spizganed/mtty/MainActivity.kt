@@ -327,6 +327,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun fastestDisplayMode() {
         if (Build.VERSION.SDK_INT >= 35) return
+        @Suppress("DEPRECATION") val display = if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay
         val now = display.mode
         val best = display.supportedModes
             .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
@@ -541,11 +542,11 @@ private fun Main(
         mttyd.events.collect { e ->
             when (e) {
                 // An open chat shows its errors over its chat box (SessionEvents). With no chat open they show here.
-                is Event.Failed -> if (mttyd.errorScreens.get() == 0) snackbar.showSnackbar(e.error)
+                is Event.Failed -> if (mttyd.errorScreens.get() == 0) launch { snackbar.showSnackbar(e.error) } // no wait: in the background a snackbar never ends, and the events behind it would be lost
                 is Event.Opened -> {} // SessionEvents opens it
-                is Event.Trashed -> snackbar.showSnackbar("${e.name} moved to trash")
-                is Event.Cloned -> snackbar.showSnackbar("${e.name} cloned")
-                is Event.Reported -> snackbar.showSnackbar("Report saved: ${e.path}")
+                is Event.Trashed -> launch { snackbar.showSnackbar("${e.name} moved to trash") }
+                is Event.Cloned -> launch { snackbar.showSnackbar("${e.name} cloned") }
+                is Event.Reported -> launch { snackbar.showSnackbar("Report saved: ${e.path}") }
                 // App posts the notification. With the app in front, a chat that needs you and is not on screen says so here.
                 is Event.Alert -> if (e.kind == "waiting" && appContext.foreground && !appContext.unread.isShown(e.session) && !(screen == Screen.Glass && uiChat == null && uiNewChat.value)) launch { // Home shows it as a card
                     val name = mttyd.sessions.value.firstOrNull { it.name == e.session }

@@ -201,7 +201,7 @@ async fn look(hub: &Arc<Hub>) -> bool {
             }
         }
         // The durable maps of sessions that no longer run go too.
-        for map in ["firstMessages", "lastSent", "limitWaits", "limitWaitUnknown", "limitDeclined", "limitModes", "limitDismissed", "limitRetries"] {
+        for map in ["firstMessages", "lastSent", "lastFiles", "limitWaits", "limitWaitUnknown", "limitDeclined", "limitModes", "limitDismissed", "limitRetries"] {
             let stale: Vec<String> = g.durable.maps.get(map).map(|m| m.keys().filter(|k| !names.contains(k.split('.').next().unwrap_or(""))).cloned().collect()).unwrap_or_default();
             for k in stale {
                 g.durable.delete(map, &k);
@@ -356,11 +356,16 @@ pub(super) fn build_handoff_prompt(recent: &[(String, String)], last_sent: &str)
     parts.join("\n\n")
 }
 
+/// The text that goes again after a limit. A message with files only stays without words.
+pub(super) fn resend_text(last: &str, files: &[String]) -> String {
+    if last.trim().is_empty() && files.is_empty() { "Continue.".into() } else { last.trim().to_string() }
+}
+
 /// Resumes after a usage limit: continues in the same session when cache is warm (or mode == "same"), or spawns a fresh
 /// session in the same cwd/harness with a concise handoff prompt when `will_hand_off` is true.
-pub(super) async fn resume_after_limit(hub: Arc<Hub>, session: String, will_hand_off: bool, text: String) {
+pub(super) async fn resume_after_limit(hub: Arc<Hub>, session: String, will_hand_off: bool, text: String, files: Vec<String>) {
     if !will_hand_off {
-        if let Err(e) = send_chained(&hub, &session, &text).await {
+        if let Err(e) = send_chained(&hub, &session, &text, &files).await {
             eprintln!("mttyd: limit wait: {e}");
         }
         return;
@@ -397,7 +402,7 @@ pub(super) async fn resume_after_limit(hub: Arc<Hub>, session: String, will_hand
         })
     };
     let Some((window, cwd, headless, st, transcript)) = info else {
-        if let Err(e) = send_chained(&hub, &session, &text).await {
+        if let Err(e) = send_chained(&hub, &session, &text, &files).await {
             eprintln!("mttyd: limit wait: {e}");
         }
         return;
@@ -437,7 +442,7 @@ pub(super) async fn resume_after_limit(hub: Arc<Hub>, session: String, will_hand
             crate::chat::on_new(&hub, &new_sess, &m);
             hub.poke();
             if crate::chat::ready_soon(&hub, &new_sess, 90_000, created).await {
-                if let Err(e) = send_chained(&hub, &new_sess, &prompt).await {
+                if let Err(e) = send_chained(&hub, &new_sess, &prompt, &files).await {
                     eprintln!("mttyd: limit handoff send: {e}");
                 }
             } else {
@@ -451,7 +456,7 @@ pub(super) async fn resume_after_limit(hub: Arc<Hub>, session: String, will_hand
 /// The limit card: LIMIT_WAIT_SLACK after the reset, the last message goes again. A new message of the user ends the wait.
 async fn limit_waits(hub: &Arc<Hub>) {
     let now = now_ms() as f64 / 1000.0;
-    let due: Vec<(String, bool, String)> = {
+    let due: Vec<(String, bool, String, Vec<String>)> = {
         let mut g = lock(hub);
         let list: Vec<(String, f64)> = g.durable.maps.get("limitWaits").map(|m| m.iter().map(|(k, v)| (k.clone(), v.as_f64().unwrap_or(0.0))).collect()).unwrap_or_default();
         let mut due = vec![];
@@ -483,7 +488,8 @@ async fn limit_waits(hub: &Arc<Hub>) {
                 r.parser.state.frozen_limit = None;
             }
             let last = g.last_sent(&s);
-            due.push((s, will_hand_off, if last.trim().is_empty() { "Continue.".into() } else { last.trim().to_string() }));
+            let files = g.last_files(&s);
+            due.push((s, will_hand_off, resend_text(&last, &files), files));
         }
         if !due.is_empty() {
             g.durable.flush();
@@ -491,10 +497,10 @@ async fn limit_waits(hub: &Arc<Hub>) {
         due
     };
     // Through the send chain of the session (or fresh handoff session); the watcher does not wait for a long send.
-    for (s, will_hand_off, text) in due {
+    for (s, will_hand_off, text, files) in due {
         let hub = hub.clone();
         tokio::spawn(async move {
-            resume_after_limit(hub, s, will_hand_off, text).await;
+            resume_after_limit(hub, s, will_hand_off, text, files).await;
         });
     }
 }

@@ -288,11 +288,15 @@ internal fun ChatSignInSheet(mttyd: Mttyd, session: Session?) {
 /** A field with a Send button: a key ([secret]), an answer, or the code of a page. [allowEmpty]: an empty Send keeps a default. */
 @Composable
 internal fun SignInField(placeholder: String, secret: Boolean, onSend: (String) -> Unit, allowEmpty: Boolean = false) {
-    var typed by rememberSaveable { mutableStateOf("") }
+    // A key stays out of the saved state of the activity, and the keyboard does not learn it.
+    val kept = rememberSaveable { mutableStateOf("") }
+    val hidden = remember { mutableStateOf("") }
+    var typed by if (secret) hidden else kept
     UiField(
         typed, { typed = it }, Modifier.fillMaxWidth(),
         placeholder = { Text(placeholder) }, singleLine = true,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = if (secret) androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Password) else androidx.compose.foundation.text.KeyboardOptions.Default,
         trailingIcon = { UiButton(if (secret) "Save" else "Send", prominent = true, enabled = allowEmpty || typed.isNotBlank()) { onSend(typed.trim()); typed = "" } },
     )
 }

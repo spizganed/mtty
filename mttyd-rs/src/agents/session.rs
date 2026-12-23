@@ -446,12 +446,6 @@ pub async fn switch_account(hub: &Arc<Hub>, session: &str, win: &str, to: &str, 
 /// Starts a session for a `new` message. Each session runs one program in the PTY host. The chat reader sees the name as a
 /// new chat.
 pub async fn new_session_with(hub: &Arc<Hub>, a: NewArgs) -> Result<String> {
-    let id = start_session(hub, a).await?;
-    crate::chat::respawned(hub, &id);
-    Ok(id)
-}
-
-async fn start_session(hub: &Arc<Hub>, a: NewArgs) -> Result<String> {
     let _g = hub.new_lock.lock().await;
     super::ensure_setup(hub);
     let cfg = &hub.cfg;

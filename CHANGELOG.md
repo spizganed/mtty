@@ -23,6 +23,15 @@ Better
 Fixed
 - A message that you send while a chat starts is no longer lost, and Stop ends commands that ignore it.
 - Schedules follow a new time zone, and one that fails tells you.
+- Open chats come back after Android ends the terminal host, and a restart of the engine keeps the pictures you sent.
+- A queued message that you tap to edit leaves the chat only if the agent does not have it yet, and it brings its files back.
+- A reply typed in a notification stays there, with the reason, when it could not be sent.
+- After a usage limit the message goes again with its files, and a change of the effort does not take its place.
+- History search finds text with quotes and line breaks, very big chats, and OpenCode chats that it left out.
+- A stopped helper that had finished keeps its result, and one that left a program running no longer hangs.
+- A hardware keyboard types into a terminal at once.
+- The home screen scrolls in landscape and with large text, and dialogs keep their buttons there.
+- The small backup keeps the chats of projects with "token" or "secret" in the name.
 
 ## 3.0.0
 

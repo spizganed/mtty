@@ -449,11 +449,11 @@ internal sealed interface ReplyPart {
 internal fun replyParts(md: String): List<ReplyPart> {
     val out = mutableListOf<ReplyPart>()
     val text = StringBuilder()
-    var fence = false
+    var fence = 0
     for (line in md.lines()) {
         val t = line.trim()
-        if (t.startsWith("```")) fence = !fence
-        val pic = if (fence) null else PICTURE.find(t)
+        if (fence > 0) { if (closesFence(t, fence)) fence = 0 } else fence = fenceOf(t)
+        val pic = if (fence > 0) null else PICTURE.find(t)
         when {
             pic != null -> {
                 if (text.isNotBlank()) out += ReplyPart.Text(text.toString().trim('\n'))
@@ -469,6 +469,15 @@ internal fun replyParts(md: String): List<ReplyPart> {
     return out
 }
 
+/** The number of ticks when [t] opens a code block, else 0. "```npm install```" on one line is inline code, not a fence. */
+internal fun fenceOf(t: String): Int {
+    val ticks = t.takeWhile { it == '`' }.length
+    return if (ticks >= 3 && '`' !in t.substring(ticks)) ticks else 0
+}
+
+/** True when [t] ends a block that [open] ticks began: at least as many ticks and nothing after them. */
+internal fun closesFence(t: String, open: Int) = t.length >= open && t.all { it == '`' }
+
 private fun blocks(md: String): List<Block> {
     val out = mutableListOf<Block>()
     val lines = md.lines()
@@ -482,12 +491,13 @@ private fun blocks(md: String): List<Block> {
         val line = lines[i]
         val t = line.trim()
         when {
-            t.startsWith("```") -> {
+            fenceOf(t) > 0 -> {
                 flush()
-                val lang = t.removePrefix("```").trim()
+                val open = fenceOf(t)
+                val lang = t.drop(open).trim()
                 val code = StringBuilder()
                 i++
-                while (i < lines.size && !lines[i].trim().startsWith("```")) code.appendLine(lines[i++])
+                while (i < lines.size && !closesFence(lines[i].trim(), open)) code.appendLine(lines[i++])
                 out += Block.Code(code.toString().trimEnd('\n'), lang)
             }
             t.isEmpty() -> flush()
@@ -744,7 +754,7 @@ private fun LinkText(
     )
 }
 
-private val INLINE = Regex("`([^`]+)`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\(([^)\\s]+)\\)|(?<![\\w*])\\*([^*\\s][^*]*?)\\*(?!\\w)|(?<!\\w)_([^_\\s][^_]*?)_(?!\\w)|((?:https?|file)://[^\\s<>]*[^\\s<>.,;:!?)\\]'\"*_])|(?<![\\w.:/@-])((?:localhost|127\\.0\\.0\\.1):\\d{1,5}(?:/[^\\s<>]*[^\\s<>.,;:!?)\\]'\"*_])?)|~~(\\S(?:.*?\\S)?)~~")
+private val INLINE = Regex("`+([^`]+)`+|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)]\\(([^)\\s]+)\\)|(?<![\\w*])\\*([^*\\s][^*]*?)\\*(?!\\w)|(?<!\\w)_([^_\\s][^_]*?)_(?!\\w)|((?:https?|file)://[^\\s<>]*[^\\s<>.,;:!?)\\]'\"*_])|(?<![\\w.:/@-])((?:localhost|127\\.0\\.0\\.1):\\d{1,5}(?:/[^\\s<>]*[^\\s<>.,;:!?)\\]'\"*_])?)|~~(\\S(?:.*?\\S)?)~~")
 
 /** A path that an agent names: absolute, with ~ or ./, with a file extension, or with two folders. Dates and "and/or" do not match. */
 private val PATH = Regex("""(?<![\w/.~:@-])(?:~/|\.{1,2}/|/)?[\w@.-]+(?:/[\w@.-]+)+/?(?::\d+(?::\d+)?)?""")

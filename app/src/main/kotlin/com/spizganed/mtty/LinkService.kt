@@ -51,18 +51,23 @@ class LinkService : Service() {
             .addAction(Notification.Action.Builder(null, "Quit", exit).build())
             .setOngoing(true)
             .build()
-        if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        else startForeground(ID, n)
+        // Android can refuse it when it starts this service again in the background: the app then waits for the user.
+        val shown = Logs.tryLog("Link", "foreground start") {
+            if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            else startForeground(ID, n)
+        }
+        if (shown == null) { stopSelf(); return START_NOT_STICKY }
         running = true
         if (lock == null) {
             val wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mtty:agents").apply { setReferenceCounted(false) }
             lock = wake
             // The CPU stays on while it has work: an agent works, a service runs (Tailscale, a server), or the link
-            // is down (mttyd starts). With all idle for WAKE_GRACE_MS the lock goes, so an idle phone can sleep.
+            // is down (mttyd starts; for a few minutes, not for ever when it cannot start). With all idle for WAKE_GRACE_MS the lock goes, so an idle phone can sleep.
             val app = application as App
             wakeJob = app.scope.launch {
-                kotlinx.coroutines.flow.combine(app.mttyd.agentsBusy, app.mttyd.connected, app.services.states) { busy, up, st ->
-                    busy || !up || st.values.any { it == SvcState.Running || it == SvcState.Starting }
+                val starts = kotlinx.coroutines.flow.channelFlow { app.mttyd.connected.collectLatest { up -> send(!up); if (!up) { kotlinx.coroutines.delay(LINK_DOWN_MS); send(false) } } }
+                kotlinx.coroutines.flow.combine(app.mttyd.agentsBusy, starts, app.services.states) { busy, starting, st ->
+                    busy || starting || st.values.any { it == SvcState.Running || it == SvcState.Starting }
                 }.collectLatest { need ->
                     if (need) { if (!wake.isHeld) wake.acquire() }
                     else { kotlinx.coroutines.delay(WAKE_GRACE_MS); if (wake.isHeld) wake.release() }
@@ -111,6 +116,8 @@ class LinkService : Service() {
         /** True while the service runs in the foreground. */
         @Volatile var running = false
         internal const val ID = 1
+        /** The CPU stays on this long for a link that is down. */
+        private const val LINK_DOWN_MS = 5 * 60_000L
         private val quitting = java.util.concurrent.atomic.AtomicBoolean(false)
         /** The longest wait for the services and the link in [quit]: the userland stop gets its own wait after it. */
         private const val QUIT_SERVICES_MS = 6_000L

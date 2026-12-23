@@ -134,7 +134,9 @@ object SmallBackup {
     }
 
     /** Makes one backup now. Returns null when it worked, or a short message. Call it off the main thread. */
-    fun run(c: Context): String? {
+    fun run(c: Context): String? = synchronized(this) { runNow(c) } // the cloud backup packs in the same folder
+
+    private fun runNow(c: Context): String? {
         val tree = prefs(c).getString("backupDir", null)?.let(android.net.Uri::parse) ?: return "Pick a backup folder first."
         if (c.contentResolver.persistedUriPermissions.none { it.uri == tree && it.isWritePermission }) return "The backup folder is not writable. Pick it again."
         val (archive, error) = pack(c)

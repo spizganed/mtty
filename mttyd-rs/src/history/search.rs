@@ -72,7 +72,8 @@ pub fn snippet(text: &str, q: &str, width: usize) -> Option<String> {
 
 /// The first hit of `q` in the lines of one chat file: `(snippet, count)` (count: the lines with a hit), or None.
 pub fn search_lines<'a>(lines: impl Iterator<Item = &'a str>, q: &str) -> Option<(String, usize)> {
-    let low = q.to_lowercase();
+    // The lines are JSON: a quote, a backslash or a line break of the query has its escape there.
+    let low = json_inner(q).to_lowercase();
     // An ASCII query is matched on the bytes, with no lowercase copy of each line (a line can be megabytes of tool output).
     let ascii = low.is_ascii();
     let (mut first, mut count) = (None, 0);
@@ -89,6 +90,12 @@ pub fn search_lines<'a>(lines: impl Iterator<Item = &'a str>, q: &str) -> Option
     first.map(|f| (f, count))
 }
 
+/// `q` as it stands inside a JSON string.
+pub fn json_inner(q: &str) -> String {
+    let s = serde_json::to_string(q).unwrap_or_default();
+    s[1..s.len().max(2) - 1].to_string()
+}
+
 /// True when `hay` holds `needle` (lowercase ASCII), any case of ASCII letters.
 fn contains_ascii_ci(hay: &[u8], needle: &[u8]) -> bool {
     needle.is_empty() || (hay.len() >= needle.len() && hay.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle)))
@@ -98,6 +105,14 @@ fn contains_ascii_ci(hay: &[u8], needle: &[u8]) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_query_with_quotes_or_a_line_break_finds_its_text() {
+        let line = json!({ "type": "user", "message": { "content": "say \"hi\" to C:\\tmp\nnow" } }).to_string();
+        for q in ["\"HI\"", "c:\\tmp", "tmp\nnow"] {
+            assert!(search_lines([line.as_str()].into_iter(), q).is_some(), "{q}");
+        }
+    }
 
     #[test]
     fn line_text_of_each_store() {
