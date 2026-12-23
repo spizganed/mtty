@@ -8,6 +8,8 @@
 
 typedef struct { GhosttyTrackedGridRef ref; int bits; int exit; } Mark;
 #define MAX_MARKS 512
+#define MAX_LINKS 4096          // a power of 2
+typedef struct { char* uri; uint32_t hash; int next; } Link;
 
 typedef struct {
   GhosttyTerminal term;
@@ -25,7 +27,10 @@ typedef struct {
   uint32_t cell_w, cell_h;       // pixels, for size reports
   Mark marks[MAX_MARKS];         // OSC 133 events, each on a tracked row
   int nmarks;
-  char** links; int nlinks;      // OSC 8 URIs: the link id of a cell is the index plus 1
+  // OSC 8 URIs. The link id of a cell counts up from 1 and is never used again: Kotlin keeps rows with their ids. The newest MAX_LINKS
+  // URIs stay, id at links[id % MAX_LINKS]. A heads entry is the newest id with that hash, Link.next the one before it.
+  Link* links; int* heads; int nlinks;
+  char* uri; size_t uri_cap;     // the URI that link_id reads
   int fs, fp, fn;                // finds CSI 22 t and CSI 23 t in the input (title stack)
   char* titles[10]; int ntitles;
 } H;
@@ -34,7 +39,6 @@ typedef struct {
 #define ROW_FLAG_WRAPPED 1
 #define ROW_MARKS_SHIFT 4       // bits 4 to 7: the MARK_* bits of Row.kt
 #define ROW_EXIT_SHIFT 16       // bits 16 to 31: exit code + 1, 0 for none
-#define MAX_LINKS 4096
 
 // ---- callbacks (run inside feed) ----
 
@@ -108,16 +112,34 @@ static void on_prompt(GhosttyTerminal t, void* ud, const GhosttyTerminalSemantic
 
 // ---- helpers ----
 
+static int link_kept(H* h, int id) { return id > 0 && id <= h->nlinks && id > h->nlinks - MAX_LINKS; }
 static int link_id(H* h, const GhosttyGridRef* ref) {
   size_t n = 0;
-  if (ghostty_grid_ref_hyperlink_uri(ref, NULL, 0, &n) != GHOSTTY_OUT_OF_SPACE || !n) return 0;
+  int r = ghostty_grid_ref_hyperlink_uri(ref, (uint8_t*)h->uri, h->uri_cap, &n);
+  if (r == GHOSTTY_OUT_OF_SPACE && n) {
+    char* u = realloc(h->uri, n + 256); if (!u) return 0;
+    h->uri = u; h->uri_cap = n + 256;
+    r = ghostty_grid_ref_hyperlink_uri(ref, (uint8_t*)h->uri, h->uri_cap, &n);
+  }
+  if (r != GHOSTTY_SUCCESS || !n) return 0;
+  if (!h->links) {
+    h->links = calloc(MAX_LINKS, sizeof(Link)); h->heads = calloc(MAX_LINKS, sizeof(int));
+    if (!h->links || !h->heads) { free(h->links); free(h->heads); h->links = NULL; h->heads = NULL; return 0; }
+  }
+  uint32_t hash = 2166136261u;
+  for (size_t i = 0; i < n; i++) hash = (hash ^ (uint8_t)h->uri[i]) * 16777619u;
+  int* head = &h->heads[(hash ^ hash >> 16) % MAX_LINKS];
+  // The ids of a chain only go down, so the first one that is no longer kept ends it.
+  for (int id = *head; link_kept(h, id); id = h->links[id % MAX_LINKS].next) {
+    Link* l = &h->links[id % MAX_LINKS];
+    if (l->hash == hash && strlen(l->uri) == n && !memcmp(l->uri, h->uri, n)) return id;
+  }
   char* u = malloc(n + 1); if (!u) return 0;
-  size_t w = 0; ghostty_grid_ref_hyperlink_uri(ref, (uint8_t*)u, n, &w); u[w] = 0;
-  for (int i = 0; i < h->nlinks; i++) if (!strcmp(h->links[i], u)) { free(u); return i + 1; }
-  if (h->nlinks >= MAX_LINKS) { free(u); return 0; }
-  h->links = realloc(h->links, sizeof(char*) * (size_t)(h->nlinks + 1));
-  h->links[h->nlinks++] = u;
-  return h->nlinks;
+  memcpy(u, h->uri, n); u[n] = 0;
+  Link* l = &h->links[++h->nlinks % MAX_LINKS];
+  free(l->uri);
+  l->uri = u; l->hash = hash; l->next = *head;
+  return *head = h->nlinks;
 }
 
 static int mode_on(H* h, GhosttyMode m) {
@@ -242,9 +264,9 @@ void J(nFree)(JNIEnv* e, jclass k, jlong hp) {
   (void)k; H* h = (H*)(intptr_t)hp; if (!h) return;
   ghostty_tracked_grid_ref_free(h->anchor);
   for (int i = 0; i < h->nmarks; i++) ghostty_tracked_grid_ref_free(h->marks[i].ref);
-  for (int i = 0; i < h->nlinks; i++) free(h->links[i]);
+  if (h->links) for (int i = 0; i < MAX_LINKS; i++) free(h->links[i].uri);
   for (int i = 0; i < h->ntitles; i++) free(h->titles[i]);
-  free(h->links);
+  free(h->links); free(h->heads); free(h->uri);
   ghostty_render_state_free(h->st);
   ghostty_terminal_free(h->term);
   (*e)->DeleteGlobalRef(e, h->cb);
@@ -451,8 +473,8 @@ void J(nSetDefaults)(JNIEnv* e, jclass k, jlong hp, jintArray arr) {
 
 void J(nSetCell)(JNIEnv* e, jclass k, jlong hp, jint w, jint hh) { (void)e; (void)k; H* h = (H*)(intptr_t)hp; h->cell_w = (uint32_t)w; h->cell_h = (uint32_t)hh; }
 
-// The URI of a link id from a row read, or NULL.
+// The URI of a link id from a row read, or NULL (also for an id that newer links pushed out).
 jstring J(nLink)(JNIEnv* e, jclass k, jlong hp, jint id) {
   (void)k; H* h = (H*)(intptr_t)hp;
-  return id >= 1 && id <= h->nlinks ? (*e)->NewStringUTF(e, h->links[id - 1]) : NULL;
+  return link_kept(h, id) ? (*e)->NewStringUTF(e, h->links[id % MAX_LINKS].uri) : NULL;
 }

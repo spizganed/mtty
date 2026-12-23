@@ -80,6 +80,25 @@ try:
         time.sleep(0.05)
     assert time.time() < end, "kill did not arrive"
     print("kill arrives")
+    a.req("spawn", id="modes", file="sh", args=["-c", r"printf 'first\n\033[?1049h\033[?1000;1006;2004h\033[>1u\033[31mold'; sleep 60"])
+    time.sleep(0.5)
+    assert a.req("screen", id="modes")["alternate"]
+    a.out = b""
+    a.req("attach", id="modes")
+    a.req("spawn", id="modes", replace=True, file="sh", args=["-c", "printf new; sleep 60"])
+    time.sleep(0.5)
+    s = a.req("screen", id="modes", styled=True)
+    text = json.dumps(s)
+    assert not s["alternate"] and "first" in text and "new" in text and "old" not in text and "[31m" not in text, s
+    assert b"\x1b[?1049l" in a.out, a.out
+    a.out = b""
+    Conn(sock).req("list")
+    b = Conn(sock)
+    b.req("attach", id="modes")
+    b.req("list")
+    assert b"1000h" not in b.out and b"2004h" not in b.out and b"new" in b.out, b.out
+    print("replace: the new program starts with clean modes, the history stays")
+    a.req("kill", id="modes", signal="SIGKILL")
     a.req("kill", id="ok", signal="SIGKILL")
     while a.req("quit")["op"] == "error":  # refused while a session lives: the kill takes a moment
         assert time.time() < end, "quit refused"

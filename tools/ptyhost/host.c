@@ -28,7 +28,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION 5
+#define VERSION 6
 #define HISTORY 5000          // history lines of each session (about 1.5 KB each at 80 columns)
 #define MAX_CLIENTS 64
 #define MAX_SESSIONS 128
@@ -388,6 +388,21 @@ static void set_size(int fd, int cols, int rows) {
   ioctl(fd, TIOCSWINSZ, &w);
 }
 
+// The old program of a `replace` gets no chance to clean up. Its modes go, the text stays. Without it: the new program ran on the alternate
+// screen, with the mouse mode, the kitty keys and the colors of the old one.
+static void leave_modes(Session* s) {
+  // CAN ends a cut escape code. Each screen has its own kitty key flags. CSI ! p: colors, scroll region, cursor, wrap, cursor keys, keypad.
+  static const char keys[] = "\x18\x1b[<99u\x1b[>4m", screen[] = "\x1b[?1049l\x1b[<99u",
+    rest[] = "\x1b[!p\x1b]8;;\x1b\\\x1b[0 q\x1b[?5;9;1000;1002;1003;1004;1005;1006;1015;1016;2004;2026;2031;2048l";
+  Buf b = { 0 };
+  b_cat(&b, keys);
+  if (alternate(s->term)) b_cat(&b, screen); // on the main screen it would move the cursor
+  b_cat(&b, rest);
+  ghostty_terminal_vt_write(s->term, (const uint8_t*)b.p, b.n);
+  if (s->nattached) { b_put(&s->pending, b.p, b.n); flush_pending(s); }
+  free(b.p);
+}
+
 static const char* spawn_session(Jv* m, Session** out) {
   const char* id = j_s(m, "id");
   if (!id || !*id || strlen(id) > 80) return "bad session id";
@@ -459,6 +474,7 @@ static const char* spawn_session(Jv* m, Session** out) {
     if (old->fd >= 0) { flush_pending(old); close(old->fd); }
     old->in_len = 0; // input for the old program does not go to the new one
     old->pid = pid; old->fd = master; old->exited = old->code = old->sig = 0;
+    leave_modes(old);
     free(old->file); old->file = strdup(file);
     free(old->cwd); old->cwd = cwd ? strdup(cwd) : NULL;
     const char* nm = j_s(m, "name"); if (nm) { free(old->name); old->name = strdup(nm); }

@@ -9,7 +9,7 @@ reads in the Zig compiler (`zigp`). About 700 MB download and 7 minutes for each
 
 One handle for each terminal (`nCreate`). The callbacks to Kotlin are `write`, `bell`, `titleChanged` and `clipboard`. The shim answers
 size reports, device attributes (VT220 with ANSI color, `1;10;0`), OSC 4/10/11/12 queries, the title stack (`CSI 22 t` and `CSI 23 t`: the
-library has none, so the shim finds the sequences in the input), OSC 52, OSC 8 (a link id is an index into a table of URIs) and OSC 133 (a
+library has none, so the shim finds the sequences in the input), OSC 52, OSC 8 (a link id counts up; the newest 4096 URIs stay) and OSC 133 (a
 tracked row for each event: marks and exit codes survive a reflow).
 
 `nReadRows(handle, tag, first, count, buffer)`, tag 0 for the screen and 3 for the history. Layout of each row:

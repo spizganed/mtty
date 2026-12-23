@@ -18,7 +18,7 @@ use tokio::net::unix::OwnedWriteHalf;
 use tokio::sync::{Mutex, mpsc, oneshot};
 
 /// The host version this mttyd speaks. An older host keeps running while it has sessions.
-pub const VERSION: u64 = 5;
+pub const VERSION: u64 = 6;
 
 /// One frame.
 pub fn frame(kind: u8, payload: &[u8]) -> Vec<u8> {
