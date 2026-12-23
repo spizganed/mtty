@@ -536,6 +536,7 @@ pub async fn start(hub: Arc<Hub>) {
         tokio::time::sleep(Duration::from_secs(60)).await;
         loop {
             sysops::tmp_clean(&h, tmpclean::TMP_AGE_IDLE, "hourly", |_| {}).await;
+            let _ = tokio::task::spawn_blocking(|| crate::delegates::engine::prune(&crate::delegates::engine::delegates_dir(), crate::util::now_ms())).await;
             tokio::time::sleep(Duration::from_secs(3540)).await;
         }
     });

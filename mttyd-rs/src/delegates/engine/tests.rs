@@ -590,3 +590,29 @@ echo '{"type":"result","result":"resumed"}'"#);
     assert_eq!(delegate_state(&meta), "ok");
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn prune_deletes_only_runs_that_ended_long_ago() {
+    let root = tmp("prune");
+    let now = 100 * 86_400_000u64;
+    let day = |n: u64| now - n * 86_400_000;
+    let run = |s: &str, id: &str, done: bool, ended: Value| {
+        save_delegate_meta(s, &json!({ "id": id, "done": done, "pid": std::process::id(), "startedAt": 1, "endedAt": ended }), &root);
+        std::fs::write(root.join(s).join(format!("{id}.jsonl")), "x").unwrap();
+    };
+    for s in ["s1", "s2"] {
+        std::fs::create_dir_all(root.join(s)).unwrap();
+    }
+    run("s1", "del-1", true, json!(day(31)));
+    run("s1", "del-10", true, json!(day(29)));
+    run("s1", "del-2", false, Value::Null);
+    run("s1", "del-3", true, Value::Null);
+    run("s2", "del-4", true, json!(day(40)));
+    assert_eq!(prune(&root, now), 2);
+    let mut left: Vec<String> = crate::util::safe_list(&root.join("s1")).into_iter().filter(|f| f.ends_with(".jsonl")).collect();
+    left.sort();
+    assert_eq!(left, ["del-10.jsonl", "del-2.jsonl", "del-3.jsonl"]);
+    assert!(!root.join("s1/del-1.meta.json").exists());
+    assert!(!root.join("s2").exists());
+    let _ = std::fs::remove_dir_all(root);
+}

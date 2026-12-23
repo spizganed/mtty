@@ -4,6 +4,11 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
+## Next
+
+Better
+- The files of helper runs go 30 days after the run ended.
+
 ## 3.1.0
 
 New

@@ -1049,6 +1049,39 @@ pub fn list_delegates(session: &str, root: &Path) -> Vec<Value> {
     out
 }
 
+/// Finished runs stay this long: their steps show in an old chat.
+pub const KEEP_MS: u64 = 30 * 86_400_000;
+
+/// Deletes the files of each run under [root] that ended more than [KEEP_MS] ago. A run that works, or whose end is not known, stays.
+/// Returns how many runs went.
+pub fn prune(root: &Path, now: u64) -> usize {
+    let mut gone = 0;
+    for session in crate::util::safe_list(root) {
+        let dir = root.join(&session);
+        if !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+            continue;
+        }
+        let old: Vec<String> = list_delegates(&session, root)
+            .iter()
+            .filter(|m| m.get("done").is_some_and(is_truthy) && m.get("endedAt").and_then(Value::as_u64).is_some_and(|t| t > 0 && now.saturating_sub(t) > KEEP_MS))
+            .map(|m| str_of(m, "id").to_string())
+            .filter(|id| safe_id(id))
+            .collect();
+        if old.is_empty() {
+            continue;
+        }
+        for f in crate::util::safe_list(&dir) {
+            // An id has no dot: `del-1.` is not the start of a file of `del-10`.
+            if f.split_once('.').is_some_and(|(id, _)| old.iter().any(|o| o == id)) {
+                let _ = std::fs::remove_file(dir.join(&f));
+            }
+        }
+        gone += old.len();
+        let _ = std::fs::remove_dir(&dir); // only an empty one goes
+    }
+    gone
+}
+
 /// True while the process of the run lives. After a restart of the phone its pid can belong to another program.
 fn agent_runs(m: &Value) -> bool {
     let pid = m.get("pid").and_then(Value::as_i64).unwrap_or(0);
