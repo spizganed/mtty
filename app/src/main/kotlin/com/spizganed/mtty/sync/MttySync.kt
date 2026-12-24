@@ -59,7 +59,7 @@ class MttySync(private val app: App) {
         // A Linux system that is broken or half installed throws here.
         val p = Logs.tryLog("sync", "start") { userland.serviceProcess(SvcEntry(ID, "mtty sync", cmd, "/root", BuildConfig.MTTY_SYNC_API_PORT, false, false, emptyMap())) }
             ?: return "The Linux system is not ready."
-        Thread { runCatching { p.inputStream.copyTo(java.io.OutputStream.nullOutputStream()) } }.apply { isDaemon = true }.start()
+        Thread { runCatching { p.inputStream.drain() } }.apply { isDaemon = true }.start()
         repeat(40) {
             val s = status().getOrNull()
             if (s != null) {

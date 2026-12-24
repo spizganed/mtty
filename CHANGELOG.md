@@ -54,6 +54,8 @@ Fixed
 - Oh My Pi finishes its answers: a chat no longer says "Working" for ever.
 - A sleeping chat wakes with the permission mode it had.
 - Hermes says why a turn failed, for example a model that costs more than your credit. A new Hermes chat starts with the model of the last one, and an answer no longer shows twice.
+- `mtty-run <system> bash -c "…"` keeps the quotes of a command.
+- Android 9 to 12: the app no longer stops at its start or when you open a chat, and the desktop and mtty sync do not get stuck.
 - An agent whose program is gone no longer shows as installed (Hermes), so Install can repair it.
 - Phones with an older Android kernel could not install agents: "tar: Cannot open: Function not implemented".
 

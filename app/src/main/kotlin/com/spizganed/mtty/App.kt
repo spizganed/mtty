@@ -508,6 +508,8 @@ object Notify {
         }
     }
 
+    private fun isBubble(n: Notification) = Build.VERSION.SDK_INT >= 29 && n.bubbleMetadata != null
+
     /** A closed session: its bubble and its alerts go away. They all use the id of the session, with or without a tag. */
     fun closeBubble(context: Context, session: String) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -522,7 +524,7 @@ object Notify {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.activeNotifications.filter {
             if (it.tag == SCRIPT_TAG) it.notification.extras.getString(EXTRA_SESSION) == session
-            else it.id == session.hashCode() && it.notification.channelId == DONE && it.notification.bubbleMetadata == null
+            else it.id == session.hashCode() && it.notification.channelId == DONE && !isBubble(it.notification)
         }.forEach { nm.cancel(it.tag, it.id) }
     }
 
@@ -538,7 +540,7 @@ object Notify {
     fun clearAlerts(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.activeNotifications
-            .filter { (it.notification.channelId == ALERTS || it.notification.channelId == DONE) && it.notification.bubbleMetadata == null }
+            .filter { (it.notification.channelId == ALERTS || it.notification.channelId == DONE) && !isBubble(it.notification) }
             .forEach { nm.cancel(it.id) }
     }
 

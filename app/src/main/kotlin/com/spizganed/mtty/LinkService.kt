@@ -45,7 +45,7 @@ class LinkService : Service() {
             .setShowWhen(false)
             .setVisibility(Notification.VISIBILITY_SECRET)
             .setCategory(Notification.CATEGORY_SERVICE)
-            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED)
+            .apply { if (android.os.Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED) }
             .setContentIntent(Notify.open(this, null))
             // Android shows the actions only when the notification is expanded, so a stray tap cannot stop the app.
             .addAction(Notification.Action.Builder(null, "Quit", exit).build())

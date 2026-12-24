@@ -130,3 +130,6 @@ internal object Logs {
         context.startActivity(Intent.createChooser(send, "Share logs").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
 }
+
+/** Reads and drops everything, so that the program behind the pipe never waits for a reader. (`nullOutputStream` needs Android 13.) */
+internal fun java.io.InputStream.drain() { val b = ByteArray(8192); while (read(b) >= 0) Unit }

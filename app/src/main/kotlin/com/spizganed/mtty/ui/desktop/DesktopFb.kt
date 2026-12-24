@@ -153,7 +153,7 @@ class FbClient(private val file: File?, private val buffer: android.hardware.Har
     }
 
     private fun run() {
-        if (buffer != null) {
+        if (buffer != null && android.os.Build.VERSION.SDK_INT >= 29) { // DesktopHost makes no buffer below 29
             width = buffer.width; height = buffer.height
             px = width / 2; py = height / 2
             hwBitmap = Bitmap.wrapHardwareBuffer(buffer, android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB))

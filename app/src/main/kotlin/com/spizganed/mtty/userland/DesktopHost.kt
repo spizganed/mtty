@@ -145,7 +145,7 @@ internal class DesktopHost(private val u: Userland) {
         val cmd = "${if (native) "MTTY_NATIVE_X=1 " else ""}MTTY_DISPLAY=$DESKTOP_DISPLAY MTTY_FB_PORT=$DESKTOP_FB_PORT MTTY_VNC_PORT=$DESKTOP_PORT MTTY_W=${w and 1.inv()} MTTY_H=${h and 1.inv()} sh /root/.config/mtty/desktops/${k.id}/start.sh > /tmp/mtty-desktop.log 2>&1"
         // The native X server is not a child of this process: a failed start ends it (killService) so it does not stay as an orphan.
         val p = u.serviceProcess(SvcEntry("desktop", "Desktop", cmd, "/root", DESKTOP_PORT, false, false, emptyMap())) ?: run { u.killService("desktop"); return@withContext false }
-        Thread { runCatching { p.inputStream.copyTo(java.io.OutputStream.nullOutputStream()) } }.apply { isDaemon = true }.start()
+        Thread { runCatching { p.inputStream.drain() } }.apply { isDaemon = true }.start()
         for (i in 0 until 90) { if (running()) return@withContext true; Thread.sleep(500) }
         u.killService("desktop")
         false

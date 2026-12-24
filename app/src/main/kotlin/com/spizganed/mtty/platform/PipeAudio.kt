@@ -38,7 +38,7 @@ class PipeAudio(private val fifo: File) {
         var track: AudioTrack? = null
         try {
             // A small pipe: the delay of the sound is about the size of the pipe (64 KB by default: 340 ms).
-            runCatching { Os.fcntlInt(fd, F_SETPIPE_SZ, PIPE_BYTES) }
+            if (android.os.Build.VERSION.SDK_INT >= 30) runCatching { Os.fcntlInt(fd, F_SETPIPE_SZ, PIPE_BYTES) }
             val out = newTrack().also { track = it }
             val buf = ByteArray(CHUNK)
             var playing = false
