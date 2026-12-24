@@ -9,10 +9,12 @@ if [ ! -s "$VT" ] || [ -n "$(find tools/libghostty/shim.c -newer "$VT")" ]; then
   echo "check: $VT is missing or older than tools/libghostty/shim.c: run bash tools/libghostty/build.sh android" >&2; exit 1
 fi
 DOCS_LINT_NO_PATHS=1 sh scripts/docs-lint.sh
-cargo test -q --manifest-path mttyd-rs/Cargo.toml >/dev/null
-node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js >/dev/null
+# Quiet while it works; a failure shows its whole output, with the name of the test.
+quiet() { L=$(mktemp); if "$@" > "$L" 2>&1; then rm -f "$L"; else cat "$L"; rm -f "$L"; echo "check: failed: $*" >&2; exit 1; fi; }
+quiet cargo test -q --manifest-path mttyd-rs/Cargo.toml
+quiet node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js
 cargo build -q --manifest-path mttyd-rs/Cargo.toml
-MTTYD_BIN=$PWD/mttyd-rs/target/debug/mttyd node packages/agentADB/mtty/tests/run.mjs >/dev/null
+quiet env MTTYD_BIN="$PWD/mttyd-rs/target/debug/mttyd" node packages/agentADB/mtty/tests/run.mjs
 sh tools/fetch-xvfb.sh
 make -C packages/fastroot install-app
 sh setup/pack-mttyd.sh
