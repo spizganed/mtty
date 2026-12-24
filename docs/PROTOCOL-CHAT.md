@@ -44,5 +44,5 @@ The next message to the agent carries a `<system-reminder>` that the files were 
 
 ## Chat settings
 
-`chat-prefs` `{ checkpoints?, stepLimit? }` sets what it names and replies `chat-prefs` `{ checkpoints, stepLimit }`. mttyd keeps them in `~/.config/mtty/chat-prefs.json`. `checkpoints` is on when it was never set. `checkpoints: true` after `false` also gives the projects where checkpoints were too slow a new try.
+`chat-prefs` `{ checkpoints?, stepLimit?, guard? }` sets what it names and replies `chat-prefs` `{ checkpoints, stepLimit, guard }`. `guard` (off when it was never set): new chats may change only their project; a `new` with its own `guard` wins. mttyd keeps them in `~/.config/mtty/chat-prefs.json`. `checkpoints` is on when it was never set. `checkpoints: true` after `false` also gives the projects where checkpoints were too slow a new try.
 With `stepLimit` over 0, mttyd stops a turn at that many tool calls of the agent itself. The session then has `paused` (that number) until the next turn, and a `waiting` alert goes out.

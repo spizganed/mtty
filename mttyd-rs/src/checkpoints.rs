@@ -117,13 +117,30 @@ impl State {
         self.said.lock_ok().remove(session)
     }
 
-    /// The checkpoints of the user items of a chat: item id to checkpoint id. `keys` name the chat, `users` are its user items
-    /// (id, words, time) in order.
+    /// The checkpoints of the user items of a chat: item id to checkpoint id. `keys` name the chat, its conversation id
+    /// first; `users` are its user items (id, words, time) in order. A checkpoint under another key moves to the conversation id,
+    /// so a chat that wakes in a new window still finds it.
     pub fn marks(&self, home: &Path, cwd: &Path, keys: &[&str], users: &[(String, String, i64)]) -> Map<String, Value> {
         let Some(p) = self.project(home, cwd) else { return Map::new() };
-        let list = p.list.lock_ok();
-        marks(&list, keys, users)
+        let mut list = p.list.lock_ok();
+        let out = marks(&list, keys, users);
+        if adopt(&mut list, keys) {
+            drop(list);
+            let _ = p.save();
+        }
+        out
     }
+}
+
+/// Gives the checkpoints of the other `keys` the first one. True when one changed.
+fn adopt(list: &mut [Record], keys: &[&str]) -> bool {
+    let Some((id, other)) = keys.split_first().filter(|(id, _)| !id.is_empty()) else { return false };
+    let mut changed = false;
+    for r in list.iter_mut().filter(|r| !r.chat.is_empty() && r.chat != *id && other.contains(&r.chat.as_str())) {
+        r.chat = id.to_string();
+        changed = true;
+    }
+    changed
 }
 
 fn marks(list: &[Record], keys: &[&str], users: &[(String, String, i64)]) -> Map<String, Value> {

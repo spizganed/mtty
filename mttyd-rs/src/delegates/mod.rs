@@ -252,6 +252,11 @@ fn session_name(s: &str) -> bool {
     (1..=80).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
 }
 
+/// The folders that the agent in window `window` of `session` may change (FR_GUARD, `agents/session.rs`). None: a chat with no guard.
+pub fn guard_of(cfg: &crate::Config, session: &str, window: &str) -> Option<String> {
+    std::fs::read_to_string(cfg.status.join(format!("{session}.{window}.json.guard"))).ok().filter(|g| !g.is_empty())
+}
+
 /// Runs a delegate for the MCP tool `delegate` of `session`. Answers the `api-res` fields (ok, text or error).
 /// It starts `mttyd delegate ...` as a child, as the Node mttyd started mtty-delegate.mjs: the child ends with the
 /// daemon, and a run that takes more than 10 minutes gets SIGTERM.
@@ -259,11 +264,9 @@ pub async fn run_mcp(hub: &Arc<Hub>, text: &str, session: &str) -> Value {
     let Ok(req) = serde_json::from_str::<Value>(if text.is_empty() { "{}" } else { text }) else { return json!({ "ok": false, "error": "Bad delegate JSON" }) };
     let home = hub.cfg.home.display().to_string();
     let given = req.get("cwd").and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from);
-    let cwd = match given {
-        Some(c) => c,
-        None if !session.is_empty() => hub.sessions().await.iter().find(|x| x["name"] == json!(session)).and_then(|x| x["path"].as_str().map(String::from)).filter(|p| !p.is_empty()).unwrap_or(home.clone()),
-        None => home.clone(),
-    };
+    let row = if session.is_empty() { None } else { hub.sessions().await.into_iter().find(|x| x["name"] == json!(session)) };
+    let row_text = |k: &str| row.as_ref().and_then(|x| x[k].as_str()).filter(|p| !p.is_empty()).map(String::from);
+    let cwd = given.or_else(|| row_text("path")).unwrap_or(home);
     let field = |k: &str| req.get(k).filter(|v| engine::is_truthy(v)).map(|v| v.as_str().map(String::from).unwrap_or_else(|| v.to_string()));
     let mut args: Vec<String> = vec!["delegate".into(), field("harness").unwrap_or_default(), "--cwd".into(), cwd.clone()];
     for k in ["role", "model", "effort"] {
@@ -280,6 +283,10 @@ pub async fn run_mcp(hub: &Arc<Hub>, text: &str, session: &str) -> Value {
     cmd.args(&args).current_dir(&cwd).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
     if !session.is_empty() {
         cmd.env("MTTY_SESSION", session);
+        // mttyd starts it, not the agent: it gets the guard of the chat here. `mtty-delegate` in the chat has it already.
+        if let Some(g) = row_text("window").and_then(|w| guard_of(&hub.cfg, session, &w)) {
+            cmd.env("FR_GUARD", g);
+        }
     }
     let child = match cmd.spawn() {
         Ok(c) => c,

@@ -3,8 +3,8 @@ package com.spizganed.mtty.daemon
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 
-/** The chat settings that mttyd keeps (`chat-prefs`). [stepLimit]: a turn pauses after this many steps, 0 never. */
-data class ChatPrefs(val checkpoints: Boolean, val stepLimit: Int)
+/** The chat settings that mttyd keeps (`chat-prefs`). [stepLimit]: a turn pauses after this many steps, 0 never. [guard]: new chats change only their project. */
+data class ChatPrefs(val checkpoints: Boolean, val stepLimit: Int, val guard: Boolean = false)
 
 /** Files of one kind in a rewind: how many, and the first [names]. */
 data class RewindPart(val count: Int, val names: List<String>)
@@ -47,6 +47,7 @@ class RewindClient(private val mttyd: Mttyd) {
 
     fun askPrefs() { mttyd.send("chat-prefs") }
     fun setCheckpoints(on: Boolean) { mttyd.send("chat-prefs", "checkpoints" to on) }
+    fun setGuard(on: Boolean) { mttyd.send("chat-prefs", "guard" to on) }
     fun setStepLimit(n: Int) { mttyd.send("chat-prefs", "stepLimit" to n) }
 
     fun handle(type: String, m: JSONObject): Boolean {
@@ -61,7 +62,7 @@ class RewindClient(private val mttyd: Mttyd) {
                 else m.text("error")?.let { l.copy(error = it) } ?: l.copy(now = m.getString("now"), back = part(m, "back"), change = part(m, "change"), gone = part(m, "gone"))
             }
             "rewind", "rewound" -> done.value = Rewound(m.getString("session"), m.text("undo"), m.optInt("count"), m.text("error"))
-            "chat-prefs" -> prefs.value = ChatPrefs(m.optBoolean("checkpoints", true), m.optInt("stepLimit"))
+            "chat-prefs" -> prefs.value = ChatPrefs(m.optBoolean("checkpoints", true), m.optInt("stepLimit"), m.optBoolean("guard"))
             else -> return false
         }
         return true

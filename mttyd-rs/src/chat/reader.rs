@@ -245,8 +245,10 @@ impl Reader {
             .collect()
     }
 
-    /// The checkpoints of the user items (`checkpoints`), when one of them or the list of the project changed. `keys` name the chat.
-    fn send_marks(&mut self, hub: &Hub, home: &Path, keys: &[&str], out: &mut Vec<Raw>) {
+    /// The checkpoints of the user items (`checkpoints`), when one of them or the list of the project changed. `id`: the
+    /// conversation id that the process names now. An agent such as OpenCode names it only after the first message: the checkpoint
+    /// before that one has the id that the window started with (`sf`, its headless file).
+    fn send_marks(&mut self, hub: &Hub, home: &Path, sf: &Path, id: &str, out: &mut Vec<Raw>) {
         let now = Some((hub.chat.checkpoints.version(), self.users.len()));
         if self.marks_seen == now {
             return;
@@ -256,7 +258,9 @@ impl Reader {
             self.notes.push(n.clone());
             self.emit(json!({ "t": "chat", "items": [n] }), out);
         }
-        let marks = Value::Object(hub.chat.checkpoints.marks(home, Path::new(&self.cwd), keys, &self.users));
+        let started = read_json(&side(sf, "headless"));
+        let keys = [id, self.key.as_str(), started.get("sessionId").and_then(Value::as_str).unwrap_or("")];
+        let marks = Value::Object(hub.chat.checkpoints.marks(home, Path::new(&self.cwd), &keys, &self.users));
         let sig = marks.to_string();
         if self.marks_out != sig {
             self.marks_out = sig;
@@ -699,8 +703,7 @@ impl Reader {
             }
         }
         self.send_live(cx, &st, &mut out);
-        let key = self.key.clone();
-        self.send_marks(hub, &home, &[st.session_id.as_deref().unwrap_or(""), &key], &mut out);
+        self.send_marks(hub, &home, &sf, st.session_id.as_deref().unwrap_or(""), &mut out);
         out
     }
 }

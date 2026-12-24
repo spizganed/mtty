@@ -130,14 +130,17 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
             let (prefs, again) = {
                 let mut g = lock(&hub);
                 let was = g.checkpoints_on();
-                let mut p = json!({ "checkpoints": was, "stepLimit": g.step_limit() });
+                let mut p = json!({ "checkpoints": was, "stepLimit": g.step_limit(), "guard": g.guard_on() });
                 if let Some(on) = m.get("checkpoints").filter(|v| v.is_boolean()) {
                     p["checkpoints"] = on.clone();
                 }
                 if let Some(n) = m.get("stepLimit").filter(|v| v.is_u64()) {
                     p["stepLimit"] = n.clone();
                 }
-                if m.get("checkpoints").is_some() || m.get("stepLimit").is_some() {
+                if let Some(on) = m.get("guard").filter(|v| v.is_boolean()) {
+                    p["guard"] = on.clone();
+                }
+                if ["checkpoints", "stepLimit", "guard"].iter().any(|k| m.get(*k).is_some()) {
                     write_atomic(&hub.cfg.conf.join("chat-prefs.json"), p.to_string().as_bytes())?;
                     g.prefs = p.clone();
                 }
@@ -146,7 +149,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
             if again {
                 crate::checkpoints::clear_off(&hub.cfg.home);
             }
-            l.reply(json!({ "t": "chat-prefs", "checkpoints": prefs["checkpoints"], "stepLimit": prefs["stepLimit"] }));
+            l.reply(json!({ "t": "chat-prefs", "checkpoints": prefs["checkpoints"], "stepLimit": prefs["stepLimit"], "guard": prefs["guard"] }));
         }
         "rewind-look" | "rewind" => {
             let r = crate::checkpoints::handle(&hub, &target, m).await;

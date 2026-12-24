@@ -161,7 +161,7 @@ pub(crate) struct Inner {
     /// The probed slash commands of Claude Code, by config folder and cwd.
     pub commands_cache: Map<String, Value>,
     pub probing: bool,
-    /// The chat settings of the app (chat-prefs.json): `checkpoints` (default on) and `stepLimit` (0: off).
+    /// The chat settings of the app (chat-prefs.json): `checkpoints` (default on), `stepLimit` (0: off) and `guard` (default off).
     pub prefs: Value,
 }
 
@@ -207,6 +207,11 @@ impl Inner {
     /// Pause a turn after this many steps. 0: never.
     pub fn step_limit(&self) -> u64 {
         self.prefs["stepLimit"].as_u64().unwrap_or(0)
+    }
+
+    /// New chats may change only their project (`agents/session.rs`, FR_GUARD).
+    pub fn guard_on(&self) -> bool {
+        self.prefs["guard"] == json!(true)
     }
 
     pub fn checkpoints_on(&self) -> bool {

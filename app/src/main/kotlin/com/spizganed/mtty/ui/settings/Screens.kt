@@ -205,13 +205,14 @@ private fun NotificationSettings(launch: LaunchPrefs, mttyd: Mttyd) {
 
 private val STEP_LIMITS = listOf(0 to "Off", 50 to "50", 100 to "100", 200 to "200")
 
-/** The two rules that mttyd keeps for every chat: the file checkpoints and the step limit. */
+/** The rules that mttyd keeps for every chat: the protected folders, the file checkpoints and the step limit. */
 @Composable
 private fun ChatSafetyRows(mttyd: Mttyd) {
     val prefs by mttyd.rewind.prefs.collectAsState()
     LaunchedEffect(Unit) { mttyd.rewind.askPrefs() }
     val now = prefs ?: return
-    UiGroup(header = "While an agent works", footer = "Checkpoints work in projects with git. They stay on this phone for 14 days.") {
+    UiGroup(header = "While an agent works", footer = "Checkpoints work in projects with git. They stay on this phone for 14 days. The protection starts with the next chat. It stops accidents, not an agent that means harm.") {
+        row { UiToggleRow("Protect other folders", "An agent changes only its own project, not your other projects or the phone storage. It can still read them.", now.guard, icon = UiIcons.Lock) { mttyd.rewind.setGuard(it) } }
         row { UiToggleRow("File checkpoints", "Keeps the files as they were before each message, so you can set them back.", now.checkpoints, icon = UiIcons.Rewind) { mttyd.rewind.setCheckpoints(it) } }
         row {
             UiChoiceRow("Pause after many steps", UiIcons.Clock, STEP_LIMITS.map { it.second }, STEP_LIMITS.firstOrNull { it.first == now.stepLimit }?.second,
@@ -353,7 +354,7 @@ fun SettingsScreen(
         add(entry(SettingsPage.Advanced, SettingsPage.ErrorLogs, "Errors and logs", "Something wrong? Look here, or send a report", "crash bug report problem"))
     }
     // Two settings that sit on the Chats and alerts page itself ([ChatSafetyRows]): the search finds them.
-    val safety = listOf("File checkpoints" to "undo rewind restore files git", "Pause after many steps" to "limit stop turn tool calls").map { (title, words) ->
+    val safety = listOf("Protect other folders" to "guard safety delete protect sandbox project", "File checkpoints" to "undo rewind restore files git", "Pause after many steps" to "limit stop turn tool calls").map { (title, words) ->
         SettingsEntry(SettingsPage.ChatsHub, title, "In Chats and alerts", SettingsPage.ChatsHub.icon, words) { forward = true; page = SettingsPage.ChatsHub }
     }
     val entryRows: @Composable (SettingsPage) -> Unit = { g ->

@@ -11,6 +11,7 @@ New
 - New Chat stays in the folder of the chat you come from. The home screen shows the chats of the picked folder.
 - Usage: a big ring with the forecast, small rings for the rest. Customize hides, moves and picks what shows, as rings or bars.
 - New icons in one line style that fits the cat: menu, chats, terminal, usage, servers, helpers, settings and more. The buttons at the top have no grey boxes.
+- Protect other folders (Settings, Chats and alerts): an agent can change only its own project, not your other projects or the phone storage.
 - Setup in 4 pages: pick an agent by what you have, and it installs and signs in with one button.
 - Your own provider: add any service or server with the OpenAI API by its address and key, with Get Models and Test. OpenCode, pi and Oh My Pi use it.
 - Check mtty (Settings, Advanced): one tap finds what is wrong and says what to do.

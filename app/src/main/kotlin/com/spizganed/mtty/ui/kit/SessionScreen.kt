@@ -357,6 +357,8 @@ internal fun restartAgent(app: App, mttyd: Mttyd, s: Session, chat: String) {
     // "kill" as a message and not Mttyd.kill: that one closes the screen and the bubble at once.
     mttyd.send("kill", "session" to s.name)
     mttyd.send("new", "cwd" to s.path, "harness" to s.window, "resume" to chat, "name" to s.name,
+        // So does its protection, also when the setting changed since.
+        "guard" to s.guard,
         // The permission mode of the chat stays: a restart must never give the agent more rights.
         *(s.mode?.let { arrayOf("mode" to it, "bypass" to (it == "bypassPermissions")) } ?: emptyArray()), *(if (s.headless) arrayOf("headless" to true) else emptyArray()))
     app.scope.launch {

@@ -102,6 +102,15 @@ In the app, the WebSocket thread of `Mttyd.kt` decodes the items of a chat messa
 - The step limit: `Parser::track_tools` counts the tool calls of the agent itself, `pause_long_turns` (`chat/watch.rs`) stops the turn with the request id `stop-steps-<n>-<time>`. The answer is in the stream, so `paused` is right after a restart of mttyd too.
 - New Chat from Here (`startHere` in `UiChat.kt`) is app only: a `new` with `handoffPrompt` of the messages up to the tapped one, and the model, effort and mode of the chat.
 
+### The guard
+
+`guard: true` in `new` keeps an agent from changing the wrong folder by accident. It is no security boundary: `packages/fastroot/docs/GAPS.md` lists the ways around it.
+- `guard_folders` (`agents/session.rs`) names what the agent may change: the git top folder of its folder (else the folder), and the main `.git` of a worktree. A chat in the home may change none of its folders. The command of the agent gets them as `FR_GUARD`; the shell that follows the agent in a terminal window, a shell session and a sign-in get none.
+- fastroot enforces it (`guard` in `translate.c`): the other folders of `/root`, `/sdcard` and `/storage` are read-only (EROFS) for the agent and its children. Dot folders, files directly in `/root`, `/tmp` and the rest of the system stay free.
+- `<status file>.guard` keeps the value while the window lives. An account switch reads it, `open-sessions.json` gets `guard: true` for a restore, and the marker of an outside chat keeps it for the take over.
+- A delegate gets the guard of the chat that started it: `mtty-delegate` as a child, the MCP tool `delegate` by `delegates::guard_of`.
+- Not guarded: services, scheduled jobs of the system, `mtty-run`, and what mttyd or the app do when an agent asks them.
+
 ### The terminal
 
 The app sends `attach` with the size. mttyd gives the view its own host connection: a snapshot, then live bytes. When more than 8 MB wait for a slow or frozen app, mttyd detaches the view, waits until the app took all of it, and attaches again: a terminal reset, then a new snapshot (`forward` in `main.rs`).

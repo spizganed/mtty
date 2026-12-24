@@ -79,6 +79,8 @@ data class Session(
     val failed: Boolean = false,
     /** Chat only: the step limit stopped the last turn after this many steps. 0: it did not. */
     val paused: Int = 0,
+    /** The agent changes only its project (Settings, Chats and alerts, Protect other folders). */
+    val guard: Boolean = false,
 )
 
 /** The capability booleans of a session or an agent. A key that mttyd leaves out is false. */
@@ -1237,7 +1239,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         o.text("reply"),
         o.optLong("replyAt"),
         o.text("project"),
-        helpers = o.optInt("helpers"), failed = o.optBoolean("failed"), paused = o.optInt("paused"),
+        helpers = o.optInt("helpers"), failed = o.optBoolean("failed"), paused = o.optInt("paused"), guard = o.optBoolean("guard"),
     )
 
     /** mttyd marks the subagent calls and results itself: it sends `caps`, which came in the same version. */

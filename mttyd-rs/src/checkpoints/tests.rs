@@ -300,3 +300,18 @@ async fn a_message_gets_a_checkpoint_before_it_goes_in() {
     assert!(!lock(&hub).durable.has("rewound", "s"), "nothing to tell after an undo");
     assert_eq!(handle(&hub, "s", &json!({ "t": "rewind-look", "id": "none" })).await.unwrap_err().to_string(), "This checkpoint is gone.");
 }
+
+#[test]
+fn the_checkpoint_before_the_first_message_moves_to_the_conversation_id() {
+    let rec = |chat: &str| Record { id: format!("1-{chat}"), at: 1, chat: chat.into(), text: if chat.is_empty() { String::new() } else { "do it".into() } };
+    let mut list = vec![rec("start-uuid"), rec("other-chat"), rec("")];
+    // No conversation id yet: nothing moves.
+    assert!(!adopt(&mut list, &["", "window", "start-uuid"]));
+    let keys = ["ses_1", "window", "start-uuid"];
+    let users = [("m1".to_string(), "do it".to_string(), 2i64)];
+    assert_eq!(marks(&list, &keys, &users)["m1"], "1-start-uuid");
+    assert!(adopt(&mut list, &keys) && !adopt(&mut list, &keys));
+    assert_eq!(list.iter().map(|r| r.chat.as_str()).collect::<Vec<_>>(), ["ses_1", "other-chat", ""]);
+    // A new window of the same chat knows only the conversation id.
+    assert_eq!(marks(&list, &["ses_1", "window-2", ""], &users)["m1"], "1-start-uuid");
+}

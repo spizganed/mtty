@@ -28,6 +28,8 @@ pub struct NewArgs {
     pub headless: bool,
     /// A sign-in command that runs in a shell window before the shell of the user.
     pub login: Option<String>,
+    /// The agent may change only its project, not the other folders of the user ([guard_folders]).
+    pub guard: bool,
 }
 
 impl NewArgs {
@@ -46,6 +48,7 @@ impl NewArgs {
             resume: s("resume"),
             headless: truthy("headless"),
             login: s("login"),
+            guard: truthy("guard"),
         }
     }
 }
@@ -77,6 +80,46 @@ pub fn with_shell(cfg: &Config, harness: &str, cmd: &str, shell: Option<&str>) -
         return cmd.to_string();
     }
     format!("{cmd}; {}", crate::harness::user_shell(shell, false, true, &cfg.dir.join("shell")))
+}
+
+/// The folders that a guarded agent may change, for FR_GUARD of fastroot: the git top folder of `cwd` (else `cwd`), and the .git
+/// folder outside it that a worktree writes to. The home as a whole is no project: a chat there may change none of its folders.
+/// fastroot compares real paths, so no links are in them. It stops accidents; it is no security boundary.
+fn guard_folders(home: &Path, cwd: &Path) -> Result<String> {
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let (home, cwd) = (real(home), real(cwd));
+    let project = |d: &Path| !home.starts_with(d);
+    let top = cwd.ancestors().find(|d| d.join(".git").exists()).filter(|d| project(d)).unwrap_or(&cwd);
+    let mut dirs: Vec<PathBuf> = vec![if project(top) { top.to_path_buf() } else { "/tmp".into() }]; // free anyway: the list must not be empty
+    // A worktree: .git is a file that names its folder in the main .git, and "commondir" there leads to the main one.
+    if let Some(git) = std::fs::read_to_string(top.join(".git")).ok().filter(|_| project(top)).and_then(|t| Some(top.join(t.strip_prefix("gitdir:")?.trim()))) {
+        let common = std::fs::read_to_string(git.join("commondir")).map(|c| git.join(c.trim())).unwrap_or(git);
+        let common = real(&common);
+        if project(&common) && !common.starts_with(top) {
+            dirs.push(common);
+        }
+    }
+    let dirs: Vec<String> = dirs.iter().map(|d| d.display().to_string()).collect();
+    if let Some(d) = dirs.iter().find(|d| d.contains(':')) {
+        bail!("A folder with a colon in its name cannot be guarded: {d}");
+    }
+    Ok(dirs.join(":"))
+}
+
+/// The command of an agent with its guard. Only the agent gets it: the shell of the user after it has none.
+fn guarded(cmd: String, guard: Option<&str>) -> String {
+    match guard {
+        Some(g) => format!("export FR_GUARD={}; {cmd}; unset FR_GUARD", crate::util::sh_quote(g)),
+        None => cmd,
+    }
+}
+
+/// Keeps the guard of a window in its status files (`delegates::guard_of` reads it): a restore, an account switch and a delegate use it.
+fn keep_guard(status: &Path, guard: Option<&str>) -> Result<()> {
+    if let Some(g) = guard {
+        write_atomic(&PathBuf::from(format!("{}.guard", status.display())), g.as_bytes())?;
+    }
+    Ok(())
 }
 
 /// The environment of a host session: the one of mttyd without the variables of an SSH login or a parent agent.
@@ -130,7 +173,7 @@ pub fn fresh_status(cfg: &Config, session: &str, harness: &str, restore: Option<
         std::fs::create_dir_all(&pi)?;
         std::fs::copy(from, pi.join(r))?;
     }
-    for x in ["headless", "stream", "in", "err", "external", "cmds", "run", "events", "pid", "shelltype"] {
+    for x in ["headless", "stream", "in", "err", "external", "cmds", "run", "events", "pid", "shelltype", "guard"] {
         let _ = std::fs::remove_file(format!("{}.{x}", f.display()));
     }
     Ok(f)
@@ -286,10 +329,10 @@ fn opts_from_wanted(w: &Value, resume: Option<&str>, cwd: &str, headless: bool, 
 
 /// Restarts the window with fresh status files (`spawn` with `replace`). A failed restart gives the old files back.
 #[allow(clippy::too_many_arguments)]
-async fn respawn_fresh(hub: &Arc<Hub>, session: &str, win: &str, cwd: &str, command: &str, restore: Option<&str>, session_id: Option<&str>, mode: Option<&str>, model: Option<&str>, effort: Option<&str>) -> Result<()> {
+async fn respawn_fresh(hub: &Arc<Hub>, session: &str, win: &str, cwd: &str, command: &str, restore: Option<&str>, session_id: Option<&str>, mode: Option<&str>, model: Option<&str>, effort: Option<&str>, guard: Option<&str>) -> Result<()> {
     let cfg = &hub.cfg;
     let sf = status_file(cfg, session, win);
-    let moved: Vec<&str> = ["", ".headless", ".stream", ".in", ".err"].into_iter().filter(|x| PathBuf::from(format!("{}{x}", sf.display())).exists()).collect();
+    let moved: Vec<&str> = ["", ".headless", ".stream", ".in", ".err", ".guard"].into_iter().filter(|x| PathBuf::from(format!("{}{x}", sf.display())).exists()).collect();
     for x in &moved {
         let _ = std::fs::rename(format!("{}{x}", sf.display()), format!("{}{x}.keep", sf.display()));
     }
@@ -301,6 +344,7 @@ async fn respawn_fresh(hub: &Arc<Hub>, session: &str, win: &str, cwd: &str, comm
     };
     let go = async {
         let status = fresh(cfg, session, win, restore, session_id, mode, model, effort)?;
+        keep_guard(&status, guard)?;
         let c = hub.host().await?;
         c.request("spawn", json!({ "id": session, "replace": true, "name": win, "file": "/bin/sh", "args": ["-c", command], "cwd": cwd, "env": host_env(session, &status) })).await?;
         Ok::<(), anyhow::Error>(())
@@ -328,14 +372,15 @@ pub async fn take_over(hub: &Arc<Hub>, session: &str, harness: &str, marker: &Va
     let session_id = headless.then(|| id.clone());
     let o = opts_from_wanted(&wanted, Some(&id), &cwd, headless, session_id.clone());
     let (cmd, used) = command_with_fallback(cfg, harness, &o)?;
-    let command = with_shell(cfg, harness, &cmd, o.shell.as_deref());
+    let guard = if wanted["guard"] == json!(true) { Some(guard_folders(home(cfg), Path::new(&cwd))?) } else { None };
+    let command = with_shell(cfg, harness, &guarded(cmd, guard.as_deref()), o.shell.as_deref());
     // The marker moves aside, not away: a failed restart leaves the window that still follows the chat, with its marker.
     let ext = format!("{}.external", status_file(cfg, session, harness).display());
     let kept = format!("{ext}.keep");
     let moved = std::fs::rename(&ext, &kept).is_ok();
     let old_id = hub.agents.chat_ids.lock_ok().insert(session.to_string(), id.clone());
     let restore = crate::harness::is_pi(c, harness).then_some(id.as_str());
-    let r = respawn_fresh(hub, session, harness, &cwd, &command, restore, session_id.as_deref(), o.mode.as_deref(), used.0.as_deref(), used.1.as_deref()).await;
+    let r = respawn_fresh(hub, session, harness, &cwd, &command, restore, session_id.as_deref(), o.mode.as_deref(), used.0.as_deref(), used.1.as_deref(), guard.as_deref()).await;
     if r.is_err() {
         if moved {
             let _ = std::fs::rename(&kept, &ext);
@@ -421,9 +466,11 @@ pub async fn switch_account(hub: &Arc<Hub>, session: &str, win: &str, to: &str, 
     // A fresh chat gets its own id, as a new chat-only window does.
     let session_id = headless.then(|| id.clone().unwrap_or_else(uuid));
     let opts = Opts { mode: st.mode.clone(), bypass: st.mode.as_deref() == Some("bypassPermissions"), shell: None, model: model.clone(), effort: effort.clone(), resume: id, cwd: Some(cwd.into()), headless, session_id: session_id.clone(), replay: false };
-    let command = with_shell(cfg, to, &commands::command(cfg, to, &opts)?, None);
+    let guard = crate::delegates::guard_of(cfg, session, win);
+    let command = with_shell(cfg, to, &guarded(commands::command(cfg, to, &opts)?, guard.as_deref()), None);
     let status = fresh(cfg, session, to, None, session_id.as_deref(), st.mode.as_deref(), model.as_deref(), effort.as_deref())?;
     let go = async {
+        keep_guard(&status, guard.as_deref())?;
         hub.host().await?.request("spawn", json!({ "id": session, "replace": true, "name": to, "file": "/bin/sh", "args": ["-c", command], "cwd": cwd, "env": host_env(session, &status) })).await?;
         Ok::<(), anyhow::Error>(())
     };
@@ -513,7 +560,7 @@ pub async fn new_session_with(hub: &Arc<Hub>, a: NewArgs) -> Result<String> {
         Some(r) => outside_of(hub, harness, &dir_s, r).await,
         None => None,
     };
-    let mut wanted = json!({ "headless": headless, "mode": a.mode, "bypass": a.bypass, "shell": a.shell, "model": a.model, "effort": a.effort });
+    let mut wanted = json!({ "headless": headless, "mode": a.mode, "bypass": a.bypass, "shell": a.shell, "model": a.model, "effort": a.effort, "guard": a.guard });
     if outside.is_some() {
         headless = false;
     }
@@ -534,6 +581,8 @@ pub async fn new_session_with(hub: &Arc<Hub>, a: NewArgs) -> Result<String> {
         (model, effort) = resume_settings(hub, harness, &dir_s, resume.as_deref().unwrap());
     }
     let opts = Opts { mode: a.mode.clone(), bypass: a.bypass, shell: a.shell.clone(), model: model.clone(), effort: effort.clone(), resume: resume.clone(), cwd: Some(dir_s.clone()), headless, session_id: session_id.clone(), replay: false };
+    // Not for a shell of the user or a sign-in.
+    let guard = if a.guard && harness != "shell" && a.login.is_none() { Some(guard_folders(home(cfg), &dir)?) } else { None };
     let command = if let Some(login) = &a.login {
         format!("{login}; echo; {}", crate::harness::user_shell(a.shell.as_deref(), false, true, &cfg.dir.join("shell")))
     } else if let Some(o) = &outside {
@@ -541,9 +590,9 @@ pub async fn new_session_with(hub: &Arc<Hub>, a: NewArgs) -> Result<String> {
     } else if kept {
         let (cmd, used) = command_with_fallback(cfg, harness, &opts)?;
         (model, effort) = used;
-        with_shell(cfg, harness, &cmd, a.shell.as_deref())
+        with_shell(cfg, harness, &guarded(cmd, guard.as_deref()), a.shell.as_deref())
     } else {
-        with_shell(cfg, harness, &commands::command(cfg, harness, &opts)?, a.shell.as_deref())
+        with_shell(cfg, harness, &guarded(commands::command(cfg, harness, &opts)?, guard.as_deref()), a.shell.as_deref())
     };
     let restore = if crate::harness::is_pi(c, harness) { resume.clone() } else { None };
     // One program for each host session: a resumed chat gets its own session, not a window in the session of its project.
@@ -555,6 +604,7 @@ pub async fn new_session_with(hub: &Arc<Hub>, a: NewArgs) -> Result<String> {
     }
     let status = if harness == "shell" { fresh_status(cfg, &id, harness, None)? } else { fresh(cfg, &id, harness, restore.as_deref(), session_id.as_deref(), a.mode.as_deref(), model.as_deref(), effort.as_deref())? };
     keep_shell(&status, a.shell.as_deref());
+    keep_guard(&status, guard.as_deref())?;
     // The marker goes in before the spawn: the readers never see the window of an outside chat as a normal one.
     if let (Some(o), Some(r)) = (&outside, &resume) {
         wanted["model"] = json!(a.model.clone().or(model));
@@ -627,6 +677,9 @@ pub fn save_open_sessions(hub: &Arc<Hub>, all: &[Value], epoch: u64) {
             if let Some(shell) = kept_shell(&status) {
                 extra.insert("shell".into(), json!(shell));
             }
+            if crate::delegates::guard_of(&hub.cfg, s["name"].as_str().unwrap_or(""), s["window"].as_str().unwrap_or("")).is_some() {
+                extra.insert("guard".into(), json!(true));
+            }
             opensessions::entry_of(s, id.as_deref(), extra)
         })
         .collect();
@@ -679,7 +732,7 @@ pub async fn restore_open_sessions(hub: &Arc<Hub>, host_died: bool) {
         }
         let s = |k: &str| e.get(k).and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string);
         let args = NewArgs {
-            name: Some(name.clone()), cwd: s("cwd"), harness, headless: e["headless"] == json!(true), resume: s("resume"), bypass: e["mode"] == json!("bypassPermissions"), mode: s("mode"), model: s("model"), effort: s("effort"), shell: s("shell"), ..Default::default()
+            name: Some(name.clone()), cwd: s("cwd"), harness, headless: e["headless"] == json!(true), resume: s("resume"), bypass: e["mode"] == json!("bypassPermissions"), mode: s("mode"), model: s("model"), effort: s("effort"), shell: s("shell"), guard: e["guard"] == json!(true), ..Default::default()
         };
         if let Err(err) = new_session_with(hub, args).await {
             eprintln!("reopen {name}: {err}");
@@ -702,6 +755,54 @@ mod tests {
         let conf = home.join(".config/mtty");
         std::fs::create_dir_all(&conf).unwrap();
         Config { status: home.join(".cache/mtty/status"), ptyhost_sock: conf.join("p"), home, conf, port: 1, dir: PathBuf::from("/x"), token: "t".into() }
+    }
+
+    #[test]
+    fn the_guard_names_the_project_and_the_git_folder_of_a_worktree() {
+        let h = std::fs::canonicalize(cfg("guard").home).unwrap();
+        let dir = |p: &str| {
+            std::fs::create_dir_all(h.join(p)).unwrap();
+            h.join(p)
+        };
+        let at = |p: &str| guard_folders(&h, &h.join(p)).unwrap();
+        let path = |p: &str| h.join(p).display().to_string();
+        dir("projects/a/.git");
+        dir("projects/a/src/deep");
+        assert_eq!(at("projects/a/src/deep"), path("projects/a"));
+        dir("projects/plain");
+        assert_eq!(at("projects/plain"), path("projects/plain"), "no repo: the folder itself");
+        // A worktree, and a repo with its .git elsewhere (a submodule).
+        std::fs::write(dir("projects/a/.git/worktrees/w").join("commondir"), "../..\n").unwrap();
+        std::fs::write(dir("wt/w/sub").parent().unwrap().join(".git"), format!("gitdir: {}\n", path("projects/a/.git/worktrees/w"))).unwrap();
+        assert_eq!(at("wt/w/sub"), format!("{}:{}", path("wt/w"), path("projects/a/.git")));
+        dir("projects/a/.git/modules/m");
+        std::fs::write(dir("projects/a/m").join(".git"), "gitdir: ../.git/modules/m\n").unwrap();
+        assert_eq!(at("projects/a/m"), format!("{}:{}", path("projects/a/m"), path("projects/a/.git/modules/m")));
+        // A link to the project: the real folder.
+        std::os::unix::fs::symlink(h.join("projects/a"), h.join("link")).unwrap();
+        assert_eq!(at("link/src"), path("projects/a"));
+        // The home is no project, also as a repo.
+        assert_eq!(at(""), "/tmp");
+        dir(".git");
+        assert_eq!((at(""), at("projects/plain")), ("/tmp".into(), path("projects/plain")));
+        assert!(guard_folders(&h, &dir("projects/a:b")).is_err());
+        let _ = std::fs::remove_dir_all(&h);
+    }
+
+    #[test]
+    fn only_the_agent_gets_the_guard_and_a_fresh_window_starts_without_one() {
+        let c = cfg("guard-cmd");
+        assert!(NewArgs::from_message(&json!({ "guard": true })).guard && !NewArgs::from_message(&json!({})).guard);
+        let run = |cmd: String| String::from_utf8(std::process::Command::new("/bin/sh").args(["-c", &format!("{cmd}; echo after:$FR_GUARD")]).output().unwrap().stdout).unwrap();
+        assert_eq!(run(guarded("printenv FR_GUARD".into(), Some("/it's a/b:/c"))), "/it's a/b:/c\nafter:\n");
+        assert_eq!(run(guarded("printenv FR_GUARD".into(), None)), "after:\n");
+        let f = fresh_status(&c, "s", "codex", None).unwrap();
+        keep_guard(&f, Some("/p")).unwrap();
+        assert_eq!(crate::delegates::guard_of(&c, "s", "codex").as_deref(), Some("/p"));
+        assert_eq!(crate::delegates::guard_of(&c, "s", "claude"), None);
+        fresh_status(&c, "s", "codex", None).unwrap();
+        assert_eq!(crate::delegates::guard_of(&c, "s", "codex"), None, "a new chat with the name of an old one");
+        let _ = std::fs::remove_dir_all(&c.home);
     }
 
     #[test]

@@ -251,7 +251,7 @@ impl Hub {
                     "chat": null, "limit": null, "external": null, "update": null, "title": s("title"),
                     "busy": busy, "prompt": null, "mode": null, "shells": 0, "ready": true, "login": null,
                     "headless": false, "attached": x.get("clients").and_then(Value::as_u64).unwrap_or(0) > 0, "hosted": true,
-                    "caps": agents::caps(&window, false),
+                    "caps": agents::caps(&window, false), "guard": delegates::guard_of(&self.cfg, &name, &window).is_some(),
                 })
             };
             if let Value::Object(m) = &mut row {

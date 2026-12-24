@@ -310,7 +310,12 @@ pub fn caps(harness: &str, chat: bool) -> Value {
 
 /// Starts a session for a `new` message. Each session runs one program in the PTY host.
 pub async fn new_session(hub: &Arc<Hub>, m: &Value) -> Result<String> {
-    session::new_session_with(hub, session::NewArgs::from_message(m)).await
+    let mut a = session::NewArgs::from_message(m);
+    // A message that says nothing about the guard follows the setting: a new chat, a schedule, the chat after a usage limit.
+    if m.get("guard").is_none() {
+        a.guard = crate::chat::lock(hub).guard_on();
+    }
+    session::new_session_with(hub, a).await
 }
 
 #[cfg(test)]
