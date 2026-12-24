@@ -159,7 +159,7 @@ fun rememberLocalServers(items: List<ChatItem>): List<LocalServerEntry> {
 /** The Servers button of the bar: the same squircle as the other bar buttons, with a tap and a long press. */
 @Composable
 fun UiServersButton(label: String, onClick: () -> Unit, onLongClick: () -> Unit) =
-    UiIconButton(Icons.Rounded.Dns, label, onClick, onLongClick = onLongClick)
+    UiIconButton(UiIcons.Servers, label, onClick, onLongClick = onLongClick)
 
 /** Every local server of the chat: status dot, name, address and the actions. Same glass alert as the subagents list. */
 @OptIn(ExperimentalLayoutApi::class)

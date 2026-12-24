@@ -39,7 +39,7 @@ class App : Application() {
     val services by lazy { Services(this, userland) }
     /** The sessions with a reply not seen yet (the menu button and the menu drawer show them). */
     val unread = Unread()
-    /** The pinned chats of the Chats page. */
+    /** The pinned chats of the menu drawer. */
     val pins by lazy { Pins(getSharedPreferences("mtty", MODE_PRIVATE)) }
 
     /** A link of its own to mttyd. A bubble follows one session; the shared link follows the one in the app. */
@@ -378,22 +378,32 @@ object Notify {
     private const val SERVICE_TAG = "service"
     const val EXTRA_FIX = "fix"
 
-    /** Opens MainActivity on [session]. */
+    /** The tap on a notification: the app, or with a [session] its chat, as a bubble when they are on ([OpenChat]). */
     fun open(context: Context, session: String?): PendingIntent = PendingIntent.getActivity(
         context,
         session.hashCode(),
-        Intent(context, MainActivity::class.java).putExtra(EXTRA_SESSION, session).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        if (session == null) Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        else Intent(context, OpenChat::class.java).putExtra(EXTRA_SESSION, session),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    /** A new session opens in its own bubble, already expanded. Each session has its own bubble. */
+    /** Chat bubbles are on in mtty and Android allows them. */
+    fun bubblesOn(context: Context): Boolean = Build.VERSION.SDK_INT >= 30 && notifyAllowed(context) &&
+        context.getSharedPreferences("mtty", Context.MODE_PRIVATE).getBoolean(BUBBLES, BUBBLES_DEFAULT) &&
+        context.getSystemService(NotificationManager::class.java).areBubblesAllowed()
+
+    /** Opens the bubble of [s], expanded. Android expands it only while an activity of the app is in front. The bubble that floats already keeps its tag, so there is no second one. */
     @androidx.annotation.RequiresApi(30)
-    fun openBubble(context: Context, session: String, harness: String?, path: String? = null) {
-        if (!notifyAllowed(context)) return
-        val s = (context.applicationContext as App).mttyd.sessions.value.firstOrNull { it.name == session }
-            ?: Session(session, path.orEmpty(), harness.orEmpty(), "", busy = false, mode = null, prompt = null, login = null)
-        context.getSystemService(NotificationManager::class.java).notify(session.hashCode(), quietBubble(context, s, ChatStatus.Idle, expand = true))
+    fun openBubble(context: Context, s: Session) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.notify(bubbleOf(nm, s.name)?.tag, s.name.hashCode(), quietBubble(context, s, chatStatus(s, false), expand = true))
     }
+
+    /** True when Android shows the notification of [session] as a bubble: it takes the flag off one that it does not allow. */
+    fun isBubble(context: Context, session: String): Boolean =
+        bubbleOf(context.getSystemService(NotificationManager::class.java), session)?.let { it.notification.flags and Notification.FLAG_BUBBLE != 0 } == true
+
+    private fun bubbleOf(nm: NotificationManager, session: String) = nm.activeNotifications.firstOrNull { it.id == session.hashCode() && (it.tag == null || it.tag == BACKGROUND) }
 
     /** The bubble of a chat with no news: its state in words and as a ring, no entry in the shade and no sound. */
     @androidx.annotation.RequiresApi(30)

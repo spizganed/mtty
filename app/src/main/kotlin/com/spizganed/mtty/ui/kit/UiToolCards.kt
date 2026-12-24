@@ -366,7 +366,7 @@ internal fun toolIcon(name: String) = when (name) {
     "Write" -> Icons.Rounded.NoteAdd
     "Grep", "Glob", "ToolSearch" -> Icons.Rounded.Search
     "WebFetch", "WebSearch" -> Icons.Rounded.Language
-    "Task", "Agent" -> Icons.Rounded.SmartToy
+    "Task", "Agent" -> UiIcons.Helper
     "SendMessage" -> Icons.Rounded.ChatBubbleOutline
     "AskUserQuestion" -> Icons.Rounded.QuestionAnswer
     "TodoWrite", "EnterPlanMode", "ExitPlanMode" -> Icons.Rounded.Checklist

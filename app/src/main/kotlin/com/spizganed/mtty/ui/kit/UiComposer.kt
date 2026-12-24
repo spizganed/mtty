@@ -1,4 +1,7 @@
 package com.spizganed.mtty.ui.kit
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.foundation.layout.ime
 import com.spizganed.mtty.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
@@ -171,6 +174,7 @@ internal fun UiComposer(
         val busy = working != null || session?.busy == true
         val sendShown = draft.isNotBlank() || attachments.isNotEmpty() || busy
         val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+        FocusFollowsKeyboard()
         Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(UiTokens.composerRadius)).padding(COMPOSER_PAD)) {
             Box(
                 Modifier.fillMaxWidth().heightIn(min = 44.dp)
@@ -444,3 +448,25 @@ private val UPLOAD_PREFIX = Regex("^[0-9a-f]{6}-")
 
 /** The agents that `mtty-delegate` can run as a helper. */
 private val HELPER_AGENTS = setOf("claude", "codex", "opencode", "antigravity", "pi", "pimono", "hermes")
+
+/** Ours: a change of the keyboard (another language, voice input) hides it for a moment: that is no close. */
+private const val KEYBOARD_GONE_MS = 250L
+
+/**
+ * The user closed the keyboard: the field gives its focus up. A field that keeps it opens the keyboard again each time its window comes
+ * back, so each switch between two bubbles did. A window that only went to the back keeps the focus.
+ */
+@Composable
+private fun FocusFollowsKeyboard() {
+    val ime = androidx.compose.foundation.layout.WindowInsets.ime
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(ime, density) {
+        var shown = false
+        androidx.compose.runtime.snapshotFlow { ime.getBottom(density) > 0 }.collectLatest { up ->
+            if (up) shown = true
+            else if (shown) { kotlinx.coroutines.delay(KEYBOARD_GONE_MS); if (window.isWindowFocused) { shown = false; focus.clearFocus() } }
+        }
+    }
+}

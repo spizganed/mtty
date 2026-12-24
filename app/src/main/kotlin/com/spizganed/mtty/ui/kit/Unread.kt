@@ -61,9 +61,10 @@ internal fun SeenEffect(session: String?) {
     }
 }
 
-/** The open sessions of [sessions], other than [current], that need you or have a reply not seen yet: the count on the menu button. */
+/** The most urgent news of the chats other than [current]: one needs you, failed or is done and not seen yet. Null: none. The dot on the menu button. */
 @Composable
-internal fun unreadCount(sessions: List<Session>, current: String?): Int {
+internal fun menuNews(sessions: List<Session>, current: String?): ChatStatus? {
     val unread = unreadSessions()
-    return sessions.count { it.name != current && chatStatus(it, it.name in unread).let { s -> s == ChatStatus.NeedsYou || s == ChatStatus.Done || s == ChatStatus.Failed } }
+    val all = sessions.filter { it.name != current }.map { chatStatus(it, it.name in unread) }
+    return listOf(ChatStatus.NeedsYou, ChatStatus.Failed, ChatStatus.Done).firstOrNull { it in all }
 }

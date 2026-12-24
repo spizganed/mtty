@@ -18,7 +18,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 |---|---|---|
 | `content` | the ground of every screen | `#000000` (`#0A0A0A` with Soft black) |
 | `group` | card, list block, message box | `#121212` |
-| `control` | bar button | `#1B1B1D` |
+| `control` | small control on a card | `#1B1B1D` |
 | `sheet` | sheet, alert, drawer | `#1B1B1D` |
 | `menu` | popup menu | `#2A2A2D` |
 | `edge` | the 1 dp line of a card, a sheet, a menu | `#2A2A2D` |
@@ -27,20 +27,23 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 | `bubble` | your message | the accent at 18 % on the ground |
 | `green`, `error` | done and on, stop and failed | `#6FCF8A`, `#FF8A80` |
 
-- Fills make depth. A line goes only round a card, a sheet, a menu and code. A bar button has no line.
+- Fills make depth. A line goes only round a card, a sheet, a menu and code. A bar button has no line and no ground: a ground shows only on a touch.
 - A main button is a tint of the accent with accent text (`uiButtonSurface`), never a solid slab. Stop is the same in red.
 - Color is never the only sign: a mark or a word goes with it.
 - A sheet is solid over a dark scrim. Blur is only for the message box and small floating parts.
 
 ## Shape and size
 - Every radius comes from `Corners` or `UiTokens` and follows the Corners choice (Sharp, Rounded, Round). `Corners.pill` is the fully round end, small corners in Sharp. `CircleShape` is only for things that are round by nature: a dot, a knob, a spinner.
-- A bar button is a 44 dp rounded square. A row is at least 48 dp. A touch target is 48 dp.
+- A bar button is an icon in a 44 dp rounded square. The icons of helpers, servers and usage are our own (`UiIcons`): round lines of one weight, as the cat. A row is at least 48 dp. A touch target is 48 dp.
 - Controls and rows read at 16 sp (`body`), a bar title at 17, a top page title at 22. The chat text has its own size (15 sp times Chat text).
 
 ## Navigation
-- The app opens on the home screen (`UiNewChat`): up to three chats that need you, work or are done, then the greeting, then the message box. The folder pill opens every folder choice (branch, new project, GitHub), the agent pill every agent choice. There is no page with all options.
+- The app opens on the home screen (`UiNewChat`): up to three chats that need you, work, are done or are open in the picked folder, then the greeting, the earlier chats of the folder and the message box. The folder pill opens every folder choice (branch, new project, GitHub), the agent pill every agent choice. There is no page with all options.
 - `UiFrame` is the frame of a page: a top page has the menu button, any other page a back button, with the title next to it.
-- The drawer (`SessionsDrawer`) is a floating panel: shortcuts the user picks, the chats, then Settings, Search and New Chat at the thumb.
+- The menu button (`UiMenuIconButton`) is two lines in the top start corner of every bar. It opens the drawer, turns into an X with the finger, and closes it from the same spot. A dot shows the most urgent news of the other chats (`menuNews`), in its status colour.
+- The drawer (`SessionsDrawer`) is a floating panel and the one list of chats (`ChatList`): shortcuts the user picks, pinned, open and earlier chats by project, then Settings, Search and New Chat at the thumb. There is no Chats page: "All chats" and the Chats button of the bottom bar open the drawer.
+- New Chat stays with the work: it takes the folder of the chat on screen, and the + of a project starts there. The home shows the chats of the picked folder.
+- A chat that wakes opens over the place on screen. The place never changes first.
 - The bottom bar (`UiBottomBar`) is off by default (Settings, Look). The keyboard, Settings, sheets and full screens hide it (`CoversBottomBar`).
 - A chat has no Terminal button: the terminal is a shortcut of the drawer.
 - The top of a chat (`UiSessionTop`): menu, title with agent and folder, then usage, servers, helpers and More. Servers show only when there are any. The helpers button shows once every helper is done: while one works, the team pill takes its place.
@@ -73,7 +76,8 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - A step that starts, stops or restarts a service or the tunnel is a row of its own, never part of a run (`serviceStep`).
 
 ## Chats and their state
-- One status for each open chat (`ChatStatus`): Needs you, Working, Failed, Done (not seen), At the limit, Idle. The drawer, the Chats page, the bar of the chat, a bubble and an alert all take it from there. Never word a state in a screen.
+- One status for each open chat (`ChatStatus`): Needs you, Working, Failed, Done (not seen), At the limit, Idle. The drawer, the home, the bar of the chat, a bubble and an alert all take it from there. Never word a state in a screen.
+- A row that shows the rest of a section is as quiet as the chats over it: a small arrow and words, no box.
 - An open chat is a card (`OpenChatCard`) with a round face and a status ring. A past chat is one quiet line (`PastChatRow`). They never look alike.
 - There is one list of chats, and a tap on any of them opens it. A chat that is not in use sleeps: say "Put to sleep", "sleeps", "Wake", never "close", "history" or "resume". Only a shell closes.
 - A bubble is a main way to use the app: its icon carries the same status ring, its words are the state now.

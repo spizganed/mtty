@@ -76,6 +76,13 @@
         android:documentLaunchMode="always"
         android:windowSoftInputMode="adjustResize"
         android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|smallestScreenSize|density|uiMode" />
+    <activity
+        android:name=".OpenChat"
+        android:exported="false"
+        android:excludeFromRecents="true"
+        android:noHistory="true"
+        android:taskAffinity=""
+        android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     <receiver android:name=".NotifyReceiver" android:exported="false" />
     <receiver android:name=".InstallResultReceiver" android:exported="false" />
     <receiver android:name=".ScheduleAlarmReceiver" android:exported="false" />

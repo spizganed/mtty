@@ -126,6 +126,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.animation.core.VisibilityThreshold
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
@@ -617,7 +619,7 @@ internal fun Modifier.pressScale(amount: Float = UiMotion.PRESS_BUTTON): Modifie
     }
 }
 
-/** A bar button (44 dp), a rounded square. [label] is the accessibility label. [onLongClick]: an optional long press. */
+/** A bar button (44 dp): the icon alone, a rounded square shows only on a touch. [label] is the accessibility label. [onLongClick]: an optional long press. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun UiIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color? = null, prominent: Boolean = false, onLongClick: (() -> Unit)? = null) {
@@ -629,8 +631,8 @@ fun UiIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier
         when {
             prominent && pressed -> p.accent.copy(alpha = 0.82f)
             prominent -> p.accent
-            pressed -> p.label.copy(alpha = 0.14f).compositeOver(p.control)
-            else -> p.control
+            pressed -> p.label.copy(alpha = 0.10f)
+            else -> p.label.copy(alpha = 0f)
         },
         UiMotion.fade(), label = "iconBtnFill",
     )
@@ -672,12 +674,12 @@ fun Modifier.switchReveal(origin: androidx.compose.ui.geometry.Offset, memory: S
 data class UiTab(val id: String, val label: String, val icon: ImageVector)
 
 /**
- * The top pages of the home, in the order of the menu drawer. Index 0 (Chats) is the tab under the Welcome screen
- * ([UiNav] root): Back from another page goes to Welcome.
+ * The top pages of the home, in the order of the menu drawer. Index 0 is the home screen ([UiNav] root):
+ * Back from another page goes there. The chats have no page: they are in the drawer.
  */
 internal val GLASS_TABS = listOf(
-    UiTab("chats", "Chats", Icons.Rounded.Forum),
-    UiTab("servers", "Servers", Icons.Rounded.Dns),
+    UiTab("home", "Home", Icons.Rounded.ChatBubble),
+    UiTab("servers", "Servers", UiIcons.Servers),
     UiTab("settings", "Settings", Icons.Rounded.Settings),
 )
 
@@ -724,7 +726,7 @@ internal fun agentLabel(window: String) = when (brandOfHarness(window) ?: window
     "hermes" -> "Hermes"; "antigravity" -> "Antigravity"; "cursor" -> "Cursor"; "grok" -> "Grok"; "deepseek" -> "DeepSeek"; "shell" -> "Shell"; else -> window
 }
 
-/** The top page of the home with the id [id] ("chats", "servers", "settings"). An unknown id gives Chats. */
+/** The top page of the home with the id [id] ("home", "servers", "settings"). An unknown id gives the home. */
 internal fun uiTabIndex(id: String) = GLASS_TABS.indexOfFirst { it.id == id }.coerceAtLeast(0)
 
 /** Ours: a second Back on Welcome within this time closes the app. */
@@ -744,7 +746,7 @@ internal fun UiShell(
     onSettings: (String) -> Unit,
     window: SessionWindow, snackbar: androidx.compose.material3.SnackbarHostState,
     newChatState: androidx.compose.runtime.MutableState<Boolean>, opening: androidx.compose.runtime.MutableState<Boolean>, onStarted: () -> Unit,
-    resuming: androidx.compose.runtime.MutableState<HistoryEntry?>,
+    resuming: androidx.compose.runtime.MutableState<HistoryEntry?>, newChatFolder: androidx.compose.runtime.MutableState<String?>,
     servers: @Composable (openMenu: () -> Unit, bottomBarHeight: Dp, onSubpage: (Boolean) -> Unit) -> Unit,
     settings: @Composable (menu: () -> Unit) -> Unit,
 ) {
@@ -764,8 +766,6 @@ internal fun UiShell(
     // A change of the top page cross-fades.
     val pageIn = UiMotion.fade<Float>()
     val pageOut = UiMotion.fade<Float>()
-    // The Chats page: the earlier chats, and the projects for their icons in the section headers.
-    LaunchedEffect(tab) { if (GLASS_TABS[tab].id == "chats") { mttyd.send("history"); mttyd.send("projects") } }
     // Back goes to the place before (UiNav). On Welcome, the root, the first Back says so and a second one closes the app.
     val context = androidx.compose.ui.platform.LocalContext.current
     val activity = androidx.activity.compose.LocalActivity.current
@@ -797,12 +797,15 @@ internal fun UiShell(
     LaunchedEffect(Unit) { mttyd.events.collect { if (it is Event.Failed) waiting = false } }
     // A run that never ran a turn opens read only with its error (T-29).
     var failedRun by remember { mutableStateOf<HistoryEntry?>(null) }
+    // The chat that wakes: its name shows over the place on screen until it opens.
+    var waking by remember { mutableStateOf<String?>(null) }
     val resume: (HistoryEntry) -> Unit = resume@{ e ->
         if (e.failed != null) { failedRun = e; return@resume }
         // A chat that runs already opens its session.
         sessions.firstOrNull { it.chat == e.id }?.let { open(it); return@resume }
         // First the size of the chat: a big one asks before it resumes (bigChat). mttyd answers at once; no answer in 2 s resumes.
         sizing = e
+        waking = e.title.ifBlank { "the chat" }
         mttyd.chatSize.value = null
         mttyd.send("chat-size", "harness" to e.harness, "id" to e.id)
     }
@@ -864,7 +867,7 @@ internal fun UiShell(
                 contentKey = { if (isChat(it)) CHAT_PAGE else it },
             ) { name ->
                 // Welcome is the root: its top-left button opens the menu drawer (onCancel), never a page under it.
-                if (name == NEW_CHAT) UiNewChat(mttyd, launch, window.newChat, sessions.map { it.path }.toSet(), onCancel = openMenu, bottomBarHeight = bottomBarPad, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onStart = onStarted)
+                if (name == NEW_CHAT) UiNewChat(mttyd, launch, window.newChat, sessions.map { it.path }.toSet(), onCancel = openMenu, bottomBarHeight = bottomBarPad, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, folder = newChatFolder, onStart = { waking = null; onStarted() })
                 else if (name != null) androidx.compose.runtime.CompositionLocalProvider(LocalSliding provides remember { { transition.currentState == androidx.compose.animation.EnterExitState.PreEnter } }) { UiChat(mttyd, window.of(name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, onStarted = onStarted, bottomBarHeight = bottomBarPad, onSwitch = { other, _ ->
                     // A shell has no chat: its tab opens its terminal.
                     if (noChat(sessions.firstOrNull { it.name == other })) onTerminal(other)
@@ -875,9 +878,10 @@ internal fun UiShell(
                     transitionSpec = { androidx.compose.animation.fadeIn(pageIn) togetherWith androidx.compose.animation.fadeOut(pageOut) },
                 ) { i ->
                     when (GLASS_TABS[i].id) {
-                        "chats" -> UiChatList(mttyd, onMenu = openMenu, onSettings = onSettings, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, onStarted = onStarted, starting = waiting && created == null, snackbar = snackbar, bottomBarHeight = bottomBarPad)
                         "servers" -> servers(openMenu, bottomBarPad) { serversSubpage = it }
-                        else -> settings(openMenu)
+                        "settings" -> settings(openMenu)
+                        // The home is no page here (UiNav.newChat): this shows only while a page fades out to it.
+                        else -> Box(Modifier.fillMaxSize())
                     }
                 }
             }
@@ -885,6 +889,16 @@ internal fun UiShell(
             // On the home screen the message box is at the bottom: the message shows under the bar at the top.
             if (shown == null) UiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = UiTokens.margin + bottomBarPad))
             else if (shown == NEW_CHAT) UiSnackbarHost(snackbar, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = MENU_TOP + UiTokens.hit))
+            // A chat that wakes: the place on screen stays, and says what comes.
+            androidx.compose.animation.AnimatedVisibility(
+                waking != null && (sizing != null || waiting), Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = MENU_TOP + UiTokens.hit + UiTokens.gap, start = UiTokens.margin, end = UiTokens.margin),
+                enter = androidx.compose.animation.fadeIn(UiMotion.fade()), exit = androidx.compose.animation.fadeOut(UiMotion.fade()),
+            ) {
+                Row(Modifier.clip(Corners.pill).background(p.menu).padding(horizontal = UiTokens.margin, vertical = UiTokens.gap), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+                    UiSpinner()
+                    Text("Waking ${waking.orEmpty()}", Modifier.weight(1f, fill = false), style = UiTokens.subhead, color = p.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
             androidx.compose.animation.AnimatedVisibility(
                 showBottomBar && (LocalOverlay.current?.covers ?: 0) == 0, Modifier.align(Alignment.BottomCenter),
                 enter = androidx.compose.animation.fadeIn(UiMotion.fade()), exit = androidx.compose.animation.fadeOut(UiMotion.fade()),
@@ -892,9 +906,9 @@ internal fun UiShell(
                 val activeTab = when {
                     shown == NEW_CHAT -> "chat"
                     shown == null -> GLASS_TABS[tab].id
-                    else -> "chats" // an open chat is a page of Chats
+                    else -> "chats" // an open chat is one of the chats
                 }
-                sessionNav?.let { UiBottomBar(activeTab, it, inChat = isChat(shown)) }
+                sessionNav?.let { UiBottomBar(activeTab, it, openMenu, inChat = isChat(shown)) }
             }
             if (drawer) SessionsDrawer(sessions, chat, { s -> if (s.name != chat) open(s) }, page = if (shown == null) GLASS_TABS[tab].id else null) { drawer = false }
             UiSheet(failedRun != null, onDismiss = { failedRun = null }) { _ -> failedRun?.let { UiFailedRun(it) } }
@@ -908,17 +922,17 @@ internal fun UiShell(
 internal val UI_BOTTOM_BAR_HEIGHT = 60.dp
 
 /**
- * The bottom bar: four flat icons (Chat, Chats, Servers, Settings), a soft pill behind the active one. An open chat shows it too,
+ * The bottom bar: four flat icons (Chat, Chats, Servers, Settings), a soft pill behind the active one. Chats opens the menu drawer ([onChats]). An open chat shows it too,
  * under the message box; [inChat] keeps the active tab tappable there (it leads out of the chat).
  * Hidden while the keyboard is open, in Settings and in Servers subpages.
  */
 @Composable
-internal fun UiBottomBar(active: String?, nav: SessionNav, modifier: Modifier = Modifier, inChat: Boolean = false) {
+internal fun UiBottomBar(active: String?, nav: SessionNav, onChats: () -> Unit, modifier: Modifier = Modifier, inChat: Boolean = false) {
     val p = uiPaletteOf()
     val items = listOf(
         Triple("chat", "Chat", if (active == "chat") Icons.Rounded.ChatBubble else Icons.Rounded.ChatBubbleOutline),
         Triple("chats", "Chats", if (active == "chats") Icons.Rounded.Forum else Icons.Outlined.Forum),
-        Triple("servers", "Servers", if (active == "servers") Icons.Rounded.Dns else Icons.Outlined.Dns),
+        Triple("servers", "Servers", UiIcons.Servers),
         Triple("settings", "Settings", Icons.Outlined.Settings),
     )
     // A list scrolls out under the bar: the ground fades in over it.
@@ -952,9 +966,9 @@ internal fun UiBottomBar(active: String?, nav: SessionNav, modifier: Modifier = 
                         indication = null,
                         role = Role.Tab,
                     ) {
-                        if (!selected || inChat) when (id) {
-                            "chat" -> nav.newChat()
-                            "chats" -> nav.page("chats")
+                        if (!selected || inChat || id == "chats") when (id) {
+                            "chat" -> nav.newChat(null)
+                            "chats" -> onChats()
                             "servers" -> nav.page("servers")
                             "settings" -> nav.page("settings")
                         }
@@ -1267,15 +1281,35 @@ fun androidx.compose.foundation.layout.BoxScope.UiCountBadge(n: Int, accent: Boo
 internal val MENU_TOP = 10.dp
 
 /**
- * The menu button of a page bar or a session bar: part of the bar, so it moves with it (the user asked). [unread]: the
- * sessions with a reply not seen yet, as an accent count.
+ * The menu button of a page bar or a session bar: two lines with no ground. The drawer draws the same button in the same corner, and
+ * [open] (0 to 1, how far the panel is in) turns the lines into an X with the finger, so one spot opens and closes the menu.
+ * [news]: the most urgent [ChatStatus] of the chats that are not on screen ([menuNews]), as a dot in its colour. Null: no dot.
  */
 @Composable
-fun UiMenuIconButton(label: String, unread: Int, onClick: () -> Unit, inDrawer: Boolean = false) {
+fun UiMenuIconButton(label: String, news: ChatStatus?, onClick: () -> Unit, open: (() -> Float)? = null) {
+    val p = uiPaletteOf()
     val host = LocalOverlay.current
-    Box(Modifier.graphicsLayer { alpha = if (inDrawer || host?.wantBackdrop != true) 1f else 0f }) {
-        UiIconButton(Icons.Rounded.Menu, if (unread == 0) label else "$label, $unread new", onClick)
-        if (unread > 0) UiCountBadge(unread, accent = true)
+    val dot = news?.let { statusColor(it) }
+    val words = when (news) { ChatStatus.NeedsYou -> ", a chat needs you"; ChatStatus.Failed -> ", a chat stopped with an error"; ChatStatus.Done -> ", a chat is done"; else -> "" }
+    Box(
+        Modifier.graphicsLayer { alpha = if (open != null || host?.wantBackdrop != true) 1f else 0f }
+            .pressScale().size(UiTokens.hit).clip(RoundedCornerShape(UiTokens.buttonRadius))
+            .clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label + words },
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.foundation.Canvas(Modifier.size(UiTokens.barIcon)) {
+            val t = open?.invoke()?.coerceIn(0f, 1f) ?: 0f
+            val w = 2.dp.toPx()
+            val gap = 3.5.dp.toPx() * (1f - t)
+            val half = size.width / 2 - w
+            // The lower line is short at rest. As an X both are long.
+            fun line(y: Float, end: Float, turn: Float) = rotate(turn) {
+                drawLine(p.label, Offset(center.x - half, y), Offset(center.x + end, y), w, androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+            line(center.y - gap, half, 45f * t)
+            line(center.y + gap, half * (0.2f + 0.8f * t), -45f * t)
+        }
+        if (dot != null) Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(Space.sm).clip(androidx.compose.foundation.shape.CircleShape).background(dot))
     }
 }
 

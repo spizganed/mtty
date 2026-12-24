@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * What an open chat is doing, in one place: the drawer, the Chats page, the bar of a chat, a bubble and an alert all say the same.
+ * What an open chat is doing, in one place: the drawer, the home, the bar of a chat, a bubble and an alert all say the same.
  * The order is the order of the lists: what needs you is first.
  */
 enum class ChatStatus {

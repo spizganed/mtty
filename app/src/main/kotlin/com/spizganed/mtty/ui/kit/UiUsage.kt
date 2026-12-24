@@ -26,6 +26,8 @@ import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -90,6 +92,39 @@ internal object UsageClockPct {
     }
 }
 
+/** What the user hid on the Usage screen (bars by [UsageBar.key], sections by [USAGE_PARTS]), and rings or bars for the limits. In SharedPreferences "mtty". */
+internal object UsageLook {
+    private const val HIDDEN = "usage.hidden"
+    private const val BARS = "usage.bars"
+    val hidden = kotlinx.coroutines.flow.MutableStateFlow<Set<String>?>(null)
+    val bars = kotlinx.coroutines.flow.MutableStateFlow(false)
+    private fun prefs(context: android.content.Context) = context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
+
+    fun load(context: android.content.Context) {
+        if (hidden.value != null) return
+        bars.value = prefs(context).getBoolean(BARS, false)
+        hidden.value = prefs(context).getStringSet(HIDDEN, null).orEmpty().toSet()
+    }
+
+    fun toggle(context: android.content.Context, key: String) {
+        val now = hidden.value.orEmpty().let { if (key in it) it - key else it + key }
+        hidden.value = now
+        prefs(context).edit().putStringSet(HIDDEN, now).apply()
+    }
+
+    fun setBars(context: android.content.Context, on: Boolean) { bars.value = on; prefs(context).edit().putBoolean(BARS, on).apply() }
+}
+
+/** The sections under the limits, by the key in [UsageLook.hidden]. */
+internal val USAGE_PARTS = listOf("s:days" to "Last days", "s:weeks" to "Last weeks and cache share", "s:hours" to "Busiest hours", "s:agents" to "By agent", "s:models" to "By model", "s:folders" to "By folder", "s:cost" to "Cost of this chat")
+
+@Composable
+internal fun rememberUsageHidden(): Set<String> {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    remember { UsageLook.load(context) }
+    return UsageLook.hidden.collectAsState().value.orEmpty()
+}
+
 @Composable
 private fun rememberClockPct(): Boolean {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -98,9 +133,8 @@ private fun rememberClockPct(): Boolean {
 }
 
 /**
- * The usage button of the Glass chat: a clock face for the first limit of the Usage list.
- * The face fills like a clock: a slice from 12 o'clock, clockwise. 50 % fills half the face. No ring, no spinner.
- * With "Show % inside clock button" on, the face is an outline and the percent of the first limit is inside it.
+ * The usage button of a chat: a ring for the first limit of the Usage screen that is not hidden. It fills clockwise from the top.
+ * With "Number in the usage button" on, the percent is inside it.
  */
 @Composable
 fun UiUsageButton(usage: Usage?, onClick: () -> Unit) {
@@ -109,44 +143,54 @@ fun UiUsageButton(usage: Usage?, onClick: () -> Unit) {
     val now by rememberNow(usage?.cache != null)
     val order = rememberUsageOrder()
     val showPct = rememberClockPct()
+    val hidden = rememberUsageHidden()
     // RAM is a bar too: read it only when it can be the first bar: first in the order, or the only bar because the agent reports
     // nothing yet or no limit and no context (OpenCode).
     val memory by rememberMemory(order.firstOrNull() == "memory" || usage == null || usageBars(usage, now).isEmpty())
     // RAM needs no report of the agent: with no usage yet the button still shows it when it is first.
-    val first = UsageOrder.sort(usageBars(usage ?: Usage.EMPTY, now, memory), order).firstOrNull()?.takeIf { usage != null || it.key == "memory" }
+    val first = UsageOrder.sort(usageBars(usage ?: Usage.EMPTY, now, memory), order).firstOrNull { it.key !in hidden }?.takeIf { usage != null || it.key == "memory" }
     val percent = first?.percent ?: 0f
     val color = if (percent >= GLASS_USAGE_HIGH) MaterialTheme.colorScheme.error else p.label
     val fill by androidx.compose.animation.core.animateFloatAsState((percent / 100f).coerceIn(0f, 1f), UiMotion.settle(), label = "usageFill")
-    val outline = with(androidx.compose.ui.platform.LocalDensity.current) { 1.5.dp.toPx() }
     val shape = RoundedCornerShape(UiTokens.buttonRadius)
     Box(
-        Modifier.pressScale().size(UiTokens.hit).clip(shape).background(p.control, shape).clickable(role = Role.Button, onClick = onClick)
+        Modifier.pressScale().size(UiTokens.hit).clip(shape).clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = first?.let { "Usage: ${it.label} ${percent.toInt()} %" } ?: "Usage" },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(28.dp)) {
-            val r = size.minDimension / 2
-            val corner = androidx.compose.ui.geometry.Offset(center.x - r, center.y - r)
-            val face = androidx.compose.ui.geometry.Size(r * 2, r * 2)
-            if (showPct && first != null) {
-                // The outline of the clock, with a faint slice under the number so the number reads.
-                drawCircle(p.separator, r - outline / 2, style = androidx.compose.ui.graphics.drawscope.Stroke(outline))
-                if (fill > 0f) drawArc(color.copy(alpha = 0.25f), -90f, 360f * fill, useCenter = true, topLeft = corner, size = face)
-            } else {
-                // A faint full disc is the track, the slice of the use fills it.
-                drawCircle(p.separator, r)
-                if (fill > 0f) drawArc(color, -90f, 360f * fill, useCenter = true, topLeft = corner, size = face)
-            }
-        }
-        if (showPct && first != null) {
-            UiCountText(percent.toInt(), UiTokens.caption2.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color)
+        UsageRing(fill, color, if (showPct) 28.dp else 22.dp, 2.5.dp) {
+            if (showPct && first != null) UiCountText(percent.toInt(), UiTokens.caption2.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color)
         }
     }
 }
 
+/** A ring that fills clockwise from the top to [fraction]. [mark]: a dot where an even rate would be now. [content] sits in the middle. */
+@Composable
+internal fun UsageRing(fraction: Float, color: Color, size: androidx.compose.ui.unit.Dp, width: androidx.compose.ui.unit.Dp, mark: Float? = null, content: @Composable () -> Unit) {
+    val p = uiPaletteOf()
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(size)) {
+            val w = width.toPx()
+            val at = androidx.compose.ui.geometry.Offset(w / 2, w / 2)
+            val area = androidx.compose.ui.geometry.Size(this.size.width - w, this.size.height - w)
+            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            drawArc(p.separator, 0f, 360f, false, at, area, style = stroke)
+            if (fraction > 0f) drawArc(color, -90f, 360f * fraction.coerceIn(0f, 1f), false, at, area, style = stroke)
+            mark?.let {
+                val a = Math.toRadians(360.0 * it - 90)
+                val r = area.width / 2
+                val dot = androidx.compose.ui.geometry.Offset(center.x + r * kotlin.math.cos(a).toFloat(), center.y + r * kotlin.math.sin(a).toFloat())
+                drawCircle(p.sheet, w * 0.75f, dot)
+                drawCircle(p.accent, w * 0.5f, dot)
+            }
+        }
+        content()
+    }
+}
+
 /**
- * The usage of the chat as a screen: a large title, then one grouped list. Each limit is a row with its number, when it resets,
- * and a bar. The cost and the tokens follow when the harness reports them. Back is the system Back.
+ * The usage of the chat as a screen: the first limit as a big ring with its forecast, the others as tiles ([UsageRings]), or all as
+ * a list with bars ([UsageLook.bars]). Then the cost and the history. The edit icon moves, hides and shows each part.
  */
 @Composable
 fun UiUsage(usage: Usage?, chat: String, window: String? = null, history: UsageHistory? = null, onClose: (() -> Unit)? = null, onSummarize: (() -> Unit)? = null, sheet: Boolean = false) {
@@ -172,23 +216,22 @@ fun UiUsage(usage: Usage?, chat: String, window: String? = null, history: UsageH
     // Edit: the rows jiggle and a drag moves one. The first row shows on the usage button.
     var editing by remember { androidx.compose.runtime.mutableStateOf(false) }
     val showPct = rememberClockPct()
+    val hidden = rememberUsageHidden()
+    val asBars by UsageLook.bars.collectAsState()
+    val shownBars = if (editing) bars else bars.filter { it.key !in hidden }
     // [onClose]: the terminal screen shows this screen in its own window: the back arrow closes it. In the Glass chat the arrow is the system Back.
     UsageFrame(
         sheet, "Usage", subtitle = listOfNotNull(chat.ifBlank { null }, usage?.model).joinToString(" · ").ifBlank { null },
         onBack = onClose,
         actions = {
-            if (bars.size > 1) UiIconButton(
+            UiIconButton(
                 if (editing) Icons.Rounded.Check else Icons.Rounded.Edit,
-                if (editing) "Done" else "Reorder",
+                if (editing) "Done" else "Customize",
                 { editing = !editing },
                 prominent = editing,
             )
         },
     ) {
-        // The usage of every account, with no chat (UsageAllPage): one tap from the usage of this chat.
-        var all by remember { androidx.compose.runtime.mutableStateOf(false) }
-        UiGroup { row { UiRow("All Agents and Accounts", icon = Icons.Rounded.DataUsage, chevron = true) { all = true } } }
-        if (all) UsageAllPage((context.applicationContext as App).mttyd) { all = false }
         if (bars.none { it.key != "memory" }) UiNote("This agent reports no limits.")
         val bounds = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
         var dragKey by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
@@ -204,8 +247,13 @@ fun UiUsage(usage: Usage?, chat: String, window: String? = null, history: UsageH
             androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(Motion.JIGGLE), androidx.compose.animation.core.RepeatMode.Reverse),
             label = "jiggleAngle",
         ) else null
-        UiGroup(footer = "Tap the edit icon to reorder. The top item shows on the usage button.") {
-            bars.forEachIndexed { i, b ->
+        if (editing) {
+            UiSegmented(listOf("Rings", "Bars"), if (asBars) "Bars" else "Rings") { UsageLook.setBars(context, it == "Bars") }
+            Spacer(Modifier.height(UiTokens.gap))
+        }
+        if (!editing && !asBars) UsageRings(shownBars, usage, waiting, memory)
+        else if (shownBars.isNotEmpty()) UiGroup(footer = if (editing) "Drag a row to move it. The first one that shows is on the usage button." else null) {
+            shownBars.forEachIndexed { i, b ->
                 row {
                     val lifted = dragKey == b.key
                     Column(
@@ -252,33 +300,28 @@ fun UiUsage(usage: Usage?, chat: String, window: String? = null, history: UsageH
                                 Column(Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(uiTitle(b.label), Modifier.weight(1f, fill = false), style = UiTokens.body, color = p.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                        if (i == 0) { Spacer(Modifier.width(8.dp)); UiPill("On the button", icon = Icons.Rounded.PushPin) }
+                                        if (editing && b.key == bars.firstOrNull { it.key !in hidden }?.key) { Spacer(Modifier.width(8.dp)); UiPill("On the button", icon = Icons.Rounded.PushPin) }
                                     }
                                     Text(b.detail, style = UiTokens.footnote, color = p.secondary, softWrap = true)
                                 }
                                 Spacer(Modifier.width(UiTokens.gap))
-                                Text(b.value ?: "${b.percent.toInt()} %", style = UiTokens.headline, color = fill, maxLines = 1, softWrap = false)
+                                if (editing) ShowEye(b.label, b.key !in hidden) { UsageLook.toggle(context, b.key) }
+                                else Text(b.value ?: "${b.percent.toInt()} %", style = UiTokens.headline, color = fill, maxLines = 1, softWrap = false)
                             }
+                            if (editing) return@UsageLive
                             Spacer(Modifier.height(8.dp))
                             UiBar(b.percent / 100f, color = fill, mark = b.pace?.let { it / 100f })
                             // The pace: the used part against the part of the window that is over.
                             b.pace?.let { pace ->
                                 val ahead = b.percent - pace
-                                Text(
-                                    when {
-                                        ahead > 5 -> "${ahead.toInt()} % ahead of an even rate"
-                                        ahead < -5 -> "${(-ahead).toInt()} % under an even rate"
-                                        else -> "On an even rate"
-                                    } + " · ${pace.toInt()} % of the time is over" + (b.runsOut?.let { " · at this rate it runs out ${forecastClock(it, tick)}" } ?: ""),
-                                    Modifier.fillMaxWidth().padding(top = 4.dp), style = UiTokens.footnote, color = if (ahead > 5) p.label else p.secondary, softWrap = true,
-                                )
+                                Text(paceWords(b, tick).orEmpty(), Modifier.fillMaxWidth().padding(top = 4.dp), style = UiTokens.footnote, color = if (ahead > 5) p.label else p.secondary, softWrap = true)
                             }
                         }
                     }
                 }
             }
         }
-        if (onSummarize != null) {
+        if (onSummarize != null && !editing) {
             UiGroup {
                 row {
                     UiRow(
@@ -291,11 +334,18 @@ fun UiUsage(usage: Usage?, chat: String, window: String? = null, history: UsageH
                 }
             }
         }
-        UiGroup {
-            row { UiToggleRow("Show % inside clock button", checked = showPct) { UsageClockPct.save(context, it) } }
+        if (editing) {
+            UiGroup(header = "Sections") {
+                USAGE_PARTS.forEach { (key, label) -> row { UiToggleRow(label, checked = key !in hidden) { UsageLook.toggle(context, key) } } }
+            }
+            UiGroup { row { UiToggleRow("Number in the usage button", checked = showPct) { UsageClockPct.save(context, it) } } }
+            return@UsageFrame
         }
-        history?.let { UsageStats(it) }
-        usage?.cost?.let { cost ->
+        // The usage of every account, with no chat (UsageAllPage).
+        var all by remember { androidx.compose.runtime.mutableStateOf(false) }
+        UiGroup { row { UiRow("All Agents and Accounts", icon = Icons.Rounded.DataUsage, chevron = true) { all = true } } }
+        if (all) UsageAllPage((context.applicationContext as App).mttyd) { all = false }
+        usage?.cost?.takeIf { "s:cost" !in hidden }?.let { cost ->
             UiGroup {
                 row {
                     UiRow(
@@ -305,7 +355,66 @@ fun UiUsage(usage: Usage?, chat: String, window: String? = null, history: UsageH
                 }
             }
         }
+        history?.let { UsageStats(it) }
     }
+}
+
+/** The pace of a limit in words, with the forecast: null when its window is not known. */
+internal fun paceWords(b: UsageBar, now: Long): String? = b.pace?.let { pace ->
+    val ahead = b.percent - pace
+    val rate = when { ahead > 5 -> "${ahead.toInt()} % ahead of an even rate"; ahead < -5 -> "${(-ahead).toInt()} % under an even rate"; else -> "On an even rate" }
+    rate + (b.runsOut?.let { " · runs out ${forecastClock(it, now)}" } ?: "")
+}
+
+/** The eye of a row in Customize: it shows or hides the row on the Usage screen. */
+@Composable
+private fun ShowEye(label: String, on: Boolean, onClick: () -> Unit) =
+    UiIconButton(if (on) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, if (on) "Hide $label" else "Show $label", onClick, tint = if (on) null else uiPaletteOf().secondary)
+
+/** The limits as rings: the first one big, with its reset and its pace in words, the others two in a row. [waiting]: bars with no report yet. */
+@Composable
+private fun UsageRings(bars: List<UsageBar>, usage: Usage?, waiting: List<UsageBar>, memory: Pair<Long, Long>?) {
+    val p = uiPaletteOf()
+    @Composable
+    fun ink(b: UsageBar) = if (b.warm == null && b.key != "memory" && b.percent >= GLASS_USAGE_HIGH) MaterialTheme.colorScheme.error else p.label
+    @Composable
+    fun ring(b: UsageBar, size: androidx.compose.ui.unit.Dp, width: androidx.compose.ui.unit.Dp, style: androidx.compose.ui.text.TextStyle) {
+        val fill by androidx.compose.animation.core.animateFloatAsState(b.percent / 100f, UiMotion.settle(), label = "ring")
+        UsageRing(fill, ink(b), size, width, mark = b.pace?.let { it / 100f }) { Text(b.value ?: "${b.percent.toInt()}%", style = style, color = ink(b), maxLines = 1) }
+    }
+    val shape = RoundedCornerShape(UiTokens.groupRadius)
+    bars.firstOrNull()?.let { first ->
+        UsageLive(first, usage.takeIf { first !in waiting }, memory) { b, tick ->
+            Column(
+                Modifier.fillMaxWidth().padding(vertical = UiTokens.margin).semantics(mergeDescendants = true) { contentDescription = "${b.label} ${b.value ?: "${b.percent.toInt()} %"}" },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                ring(b, 148.dp, 12.dp, UiTokens.title2)
+                Text(uiTitle(b.label), Modifier.padding(top = UiTokens.gap), style = UiTokens.headline, color = p.label)
+                Text(b.detail, style = UiTokens.footnote, color = p.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                paceWords(b, tick)?.let { Text(it, style = UiTokens.footnote, color = if (b.runsOut != null) p.accentText else p.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+            }
+        }
+    }
+    bars.drop(1).chunked(2).forEach { pair ->
+        Row(Modifier.fillMaxWidth().padding(bottom = UiTokens.cardGap).height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(UiTokens.cardGap)) {
+            pair.forEach { bar ->
+                Box(Modifier.weight(1f).fillMaxHeight().clip(shape).background(p.group).border(1.dp, p.edge, shape).padding(12.dp)) {
+                    UsageLive(bar, usage.takeIf { bar !in waiting }, memory) { b, tick ->
+                        Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(UiTokens.gap)) {
+                            ring(b, 48.dp, 4.dp, UiTokens.caption1)
+                            Column(Modifier.weight(1f)) {
+                                Text(uiTitle(b.label), style = UiTokens.subhead.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = p.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                Text(b.detail + (b.runsOut?.let { " · runs out ${forecastClock(it, tick)}" } ?: ""), style = UiTokens.caption1, color = p.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            if (pair.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+    Spacer(Modifier.height(UiTokens.gap))
 }
 
 /** Over a chat the usage is a [sheet]: the chat stays under it. Over the terminal it is a page of its own window. */
@@ -389,11 +498,12 @@ private val ChartHeight = 96.dp
 @Composable
 internal fun UsageStats(h: UsageHistory) {
     val p = uiPaletteOf()
+    val hidden = rememberUsageHidden()
     val days = h.days.takeLast(CHART_DAYS)
     if (h.days.none { d -> d.agents.values.any { it.fresh > 0 } }) return
     val dayLabel = { day: String -> runCatching { java.time.LocalDate.parse(day).let { "${it.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.US)} ${it.dayOfMonth}" } }.getOrDefault(day) }
     val sum = { list: Collection<UsageTotals> -> UsageTotals(list.sumOf { it.input }, list.sumOf { it.output }, list.sumOf { it.cacheRead }, list.sumOf { it.cacheWrite }, list.sumOf { it.cost }, list.sumOf { it.turns }) }
-    UiGroup(header = "Last $CHART_DAYS Days", footer = "New tokens: input, output and cache writes.") {
+    if ("s:days" !in hidden) UiGroup(header = "Last $CHART_DAYS Days", footer = "New tokens: input, output and cache writes.") {
         row {
             val fresh = days.map { d -> d.agents.values.sumOf { it.fresh } }
             BarChart(fresh, days.map { dayLabel(it.day) }) { i ->
@@ -404,7 +514,7 @@ internal fun UsageStats(h: UsageHistory) {
     }
     // Weeks of 7 days, the newest last. The first week can be short when the history is.
     val weeks = h.days.reversed().chunked(7) { it.reversed() }.reversed()
-    UiGroup(header = "Last ${weeks.size} Weeks") {
+    if ("s:weeks" !in hidden) UiGroup(header = "Last ${weeks.size} Weeks") {
         row {
             val fresh = weeks.map { w -> w.sumOf { d -> d.agents.values.sumOf { it.fresh } } }
             BarChart(fresh, weeks.map { "from ${dayLabel(it.first().day)}" }) { i ->
@@ -419,7 +529,7 @@ internal fun UsageStats(h: UsageHistory) {
             UiRow("Cache share", icon = Icons.Rounded.Bolt, detail = "${tokens(all.cacheRead)} of ${tokens(read)} input tokens came from the cache", value = "${(100 * all.cacheRead / read)} %")
         }
     }
-    if (h.hours.isNotEmpty()) UiGroup(header = "Busiest Hours") {
+    if (h.hours.isNotEmpty() && "s:hours" !in hidden) UiGroup(header = "Busiest Hours") {
         row {
             val turns = (0 until 24).map { (h.hours[it.toString()]?.turns ?: 0).toLong() }
             BarChart(turns, (0 until 24).map { "%02d:00".format(it) }, pickFirst = turns.indices.maxBy { turns[it] }) { i ->
@@ -442,11 +552,11 @@ internal fun UsageStats(h: UsageHistory) {
             }
         }
     }
-    Totals("By Agent", h.days.flatMap { it.agents.entries }.groupBy({ it.key }, { it.value }).mapValues { sum(it.value) }, { agentLabel(it) }, { null }) { agent ->
+    if ("s:agents" !in hidden) Totals("By Agent", h.days.flatMap { it.agents.entries }.groupBy({ it.key }, { it.value }).mapValues { sum(it.value) }, { agentLabel(it) }, { null }) { agent ->
         brandOfHarness(agent)?.takeIf { hasBrandIcon(it) }?.let { b -> { UiBadge { BrandIcon(b, p.label, 18.dp) } } }
     }
-    Totals("By Model", h.models, { it }, { null }) { null }
-    Totals("By Folder", h.projects, { it.trimEnd('/').substringAfterLast('/').ifEmpty { it } }, { it.replace(Regex("^/root(?=/|$)"), "~") }) { path -> { ProjectIconAt(path, UiTokens.rowIcon) } }
+    if ("s:models" !in hidden) Totals("By Model", h.models, { it }, { null }) { null }
+    if ("s:folders" !in hidden) Totals("By Folder", h.projects, { it.trimEnd('/').substringAfterLast('/').ifEmpty { it } }, { it.replace(Regex("^/root(?=/|$)"), "~") }) { path -> { ProjectIconAt(path, UiTokens.rowIcon) } }
 }
 
 /**

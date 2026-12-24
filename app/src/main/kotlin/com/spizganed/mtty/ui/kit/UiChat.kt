@@ -280,7 +280,7 @@ fun UiChat(
                     subagents.isNotEmpty() && workingSubagents == 0,
                     enter = fadeIn(UiMotion.fade()) + androidx.compose.animation.expandHorizontally(UiMotion.settle()),
                     exit = fadeOut(UiMotion.fade()) + androidx.compose.animation.shrinkHorizontally(UiMotion.collapse()),
-                ) { UiIconButton(Icons.Rounded.SmartToy, if (subagents.size == 1) "Open the helper" else "Helpers: ${subagents.size} done", openHelpers) }
+                ) { UiIconButton(UiIcons.Helper, if (subagents.size == 1) "Open the helper" else "Helpers: ${subagents.size} done", openHelpers) }
                 UiIconButton(Icons.Rounded.MoreVert, "More", { modelFocus = null; modelOpen = true })
             }
             traceEnd()
@@ -478,7 +478,7 @@ internal fun UiOpenAppButton(onOpenApp: () -> Unit) {
     val p = uiPalette()
     val shape = RoundedCornerShape(UiTokens.buttonRadius)
     Box(
-        Modifier.pressScale().size(UiTokens.hit).clip(shape).background(p.control, shape)
+        Modifier.pressScale().size(UiTokens.hit).clip(shape)
             .clickable(role = Role.Button, onClickLabel = "Open mtty", onClick = onOpenApp)
             .semantics { contentDescription = "Open mtty" },
         contentAlignment = Alignment.Center,

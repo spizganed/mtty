@@ -166,7 +166,7 @@ fun UiFrame(
             if (menu != null) {
                 // A top page of the home: no session is in view, so every session with a new reply counts.
                 val sessions by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).mttyd.sessions.collectAsState()
-                UiMenuIconButton("Open menu", unreadCount(sessions, null), menu)
+                UiMenuIconButton("Open menu", menuNews(sessions, null), menu)
             } else {
                 UiIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack ?: { dispatcher?.onBackPressed(); Unit })
             }
@@ -1084,7 +1084,11 @@ fun ProjectIconAt(path: String?, size: Dp) {
 
 /** The icon of the project with the name [name] (a project or one repo of a group), or null. */
 internal fun projectIconOf(projects: List<Project>, name: String?): String? =
-    name?.let { n -> projects.firstOrNull { it.name == n }?.icon ?: projects.firstOrNull { p -> p.repos.any { it.name == n } }?.icon }
+    name?.let { projectNamed(projects, it)?.icon }
+
+/** The project with the name [name], or the project that holds a repo of that name. */
+internal fun projectNamed(projects: List<Project>, name: String): Project? =
+    projects.firstOrNull { it.name == name } ?: projects.firstOrNull { p -> p.repos.any { it.name == name } }
 
 /** Ours: the corner of a project icon, as a part of its size. */
 private const val PROJECT_ICON_ROUND = 0.25f

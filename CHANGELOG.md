@@ -6,8 +6,21 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+New
+- The menu is one list of all your chats: pinned, open and earlier ones by project, with the search and a + for a new chat in each project. The separate Chats page is gone.
+- New Chat stays in the folder of the chat you come from. The home screen shows the chats of the picked folder.
+- Usage: a big ring with the forecast, small rings for the rest. Customize hides, moves and picks what shows, as rings or bars.
+- New icons for the menu, usage, servers and helpers. The buttons at the top have no grey boxes.
+
 Better
+- The menu button stays in its corner and closes the menu from the same spot. A dot says when a chat needs you, is done or failed.
+- A chat that wakes opens over what you see, with no jump to another page.
 - The files of helper runs go 30 days after the run ended.
+
+Fixed
+- A tap on a notification opens the bubble of its chat, or the chat in the app when bubbles are off.
+- The keyboard stays closed when you switch between bubbles.
+- Phones with an older Android kernel could not install agents: "tar: Cannot open: Function not implemented".
 
 ## 3.1.0
 

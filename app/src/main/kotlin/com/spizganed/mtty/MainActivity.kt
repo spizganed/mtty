@@ -457,6 +457,8 @@ private fun Main(
     val uiNewChat = nav.newChatState
     val uiOpening = remember { mutableStateOf(false) }
     val onStarted = remember { { mttyd.newSession.value = null; uiOpening.value = true } }
+    // The folder that the home picks next (SessionNav.newChat); the home takes it.
+    val newChatFolder = remember { mutableStateOf<String?>(null) }
     val uiResume = remember { mutableStateOf<HistoryEntry?>(null) }
     // Android ended the app for memory: say so once. The agents' chats are saved; the user starts them again.
     var killedNotice by remember { mutableStateOf(LowMemory.consume(appContext)) }
@@ -564,11 +566,16 @@ private fun Main(
     // The sessions drawer of the chat and the terminal bars: a new chat or shell and the home pages open over any screen.
     val sessionNav = remember(mttyd, launch) {
         SessionNav(
-            newChat = { uiChat = null; uiNewChat.value = true; screen = Screen.Glass },
+            newChat = { folder ->
+                // A new chat stays with the work on screen: the folder of the chat or the shell in front.
+                val front = if (screen == Screen.Main) mttyd.wanted.value else uiChat
+                newChatFolder.value = folder ?: mttyd.sessions.value.firstOrNull { it.name == front }?.path
+                uiChat = null; uiNewChat.value = true; screen = Screen.Glass
+            },
             newShell = {
                 onStarted()
                 mttyd.send("new", "harness" to "shell", *launch.fields())
-                uiChat = null; screen = Screen.Glass
+                screen = Screen.Glass
             },
             openNew = { start -> onStarted(); start(); screen = Screen.Glass },
             page = { id -> uiChat = null; uiNewChat.value = false; uiTab = uiTabIndex(id); screen = Screen.Glass },
@@ -580,9 +587,8 @@ private fun Main(
             // Servers is a top tab of the Glass shell.
             services = { uiChat = null; uiNewChat.value = false; uiTab = uiTabIndex("servers"); screen = Screen.Glass },
             close = { s -> mttyd.kill(s.name) },
-            history = mttyd.history,
-            // The Glass home resumes it: a big chat asks first, a failed run opens read only.
-            resume = { e -> uiChat = null; uiNewChat.value = false; uiResume.value = e; screen = Screen.Glass },
+            // The Glass home resumes it: a big chat asks first, a failed run opens read only. The place stays until the chat opens.
+            resume = { e -> uiResume.value = e; screen = Screen.Glass },
             // The drawer tiles Scheduled and Tunnel: that Settings page, as the Desktop row.
             settings = showSettings,
             // The Usage tile: the usage screen of the session in front, over any screen (SessionSheets).
@@ -629,7 +635,7 @@ private fun Main(
     }
     // Another app shared something: the home screen opens and takes it.
     val shared by Shared.waiting.collectAsState()
-    LaunchedEffect(shared) { if (shared != null) sessionNav.newChat() }
+    LaunchedEffect(shared) { if (shared != null) sessionNav.newChat(null) }
     // An alert or a bubble opens its chat. After a cold start it waits for the session list.
     LaunchedEffect(wantChat, sessions) {
         if (sessions.none { it.name == wantChat }) return@LaunchedEffect
@@ -710,7 +716,7 @@ private fun Main(
                 },
                 onDesktop = { showSettings("Desktop") },
                 onSettings = showSettings,
-                window = window, snackbar = snackbar, newChatState = uiNewChat, opening = uiOpening, onStarted = onStarted, resuming = uiResume,
+                window = window, snackbar = snackbar, newChatState = uiNewChat, opening = uiOpening, onStarted = onStarted, resuming = uiResume, newChatFolder = newChatFolder,
                 servers = { menu, bottomPad, onSubpage -> ServicesScreen(appContext.services, onMenu = menu, bottomBarHeight = bottomPad, onSubpageChange = onSubpage) },
             ) { menu -> settingsScreen(menu) } }
             Screen.Services -> ServicesScreen(appContext.services, onBack = { screen = home })

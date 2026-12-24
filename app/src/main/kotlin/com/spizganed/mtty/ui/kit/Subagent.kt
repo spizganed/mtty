@@ -109,12 +109,12 @@ internal fun subagentTitle(t: ChatItem.Tool): String {
     return if (text.startsWith("/")) text.trimEnd('/').substringAfterLast('/') else text
 }
 
-/** Dedicated subagent mark: the harness brand icon when known, else the subagent icon (SmartToy). */
+/** Dedicated subagent mark: the harness brand icon when known, else the helper icon. */
 @Composable
 internal fun SubagentMark(harness: String?, tint: androidx.compose.ui.graphics.Color, size: androidx.compose.ui.unit.Dp = 20.dp) {
     val brand = harness?.let(::brandOfHarness)?.takeIf(::hasBrandIcon)
     if (brand != null) BrandIcon(brand, tint, size)
-    else Icon(Icons.Rounded.SmartToy, null, Modifier.size(size), tint = tint)
+    else Icon(UiIcons.Helper, null, Modifier.size(size), tint = tint)
 }
 
 /** One subagent used in this chat, either working or finished. */

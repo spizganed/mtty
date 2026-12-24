@@ -126,7 +126,7 @@ internal fun UiSessionTop(
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
     ) {
         val swipe = with(LocalDensity.current) { UiTokens.hit.toPx() }
-        if (onTab != null && tabs.isNotEmpty()) UiMenuIconButton("Open sessions", unreadCount(tabs, current), { drawer = true })
+        if (onTab != null && tabs.isNotEmpty()) UiMenuIconButton("Open menu", menuNews(tabs, current), { drawer = true })
         leading()
         Row(
             Modifier.weight(1f).pressScale(UiMotion.PRESS_CARD).heightIn(min = UiTokens.hit).clip(RoundedCornerShape(UiTokens.buttonRadius))
@@ -165,15 +165,16 @@ internal fun UiSessionTop(
 
 /**
  * What the sessions drawer offers besides the sessions: a new chat or shell, the pages of the home, the desktop, a close for each
- * session, the earlier chats ([history]) and their resume. The app gives it ([MainActivity]); a bubble has no drawer. [page] takes
+ * session, and the wake of an earlier chat ([resume]). The app gives it ([MainActivity]); a bubble has no drawer. [page] takes
  * the id of a top page ([GLASS_TABS]).
  */
 internal class SessionNav(
-    val newChat: () -> Unit, val newShell: () -> Unit, val page: (String) -> Unit, val desktop: () -> Unit, val services: () -> Unit,
+    /** Opens the home to start a chat in [folder]. Null: the folder of the chat on screen, else the last one. */
+    val newChat: (folder: String?) -> Unit, val newShell: () -> Unit, val page: (String) -> Unit, val desktop: () -> Unit, val services: () -> Unit,
     /** [start] makes a new session (a shell, a sign-in window); the app opens it as soon as the session list has it. */
     val openNew: (start: () -> Unit) -> Unit,
     val close: (Session) -> Unit,
-    val history: kotlinx.coroutines.flow.StateFlow<List<HistoryEntry>?>, val resume: (HistoryEntry) -> Unit,
+    val resume: (HistoryEntry) -> Unit,
     /** Opens a Settings page by its name ("Schedules", "Tunnel"). Null: the drawer shows no shortcut for it. */
     val settings: ((String) -> Unit)? = null,
     /** Opens the Usage screen. Null: the drawer shows no Usage shortcut. */
@@ -182,26 +183,10 @@ internal class SessionNav(
 
 internal val LocalSessionNav = androidx.compose.runtime.staticCompositionLocalOf<SessionNav?> { null }
 
-/** Ours: the earlier chats in the drawer. All of them are on the Chats page. */
-internal const val DRAWER_RECENT = 5
-
 /**
- * The open sessions in the order of the drawer and the Chats page, by [ChatStatus]. Inside a rank the order of mttyd stays (the order they opened).
+ * The open sessions in the order of the drawer, by [ChatStatus]. Inside a rank the order of mttyd stays (the order they opened).
  */
 internal fun activeOrder(sessions: List<Session>, unread: Set<String>): List<Session> = sessions.sortedBy { s -> chatStatus(s, s.name in unread) }
-
-/**
- * The earlier chats of the drawer: the newest [DRAWER_RECENT], in one flat list (the user asked: no project to open first). A chat
- * that a session shows, a failed run and a chat that runs outside mtty are not in it.
- */
-internal fun drawerRecent(sessions: List<Session>, history: List<HistoryEntry>, query: String = ""): List<HistoryEntry> {
-    val open = sessions.mapNotNullTo(HashSet()) { it.chat }
-    val q = query.trim()
-    val all = history.asSequence().filter { it.id !in open && it.failed == null && !it.external }.sortedByDescending { it.modified }
-    // A filter looks through every earlier chat; with none, the newest few show.
-    if (q.isEmpty()) return all.take(DRAWER_RECENT).toList()
-    return all.filter { it.title.contains(q, ignoreCase = true) || (folderName(it.cwd) ?: "").contains(q, ignoreCase = true) }.toList()
-}
 
 /** Ours: the blurred picture covers the screens after 1 / this of the slide; then the screens under it stop drawing. */
 private const val BACKDROP_RAMP = 2.5f
@@ -210,24 +195,19 @@ private const val BACKDROP_RAMP = 2.5f
 private const val DRAWER_CLOSE_SHARE = 0.33f
 
 /**
- * The menu drawer: the one navigation of the app, from a chat, a terminal and every top page of the home. A glass panel slides in
- * from the start edge over a dim screen; a tap on the dim part or Back closes it. On top, every open session in one flat group,
- * the ones that need you first ([activeOrder]; a tap shows one, the close button closes it on the second tap): no project to
- * open first (the user asked). Under them the newest earlier chats ([drawerRecent]; a tap resumes one).
- * The shortcut grid under the header opens the top pages ([SessionNav]); [page] is the top page on screen (it is in the accent),
- * null over a session. The foot holds New Chat and Settings, in reach of the thumb.
+ * The menu drawer: the one navigation of the app and the one list of chats ([ChatList]), from a chat, a terminal and every top page
+ * of the home. A panel slides in from the start edge over a dim screen; the menu button stays in its corner and turns into the
+ * close button. A tap on it, on the dim part or Back closes the drawer.
+ * The shortcut grid over the chats opens the top pages ([SessionNav]); [page] is the top page on screen (it is in the accent),
+ * null over a session. The foot holds Settings, the search of all chats and New Chat, in reach of the thumb.
  */
 @Composable
 internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Session) -> Unit, page: String? = null, onClose: () -> Unit) {
     val nav = LocalSessionNav.current
     val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
     val desktopRow = rememberPref(prefs, TABBAR_DESKTOP) { it.getBoolean(TABBAR_DESKTOP, false) }
-    val history by (nav?.history ?: remember { kotlinx.coroutines.flow.MutableStateFlow<List<HistoryEntry>?>(null) }).collectAsState()
+    val mttyd = (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).mttyd
     var query by remember { mutableStateOf("") }
-    val searching = query.isNotEmpty()
-    val earlier = remember(tabs, history, query) { drawerRecent(tabs, history.orEmpty(), query) }
-    val unread = unreadSessions()
-    val active = remember(tabs, unread) { activeOrder(tabs, unread) }
     // The panel slides in from the start edge and slides back out on every close. A close after a drag leaves at the speed of the
     // finger ([flung], panel widths a second); a tap or Back runs the same spring from rest, so the slide shows the whole way.
     val slide = remember { androidx.compose.animation.core.Animatable(if (DrawerDrag.active) (DrawerDrag.fraction - 1f).coerceIn(-1f, 0f) else -1f) }
@@ -260,8 +240,6 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
         val gapPx = with(density) { UiTokens.gap.toPx() }
         val drag = androidx.compose.foundation.gestures.rememberDraggableState { d -> scope.launch { slide.snapTo((slide.value + d / panelPx).coerceIn(-1f, 0f)) } }
         val flingPx = with(density) { DRAWER_FLING_DP.dp.toPx() }
-        // The session whose close button waits for the second tap.
-        var armed by remember { mutableStateOf<String?>(null) }
         val shape = RoundedCornerShape(UiTokens.groupRadius)
         // The screens behind blur with the slide (a blurred snapshot, OverlayHost); the blur goes when the drawer leaves.
         val host = LocalOverlay.current
@@ -302,57 +280,25 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                     Modifier.fillMaxWidth().padding(start = UiTokens.margin, end = UiTokens.margin, top = UiTokens.gap, bottom = Space.sm),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    LogoHead(22, p.label)
-                    Text("mtty", Modifier.weight(1f), style = UiTokens.title2, color = p.label)
+                    // The room of the menu button, which floats over the panel in the same corner as in every bar.
                     Spacer(Modifier.size(UiTokens.hit))
+                    Text("mtty", Modifier.weight(1f), style = UiTokens.title2, color = p.label)
+                    LogoHead(22, p.label)
                 }
-                if (nav != null && !searching) DrawerShortcuts(nav, page, desktopRow, prefs, close)
-                Column(
-                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.gap)
-                        .animateContentSize(UiMotion.settle()),
-                ) {
-                    // An open chat is a card with its status, a past one a quiet line: the two never look alike.
-                    if (tabs.isEmpty()) { if (!searching) UiNote("Nothing runs now. Open a chat, or start one below.") }
-                    else if (!searching) {
-                        ChatsHeader("Open", active.size)
-                        Column(verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) { active.forEach { s ->
-                            androidx.compose.runtime.key(s.name) {
-                                OpenChatCard(
-                                    s, chatStatus(s, s.name in unread && s.name != current), current = s.name == current,
-                                    trailing = if (nav == null) null else ({
-                                        DrawerClose(s.title.ifBlank { s.name }, armed == s.name, s.window == SHELL) {
-                                            if (armed == s.name) { armed = null; nav.close(s); if (s.name == current) close() } else armed = s.name
-                                        }
-                                    }),
-                                ) { close(); if (s.name != current) onTab(s) }
-                            }
-                        } }
-                    }
-                    if (searching && query.isNotBlank() && earlier.isEmpty()) UiNote("No chat matches.")
-                    if (earlier.isNotEmpty() || (nav != null && !searching)) {
-                        val now = System.currentTimeMillis()
-                        ChatsHeader("Earlier", quiet = true, end = if (nav != null) ({
-                            Text("All chats", Modifier.clip(Corners.pill).clickable(role = Role.Button) { close(); nav.page("chats") }.padding(horizontal = 8.dp, vertical = 6.dp), style = UiTokens.footnote, color = p.accentText)
-                        }) else null)
-                        earlier.forEach { e -> PastChatRow(e.harness, e.title, listOfNotNull(folderName(e.cwd), groupTime(e.modified, now)).joinToString(" · ")) { close(); nav?.resume?.invoke(e) } }
-                    }
+                ChatList(mttyd, nav, tabs, current, query, onTab, close, Modifier.weight(1f)) {
+                    if (nav != null) DrawerShortcuts(nav, page, desktopRow, prefs, close)
                 }
                 if (nav != null) DrawerFoot(page, nav, query, { query = it }, close)
             }
-            // One menu button stays at the top bar's left spot until the drawer's right edge reaches it, then rides inside the header.
-            val marginPx = with(density) { UiTokens.margin.toPx() }
-            val hitPx = with(density) { UiTokens.hit.toPx() }
-            val closedY = with(density) { MENU_TOP.toPx() }
-            val openY = with(density) { (Space.sm + UiTokens.gap).toPx() }
+            // The menu button stays in its corner, so the same spot opens and closes the drawer. It only settles into the padding of the panel.
             Box(
                 Modifier.statusBarsPadding().graphicsLayer {
                     val progress = (1f + slide.value).coerceIn(0f, 1f)
-                    val panelRight = panelPx + slide.value * (panelPx + gapPx)
-                    translationX = (panelRight - marginPx - hitPx).coerceAtLeast(marginPx)
-                    translationY = closedY + (openY - closedY) * progress
+                    translationX = (UiTokens.margin + Space.sm * progress).toPx()
+                    translationY = (MENU_TOP + (Space.sm + UiTokens.gap - MENU_TOP) * progress).toPx()
                 },
             ) {
-                UiMenuIconButton("Close menu", unreadCount(tabs, current), close, inDrawer = true)
+                UiMenuIconButton("Close menu", null, close, open = { 1f + slide.value })
             }
         }
     }
@@ -375,8 +321,8 @@ private fun DrawerShortcuts(nav: SessionNav, page: String?, desktopRow: Boolean,
     val all = remember(nav, page) {
         listOfNotNull(
             DrawerTile("terminal", "Terminal", Icons.Rounded.Terminal, false) { nav.newShell() },
-            nav.usage?.let { go -> DrawerTile("usage", "Usage", Icons.Rounded.Speed, false) { go() } },
-            DrawerTile("servers", "Servers", Icons.Rounded.Dns, page == "servers") { nav.services() },
+            nav.usage?.let { go -> DrawerTile("usage", "Usage", UiIcons.Usage, false) { go() } },
+            DrawerTile("servers", "Servers", UiIcons.Servers, page == "servers") { nav.services() },
             nav.settings?.let { go -> DrawerTile("scheduled", "Scheduled", Icons.Rounded.Schedule, false) { go("Schedules") } },
             DrawerTile("desktop", "Desktop", Icons.Rounded.DesktopWindows, false) { nav.desktop() },
             nav.settings?.let { go -> DrawerTile("tunnel", "Tunnel", Icons.Rounded.VpnLock, false) { go("Tunnel") } },
@@ -390,14 +336,14 @@ private fun DrawerShortcuts(nav: SessionNav, page: String?, desktopRow: Boolean,
     if (quitAsk) QuitDialog { quitAsk = false }
     val tiles = if (edit) all else all.filter { it.id in shown }
     val tileEdge = p.edge
-    Row(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("Shortcuts", Modifier.weight(1f), style = UiTokens.footnote, color = p.secondary)
         Box(
             Modifier.heightIn(min = UiTokens.hit).clip(Corners.pill).clickable(role = Role.Button) { edit = !edit }.padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center,
         ) { Text(if (edit) "Done" else "Customize", style = UiTokens.footnote, color = p.accent) }
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.sm).animateContentSize(UiMotion.settle()), verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = Space.sm).animateContentSize(UiMotion.settle()), verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) {
         tiles.chunked(4).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) {
                 row.forEach { t ->
@@ -434,10 +380,10 @@ private fun DrawerFoot(page: String?, nav: SessionNav, query: String, onQuery: (
     val p = uiPaletteOf()
     Row(Modifier.fillMaxWidth().padding(UiTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
         UiIconButton(Icons.Rounded.Settings, "Settings", { close(); if (page != "settings") nav.page("settings") }, tint = if (page == "settings") p.accent else null)
-        UiSearchField(query, onQuery, Modifier.weight(1f), placeholder = "Search")
+        UiSearchField(query, onQuery, Modifier.weight(1f), placeholder = "Search chats")
         Box(
             Modifier.pressScale().size(UiTokens.hit).uiButtonSurface(RoundedCornerShape(UiTokens.buttonRadius), accent = true)
-                .clickable(role = Role.Button) { close(); nav.newChat() }.semantics { contentDescription = "New Chat" },
+                .clickable(role = Role.Button) { close(); nav.newChat(null) }.semantics { contentDescription = "New Chat" },
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Rounded.Edit, null, Modifier.size(20.dp), tint = p.accentText) }
     }
@@ -448,7 +394,7 @@ private fun DrawerFoot(page: String?, nav: SessionNav, query: String, onQuery: (
  * a stray tap does not end a working agent.
  */
 @Composable
-private fun DrawerClose(title: String, armed: Boolean, shell: Boolean, onClick: () -> Unit) {
+internal fun DrawerClose(title: String, armed: Boolean, shell: Boolean, onClick: () -> Unit) {
     val p = uiPaletteOf()
     val ink by androidx.compose.animation.animateColorAsState(if (armed) MaterialTheme.colorScheme.error else p.secondary, UiMotion.fade(), label = "closeInk")
     Box(

@@ -13,7 +13,7 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * The pinned chats: the Chats page shows them first, open or not. A key is the conversation id of the agent (an open session
+ * The pinned chats: the chat list shows them first, open or not. A key is the conversation id of the agent (an open session
  * with no id yet uses its session name). On this phone only, in the prefs of the app.
  */
 class Pins(private val prefs: SharedPreferences) {

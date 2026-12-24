@@ -21,7 +21,7 @@ internal data class UiPlace(val tab: Int, val chat: String?, val newChat: Boolea
 }
 
 /**
- * The places of the Glass shell and their back stack. The app starts on Welcome ([ROOT]: the New Chat page over Chats).
+ * The places of the Glass shell and their back stack. The app starts on Welcome ([ROOT]: the home screen with New Chat).
  * Every change of [tab], [chat] or [newChat] puts the place before it on the stack; Back ([back]) goes to the place on top.
  * So Back goes where the user came from: a chat that opened Storage from the drawer is there again after Back.
  * - Changes in one event are one step: the stack gets the place before the first change ([pending]).
@@ -41,7 +41,7 @@ internal class UiNav(tab: Int, chat: String?, newChat: Boolean = chat == null &&
     private var pending: UiPlace? = null
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
-    val place get() = UiPlace(tabState, chatState, newChatValue)
+    val place get() = UiPlace(tabState, chatState, newChat)
 
     var tab: Int
         get() = tabState
@@ -49,8 +49,9 @@ internal class UiNav(tab: Int, chat: String?, newChat: Boolean = chat == null &&
     var chat: String?
         get() = chatState
         set(v) { if (v != chatState) { mark(); chatState = v } }
+    /** The home shows. Tab 0 with no chat is the home too: the chats have no page of their own, they are in the menu drawer. */
     var newChat: Boolean
-        get() = newChatValue
+        get() = newChatValue || (chatState == null && tabState == ROOT.tab)
         set(v) { if (v != newChatValue) { mark(); newChatValue = v } }
 
     /** [newChat] as a state for the callers that take one. */
@@ -110,7 +111,7 @@ internal class UiNav(tab: Int, chat: String?, newChat: Boolean = chat == null &&
         if (chatState != null) go(afterChat())
     }
 
-    /** The place when the open chat leaves: its top page, or Welcome when the chat was over Chats (the tab of Welcome). */
+    /** The place when the open chat leaves: its top page, or Welcome when the chat was over it. */
     private fun afterChat() = if (tabState == ROOT.tab) ROOT else place.copy(chat = null)
 
     private fun go(p: UiPlace) {
@@ -121,7 +122,7 @@ internal class UiNav(tab: Int, chat: String?, newChat: Boolean = chat == null &&
     companion object {
         /** Ours: the back stack keeps this many places. */
         private const val MAX_STEPS = 30
-        /** Welcome: the New Chat page over the Chats tab. The app starts here; Back ends here. */
+        /** Welcome: the home screen (New Chat). The app starts here; Back ends here. */
         val ROOT = UiPlace(0, null, true)
         /** A saved tab index from an older build can be out of range: the constructor clamps it. */
         val Saver = androidx.compose.runtime.saveable.Saver<UiNav, List<Any?>>(

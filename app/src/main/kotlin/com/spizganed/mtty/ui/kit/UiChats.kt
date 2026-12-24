@@ -9,110 +9,73 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.SmartToy
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.hazeSource
 
 /** The agents that "Continue with" offers, in the order of New Chat. */
 private val CONTINUE_AGENTS = listOf("claude", "opencode", "pi", "pimono", "codex", "hermes", "antigravity", "cursor", "grok", "deepseek")
 
 /**
- * The Chats page: the search, the pinned chats, the open chats ("Active"), then the chats that sleep. A chat that
- * is open shows only once. The search filters all of them by title, folder and agent; "codex: text" keeps one agent; 2 or more
- * letters also ask mttyd for chats whose messages hold the text.
- * An open row: a tap opens it, a swipe to the start pins it, a swipe to the end closes it, a hold opens its menu. An earlier
- * row: a tap resumes it, a hold opens its actions (Preview, Pin, Continue In, Copy Path, Hide).
- * [onStarted] runs when this page starts a new chat ("Continue with"): the home opens it when it shows up. [starting]: a start waits
- * for mttyd, so the start buttons take no second tap.
+ * The one list of chats, in the menu drawer ([SessionsDrawer]): the pinned chats, the open chats, then the chats that sleep, by
+ * project. A chat that is open shows only once. [query] filters all of them by title, folder and agent; "codex: text" keeps one
+ * agent; 2 or more letters also ask mttyd for chats whose messages hold the text.
+ * A tap opens or wakes a chat ([close] closes the drawer first). A hold opens its menu. The + of a project starts a chat in it.
+ * No row swipes: a drag across moves the drawer. [top] scrolls with the list, over the chats.
  */
 @Composable
-fun UiChatList(
-    mttyd: Mttyd, onMenu: () -> Unit, onSettings: (String) -> Unit, onOpen: (String) -> Unit, onResume: (HistoryEntry) -> Unit, onStarted: () -> Unit, starting: Boolean = false,
-    snackbar: androidx.compose.material3.SnackbarHostState? = null,
-    bottomBarHeight: Dp = 0.dp,
+internal fun ChatList(
+    mttyd: Mttyd, nav: SessionNav?, sessions: List<Session>, current: String?, query: String,
+    onOpen: (Session) -> Unit, close: () -> Unit, modifier: Modifier = Modifier, top: @Composable () -> Unit,
 ) {
     val p = uiPaletteOf()
-    // A close from this page (a swipe, the menu) says so with Undo: Undo resumes the saved chat. A shell has no chat to resume.
-    val undoScope = androidx.compose.runtime.rememberCoroutineScope()
-    val close: (Session) -> Unit = { s ->
-        mttyd.kill(s.name)
-        val chat = s.chat
-        if (snackbar != null) undoScope.launch {
-            val r = snackbar.showSnackbar(if (chat != null) "The chat sleeps now" else "Shell closed", actionLabel = if (chat != null) "Wake" else null, withDismissAction = chat == null)
-            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed && chat != null)
-                onResume(HistoryEntry(chat, s.window, s.path, s.title, System.currentTimeMillis(), project = s.project))
-        }
-    }
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as App
-    val sessions by mttyd.sessions.collectAsState()
     val history by mttyd.history.collectAsState()
+    val projects by mttyd.projects.collectAsState()
     val agents by mttyd.agentSetup.agents.collectAsState()
     val pins by app.pins.keys.collectAsState()
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val launch = remember { LaunchPrefs(context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)) }
-    val presets by launch.presets.collectAsState()
-    LaunchedEffect(Unit) { if (mttyd.history.value == null) mttyd.send("history") }
-    val haze = LocalGlassHaze.current
+    LaunchedEffect(Unit) { mttyd.send("history"); mttyd.send("projects") }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var menuOf by remember { mutableStateOf<String?>(null) }
+    // The open chat whose sleep button waits for the second tap.
+    var armed by remember { mutableStateOf<String?>(null) }
     var held by remember { mutableStateOf<HistoryEntry?>(null) }
     var preview by remember { mutableStateOf<HistoryEntry?>(null) }
     var continueOf by remember { mutableStateOf<HistoryEntry?>(null) }
-    var query by rememberSaveable { mutableStateOf("") }
     val cq = remember(query) { chatQuery(query) }
     val q = query.trim()
     val unread = unreadSessions()
@@ -120,83 +83,54 @@ fun UiChatList(
     fun hit(s: Session) = cq.agentOk(s.window) && (cq.text.isEmpty() ||
         listOf(s.title, s.name, s.path, agentLabel(s.window)).any { it.contains(cq.text, ignoreCase = true) })
     // The project sections that show all their earlier chats, and how many search results show before "Show More".
-    var expanded by rememberSaveable { mutableStateOf(listOf<String>()) }
-    var limit by rememberSaveable(q) { mutableStateOf(HISTORY_PAGE) }
-    // The chats that need you come first, as in the menu drawer. A pinned one shows in Pinned.
+    var expanded by remember { mutableStateOf(setOf<String>()) }
+    var limit by remember(q) { mutableStateOf(HISTORY_PAGE) }
+    // The chats that need you come first. A pinned one shows in Pinned.
     val live = remember(sessions, cq, unread) { activeOrder(sessions.filter(::hit), unread) }
-    val pinnedLive = remember(live, pins) { live.filter { Pins.of(it) in pins } }
-    val shown = remember(live, pins) { live.filter { Pins.of(it) !in pins } }
+    val (pinnedLive, shown) = remember(live, pins) { live.partition { Pins.of(it) in pins } }
     val openChats = remember(sessions) { sessions.mapNotNull { it.chat }.toSet() }
     val search = rememberHistorySearch(mttyd, history, cq, open = openChats)
     val pinnedEarlier = remember(search.matches, pins) { search.matches.filter { it.id in pins } }
     val installed = remember(agents) { CONTINUE_AGENTS.filter { a -> agents.isEmpty() || agents.firstOrNull { it.id == a }?.installed == true } }
-    val nav = LocalSessionNav.current
-    traceBegin("Chats:page")
-    UiFrame("Chats", menu = onMenu, actions = if (nav != null && bottomBarHeight <= 0.dp) {
-        { UiIconButton(Icons.Rounded.Add, "New Chat", { nav.newChat() }) }
-    } else null) {
-        LazyColumn(
-            Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m },
-            contentPadding = PaddingValues(start = UiTokens.margin, end = UiTokens.margin, bottom = uiFoot() + bottomBarHeight),
-            verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap),
-        ) {
-            item(key = "search") { UiSearchField(query, { query = it }, Modifier.padding(top = 8.dp, bottom = 4.dp), placeholder = "Search, or codex: text") }
-            // First start (docs/PLAN.md): no agent yet. The two first steps show as rows, not a New chat with no agent in it.
-            val noAgent = agents.isNotEmpty() && agents.none { it.installed }
-            if (sessions.isEmpty() && noAgent) item(key = "first-start") {
-                UiGroup(header = "Get started", footer = "Install an agent first. Then start a chat from the menu.") {
-                    row { UiRow("Choose Your Agents", icon = androidx.compose.material.icons.Icons.Rounded.SmartToy, detail = "Claude Code, Codex, OpenCode and more", chevron = true) { onSettings("agents") } }
-                }
+    val wake: (HistoryEntry) -> Unit = { e -> close(); nav?.resume?.invoke(e) }
+    val sleep: (Session) -> Unit = { s -> nav?.close?.invoke(s); if (s.name == current) close() }
+    val row: @Composable (Session, Boolean, Modifier) -> Unit = { s, pinned, m ->
+        val new = s.name in unread && s.name != current
+        val shell = s.window == SHELL
+        Box(m) {
+            OpenChatCard(
+                s, chatStatus(s, new), current = s.name == current, pinned = pinned,
+                trailing = if (nav == null) null else ({
+                    DrawerClose(s.title.ifBlank { s.name }, armed == s.name, shell) { if (armed == s.name) { armed = null; sleep(s) } else armed = s.name }
+                }),
+                onLongClick = { menuOf = s.name },
+            ) { close(); if (s.name != current) onOpen(s) }
+            UiDropdownMenu(menuOf == s.name, { menuOf = null }) {
+                UiMenuItem(if (pinned) "Unpin" else "Pin", Icons.Rounded.PushPin) { menuOf = null; app.pins.toggle(Pins.of(s)) }
+                if (new) UiMenuItem("Mark as Read", Icons.Rounded.DoneAll) { menuOf = null; app.unread.read(s.name) }
+                if (nav != null) UiMenuItem("New Chat Here", Icons.Rounded.Add) { menuOf = null; close(); nav.newChat(s.path) }
+                UiMenuItem("Copy Path", Icons.Rounded.ContentCopy) { menuOf = null; clipboard.setText(androidx.compose.ui.text.AnnotatedString(s.path)) }
+                if (nav != null) UiMenuItem(if (shell) "Close Shell" else "Put to Sleep", if (shell) Icons.Rounded.Close else Icons.Rounded.Bedtime, destructive = shell) { menuOf = null; sleep(s) }
             }
-            // Pinned: the open chats and the earlier chats that the user pinned, on top.
-            val pinCount = pinnedLive.size + pinnedEarlier.size
-            if (pinCount > 0) item(key = "pinned") { ChatsHeader("Pinned") }
-            itemsIndexed(pinnedLive, key = { _, s -> "pin-${s.name}" }) { _, s ->
-                SessionRow(mttyd, s, pinned = true, new = s.name in unread,
-                    menu = menuOf == s.name, onMenu = { menuOf = if (it) s.name else null }, onOpen = { onOpen(s.name) }, onPin = { app.pins.toggle(Pins.of(s)) },
-                    onRead = { app.unread.read(s.name) }, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(s.path)) }, onClose = { close(s) }, modifier = uiItem())
-            }
-            itemsIndexed(pinnedEarlier, key = { _, e -> "pin-${e.harness}:${e.id}" }) { _, e ->
-                PastChatRow(e.harness, e.title, listOf(historyFolder(e.cwd), historyTime(e.modified, System.currentTimeMillis())).joinToString(" · "), uiItem(), pinned = true, onLongClick = { held = e }) { onResume(e) }
-            }
-            if (shown.isNotEmpty()) item(key = "open") { ChatsHeader("Open", shown.size) }
-            itemsIndexed(shown, key = { _, s -> "live-${s.name}" }) { _, s ->
-                SessionRow(mttyd, s, pinned = false, new = s.name in unread,
-                    menu = menuOf == s.name, onMenu = { menuOf = if (it) s.name else null }, onOpen = { onOpen(s.name) }, onPin = { app.pins.toggle(Pins.of(s)) },
-                    onRead = { app.unread.read(s.name) }, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(s.path)) }, onClose = { close(s) }, modifier = uiItem())
-            }
-            // No chat is open: compact quick-start pills right under search so History stays above the fold.
-            if (sessions.isEmpty() && q.isEmpty() && !noAgent) item(key = "none-open") {
-                val preset = presets.firstOrNull()
-                val last = history.orEmpty().firstOrNull { it.failed == null && !it.external }
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = UiTokens.gap),
-                    horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (preset != null) {
-                        UiButton("New in ${folderName(preset.cwd) ?: "/"}", icon = Icons.Rounded.Add, prominent = true, small = true, enabled = !starting, copy = false) {
-                            mttyd.send("new", "cwd" to preset.cwd, "harness" to preset.harness, "model" to preset.model, "effort" to preset.effort, *launch.fields(),
-                                *(if (launch.headlessFor(preset.harness)) arrayOf("headless" to true) else emptyArray()))
-                            onStarted()
-                        }
-                    } else if (nav != null) {
-                        UiButton("New Chat", icon = Icons.Rounded.Add, prominent = true, small = true) { nav.newChat() }
-                    }
-                    if (last != null) {
-                        UiButton("Last Chat", icon = Icons.Rounded.PlayArrow, small = true, enabled = !starting) { onResume(last) }
-                    }
-                    if (nav != null) {
-                        UiButton("Shell", icon = Icons.Rounded.Terminal, small = true, enabled = !starting) { nav.newShell() }
-                    }
-                    if (starting) UiSpinner()
-                }
-            }
-            historyItems(search, history, cq.text, limit, p, onMore = { limit += HISTORY_PAGE }, onResume = onResume, onHold = { held = it }, pinned = pins, openHits = live.isNotEmpty(),
-                expanded = expanded.toSet(), onExpand = { g -> expanded = if (g in expanded) expanded - g else expanded + g })
         }
     }
-    traceEnd()
+    LazyColumn(
+        modifier.fillMaxWidth(), contentPadding = PaddingValues(start = UiTokens.margin, end = UiTokens.margin, bottom = UiTokens.gap),
+        verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap),
+    ) {
+        if (q.isEmpty()) item(key = "top") { top() }
+        if (pinnedLive.size + pinnedEarlier.size > 0) item(key = "pinned") { ChatsHeader("Pinned") }
+        items(pinnedLive, key = { "pin-${it.name}" }) { row(it, true, uiItem()) }
+        items(pinnedEarlier, key = { "pin-${it.harness}:${it.id}" }) { e ->
+            PastChatRow(e.harness, e.title, "${historyFolder(e.cwd)} · ${groupTime(e.modified, System.currentTimeMillis())}", uiItem(), pinned = true, onLongClick = { held = e }) { wake(e) }
+        }
+        if (shown.isNotEmpty()) item(key = "open") { ChatsHeader("Open", shown.size) }
+        items(shown, key = { "live-${it.name}" }) { row(it, false, uiItem()) }
+        if (sessions.isEmpty() && history?.isEmpty() == true && q.isEmpty()) item(key = "none") { UiNote("No chats yet. Start one below.") }
+        historyItems(search, history, cq.text, limit, p, onMore = { limit += HISTORY_PAGE }, onResume = wake, onHold = { held = it }, pinned = pins, openHits = live.isNotEmpty(),
+            expanded = expanded, onExpand = { g -> expanded = if (g in expanded) expanded - g else expanded + g },
+            onNew = { g -> projectNamed(projects, g)?.let { pr -> nav?.let { n -> { close(); n.newChat(pr.path) } } } })
+    }
     // The actions of an earlier chat (a hold on its row).
     held?.let { e ->
         UiAlert(
@@ -204,7 +138,7 @@ fun UiChatList(
             text = {
                 Column {
                     UiRow("Preview", icon = Icons.Rounded.Visibility, copy = false) { held = null; preview = e }
-                    UiRow("Open", icon = Icons.Rounded.PlayArrow, copy = false) { held = null; onResume(e) }
+                    UiRow("Open", icon = Icons.Rounded.PlayArrow, copy = false) { held = null; wake(e) }
                     UiRow(if (e.id in pins) "Unpin" else "Pin", icon = Icons.Rounded.PushPin, copy = false) { held = null; app.pins.toggle(e.id) }
                     if (installed.any { it != e.harness }) UiRow("Continue with another agent", icon = Icons.AutoMirrored.Rounded.ArrowForward, copy = false) { held = null; continueOf = e }
                     UiRow("Copy Path", icon = Icons.Rounded.ContentCopy, copy = false) { held = null; clipboard.setText(androidx.compose.ui.text.AnnotatedString(e.cwd)) }
@@ -216,79 +150,11 @@ fun UiChatList(
     }
     preview?.let { e ->
         ChatPreview(mttyd, e, canContinue = installed.any { it != e.harness }, onClose = { preview = null },
-            onResume = { preview = null; onResume(e) }, onContinue = { preview = null; continueOf = e })
+            onResume = { preview = null; wake(e) }, onContinue = { preview = null; continueOf = e })
     }
     continueOf?.let { e ->
-        ContinueIn(mttyd, e, installed.filter { it != e.harness }, onDone = { started -> continueOf = null; if (started) onStarted() })
+        ContinueIn(mttyd, e, installed.filter { it != e.harness }, onDone = { started -> continueOf = null; if (started) { close(); nav?.openNew?.invoke {} } })
     }
-}
-
-/**
- * One open chat of the Chats page. A swipe to the start pins it (or unpins it), a swipe to the end closes it (Apple: swipe
- * actions of a list row); the row springs back after a pin, and after 2 s when a close did not take. A hold opens its menu.
- * The rows show the last reply ([Session.reply]) under the title.
- */
-@Composable
-private fun SessionRow(
-    mttyd: Mttyd, s: Session, pinned: Boolean, new: Boolean, menu: Boolean, onMenu: (Boolean) -> Unit,
-    onOpen: () -> Unit, onPin: () -> Unit, onRead: () -> Unit, onCopy: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier,
-) {
-    traceBegin("Chats:sessionRow")
-    val p = uiPaletteOf()
-    val shape = RoundedCornerShape(UiTokens.fieldRadius)
-    val view = androidx.compose.ui.platform.LocalView.current
-    // Plain remember: rememberSwipeToDismissBoxState saves the swiped state, and a row that comes back (Wake, Unpin) ran its action again.
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val swipe = remember {
-        SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, density, confirmValueChange = {
-            if (it != SwipeToDismissBoxValue.Settled) Haptic.threshold(view)
-            true
-        }, positionalThreshold = { it * 0.25f })
-    }
-    LaunchedEffect(swipe.currentValue) {
-        when (swipe.currentValue) {
-            SwipeToDismissBoxValue.EndToStart -> { onClose(); kotlinx.coroutines.delay(2000); swipe.reset() }
-            SwipeToDismissBoxValue.StartToEnd -> { onPin(); swipe.reset() }
-            else -> {}
-        }
-    }
-    val status = chatStatus(s, new)
-    Box(modifier) {
-        SwipeToDismissBox(
-            swipe,
-            backgroundContent = {
-                val dir = swipe.dismissDirection
-                // Only while the row moves: at rest no colour shows at the rounded corners.
-                if (dir != SwipeToDismissBoxValue.Settled) {
-                    val close = dir == SwipeToDismissBoxValue.EndToStart
-                    Box(
-                        Modifier.fillMaxSize().clip(shape).background(if (close) (if (s.window == SHELL) MaterialTheme.colorScheme.error else p.control) else p.accent),
-                        contentAlignment = if (close) Alignment.CenterEnd else Alignment.CenterStart,
-                    ) {
-                        Row(Modifier.padding(horizontal = UiTokens.margin), verticalAlignment = Alignment.CenterVertically) {
-                            val ink = if (close) (if (s.window == SHELL) MaterialTheme.colorScheme.onError else p.label) else p.onAccent
-                            Icon(if (close) (if (s.window == SHELL) Icons.Rounded.Close else Icons.Rounded.Bedtime) else Icons.Rounded.PushPin, null, Modifier.size(20.dp), tint = ink)
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (close) (if (s.window == SHELL) "Close" else "Sleep") else if (pinned) "Unpin" else "Pin", style = UiTokens.headline, color = ink)
-                        }
-                    }
-                }
-            },
-        ) {
-            // The ground hides the colour of a swipe under the card.
-            Box(Modifier.background(p.content)) {
-                OpenChatCard(s, status, pinned = pinned, quote = s.reply?.takeIf { status != ChatStatus.NeedsYou && status != ChatStatus.Working }, onLongClick = { onMenu(true) }, onClick = onOpen)
-            }
-        }
-        // Apple: a context menu holds the actions of one item. Sleep stops the agent; the chat stays in the list.
-        UiDropdownMenu(menu, { onMenu(false) }) {
-            UiMenuItem(if (pinned) "Unpin" else "Pin", Icons.Rounded.PushPin) { onMenu(false); onPin() }
-            if (new) UiMenuItem("Mark as Read", Icons.Rounded.DoneAll) { onMenu(false); onRead() }
-            UiMenuItem("Copy Path", Icons.Rounded.ContentCopy) { onMenu(false); onCopy() }
-            UiMenuItem(if (s.window == SHELL) "Close Shell" else "Put to Sleep", if (s.window == SHELL) Icons.Rounded.Close else Icons.Rounded.Bedtime, destructive = s.window == SHELL) { onMenu(false); onClose() }
-        }
-    }
-    traceEnd()
 }
 
 /**

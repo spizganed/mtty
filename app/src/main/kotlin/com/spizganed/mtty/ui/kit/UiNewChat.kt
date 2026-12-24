@@ -88,6 +88,8 @@ fun UiNewChat(
     mttyd: Mttyd, launch: LaunchPrefs, draft: SessionScreenState, busyPaths: Set<String>, onCancel: () -> Unit,
     bottomBarHeight: Dp = 0.dp,
     onOpen: (String) -> Unit = {},
+    onResume: (HistoryEntry) -> Unit = {},
+    folder: androidx.compose.runtime.MutableState<String?>,
     onStart: () -> Unit,
 ) {
     val p = uiPaletteOf()
@@ -128,12 +130,14 @@ fun UiNewChat(
     }
 
     // Folder. The last folder stays picked while it exists; a folder outside ~/projects shows as "Other Folder".
-    var project by remember { mutableStateOf(launch.lastProject) }
+    var project by remember { mutableStateOf(folder.value ?: launch.lastProject) }
     var other by remember { mutableStateOf(false) }
+    // A start from a chat or from a project of the drawer brings its folder ([folder]), also while this screen shows.
+    LaunchedEffect(folder.value) { folder.value?.let { project = it; other = false; folder.value = null } }
     var otherPath by remember { mutableStateOf("/root") }
     // Every folder a chat can open in: the projects and the other repos of each group.
     val choices = remember(projects) { projects.flatMap { listOf(it) + it.repos } }
-    LaunchedEffect(projects) {
+    LaunchedEffect(projects, project) {
         val pr = project
         if (projects.isEmpty()) return@LaunchedEffect
         val known = pr == "/" || pr == "/sdcard" || choices.any { it.path == pr }
@@ -292,7 +296,7 @@ fun UiNewChat(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val sessions by mttyd.sessions.collectAsState()
-                UiMenuIconButton("Open menu", unreadCount(sessions, null), onCancel)
+                UiMenuIconButton("Open menu", menuNews(sessions, null), onCancel)
             }
             val fade = UiMotion.fade<Float>()
             val rise = UiMotion.settle<androidx.compose.ui.unit.IntOffset>()
@@ -304,10 +308,13 @@ fun UiNewChat(
             // Centred when it fits; in landscape, with large fonts or with the keyboard up it scrolls.
             else androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) { val slot = maxHeight
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = slot).padding(horizontal = UiTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                // What waits for you or just happened comes first; quiet chats are in the menu.
+                // What waits for you or just happened comes first, then the open chats of the picked folder.
                 val sessions by mttyd.sessions.collectAsState()
                 val unread = unreadSessions()
-                val news = remember(sessions, unread) { activeOrder(sessions, unread).filter { chatStatus(it, it.name in unread) != ChatStatus.Idle }.take(HOME_CHATS) }
+                val news = remember(sessions, unread, cwd) {
+                    activeOrder(sessions, unread).filter { chatStatus(it, it.name in unread) != ChatStatus.Idle || (it.window != SHELL && inFolder(it.path, cwd)) }.take(HOME_CHATS)
+                }
+                val earlier = remember(sessions, history, cwd) { folderChats(sessions, history.orEmpty(), cwd) }
                 if (news.isNotEmpty()) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) {
                         news.forEach { s -> androidx.compose.runtime.key(s.name) { OpenChatCard(s, chatStatus(s, s.name in unread)) { onOpen(s.name) } } }
@@ -338,6 +345,16 @@ fun UiNewChat(
                             UiChip("$dirLabel · $what", false, brandOfHarness(pr.harness), null, modifier = Modifier.heightIn(min = UiTokens.hit)) { startPreset(pr) }
                         }
                     }
+                }
+                // Go on with a chat of the picked folder, in place of a new one. All chats are in the menu.
+                if (earlier.isNotEmpty() && !noAgent) {
+                    val now = System.currentTimeMillis()
+                    ChatsHeader("Earlier in ${folderName(cwd) ?: "/"}", quiet = true, end = {
+                        Box(Modifier.heightIn(min = UiTokens.hit).clip(Corners.pill).clickable(role = Role.Button, onClick = onCancel).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                            Text("All chats", style = UiTokens.footnote, color = p.accentText)
+                        }
+                    })
+                    earlier.forEach { e -> androidx.compose.runtime.key(e.id) { PastChatRow(e.harness, e.title, groupTime(e.modified, now)) { onResume(e) } } }
                 }
             }
             }
@@ -728,6 +745,15 @@ private fun HomePill(icon: androidx.compose.ui.graphics.vector.ImageVector?, bra
 /** Ours: the Quick Start chips and the folders of the home screen, and the size of its mark. */
 private const val HOME_QUICK = 4
 private const val HOME_CHATS = 3
+
+/** True when [path] is the folder [cwd] or under it. The home folder holds every project, so only itself counts. */
+internal fun inFolder(path: String, cwd: String?) = cwd != null && (path == cwd || (cwd != "/root" && path.startsWith("$cwd/")))
+
+/** The newest [HOME_CHATS] sleeping chats of the folder [cwd]: no open chat, no failed run, no chat that runs outside mtty. */
+internal fun folderChats(sessions: List<Session>, history: List<HistoryEntry>, cwd: String?): List<HistoryEntry> {
+    val open = sessions.mapNotNullTo(HashSet()) { it.chat }
+    return history.filter { it.id !in open && it.failed == null && !it.external && inFolder(it.cwd, cwd) }.sortedByDescending { it.modified }.take(HOME_CHATS)
+}
 /** What a new user can tap when no chat was started yet: it goes into the message box. */
 private val HOME_EXAMPLES = listOf("Explain what this project does", "Make a small web page about my cat")
 private val HOME_MARK = 44.dp

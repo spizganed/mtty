@@ -239,7 +239,7 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
                     Modifier.clip(chipShape).background(p.accent.copy(alpha = 0.16f), chipShape).padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(if (prompt.agent != null) Icons.Rounded.SmartToy else Icons.Rounded.Shield, null, Modifier.size(13.dp), tint = p.accent)
+                    Icon(if (prompt.agent != null) UiIcons.Helper else Icons.Rounded.Shield, null, Modifier.size(13.dp), tint = p.accent)
                     Text(
                         prompt.agent?.let { "$it, a helper" } ?: "Approval needed",
                         style = UiTokens.caption2.copy(fontWeight = FontWeight.SemiBold), color = p.accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
