@@ -4,7 +4,7 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
-## Next
+## 3.2.0
 
 New
 - The menu is one list of all your chats: pinned, open, then the earlier ones by time, with the search and one "Show all". The separate Chats page is gone.
