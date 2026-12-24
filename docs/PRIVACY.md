@@ -4,6 +4,7 @@ mtty has no telemetry. It has no account, no analytics and no ads. The app sends
 
 ## What leaves the phone
 
+- **mtty on your PC** (off by default). The phone serves a page to the PCs that you pair, on your own network or over Tailscale. Tailscale encrypts it. On plain Wi-Fi it is not encrypted. No server of ours is between them.
 - **Agents.** Claude Code, Codex and the other agents talk to their own services with your own logins. That traffic is between you and the maker of the agent.
 - **Updates.** "Check for Updates on Start" asks GitHub for the release list at most every 6 hours. It sends no other data. You can turn it off in Settings, About mtty. The Beta update channel reads the same list.
 - **Downloads.** Installing a Linux system, an agent or a tool downloads files from their public servers (for example GitHub, the Ubuntu mirrors, npm).

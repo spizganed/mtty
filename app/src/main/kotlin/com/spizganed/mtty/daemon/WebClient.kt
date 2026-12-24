@@ -1,0 +1,30 @@
+package com.spizganed.mtty.daemon
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONObject
+
+/** A paired PC. [open]: its page is open now. [seen]: when its page was opened last, in ms. */
+data class WebPc(val id: String, val name: String, val seen: Long, val open: Boolean)
+
+/** mtty in the browser of a PC (`web.rs`). [code] pairs one PC until [codeEnds] (ms). [error]: why the page cannot be reached. */
+data class WebState(val on: Boolean, val port: Int, val error: String?, val code: String?, val codeEnds: Long, val pcs: List<WebPc>)
+
+class WebClient(private val mttyd: Mttyd) {
+    /** Null until mttyd answers. */
+    val state = MutableStateFlow<WebState?>(null)
+
+    fun ask() { mttyd.send("web") }
+    fun turn(on: Boolean) { mttyd.send("web", "on" to on) }
+    fun newCode() { mttyd.send("web-code") }
+    fun remove(id: String) { mttyd.send("web-remove", "id" to id) }
+
+    fun handle(type: String, m: JSONObject): Boolean {
+        if (type != "web") return false
+        val pcs = m.getJSONArray("pcs")
+        state.value = WebState(
+            m.getBoolean("on"), m.getInt("port"), m.text("error"), m.text("code"), System.currentTimeMillis() + m.optLong("seconds") * 1000,
+            List(pcs.length()) { i -> pcs.getJSONObject(i).let { WebPc(it.getString("id"), it.getString("name"), it.optLong("seen"), it.optBoolean("open")) } },
+        )
+        return true
+    }
+}

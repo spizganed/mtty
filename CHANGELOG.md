@@ -6,6 +6,9 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+New
+- mtty on your PC (Settings, Servers and remote access): your chats in the browser of your PC, over Tailscale or Wi-Fi. Pair it with a code from the phone. Off by default.
+
 Gone
 - mtty sync, with its page in Settings.
 

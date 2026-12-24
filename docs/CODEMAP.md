@@ -44,7 +44,7 @@ Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest live
   - `Screens.kt`: screens above Main (`Screen` enum, `ScreenFrame`, `SettingsScreen`, `AboutScreen`, settings pages).
   - `Agents.kt` (install and remove agents), `ClaudeAccounts.kt` (Claude Code accounts), `OpenCodeAuth.kt` (OpenCode accounts), `Appearance.kt` (Look), `Guides.kt` (`AskAgentRows`), `Skills.kt` (Skills row, list and page of an agent), `McpSettings.kt` (MCP and agent settings pages), `Schedules.kt` (Settings, Chats and alerts, Scheduled chats), `UsageAll.kt` (`UsageAllPage`), `AdbSetup.kt` (always-on ADB).
   - `Services.kt`, `ServicesScreen.kt`, `LocalServers.kt` (Servers button and dialog of the chat).
-  - `BackupScreen.kt`, `LogsScreen.kt` (logs viewer and Share Logs), `Setup.kt` (first setup: the distro install, `KeepAliveItems`), `FirstStartGuide.kt` (the 4-page setup guide, `FirstStartGuideAuto`), `SelfCheck.kt` ("Check mtty"), `OwnProviders.kt` (own OpenAI-compatible providers; `ProviderClient.kt`, `settings/providers.rs`).
+  - `BrowserSettings.kt` (mtty on your PC), `BackupScreen.kt`, `LogsScreen.kt` (logs viewer and Share Logs), `Setup.kt` (first setup: the distro install, `KeepAliveItems`), `FirstStartGuide.kt` (the 4-page setup guide, `FirstStartGuideAuto`), `SelfCheck.kt` ("Check mtty"), `OwnProviders.kt` (own OpenAI-compatible providers; `ProviderClient.kt`, `settings/providers.rs`).
   - `Storage.kt` (Free up space, `StorageSpace`: free space, Clean Up with Clean All, Auto Clean).
 - **`daemon/`**:
   - `Mttyd.kt`: the WebSocket client, shared protocol data classes and state flows.
@@ -67,6 +67,7 @@ Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest live
 Tests sit in the file of each module (`#[cfg(test)]`) or in a `tests.rs` beside it. Run them with `cargo test --manifest-path mttyd-rs/Cargo.toml`.
 
 - `src/main.rs`: `Config`, the `Hub` (host connection, clients, the state of each module), `Link` (one WebSocket link: `handle` takes the terminal messages, `module_task` takes all others in order), `watch_sessions` (the `sessions` and `wake` messages), `upgrade` (token, `POST /mcp`), `serve`. `src/ptyhost.rs` is the PTY host client (`ensure_host`, `Conn`), `src/harness.rs` the harness table and window names, `src/screen.rs` the screen and the shell commands of a session (`pane_screen`, `pane_commands`), `src/fastnode.rs` the faster node, `src/util.rs` `write_atomic`.
+- `src/web.rs`: the listener for the browser of a PC, pairing, the list of messages that a PC may send (`ASKS`), `PcLink`
 - `src/chat/` (chat of the sessions; `mod.rs` has the state `Inner`, `Run`, `lock`):
   - `handle.rs` (`handle`, the glitch report), `send.rs` (`send`, `send_message`, the queue `drain_queue`, `switch_account`, `headless_write`, `answer`), `slash.rs` (the chat box commands, `probe_claude_commands`), `uploads.rs` (`image`, `upload`, `upload_http`), `lifecycle.rs` (`decorate`, `on_follow`, `on_leave`, `forget`, `alerts`, `on_new`).
   - `reader.rs` (the reader of one chat-only window: `limit_of`, `title_for`, `pending_permission`), `feed.rs` (the feed shared by the links of a session: `Log`, `Links`, the replay), `watch.rs` (done alerts, queue drain, limit waits), `sessionstate.rs` (queue file, `SendChain`, `CidMatcher`, `Durable`).
@@ -85,3 +86,10 @@ Tests sit in the file of each module (`#[cfg(test)]`) or in a `tests.rs` beside 
 ## Other parts
 
 `packages/term/` (Gradle module `:term`): `packages/term/docs/ARCHITECTURE.md`. `packages/fastroot/`: `packages/fastroot/docs/ARCHITECTURE.md`. `packages/agentADB/`: `pp` (phone driver, `bin/pp`) and `pt` (mttyd test client, `mtty/`). `packages/xvfb/`: source of the native X server; `tools/fetch-xvfb.sh` downloads its built release. `setup/`: scripts (`pack-mttyd.sh` builds mttyd and copies it into the app).
+
+## The page for the browser of a PC (`web/`)
+
+SolidJS, TypeScript, Vite. `npm run dev` talks to the mttyd of mtty dev; `npm run build` checks the types and writes `web/dist`, and `setup/pack-mttyd.sh` packs that.
+
+- `src/link.ts`: pairing, the WebSocket link, the state from mttyd. The other end is `mttyd-rs/src/web.rs`.
+- `src/main.tsx`: the screens. `src/style.css`: colors and sizes of `docs/DESIGN.md`.

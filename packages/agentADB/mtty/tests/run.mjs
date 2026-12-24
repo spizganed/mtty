@@ -323,6 +323,52 @@ test('an idle watcher still sends the done alert at once when the Stop hook writ
   await a.wait(m => m.t === 'killed', 5000);
 });
 
+test('a PC pairs with a code, gets its own link with a short list of messages, and loses it when the phone removes it', async () => {
+  const { WebSocket } = await import('ws');
+  const web = await a.ask({ t: 'web' }, 'web');
+  ok(!web.on && !web.pcs.length, 'off by default');
+  const base = `http://127.0.0.1:${web.port}`;
+  const refused = () => fetch(`${base}/me`).then(() => false, () => true);
+  ok(await refused(), 'no listener while the switch is off');
+  await a.ask({ t: 'web', on: true }, 'web');
+  for (let i = 0; i < 50 && await refused(); i++) await pause(50);
+  eq((await fetch(`${base}/me`)).status, 401, 'an unknown PC');
+  const pair = (code, origin = base) => fetch(`${base}/pair`, { method: 'POST', headers: { origin }, body: JSON.stringify({ code, name: 'Test PC' }) });
+  eq((await pair('123456')).status, 403, 'a code that nobody made');
+  // The wrong code before sent a `web` too: wait for the one with the code.
+  const shown = a.wait(m => m.t === 'web' && m.code, 5000);
+  a.send({ t: 'web-code' });
+  const { code } = await shown;
+  eq((await pair(code, 'http://evil.example')).status, 403, 'another site');
+  const told = a.wait(m => m.t === 'web' && m.pcs.length === 1, 5000);
+  const r = await pair(code);
+  eq(r.status, 204, 'the right code');
+  const set = r.headers.get('set-cookie');
+  ok(/HttpOnly/.test(set) && /SameSite=Strict/.test(set), `the cookie flags: ${set.replace(/=.*?;/, '=…;')}`);
+  const pc = (await told).pcs[0];
+  eq(pc.name, 'Test PC', 'the phone lists the PC');
+  ok(!JSON.stringify(readFileSync(`${a.home}/.config/mtty/web.json`, 'utf8')).includes(set.split('.')[1].split(';')[0]), 'the key is not on disk');
+  eq((await pair(code)).status, 403, 'the code works once');
+  const cookie = set.split(';')[0];
+  const open = headers => new Promise(res => { const w = new WebSocket(`ws://127.0.0.1:${web.port}/ws`, { headers }); w.on('open', () => res(w)); w.on('error', () => res(null)); });
+  ok(!await open({ origin: base }) && !await open({ cookie, origin: 'http://evil.example' }) && !await open({ cookie }), 'no link without the cookie and our own page');
+  const w = await open({ cookie, origin: base });
+  ok(w, 'the link opens');
+  const got = [];
+  w.on('message', d => got.push(JSON.parse(d)));
+  const answer = async (m, t) => { const from = got.length; w.send(JSON.stringify(m)); for (let i = 0; i < 100; i++) { const x = got.slice(from).find(g => g.t === t); if (x) return x; await pause(50); } throw new Error(`no ${t}`); };
+  ok((await answer({ t: 'list' }, 'sessions')).harness.includes('codex'), 'the chat list');
+  for (const t of ['cat', 'web-code', 'attach']) ok(/only on the phone/.test((await answer({ t, path: '/etc/passwd' }, 'error')).error), `${t} is refused`);
+  eq((await fetch(`${base}/assets/..%2f..%2ftoken`, { headers: { cookie } })).status, 404, 'no way out of the page folder');
+  const closed = new Promise(res => w.on('close', () => res(true)));
+  await a.ask({ t: 'web-remove', id: pc.id }, 'web');
+  ok(await Promise.race([closed, pause(3000)]), 'the link ends at once');
+  eq((await fetch(`${base}/me`, { headers: { cookie } })).status, 401, 'the cookie is dead');
+  await a.ask({ t: 'web', on: false }, 'web');
+  for (let i = 0; i < 50 && !await refused(); i++) await pause(50);
+  ok(await refused(), 'the switch ends the listener');
+});
+
 test('an unknown message gets an error', async () => {
   const m = await a.ask({ t: 'nope', id: 7 }, 'error');
   ok(/unknown message/.test(m.error), m.error);

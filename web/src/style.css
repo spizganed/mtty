@@ -1,0 +1,22 @@
+/* The OLED palette and the sizes of docs/DESIGN.md. */
+:root {
+  --content: #000; --group: #121212; --control: #1b1b1d; --edge: #2a2a2d; --label: #dedede; --secondary: #a8a8a8;
+  --accent: #f0b454; --green: #6fcf8a; --error: #ff8a80;
+}
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--content); color: var(--label); font: 16px/22px system-ui, sans-serif; min-height: 100dvh; display: grid; place-items: center; }
+.card { width: min(420px, 100vw - 32px); padding: 24px; background: var(--group); border: 1px solid var(--edge); border-radius: 24px; }
+h1 { font-size: 22px; line-height: 28px; margin-bottom: 8px; }
+p { color: var(--secondary); }
+b { color: var(--label); font-weight: 600; }
+.code {
+  width: 100%; margin: 16px 0 8px; padding: 12px; background: var(--control); color: var(--accent); border: 1px solid var(--edge); border-radius: 16px;
+  font: 600 28px/36px ui-monospace, monospace; letter-spacing: 4px; text-align: center; outline: none;
+}
+.code:focus { border-color: var(--accent); }
+.code::placeholder { color: var(--edge); }
+.error { color: var(--error); min-height: 22px; }
+ul { list-style: none; padding: 0; margin-top: 8px; }
+li { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--secondary); }
+.dot.busy { background: var(--accent); }

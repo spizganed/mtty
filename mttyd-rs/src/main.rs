@@ -15,6 +15,7 @@ mod ptyhost;
 mod screen;
 mod settings;
 mod util;
+mod web;
 
 use crate::util::LockExt;
 use anyhow::{Result, anyhow, bail};
@@ -122,6 +123,7 @@ pub struct Hub {
     pub history: history::State,
     pub settings: settings::State,
     pub delegates: delegates::State,
+    pub web: web::State,
     /// Auto-deny timeout for background subagent permission prompts in minutes (0 = off).
     pub subagent_perm_timeout_mins: AtomicU64,
     /// The hub itself, for code that has only `&self` (the host events).
@@ -288,8 +290,18 @@ impl Hub {
         id
     }
 
+    pub fn busy(&self) -> bool {
+        self.busy.load(Ordering::SeqCst)
+    }
+
+    /// Sends `v` to every link of the phone. The paired PCs get only what the page shows.
     pub async fn broadcast(&self, v: Value) {
         let text = v.to_string();
+        if matches!(util::s(&v, "t"), "sessions" | "wake" | "projects" | "agents") {
+            for tx in self.web.clients.lock().await.values() {
+                let _ = tx.send(Out::Text(text.clone()));
+            }
+        }
         for tx in self.clients.lock().await.values() {
             let _ = tx.send(Out::Text(text.clone()));
         }
@@ -441,7 +453,8 @@ async fn module_task(hub: Arc<Hub>, tx: Sender, mut rx: mpsc::UnboundedReceiver<
                     || agents::handle(&mut l, &t, &x.m).await?
                     || history::handle(&mut l, &t, &x.m).await?
                     || settings::handle(&mut l, &t, &x.m).await?
-                    || delegates::handle(&mut l, &t, &x.m).await?,
+                    || delegates::handle(&mut l, &t, &x.m).await?
+                    || web::handle(&l.hub, &t, &x.m).await?,
             )
         }
         .await;
@@ -635,12 +648,20 @@ impl Link {
     }
 }
 
-/// Serves one WebSocket link until it closes.
-async fn link(hub: Arc<Hub>, ws: WebSocket) {
+/// Serves one WebSocket link until it closes. `pc`: the paired PC of a browser link (`web.rs`), else the link is the phone's own.
+pub async fn link(hub: Arc<Hub>, ws: WebSocket, pc: Option<String>) {
     let (mut sink, mut stream) = ws.split();
     let (tx, mut rx) = mpsc::unbounded_channel::<Out>();
-    let id = hub.add_client(&tx).await;
-    chat::replay_alerts(&hub, &tx).await;
+    let (mut id, mut pc_link) = (0, None);
+    match pc {
+        // The alerts are for the phone: a PC that got them would take them from it.
+        Some(pc) => pc_link = Some(web::PcLink::open(&hub, hub.next_client.fetch_add(1, Ordering::SeqCst), pc, &tx).await),
+        None => {
+            id = hub.add_client(&tx).await;
+            chat::replay_alerts(&hub, &tx).await;
+        }
+    }
+    let of_pc = pc_link.is_some();
     let queued = Arc::new(AtomicUsize::new(0));
     let sent = queued.clone();
     // The writer: the only task that writes to the socket. A link that answers no ping in 60 s goes.
@@ -671,6 +692,7 @@ async fn link(hub: Arc<Hub>, ws: WebSocket) {
     alive.tick().await;
     loop {
         tokio::select! {
+            _ = async { match pc_link.as_mut() { Some(p) => p.gone().await, None => std::future::pending().await } } => break,
             _ = alive.tick() => {
                 if last_seen.elapsed() > Duration::from_secs(60) { break; }
             }
@@ -689,6 +711,11 @@ async fn link(hub: Arc<Hub>, ws: WebSocket) {
                         };
                         let mid = m.get("id").cloned();
                         let t = m.get("t").and_then(Value::as_str).unwrap_or("").to_string();
+                        let m = if of_pc { web::allowed(m) } else { Some(m) };
+                        let Some(m) = m else {
+                            l.reply(json!({ "t": "error", "id": mid, "error": "That works only on the phone." }));
+                            continue;
+                        };
                         if let Err(e) = l.handle(m).await {
                             let msg = e.to_string();
                             if !util::expected_error(&msg, &t) {
@@ -737,7 +764,10 @@ async fn link(hub: Arc<Hub>, ws: WebSocket) {
     if let Some(s) = l.session.clone() {
         chat::on_leave(&mut l, &s).await;
     }
-    hub.clients.lock().await.remove(&id);
+    match pc_link {
+        Some(p) => p.close().await,
+        None => { hub.clients.lock().await.remove(&id); }
+    }
     drop(l);
     // Nobody reads any more. A write to a frozen app would wait on, with all that is queued.
     writer.abort();
@@ -852,7 +882,7 @@ async fn upgrade(State(hub): State<Arc<Hub>>, headers: HeaderMap, Query(q): Quer
     if let Err(code) = check_auth(headers.contains_key("origin"), good_token(&hub, q.get("token"))) {
         return code.into_response();
     }
-    ws.max_message_size(64 << 20).on_upgrade(move |s| link(hub, s))
+    ws.max_message_size(64 << 20).on_upgrade(move |s| link(hub, s, None))
 }
 
 /// The daemon starts only with no argument at all: a mistyped option must not start one on the real files. Ok: the version to
@@ -919,6 +949,7 @@ async fn serve() -> Result<()> {
         history: Default::default(),
         settings: Default::default(),
         delegates: Default::default(),
+        web: Default::default(),
         subagent_perm_timeout_mins: AtomicU64::new(subagent_timeout),
         me: std::sync::OnceLock::new(),
     });
@@ -927,6 +958,7 @@ async fn serve() -> Result<()> {
     tokio::spawn(chat::start(hub.clone()));
     tokio::spawn(history::start(hub.clone()));
     tokio::spawn(agents::start(hub.clone()));
+    tokio::spawn(web::start(hub.clone()));
     // The official node build starts 3-4 times faster than the distribution's (fastnode.rs). Two minutes after the start,
     // so the download does not slow the first screens.
     let mark = hub.cfg.conf.join("fastnode");
@@ -1010,6 +1042,7 @@ impl Hub {
             history: Default::default(),
             settings: Default::default(),
             delegates: Default::default(),
+            web: Default::default(),
             subagent_perm_timeout_mins: AtomicU64::new(0),
             me: std::sync::OnceLock::new(),
         })

@@ -9,6 +9,7 @@ This guide builds the app from a clean clone. The build runs on arm64 Linux: an 
 - JDK 21 and the Android SDK (platform 37). Set `ANDROID_HOME`, or write `sdk.dir=<path>` into `local.properties`.
 - `git`, `curl`, `tar`, `unzip`, `python3`, `strip`, `make`, `gcc`, `file`, `sha256sum` and Node 22 (for the pi bridge tests).
 - Rust with rustup (`~/.cargo/bin/cargo`), the target `aarch64-unknown-linux-musl` and `musl-gcc`. `setup/pack-mttyd.sh` builds mttyd as a static binary with them.
+- Node 22 with npm: `setup/pack-mttyd.sh` builds the page for the browser of a PC (`web/`).
 - About 2 GB of free space. The first build of the terminal core downloads about 700 MB and takes about 7 minutes.
 
 ## Steps
@@ -25,7 +26,7 @@ sh gradlew assembleDebug                  # app/build/outputs/apk/debug/mtty-deb
 
 With the cross compiler (`aarch64-linux-gnu-gcc`, the Makefile default), leave out `CC=gcc`.
 
-Run `sh setup/pack-mttyd.sh` again after each change in `mttyd-rs/` or `mttyd/`. `MTTYD_BIN=<file>` packs a binary built elsewhere (it must be static). Run the fastroot step again after a change in `packages/fastroot`.
+Run `sh setup/pack-mttyd.sh` again after each change in `mttyd-rs/`, `mttyd/` or `web/`. `MTTYD_BIN=<file>` packs a binary built elsewhere (it must be static). Run the fastroot step again after a change in `packages/fastroot`.
 
 ## Install
 

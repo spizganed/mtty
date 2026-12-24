@@ -226,7 +226,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Claude("Claude Code accounts", Icons.Rounded.Key), OpenCode("OpenCode accounts", Icons.Rounded.Key), Windows("Terminal", UiIcons.Terminal),
     Notifications("Alerts and bubbles", Icons.Rounded.Notifications), Models("Models", Icons.Rounded.AutoAwesome),
     Backup("Backup and restore", Icons.Rounded.Save),
-    Tunnel("Tunnel", UiIcons.Tunnel), Desktop("Desktop", UiIcons.Desktop), Tools("Developer tools", UiIcons.Tools),
+    Tunnel("Tunnel", UiIcons.Tunnel), Browser("mtty on your PC", UiIcons.Desktop), Desktop("Desktop", UiIcons.Desktop), Tools("Developer tools", UiIcons.Tools),
     Linux("Linux systems", UiIcons.Layers), Permissions("Phone access", UiIcons.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
     ChildLimit("Child process limit", Icons.Rounded.AccountTree), Schedules("Scheduled chats", UiIcons.Clock),
     Adb("Always-on ADB", Icons.Rounded.Adb), AllAccounts("Accounts", Icons.Rounded.Key), Agent("Agent", UiIcons.Helper),
@@ -342,6 +342,7 @@ fun SettingsScreen(
         add(entry(SettingsPage.FilesHub, SettingsPage.Space, "Free up space", "What is safe to clean", "storage cache clean delete disk memory"))
         add(entry(SettingsPage.Permissions, SettingsPage.Permissions, "Phone access", "Permissions, battery, setup guide", "permission battery background storage guide first start"))
         add(SettingsEntry(SettingsPage.RemoteHub, "Servers", "Websites and programs that keep running", UiIcons.Servers, "service web port log autostart", open = onServices))
+        add(entry(SettingsPage.RemoteHub, SettingsPage.Browser, "mtty on your PC", "Your chats in the browser of your PC", "web page computer laptop windows mac linux pair code remote"))
         add(entry(SettingsPage.RemoteHub, SettingsPage.Tunnel, "Remote access", "Reach this phone from your other devices", "tunnel tailscale wireguard vpn ssh cloudflare"))
         add(entry(SettingsPage.Advanced, SettingsPage.Windows, "Terminal", "Shell, keys and font", "fish bash keyboard"))
         add(entry(SettingsPage.Advanced, SettingsPage.Desktop, "Desktop", "A Linux desktop on this phone", "kde plasma window"))
@@ -526,6 +527,7 @@ fun SettingsScreen(
                 SettingsPage.Backup -> BackupSettings()
                 SettingsPage.Adb -> { AdbSettings(); AskAgentRows("Always-on ADB") }
                 SettingsPage.Tunnel -> TunnelSettings()
+                SettingsPage.Browser -> BrowserSettings(mttyd)
                 SettingsPage.Desktop -> DesktopSettings()
                 SettingsPage.Tools -> ToolsSettings()
                 SettingsPage.SelfCheck -> SelfCheckPage(mttyd) { to -> pageOf(to)?.let { openFrom(SettingsPage.SelfCheck, it) } }

@@ -68,6 +68,7 @@ The app connects over the socket `~/.config/mtty/mttyd.sock` with the path `/?to
 | `usage-all` | | The plan limits of every account, for the Usage page of all agents. mttyd asks the usage API of each signed-in Claude Code account now (at most 8 s), then replies `usage-all`: `list` of `{ harness, agent (claude, codex, antigravity), name, signedIn, stale (older numbers: no live answer), fiveHour, sevenDay (each `{ used_percentage, resets_at }` or null), windows (`{ label, used_percentage, resets_at }`), at (ms of the numbers, 0: none) }`. An account with no answer keeps the numbers of `limits.json`. The Antigravity row comes from `agy-usage` (the agents module hands it over). Codex has no usage API: its row comes from the rate limits of its newest chat (rollout), and only when it has some |
 | `usage-history` | `days` (1 to 60, default 14) | Replies `usage-history`: `days`, oldest first, each `{ day (YYYY-MM-DD), agents: { <agent>: { input, output, cacheRead, cacheWrite, cost, turns } } }`. Also `models`, `projects` (folders) and `hours` (0 to 23, local time): `{ <key>: totals }` over the same days. From the transcripts of Claude Code (each account, subagents too), Codex, pi and Antigravity (`brain/*/.system_generated/logs/transcript.jsonl`), and the databases of OpenCode and Hermes (one record for each session and model, at its last use). `cost` only where the agent records it (pi, OpenCode, Hermes: its estimate). Grok, Cursor, Gemini CLI and DeepSeek Harness: none (no local record of tokens, or no format seen yet). The first scan reads the last 60 days; later scans read only what the files added (`history/usagehistory.rs` and `scan.rs`, cache in `~/.cache/mtty/usage-history.json`) |
 | `subagent` | `tool`: the id of a tool call or delegate that starts a subagent; `session` (default: the followed one) | Checks cross-harness delegates (`mtty-delegate` / MCP `delegate`) first, then the native store (Claude Code, Codex, OpenCode, pi, Oh My Pi, Hermes, Antigravity). Replies `subagent`: `tool`, `found`, `title`, `harness`, `model`, `effort`, `delegateId`, `done`, `items`, and `stats` (`model`, `contextUsed`, `contextWindow`, `cacheTtl`, `cacheAt`, `turns`, `toolCalls`, `startedAt`, `endedAt`; epoch ms) |
+| `web`, `web-code`, `web-remove` | `on` (boolean, optional), `id` | mtty in the browser of a PC (`web.rs`): the switch, a new pairing code, remove a PC. All three reply `web`. A link of a PC cannot send them |
 | `chat-prefs` | `checkpoints` (boolean), `stepLimit` (0: off), `guard` (boolean), all optional | Sets the chat settings that are named and replies `chat-prefs` with all. See `PROTOCOL-CHAT.md` |
 | `rewind-look`, `rewind` | `session`, `id`, `now` | File checkpoints: see `PROTOCOL-CHAT.md` |
 | `set-subagent-timeout` | `minutes` (0: never) | How long the permission request of a background helper waits before mttyd denies it. Kept in `~/.config/mtty/subagent-perm-timeout` |
@@ -92,6 +93,7 @@ The app connects over the socket `~/.config/mtty/mttyd.sock` with the path `/?to
 | `providers` | `list` (`id`, `name`, `baseUrl`, `models`, `agents`, `keySet`, `last4`), `op`, `saved`, `error` | The own providers of the user. Never a key |
 | `provider-models` | `models` or `error` | The model ids that the server lists |
 | `provider-test` | `ok`, `text` | One tiny chat request: what is wrong, in plain words |
+| `web` | `on`, `port`, `error`, `code`, `seconds`, `pcs` (`id`, `name`, `added`, `seen`, `open`) | The state of the page for PCs. Also sent when a PC pairs, connects or leaves |
 | `self-check` | `part` (`engine`, `host`, `network`, `agent`, `done`), `ok`, `version`, `old`, `id`, `signedIn` | One answer for each part of "Check mtty", as soon as it is known |
 | `sessions` | Sent on `list`, and to every link when a session starts, ends or changes its state (busy, prompt, title, limit, helpers, failed). `list`: sessions; `harness`: harness names. Each session and each entry of `agents` has `caps` (booleans from `mttyd-rs/src/agents/table.rs`; a missing key is false). Each session has `project`, the same as in `history` |
 | `created` | `session` |
@@ -181,3 +183,21 @@ The WebSocket protocol on `ws://127.0.0.1:<port>/?token=<token>` is frozen acros
 7. **mtty-api**: CLI or stdio MCP sends `{ t: 'api', cmd, text, from?, session? }`. `mttyd` relays it to app clients (`api`) and returns `api-res` (18 s timeout, 310 s for `dialog`; at once with an error when no other link is there, as for `svc` and `run`), except `delegate` which runs inside `mttyd`. `POST /mcp` serves the same tools over HTTP (`X-Mtty-Token`, `X-Mtty-Session`).
 8. **mtty-svc (and mtty-run)**: `mtty-svc` (`cli/svc.rs`) sends `{ t: 'svc', cmd, id?, lines? }`; `mttyd` relays `svc` to app clients and returns `svc-res` (20 s timeout). `mtty-run` (`cli/run.rs`) uses `run` -> `run-res` (15 min idle timeout).
 9. **Schedules**: `schedules`, `schedule-save`, `schedule-remove`, `schedule-wake`, `schedule-run` -> `schedules` (`docs/PROTOCOL-SETTINGS.md`).
+
+## The link of a PC
+
+`web.rs` listens on the next port (8768; the Dev app 18768) on every network, only while the switch "mtty on your PC" is on. It answers only peers of a private network or of the tailnet.
+
+| Request | Answer |
+| --- | --- |
+| `GET /`, `GET /assets/<name>` | The page (`web/`, in the mttyd folder as `web`) |
+| `GET /me` | 204 for a paired PC, else 401 |
+| `POST /pair` | `code`, `name`. 204 with the cookie of the PC, or 403 with the text for the page |
+| `GET /ws` | The WebSocket link: the same messages as the app, but only the ones in `ASKS`. The rest gets the error "That works only on the phone." |
+| `POST /upload?name=` | As on the loopback port |
+
+- The cookie `mtty_pc_<port>` holds `<id>.<key>` (HttpOnly, SameSite=Strict). `~/.config/mtty/web.json` keeps the switch, and for each PC the name and the SHA-256 of the key.
+- A code has 6 digits, lives 3 minutes, works once and dies after 5 wrong tries.
+- `/ws`, `/pair` and `/upload` need an `Origin` that is the `Host`.
+- A PC gets no alerts and no requests for the phone: its link is in `Hub.web.clients`, not in `Hub.clients`.
+- Remove and the switch end the open links at once.

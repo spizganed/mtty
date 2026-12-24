@@ -532,6 +532,8 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     val selfCheck = SelfCheckClient(this)
     /** The file checkpoints of the open chat, and the chat settings. */
     val rewind = RewindClient(this)
+    /** mtty in the browser of a PC: the switch, the code and the paired PCs. */
+    val web = WebClient(this)
     val chat = MutableStateFlow<List<ChatItem>>(emptyList())
     /** The ids of the rows of the last reset batch (a tab switch, a reload). The chat does not animate these rows as new. */
     @Volatile var resetIds: Set<String> = emptySet()
@@ -963,7 +965,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         }
         if (storage.handle(type, m) || ocAuth.handle(type, m) || agentSetup.handle(type, m) ||
             accountSetup.handle(type, m) || viewer.handle(type, m) ||
-            providers.handle(type, m) || selfCheck.handle(type, m) || rewind.handle(type, m)
+            providers.handle(type, m) || selfCheck.handle(type, m) || rewind.handle(type, m) || web.handle(type, m)
         ) return
         when (type) {
             "opened" -> events.tryEmit(Event.Opened(m.getString("path"), m.getBoolean("dir"), m.optInt("line").takeIf { it > 0 }))
