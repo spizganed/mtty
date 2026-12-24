@@ -93,7 +93,8 @@ internal fun shellBroken(items: List<ChatItem>): Boolean {
 /** A run of tool calls: what it did in one or two parts, the most important first. While a step runs, that step leads. */
 internal fun runPhrase(tools: List<ChatItem.Tool>): Pair<String, String> {
     // A failed step did not do its work: the counts leave it out, and the title says that it failed.
-    val (bad, good) = tools.partition { it.error && !toolRunning(it) }
+    // The step that runs now leads the title, so the counts leave it out too ("Running a command · ran a command").
+    val (bad, good) = tools.filterNot(::toolRunning).partition { it.error }
     val (shell, rest) = good.partition { it.name == "Bash" }
     val tests = shell.filter(::isTests)
     val builds = shell.filter(::isBuild)

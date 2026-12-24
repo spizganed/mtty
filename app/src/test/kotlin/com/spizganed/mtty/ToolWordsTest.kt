@@ -40,7 +40,7 @@ class ToolWordsTest {
         val edits = listOf(tool("Read", "file_path" to "/a"), tool("Edit", "file_path" to "/a"), tool("Edit", "file_path" to "/a"), tool("Write", "file_path" to "/b"), bash("npm test"))
         assertEquals("Edited 2 files" to "ran the tests · read a", runPhrase(edits))
         assertEquals("Ran 2 commands" to "", runPhrase(listOf(bash("ls"), bash("pwd"))))
-        assertEquals("Running a command" to "ran a command · read a", runPhrase(listOf(tool("Read", "file_path" to "/a"), bash("ls", null))))
+        assertEquals("Running a command" to "read a", runPhrase(listOf(tool("Read", "file_path" to "/a"), bash("ls", null))))
         // The icon of the run is that of the step the words name first.
         assertEquals("Edit", leadStep(edits).name)
         assertEquals("Bash", leadStep(listOf(tool("Read", "file_path" to "/a"), bash("ls", null))).name)

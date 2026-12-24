@@ -162,18 +162,27 @@ function RowView(p: { key: string; block: () => Block | undefined }) {
 
 const REACTION = /^\s*\[react:([^\]]{1,16})]\s*/
 
+const ATTACHED = /@\S*\/mtty-attach\/(\S+)\s*/g
+/** A message as the user wrote it, and its files by name. The agent's copy holds a path for each file, and some agents add the whole text. */
+function split(text: string): { text: string; files: string[] } {
+  const own = text.replace(/\n\[\S*\/mtty-attach\/\S+\]\n[\s\S]*$/, "")
+  const files = [...own.matchAll(ATTACHED)].map(m => m[1].replace(/^[0-9a-f]{6}-/, "")).filter(n => !/\.(png|jpe?g|gif|webp)$/i.test(n))
+  return { text: own.replace(ATTACHED, "").trim(), files }
+}
+
 function Mine(p: { r: Row }) {
+  const said = createMemo(() => split(p.r.text ?? ""))
   /** The agent may think or work first: the reaction is the first reply before the next message. */
   const reaction = () => {
     const rows = data.rows[current()!] ?? [], from = rows.findIndex(r => r.key === p.r.key) + 1
     for (let i = from; from > 0 && i < rows.length && rows[i].kind !== "user"; i++) if (rows[i].kind === "reply") return rows[i].text?.match(REACTION)?.[1].trim()
   }
-  const names = () => (p.r.sent ? p.r.files ?? [] : []).map(f => f.split("/").pop()!)
+  const names = () => (said().files.length ? said().files : (p.r.sent ? p.r.files ?? [] : []).map(f => f.split("/").pop()!.replace(/^[0-9a-f]{6}-/, "")))
   return (
     <>
       <Show when={p.r.images?.length}><div class="pics mine"><For each={p.r.images}>{src => <Picture src={src} />}</For></div></Show>
       <div class="bubble" classList={{ waits: p.r.sent === "sending" || p.r.sent === "queued", failed: p.r.sent === "failed" }}>
-        <span>{p.r.text}</span>
+        <Show when={said().text}><span>{said().text}</span></Show>
         <For each={names()}>{n => <span class="chip"><Icon name="File" size={16} />{n}</span>}</For>
       </div>
       <div class="meta mine">
@@ -181,7 +190,7 @@ function Mine(p: { r: Row }) {
         <Switch>
           <Match when={p.r.sent === "failed"}><span class="bad">{p.r.why ?? "Not sent"}</span><Button class="link" onClick={() => say(p.r.text!, p.r.files, p.r.cid)}>Try Again</Button><Button class="link" onClick={() => forget(p.r)}>Remove</Button></Match>
           <Match when={p.r.sent === "queued"}><Icon name="Clock" size={14} /><span>Goes in after this turn</span><Button class="link" onClick={() => forget(p.r)}>Take Back</Button></Match>
-          <Match when={true}><CopyButton text={() => p.r.text ?? ""} /><RowMenu r={p.r} /><Show when={p.r.sent !== "sending"} fallback={<Icon name="Clock" size={14} />}><Icon name="Check" size={14} class="draw" /></Show><time>{p.r.ts ? clock(p.r.ts) : ""}</time></Match>
+          <Match when={true}><CopyButton text={() => said().text} /><RowMenu r={p.r} /><Show when={p.r.sent !== "sending"} fallback={<Icon name="Clock" size={14} />}><Icon name="Check" size={14} class="draw" /></Show><time>{p.r.ts ? clock(p.r.ts) : ""}</time></Match>
         </Switch>
       </div>
     </>

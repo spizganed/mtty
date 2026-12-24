@@ -12,6 +12,9 @@ New
 Better
 - The permission mode has icons that say what they do: a shield that asks, passes what is safe, or is off. The hand is gone.
 
+Fixed
+- Programs written in Go, such as TypeScript 7, crashed now and then.
+
 Gone
 - mtty sync, with its page in Settings.
 

@@ -79,7 +79,7 @@ const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
 
 /** A run of steps: what it did, the most important first. While a step runs, that step leads. */
 export function runPhrase(tools: Tool[]): [string, string] {
-  const bad = tools.filter(t => t.error && !running(t)), good = tools.filter(t => !bad.includes(t))
+  const done = tools.filter(t => !running(t)), bad = done.filter(t => t.error), good = done.filter(t => !t.error)
   const shell = good.filter(t => t.name === "Bash"), rest = good.filter(t => t.name !== "Bash")
   const tests = shell.filter(isTests).length, builds = shell.filter(isBuild).length, commands = shell.length - tests - builds
   const files = (l: Tool[]) => new Set(l.map(t => filePath(t) ?? t.id)).size
