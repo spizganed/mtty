@@ -14,6 +14,7 @@ mod keys;
 mod modellist;
 mod models;
 mod notes;
+mod ocproviders;
 mod opensessions;
 mod scripts;
 mod session;
@@ -222,7 +223,7 @@ async fn models_reply(hub: &Arc<Hub>, harness: &Value) -> Value {
 static ANSI: LazyLock<Regex> = LazyLock::new(|| Regex::new("\x1b\\[[0-9;]*m").unwrap());
 static BOX: LazyLock<Regex> = LazyLock::new(|| Regex::new("^[│◇◆└┌●○\\s]+").unwrap());
 
-/// Messages: agents, agent-install, agent-remove, agent-login-start, oc-auth-list, models, claude-accounts,
+/// Messages: agents, agent-install, agent-remove, agent-login-start, oc-auth-list, oc-providers, oc-provider-save, oc-provider-remove, oc-provider-test, models, claude-accounts,
 /// claude-account-add, claude-account-remove, agent-key,
 /// agy-usage, agy-orchestrator, agy-orchestrator-set, window.
 pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
@@ -254,6 +255,25 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
             };
             let lines: Vec<String> = out.split('\n').map(|x| BOX.replace(&ANSI.replace_all(x, ""), "").trim().to_string()).filter(|x| !x.is_empty()).take(40).collect();
             l.reply(json!({ "t": "ocauth-list", "lines": lines }));
+        }
+        "oc-providers" => l.reply(with_t("oc-providers", ocproviders::list_providers(home(cfg)))),
+        "oc-provider-save" => {
+            let r = ocproviders::save_provider(home(cfg), m);
+            if r.get("error").is_none() {
+                hub.agents.caches.lock_ok().clear_oc_ids();
+            }
+            l.reply(with_t("oc-providers", r));
+        }
+        "oc-provider-remove" => {
+            let r = ocproviders::remove_provider(home(cfg), m);
+            if r.get("error").is_none() {
+                hub.agents.caches.lock_ok().clear_oc_ids();
+            }
+            l.reply(with_t("oc-providers", r));
+        }
+        "oc-provider-test" => {
+            let r = ocproviders::test_provider(home(cfg), m).await;
+            l.reply(with_t("oc-provider-test", r));
         }
         "claude-accounts" => l.reply(json!({ "t": "claude-accounts", "list": claude::account_list(cfg) })),
         "claude-account-add" => {

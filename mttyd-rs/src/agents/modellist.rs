@@ -47,6 +47,11 @@ impl Caches {
         self.gen_ += 1;
         self.memo.clear();
     }
+
+    /// A custom OpenCode provider or key changed: drop the cached `opencode models` list.
+    pub fn clear_oc_ids(&mut self) {
+        self.oc_ids = None;
+    }
 }
 
 fn go_cache_file(cfg: &Config) -> std::path::PathBuf {
