@@ -15,7 +15,7 @@ The product decisions of mtty: shape, first start, network, screens, plans. Code
 
 ## First start
 
-The setup guide asks one question a page (8 pages): the Linux system installs while the user answers the first ones, then come the agent, extras and a ready check (`docs/ARCHITECTURE.md`). The install shows its steps with progress bars. The foreground service continues when the user leaves. The app downloads the distro, unpacks it, sets up the package manager, runs a full upgrade and installs bash, tmux, node, git, curl, gh, glab, fastfetch, python3 and agent tools. Then mttyd starts. Nothing else is installed.
+The setup guide has 4 pages: the Linux system installs while the user picks an agent and lets mtty run in the background, then the agent installs and one button signs in (`docs/ARCHITECTURE.md`). The install shows its steps with progress bars. The foreground service continues when the user leaves. The app downloads the distro, unpacks it, sets up the package manager, runs a full upgrade and installs bash, tmux, node, git, curl, gh, glab, fastfetch, python3 and agent tools. Then mttyd starts. Nothing else is installed.
 A new install asks when a step is risky (permission mode `auto`).
 
 Downloads and images (`Userland.kt`, `Pgp.kt`, `TarExtract.kt`):
@@ -24,7 +24,7 @@ Downloads and images (`Userland.kt`, `Pgp.kt`, `TarExtract.kt`):
 - Android's toybox `sha256sum -c` returns 0 for a wrong hash, so the app compares the hash in Kotlin.
 - `TarExtract.kt` reads the gzip tar with plain file calls while the download still writes it: no program of the Linux system runs yet.
 
-Built: the phantom process killer (Android 12 and later). The app reads the setting, records a kill of mttyd, and opens Settings, Phone access, Child process limit with the fix. The setup guide also asks for the battery exemption. Planned: optional package checkmarks (shells, archives, editors, build tools); account cards inside the setup guide.
+Built: the phantom process killer (Android 12 and later). The app reads the setting, records a kill of mttyd, and opens Settings, Phone access, Child process limit with the fix. The setup guide also asks for the battery exemption. Planned: optional package checkmarks (shells, archives, editors, build tools).
 
 ## Network
 

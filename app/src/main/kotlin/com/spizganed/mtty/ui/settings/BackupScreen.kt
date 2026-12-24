@@ -156,6 +156,8 @@ internal fun BackupSettings() {
     var cloudRepos by remember { mutableStateOf(CloudBackup.repos(context)) }
     var cloudAuto by remember { mutableStateOf(CloudBackup.auto(context)) }
     var lastCloud by remember { mutableStateOf(CloudBackup.last(context)) }
+    var nightTo by remember { mutableStateOf(NightTo.entries.firstOrNull { it.name == prefs.getString(NIGHT_TO, null) } ?: NightTo.Folder) }
+    var nightMenu by remember { mutableStateOf(false) }
     var toCloud by remember { mutableStateOf(false) }
     var remoteMenu by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(rcloneHere, job.busy) {
@@ -265,10 +267,25 @@ internal fun BackupSettings() {
         }
     }
 
-    UiGroup(header = "Nightly", footer = "A small file with settings, chats and unpushed work, in the same folder, while the phone charges. No logins and no keys. The newest ${SmallBackup.KEEP} stay.") {
+    // One switch for the night. It writes the small file to the places that the user picked: the folder, the cloud or both.
+    fun night(on: Boolean, to: NightTo) {
+        prefs.edit().putString(NIGHT_TO, to.name).apply(); nightTo = to
+        small = if (on && to != NightTo.Cloud) SmallBackup.Mode.Auto else SmallBackup.Mode.Manual; SmallBackup.setMode(context, small)
+        cloudAuto = on && to != NightTo.Folder; CloudBackup.schedule(context, cloudAuto)
+    }
+    val nightOn = small == SmallBackup.Mode.Auto || cloudAuto
+    val places = NightTo.entries.filter { (it == NightTo.Cloud || canWrite) && (it == NightTo.Folder || remote != null) }
+    // On: what runs now. Off: the last pick, while its places are still there.
+    val to = when { small == SmallBackup.Mode.Auto && cloudAuto -> NightTo.Both; cloudAuto -> NightTo.Cloud; small == SmallBackup.Mode.Auto -> NightTo.Folder; else -> nightTo.takeIf { it in places } ?: places.firstOrNull() }
+    val lastNight = maxOf(lastSmall, lastCloud)
+    UiGroup(header = "Every night", footer = "A small file with settings, chats and unpushed work, while the phone charges (the cloud also waits for Wi-Fi). No logins and no keys: those are only in Back Up Now.") {
         row {
-            UiToggleRow("Nightly backup", if (lastSmall > 0) "Last ${backupTime(lastSmall)}" else null, small == SmallBackup.Mode.Auto, icon = Icons.Rounded.NightsStay, enabled = canWrite || small == SmallBackup.Mode.Auto) { on ->
-                small = if (on) SmallBackup.Mode.Auto else SmallBackup.Mode.Manual; SmallBackup.setMode(context, small)
+            UiToggleRow("Back up every night", if (to == null) "Pick a folder or a cloud first." else if (lastNight > 0) "Last ${backupTime(lastNight)}" else null, nightOn, icon = Icons.Rounded.NightsStay, enabled = to != null || nightOn) { on -> night(on, to ?: NightTo.Folder) }
+        }
+        if (to != null && (places.size > 1 || to !in places)) row {
+            Box {
+                UiRow("Where", value = to.label, icon = Icons.Rounded.Save, chevron = true) { nightMenu = true }
+                UiDropdownMenu(nightMenu, { nightMenu = false }) { places.forEach { n -> UiMenuItem(n.label, if (n == NightTo.Folder) UiIcons.Folder else Icons.Rounded.Cloud, trailing = if (n == to) ({ Icon(Icons.Rounded.Check, null, Modifier.size(UiTokens.pillIcon), tint = p.accent) }) else null) { night(nightOn, n); nightMenu = false } } }
             }
         }
     }
@@ -276,7 +293,7 @@ internal fun BackupSettings() {
     UiGroup(
         header = "Cloud",
         footer = if (!rcloneHere) "Cloud backup uses rclone in the Linux system. Set up a remote with rclone config in a terminal; mtty never reads its login."
-        else "Any rclone remote works. Back Up Now sends the full backup (encrypted if you chose it). The overnight job sends the small backup: no logins, no keys. The newest ${CloudBackup.KEEP} stay.",
+        else "Any rclone remote works. The newest ${CloudBackup.KEEP} files stay.",
     ) {
         if (!rcloneHere) row {
             UiActionRow("Install rclone", icon = Icons.Rounded.CloudUpload, enabled = distro != null && !job.busy) {
@@ -304,12 +321,7 @@ internal fun BackupSettings() {
             }
             row { UiToggleRow("Sync Repos", "~/projects without .git/objects/tmp, build, node_modules and .venv*.", cloudRepos, icon = UiIcons.Folder, enabled = !job.busy) { cloudRepos = it; CloudBackup.setRepos(context, it) } }
             row {
-                UiToggleRow("Auto Backup Overnight", "Wi-Fi and charging.${if (lastCloud > 0) " Last ${backupTime(lastCloud)}." else ""}", cloudAuto, icon = Icons.Rounded.NightsStay, enabled = remote != null || cloudAuto) {
-                    cloudAuto = it; CloudBackup.schedule(context, it)
-                }
-            }
-            row {
-                UiActionRow("Back Up Now", icon = Icons.Rounded.CloudUpload, enabled = remote != null && list?.contains(remote) == true && distro != null && !job.busy) {
+                UiActionRow("Back Up to the Cloud Now", icon = Icons.Rounded.CloudUpload, enabled = remote != null && list?.contains(remote) == true && distro != null && !job.busy) {
                     if (encrypt) { toCloud = true; asking = true } else backUpToCloud(null)
                 }
             }
@@ -376,6 +388,10 @@ internal fun BackupSettings() {
         )
     }
 }
+
+/** Where the backup of the night goes. */
+private enum class NightTo(val label: String) { Folder("The folder"), Cloud("The cloud"), Both("Both") }
+private const val NIGHT_TO = "backup.night"
 
 private enum class RestoreKind { Encrypted, Plain, Small, Unreadable }
 

@@ -73,6 +73,10 @@ Local fallback on `beta`. Takes the version from `VERSION` and the notes from it
 
 `scripts/release.sh` and `scripts/beta.sh` build locally with `~/.config/mtty-release/keystore.properties`; `.github/workflows/release.yml` uses the same key stored in GitHub Actions secrets.
 
+## Agents before a release
+
+Settings, Agents shows two groups (`FULL_AGENTS` in `Agents.kt`). "Fully supported" says that each of these agents was tried on the release code: Claude Code, Codex, OpenCode, Antigravity, Oh My Pi and pi. For each one, on mtty dev: start a chat, let it run one command, stop a turn, put the chat to sleep and wake it. An agent that is not signed in on the phone or fails goes into the release notes. "Extra" agents get no test.
+
 ## Changelog rules
 
 - `CHANGELOG.md` has one section for each stable version, newest first. `scripts/release.sh` takes the section of `VERSION` as the notes.

@@ -69,6 +69,10 @@ pub struct Reader {
     /// The text and thinking items after the last user message of a reset in this read: the store has them, so the live
     /// text that one of them holds is not sent again (OpenCode resets on each change; a final reply plus "live" is a twin).
     reset_tail: Vec<Value>,
+    /// The user items of the chat (id, words, time), and the checkpoints of them as last sent, with what they came from.
+    users: Vec<(String, String, i64)>,
+    marks_out: String,
+    marks_seen: Option<(u64, usize)>,
     hl_start_error: Option<String>,
     turn_error: Option<Value>,
     /// The last usage message of the agent and the time of its numbers: a new poll answer sends it again with new limits.
@@ -133,7 +137,7 @@ impl Reader {
     }
 
     fn named(&self, mut m: Value) -> Value {
-        if matches!(m.get("t").and_then(Value::as_str), Some("chat" | "usage" | "working" | "delegates")) {
+        if matches!(m.get("t").and_then(Value::as_str), Some("chat" | "usage" | "working" | "delegates" | "checkpoints")) {
             m["session"] = json!(self.session);
         }
         m
@@ -171,6 +175,9 @@ impl Reader {
             .into_iter()
             .map(|mut i| {
                 if i["kind"] == "user" {
+                    if let Some(t) = i["text"].as_str().and_then(crate::checkpoints::without_note) {
+                        i["text"] = json!(t);
+                    }
                     if let Some(a) = i["text"].as_str().and_then(|t| self.aliases.get(t.trim())) {
                         i["text"] = json!(a);
                     }
@@ -182,6 +189,11 @@ impl Reader {
                 i
             })
             .collect();
+        if reset {
+            self.users.clear();
+            self.marks_seen = None;
+        }
+        self.users.extend(items.iter().filter(|i| i["kind"] == "user").filter_map(|i| Some((i["id"].as_str()?.to_string(), super::plain_text(i["text"].as_str()?), i["ts"].as_i64()?))));
         m["items"] = Value::Array(items);
         out.push(Raw::Chat(m, reset));
     }
@@ -231,6 +243,25 @@ impl Reader {
                 }
             })
             .collect()
+    }
+
+    /// The checkpoints of the user items (`checkpoints`), when one of them or the list of the project changed. `keys` name the chat.
+    fn send_marks(&mut self, hub: &Hub, home: &Path, keys: &[&str], out: &mut Vec<Raw>) {
+        let now = Some((hub.chat.checkpoints.version(), self.users.len()));
+        if self.marks_seen == now {
+            return;
+        }
+        self.marks_seen = now;
+        if let Some(n) = self.session.as_deref().and_then(|s| hub.chat.checkpoints.take_said(s)) {
+            self.notes.push(n.clone());
+            self.emit(json!({ "t": "chat", "items": [n] }), out);
+        }
+        let marks = Value::Object(hub.chat.checkpoints.marks(home, Path::new(&self.cwd), keys, &self.users));
+        let sig = marks.to_string();
+        if self.marks_out != sig {
+            self.marks_out = sig;
+            self.emit(json!({ "t": "checkpoints", "items": marks }), out);
+        }
     }
 
     /// The usage message carries the newest plan limits: the poll or the numbers of the agent, by time. Sent only when it changed.
@@ -632,6 +663,9 @@ impl Reader {
             self.usage_src_at = 0;
             self.hl_start_error = None;
             self.turn_error = None;
+            self.users.clear();
+            self.marks_seen = None;
+            self.marks_out.clear();
             self.hm_id = None;
             self.delegates_out.clear();
             self.delegates_at = 0;
@@ -665,6 +699,8 @@ impl Reader {
             }
         }
         self.send_live(cx, &st, &mut out);
+        let key = self.key.clone();
+        self.send_marks(hub, &home, &[st.session_id.as_deref().unwrap_or(""), &key], &mut out);
         out
     }
 }

@@ -46,6 +46,9 @@ Each cell reflects `agent_parts` (`mttyd-rs/src/agents/table.rs`).
 | Collapse thinking (Settings, Look; `UiThinkingCapsule`) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
 | Context and token usage | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Grok yes; Cursor no | Yes (`usage_update`) |
 | Usage limit card and auto-wait | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
+| New Chat from Here (`handoffPrompt`) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
+| Rewind Files (`checkpoints.rs`) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
+| Step limit (own calls; helpers do not count) | Chat only (`tool_use`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) |
 | Usage history (60 days) | Yes | Yes | Yes | Yes | Yes | Yes | No | No |
 
 Images: see Attachments in `docs/PROTOCOL-CHAT.md`. A done alert comes from the `Stop` hook (Claude Code) or from the turn count of the chat-only stream (`chat/watch.rs`).

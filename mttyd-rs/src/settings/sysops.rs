@@ -302,7 +302,7 @@ pub async fn shells() -> Vec<&'static str> {
 
 // ---- The Tools page ----
 
-fn tool_bin(id: &str) -> Option<&'static str> {
+pub(super) fn tool_bin(id: &str) -> Option<&'static str> {
     Some(match id {
         "claude" => "claude", "pi" => "omp", "pimono" => "pi", "opencode" => "opencode", "codex" => "codex", "hermes" => "hermes",
         "cursor" => "cursor-agent", "grok" => "grok", "deepseek" => "dsh", "antigravity" => "agy",
@@ -335,7 +335,7 @@ fn tool_paths(home: &Path, id: &str) -> Vec<PathBuf> {
 }
 
 /// A sign-in that a file shows: only that the file exists, never its content. None: mttyd cannot tell.
-fn tool_signed_in(home: &Path, id: &str) -> Value {
+pub(super) fn tool_signed_in(home: &Path, id: &str) -> Value {
     match id {
         "claude" => json!(claude_signed_in(&home.join(".claude"))),
         "deepseek" => json!(std::fs::read_to_string(home.join(".dsh/.env")).is_ok_and(|t| t.lines().any(|l| l.strip_prefix("DEEPSEEK_API_KEY=").is_some_and(|v| v.chars().next().is_some_and(|c| !c.is_whitespace()))))),

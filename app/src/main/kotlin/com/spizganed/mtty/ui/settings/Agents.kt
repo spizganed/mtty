@@ -208,7 +208,18 @@ private fun UiAgents(mttyd: Mttyd, agents: List<Agent>, system: SystemUpdate, on
     }
     system.error?.let { UiNote(it, error = true) }
     UiReveal(system.log.isNotEmpty() && (system.running || showLog || system.error != null)) { LogBox(system.log, Modifier.padding(bottom = UiTokens.margin)) }
-    UiGroup(header = "Agents", footer = "Tap an installed agent for its version, accounts and models. Hold it to remove it.") {
+    val (full, extra) = agents.partition { it.id in FULL_AGENTS }
+    AgentGroup(mttyd, "Fully supported", "Tested before each release. Tap an installed agent for its version, accounts and models. Hold it to remove it.", full, onOpen, onRemove)
+    if (extra.isNotEmpty()) AgentGroup(mttyd, "Extra", "They work in mtty, but nobody tests them before each release.", extra, onOpen, onRemove)
+}
+
+/** The agents that are tested before each release (`docs/RELEASES.md`). The others are "Extra": nothing of them is cut. */
+internal val FULL_AGENTS = setOf("claude", "codex", "opencode", "antigravity", "pi", "pimono")
+
+/** One group of agents, each with its state and its action. */
+@Composable
+private fun AgentGroup(mttyd: Mttyd, header: String, footer: String, agents: List<Agent>, onOpen: (Agent) -> Unit, onRemove: (Agent) -> Unit) {
+    UiGroup(header = header, footer = footer) {
         agents.forEach { a ->
             row {
                 Column {

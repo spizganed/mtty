@@ -6,7 +6,7 @@ use super::text::{char_len, head};
 use crate::util::now_ms;
 use indexmap::{IndexMap, IndexSet};
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 fn s<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
     v.get(k).and_then(Value::as_str)
@@ -223,6 +223,13 @@ pub struct StreamState {
     pub cmd: HashMap<String, String>,
     /// The tool calls with no result yet, the time of the last line and of the last message that mttyd sent.
     pub running: IndexSet<String>,
+    /// How many tool calls began (those of helpers too), and the ids of the calls of the agent itself in this turn.
+    pub calls: u64,
+    pub steps: HashSet<String>,
+    /// The process took the Stop of the step limit (this many steps), and its turn has not ended yet.
+    pub pausing: Option<u64>,
+    /// The last turn ended by the step limit: see [StreamState::paused].
+    pub paused: Option<u64>,
     pub last_at: u64,
     pub sent_at: u64,
     /// A bridge signs the agent in over ACP: the link of the sign-in page.
@@ -260,17 +267,27 @@ impl Parser {
         Parser { state: StreamState::default() }
     }
 
+    fn tool_began(&mut self, id: String, own: bool) {
+        let st = &mut self.state;
+        st.calls += 1;
+        if own {
+            st.steps.insert(id.clone());
+        }
+        st.running.insert(id);
+    }
+
     /// The tool calls that run now: a long command sends no line, and that silence is no fault of the service.
     fn track_tools(&mut self, e: &Value) {
         let st = &mut self.state;
         let t = s(e, "type");
         if t == Some("result") {
             st.running.clear();
+            st.steps.clear();
             return;
         }
         // An ACP bridge writes its tool calls to the transcript, not to the stream: it names the calls that run in system lines.
         if t == Some("system") && s(e, "subtype") == Some("tool_started") && e.get("tool_use_id").is_some_and(|v| !v.is_null() && v != "") {
-            st.running.insert(js_str(e.get("tool_use_id")));
+            self.tool_began(js_str(e.get("tool_use_id")), true);
             return;
         }
         if t == Some("system") && s(e, "subtype") == Some("tool_ended") {
@@ -278,14 +295,16 @@ impl Parser {
             return;
         }
         let Some(c) = e.pointer("/message/content").and_then(Value::as_array) else { return };
+        // The calls of a helper name the call that started it.
+        let own = !truthy(e.get("parent_tool_use_id"));
         for b in c {
             if t == Some("assistant") && s(b, "type") == Some("tool_use") {
                 if let Some(id) = s(b, "id").filter(|x| !x.is_empty()) {
-                    st.running.insert(id.to_string());
+                    self.tool_began(id.to_string(), own);
                 }
             }
             if t == Some("user") && s(b, "type") == Some("tool_result") {
-                st.running.shift_remove(&js_str(b.get("tool_use_id")));
+                self.state.running.shift_remove(&js_str(b.get("tool_use_id")));
             }
         }
     }
@@ -505,7 +524,9 @@ impl Parser {
                     st.turn_seen = true;
                     if std::mem::take(&mut st.stop_taken) {
                         st.after_stop += 1;
+                        st.pausing = None;
                     }
+                    st.paused = None;
                     if st.since == 0 {
                         st.since = now_ms();
                     }
@@ -585,6 +606,9 @@ impl Parser {
                 Fed { items: chat_items(line), ..Default::default() }
             }
             "result" => {
+                if st.busy || st.pausing.is_some() {
+                    st.paused = st.pausing.take();
+                }
                 // A local command (a bridge slash command) ends with a result too, but no turn ran: busy is false then.
                 if st.busy && s(&e, "stop_reason") != Some("cancelled") {
                     st.turns += 1;
@@ -697,6 +721,13 @@ impl Parser {
             "control_response" => {
                 let rid = js_str(e.pointer("/response/request_id"));
                 st.stop_taken |= rid.starts_with("stop-");
+                if st.busy {
+                    if let Some(n) = rid.strip_prefix(STOP_STEPS).and_then(|r| r.split('-').next()?.parse().ok()) {
+                        st.pausing = Some(n);
+                        // With no reply started the turn ends here (see below).
+                        st.paused = Some(n);
+                    }
+                }
                 // The answer to a Stop (mttyd names it stop-<time>). With no reply started there is no turn to end, so no result comes.
                 if rid.starts_with("stop-") && st.busy && !st.turn_seen {
                     st.busy = false;
@@ -729,7 +760,16 @@ impl Parser {
     }
 }
 
+/// The id of the Stop of the step limit: "stop-steps-<steps>-<time>". The stream keeps it, so a restart of mttyd still knows why the
+/// turn ended.
+pub const STOP_STEPS: &str = "stop-steps-";
+
 impl StreamState {
+    /// The step limit ended the last turn, after this many steps. None while a turn runs.
+    pub fn paused(&self) -> Option<u64> {
+        self.paused.filter(|_| !self.busy)
+    }
+
     /// The app asked for another permission mode with the request `rid`: it shows at once.
     pub fn set_mode(&mut self, rid: String, mode: &str) {
         // A second change before the first answer goes back to the last mode that the agent agreed to.
@@ -936,6 +976,55 @@ mod tests {
         assert!(p.state.busy);
         p.feed(&line(json!({ "type": "result", "subtype": "error_during_execution", "is_error": false })), &mut items);
         assert!(!p.state.busy);
+    }
+
+    /// Each agent kind names its calls in its own way: `claude -p` in assistant lines, the bridges (ACP, pi) in system lines.
+    #[test]
+    fn the_steps_of_a_turn_count_for_every_agent_and_not_those_of_helpers() {
+        let start = line(json!({ "type": "stream_event", "event": { "type": "message_start" } }));
+        let claude = |id: &str, parent: Value| line(json!({ "type": "assistant", "parent_tool_use_id": parent, "message": { "content": [{ "type": "tool_use", "id": id, "name": "Bash", "input": {} }] } }));
+        let bridge = |id: &str| line(json!({ "type": "system", "subtype": "tool_started", "tool_use_id": id }));
+        for call in [&|id: &str| claude(id, Value::Null), &bridge as &dyn Fn(&str) -> String] {
+            let mut p = Parser::new();
+            for l in [&start, &call("a"), &call("b"), &call("b"), &claude("h", json!("a"))] {
+                p.feed(l, &mut none);
+            }
+            assert_eq!(p.state.steps.len(), 2);
+            p.feed(&line(json!({ "type": "result" })), &mut none);
+            assert_eq!((p.state.steps.len(), p.state.paused()), (0, None));
+        }
+    }
+
+    #[test]
+    fn a_turn_that_the_step_limit_stopped_is_paused_until_the_next_one() {
+        let start = line(json!({ "type": "stream_event", "event": { "type": "message_start" } }));
+        let took = |id: &str| line(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": id } }));
+        let end = line(json!({ "type": "result", "stop_reason": "cancelled" }));
+        let mut p = Parser::new();
+        for l in [&start, &line(json!({ "type": "assistant", "message": { "content": [] } })), &took("stop-steps-50-123")] {
+            p.feed(l, &mut none);
+        }
+        assert_eq!(p.state.paused(), None, "the turn still ends");
+        p.feed(&end, &mut none);
+        assert_eq!(p.state.paused(), Some(50));
+        p.feed(&start, &mut none);
+        p.feed(&end, &mut none);
+        assert_eq!(p.state.paused(), None);
+        // The Stop came between a tool result and the next reply: Claude Code writes a last user line, then the result.
+        let user = line(json!({ "type": "user", "message": { "content": "x" } }));
+        for l in [&start, &user, &took("stop-steps-50-124")] {
+            p.feed(l, &mut none);
+        }
+        assert_eq!((p.state.busy, p.state.paused()), (false, Some(50)));
+        for l in [&user, &end] {
+            p.feed(l, &mut none);
+        }
+        assert_eq!(p.state.paused(), Some(50));
+        // The Stop button is no pause, and a Stop that came after the end of the turn is none too.
+        for l in [&start, &took("stop-5"), &end, &took("stop-steps-50-125"), &start, &end] {
+            p.feed(l, &mut none);
+        }
+        assert_eq!(p.state.paused(), None);
     }
 
     #[test]

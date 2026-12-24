@@ -78,6 +78,8 @@ pub(crate) struct Run {
     mark: (u64, i64, i64),
     /// `parser.state.ok_turns` already observed (new successful turns clear limit state).
     pub ok_seen: u64,
+    /// The turn that got the Stop of the step limit (`watch::pause_long_turns`).
+    pause_asked: Option<handle::Turn>,
 }
 
 /// The identity of a marker file, or None when it is missing.
@@ -159,6 +161,8 @@ pub(crate) struct Inner {
     /// The probed slash commands of Claude Code, by config folder and cwd.
     pub commands_cache: Map<String, Value>,
     pub probing: bool,
+    /// The chat settings of the app (chat-prefs.json): `checkpoints` (default on) and `stepLimit` (0: off).
+    pub prefs: Value,
 }
 
 impl Inner {
@@ -196,7 +200,17 @@ impl Inner {
             live_titles: HashMap::new(),
             commands_cache: read_json(&conf.join("claude-commands.json")).as_object().cloned().unwrap_or_default(),
             probing: false,
+            prefs: read_json(&conf.join("chat-prefs.json")),
         }
+    }
+
+    /// Pause a turn after this many steps. 0: never.
+    pub fn step_limit(&self) -> u64 {
+        self.prefs["stepLimit"].as_u64().unwrap_or(0)
+    }
+
+    pub fn checkpoints_on(&self) -> bool {
+        self.prefs["checkpoints"] != json!(false)
     }
 
     pub fn status_file(&self, session: &str, harness: &str) -> PathBuf {
@@ -433,7 +447,7 @@ fn read_stream(path: &Path, offset: u64) -> Option<(u64, Vec<u8>)> {
 /// Brings the run of `sf` up to the end of its stream. The files are read with no chat lock held. A run that is not here yet
 /// (mttyd started again, or a new window) comes in only when its whole stream is read: a state from the middle of the stream
 /// would show old turns, limits and questions as new. `Inner::run_for` then only checks the size. It blocks.
-fn sync_run(hub: &Hub, sf: &Path) {
+pub(crate) fn sync_run(hub: &Hub, sf: &Path) {
     let Some(mark) = marker_id(&side(sf, "headless")) else { return };
     let offset_of = || lock(hub).runs.get(sf).filter(|r| r.mark == mark).map(|r| r.offset);
     if offset_of().is_none() {
@@ -472,7 +486,7 @@ impl Run {
             st.model = Some(m.into());
         }
         st.effort = marker.get("effort").and_then(Value::as_str).filter(|e| !e.is_empty()).map(str::to_string);
-        let mut run = Run { sf: sf.to_path_buf(), parser, offset: 0, rest: vec![], pipe: Default::default(), mark, ok_seen: 0 };
+        let mut run = Run { sf: sf.to_path_buf(), parser, offset: 0, rest: vec![], pipe: Default::default(), mark, ok_seen: 0, pause_asked: None };
         while run.sync() {}
         // What the replay read is as old as the stream, not new: a newer poll of the limits wins, a cold cache stays cold.
         if let Ok(t) = std::fs::metadata(side(sf, "stream")).and_then(|m| m.modified()) {
@@ -515,6 +529,8 @@ impl Run {
         st.busy = true;
         st.error = None;
         st.frozen_limit = None;
+        st.paused = None;
+        st.pausing = None;
         st.sent_at = now_ms();
         if st.since == 0 {
             st.since = now_ms();
@@ -582,6 +598,7 @@ pub struct State {
     chain: SendChain,
     /// Held while a run is opened ([sync_run]).
     opening: Mutex<()>,
+    pub(crate) checkpoints: crate::checkpoints::State,
     started: std::sync::atomic::AtomicBool,
 }
 
@@ -617,6 +634,7 @@ pub use uploads::*;
 use slash::*;
 
 pub use subagent::feed_items;
+pub(crate) use attachments::{plain_text, window_key};
 
 /// The ids of the delegates that the chat of `session` started, as its feed last read them: the `delegates` message of
 /// the session shows only these. During a read it gives the ids of the read before. None when no feed follows the session.
@@ -678,6 +696,7 @@ pub async fn start(hub: Arc<Hub>) {
     if hub.chat.started.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
+    tokio::spawn(crate::checkpoints::sweep(hub.clone()));
     let _ = crate::history::natives::CLAUDE_STEPS.set(subagent::claude_steps);
     watch::run(hub).await;
 }

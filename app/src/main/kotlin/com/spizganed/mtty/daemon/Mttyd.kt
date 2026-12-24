@@ -77,6 +77,8 @@ data class Session(
     /** Chat only: the subagents that work on after the turn, and whether the last turn ended with an error (a limit is [limit]). */
     val helpers: Int = 0,
     val failed: Boolean = false,
+    /** Chat only: the step limit stopped the last turn after this many steps. 0: it did not. */
+    val paused: Int = 0,
 )
 
 /** The capability booleans of a session or an agent. A key that mttyd leaves out is false. */
@@ -524,6 +526,11 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
 
     /** The OpenCode sign-in and the accounts OpenCode lists. */
     val ocAuth = OpenCodeAuthClient(this)
+    /** The user's own providers, and "Check mtty". */
+    val providers = ProviderClient(this)
+    val selfCheck = SelfCheckClient(this)
+    /** The file checkpoints of the open chat, and the chat settings. */
+    val rewind = RewindClient(this)
     val chat = MutableStateFlow<List<ChatItem>>(emptyList())
     /** The ids of the rows of the last reset batch (a tab switch, a reload). The chat does not animate these rows as new. */
     @Volatile var resetIds: Set<String> = emptySet()
@@ -943,7 +950,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
 
     private fun handle(m: JSONObject, decoded: DecodedPayload?) {
         val type = m.optString("t")
-        if (type == "chat" || type == "usage" || type == "working" || type == "delegates" || type == "subagent") {
+        if (type == "chat" || type == "usage" || type == "working" || type == "delegates" || type == "subagent" || type == "checkpoints") {
             // mttyd names the session of each such message: one of a session that this screen no longer shows is dropped.
             if (m.has("session")) {
                 if (m.optString("session") != wanted.value) return
@@ -954,7 +961,8 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
             }
         }
         if (storage.handle(type, m) || ocAuth.handle(type, m) || agentSetup.handle(type, m) ||
-            accountSetup.handle(type, m) || viewer.handle(type, m)
+            accountSetup.handle(type, m) || viewer.handle(type, m) ||
+            providers.handle(type, m) || selfCheck.handle(type, m) || rewind.handle(type, m)
         ) return
         when (type) {
             "opened" -> events.tryEmit(Event.Opened(m.getString("path"), m.getBoolean("dir"), m.optInt("line").takeIf { it > 0 }))
@@ -1229,7 +1237,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         o.text("reply"),
         o.optLong("replyAt"),
         o.text("project"),
-        helpers = o.optInt("helpers"), failed = o.optBoolean("failed"),
+        helpers = o.optInt("helpers"), failed = o.optBoolean("failed"), paused = o.optInt("paused"),
     )
 
     /** mttyd marks the subagent calls and results itself: it sends `caps`, which came in the same version. */

@@ -72,6 +72,9 @@ import kotlinx.coroutines.launch
 /** The last measured heights of the two bars of a chat: the guess of the next one. */
 private object BarHeights { var top = 104.dp; var bottom = 168.dp }
 
+/** What Go On sends to a chat that the step limit paused. */
+private const val GO_ON = "Go on."
+
 /** True while the page of the caller still slides in. Rows that come during it wait for its end ([UiChatRows]). */
 internal val LocalSliding = androidx.compose.runtime.staticCompositionLocalOf<() -> Boolean> { { false } }
 
@@ -110,7 +113,6 @@ fun UiChat(
     // Select Text and Quote of a message. The picked text stays while its sheet slides out.
     var picked by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf(false) }
-    val textActions = remember(state) { ChatTextActions({ picked = it; picking = true }, { state.draft = joinDraft(state.draft, quoted(it)); picking = false }) }
     // The state of the chat and its rows come in separate messages: the chat counts as idle after a moment, and at once when it opens idle.
     val idleNow = session != null && !session.busy && session.prompt == null
     var idle by remember(name) { mutableStateOf(idleNow) }
@@ -134,6 +136,40 @@ fun UiChat(
             "new", "cwd" to s.path, "harness" to harness, "text" to handoffPrompt(agentLabel(s.window), items),
             *(if (moveLaunch.headlessFor(harness)) arrayOf("headless" to true) else emptyArray()),
         )
+    }
+    // New Chat from Here: the same agent, model, effort and permission mode, with the chat up to that message. This chat stays.
+    fun startHere(id: String) {
+        val s = session ?: return
+        val part = chatUpTo(items, id) ?: return
+        val u = mttyd.usage.value.takeIf { attached == name }
+        onStarted()
+        mttyd.send(
+            "new", "cwd" to s.path, "harness" to s.window, "text" to handoffPrompt(agentLabel(s.window), part), "model" to u?.modelId, "effort" to u?.effort,
+            *(s.mode?.let { arrayOf("mode" to it, "bypass" to (it == "bypassPermissions")) } ?: emptyArray()),
+            *(if (s.headless) arrayOf("headless" to true) else emptyArray()),
+        )
+    }
+    // One object: a static local with a new value composes the whole chat again.
+    val onStartHere by androidx.compose.runtime.rememberUpdatedState(::startHere)
+    val textActions = remember(state) {
+        ChatTextActions(
+            { picked = it; picking = true }, { state.draft = joinDraft(state.draft, quoted(it)); picking = false }, { onStartHere(it) },
+            { id -> mttyd.rewind.marks.value?.takeIf { it.first == name }?.second?.get(id)?.let { mttyd.rewind.ask(name, it) } },
+        )
+    }
+    val looking by mttyd.rewind.look.collectAsState()
+    looking?.takeIf { it.session == name }?.let { l -> RewindDialog(l, { mttyd.rewind.rewind(l) }) { mttyd.rewind.look.value = null } }
+    val rewound by mttyd.rewind.done.collectAsState()
+    val snackScope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(rewound) {
+        val r = rewound?.takeIf { it.session == name } ?: return@LaunchedEffect
+        mttyd.rewind.done.value = null
+        // Its own job: this effect ends with the answer.
+        snackScope.launch {
+            val undo = r.undo.takeIf { r.count > 0 }
+            val tap = snackbar?.showSnackbar(r.error ?: "${files(r.count)} set back", actionLabel = undo?.let { "Undo" }, duration = if (undo != null) androidx.compose.material3.SnackbarDuration.Long else androidx.compose.material3.SnackbarDuration.Short)
+            if (undo != null && tap == androidx.compose.material3.SnackbarResult.ActionPerformed) mttyd.rewind.undo(name, undo)
+        }
     }
     val working by mttyd.working.collectAsState()
     val list = state.uiScroll.list
@@ -327,6 +363,17 @@ fun UiChat(
                     UiButton("Not Now", Modifier.weight(1f)) { updateHidden = true }
                 }
             } } }
+            // The step limit stopped the turn: Go On sends a message, and a tap counts once.
+            val paused = session?.paused ?: 0
+            var wentOn by remember(name, paused) { mutableStateOf(false) }
+            var shownPaused by remember { mutableStateOf(paused) }
+            if (paused > 0) shownPaused = paused
+            UiReveal(paused > 0 && session?.busy != true && !wentOn) {
+                Row(Modifier.fillMaxWidth().clip(cardShape).background(p.group, cardShape).border(1.dp, cardBorder, cardShape).padding(UiTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+                    Text("Paused after $shownPaused steps", Modifier.weight(1f), style = UiTokens.subhead, color = p.label)
+                    UiButton("Go On", prominent = true, small = true) { wentOn = true; pinned = true; mttyd.sendMessage(GO_ON, emptyList(), GO_ON) }
+                }
+            }
             // The card keeps its last content while it slides out.
             var lastPrompt by remember { mutableStateOf<Prompt?>(null) }
             if (session?.prompt != null) lastPrompt = session.prompt

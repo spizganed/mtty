@@ -51,6 +51,11 @@ internal object UiIcons {
     /** About. */
     val Info: ImageVector by lazy { lines("Info", "M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0z", "M12 11.5V16M12 8.2h.01") }
 
+    /** Back in time: files as they were. */
+    val Rewind: ImageVector by lazy { lines("Rewind", "M5 12a7.5 7.5 0 1 0 2.5-5.6", "M7 2.8V7h4.2", "M12.5 8.5V12l2.5 1.8") }
+    /** A new way from here: a chat that starts at a message. */
+    val Branch: ImageVector by lazy { lines("Branch", "M7 20V4", "M7 15c0-4 10-2.5 10-8", "M13.5 9L17 5.5 20.5 9") }
+
     private fun lines(name: String, vararg paths: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
         paths.forEach { addPath(addPathNodes(it), stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) }
     }.build()

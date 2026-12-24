@@ -10,7 +10,7 @@ mod agy;
 pub(crate) mod claude;
 mod commands;
 mod install;
-mod keys;
+pub(crate) mod keys;
 mod modellist;
 mod models;
 mod notes;

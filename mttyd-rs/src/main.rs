@@ -4,6 +4,7 @@
 mod acp_bridge;
 mod agents;
 mod chat;
+mod checkpoints;
 mod cli;
 mod delegates;
 mod fastnode;
@@ -405,6 +406,7 @@ fn queue_of(t: &str) -> &'static str {
         "workspace-find" => "find",
         "storage-clean" | "storage-delete" => "storage",
         "open" | "cat" | "save" => "files",
+        "rewind-look" | "rewind" => "rewind",
         _ => "chat",
     }
 }
@@ -747,7 +749,7 @@ fn list_shape(all: &[Value]) -> String {
     let mut rows: Vec<String> = all
         .iter()
         .map(|s| {
-            json!([s["name"], s["window"], s["title"], s["busy"], s["ready"], s["prompt"]["id"], s["prompt"]["question"], s["login"].is_null(), s["limit"].is_null(), s["helpers"], s["failed"], s["external"].is_null(), s["chat"], s["mode"]]).to_string()
+            json!([s["name"], s["window"], s["title"], s["busy"], s["ready"], s["prompt"]["id"], s["prompt"]["question"], s["login"].is_null(), s["limit"].is_null(), s["helpers"], s["failed"], s["paused"], s["external"].is_null(), s["chat"], s["mode"]]).to_string()
         })
         .collect();
     rows.sort();
@@ -853,10 +855,28 @@ async fn upgrade(State(hub): State<Arc<Hub>>, headers: HeaderMap, Query(q): Quer
     ws.max_message_size(64 << 20).on_upgrade(move |s| link(hub, s))
 }
 
+/// The daemon starts only with no argument at all: a mistyped option must not start one on the real files. Ok: the version to
+/// print (`--version`). Err: an argument that mttyd does not know. The commands went to [cli::which] before.
+fn no_start(argv: &[String]) -> Option<Result<String, String>> {
+    let arg = argv.get(1)?;
+    Some(if arg == "--version" { Ok(format!("mttyd {}", include_str!("../../VERSION").trim())) } else { Err(format!("mttyd: unknown option {arg}. With no option the daemon starts.")) })
+}
+
 fn main() -> Result<()> {
     let argv: Vec<String> = std::env::args().collect();
     if let Some((name, args)) = cli::which(&argv) {
         std::process::exit(cli::run(&name, &args));
+    }
+    match no_start(&argv) {
+        Some(Ok(version)) => {
+            println!("{version}");
+            return Ok(());
+        }
+        Some(Err(e)) => {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+        None => {}
     }
     tokio::runtime::Builder::new_multi_thread()
         // Few threads: each keeps its own caches (allocator, regex), and the phone has little memory.
@@ -1116,6 +1136,23 @@ mod tests {
             assert_eq!(next_json(&mut rx).await, json!({ "t": "wake", "busy": busy }));
         }
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn only_a_start_with_no_argument_is_a_daemon() {
+        let argv = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let plain = argv(&["/opt/mtty/mttyd/mttyd"]);
+        assert!(cli::which(&plain).is_none() && no_start(&plain).is_none());
+        assert!(no_start(&argv(&["mttyd", "--version"])).unwrap().unwrap().starts_with("mttyd "));
+        for a in ["--help", "-v", "--port=1", "--", ""] {
+            let a = argv(&["mttyd", a]);
+            let refused = match cli::which(&a) {
+                Some((n, args)) => cli::run(&n, &args) == 2,
+                None => no_start(&a).unwrap().is_err(),
+            };
+            assert!(refused, "{a:?}");
+        }
+        assert_eq!(cli::which(&argv(&["mttyd", "nonsense"])).map(|(n, a)| cli::run(&n, &a)), Some(2));
     }
 
     #[test]

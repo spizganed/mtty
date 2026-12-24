@@ -205,7 +205,7 @@ async fn look(hub: &Arc<Hub>, fresh: bool) -> bool {
             }
         }
         // The durable maps of sessions that no longer run go too.
-        for map in ["firstMessages", "lastSent", "lastFiles", "limitWaits", "limitWaitUnknown", "limitDeclined", "limitModes", "limitDismissed", "limitRetries", "answered"] {
+        for map in ["firstMessages", "lastSent", "lastFiles", "limitWaits", "limitWaitUnknown", "limitDeclined", "limitModes", "limitDismissed", "limitRetries", "answered", "rewound"] {
             let stale: Vec<String> = g.durable.maps.get(map).map(|m| m.keys().filter(|k| !names.contains(k.split('.').next().unwrap_or(""))).cloned().collect()).unwrap_or_default();
             for k in stale {
                 g.durable.delete(map, &k);
@@ -216,7 +216,7 @@ async fn look(hub: &Arc<Hub>, fresh: bool) -> bool {
             let name = s["name"].as_str().unwrap_or("").to_string();
             let window = s["window"].as_str().unwrap_or("shell").to_string();
             let path = s["path"].as_str().unwrap_or("").to_string();
-            let was = g.seen.get(&name).cloned().unwrap_or(Seen { events: -1, prompt: String::new(), busy: false, turns: -1 });
+            let was = g.seen.get(&name).cloned().unwrap_or(Seen { events: -1, prompt: String::new(), busy: false, turns: -1, paused: false });
             let events = events_size(&g, &name, &window);
             let prompt = if s["prompt"].is_object() { json!([s["prompt"]["id"], s["prompt"]["question"], s["prompt"]["options"]]).to_string() } else { String::new() };
             let claude = kinds::is_claude(&conf, &window);
@@ -261,6 +261,12 @@ async fn look(hub: &Arc<Hub>, fresh: bool) -> bool {
                 }
                 g.alert(&clients, alert);
             }
+            // The step limit stopped the turn: the chat waits for the user, unless a queued message goes on with it.
+            let paused = s["paused"].as_u64();
+            if let Some(n) = paused.filter(|_| !was.paused && was.events >= 0 && !g.queues.get(&name).is_some_and(|q| q.iter().any(|x| !truthy(x.get("failed"))))) {
+                let base = path.rsplit('/').next().unwrap_or(&path);
+                g.alert(&clients, json!({ "session": name, "kind": "waiting", "title": format!("Paused after {n} steps"), "text": format!("{window} waits in {base}") }));
+            }
             // The messages that the user sent during a turn go in when the agent is idle: at the end of the turn, and at any
             // later look if one is still there.
             if g.restored.contains(&name) && truthy(s.get("ready")) && !truthy(s.get("busy")) && !truthy(s.get("prompt")) {
@@ -272,7 +278,7 @@ async fn look(hub: &Arc<Hub>, fresh: bool) -> bool {
             }
             let hl = if truthy(s.get("headless")) { Some(sf.clone()) } else { None };
             super::claude_queue_check(&mut g, &name, hl.as_deref());
-            g.seen.insert(name, Seen { events, prompt, busy: truthy(s.get("busy")), turns });
+            g.seen.insert(name, Seen { events, prompt, busy: truthy(s.get("busy")), turns, paused: paused.is_some() });
         }
         g.durable.flush();
     }
@@ -306,6 +312,48 @@ async fn look(hub: &Arc<Hub>, fresh: bool) -> bool {
         drain_queue(hub.clone(), name);
     }
     all.iter().any(|s| s["busy"] == json!(true))
+}
+
+/// Stops each turn that reached the step limit, as the Stop button does, once for each turn. The stream says when it ended
+/// (`StreamState::paused`).
+async fn pause_long_turns(hub: &Arc<Hub>) {
+    let (limit, busy) = {
+        let g = lock(hub);
+        let limit = g.step_limit();
+        if limit == 0 {
+            return;
+        }
+        let busy: Vec<_> = g.rows.iter().map(|(name, row)| (g.status_file(name, &row.window), row.window.clone())).filter(|(sf, _)| g.runs.get(sf).is_some_and(|r| r.parser.state.busy)).collect();
+        (limit, busy)
+    };
+    for (sf, window) in busy {
+        let (h, f) = (hub.clone(), sf.clone());
+        let _ = tokio::task::spawn_blocking(move || super::sync_run(&h, &f)).await;
+        if !lock(hub).runs.get_mut(&sf).is_some_and(|r| pause_due(r, limit)) {
+            continue;
+        }
+        // Its own task: a write to an agent that does not read takes up to 30 s.
+        let hub = hub.clone();
+        tokio::spawn(async move {
+            if let Err(e) = super::handle::stop_turn(&hub, &sf, &window, &format!("{}{limit}-", super::headless::STOP_STEPS)).await {
+                crate::util::log_error(&hub.cfg.conf, "step limit: the stop did not go in", &e.to_string());
+                if let Some(r) = lock(&hub).runs.get_mut(&sf) {
+                    r.pause_asked = None;
+                }
+            }
+            hub.poke();
+        });
+    }
+}
+
+/// Whether the turn of `r` must stop now. True once for each turn.
+fn pause_due(r: &mut super::Run, limit: u64) -> bool {
+    let turn = super::handle::busy_turn(r);
+    if turn.is_none() || (r.parser.state.steps.len() as u64) < limit || r.pause_asked == turn {
+        return false;
+    }
+    r.pause_asked = turn;
+    true
 }
 
 /// Extracts the last `max_turns` (role, text) entries from a JSONL transcript or stream file.
@@ -546,6 +594,7 @@ pub async fn run(hub: Arc<Hub>) {
             last_look = now;
             busy = look(&hub, grew).await;
         }
+        pause_long_turns(&hub).await;
         if now - last_wait >= 30_000 {
             last_wait = now;
             limit_waits(&hub).await;
@@ -579,6 +628,30 @@ mod tests {
         std::fs::write(&f, [lines[1].to_string(), ended.to_string()].join("\n")).unwrap();
         assert_eq!(claude_turn_origin(&f).as_deref(), Some("task-done"));
         let _ = std::fs::remove_file(f);
+    }
+
+    #[test]
+    fn a_turn_at_the_step_limit_stops_once() {
+        let d = crate::settings::common::temp_dir("step-limit");
+        let sf = d.join("s.codex.json");
+        std::fs::write(super::side(&sf, "headless"), "{}").unwrap();
+        let hub = Hub::for_test(&d);
+        let mut g = lock(&hub);
+        assert_eq!(g.step_limit(), 0, "off by default");
+        let r = g.run_for(&sf).unwrap();
+        r.mark_sent();
+        let call = |r: &mut super::super::Run, id: &str| drop(r.parser.feed(&json!({ "type": "system", "subtype": "tool_started", "tool_use_id": id }).to_string(), &mut |_| vec![]));
+        call(r, "a");
+        assert!(!pause_due(r, 2));
+        call(r, "b");
+        assert!(pause_due(r, 2) && !pause_due(r, 2));
+        r.parser.feed(&json!({ "type": "result" }).to_string(), &mut |_| vec![]);
+        assert!(!pause_due(r, 2));
+        r.mark_sent();
+        call(r, "c");
+        assert!(!pause_due(r, 2), "a new turn counts from 0");
+        drop(g);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

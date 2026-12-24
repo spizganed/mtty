@@ -9,6 +9,7 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -202,6 +203,23 @@ private fun NotificationSettings(launch: LaunchPrefs, mttyd: Mttyd) {
     }
 }
 
+private val STEP_LIMITS = listOf(0 to "Off", 50 to "50", 100 to "100", 200 to "200")
+
+/** The two rules that mttyd keeps for every chat: the file checkpoints and the step limit. */
+@Composable
+private fun ChatSafetyRows(mttyd: Mttyd) {
+    val prefs by mttyd.rewind.prefs.collectAsState()
+    LaunchedEffect(Unit) { mttyd.rewind.askPrefs() }
+    val now = prefs ?: return
+    UiGroup(header = "While an agent works", footer = "Checkpoints work in projects with git. They stay on this phone for 14 days.") {
+        row { UiToggleRow("File checkpoints", "Keeps the files as they were before each message, so you can set them back.", now.checkpoints, icon = UiIcons.Rewind) { mttyd.rewind.setCheckpoints(it) } }
+        row {
+            UiChoiceRow("Pause after many steps", UiIcons.Clock, STEP_LIMITS.map { it.second }, STEP_LIMITS.firstOrNull { it.first == now.stepLimit }?.second,
+                detail = "One turn stops after this many steps and waits for you.") { label -> mttyd.rewind.setStepLimit(STEP_LIMITS.first { it.second == label }.first) }
+        }
+    }
+}
+
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Appearance("Look", UiIcons.Look), Agents("Agents and accounts", UiIcons.Helper), 
@@ -212,7 +230,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Linux("Linux systems", UiIcons.Layers), Permissions("Phone access", UiIcons.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
     ChildLimit("Child process limit", Icons.Rounded.AccountTree), Schedules("Scheduled chats", UiIcons.Clock),
     MttySync("mtty sync", Icons.Rounded.Sync), Adb("Always-on ADB", Icons.Rounded.Adb), AllAccounts("Accounts", Icons.Rounded.Key), Agent("Agent", UiIcons.Helper),
-    Skills("Skills", Icons.Rounded.AutoAwesome), Skill("Skill", Icons.Rounded.AutoAwesome), ErrorLogs("Errors and logs", UiIcons.Warning),
+    Skills("Skills", Icons.Rounded.AutoAwesome), Skill("Skill", Icons.Rounded.AutoAwesome), ErrorLogs("Errors and logs", UiIcons.Warning), SelfCheck("Check mtty", Icons.Rounded.CheckCircle),
     Mcp("MCP servers", UiIcons.Servers), McpServer("MCP server", UiIcons.Servers), AgentConfig("CLI settings", UiIcons.Settings),
     ChatsHub("Chats and alerts", UiIcons.Chats), FilesHub("Files and backup", UiIcons.Folder), RemoteHub("Servers and remote access", UiIcons.Servers),
     Advanced("Advanced", UiIcons.Tools), Space("Free up space", Icons.Rounded.DeleteSweep),
@@ -331,7 +349,12 @@ fun SettingsScreen(
         add(entry(SettingsPage.Advanced, SettingsPage.Linux, "Linux system", "The system behind the agents", "ubuntu debian fedora arch distro", system?.label?.substringBefore(' ')))
         add(entry(SettingsPage.Advanced, SettingsPage.Tools, "Developer tools", "Build and test Android apps", "sdk agentadb module"))
         if (adbModule) add(entry(SettingsPage.Advanced, SettingsPage.Adb, "Always-on ADB", "Agents can install and test apps here", "debug wireless"))
+        add(entry(SettingsPage.Advanced, SettingsPage.SelfCheck, "Check mtty", "One tap finds what is wrong", "doctor health test repair broken slow problem"))
         add(entry(SettingsPage.Advanced, SettingsPage.ErrorLogs, "Errors and logs", "Something wrong? Look here, or send a report", "crash bug report problem"))
+    }
+    // Two settings that sit on the Chats and alerts page itself ([ChatSafetyRows]): the search finds them.
+    val safety = listOf("File checkpoints" to "undo rewind restore files git", "Pause after many steps" to "limit stop turn tool calls").map { (title, words) ->
+        SettingsEntry(SettingsPage.ChatsHub, title, "In Chats and alerts", SettingsPage.ChatsHub.icon, words) { forward = true; page = SettingsPage.ChatsHub }
     }
     val entryRows: @Composable (SettingsPage) -> Unit = { g ->
         UiGroup { entries.filter { it.group == g }.forEach { e -> row { UiRow(e.title, e.detail, icon = e.icon, value = e.value, chevron = true, detailLines = 1, onClick = e.open) } } }
@@ -373,7 +396,7 @@ fun SettingsScreen(
             when (shown) {
                 null -> {
                     UiSearchField(query, { query = it }, Modifier.padding(top = 8.dp, bottom = UiTokens.gap), placeholder = "Search settings")
-                    val found = query.trim().takeIf { it.isNotEmpty() }?.let { q -> entries.filter { e -> listOf(e.title, e.detail, e.words, e.group.title).any { it.contains(q, ignoreCase = true) } } }
+                    val found = query.trim().takeIf { it.isNotEmpty() }?.let { q -> (entries + safety).filter { e -> listOf(e.title, e.detail, e.words, e.group.title).any { it.contains(q, ignoreCase = true) } } }
                     if (found != null) {
                         if (found.isEmpty()) UiNote("No setting matches.")
                         else UiGroup { found.forEach { e -> row { UiRow(e.title, e.detail, icon = e.icon, value = e.value, chevron = true, detailLines = 1, onClick = e.open) } } }
@@ -399,7 +422,7 @@ fun SettingsScreen(
                 }
                 SettingsPage.ChatsHub, SettingsPage.RemoteHub -> {
                     entryRows(shown)
-                    if (shown == SettingsPage.RemoteHub) AskAgentRows("Tailscale", "SSH in both ways")
+                    if (shown == SettingsPage.RemoteHub) AskAgentRows("Tailscale", "SSH in both ways") else ChatSafetyRows(mttyd)
                 }
                 SettingsPage.FilesHub -> {
                     entryRows(shown)
@@ -507,6 +530,7 @@ fun SettingsScreen(
                 SettingsPage.Tunnel -> TunnelSettings()
                 SettingsPage.Desktop -> DesktopSettings()
                 SettingsPage.Tools -> ToolsSettings()
+                SettingsPage.SelfCheck -> SelfCheckPage(mttyd) { to -> pageOf(to)?.let { openFrom(SettingsPage.SelfCheck, it) } }
                 SettingsPage.ErrorLogs -> Unit // LogsScreen draws its own frame
             }
         }

@@ -16,8 +16,10 @@ pub(crate) mod phone;
 #[allow(dead_code)]
 mod procs;
 pub(crate) mod projecticon;
+mod providers;
 mod relay;
 mod schedules;
+mod selfcheck;
 #[allow(dead_code)]
 mod skills;
 mod storage;
@@ -213,7 +215,7 @@ fn split_line(p: &str) -> (String, Option<u64>) {
 
 /// Messages: svc, api, run (relays), schedules, schedule-*, skills, skill-*, mcp, agent_config,
 /// projects, project-*, repos, workspace-*, branches, branch-use, storage-*, tmp-clean*, tools-info, cat, save, open,
-/// system, system-update, shells.
+/// system, system-update, shells, providers, provider-*, self-check.
 pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
     let hub = l.hub.clone();
     let home = hub.cfg.home.clone();
@@ -240,6 +242,18 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
             let h = hub.clone();
             background(l, id, async move { run_schedule(&h, &s).await });
         }
+        // The user's own providers: files and the network, beside the queue.
+        "providers" | "provider-save" | "provider-remove" | "provider-models" | "provider-test" => {
+            let (h, reply, t, m) = (hub.clone(), sender_reply(&l.tx), t.to_string(), m.clone());
+            tokio::task::spawn_blocking(move || {
+                let r = providers::request(&h.cfg, &t, &m);
+                if r.get("saved").is_some() || t == "provider-remove" {
+                    h.agents.caches.lock_ok().clear_memo(); // the model lists change
+                }
+                reply(r);
+            });
+        }
+        "self-check" => selfcheck::run(hub.clone(), l.tx.clone()),
         // Skills
         "skills" => l.reply(skills::skills_reply(&home, &jstr(m.get("harness").unwrap_or(&Value::Null)))),
         "skill-text" => {

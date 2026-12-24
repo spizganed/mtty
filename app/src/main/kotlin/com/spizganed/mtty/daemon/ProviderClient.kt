@@ -1,0 +1,54 @@
+package com.spizganed.mtty.daemon
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** A provider of the user. The key itself never comes back: only [keySet] and its last 4 characters. */
+data class OwnProvider(val id: String, val name: String, val baseUrl: String, val models: List<String>, val agents: List<String>, val keySet: Boolean, val last4: String?)
+
+/** The answer to `providers`, `provider-save` ([saved]) and `provider-remove`. */
+data class ProviderList(val list: List<OwnProvider>, val op: String, val saved: String?, val error: String?)
+
+data class ProviderModels(val models: List<String>, val error: String?)
+
+data class ProviderTest(val ok: Boolean, val text: String)
+
+private fun JSONArray?.strings() = if (this == null) emptyList() else List(length()) { getString(it) }
+private fun JSONObject.str(k: String) = if (isNull(k)) null else optString(k).ifEmpty { null }
+
+/** The user's own OpenAI-compatible providers (docs/PROTOCOL.md, `providers`). A null answer: still waiting. */
+class ProviderClient(private val mttyd: Mttyd) {
+    val list = MutableStateFlow<ProviderList?>(null)
+    val models = MutableStateFlow<ProviderModels?>(null)
+    val test = MutableStateFlow<ProviderTest?>(null)
+
+    fun load() = mttyd.send("providers")
+    /** [key] empty keeps the saved one. */
+    fun save(id: String, name: String, baseUrl: String, key: String, models: List<String>) {
+        list.value = null
+        mttyd.send("provider-save", "id" to id, "name" to name, "baseUrl" to baseUrl, "key" to key, "models" to JSONArray(models))
+    }
+    fun remove(id: String) { list.value = null; mttyd.send("provider-remove", "id" to id) }
+    fun fetchModels(id: String, baseUrl: String, key: String) { models.value = null; mttyd.send("provider-models", "id" to id, "baseUrl" to baseUrl, "key" to key) }
+    fun test(id: String, baseUrl: String, key: String, model: String) { test.value = null; mttyd.send("provider-test", "id" to id, "baseUrl" to baseUrl, "key" to key, "model" to model) }
+
+    fun handle(type: String, m: JSONObject): Boolean {
+        when (type) {
+            "providers" -> {
+                val a = m.getJSONArray("list")
+                list.value = ProviderList(
+                    List(a.length()) { i ->
+                        val o = a.getJSONObject(i)
+                        OwnProvider(o.getString("id"), o.optString("name"), o.optString("baseUrl"), o.optJSONArray("models").strings(), o.optJSONArray("agents").strings(), o.optBoolean("keySet"), o.str("last4"))
+                    },
+                    m.optString("op"), m.str("saved"), m.str("error"),
+                )
+            }
+            "provider-models" -> models.value = ProviderModels(m.optJSONArray("models").strings(), m.str("error"))
+            "provider-test" -> test.value = ProviderTest(m.optBoolean("ok"), m.optString("text"))
+            else -> return false
+        }
+        return true
+    }
+}

@@ -51,11 +51,31 @@ pub(super) async fn pipe_ready(hub: &Hub, sf: &Path) -> bool {
     }
 }
 
-pub(super) fn mark_sent(hub: &Hub, sf: &Path, session: &str, text: &str) {
-    mark_sent_inner(hub, sf, session, text, true);
+/// Hands one message to the agent of a chat-only run: `full` is what goes in, `text` the words of the user. `own`: a message of
+/// the user, not a note of mttyd. A message of the user gets a checkpoint of the files before it, and the first one after a
+/// rewind tells the agent of it.
+#[allow(clippy::too_many_arguments)]
+async fn hand_over(hub: &Arc<Hub>, session: &str, sf: &Path, text: &str, full: &str, images: &[headless::Image], uuid: Option<&str>, own: bool) -> Result<()> {
+    if !pipe_ready(hub, sf).await {
+        bail!(fifo::GONE);
+    }
+    // Until the message is in: no rewind starts meanwhile.
+    let _gate = crate::checkpoints::before(hub, session, sf, text, own).await;
+    // A slash command takes all text after it as its arguments: the note waits for the next message.
+    let rewound = if own && !text.trim_start().starts_with('/') { lock(hub).durable.get("rewound", session).cloned() } else { None };
+    let full = if rewound.is_some() { crate::checkpoints::with_note(full) } else { full.to_string() };
+    headless_write(hub, sf, &user_message(&full, images, uuid)).await?;
+    // Busy only after a good write: a write that fails leaves no turn that waits for ever.
+    mark_sent(hub, sf, session, text, own);
+    if rewound.is_some() {
+        let mut g = lock(hub);
+        g.durable.delete("rewound", session);
+        g.durable.flush();
+    }
+    Ok(())
 }
 
-fn mark_sent_inner(hub: &Hub, sf: &Path, session: &str, text: &str, record_last_sent: bool) {
+fn mark_sent(hub: &Hub, sf: &Path, session: &str, text: &str, record_last_sent: bool) {
     let mut g = lock(hub);
     if let Some(r) = g.runs.get_mut(sf) {
         r.mark_sent();
@@ -110,13 +130,7 @@ async fn send_text_inner(hub: &Arc<Hub>, session: &str, text: &str, uuid: Option
             lock(hub).cids.cancel_text(session, text);
             return Ok(());
         }
-        // Busy only after a good write: a write that fails leaves no turn that waits for ever.
-        if !pipe_ready(hub, &sf).await {
-            bail!(fifo::GONE);
-        }
-        headless_write(hub, &sf, &user_message(text, &[], uuid)).await?;
-        mark_sent_inner(hub, &sf, session, text, record_last_sent);
-        return Ok(());
+        return hand_over(hub, session, &sf, text, text, &[], uuid, record_last_sent).await;
     }
     // An empty text (an image with no words) has no paste: only the Return goes.
     if !text.is_empty() {
@@ -322,12 +336,7 @@ pub(super) async fn send_with_images(hub: &Arc<Hub>, session: &str, hl: Option<P
                 vec![]
             }
         };
-        if !pipe_ready(hub, &sf).await {
-            bail!(fifo::GONE);
-        }
-        headless_write(hub, &sf, &user_message(&joined(&names), &blocks, uuid)).await?;
-        mark_sent(hub, &sf, session, text);
-        return Ok(());
+        return hand_over(hub, session, &sf, text, &joined(&names), &blocks, uuid, true).await;
     }
     // A terminal: Claude Code takes a pasted image path; Codex, OpenCode and the rest take @path words.
     let paste = matches!(kind, "claude" | "codex" | "opencode");

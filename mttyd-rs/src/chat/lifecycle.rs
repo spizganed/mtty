@@ -105,7 +105,8 @@ pub async fn decorate(hub: &Arc<Hub>, row: &mut Map<String, Value>, host: &Value
         row.insert("cronTools".into(), json!(cron_tools(st, now_ms())));
         // The helpers that work on after the turn (its own subagents and the other agents it handed a task to), and a last turn that ended with an error (a limit has its own card).
         row.insert("helpers".into(), json!(st.agents.len() + crate::delegates::running(&name)));
-        row.insert("failed".into(), json!(!st.busy && st.error.is_some() && limit.is_none()));
+        row.insert("failed".into(), json!(!st.busy && st.error.is_some() && limit.is_none() && st.paused().is_none()));
+        row.insert("paused".into(), json!(st.paused()));
         row.insert("prompt".into(), prompt);
         // A bridge that signs its agent in over ACP names the link of the sign-in page.
         let login = st.auth.as_ref().map(|(url, _)| {

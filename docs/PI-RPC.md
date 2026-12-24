@@ -18,6 +18,8 @@ pi writes JSON records, one for each line. Only LF ends a record: JSON allows U+
 | `message_update` `text_delta`, `thinking_delta` | `content_block_delta` (the live text) |
 | `message_update` `text_start`, `thinking_start`, `toolcall_start` | `content_block_start` (a new block) |
 | `message_end` of an assistant message | `assistant` with no content and the usage (the live block ends; the file has the message) |
+| each `toolCall` of that message | `system` `tool_started` (the step count, and no silence line while a tool runs) |
+| `message_end` of a `toolResult` | `system` `tool_ended` |
 | `thinking_level_changed` | `system` `status` with `effort` |
 | `agent_settled` | `result`: the cost of the run, `stop_reason: cancelled` after an abort, the error of a failed message |
 

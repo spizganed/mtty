@@ -32,7 +32,7 @@
 ## Quick Start
 
 1.  **Install the APK** from [Releases](../../releases).
-2.  **Answer the setup guide**, one question a page. Linux installs in the background (Ubuntu 26.04 LTS by default).
+2.  **Pick an agent in the setup guide** (4 pages). Linux installs in the background (Ubuntu 26.04 LTS by default).
     *   Pick your look and how much agents ask before they act.
     *   Grant notification and battery permissions so `mttyd` stays alive with the screen off.
     *   Install your first coding agent CLI. Sign in when its first chat starts.

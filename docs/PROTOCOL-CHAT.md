@@ -30,3 +30,19 @@ A queued message keeps its files. The agent gets its own input (the `attach` par
 - Chat only: `claude -p` gets an image block with the bytes. An ACP agent (Codex and OpenCode too) gets an image block when its `promptCapabilities.image` is true, else a `resource_link`. pi and Oh My Pi get base64 images in the RPC `prompt`.
 - Other files are `@path` words. An ACP agent with `promptCapabilities.embeddedContext` (Antigravity, Grok) also gets the text of each such file as a `resource` block (text files up to 256 KB); the other ACP agents get a `resource_link`.
 
+
+## File checkpoints
+
+Before a message of the user goes to an idle chat-only agent, mttyd keeps the files of the project (`checkpoints.rs`). The project is a folder in a git repo of the user.
+
+- mttyd sends `checkpoints` `{ session, items: { "<user item id>": "<checkpoint id>" } }`: the messages of the chat on screen that have one. It comes again on each change and replaces the one before.
+- `rewind-look` `{ session, id }` replies `rewind-look` `{ session, id, now, back, change, gone }`: what a rewind to that checkpoint does. Each of the three is `{ count, names }` with at most 200 names. `now` names the files as they are.
+- `rewind` `{ session, id, now? }` sets the files back and replies `rewound` `{ session, undo, count }`. With `now` it refuses when the files changed after the look. `undo` is the checkpoint of the files before the rewind: `rewind` with that id is Undo.
+- An error comes in the same message type as the request, with `error`: an agent works in the folder, the checkpoint is gone, or a file is in the way.
+
+The next message to the agent carries a `<system-reminder>` that the files were set back. The chat items leave it out.
+
+## Chat settings
+
+`chat-prefs` `{ checkpoints?, stepLimit? }` sets what it names and replies `chat-prefs` `{ checkpoints, stepLimit }`. mttyd keeps them in `~/.config/mtty/chat-prefs.json`. `checkpoints` is on when it was never set. `checkpoints: true` after `false` also gives the projects where checkpoints were too slow a new try.
+With `stepLimit` over 0, mttyd stops a turn at that many tool calls of the agent itself. The session then has `paused` (that number) until the next turn, and a `waiting` alert goes out.

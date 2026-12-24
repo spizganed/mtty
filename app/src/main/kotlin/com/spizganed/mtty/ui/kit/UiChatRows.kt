@@ -149,6 +149,9 @@ internal fun UiChatRows(
         settled.filterIsInstance<ChatItem.Tool>().filter { !toolRunning(it) }.mapNotNull { t -> serviceStep(t)?.let { it.second to t.key } }.toMap().entries.associate { (id, key) -> key to id }
     }
     val changes = remember(settled, busy) { turnChanges(settled, busy) }
+    // The messages with a checkpoint of the files before them.
+    val marks by mttyd.rewind.marks.collectAsState()
+    val rewinds = marks?.takeIf { it.first == name }?.second.orEmpty()
     // Read once for the list, not in each row: the queued message of each pending bubble.
     val queue by mttyd.queue.collectAsState()
     val queuedFor = remember(queue, items) {
@@ -241,7 +244,7 @@ internal fun UiChatRows(
                     }
                 } else Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) { UiChatItem(
                     item, p, mttyd, held = pendingApproval && item.key == lastTool, popped = popped, reaction = reactions[item.key], images = bubbleImages[item.key].orEmpty(),
-                    queuedNow = queuedFor[item.key],
+                    queuedNow = queuedFor[item.key], canRewind = item is ChatItem.User && item.id in rewinds,
                     thinkingLive = busy && item.id == items.lastOrNull()?.id,
                 )
                 serviceSteps[item.key]?.let { ServiceStepActions(it) }
@@ -331,7 +334,7 @@ private const val QUIET_S = 60L
 @Composable
 internal fun UiChatItem(
     item: ChatItem, p: UiTokens.Palette, mttyd: Mttyd, held: Boolean = false, popped: Boolean = false, reaction: String? = null, images: List<String> = emptyList(),
-    queuedNow: Queued? = null, thinkingLive: Boolean = false,
+    queuedNow: Queued? = null, thinkingLive: Boolean = false, canRewind: Boolean = false,
 ) {
     CountRedraws("UiChatItem")
     when (item) {
@@ -376,7 +379,7 @@ internal fun UiChatItem(
             // The reaction of the agent leads this line: it covers no text and moves nothing when it comes.
             Row(Modifier.padding(top = 2.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (reaction != null) ReactionMark(reaction, reactionKey(item.key), p)
-                if (text.isNotBlank() && !failed && queuedNow == null) MessageActions(text, md = false, "Copy your message")
+                if (text.isNotBlank() && !failed && queuedNow == null) MessageActions(text, md = false, "Copy your message", item.id.takeIf { !it.startsWith(PENDING) }, rewind = canRewind)
                 Icon(
                     when { failed -> Icons.Rounded.ErrorOutline; sending -> UiIcons.Clock; else -> Icons.Rounded.Done },
                     null, Modifier.size(12.dp), tint = if (failed) error else p.secondary,
@@ -425,7 +428,7 @@ internal fun UiChatItem(
             } }
             // The copy button and the time, under a finished reply.
             if (item.id != "live") Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                MessageActions(body, md = true, "Copy the reply")
+                MessageActions(body, md = true, "Copy the reply", item.id)
                 item.ts?.let { Text(formatTime(it), style = UiTokens.caption1, color = p.secondary) }
             }
         }

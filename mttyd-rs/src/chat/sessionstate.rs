@@ -78,6 +78,7 @@ pub struct Seen {
     pub prompt: String,
     pub busy: bool,
     pub turns: i64,
+    pub paused: bool,
 }
 
 /// True when the next message of the mttyd queue of a session must go in now. `q` is the queue, `s` the session row as

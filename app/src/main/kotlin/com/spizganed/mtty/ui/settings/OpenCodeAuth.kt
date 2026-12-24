@@ -69,6 +69,9 @@ fun OpenCodeAccounts(mttyd: Mttyd) {
     var signOut by rememberSaveable { mutableStateOf(false) }
     fun start(name: String, out: Boolean = false) { signOut = out; target = name }
     LaunchedEffect(Unit) { mttyd.ocAuth.listAccounts() }
+    // The form of an own provider takes the place of the page.
+    var form by androidx.compose.runtime.remember { mutableStateOf<Pair<OwnProvider?, Boolean>>(null to false) }
+    if (form.second) { ProviderForm(mttyd, form.first) { form = null to false; mttyd.providers.load() }; return }
 
     // The Settings page scrolls: this column does not.
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -107,6 +110,7 @@ fun OpenCodeAccounts(mttyd: Mttyd) {
                 }
             }
         }
+        OwnProviders(mttyd) { form = it to true }
     }
 }
 

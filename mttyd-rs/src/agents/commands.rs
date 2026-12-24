@@ -176,7 +176,7 @@ fn oc_budget(effort: &str) -> u32 {
         _ => 16000,
     }
 }
-static OC_MODEL_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_./-]{1,80}$").unwrap());
+static OC_MODEL_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9A-Za-z_./:-]{1,120}$").unwrap());
 static OC_RESUME_OK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^ses_[A-Za-z0-9]+$").unwrap());
 
 /// A short stable name for a config body: two windows with other models must not share one file.

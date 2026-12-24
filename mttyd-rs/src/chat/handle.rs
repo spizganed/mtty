@@ -115,13 +115,8 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
         }
         "stop" => match headless_of(&hub, &target).await {
             Some(sf) => {
-                let turn = lock(&hub).runs.get(&sf).and_then(busy_turn);
-                headless_write(&hub, &sf, &control_request(&format!("stop-{}", now_ms()), json!({ "subtype": "interrupt" }))).await?;
-                if let (Some(turn), Some((window, _))) = (turn, window_of(&hub, &target).await) {
-                    if kinds::is_claude(&hub.cfg.conf, &window) {
-                        schedule_claude_stop_confirm(hub.clone(), sf, turn, Duration::from_secs(10));
-                    }
-                }
+                let window = window_of(&hub, &target).await.map(|w| w.0).unwrap_or_default();
+                stop_turn(&hub, &sf, &window, "stop-").await?;
             }
             // A terminal window: Esc stops the turn of the agent.
             None => hub.host().await?.write(&target, b"\x1b").await?,
@@ -129,6 +124,34 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
         "answer" => {
             let id = m.get("id").and_then(Value::as_str).filter(|x| !x.is_empty());
             answer(&hub, &target, m.get("index").and_then(Value::as_u64).map(|i| i as usize), m.get("answers"), id).await?;
+        }
+        // The chat settings: the fields that are here change, the answer has all of them.
+        "chat-prefs" => {
+            let (prefs, again) = {
+                let mut g = lock(&hub);
+                let was = g.checkpoints_on();
+                let mut p = json!({ "checkpoints": was, "stepLimit": g.step_limit() });
+                if let Some(on) = m.get("checkpoints").filter(|v| v.is_boolean()) {
+                    p["checkpoints"] = on.clone();
+                }
+                if let Some(n) = m.get("stepLimit").filter(|v| v.is_u64()) {
+                    p["stepLimit"] = n.clone();
+                }
+                if m.get("checkpoints").is_some() || m.get("stepLimit").is_some() {
+                    write_atomic(&hub.cfg.conf.join("chat-prefs.json"), p.to_string().as_bytes())?;
+                    g.prefs = p.clone();
+                }
+                (p, !was && g.checkpoints_on())
+            };
+            if again {
+                crate::checkpoints::clear_off(&hub.cfg.home);
+            }
+            l.reply(json!({ "t": "chat-prefs", "checkpoints": prefs["checkpoints"], "stepLimit": prefs["stepLimit"] }));
+        }
+        "rewind-look" | "rewind" => {
+            let r = crate::checkpoints::handle(&hub, &target, m).await;
+            // The app waits for this answer: an error names what it belongs to.
+            l.reply(r.unwrap_or_else(|e| json!({ "t": t, "session": target, "id": m.get("id"), "error": e.to_string() })));
         }
         "set-subagent-timeout" => {
             let mins = m.get("minutes").and_then(Value::as_u64).unwrap_or(0);
@@ -323,12 +346,22 @@ fn fifo_has_reader(sf: &Path) -> bool {
 }
 
 /// What names the turn that runs now in a run.
-type Turn = ((u64, i64, i64), u64, u64, u64);
+pub(super) type Turn = ((u64, i64, i64), u64, u64, u64);
 
 /// The turn that runs now, or None when the run is idle.
-fn busy_turn(r: &Run) -> Option<Turn> {
+pub(super) fn busy_turn(r: &Run) -> Option<Turn> {
     let st = &r.parser.state;
     st.busy.then_some((r.mark, st.turns, st.sent_at, st.after_stop))
+}
+
+/// Stops the turn of a chat-only run. `id`: the start of the request id, it says who stops ([headless::STOP_STEPS]).
+pub(super) async fn stop_turn(hub: &Arc<Hub>, sf: &Path, window: &str, id: &str) -> Result<()> {
+    let turn = lock(hub).runs.get(sf).and_then(busy_turn);
+    headless_write(hub, sf, &control_request(&format!("{id}{}", now_ms()), json!({ "subtype": "interrupt" }))).await?;
+    if let Some(turn) = turn.filter(|_| kinds::is_claude(&hub.cfg.conf, window)) {
+        schedule_claude_stop_confirm(hub.clone(), sf.to_path_buf(), turn, Duration::from_secs(10));
+    }
+    Ok(())
 }
 
 /// After sending `interrupt` to headless Claude, confirm within `wait` (10s) that `turn` stopped; if the process is
@@ -360,6 +393,7 @@ fn schedule_claude_stop_confirm(hub: Arc<Hub>, sf: PathBuf, turn: Turn, wait: Du
                 let st = &mut r.parser.state;
                 st.busy = false;
                 st.running.clear();
+                st.steps.clear();
                 st.errors += 1;
                 st.error = Some("Stopped (Claude did not respond to interrupt)".into());
                 st.error_at = now_ms();

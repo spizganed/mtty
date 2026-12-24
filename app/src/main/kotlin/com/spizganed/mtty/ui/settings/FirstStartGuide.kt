@@ -3,6 +3,7 @@ import com.spizganed.mtty.*
 import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.daemon.*
 import com.spizganed.mtty.userland.*
+import com.spizganed.mtty.platform.*
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,14 +64,20 @@ private val GUIDE_NEEDS = mapOf(
     "pimono" to "You have an API key of any service.",
 )
 
+/** The agent for a user who has no plan and no key. */
+internal const val FREE_AGENT = "opencode"
+
 /** The step the guide stands on: it goes on there when Android stopped the app, and after the install of the Linux system. */
 private const val GUIDE_STEP = "first_start_guide_step"
 
-/** The pages of the guide, one question each. The pages up to [Keep] need no Linux system, so they run while it installs. */
-internal enum class GuideStep(val title: String) {
-    Hello("Welcome to mtty"), Experience("Have you used coding agents before?"), Look("Pick your look"), Ask("How much should it ask?"),
-    Keep("Keep it running"), Agent("Pick your agent"), Extras("Extras"), Ready("Ready"),
-}
+/** The agent that the user picked in the guide: it installs by itself when the Linux system is there. */
+private const val GUIDE_AGENT = "first_start_agent"
+
+/**
+ * The pages of the guide. The pages up to [Keep] need no Linux system, so they run while it installs. Everything else (look, detail, how
+ * much an agent asks) starts with a good default and has its place in Settings.
+ */
+internal enum class GuideStep(val title: String) { Hello("Welcome to mtty"), Agent("Pick your agent"), Keep("Keep it running"), SignIn("Sign in") }
 
 internal fun guideStep(prefs: android.content.SharedPreferences) = GuideStep.entries.firstOrNull { it.name == prefs.getString(GUIDE_STEP, null) } ?: GuideStep.Hello
 internal fun saveGuideStep(prefs: android.content.SharedPreferences, step: GuideStep) = prefs.edit().putString(GUIDE_STEP, step.name).apply()
@@ -105,20 +110,18 @@ internal fun FirstStartGuideAuto(mttyd: Mttyd) {
  * page before. Settings, Phone access opens it again from its second page: the Linux system is there already.
  */
 @Composable
-internal fun FirstStartGuide(mttyd: Mttyd, first: GuideStep = GuideStep.Experience, onDone: () -> Unit) {
+internal fun FirstStartGuide(mttyd: Mttyd, first: GuideStep = GuideStep.Agent, onDone: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
-    val from = first.coerceAtLeast(GuideStep.Experience)
+    val from = first.coerceAtLeast(GuideStep.Agent)
     var step by rememberSaveable { mutableStateOf(from) }
-    fun finish() { prefs.edit().putBoolean(FIRST_START_GUIDE_DONE, true).putBoolean("access.asked", true).remove(GUIDE_STEP).apply(); onDone() }
+    fun finish() { prefs.edit().putBoolean(FIRST_START_GUIDE_DONE, true).putBoolean("access.asked", true).remove(GUIDE_STEP).remove(GUIDE_AGENT).apply(); onDone() }
     fun go(to: GuideStep) { step = to; if (!prefs.getBoolean(FIRST_START_GUIDE_DONE, false)) saveGuideStep(prefs, to) }
     val back = { if (step > from) go(GuideStep.entries[step.ordinal - 1]) else finish() }
     BackHandler { back() }
-    GuideFrame(step, onBack = back, onSkip = ::finish, action = if (step == GuideStep.Ready) "Start" else "Next", onNext = { if (step == GuideStep.Ready) finish() else go(GuideStep.entries[step.ordinal + 1]) }) { s ->
+    GuideFrame(step, onBack = back, onSkip = ::finish, action = if (step == GuideStep.SignIn) "Start Chatting" else "Next", onNext = { if (step == GuideStep.SignIn) finish() else go(GuideStep.entries[step.ordinal + 1]) }) { s ->
         when (s) {
-            GuideStep.Agent -> GuideAgents(mttyd)
-            GuideStep.Extras -> GuideExtras()
-            GuideStep.Ready -> GuideReady(mttyd)
+            GuideStep.SignIn -> GuideSignIn(mttyd)
             else -> GuideQuestion(s)
         }
     }
@@ -138,7 +141,7 @@ internal fun GuideFrame(step: GuideStep, onBack: (() -> Unit)?, onSkip: (() -> U
         }
         AnimatedContent(step, Modifier.weight(1f), transitionSpec = { UiMotion.push(targetState > initialState, reduced) }, label = "guideStep") { s ->
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.margin)) {
-                if (s == GuideStep.Hello || s == GuideStep.Ready) Box(Modifier.fillMaxWidth().padding(top = Space.xxl, bottom = Space.lg), contentAlignment = Alignment.Center) { LogoHead(100, p.accent) }
+                if (s == GuideStep.Hello) Box(Modifier.fillMaxWidth().padding(top = Space.xxl, bottom = Space.lg), contentAlignment = Alignment.Center) { LogoHead(100, p.accent) }
                 Text(s.title, Modifier.padding(vertical = UiTokens.gap).semantics { heading() }, style = UiTokens.title2, color = p.label)
                 content(s)
             }
@@ -150,24 +153,18 @@ internal fun GuideFrame(step: GuideStep, onBack: (() -> Unit)?, onSkip: (() -> U
     }
 }
 
-/** The pages that need no Linux system. Each has a good answer picked already. */
+/** The pages that need no Linux system. */
 @Composable
 internal fun ColumnScope.GuideQuestion(step: GuideStep) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
     when (step) {
-        GuideStep.Experience -> UiGroup(footer = "This sets how much mtty shows. You can change it at any time in Settings, Look.") {
-            row { GuidePick("New to this", "mtty tells you what happened, in plain words.", AppTheme.detail == DetailLevel.Simple) { AppTheme.pickDetail(DetailLevel.Simple) } }
-            row { GuidePick("I know my way", "Every tool, command, timer and thought.", AppTheme.detail == DetailLevel.Detailed) { AppTheme.pickDetail(DetailLevel.Detailed) } }
-        }
-        GuideStep.Look -> GuideLook()
-        GuideStep.Ask -> {
-            val launch = remember { LaunchPrefs(prefs) }
-            val mode by launch.mode.collectAsState()
-            UiGroup(footer = "An agent can edit files and run commands. Claude Code can tell what is risky, and Antigravity can ask every time. Most other agents work without asking.") {
-                listOf("auto", "manual", "bypassPermissions").forEach { id ->
-                    row { GuidePick(PERMISSION_MODES.first { it.first == id }.second + if (id == "auto") " (recommended)" else "", PERMISSION_HELP[id].orEmpty(), mode == id) { launch.setMode(id) } }
-                }
+        GuideStep.Agent -> {
+            var picked by remember { mutableStateOf(prefs.getString(GUIDE_AGENT, null) ?: FREE_AGENT) }
+            // The pick on screen counts, also when the user taps nothing.
+            LaunchedEffect(picked) { prefs.edit().putString(GUIDE_AGENT, picked).apply() }
+            UiGroup(footer = "Pick by what you have. You can add more agents later in Settings, Agents and accounts.") {
+                GUIDE_AGENTS.forEach { id -> row { GuidePick(agentLabel(id), GUIDE_NEEDS[id].orEmpty(), picked == id, brandOfHarness(id)) { picked = id } } }
             }
         }
         GuideStep.Keep -> KeepAliveItems(access = false)
@@ -176,69 +173,51 @@ internal fun ColumnScope.GuideQuestion(step: GuideStep) {
 }
 
 @Composable
-private fun GuidePick(title: String, detail: String, on: Boolean, onClick: () -> Unit) {
+private fun GuidePick(title: String, detail: String, on: Boolean, brand: String?, onClick: () -> Unit) {
     val p = uiPaletteOf()
     val check by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, UiMotion.settle(), label = "pick")
-    UiRow(title, detail, copy = false, trailing = { Icon(Icons.Rounded.Check, if (on) "Picked" else null, Modifier.size(UiTokens.rowChevron).alpha(check), tint = p.accent) }, onClick = onClick)
+    UiRow(title, detail, copy = false, leading = brand?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, UiTokens.rowIcon) } }, trailing = { Icon(Icons.Rounded.Check, if (on) "Picked" else null, Modifier.size(UiTokens.rowChevron).alpha(check), tint = p.accent) }, onClick = onClick)
 }
 
-/** What is not needed to start. Each has its place in Settings, so nothing here has to be decided now. */
+/** The last page: the picked agent installs by itself, then one button signs in. The free agent needs none. */
 @Composable
-private fun ColumnScope.GuideExtras() {
-    KeepAliveItems(keep = false)
-    UiGroup(header = "Later, in Settings") {
-        row { UiRow("Backup", "One locked file with everything. In Files and backup.", icon = Icons.Rounded.Save, copy = false) }
-        row { UiRow("Remote access", "Reach this phone from your other devices.", icon = UiIcons.Tunnel, copy = false) }
-        row { UiRow("Desktop", "A Linux desktop on this phone. In Advanced.", icon = UiIcons.Desktop, copy = false) }
-    }
-}
-
-/** The last page checks what a first chat needs, and says what to do about what is missing. */
-@Composable
-private fun GuideReady(mttyd: Mttyd) {
+private fun GuideSignIn(mttyd: Mttyd) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
     val agents by mttyd.agentSetup.agents.collectAsState()
+    val tools by mttyd.agentSetup.tools.collectAsState()
     val p = uiPaletteOf()
-    val have = agents.filter { it.installed }
-    val working = agents.any { it.busy != null }
-    UiGroup(footer = if (have.isEmpty() && !working) null else "Type what you want on the next page, or tap one of the examples.") {
-        row { UiRow("The Linux system works", icon = Icons.Rounded.CheckCircle, copy = false) }
-        row {
-            when {
-                have.isNotEmpty() -> UiRow(have.joinToString(", ") { it.name }, "Sign in when the first chat starts.", icon = Icons.Rounded.CheckCircle, copy = false)
-                working -> UiRow("Your agent installs", "You can go on. It shows on the next page when it is ready.", copy = false, trailing = { UiSpinner() })
-                else -> UiRow("No agent yet", "Go back one or two pages and install one, or do it later in Settings, Agents and accounts.", icon = UiIcons.Helper, copy = false)
-            }
-        }
-    }
-}
-
-/** The main agents, each with Install, its progress, or "Installed". Sign-in happens in the first chat. */
-@Composable
-private fun GuideAgents(mttyd: Mttyd) {
-    val agents by mttyd.agentSetup.agents.collectAsState()
+    val id = remember { prefs.getString(GUIDE_AGENT, null) ?: FREE_AGENT }
+    val a = agents.firstOrNull { it.id == id }
+    var asked by rememberSaveable { mutableStateOf(false) }
+    var signing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents() }
-    val p = uiPaletteOf()
-    val shown = GUIDE_AGENTS.mapNotNull { id -> agents.firstOrNull { it.id == id } }
-    if (shown.isEmpty()) {
-        UiGroup { row { UiRow("Loading agents", detail = "This takes a moment after the install.", copy = false) } }
-        return
+    LaunchedEffect(a) {
+        if (a == null || a.busy != null) return@LaunchedEffect
+        if (a.installed) mttyd.agentSetup.refreshTools(fresh = true)
+        else if (!asked) { asked = true; mttyd.agentSetup.install(id) }
     }
-    UiGroup(footer = "Install the one you have a plan for. You can add more later in Settings, Agents and accounts.") {
-        shown.forEach { a ->
-            val brand = brandOfHarness(a.id)?.takeIf { hasBrandIcon(it) }
-            row {
-                UiInfoRow(
-                    a.name,
-                    detail = when { a.busy != null -> a.line.ifBlank { "Installing" }; else -> GUIDE_NEEDS[a.id] ?: a.about },
-                    leading = brand?.let { b -> { BrandIcon(b, p.label, 24.dp) } },
-                    icon = if (brand == null) UiIcons.Helper else null,
-                    status = if (a.installed && a.busy == null) "Installed" else null, tone = PillTone.Good,
-                    statusIcon = if (a.installed && a.busy == null) Icons.Rounded.CheckCircle else null,
-                    loading = a.busy != null, error = a.error,
-                    actions = if (a.installed || a.busy != null) emptyList() else listOf(RowAction("Install", Icons.Rounded.Download) { mttyd.agentSetup.install(a.id) }),
-                )
-            }
-            if (a.log.isNotEmpty() && (a.busy != null || a.error != null)) row { LogBox(a.log, Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.gap)) }
+    // The sign-in runs in a terminal: look again when the user comes back from it.
+    ResumeCheck { if (a?.installed == true) mttyd.agentSetup.refreshTools(fresh = true) }
+    val name = a?.name ?: agentLabel(id)
+    val signed = tools[id]?.signedIn == true
+    val free = id == FREE_AGENT
+    UiGroup(footer = when {
+        a?.installed != true -> "You can go on: it shows in New Chat when it is ready."
+        free -> "Type what you want on the next page."
+        signed -> "Type what you want on the next page."
+        else -> "You can also do it later: the first chat asks for it."
+    }) {
+        row {
+            UiInfoRow(
+                name, detail = when { a == null -> "Getting ready"; a.busy != null -> a.line.ifBlank { "Installing" }; a.installed -> if (signed) "Signed in" else if (free) "Ready. Its free models need no account." else "Installed"; else -> "Not installed" },
+                leading = brandOfHarness(id)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, UiTokens.rowIcon) } },
+                loading = a == null || a.busy != null, error = a?.error,
+                actions = if (a != null && !a.installed && a.busy == null && asked) listOf(RowAction("Install Again", Icons.Rounded.Download) { mttyd.agentSetup.install(id) }) else emptyList(),
+            )
         }
+        if (a?.installed == true && !signed && !free && (a.login || a.key != null)) row { UiActionRow(if (a.key != null) "Add an API Key" else "Sign In", icon = UiIcons.Lock) { signing = true } }
     }
+    if (a != null && a.log.isNotEmpty() && (a.busy != null || a.error != null)) LogBox(a.log, Modifier.padding(vertical = UiTokens.gap))
+    if (a != null) AgentSignInSheet(mttyd, signing, a.id, a.name, keyName = a.key, onDone = { mttyd.agentSetup.refreshTools(fresh = true) }, onDismiss = { signing = false })
 }

@@ -302,23 +302,6 @@ private fun AccentDot(name: String, fill: androidx.compose.ui.graphics.Brush, on
     ) { Box(Modifier.size(32.dp).border(2.dp, ring, androidx.compose.foundation.shape.CircleShape).padding(Space.xs).clip(androidx.compose.foundation.shape.CircleShape).background(fill)) }
 }
 
-/** The look page of the setup guide: the live preview and the four choices that change most. The rest is in Settings, Look. */
-@Composable
-internal fun GuideLook() {
-    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
-    AppearancePreview(prefs.getBoolean(COLLAPSE_THINKING, false), activeSpinnerStyle.value)
-    UiGroup {
-        row { UiChoiceRow("Theme", Icons.Rounded.Contrast, ThemeMode.entries.map { it.label }, AppTheme.mode.label) { l -> ThemeMode.entries.firstOrNull { it.label == l }?.let(AppTheme::pickMode) } }
-        row { AccentRow() }
-        row { UiChoiceRow("Chat text", Icons.Rounded.FormatSize, ChatText.entries.map { it.label }, AppTheme.chatText.label) { l -> ChatText.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatText) } }
-        row {
-            UiToggleRow("Bottom Bar", "Chat, Chats, Servers and Settings at the thumb.", AppTheme.bottomBar.value, icon = Icons.Rounded.CallToAction) {
-                AppTheme.bottomBar.value = it; prefs.edit().putBoolean("bottom_bar", it).apply()
-            }
-        }
-    }
-}
-
 /** Live chat preview reflecting every Appearance setting (theme, text size, font, tool steps, collapse thinking, effort style, and marks). */
 @Composable
 private fun AppearancePreview(collapseThinking: Boolean, spinner: SpinnerStyle) {

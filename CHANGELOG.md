@@ -11,7 +11,16 @@ New
 - New Chat stays in the folder of the chat you come from. The home screen shows the chats of the picked folder.
 - Usage: a big ring with the forecast, small rings for the rest. Customize hides, moves and picks what shows, as rings or bars.
 - New icons in one line style that fits the cat: menu, chats, terminal, usage, servers, helpers, settings and more. The buttons at the top have no grey boxes.
+- Setup in 4 pages: pick an agent by what you have, and it installs and signs in with one button.
+- Your own provider: add any service or server with the OpenAI API by its address and key, with Get Models and Test. OpenCode, pi and Oh My Pi use it.
+- Check mtty (Settings, Advanced): one tap finds what is wrong and says what to do.
+- One switch for the backup of every night, to your folder, the cloud or both.
+- Agents are in two groups: fully supported (tested before each release) and extra.
+- A chat that takes too long to start offers a way out, and your message stays.
 - Restart the Agent in the More menu of a chat, when its commands no longer start.
+- New Chat from Here, in the menu under a message: a new chat with the same agent and the messages up to that one. The old chat stays.
+- Rewind Files to Here, in the menu under your message: the files of a project with git go back to how they were before it. You see what changes first, and Undo brings it back. Settings, Chats and alerts turns it off.
+- Pause after many steps (Settings, Chats and alerts): a long turn stops after 50, 100 or 200 steps and waits for Go On.
 - A question form has "Something else" for an answer of your own. Your own / commands show in the list.
 - The Servers page shows how much memory the servers use.
 

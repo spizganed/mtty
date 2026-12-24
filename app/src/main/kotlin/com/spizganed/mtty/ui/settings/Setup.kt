@@ -163,9 +163,9 @@ private fun DistroRow(d: Distro, on: Boolean, onPick: () -> Unit) {
     )
 }
 
-/** All the access items: the pages Keep it running and Extras of the guide and Settings, Phone access show them. */
+/** The access items: Settings, Phone access shows all; the page Keep it running of the guide those that keep an agent alive ([access] false). */
 @Composable
-internal fun ColumnScope.KeepAliveItems(childRow: Boolean = true, keep: Boolean = true, access: Boolean = true) {
+internal fun ColumnScope.KeepAliveItems(childRow: Boolean = true, access: Boolean = true) {
     val context = LocalContext.current
     val power = context.getSystemService(PowerManager::class.java)
     var notify by remember { mutableStateOf(notifyAllowed(context)) }
@@ -181,7 +181,7 @@ internal fun ColumnScope.KeepAliveItems(childRow: Boolean = true, keep: Boolean 
     val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
     var bubbles by remember { mutableStateOf(prefs.getBoolean(Notify.BUBBLES, Notify.BUBBLES_DEFAULT)) }
     fun state(on: Boolean, open: () -> Unit): @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = { if (on) Text("Allowed", style = UiTokens.body, color = uiPaletteOf().secondary) else UiButton("Allow", small = true, onClick = open) }
-    if (keep) UiGroup(header = "Keep agents running", footer = "Allow these so an agent runs on with the screen off.") {
+    UiGroup(header = "Keep agents running", footer = "Allow these so an agent runs on with the screen off." + if (childRow && Build.VERSION.SDK_INT in 31..33 && !noLimit) " Android also stops the programs of an app above a limit. From a PC: " + ChildLimit.commands.joinToString(", then ") else "") {
         if (Build.VERSION.SDK_INT >= 33) row { UiRow("Notifications", icon = androidx.compose.material.icons.Icons.Rounded.Notifications, detail = "Alerts when an agent ends or waits.", trailing = state(notify) { ask() }) }
         row { UiToggleRow("Chat bubbles", "Answer an agent from any app.", bubbles, icon = UiIcons.Chat) { bubbles = it; prefs.edit().putBoolean(Notify.BUBBLES, it).apply() } }
         row {
@@ -189,16 +189,16 @@ internal fun ColumnScope.KeepAliveItems(childRow: Boolean = true, keep: Boolean 
                 openSystemPage(context, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
             })
         }
+        // Settings, Phone access links to its own child limit page instead.
+        if (childRow && Build.VERSION.SDK_INT >= 34) row {
+            if (noLimit) UiRow("No limit on background programs", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, detail = "Android stops none of the programs of mtty.", trailing = state(true) {})
+            else UiRow("No limit on background programs", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, detail = "Developer options: switch on \"Disable child process restrictions\".", chevron = true) { openSystemPage(context, Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
+        }
     }
-    if (access) UiGroup(header = "Access for the Linux system and the agents", footer = if (Build.VERSION.SDK_INT in 31..33 && !noLimit) "Android stops the processes of an app above a limit. From a PC: " + ChildLimit.commands.joinToString(", then ") else null) {
+    if (access) UiGroup(header = "Access for the Linux system and the agents") {
         if (Build.VERSION.SDK_INT >= 37) row { UiRow("Local network", icon = androidx.compose.material.icons.Icons.Rounded.Router, detail = "Reach your router, PCs and NAS.", trailing = state(local) { askLocal() }) }
         row { PhoneStorageToggle() }
         row { UiRow("Install apps", icon = androidx.compose.material.icons.Icons.Rounded.InstallMobile, detail = "Agents install the apps they build.", trailing = state(installs) { openSystemPage(context, Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))) }) }
-        // Settings, Phone access links to its own child limit page instead.
-        if (childRow && Build.VERSION.SDK_INT >= 34) row {
-            if (noLimit) UiRow("No child process limit", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, detail = "Android stops no child process of mtty.", trailing = state(true) {})
-            else UiRow("No child process limit", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, detail = "Developer options: switch on \"Disable child process restrictions\".", chevron = true) { openSystemPage(context, Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
-        }
     }
 }
 

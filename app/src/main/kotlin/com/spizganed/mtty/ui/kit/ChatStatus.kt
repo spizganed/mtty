@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.dp
  * The order is the order of the lists: what needs you is first.
  */
 enum class ChatStatus {
-    /** It asks for an answer, or for a sign-in. */
+    /** It asks for an answer or a sign-in, or the step limit paused it. */
     NeedsYou,
     /** A turn runs, or helpers work on after it. */
     Working,
@@ -60,7 +60,7 @@ enum class ChatStatus {
 
 /** The status of [s]. [unread]: its last turn ended while no window showed it ([Unread]). */
 fun chatStatus(s: Session, unread: Boolean): ChatStatus = when {
-    s.prompt != null || s.login != null -> ChatStatus.NeedsYou
+    s.prompt != null || s.login != null || (s.paused > 0 && !s.busy) -> ChatStatus.NeedsYou
     s.busy || s.helpers > 0 -> ChatStatus.Working
     s.limit != null -> ChatStatus.Limit
     unread -> if (s.failed) ChatStatus.Failed else ChatStatus.Done
@@ -69,7 +69,7 @@ fun chatStatus(s: Session, unread: Boolean): ChatStatus = when {
 
 /** The words of a status. An idle chat has none: it shows its time. */
 fun statusWords(s: Session, status: ChatStatus): String? = when (status) {
-    ChatStatus.NeedsYou -> if (s.prompt == null) "Sign in" else "Needs you"
+    ChatStatus.NeedsYou -> if (s.prompt != null) "Needs you" else if (s.login != null) "Sign in" else "Paused"
     ChatStatus.Working -> if (s.busy) "Working" else if (s.helpers == 1) "1 helper works" else "${s.helpers} helpers work"
     ChatStatus.Failed -> "Stopped with an error"
     ChatStatus.Done -> "Done"

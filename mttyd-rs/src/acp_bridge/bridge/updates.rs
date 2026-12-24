@@ -131,8 +131,8 @@ impl B {
         if let Some(p) = plan { self.st(|s| s.asks.insert(id.clone(), Ask { questions: None, plan: Some(p), shown: false })); }
         if let Some(use_) = &step.use_ { self.assistant(json!([{ "type": "tool_use", "id": id, "name": use_.name, "input": use_.input }])); }
         // The tool calls go to the transcript only: the stream says that one runs, so mttyd does not take a long tool for a
-        // silent service (headless.js, trackTools).
-        if !step.done && self.st(|s| s.running.insert(id.clone())) { self.out(json!({ "type": "system", "subtype": "tool_started", "tool_use_id": id })); }
+        // silent service (headless.js, trackTools), and counts the steps of the turn. A call can also come done at once.
+        if (!step.done || prev.is_none()) && self.st(|s| s.running.insert(id.clone())) { self.out(json!({ "type": "system", "subtype": "tool_started", "tool_use_id": id })); }
         if step.done {
             self.tool_ended(&id); // the final result follows: no live output may come after it
             let failed = step.call["status"] == "failed";

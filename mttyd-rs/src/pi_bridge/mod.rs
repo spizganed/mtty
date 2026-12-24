@@ -217,6 +217,13 @@ pub fn stream_of(ev: &Value, st: &mut St) -> Vec<Value> {
                     st.error = Some(jstr(&m["errorMessage"]));
                 }
                 out.push(json!({ "type": "assistant", "message": { "role": "assistant", "content": [], "usage": usage_of(&m["usage"]) } }));
+                // The calls run after their message. The session file has them; the stream only names them, as the ACP bridge does.
+                for c in m["content"].as_array().into_iter().flatten().filter(|c| c["type"] == "toolCall" && truthy(&c["id"])) {
+                    out.push(json!({ "type": "system", "subtype": "tool_started", "tool_use_id": c["id"] }));
+                }
+            }
+            if m["role"] == "toolResult" && truthy(&m["toolCallId"]) {
+                out.push(json!({ "type": "system", "subtype": "tool_ended", "tool_use_id": m["toolCallId"] }));
             }
         }
         "auto_retry_start" => {

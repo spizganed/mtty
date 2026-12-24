@@ -68,6 +68,25 @@ pub fn save_agent_key(cfg: &crate::Config, _st: &State, id: &str, key: &str) -> 
     Ok(())
 }
 
+/// The key that `set_env_key` wrote under `name` into opencode.env, the file that the start scripts of OpenCode, pi and
+/// Oh My Pi load.
+pub fn env_key(cfg: &crate::Config, name: &str) -> Option<String> {
+    let text = std::fs::read_to_string(conf(cfg).join("opencode.env")).ok()?;
+    let v = text.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix('='))?.trim_matches('\'');
+    (!v.is_empty()).then(|| v.to_string())
+}
+
+/// Sets (or with None removes) one variable of opencode.env. The other lines stay. `key` holds no quote.
+pub fn set_env_key(cfg: &crate::Config, name: &str, key: Option<&str>) -> Result<()> {
+    let path = conf(cfg).join("opencode.env");
+    let Some(old) = read_user_file(&path)?.map(String::from_utf8).transpose()?.or_else(|| key.map(|_| String::new())) else { return Ok(()) };
+    let mut lines: Vec<String> = old.split('\n').filter(|l| !l.is_empty() && !l.starts_with(&format!("{name}="))).map(str::to_string).collect();
+    lines.extend(key.map(|k| format!("{name}='{k}'")));
+    let path = std::fs::canonicalize(&path).unwrap_or(path);
+    write_private(&path, lines.iter().map(|l| format!("{l}\n")).collect::<String>().as_bytes())?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

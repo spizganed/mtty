@@ -1,4 +1,5 @@
 package com.spizganed.mtty.ui.kit
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.only
@@ -303,7 +304,7 @@ fun UiNewChat(
                 starting, Modifier.weight(1f).fillMaxWidth(), label = "homeStart",
                 transitionSpec = { (fadeIn(fade) + androidx.compose.animation.slideInVertically(rise) { it / 8 }) togetherWith fadeOut(fade) },
             ) { sent ->
-            if (sent != null) StartingChat(sent, startingImages, harness, mttyd, p)
+            if (sent != null) StartingChat(sent, startingImages, harness, mttyd, p, onStop = ::giveBack)
             // Centred when it fits; in landscape, with large fonts or with the keyboard up it scrolls.
             else androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) { val slot = maxHeight
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = slot).padding(horizontal = UiTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -742,6 +743,8 @@ private fun HomePill(icon: androidx.compose.ui.graphics.vector.ImageVector?, bra
 }
 
 /** Ours: the Quick Start chips and the folders of the home screen, and the size of its mark. */
+/** Ours: after this time a start offers a way out. */
+private const val SLOW_START_MS = 25_000L
 /** Ours: the models of a list before "Show All". */
 internal const val MODELS_SHORT = 30
 private const val HOME_QUICK = 4
@@ -913,7 +916,7 @@ internal class AgentChoice(harness: String, account: String, model: String?, mod
  * the working mark with "Starting", at the bottom over the message box. The chat then fades in with the same rows in place.
  */
 @Composable
-private fun StartingChat(text: String, images: List<String>, harness: String, mttyd: Mttyd, p: UiTokens.Palette) {
+private fun StartingChat(text: String, images: List<String>, harness: String, mttyd: Mttyd, p: UiTokens.Palette, onStop: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = UiTokens.margin, vertical = UiTokens.gap), verticalArrangement = Arrangement.spacedBy(Space.md, Alignment.Bottom)) {
         if (images.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
             images.forEach { path ->
@@ -933,6 +936,21 @@ private fun StartingChat(text: String, images: List<String>, harness: String, mt
         Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "Starting ${harnessLabel(harness)}" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WorkingMark(22.dp)
             ShimmerText("Starting ${harnessLabel(harness)}", style = UiTokens.subhead, color = p.secondary)
+        }
+        // A start takes seconds. One that hangs gets a way out, and the message stays.
+        var slow by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { kotlinx.coroutines.delay(SLOW_START_MS); slow = true }
+        UiReveal(slow) {
+            val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as App
+            val nav = LocalSessionNav.current
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("This takes longer than usual. Your message is safe.", style = UiTokens.footnote, color = p.secondary)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    UiButton("Stop Waiting", small = true) { onStop() }
+                    UiButton("Restart the Engine", small = true) { app.scope.launch { app.userland.restartMttyd()?.let { mttyd.open(it) } } }
+                    nav?.settings?.let { go -> UiButton("Check mtty", small = true) { go("SelfCheck") } }
+                }
+            }
         }
     }
 }

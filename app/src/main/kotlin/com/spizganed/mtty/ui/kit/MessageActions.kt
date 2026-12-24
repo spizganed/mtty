@@ -40,8 +40,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 
-/** What a message can do with its chat: [pick] opens the sheet that selects a part of a text, [quote] puts a text in the message box as a quote. */
-internal class ChatTextActions(val pick: (String) -> Unit, val quote: (String) -> Unit)
+/**
+ * What a message can do with its chat: [pick] opens the sheet that selects a part of a text, [quote] puts a text in the message box as a
+ * quote. By the id of the message: [startHere] starts a new chat with the messages up to it, [rewind] sets the files back to before it.
+ */
+internal class ChatTextActions(val pick: (String) -> Unit, val quote: (String) -> Unit, val startHere: (String) -> Unit, val rewind: (String) -> Unit)
 
 /** Null where there is no message box (the chat of a helper): the messages have only Copy there. */
 internal val LocalChatText = staticCompositionLocalOf<ChatTextActions?> { null }
@@ -49,9 +52,10 @@ internal val LocalChatText = staticCompositionLocalOf<ChatTextActions?> { null }
 /** [text] as a Markdown quote, with an empty line for the answer. */
 internal fun quoted(text: String) = text.trim().lines().joinToString("\n") { if (it.isBlank()) ">" else "> $it" } + "\n\n"
 
-/** The buttons under a message: Copy, and a menu with the rest. [md]: the text is Markdown, so it can go out as plain text too. */
+/** The buttons under a message: Copy, and a menu with the rest. [md]: the text is Markdown, so it can go out as plain text too.
+ * [id]: the message, null while it is on its way. [rewind]: there is a checkpoint of the files before it. */
 @Composable
-internal fun MessageActions(text: String, md: Boolean, label: String) {
+internal fun MessageActions(text: String, md: Boolean, label: String, id: String? = null, rewind: Boolean = false) {
     val chat = LocalChatText.current
     val view = LocalView.current
     val p = uiPaletteOf()
@@ -72,6 +76,8 @@ internal fun MessageActions(text: String, md: Boolean, label: String) {
                     menu = false
                     view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Reply", plain()))
                 }
+                if (id != null) UiMenuItem("New Chat from Here", UiIcons.Branch) { menu = false; chat.startHere(id) }
+                if (id != null && rewind) UiMenuItem("Rewind Files to Here", UiIcons.Rewind) { menu = false; chat.rewind(id) }
                 UiMenuItem("Share", Icons.Rounded.Share) {
                     menu = false
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, plain())

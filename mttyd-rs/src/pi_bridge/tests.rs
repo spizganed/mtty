@@ -66,6 +66,10 @@ fn stream_of_a_run_is_one_turn_a_message_ends_the_live_block_the_cost_adds_up_an
         ], &mut st),
         vec!["content_block_delta", "assistant"]
     );
+    let call = json!({ "type": "message_end", "message": { "role": "assistant", "content": [{ "type": "toolCall", "id": "c1", "name": "bash", "arguments": {} }] } });
+    assert_eq!(stream_of(&call, &mut st)[1], json!({ "type": "system", "subtype": "tool_started", "tool_use_id": "c1" }));
+    let done = json!({ "type": "message_end", "message": { "role": "toolResult", "toolCallId": "c1" } });
+    assert_eq!(stream_of(&done, &mut st), [json!({ "type": "system", "subtype": "tool_ended", "tool_use_id": "c1" })]);
     let end = &stream_of(&json!({ "type": "agent_settled", "aborted": false }), &mut st)[0];
     assert_eq!((end["total_cost_usd"].as_f64(), end["is_error"].clone(), end["modelUsage"]["p/m"]["contextWindow"].clone()), (Some(0.5), json!(false), json!(1000)));
     assert!(end.get("stop_reason").is_none());
