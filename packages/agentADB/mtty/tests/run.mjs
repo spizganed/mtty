@@ -355,10 +355,21 @@ test('a PC pairs with a code, gets its own link with a short list of messages, a
   const w = await open({ cookie, origin: base });
   ok(w, 'the link opens');
   const got = [];
-  w.on('message', d => got.push(JSON.parse(d)));
+  w.on('message', (d, bin) => { if (!bin) got.push(JSON.parse(d)); });
   const answer = async (m, t) => { const from = got.length; w.send(JSON.stringify(m)); for (let i = 0; i < 100; i++) { const x = got.slice(from).find(g => g.t === t); if (x) return x; await pause(50); } throw new Error(`no ${t}`); };
   ok((await answer({ t: 'list' }, 'sessions')).harness.includes('codex'), 'the chat list');
-  for (const t of ['cat', 'web-code', 'attach']) ok(/only on the phone/.test((await answer({ t, path: '/etc/passwd' }, 'error')).error), `${t} is refused`);
+  for (const t of ['cat', 'web-code', 'agent-key']) ok(/only on the phone/.test((await answer({ t, path: '/etc/passwd' }, 'error')).error), `${t} is refused`);
+  // The terminal: a shell starts, takes keys and answers in bytes.
+  w.send(JSON.stringify({ t: 'new', name: 'pcterm', cwd: a.home, harness: 'shell', shell: 'bash' }));
+  for (let i = 0; i < 100 && !got.some(g => g.t === 'created'); i++) await pause(50);
+  let bytes = '';
+  w.on('message', (d, bin) => { if (bin) bytes += d; });
+  w.send(JSON.stringify({ t: 'attach', session: 'pcterm', cols: 90, rows: 20 }));
+  await pause(800);
+  w.send(Buffer.from('echo $((40+2))-$COLUMNS\r'));
+  for (let i = 0; i < 100 && !bytes.includes('42-90'); i++) await pause(50);
+  ok(bytes.includes('42-90'), 'the terminal of the PC has its size and answers');
+  w.send(JSON.stringify({ t: 'kill', session: 'pcterm' }));
   eq((await fetch(`${base}/assets/..%2f..%2ftoken`, { headers: { cookie } })).status, 404, 'no way out of the page folder');
   const closed = new Promise(res => w.on('close', () => res(true)));
   await a.ask({ t: 'web-remove', id: pc.id }, 'web');

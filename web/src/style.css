@@ -170,3 +170,6 @@ blockquote { padding-left: 14px; border-left: 3px solid var(--edge); color: var(
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; } }
 .c-word { color: var(--accent-text); } .c-string { color: var(--code-string); } .c-number { color: var(--code-number); } .c-comment { color: var(--secondary); font-style: italic; }
+/* the terminal */
+.term { background: #000; color: #dedede; } .term .bar { color: #dedede; } .term .bar-title p { color: #a8a8a8; } .term-box { flex: 1; min-height: 0; margin: 0 6px 8px 14px; overflow: hidden; } .letter { font-size: 18px; font-weight: 600; } .letter small { font-size: 13px; color: inherit; }
+.term-row { display: flex; align-items: center; border-radius: var(--r-medium); } .term-row .past { flex: 1; min-width: 0; } .term-row.here { background: color-mix(in srgb, var(--label) 12%, transparent); } .term-row.here .past { color: var(--label); }

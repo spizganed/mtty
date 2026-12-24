@@ -55,7 +55,7 @@ fn delegate_command_claude_acp_and_pi() {
         f(&mut o);
         o
     };
-    let e = env(&[("PATH", "/usr/bin"), ("MTTY_AGY_RESUME", "old"), ("MTTY_AGY_NOTES_ONLY", "1"), ("MTTY_DELEGATE_ID", "del-parent"), ("KEEP", "1")]);
+    let e = env(&[("PATH", "/usr/bin"), ("MTTY_AGY_RESUME", "old"), ("MTTY_AGY_NOTES_ONLY", "1"), ("MTTY_DELEGATE_ID", "del-parent"), ("MTTY_HELPER_DEPTH", "1"), ("KEEP", "1")]);
 
     let c = delegate_command("claude", &with("hello", &|o| { o.model = Some("claude-sonnet-5-5".into()); o.effort = Some("medium".into()); }), &e).unwrap();
     assert_eq!(c.kind, "claude");
@@ -65,6 +65,7 @@ fn delegate_command_claude_acp_and_pi() {
     }
     assert_eq!(c.stdin, "hello");
     assert_eq!(c.env["KEEP"], "1");
+    assert_eq!(c.env["MTTY_HELPER_DEPTH"], "1", "a helper knows how deep it is");
 
     // A delegate started inside a chat-only window must not take over the env of that window's bridge.
     let cx = delegate_command("codex", &with("fix", &|o| { o.effort = Some("low".into()); o.work = Some("/w".into()); }), &e).unwrap();

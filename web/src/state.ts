@@ -42,6 +42,8 @@ const [look, setLook] = createSignal<Look | null>(null)
 const [found, setFound] = createSignal<{ q: string; list: (Past & { text?: string })[] } | null>(null)
 const [data, set] = createStore({
   sessions: [] as Session[],
+  /** The terminals: shells, and agents that run in their own screen. */
+  terminals: [] as Session[],
   harness: [] as string[],
   /** The agents that are on the phone, by id. */
   installed: {} as Record<string, boolean>,
@@ -60,6 +62,14 @@ const [data, set] = createStore({
 export { current, data, found, link, look, setFound, setLook, setToast, starting, toast }
 
 export const session = () => data.sessions.find(s => s.name === current())
+export const terminal = () => data.terminals.find(s => s.name === current())
+/** False until the first list: only then a name in the address says if it is a chat or a terminal. */
+export const [listed, setListed] = createSignal(false)
+/** The terminal on screen takes the bytes of the link, and attaches again after a break. */
+let bytes: ((b: Uint8Array) => void) | undefined, reopen: (() => void) | undefined
+export function screen(on?: { bytes: (b: Uint8Array) => void; attach: () => void }) { bytes = on?.bytes; reopen = on?.attach }
+export const type = (b: Uint8Array<ArrayBuffer>) => { if (ws?.readyState === WebSocket.OPEN) ws.send(b) }
+
 /** The keys of rows that came with a reload: they do not animate in. */
 export const quiet = new Set<string>()
 
@@ -86,9 +96,10 @@ export async function connect(): Promise<void> {
     setLink("open")
     for (const t of ["list", "history", "projects", "agents"]) send(t)
     send("visible", { on: !document.hidden })
-    if (current()) follow(current()!)
+    if (current()) (reopen ?? (() => follow(current()!)))()
   }
-  s.onmessage = e => batch(() => handle(JSON.parse(e.data as string)))
+  s.binaryType = "arraybuffer"
+  s.onmessage = e => { if (typeof e.data === "string") batch(() => handle(JSON.parse(e.data as string))); else bytes?.(new Uint8Array(e.data as ArrayBuffer)) }
   s.onclose = again
 }
 function again() {
@@ -117,9 +128,12 @@ function handle(m: any) {
   const s: string = m.session
   switch (m.t) {
     case "sessions": {
+      const isTerm = (x: Session) => x.window === "shell" || (!x.headless && !x.external)
+      set("terminals", reconcile(m.list.filter(isTerm), { key: "name" }))
       const before = new Map(data.sessions.map(x => [x.name, x.busy]))
       const gone = [...before.keys()].some(n => !m.list.some((x: Session) => x.name === n))
-      set("sessions", reconcile(m.list.filter((x: Session) => x.window !== "shell"), { key: "name" }))
+      setListed(true)
+      set("sessions", reconcile(m.list.filter((x: Session) => !isTerm(x)), { key: "name" }))
       set("harness", m.harness)
       for (const x of data.sessions) if (before.get(x.name) && !x.busy && !seen(x.name)) set("unread", x.name, true)
       if (gone || data.sessions.length !== before.size) send("history")
@@ -149,14 +163,14 @@ function handle(m: any) {
     case "sent": waiting.delete(m.cid); mark(s, m.cid, m.queued ? "queued" : "sent"); break
     case "send-failed": waiting.delete(m.cid); mark(s, m.cid, "failed", m.error); break
     case "image": if (m.data) set("images", m.src, `data:${m.mime};base64,${m.data}`); break
-    case "created": setStarting(null); open(m.session); break
-    case "killed": if (current() === s) go(null); break
+    case "created": setStarting(null); if (shell) { shell = false; send("list"); set("terminals", t => [...t, { name: m.session, window: "shell", title: null, path: "", project: null } as Session]) } open(m.session); break
+    case "detached": case "killed": if (current() === s) go(null); break
     case "chat-size": sized?.(m); break
     case "rewind-look": if (look()?.id === m.id) setLook(m); break
     case "rewind": case "rewound":
       setToast(m.error ? { text: m.error, error: true } : { text: `${m.count === 1 ? "1 file" : `${m.count} files`} set back`, action: "Undo", run: () => send("rewind", { session: s, id: m.undo }) })
       break
-    case "error": setStarting(null); setToast({ text: m.error, error: true }); break
+    case "error": setStarting(null); shell = false; setToast({ text: m.error, error: true }); break
   }
 }
 
@@ -280,7 +294,7 @@ export function go(name: string | null, push = true) {
   if (name === current()) return
   if (push) history.pushState(null, "", name ? `#${encodeURIComponent(name)}` : "#")
   batch(() => { setCurrent(name); if (name) set("unread", name, false) })
-  if (name) follow(name)
+  if (name && !terminal()) follow(name)
   else send("follow", { session: null })
 }
 const open = (name: string) => go(name)
@@ -319,6 +333,10 @@ export function start(fields: Record<string, unknown>, title = "Starting") {
   setStarting(title)
   if (!send("new", { headless: true, ...fields })) { setStarting(null); setToast({ text: "The phone is not connected.", error: true }) }
 }
+
+/** True while a new terminal starts: its name is a terminal before the list says so. */
+let shell = false
+export function newTerminal(cwd: string) { shell = true; start({ cwd, harness: "shell", headless: false }, "Terminal") }
 
 let sized: ((m: { id: string; tokens: number | null }) => void) | undefined
 const BIG = 100_000, CACHE_MS = 300_000

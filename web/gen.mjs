@@ -87,7 +87,13 @@ const ids = Object.fromEntries([...find(brands, /fun brandOfHarness[\s\S]*?when 
 const marks = Object.fromEntries(Object.entries(ids).filter(([, b]) => all[b]).map(([h, b]) => [h, { ...all[b], color: `#${(all[b].color >>> 0).toString(16).slice(2)}` }]))
 const list = name => [...find(newChat, new RegExp(`${name} = listOf\\(([\\s\\S]*?)\\n?\\)\\n`), name)[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => JSON.parse(`"${m[1]}"`))
 const modes = [...find(picker, /PERMISSION_MODES = listOf\(([\s\S]*?)\n\)/, "PERMISSION_MODES")[1].matchAll(/"(\w+)" to "([^"]+)"/g)].map(([, id, label]) => ({ id, label }))
-const out = { ICONS: paths, MARKS: marks, MODES: modes, GREETINGS: { morning: list("GREET_MORNING"), afternoon: list("GREET_AFTERNOON"), evening: list("GREET_EVENING"), night: list("GREET_NIGHT"), rare: list("GREET_RARE") },
+const style = readFileSync(new URL("../packages/term/src/main/kotlin/com/spizganed/mtty/term/Style.kt", import.meta.url), "utf8")
+const ansi = find(style, /val base = intArrayOf\(([\s\S]*?)\)/, "the terminal colors")[1].match(/0x[0-9A-F]{6}/g).map(c => c.replace("0x", "#"))
+if (ansi.length !== 16) throw new Error("gen.mjs: the terminal has not 16 colors")
+const names = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"]
+const TERM = { foreground: find(style, /c\[FOREGROUND\] = 0x(\w{6})/, "the text of the terminal")[1].replace(/^/, "#"), cursor: find(style, /c\[CURSOR\] = 0x(\w{6})/, "the cursor")[1].replace(/^/, "#"), background: "#000000", selectionBackground: `${dark.accent}59`,
+  ...Object.fromEntries(ansi.map((c, i) => [i < 8 ? names[i] : `bright${names[i - 8][0].toUpperCase()}${names[i - 8].slice(1)}`, c])) }
+const out = { TERM, ICONS: paths, MARKS: marks, MODES: modes, GREETINGS: { morning: list("GREET_MORNING"), afternoon: list("GREET_AFTERNOON"), evening: list("GREET_EVENING"), night: list("GREET_NIGHT"), rare: list("GREET_RARE") },
   SPRING: Object.fromEntries(Object.entries(springs).map(([k, s]) => [k === "drawer-close" ? "drawerClose" : k, { duration: s.ms, easing: s.curve }])),
   REVEAL: { cps: ms("REVEAL_CPS"), lag: ms("REVEAL_LAG") } }
 writeFileSync(new URL("src/gen.ts", import.meta.url), `// Made by gen.mjs from the Kotlin files of the app. Do not edit.

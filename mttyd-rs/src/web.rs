@@ -2,7 +2,7 @@
 //! pairs a PC with a code from the phone, and gives a paired PC a link with a fixed list of messages.
 //! The loopback port and the socket of mttyd stay as they are: their token never goes to a browser.
 //!
-//! A paired PC can start agents, so it can do what an agent can. The gates:
+//! A paired PC has the terminal and can start agents, so it can do in the Linux system what the user can. The gates:
 //! - only peers of a private network or the tailnet get an answer;
 //! - the code has 6 digits, lives 3 minutes, works once, and dies after 5 wrong tries;
 //! - each PC has its own key in an HttpOnly cookie, mttyd keeps only its SHA-256, and Remove ends its open links at once;
@@ -28,9 +28,10 @@ const CODE_TRIES: u32 = 5;
 const COOKIE_AGE: u64 = 400 * 86400;
 
 /// What a paired PC may ask for. Everything else (keys, accounts, installs, files, services, pairing) stays on the phone.
-const ASKS: [&str; 27] = [
+const ASKS: [&str; 30] = [
     "list", "visible", "new", "follow", "kill", "send", "unqueue", "stop", "answer", "mode", "model", "effort", "commands", "image", "upload", "history",
     "history-search", "history-peek", "chat-size", "projects", "models", "agents", "subagent", "subagent-stop", "rewind-look", "rewind", "usage-refresh",
+    "attach", "resize", "scroll-end",
 ];
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -240,10 +241,6 @@ pub fn allowed(mut m: Value) -> Option<Value> {
         let o = m.as_object_mut()?;
         o.remove("login");
         o.remove("guard");
-        // Without a harness mttyd starts Claude Code. A shell needs the terminal, which the page does not have.
-        if o.get("harness").and_then(Value::as_str) == Some("shell") {
-            return None;
-        }
     }
     Some(m)
 }
@@ -474,10 +471,9 @@ mod tests {
 
     #[test]
     fn a_pc_cannot_pair_others_read_files_or_start_a_command_line() {
-        for t in ["web", "web-code", "web-remove", "cat", "save", "agent-key", "providers", "api", "run", "svc", "attach", "nope"] {
+        for t in ["web", "web-code", "web-remove", "cat", "save", "agent-key", "providers", "api", "run", "svc", "nope"] {
             assert!(allowed(json!({ "t": t })).is_none(), "{t}");
         }
-        assert!(allowed(json!({ "t": "new", "harness": "shell" })).is_none());
         let m = allowed(json!({ "t": "new", "harness": "codex", "login": "id", "guard": false, "text": "hi" })).unwrap();
         assert_eq!(m, json!({ "t": "new", "harness": "codex", "text": "hi" }));
     }

@@ -93,7 +93,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 ## The page for the browser of a PC
 - It is the app in a browser (`web/`): the same colors, corners, icons, springs and words, made from the Kotlin files (`web/gen.mjs`). Write no color, size or curve of its own there.
 - From 900 px the drawer stays beside the chat. Below that it is the panel of the app. A chat is at most 800 px wide.
-- Enter sends, Shift+Enter is a new line, Ctrl+K searches the chats, Alt+N is New Chat. Files come by drop, paste or +.
+- Enter sends, Shift+Enter is a new line, Ctrl+K searches the chats, Alt+N is New Chat. In the terminal Ctrl+C copies while text is selected. Files come by drop, paste or +.
 - What needs the phone (sign-in, keys, installs) says so.
 
 ## Words

@@ -193,7 +193,7 @@ The WebSocket protocol on `ws://127.0.0.1:<port>/?token=<token>` is frozen acros
 | `GET /`, `GET /assets/<name>` | The page (`web/`, in the mttyd folder as `web`) |
 | `GET /me` | 204 for a paired PC, else 401 |
 | `POST /pair` | `code`, `name`. 204 with the cookie of the PC, or 403 with the text for the page |
-| `GET /ws` | The WebSocket link: the same messages as the app, but only the ones in `ASKS`. The rest gets the error "That works only on the phone." |
+| `GET /ws` | The WebSocket link: the same messages and terminal bytes as the app, but only the messages in `ASKS`. The rest gets the error "That works only on the phone." |
 | `POST /upload?name=` | As on the loopback port |
 
 - The cookie `mtty_pc_<port>` holds `<id>.<key>` (HttpOnly, SameSite=Strict). `~/.config/mtty/web.json` keeps the switch, and for each PC the name and the SHA-256 of the key.

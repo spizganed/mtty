@@ -342,7 +342,7 @@ fun SettingsScreen(
         add(entry(SettingsPage.FilesHub, SettingsPage.Space, "Free up space", "What is safe to clean", "storage cache clean delete disk memory"))
         add(entry(SettingsPage.Permissions, SettingsPage.Permissions, "Phone access", "Permissions, battery, setup guide", "permission battery background storage guide first start"))
         add(SettingsEntry(SettingsPage.RemoteHub, "Servers", "Websites and programs that keep running", UiIcons.Servers, "service web port log autostart", open = onServices))
-        add(entry(SettingsPage.RemoteHub, SettingsPage.Browser, "mtty on your PC", "Your chats in the browser of your PC", "web page computer laptop windows mac linux pair code remote"))
+        add(entry(SettingsPage.RemoteHub, SettingsPage.Browser, "mtty on your PC", "Your chats and the terminal in its browser", "web page computer laptop windows mac linux pair code remote"))
         add(entry(SettingsPage.RemoteHub, SettingsPage.Tunnel, "Remote access", "Reach this phone from your other devices", "tunnel tailscale wireguard vpn ssh cloudflare"))
         add(entry(SettingsPage.Advanced, SettingsPage.Windows, "Terminal", "Shell, keys and font", "fish bash keyboard"))
         add(entry(SettingsPage.Advanced, SettingsPage.Desktop, "Desktop", "A Linux desktop on this phone", "kde plasma window"))

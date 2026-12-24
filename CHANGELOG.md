@@ -4,16 +4,20 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
-## Next
+## 3.3.0
 
 New
-- mtty on your PC (Settings, Servers and remote access): your chats in the browser of your PC, over Tailscale or Wi-Fi. Pair it with a code from the phone. Off by default.
+- mtty on your PC (Settings, Servers and remote access): your chats and the terminal in the browser of your PC, in the look of the app, with nothing to install. It works over Tailscale or your Wi-Fi. Pair the PC with a code from the phone; the phone lists the paired PCs and removes them. Off by default.
+- On that page: live answers, steps with their changes, approvals and questions, model and permission mode, New Chat, New Chat from Here, Rewind Files, search, files by drag and drop, three themes.
 
 Better
 - The permission mode has icons that say what they do: a shield that asks, passes what is safe, or is off. The hand is gone.
+- A helper may ask another helper, but no deeper, and a chat runs at most 8 helpers at once. A loop cannot burn your plan.
+- All Usage says that linked Claude Code accounts share their numbers.
 
 Fixed
 - Programs written in Go, such as TypeScript 7, crashed now and then.
+- A step that runs is not named twice ("Running a command · ran a command").
 
 Gone
 - mtty sync, with its page in Settings.

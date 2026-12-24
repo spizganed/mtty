@@ -81,6 +81,8 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
                     }
                 }
                 history?.let { UsageStats(it) }
+                // Linked accounts have one folder of chats: nothing in it says which account a chat ran on.
+                if (history != null && list.orEmpty().count { it.agent == "claude" } > 1) UiNote("Your Claude Code accounts share their chats, so the tokens of all of them count for the first one.")
             }
         }
     }

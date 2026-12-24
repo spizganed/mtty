@@ -270,6 +270,21 @@ fn run_subcommand(sub: &str, rest: &[String], session: Option<&str>, root: &Path
     }
 }
 
+/// A helper may ask a helper, and that one works alone. More levels, or more helpers of one chat at once, are a loop that burns
+/// the plan of the user.
+const MAX_DEPTH: u32 = 2;
+const MAX_RUNNING: usize = 8;
+/// How many helpers stand above this process. The name must not start with MTTY_DELEGATE_: a helper does not take those over.
+const DEPTH: &str = "MTTY_HELPER_DEPTH";
+
+/// Why no helper may start now. `depth`: the helpers above, `running`: the helpers of the chat that work now.
+fn too_many(depth: u32, running: usize) -> Option<String> {
+    if depth >= MAX_DEPTH {
+        return Some("a helper of a helper cannot ask another one. Do this part yourself.".into());
+    }
+    (running >= MAX_RUNNING).then(|| format!("{running} helpers of this chat work already. Wait for one of them (mtty-delegate list), or do this part yourself."))
+}
+
 /// The signal that reached this process, or 0.
 static SIGNAL: AtomicI32 = AtomicI32::new(0);
 
@@ -294,6 +309,16 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
     };
+
+    let depth = std::env::var(DEPTH).ok().and_then(|d| d.parse().ok()).unwrap_or(0);
+    // The copy of a --bg run has its place already.
+    if std::env::var("MTTY_DELEGATE_BG").is_err() {
+        let chat = std::env::var("MTTY_SESSION").unwrap_or_default();
+        if let Some(why) = too_many(depth, if chat.is_empty() { 0 } else { crate::delegates::running(&chat) }) {
+            eprintln!("mtty-delegate: {why}");
+            return 1;
+        }
+    }
 
     // Background mode spawns a detached copy of itself without --bg and prints the marker immediately.
     if o.bg {
@@ -357,6 +382,8 @@ pub fn run(args: &[String]) -> i32 {
             }));
         }));
     }
+    // No other thread runs yet: the agent takes this environment over.
+    unsafe { std::env::set_var(DEPTH, (depth + 1).to_string()) };
     let run = match engine::run_delegate(ro) {
         Ok(r) => r,
         Err(e) => {
@@ -415,6 +442,13 @@ pub fn run(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_helper_may_ask_a_helper_and_eight_at_once_are_enough() {
+        assert!(super::too_many(0, 0).is_none() && super::too_many(1, 7).is_none());
+        assert!(super::too_many(2, 0).unwrap().contains("yourself"));
+        assert!(super::too_many(0, 8).unwrap().starts_with("8 helpers"));
+    }
+
     use super::*;
 
     fn a(s: &[&str]) -> Vec<String> {

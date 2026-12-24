@@ -34,7 +34,7 @@ internal fun BrowserSettings(mttyd: Mttyd) {
     val state by mttyd.web.state.collectAsState()
     LaunchedEffect(Unit) { mttyd.web.ask() }
     val s = state ?: return
-    UiGroup(footer = "Your chats in the browser of your PC, with nothing to install. A paired PC can start agents, and they can do on this phone what they can do here.") {
+    UiGroup(footer = "Your chats and the terminal in the browser of your PC, with nothing to install. A paired PC can do what you can do in mtty, so pair only your own.") {
         row { UiToggleRow("mtty on your PC", checked = s.on, icon = UiIcons.Desktop) { mttyd.web.turn(it) } }
     }
     s.error?.let { UiNote("The page cannot start: $it", error = true) }

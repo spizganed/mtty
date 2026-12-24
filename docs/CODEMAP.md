@@ -95,4 +95,4 @@ SolidJS, TypeScript, Vite. `npm run dev` talks to the mttyd of mtty dev; `npm ru
 - `src/state.ts`: pairing, the WebSocket link, all state from mttyd, the merge of chat items (`ChatMerge.kt` is the model), sending, uploads. The other end is `mttyd-rs/src/web.rs`.
 - `src/words.ts`: the words of steps, approvals, states and agents (`ToolWords.kt`, `ChatStatus.kt`, `ModelName.kt`, `Handoff.kt`). A change there changes here too.
 - `src/ui.tsx`: icons, buttons, popups, folds, `Swap`, `Wave`. `src/md.tsx`: Markdown as elements (never HTML text), code colors, diffs.
-- `src/chat.tsx` (bar, rows, steps, approval, form), `src/composer.tsx` (message box, model and mode), `src/home.tsx`, `src/drawer.tsx`, `src/main.tsx` (frame, pairing, dialogs), `src/style.css`.
+- `src/chat.tsx` (bar, rows, steps, approval, form), `src/composer.tsx` (message box, model and mode), `src/home.tsx`, `src/drawer.tsx`, `src/term.tsx` (the terminal, xterm.js, loaded with the first one), `src/main.tsx` (frame, pairing, dialogs), `src/style.css`.

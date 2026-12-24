@@ -1,12 +1,15 @@
-import { Match, Show, Switch, createEffect, createSignal, on } from "solid-js"
+import { Match, Show, Suspense, Switch, createEffect, createSignal, lazy, on } from "solid-js"
 import { render } from "solid-js/web"
 import { Chat } from "./chat"
 import { Drawer } from "./drawer"
 import { Home } from "./home"
-import { connect, current, data, go, link, look, pair, send, setLook, setToast, starting, toast } from "./state"
+import { connect, current, data, go, link, listed, look, pair, send, setLook, setToast, starting, terminal, toast } from "./state"
 import { Button, Dialog, Icon, Wave, move, enter } from "./ui"
 import "./gen.css"
 import "./style.css"
+
+/** The terminal library is as large as the rest of the page: it loads with the first terminal. */
+const Terminal = lazy(() => import("./term"))
 
 function Pair() {
   const [error, setError] = createSignal<string | null>(null)
@@ -54,7 +57,9 @@ function App() {
       <Show when={!wide() && shown()}><div class="scrim" ref={el => enter(el, [{ opacity: 0 }, { opacity: 1 }], 140)} onPointerDown={() => show(false)} /></Show>
       <aside inert={!shown()}><Drawer close={() => show(false)} onDone={() => { if (!wide()) show(false) }} /></aside>
       <main ref={page} class="page">
-        <Show when={current()} fallback={<Home menu={() => show(!shown())} />}><Chat menu={() => show(!shown())} /></Show>
+        <Show when={current()} fallback={<Home menu={() => show(!shown())} />}>
+          <Show when={listed()}><Show when={terminal()?.name} keyed fallback={<Chat menu={() => show(!shown())} />}>{name => <Suspense><Terminal name={name} menu={() => show(!shown())} /></Suspense>}</Show></Show>
+        </Show>
         <Show when={link() !== "open"}><div class="offline" role="status"><span class="spin" />Looking for your phone…</div></Show>
       </main>
       <Show when={starting()}><div class="starting" ref={el => enter(el, [{ opacity: 0 }, { opacity: 1 }], 140)} role="status"><Wave size={48} /><p>{starting()}</p></div></Show>
