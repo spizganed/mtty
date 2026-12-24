@@ -6,7 +6,6 @@ import com.spizganed.mtty.ui.settings.*
 import com.spizganed.mtty.daemon.*
 import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
-import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
 // The rules of the New session screen, with no Compose in them: what a model needs, where it runs, how much effort it takes.

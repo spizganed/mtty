@@ -17,7 +17,6 @@ A tap opens the page of the service (`ServiceDetail` in `ServicesScreen.kt`):
 **Add** offers five presets: Tunnel (Tailscale), Web server (`python3 -m http.server 8080`), Hermes gateway (`hermes gateway run`), Run a script and Custom. Tailscale opens its setup page (install); once installed, it is a row of the list.
 
 The form: name, command, working folder, port, "Start with the app", "Start again when it stops", and environment (one `NAME=value` per line). Save says why it cannot save: no command, a port outside 1024 to 65535, a port that another service uses, or an environment line that is not `NAME=value` with a plain name (letters, digits, `_`).
-Wi-Fi only (`SyncNetwork.kt`): mtty sync runs only on a network that is not metered, unless "Use mobile data" is on (its page; pref `sync_mobile_data`, off by default). On a metered network the app stops it and its page says "Waits for Wi-Fi"; on Wi-Fi it starts it again. A start on a metered network waits the same way. Not tested on mobile data yet.
 Each service gets `PYTHONUNBUFFERED=1`, so a Python service writes its log lines at once.
 One notification shows while services run: "N services running". A tap opens this screen. A wake lock keeps the CPU on while a service runs or an agent works.
 

@@ -13,7 +13,6 @@ cargo test -q --manifest-path mttyd-rs/Cargo.toml >/dev/null
 node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js >/dev/null
 cargo build -q --manifest-path mttyd-rs/Cargo.toml
 MTTYD_BIN=$PWD/mttyd-rs/target/debug/mttyd node packages/agentADB/mtty/tests/run.mjs >/dev/null
-sh tools/fetch-mtty-sync.sh
 sh tools/fetch-xvfb.sh
 make -C packages/fastroot install-app
 sh setup/pack-mttyd.sh

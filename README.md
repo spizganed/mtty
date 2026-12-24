@@ -59,7 +59,6 @@ git clone https://github.com/spizganed/mtty && cd mtty
 bash tools/libghostty/build.sh android      # the terminal core (libmtty-vt.so)
 make -C packages/fastroot install-app       # fastroot libraries
 sh tools/fetch-xvfb.sh                      # the X server of the desktop
-sh tools/fetch-mtty-sync.sh                 # the mtty sync daemon
 sh setup/pack-mttyd.sh                      # builds mttyd (Rust, static) and packs it
 sh gradlew assembleDebug                    # app/build/outputs/apk/debug/mtty-debug.apk
 ```

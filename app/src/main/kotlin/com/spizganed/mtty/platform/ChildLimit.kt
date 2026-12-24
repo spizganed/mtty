@@ -7,7 +7,6 @@ import com.spizganed.mtty.ui.settings.*
 import com.spizganed.mtty.daemon.*
 import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
-import com.spizganed.mtty.sync.*
 
 import androidx.compose.material.icons.rounded.DeveloperMode
 import androidx.compose.material.icons.rounded.History

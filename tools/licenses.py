@@ -31,7 +31,7 @@ APACHE = get("https://www.apache.org/licenses/LICENSE-2.0.txt").decode()
 # The app: the Gradle libraries of releaseRuntimeClasspath.
 for n in ("AndroidX and Jetpack Compose (The Android Open Source Project)", "Compose Multiplatform, Kotlin and kotlinx (JetBrains)",
           "Material Icons (Google)", "Guava ListenableFuture (Google)", "Haze (Chris Banes)", "OkHttp and Okio (Square)",
-          "Highlights (SnipMeDev)", "multiplatform-markdown-renderer (Mike Penz)", "mtty-term, fastroot and mtty sync (spizganed)"):
+          "Highlights (SnipMeDev)", "multiplatform-markdown-renderer (Mike Penz)", "mtty-term and fastroot (spizganed)"):
     add(n, APACHE)
 raw = "https://raw.githubusercontent.com"
 add("Lobe Icons (LobeHub)", get(f"{raw}/lobehub/lobe-icons/master/LICENSE").decode())
@@ -81,12 +81,6 @@ def crates(manifest, root):
 
 
 crates(f"{ROOT}/mttyd-rs/Cargo.toml", "mttyd")
-# mtty sync is a binary of its own repo, at the tag that tools/fetch-mtty-sync.sh fetches.
-tag = re.search(r"^TAG=(\S+)", open(f"{ROOT}/tools/fetch-mtty-sync.sh").read(), re.M)[1]
-with tempfile.TemporaryDirectory() as d:
-    subprocess.run(["git", "clone", "-q", "--depth", "1", "--branch", tag, "https://github.com/spizganed/mtty-sync", d], check=True)
-    crates(f"{d}/Cargo.toml", "mtty-sync")
-
 with open(OUT, "w") as f:
     f.write("mtty ships code of these projects. Each block names the projects, then the licence text.\n")
     for text, names in texts.items():

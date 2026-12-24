@@ -19,7 +19,6 @@ cd mtty
 bash tools/libghostty/build.sh android   # the terminal core: app/src/main/jniLibs/arm64-v8a/libmtty-vt.so
 make -C packages/fastroot CC=gcc install-app # fastroot: libfastroot.so and the launcher
 sh tools/fetch-xvfb.sh                    # the X server of the desktop (checks SHA256SUMS)
-sh tools/fetch-mtty-sync.sh               # the mtty sync daemon (checks a fixed sha256)
 sh setup/pack-mttyd.sh                    # builds mttyd (Rust, static) and packs it into the app assets
 sh gradlew assembleDebug                  # app/build/outputs/apk/debug/mtty-debug.apk
 ```

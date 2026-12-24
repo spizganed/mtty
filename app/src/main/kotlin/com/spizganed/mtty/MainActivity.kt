@@ -6,7 +6,6 @@ import com.spizganed.mtty.ui.settings.*
 import com.spizganed.mtty.daemon.*
 import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
-import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
@@ -283,7 +282,6 @@ class MainActivity : ComponentActivity() {
                             LaunchedEffect(Unit) {
                                 if (!LinkService.running) startForegroundService(Intent(this@MainActivity, LinkService::class.java))
                                 app.userland.startMttyd()?.let { mttyd.open(it) }
-                                launch(kotlinx.coroutines.Dispatchers.IO) { app.mttySync.startIfWanted() }
                                 if (prefs.getBoolean("ts", false)) {
                                     // SSH follows its own start choice. tailscaled needs a moment before it takes the setting.
                                     val ssh = prefs.getBoolean("ts.ssh", false)

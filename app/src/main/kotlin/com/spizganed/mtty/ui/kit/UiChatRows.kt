@@ -6,7 +6,6 @@ import com.spizganed.mtty.ui.settings.*
 import com.spizganed.mtty.daemon.*
 import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
-import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
 import androidx.compose.animation.animateContentSize
@@ -296,7 +295,7 @@ internal fun UiWorkingRow(
                 WorkingMark(22.dp)
                 // Why the agent waits: a failed request that goes again, with its cause and the time to the next try. An agent
                 // that reports no retries (Antigravity, Cursor, Hermes, DeepSeek) still gets a cause while the phone is offline.
-                val online by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).syncNetwork.online.collectAsState()
+                val online by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).network.online.collectAsState()
                 val why = working?.detail ?: if (!online) "No internet. The agent waits for the network." else null
                 val statusKey = when {
                     why != null -> "why:$why"

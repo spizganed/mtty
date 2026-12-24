@@ -46,7 +46,7 @@ Examples: 1.0.10 = 100,109,999. 1.0.11-beta.1 = 100,110,001. 1.0.11 = 100,119,99
 
 `gh workflow run release.yml --ref beta -f publish=true` (or Actions -> `release` -> Run workflow).
 
-Builds static `mttyd` (aarch64 musl) and `libmtty-vt.so` (cached) on `ubuntu-24.04-arm`, then builds `fastroot`, fetches `mtty-sync` and `xvfb`, signs `assembleRelease` with the repository Actions secrets (`MTTY_KEYSTORE_B64`, `MTTY_STORE_PASSWORD`, `MTTY_KEY_ALIAS`, `MTTY_KEY_PASSWORD`), fast-forwards `main` (when `publish=true`), and publishes `v<VERSION>` with the APK and `.dm` files.
+Builds static `mttyd` (aarch64 musl) and `libmtty-vt.so` (cached) on `ubuntu-24.04-arm`, then builds `fastroot`, fetches `xvfb`, signs `assembleRelease` with the repository Actions secrets (`MTTY_KEYSTORE_B64`, `MTTY_STORE_PASSWORD`, `MTTY_KEY_ALIAS`, `MTTY_KEY_PASSWORD`), fast-forwards `main` (when `publish=true`), and publishes `v<VERSION>` with the APK and `.dm` files.
 
 The Actions token cannot push a commit that changes a file in `.github/workflows`: GitHub refuses it without the `workflows` permission. When the release moves `main` over such a change, the publish step fails. Run `sh scripts/release.sh --publish` locally then; the `gh` login has the `workflow` scope.
 

@@ -1,7 +1,7 @@
 //! The process manager of the Linux system. A normal Linux has systemd and a PID 1 that know each process, cgroups that hold
 //! back a background job, and an OOM daemon (systemd-oomd, earlyoom). The system of mtty has none of them: no cgroups, no PSI,
 //! no PID 1 in /proc. mttyd reads /proc itself: who started each process (the environment tags MTTY_SESSION and MTTY_SVC), its
-//! RAM, CPU, disk writes and age. It gives background work a low priority (nice, ionice, the small cores), marks build daemons
+//! RAM, CPU, disk writes and age. It gives build daemons a low priority (nice) and marks them
 //! as the first ones for the kernel OOM killer, stops a build daemon that is idle, and acts before Android kills the app for
 //! low memory. Port of procs.js.
 
@@ -86,7 +86,7 @@ pub fn classify(p: &Proc) -> &'static str {
     if p.session.as_deref().is_some_and(|s| !s.is_empty()) {
         return "chat";
     }
-    if matches!(p.comm.as_str(), "mtty-sync" | "mtty-ptyhost" | "mttyd") || a.contains("mttyd/server.js") || a.starts_with("node server.js") || p.comm.starts_with("tmux") {
+    if matches!(p.comm.as_str(), "mtty-ptyhost" | "mttyd") || a.contains("mttyd/server.js") || a.starts_with("node server.js") || p.comm.starts_with("tmux") {
         return "mtty";
     }
     "other"
@@ -117,21 +117,6 @@ pub fn name_of(p: &Proc) -> String {
         }
     }
     base
-}
-
-/// The small cores: the CPUs with the lowest top frequency. Empty when all cores are the same.
-pub fn small_cores(sys: &str) -> Vec<u32> {
-    let mut freq: Vec<(u32, u64)> = Vec::new();
-    for n in crate::util::safe_list(Path::new(sys)) {
-        let Some(id) = n.strip_prefix("cpu").and_then(|r| r.parse::<u32>().ok()) else { continue };
-        if let Some(f) = read(Path::new(sys).join(&n).join("cpufreq/cpuinfo_max_freq")).and_then(|t| t.trim().parse::<u64>().ok()) {
-            freq.push((id, f));
-        }
-    }
-    let Some(low) = freq.iter().map(|x| x.1).min() else { return vec![] };
-    let mut out: Vec<u32> = freq.iter().filter(|x| x.1 == low).map(|x| x.0).collect();
-    out.sort();
-    if !out.is_empty() && out.len() < freq.len() { out } else { vec![] }
 }
 
 /// RAM and swap in bytes, from /proc/meminfo.
@@ -260,7 +245,6 @@ pub struct Action {
 }
 
 /// What the rules do now, from one sample. Pure: the caller runs the actions. `done`: the pids that got their priority already.
-/// - mtty-sync: background (nice 10, idle disk class, the small cores).
 /// - a build daemon: nice 10 and a high OOM score (the kernel kills it before a chat or the app); stopped after BUILD_IDLE_MS
 ///   with no CPU use, or at once when memory is low (the biggest resting one first, one at a time). A build that works keeps
 ///   running on low memory: its OOM score already makes the kernel kill it before the app, and a stop broke release builds.
@@ -269,9 +253,6 @@ pub fn plan(list: &[Proc], mem: &MemInfo, done: &HashSet<u32>) -> Vec<Action> {
     for p in list {
         if done.contains(&p.pid) {
             continue;
-        }
-        if p.kind == "mtty" && p.comm == "mtty-sync" {
-            out.push(Action { pid: p.pid, what: "background", why: "sync runs in the background".into() });
         }
         if p.kind == "build" {
             out.push(Action { pid: p.pid, what: "build", why: "build daemon".into() });
@@ -293,8 +274,8 @@ pub fn plan(list: &[Proc], mem: &MemInfo, done: &HashSet<u32>) -> Vec<Action> {
     out
 }
 
-/// Runs a 'build' or 'background' action. ionice and taskset are programs (`run`); their failure only leaves the priority as it was.
-pub fn lower(pid: u32, how: &str, cores: &[u32], run: &dyn Fn(&str, Vec<String>)) {
+/// A build daemon gets nice 10, and the kernel kills it before a chat or the app.
+pub fn lower(pid: u32) {
     // Linux sets the priority of one thread: a JVM works in its other threads.
     let mut tids: Vec<u32> = crate::util::safe_list(Path::new(&format!("/proc/{pid}/task"))).iter().filter_map(|t| t.parse().ok()).collect();
     if tids.is_empty() {
@@ -303,14 +284,7 @@ pub fn lower(pid: u32, how: &str, cores: &[u32], run: &dyn Fn(&str, Vec<String>)
     for &t in &tids {
         unsafe { libc::setpriority(libc::PRIO_PROCESS, t as libc::id_t, 10) };
     }
-    if how == "build" {
-        let _ = std::fs::write(format!("/proc/{pid}/oom_score_adj"), "900");
-        return;
-    }
-    run("ionice", ["-c3".into(), "-p".into()].into_iter().chain(tids.iter().map(u32::to_string)).collect());
-    if !cores.is_empty() {
-        run("taskset", vec!["-a".into(), "-p".into(), "-c".into(), cores.iter().map(u32::to_string).collect::<Vec<_>>().join(","), pid.to_string()]);
-    }
+    let _ = std::fs::write(format!("/proc/{pid}/oom_score_adj"), "900");
 }
 
 /// Stops `pid`: SIGTERM, then SIGKILL after 5 s when it still runs with the same start time.
@@ -422,7 +396,6 @@ mod tests {
         assert_eq!(classify(&p("python", "python server.py", None, Some("web"))), "service");
         assert_eq!(classify(&p("claude", "claude", Some("mtty"), None)), "chat");
         assert_eq!(classify(&p("node", "node server.js", None, None)), "mtty");
-        assert_eq!(classify(&p("mtty-sync", "/usr/local/bin/mtty-sync run", None, None)), "mtty");
         assert_eq!(classify(&p("mttyd", "mttyd", None, None)), "mtty");
         assert_eq!(classify(&p("ssh", "ssh -fN host", None, None)), "other");
         assert_eq!(classify(&p("com.spizganed.mtty.dev", "", None, None)), "app");
@@ -449,21 +422,20 @@ mod tests {
     }
 
     #[test]
-    fn plan_sync_goes_to_the_background_builds_get_a_low_priority_an_idle_or_the_biggest_resting_build_stops() {
+    fn plan_builds_get_a_low_priority_an_idle_or_the_biggest_resting_build_stops() {
         let ok = MemInfo { total: 10.0 * G, available: 5.0 * G, swap_total: 8.0 * G, swap_free: 8.0 * G };
         let low = MemInfo { available: 0.2 * G, swap_free: 0.5 * G, ..ok };
         let mut list = vec![
-            row(1, "mtty-sync", "mtty", "", 0, 1.0),
             row(2, "java", "build", "Gradle daemon", BUILD_RESTING_MS, 2.0 * G),
             row(3, "java", "build", "Kotlin daemon", BUILD_RESTING_MS, G),
             row(4, "claude", "chat", "", BUILD_IDLE_MS * 9, 3.0 * G),
         ];
         let none = HashSet::new();
-        let all: HashSet<u32> = [1, 2, 3].into();
-        assert_eq!(acts(plan(&list, &ok, &none)), [(1, "background"), (2, "build"), (3, "build")]);
+        let all: HashSet<u32> = [2, 3].into();
+        assert_eq!(acts(plan(&list, &ok, &none)), [(2, "build"), (3, "build")]);
         assert!(plan(&list, &ok, &all).is_empty());
         assert_eq!(acts(plan(&list, &low, &all)), [(2, "stop")]);
-        list[2].idle_ms = BUILD_IDLE_MS;
+        list[1].idle_ms = BUILD_IDLE_MS;
         assert_eq!(acts(plan(&list, &low, &all)), [(3, "stop")]);
     }
 

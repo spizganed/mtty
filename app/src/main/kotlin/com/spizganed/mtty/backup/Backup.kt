@@ -6,7 +6,6 @@ import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.ui.settings.*
 import com.spizganed.mtty.daemon.*
 import com.spizganed.mtty.userland.*
-import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
 import android.content.Context
@@ -230,9 +229,9 @@ P
             jsonToPrefs(JSONObject(prefsFile.readText()), prefs, all = full)
             prefsFile.delete()
         }
-        // The Dev app must not take the network identity of the release app (a restore brings the Tailscale node key,
-        // the mtty sync device key): its Tailscale and mtty sync stay off until the user turns them on.
-        if (BuildConfig.DEBUG) prefs.edit().putBoolean("ts", false).putBoolean(MttySync.PREF, false).commit()
+        // The Dev app must not take the network identity of the release app (a restore brings the Tailscale node key):
+        // its Tailscale stays off until the user turns it on.
+        if (BuildConfig.DEBUG) prefs.edit().putBoolean("ts", false).commit()
         if (full) for (d in Distro.entries) {
             // The backup leaves /tmp out. It must exist with the sticky bit (see Userland.unpack).
             val root = File(dir, d.name.lowercase())

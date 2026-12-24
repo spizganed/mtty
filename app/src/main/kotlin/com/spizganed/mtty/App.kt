@@ -8,7 +8,6 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import com.spizganed.mtty.daemon.*
 import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
-import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
 import kotlinx.coroutines.flow.collectLatest
@@ -35,8 +34,7 @@ class App : Application() {
     val userland by lazy { Userland(this) }
     /** Always-on ADB setup (Settings, Always-on ADB). */
     val adb by lazy { AdbSetup(this) }
-    val mttySync by lazy { MttySync(this) }
-    val syncNetwork by lazy { SyncNetwork(this) }
+    val network by lazy { NetworkState(this) }
     val services by lazy { Services(this, userland) }
     /** The sessions with a reply not seen yet (the menu button and the menu drawer show them). */
     val unread = Unread()
@@ -190,8 +188,7 @@ class App : Application() {
         packageManager.getPackageInfo(packageName, 0).let { seedMode(getSharedPreferences("mtty", MODE_PRIVATE), it.firstInstallTime == it.lastUpdateTime) }
         Notify.channels(this)
         // The services of services.toml: the file is watched, and the entries that ask for it start now.
-        // Wi-Fi only for sync: it must know the network before the services start.
-        syncNetwork.install()
+        network.install()
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { awake.first { it }; services.watch() }
         // The module Sound: while its service runs, the app plays its pipe.
         scope.launch {

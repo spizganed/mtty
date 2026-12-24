@@ -6,7 +6,6 @@ import com.spizganed.mtty.ui.settings.*
 import com.spizganed.mtty.daemon.*
 import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
-import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
 import androidx.compose.material.icons.rounded.MoreVert
@@ -340,7 +339,7 @@ fun UiChat(
             val agents by mttyd.agentSetup.agents.collectAsState()
             val updating = update != null && agents.firstOrNull { it.id == update.agent }?.busy != null
             // No internet: the agents that use a cloud service cannot reach it. Without this line the chat only waits.
-            val online by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).syncNetwork.online.collectAsState()
+            val online by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).network.online.collectAsState()
             val cardShape = RoundedCornerShape(UiTokens.groupRadius)
             val cardBorder = p.edge
             UiReveal(!online) {

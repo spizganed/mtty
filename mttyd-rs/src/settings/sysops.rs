@@ -504,7 +504,6 @@ pub struct ProcState {
     pub done: HashSet<u32>,
     pub list: Vec<super::procs::Proc>,
     pub at: u64,
-    pub little: Vec<u32>,
     pub actions: Vec<(u64, String, String)>,
 }
 
@@ -539,14 +538,7 @@ pub async fn proc_rules(hub: &Arc<Hub>) {
                     notes.push(format!("Low memory\nmtty stopped the {} ({} MB) so that Android does not close the app.", p.name, (p.rss as f64 / 1048576.0).round()));
                 }
             } else {
-                let run = |cmd: &str, args: Vec<String>| {
-                    if let Ok(mut c) = std::process::Command::new(cmd).args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
-                        std::thread::spawn(move || {
-                            let _ = c.wait();
-                        });
-                    }
-                };
-                lower(p.pid, a.what, &ps.little, &run);
+                lower(p.pid);
                 ps.done.insert(p.pid);
             }
         }

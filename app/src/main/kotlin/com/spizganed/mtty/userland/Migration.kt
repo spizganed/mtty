@@ -6,7 +6,6 @@ import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.ui.settings.*
 import com.spizganed.mtty.daemon.*
 import com.spizganed.mtty.backup.*
-import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
 import java.io.File
@@ -31,6 +30,7 @@ internal object Migration {
         File(home, ".config/mtty/${OLD}d").deleteRecursively() // an old code overlay: it would never load
         File(root, "opt/$OLD").deleteRecursively()
         File(root, "usr/local/bin").listFiles()?.filter { it.name.startsWith("$OLD-") }?.forEach { it.delete() }
+        File(root, "usr/local/bin/mtty-sync").delete() // the sync tool of 3.2 and older
     }
 
     /**

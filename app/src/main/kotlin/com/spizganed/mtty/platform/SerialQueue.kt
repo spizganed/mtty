@@ -1,4 +1,4 @@
-package com.spizganed.mtty.sync
+package com.spizganed.mtty.platform
 import com.spizganed.mtty.*
 import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
@@ -7,7 +7,6 @@ import com.spizganed.mtty.ui.settings.*
 import com.spizganed.mtty.daemon.*
 import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
-import com.spizganed.mtty.platform.*
 
 /**
  * Runs one job at a time: [start] gets an item and a `done` call, and the next item starts only after `done`.

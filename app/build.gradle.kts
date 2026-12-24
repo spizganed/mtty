@@ -83,9 +83,6 @@ android {
             isDebuggable = !providers.gradleProperty("mttyProfile").isPresent
             resValue("string", "app_name", "mtty dev")
             buildConfigField("int", "MTTYD_PORT", "18767")
-            // mtty sync: its own local API port in the Dev app; the link port too, so the two apps do not clash.
-            buildConfigField("int", "MTTY_SYNC_API_PORT", "18390")
-            buildConfigField("int", "MTTY_SYNC_PEER_PORT", "18391")
             buildConfigField("int", "DESKTOP_SLOT", "10")
             buildConfigField("int", "TS_SOCKS_PORT", "11055")
             buildConfigField("String", "TS_HOSTNAME", "\"mtty-dev\"")
@@ -94,8 +91,6 @@ android {
             buildConfigField("int", "DESKTOP_SLOT", "0")
             resValue("string", "app_name", "mtty")
             buildConfigField("int", "MTTYD_PORT", "8767")
-            buildConfigField("int", "MTTY_SYNC_API_PORT", "8390")
-            buildConfigField("int", "MTTY_SYNC_PEER_PORT", "8391")
             buildConfigField("int", "TS_SOCKS_PORT", "1055")
             buildConfigField("String", "TS_HOSTNAME", "\"mtty\"")
             isMinifyEnabled = true

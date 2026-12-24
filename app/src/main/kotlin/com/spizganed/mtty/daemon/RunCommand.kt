@@ -6,7 +6,6 @@ import com.spizganed.mtty.ui.desktop.*
 import com.spizganed.mtty.ui.settings.*
 import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
-import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
 import org.json.JSONObject

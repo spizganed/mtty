@@ -4,7 +4,7 @@ WebSocket messages between the app (or the `pt` test client) and mttyd. Settings
 
 ## Connection
 
-The app connects over the socket `~/.config/mtty/mttyd.sock` with the path `/?token=<token>`. `pt` and mtty sync use `ws://127.0.0.1:8767/?token=<token>` (the release app; the Dev app uses port 18767). The token is in `~/.config/mtty/token`. A wrong token gets HTTP 401 before the upgrade, a request with an `Origin` header 403.
+The app connects over the socket `~/.config/mtty/mttyd.sock` with the path `/?token=<token>`. `pt` uses `ws://127.0.0.1:8767/?token=<token>` (the release app; the Dev app uses port 18767). The token is in `~/.config/mtty/token`. A wrong token gets HTTP 401 before the upgrade, a request with an `Origin` header 403.
 
 - Binary frames carry terminal bytes: the output of the attached session to the app, and keys from the app.
 - Text frames carry JSON with a type in `t`. A message can have an `id`; an error echoes it.

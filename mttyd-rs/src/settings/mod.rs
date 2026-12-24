@@ -507,7 +507,7 @@ pub async fn mcp_http(hub: Arc<Hub>, method: &str, path: &str, headers: &HeaderM
 /// Startup work and background jobs: schedules, the /tmp clean, process rules, fake /proc files, CLI links.
 pub async fn start(hub: Arc<Hub>) {
     let st = &hub.settings;
-    // One port file: a file of the older daemon name goes (mtty sync reads mttyd.port).
+    // One port file: a file of the older daemon name goes.
     for f in crate::util::safe_list(&hub.cfg.conf) {
         if f.ends_with(".port") && f != "mttyd.port" {
             let _ = std::fs::remove_file(hub.cfg.conf.join(f));
@@ -516,7 +516,7 @@ pub async fn start(hub: Arc<Hub>) {
     sysops::install_cli_links(&hub);
     sysops::ensure_desktop_shell(&hub);
     sysops::ensure_fast_command();
-    *st.procs.lock_ok() = Some(sysops::ProcState { table: procs::Table::new(std::process::id(), "/proc"), done: Default::default(), list: vec![], at: 0, little: procs::small_cores("/sys/devices/system/cpu"), actions: vec![] });
+    *st.procs.lock_ok() = Some(sysops::ProcState { table: procs::Table::new(std::process::id(), "/proc"), done: Default::default(), list: vec![], at: 0, actions: vec![] });
     sysops::fake_proc_live(&hub);
     let h = hub.clone();
     tokio::spawn(async move {
