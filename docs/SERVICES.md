@@ -51,7 +51,7 @@ The app starts entries with `autostart = true` when it opens. With `restart = tr
 
 How a service starts and stops:
 - Start, stop and restart of one service run one after the other (one queue for each), so a quick off and on cannot start a second copy.
-- The app finds every process of a service by `MTTY_SVC=<id>` in its environment (`servicePids` in `Userland.kt`). Stop sends SIGKILL to all and waits up to 5 s. Start first ends any copy that still runs, also one of an earlier app process, so a restart never leaves an orphan copy.
+- The app finds every process of a service by `MTTY_SVC=<id>` in its environment (`servicePids` in `Userland.kt`). Stop sends SIGTERM to all, then SIGKILL after 1.5 s. Start first ends any copy that still runs, also one of an earlier app process, so a restart never leaves an orphan copy.
 - Tailscale is an app feature, not an entry of `services.toml`. It uses the same start and stop (id `tailscale`, `features()` in `Services.kt`), and the Servers screen lists them. "Start with the app" is an app choice (`ts`). An entry in `services.toml` that runs it leaves the file at the next start; its autostart carries over.
 - tailscaled runs with `--no-logs-no-support`. A watchdog in its command asks `tailscale status` every 5 min and restarts it after 2 calls with no answer.
 
@@ -74,7 +74,7 @@ The module Sound (Settings, Advanced, Developer tools, or `mtty-module install s
 
 ## Logs
 
-Each service writes to `~/.config/mtty/logs/<id>.log`. The app cuts it to the last 1000 lines when it grows past 512 KB. The Logs page shows the last 200 lines. A program that writes nothing has an empty log.
+Each service writes to `~/.config/mtty/logs/<id>.log`. Past 512 KB the app moves it to `<id>.log.1` and starts a new one. The Logs page shows the last 200 lines. A program that writes nothing has an empty log.
 
 ## Limits
 

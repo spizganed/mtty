@@ -22,8 +22,6 @@ pub fn table(agent: &str) -> &'static [(&'static str, &'static str)] {
     }
 }
 
-pub const AGENTS: &[&str] = &["opencode", "hermes", "pi", "codex", "acp", "agy", "acpTitle"];
-
 /// The app name of tool `name` of `agent`, or the real name when the table has none.
 pub fn tool_name(agent: &str, name: &str) -> String {
     let low = name.to_lowercase();
@@ -172,7 +170,7 @@ mod tests {
 
     #[test]
     fn an_unknown_tool_keeps_its_real_name() {
-        for a in AGENTS {
+        for a in ["opencode", "hermes", "pi", "codex", "acp", "agy", "acpTitle"] {
             assert_eq!(tool_name(a, "frobnicate"), "frobnicate");
         }
     }

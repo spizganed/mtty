@@ -173,7 +173,7 @@ impl SentStore {
         let to = dir.join("images").join(format!("{}.{ext}", &hash[..24]));
         if !to.exists() {
             std::fs::create_dir_all(dir.join("images"))?;
-            std::fs::write(&to, &bytes)?;
+            write_atomic(&to, &bytes)?; // a cut file under its content hash would be used again
         }
         Ok(to)
     }

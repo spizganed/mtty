@@ -75,44 +75,6 @@ pub fn acp_agent(id: &str) -> Option<&'static AcpRow> {
     acp_agents().iter().find(|r| r.key == id)
 }
 
-/// The row as the JSON object that the bridge reads (field names as in acp-bridge.mjs).
-#[allow(dead_code)]
-pub fn acp_row_json(r: &AcpRow) -> Value {
-    let mut v = json!({
-        "name": r.name, "slug": r.slug, "program": r.program, "args": r.args, "store": r.store, "auth": r.auth, "models": r.models,
-        "envFiles": r.env_files,
-    });
-    let m = v.as_object_mut().unwrap();
-    if let Some((pkg, main)) = r.npm {
-        m.insert("npm".into(), json!({ "pkg": pkg, "main": main }));
-    }
-    if let Some(s) = r.script {
-        m.insert("script".into(), json!(s));
-    }
-    if !r.path.is_empty() {
-        m.insert("path".into(), json!(r.path));
-    }
-    if !r.env.is_empty() {
-        m.insert("env".into(), Value::Object(r.env.iter().map(|(k, v)| (k.to_string(), json!(v))).collect()));
-    }
-    if r.list {
-        m.insert("list".into(), json!(true));
-    }
-    if r.steer {
-        m.insert("steer".into(), json!(true));
-    }
-    if !r.mode_alias.is_empty() {
-        m.insert("modeAlias".into(), Value::Object(r.mode_alias.iter().map(|(k, v)| (k.to_string(), json!(v))).collect()));
-    }
-    if let Some(p) = r.plan_option {
-        m.insert("planOption".into(), json!(p));
-    }
-    if let Some(s) = r.sign_in {
-        m.insert("signIn".into(), json!(s));
-    }
-    v
-}
-
 /// An ACP agent in chat only. Its terminal (if it has one) is a plain TUI.
 /// effort: the agent has an ACP thinking level in chat only. subagents: how mttyd reads the subagents of a chat.
 /// tui_resume: the terminal resumes a chat of the same store.
@@ -371,7 +333,6 @@ mod tests {
         for r in acp_agents() {
             assert_eq!(part_of(r.key, "conversation", Some("chat")).unwrap(), Val::Is(r.store.to_string()), "{}: store", r.key);
             assert!(!r.name.is_empty() && !r.slug.is_empty() && !r.program.is_empty(), "{}: name, slug, program", r.key);
-            assert!(["acp", "key"].contains(&r.auth));
             assert!(["bridge", "codex", "opencode"].contains(&r.models));
             let s = acp_sign_in(r.key);
             assert!(s.contains("Sign In") || s.contains("key"), "{s}");

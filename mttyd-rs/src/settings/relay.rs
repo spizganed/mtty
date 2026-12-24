@@ -80,6 +80,21 @@ fn has_req(m: &Value) -> Option<u64> {
     m.get("req").filter(|r| !r.is_null()).map(|r| r.as_u64().unwrap_or(u64::MAX))
 }
 
+/// The app tries again every 2 s when its link broke.
+const APP_BACK: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// True when no other link is there, also after one try of the app to come back: nobody can answer.
+async fn no_app(l: &Link) -> bool {
+    let end = tokio::time::Instant::now() + APP_BACK;
+    while !l.hub.clients.lock().await.values().any(|c| !c.same_channel(&l.tx)) {
+        if tokio::time::Instant::now() >= end {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    false
+}
+
 /// `svc`, `api` and `run`. Returns false for another message.
 pub async fn handle(l: &mut Link, t: &str, m: &Value) -> bool {
     let st: &State = &l.hub.settings;
@@ -89,6 +104,10 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> bool {
                 if let Some(w) = st.relays.svc.lock_ok().remove(&req) {
                     w.send(retype(m, "svc-res"));
                 }
+                return true;
+            }
+            if no_app(l).await {
+                l.reply(json!({ "t": "svc-res", "ok": false, "error": NO_ANSWER }));
                 return true;
             }
             let req = st.svc_seq.fetch_add(1, Ordering::SeqCst) + 1;
@@ -117,6 +136,10 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> bool {
             if matches!(cmd, "delegate" | "delegate_status" | "delegate_result" | "delegate_wait") {
                 return false;
             }
+            if no_app(l).await {
+                l.reply(json!({ "t": "api-res", "ok": false, "error": NO_ANSWER }));
+                return true;
+            }
             let req = st.api_seq.fetch_add(1, Ordering::SeqCst) + 1;
             st.relays.api.lock_ok().insert(req, Waiter::link(&l.tx));
             arm_api_timeout(&l.hub, req, cmd == "dialog");
@@ -143,11 +166,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> bool {
                 }
                 return true;
             }
-            let others = {
-                let c = l.hub.clients.lock().await;
-                c.values().filter(|c| !c.same_channel(&l.tx)).count()
-            };
-            if others == 0 {
+            if no_app(l).await {
                 l.reply(json!({ "t": "run-res", "done": true, "code": 3, "error": NO_ANSWER }));
                 return true;
             }

@@ -488,7 +488,8 @@ fn newest_jsonl(dir: &Path) -> Option<PathBuf> {
 struct Tail {
     file: Option<PathBuf>,
     off: u64,
-    rest: String,
+    /// Bytes: a read can end in the middle of a character.
+    rest: Vec<u8>,
 }
 
 /// The complete lines that the newest .jsonl file in [dir] got since the last call.
@@ -504,10 +505,10 @@ fn jsonl_tail(dir: &Path, t: &mut Tail) -> Vec<String> {
     }
     let Some(buf) = read_from(&file, t.off, (size - t.off) as usize) else { return vec![] };
     t.off = size;
-    let text = format!("{}{}", t.rest, String::from_utf8_lossy(&buf));
-    let mut lines: Vec<&str> = text.split('\n').collect();
-    t.rest = lines.pop().unwrap_or("").to_string();
-    lines.into_iter().filter(|l| !l.is_empty()).map(String::from).collect()
+    t.rest.extend_from_slice(&buf);
+    let Some(end) = t.rest.iter().rposition(|b| *b == b'\n') else { return vec![] };
+    let done: Vec<u8> = t.rest.drain(..=end).collect();
+    String::from_utf8_lossy(&done).split('\n').filter(|l| !l.is_empty()).map(String::from).collect()
 }
 
 // ---------------------------------------------------------------- process groups

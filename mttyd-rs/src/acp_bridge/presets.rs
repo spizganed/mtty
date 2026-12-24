@@ -24,7 +24,6 @@ pub struct Row {
     pub env: &'static [(&'static str, &'static str)],
     /// Where mttyd reads the chat: "bridge" or the store of the agent.
     pub store: &'static str,
-    pub auth: &'static str,
     pub models: &'static str,
     pub list: bool,
     pub steer: bool,
@@ -35,7 +34,7 @@ pub struct Row {
 
 const BASE: Row = Row {
     key: "", name: "", slug: "", program: "", args: &[], script: None, npm: None, path: &[], env_files: &["omp", "opencode"], env: &[],
-    store: "bridge", auth: "acp", models: "bridge", list: false, steer: false, mode_alias: &[], plan_option: None, sign_in: None,
+    store: "bridge", models: "bridge", list: false, steer: false, mode_alias: &[], plan_option: None, sign_in: None,
 };
 
 /// The ACP agents of chat only, in the order of agents.js.
@@ -46,7 +45,7 @@ pub static ACP_AGENTS: &[Row] = &[
     Row { key: "cursor", name: "Cursor", slug: "cursor", program: "cursor-agent", args: &["acp"], list: true, ..BASE },
     Row { key: "grok", name: "Grok", slug: "grok", program: "grok", args: &["agent", "stdio"], list: true, ..BASE },
     // bwrap and Landlock cannot run under fastroot: the dsh sandbox refuses every command. Full access runs them.
-    Row { key: "deepseek", name: "DeepSeek", slug: "deepseek", program: "dsh", args: &["--profile", "acp"], env: &[("DSH_PERMISSION_MODE", "danger-full-access")], auth: "key", list: true,
+    Row { key: "deepseek", name: "DeepSeek", slug: "deepseek", program: "dsh", args: &["--profile", "acp"], env: &[("DSH_PERMISSION_MODE", "danger-full-access")], list: true,
         sign_in: Some("DeepSeek Harness has no key. Put DEEPSEEK_API_KEY in ~/.dsh/.env, or a provider in ~/.dsh/cordis.patch.yml."), ..BASE },
     Row { key: "opencode", name: "OpenCode", slug: "opencode", program: "opencode", args: &["acp"], path: &["$HOME/.opencode/bin"], env_files: &["opencode"], store: "opencode", models: "opencode",
         mode_alias: &[("default", "build"), ("manual", "build")], ..BASE },

@@ -217,7 +217,6 @@ fn with_integration(shell: &str, shell_dir: &Path) -> String {
     let d = shell_dir.display();
     match shell {
         "bash" => format!("bash --rcfile '{d}/bashrc'"),
-        "zsh" => format!("ZDOTDIR='{d}/zsh' zsh"),
         "fish" => format!("fish -C \"source '{d}/integration.fish'\""),
         other => other.to_string(),
     }

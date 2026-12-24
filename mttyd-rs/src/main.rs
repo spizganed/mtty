@@ -295,13 +295,6 @@ impl Hub {
     }
 }
 
-/// A session name: no leading "_" (a hidden window), only word characters and "-".
-pub fn clean_name(name: &str) -> String {
-    let s: String = name.chars().map(|c| if c.is_alphanumeric() || c == '_' || c == '-' { c } else { '-' }).collect();
-    let s = s.trim_start_matches('_').to_string();
-    if s.is_empty() { "home".into() } else { s }
-}
-
 /// The project of a folder: the folder under a `projects` folder, if it exists.
 fn project_of(home: &Path, dir: &str) -> Value {
     let parts: Vec<&str> = dir.split('/').collect();
@@ -390,7 +383,6 @@ pub struct Link {
     term: Option<Term>,
     last_status: String,
     pub visible: bool,
-    attach_gen: u64,
     /// The bytes of terminal output that wait in `tx`.
     queued: Arc<AtomicUsize>,
     /// The window and the folder of the followed session, from the last status.
@@ -428,7 +420,7 @@ struct ModuleMsg {
 
 /// Runs the messages of one module queue of a link in order, beside the keys, the resize and the attach of the link.
 async fn module_task(hub: Arc<Hub>, tx: Sender, mut rx: mpsc::UnboundedReceiver<ModuleMsg>) {
-    let mut l = Link { hub: hub.clone(), tx, session: None, term: None, last_status: String::new(), visible: true, attach_gen: 0, queued: Default::default(), window: None, cwd: None, modules: HashMap::new() };
+    let mut l = Link { hub: hub.clone(), tx, session: None, term: None, last_status: String::new(), visible: true, queued: Default::default(), window: None, cwd: None, modules: HashMap::new() };
     while let Some(mut x) = rx.recv().await {
         // The app shows only the search for the text that is in the field now.
         if util::s(&x.m, "t") == "history-search" {
@@ -492,7 +484,6 @@ impl Link {
     }
 
     async fn detach(&mut self) {
-        self.attach_gen += 1;
         if let Some(t) = self.term.take() {
             t.conn.close().await;
         }
@@ -622,7 +613,7 @@ impl Link {
             "kill" => {
                 let s = m.get("session").and_then(Value::as_str).unwrap_or("").to_string();
                 if self.hub.hosted(&s).await {
-                    let _ = self.hub.host().await?.request("kill", json!({ "id": s })).await;
+                    self.hub.host().await?.request("kill", json!({ "id": s })).await?;
                 }
                 agents::forget(&self.hub, &s);
                 chat::forget(&self.hub, &s);
@@ -666,7 +657,7 @@ async fn link(hub: Arc<Hub>, ws: WebSocket) {
             }
         }
     });
-    let mut l = Link { hub: hub.clone(), tx: tx.clone(), session: None, term: None, last_status: String::new(), visible: true, attach_gen: 0, queued, window: None, cwd: None, modules: HashMap::new() };
+    let mut l = Link { hub: hub.clone(), tx: tx.clone(), session: None, term: None, last_status: String::new(), visible: true, queued, window: None, cwd: None, modules: HashMap::new() };
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     let mut skip = 0u64;
     let mut last_tick = tokio::time::Instant::now() - Duration::from_secs(1);
@@ -844,7 +835,15 @@ async fn upgrade(State(hub): State<Arc<Hub>>, headers: HeaderMap, Query(q): Quer
             let name = q.get("name").map(String::as_str).unwrap_or("file");
             return chat::upload_http(hub, name, body).await;
         }
-        // No upgrade: the phone tools over HTTP (`POST /mcp`). They check their own token header.
+        // No upgrade: the phone tools over HTTP (`POST /mcp`). The headers are checked before the body is read, so another app
+        // cannot make mttyd hold its bytes.
+        if parts.uri.path() != "/mcp" {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        let token = headers.get("x-mtty-token").and_then(|v| v.to_str().ok()).map(str::to_string);
+        if headers.contains_key("origin") || !good_token(&hub, token.as_ref()) {
+            return StatusCode::FORBIDDEN.into_response();
+        }
         let Ok(bytes) = axum::body::to_bytes(body, 1 << 20).await else { return StatusCode::PAYLOAD_TOO_LARGE.into_response() };
         return settings::mcp_http(hub, parts.method.as_str(), parts.uri.path(), &headers, &bytes).await;
     };
@@ -1013,13 +1012,6 @@ mod tests {
     }
 
     #[test]
-    fn names_are_cleaned() {
-        assert_eq!(clean_name("my app"), "my-app");
-        assert_eq!(clean_name("__x"), "x");
-        assert_eq!(clean_name(""), "home");
-    }
-
-    #[test]
     fn the_list_goes_out_again_on_a_new_state_only() {
         let row = |busy: bool, shells: u64, prompt: Value| json!([{ "name": "a", "window": "claude", "title": "t", "busy": busy, "shells": shells, "prompt": prompt }]);
         let shape = |v: Value| list_shape(v.as_array().unwrap());
@@ -1031,7 +1023,7 @@ mod tests {
 
     fn test_link(hub: &Arc<Hub>) -> (Link, mpsc::UnboundedReceiver<Out>) {
         let (tx, rx) = mpsc::unbounded_channel();
-        (Link { hub: hub.clone(), tx, session: None, term: None, last_status: String::new(), visible: true, attach_gen: 0, queued: Default::default(), window: None, cwd: None, modules: HashMap::new() }, rx)
+        (Link { hub: hub.clone(), tx, session: None, term: None, last_status: String::new(), visible: true, queued: Default::default(), window: None, cwd: None, modules: HashMap::new() }, rx)
     }
 
     async fn next_json(rx: &mut mpsc::UnboundedReceiver<Out>) -> Value {

@@ -201,7 +201,8 @@ pub(super) async fn try_local_command(hub: &Arc<Hub>, session: &str, sf: &Path, 
     let id = state.session_id.clone().or_else(|| read_json(&side(sf, "headless")).get("sessionId").and_then(Value::as_str).map(str::to_string));
     let transcript = id.map(|id| config_dir.join("projects").join(kinds::slug(&cwd)).join(format!("{id}.jsonl"))).filter(|p| p.exists());
     let mut images = items::Images::new();
-    let chat: Vec<Value> = transcript.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.split('\n').filter(|l| !l.is_empty()).flat_map(|l| items::chat_items(l, &mut images, false)).collect()).unwrap_or_default();
+    // Only /export shows the messages: the others need no parse of the whole transcript.
+    let chat: Vec<Value> = transcript.as_ref().filter(|_| name == "export").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.split('\n').filter(|l| !l.is_empty()).flat_map(|l| items::chat_items(l, &mut images, false)).collect()).unwrap_or_default();
     let cmds = commands_of(hub, Some(&cwd), &window, true, &state.commands).into_iter().map(|c| (s(&c, "name").to_string(), s(&c, "description").to_string())).collect();
     let ctx = local_commands::Ctx { cwd: PathBuf::from(&cwd), config_dir, version, state: &state, commands: cmds, items: chat, transcript };
     let Some(answer) = local_commands::local_command(text, &ctx).await else { return Ok(false) };
@@ -219,9 +220,10 @@ pub(super) async fn set_mode(hub: &Arc<Hub>, session: &str, mode: &str) -> Resul
     }
     let Some(sf) = headless_of(hub, session).await else { bail!("Change the mode in the terminal of the agent") };
     let sdk = if mode == "manual" { "default" } else { mode };
-    headless_write(hub, &sf, &control_request(&format!("mode-{}", now_ms()), json!({ "subtype": "set_permission_mode", "mode": sdk }))).await?;
+    let rid = format!("mode-{}", now_ms());
+    headless_write(hub, &sf, &control_request(&rid, json!({ "subtype": "set_permission_mode", "mode": sdk }))).await?;
     if let Some(r) = lock(hub).runs.get_mut(&sf) {
-        r.parser.state.permission_mode = Some(sdk.into());
+        r.parser.state.set_mode(rid, sdk);
     }
     Ok(())
 }
@@ -272,11 +274,6 @@ pub(super) async fn send_with_files(hub: &Arc<Hub>, session: &str, text: &str, f
     let conf = hub.cfg.conf.clone();
     let kind = kinds::kind_of(&conf, &window);
     let hl = headless_of(hub, session).await;
-    if let Some(sf) = &hl {
-        if files.is_empty() && (try_local_command(hub, session, sf, text).await? || try_bridge_slash(hub, session, sf, text).await?) {
-            return Ok(());
-        }
-    }
     // The file mentions go after the text: the bubble shows the message first and its files under it.
     let mut images: Vec<(String, String)> = vec![];
     let mut names: Vec<String> = vec![];
@@ -318,7 +315,7 @@ pub(super) async fn send_with_images(hub: &Arc<Hub>, session: &str, hl: Option<P
     if let Some(sf) = hl {
         let how = kinds::attach_chat(kind);
         let blocks: Vec<headless::Image> = match how.as_deref() {
-            Some("base64") => images.iter().filter_map(|(p, m)| std::fs::read(p).ok().map(|b| headless::Image { mime: m.clone(), data: Some(b64(&b)), path: None })).collect(),
+            Some("base64") => images.iter().map(|(p, m)| std::fs::read(p).map(|b| headless::Image { mime: m.clone(), data: Some(b64(&b)), path: None }).map_err(|e| anyhow!("Cannot read the picture {p}: {e}"))).collect::<Result<_>>()?,
             Some("path") => images.iter().map(|(p, m)| headless::Image { mime: m.clone(), data: None, path: Some(p.clone()) }).collect(),
             _ => {
                 names.extend(images.iter().map(|(p, _)| format!("@{p}")));

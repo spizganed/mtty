@@ -40,6 +40,7 @@ async fn run(hub: &Arc<Hub>) {
     if !data.is_object() {
         data = json!({});
     }
+    let mut changed = false;
     for row in ACP_AGENTS.iter().filter(|r| r.list) {
         let now = crate::util::now_ms() as i64;
         let at = data[row.key]["at"].as_i64().unwrap_or(0);
@@ -54,7 +55,10 @@ async fn run(hub: &Arc<Hub>) {
             Err(e) => Err(e),
         };
         let sessions = match found {
-            Ok(s) => s,
+            Ok(mut s) => {
+                date_undated(&mut s, &data[row.key]["sessions"], &chrono::Utc::now().to_rfc3339());
+                s
+            }
             Err(e) => {
                 eprintln!("session list of {}: {e}", row.key);
                 data[row.key]["sessions"].as_array().cloned().unwrap_or_default()
@@ -62,9 +66,18 @@ async fn run(hub: &Arc<Hub>) {
         };
         // A failed ask keeps the old sessions and counts as a try: the next one is in 10 minutes.
         data[row.key] = json!({ "at": crate::util::now_ms() as i64, "sessions": sessions });
+        changed = true;
     }
-    if let Err(e) = crate::util::write_atomic(&file, data.to_string().as_bytes()) {
+    if changed && let Err(e) = crate::util::write_atomic(&file, data.to_string().as_bytes()) {
         eprintln!("acp session lists: {e}");
+    }
+}
+
+/// A session with no `updatedAt` keeps the date of its first listing: the time of the refresh would put it on top each time.
+fn date_undated(sessions: &mut [Value], old: &Value, now: &str) {
+    for s in sessions.iter_mut().filter(|s| s.is_object() && !s["updatedAt"].is_string()) {
+        let before = old.as_array().into_iter().flatten().find(|o| o["sessionId"] == s["sessionId"]);
+        s["updatedAt"] = before.and_then(|o| o["updatedAt"].as_str()).unwrap_or(now).into();
     }
 }
 
@@ -128,6 +141,13 @@ mod tests {
         let env = vec![("PATH".to_string(), std::env::var("PATH").unwrap_or_default())];
         let got = session_list("sh", &["-c".into(), script.into()], &env, std::path::Path::new("/")).await.unwrap();
         assert_eq!(got, vec![json!({ "sessionId": "a" }), json!({ "sessionId": "b" })]);
+    }
+
+    #[test]
+    fn a_session_with_no_date_keeps_its_first_one() {
+        let mut s = vec![json!({ "sessionId": "a" }), json!({ "sessionId": "b" }), json!({ "sessionId": "c", "updatedAt": "own" })];
+        date_undated(&mut s, &json!([{ "sessionId": "a", "updatedAt": "first" }]), "now");
+        assert_eq!(s.iter().map(|x| x["updatedAt"].as_str().unwrap()).collect::<Vec<_>>(), ["first", "now", "own"]);
     }
 
     #[tokio::test]

@@ -179,6 +179,8 @@ pub struct StreamState {
     pub session_id: Option<String>,
     pub model: Option<String>,
     pub permission_mode: Option<String>,
+    /// The mode change that the agent has not answered yet: its request id and the mode before it.
+    pub mode_before: Option<(String, Option<String>)>,
     pub live: String,
     pub think: String,
     pub tool_live: Option<ToolLive>,
@@ -234,6 +236,7 @@ pub fn cron_tools(st: &StreamState, now: u64) -> Vec<String> {
 
 /// What one line changes: chat items (a block that grows has the id "live" or "live-think"), the end of a turn, a control request.
 #[derive(Default, Debug)]
+#[allow(dead_code)] // the reader takes only the new state; the tests check what a line gave
 pub struct Fed {
     pub items: Vec<Value>,
     pub done: bool,
@@ -700,6 +703,14 @@ impl Parser {
                     st.since = 0;
                     st.tokens = 0;
                 }
+                // The pill changed with the request (mode-<time>): a refused change takes it back.
+                if self.state.mode_before.as_ref().is_some_and(|(r, _)| *r == rid) {
+                    let before = self.state.mode_before.take().and_then(|(_, m)| m);
+                    if e.pointer("/response/subtype").and_then(Value::as_str) == Some("error") {
+                        self.state.permission_mode = before;
+                    }
+                }
+                let st = &mut self.state;
                 // The answer to a change of the model (model-<time>): the model holds from now on. The init frame names only the
                 // first one, so a stream that mttyd reads again after a restart ends on the right model.
                 if rid.starts_with("model-") && e.pointer("/response/subtype").and_then(Value::as_str) == Some("success") {
@@ -715,6 +726,22 @@ impl Parser {
             }
             _ => Fed::default(),
         }
+    }
+}
+
+impl StreamState {
+    /// The app asked for another permission mode with the request `rid`: it shows at once.
+    pub fn set_mode(&mut self, rid: String, mode: &str) {
+        // A second change before the first answer goes back to the last mode that the agent agreed to.
+        let before = self.mode_before.take().map_or_else(|| self.permission_mode.clone(), |(_, m)| m);
+        self.mode_before = Some((rid, before));
+        self.permission_mode = Some(mode.into());
+    }
+
+    /// All that it holds came from a stream that was last written at `ms`.
+    pub fn written_by(&mut self, ms: u64) {
+        self.limits_at = self.limits_at.min(ms);
+        self.last_usage_at = self.last_usage_at.map(|at| at.min(ms / 1000));
     }
 }
 
@@ -817,6 +844,31 @@ mod tests {
         let mut p = Parser::new();
         let f = p.feed("not json", &mut items);
         assert!(f.items.is_empty() && !f.done);
+    }
+
+    #[test]
+    fn a_refused_mode_change_takes_the_pill_back() {
+        let mut p = Parser::new();
+        let mut none = |_: &str| vec![];
+        let answer = |rid: &str, sub: &str| line(json!({ "type": "control_response", "response": { "subtype": sub, "request_id": rid } }));
+        p.state.permission_mode = Some("default".into());
+        p.state.set_mode("mode-1".into(), "plan");
+        p.state.set_mode("mode-2".into(), "bypassPermissions");
+        p.feed(&answer("mode-1", "error"), &mut none); // an older request: the newer one decides
+        assert_eq!(p.state.permission_mode.as_deref(), Some("bypassPermissions"));
+        p.feed(&answer("mode-2", "error"), &mut none);
+        assert_eq!(p.state.permission_mode.as_deref(), Some("default"));
+        p.state.set_mode("mode-3".into(), "plan");
+        p.feed(&answer("mode-3", "success"), &mut none);
+        assert_eq!(p.state.permission_mode.as_deref(), Some("plan"));
+    }
+
+    #[test]
+    fn a_replay_is_as_old_as_its_stream() {
+        let mut p = Parser::new();
+        (p.state.limits_at, p.state.last_usage_at) = (now_ms(), Some(now_ms() / 1000));
+        p.state.written_by(5_000);
+        assert_eq!((p.state.limits_at, p.state.last_usage_at), (5_000, Some(5)));
     }
 
     #[test]

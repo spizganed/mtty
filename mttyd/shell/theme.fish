@@ -1,6 +1,6 @@
 # The mtty look for fish: colors of the terminal palette, the cat orange for the folder and the prompt mark.
-# integration.fish sources this file after the user's config.fish. To keep your own colors and prompt, put
-# `set -g mtty_theme 0` in ~/.config/fish/config.fish.
+# integration.fish sources this file after the user's config.fish. A prompt of your own (starship, tide) stays.
+# To keep your own colors too, put `set -g mtty_theme 0` in ~/.config/fish/config.fish.
 
 set -l orange C88814
 set -l muted brblack
@@ -43,6 +43,12 @@ set -g fish_pager_color_selected_description white
 
 # ls: folders blue, links cyan, programs green. Folders that everyone can write to (/tmp) get no green box.
 set -gx LS_COLORS 'rs=0:di=34:ln=36:mh=0:pi=33:so=35:do=35:bd=33:cd=33:or=31:mi=31:su=31:sg=31:ca=0:tw=34:ow=34:st=34:ex=32'
+
+# A prompt that the user set does not come from fish itself ("embedded:" since fish 4, its functions folder before).
+set -l from (functions --details fish_prompt)
+if not string match -qr '^(embedded:|n/a$)' -- $from; and not string match -q -- "$__fish_data_dir/functions/*" $from
+    exit 0
+end
 
 # The prompt: the folder in orange, the git branch in grey, the exit code in red when a command failed, then the mark.
 function fish_prompt

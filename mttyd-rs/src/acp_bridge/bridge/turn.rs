@@ -60,7 +60,9 @@ impl B {
             }
             return;
         }
-        if let Some(h) = self.st(|s| s.cancel_watch.take()) { h.abort(); }
+        let watch = self.st(|s| s.cancel_watch.take());
+        let stopped = watch.is_some();
+        if let Some(h) = watch { h.abort(); }
         self.flush();
         match &res {
             Err(_) => self.close_tools("The turn failed before this ended"),
@@ -102,7 +104,8 @@ impl B {
                     r["modelUsage"] = json!({ model.clone().unwrap_or_else(|| "null".into()): { "contextWindow": size } });
                 }
                 self.out(r);
-                self.ask_open();
+                // A stopped turn asks nothing any more.
+                if stopped || res["stopReason"] == "cancelled" { self.st(|s| s.asks.clear()); } else { self.ask_open(); }
             }
         }
         self.st(|s| { s.busy = false; s.running.clear(); });

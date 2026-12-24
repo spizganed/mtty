@@ -33,7 +33,6 @@ import java.util.Locale
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Mic
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -79,7 +78,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Button
@@ -96,20 +94,15 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.AccountTree
 import android.os.Build
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.MenuBook
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Adb
-import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -211,18 +204,18 @@ private fun NotificationSettings(launch: LaunchPrefs, mttyd: Mttyd) {
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String, val icon: ImageVector) {
-    Appearance("Look", Icons.Rounded.Palette), Agents("Agents and accounts", UiIcons.Helper), 
+    Appearance("Look", UiIcons.Look), Agents("Agents and accounts", UiIcons.Helper), 
     Claude("Claude Code accounts", Icons.Rounded.Key), OpenCode("OpenCode accounts", Icons.Rounded.Key), Windows("Terminal", UiIcons.Terminal),
     Notifications("Alerts and bubbles", Icons.Rounded.Notifications), Models("Models", Icons.Rounded.AutoAwesome),
     Backup("Backup and restore", Icons.Rounded.Save),
-    Tunnel("Tunnel", UiIcons.Tunnel), Desktop("Desktop", UiIcons.Desktop), Tools("Developer tools", Icons.Rounded.Build),
-    Linux("Linux systems", Icons.Rounded.Layers), Permissions("Phone access", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
+    Tunnel("Tunnel", UiIcons.Tunnel), Desktop("Desktop", UiIcons.Desktop), Tools("Developer tools", UiIcons.Tools),
+    Linux("Linux systems", UiIcons.Layers), Permissions("Phone access", UiIcons.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
     ChildLimit("Child process limit", Icons.Rounded.AccountTree), Schedules("Scheduled chats", UiIcons.Clock),
     MttySync("mtty sync", Icons.Rounded.Sync), Adb("Always-on ADB", Icons.Rounded.Adb), AllAccounts("Accounts", Icons.Rounded.Key), Agent("Agent", UiIcons.Helper),
-    Skills("Skills", Icons.Rounded.AutoAwesome), Skill("Skill", Icons.Rounded.AutoAwesome), ErrorLogs("Errors and logs", Icons.Rounded.Warning),
+    Skills("Skills", Icons.Rounded.AutoAwesome), Skill("Skill", Icons.Rounded.AutoAwesome), ErrorLogs("Errors and logs", UiIcons.Warning),
     Mcp("MCP servers", UiIcons.Servers), McpServer("MCP server", UiIcons.Servers), AgentConfig("CLI settings", UiIcons.Settings),
-    ChatsHub("Chats and alerts", UiIcons.Chats), FilesHub("Files and backup", Icons.Rounded.Folder), RemoteHub("Servers and remote access", UiIcons.Servers),
-    Advanced("Advanced", Icons.Rounded.Build), Space("Free up space", Icons.Rounded.DeleteSweep),
+    ChatsHub("Chats and alerts", UiIcons.Chats), FilesHub("Files and backup", UiIcons.Folder), RemoteHub("Servers and remote access", UiIcons.Servers),
+    Advanced("Advanced", UiIcons.Tools), Space("Free up space", Icons.Rounded.DeleteSweep),
 }
 
 /** One setting that a group page lists and the search finds. [words]: what else a person may type for it. */
@@ -387,20 +380,20 @@ fun SettingsScreen(
                     } else {
                         fun group(p: SettingsPage) = entries.filter { it.group == p }.joinToString(", ") { it.title }
                         UiGroup {
-                            row { UiRow("Look", "Theme, colours, text size, how much to show", icon = Icons.Rounded.Palette, value = AppTheme.mode.label, chevron = true, detailLines = 1) { page = SettingsPage.Appearance } }
+                            row { UiRow("Look", "Theme, colours, text size, how much to show", icon = UiIcons.Look, value = AppTheme.mode.label, chevron = true, detailLines = 1) { page = SettingsPage.Appearance } }
                             row { UiRow("Agents and accounts", "Install, sign in, models, tools", icon = UiIcons.Helper, value = agents.count { it.installed }.takeIf { it > 0 }?.toString(), chevron = true, detailLines = 1) { page = SettingsPage.Agents } }
                             row { UiRow("Chats and alerts", group(SettingsPage.ChatsHub), icon = UiIcons.Chats, chevron = true, detailLines = 1) { page = SettingsPage.ChatsHub } }
                         }
                         UiGroup {
-                            row { UiRow("Files and backup", group(SettingsPage.FilesHub), icon = Icons.Rounded.Folder, chevron = true, detailLines = 1) { page = SettingsPage.FilesHub } }
-                            row { UiRow("Phone access", "Permissions, battery, setup guide", icon = Icons.Rounded.Lock, chevron = true, detailLines = 1) { page = SettingsPage.Permissions } }
+                            row { UiRow("Files and backup", group(SettingsPage.FilesHub), icon = UiIcons.Folder, chevron = true, detailLines = 1) { page = SettingsPage.FilesHub } }
+                            row { UiRow("Phone access", "Permissions, battery, setup guide", icon = UiIcons.Lock, chevron = true, detailLines = 1) { page = SettingsPage.Permissions } }
                             row { UiRow("Servers and remote access", group(SettingsPage.RemoteHub), icon = UiIcons.Servers, chevron = true, detailLines = 1) { page = SettingsPage.RemoteHub } }
                         }
                         // Detailed shows the advanced rows at once.
                         if (AppTheme.detail == DetailLevel.Detailed) { advancedRows() }
                         UiGroup {
-                            if (AppTheme.detail != DetailLevel.Detailed) row { UiRow("Advanced", group(SettingsPage.Advanced), icon = Icons.Rounded.Build, chevron = true, detailLines = 1) { page = SettingsPage.Advanced } }
-                            row { UiRow("About mtty", icon = Icons.Rounded.Info, chevron = true, onClick = onAbout) }
+                            if (AppTheme.detail != DetailLevel.Detailed) row { UiRow("Advanced", group(SettingsPage.Advanced), icon = UiIcons.Tools, chevron = true, detailLines = 1) { page = SettingsPage.Advanced } }
+                            row { UiRow("About mtty", icon = UiIcons.Info, chevron = true, onClick = onAbout) }
                         }
                     }
                 }
@@ -546,7 +539,7 @@ fun AboutScreen(onBack: () -> Unit) {
     val build = remember { BuildInfo(context) }
     var licenses by rememberSaveable { mutableStateOf(false) }
     if (licenses) { LicensesScreen { licenses = false }; return }
-    ScreenFrame("About", onBack, icon = Icons.Rounded.Info) {
+    ScreenFrame("About", onBack, icon = UiIcons.Info) {
         Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(Space.lg))
             // The mark of the app as on the launcher: the black head on an orange disc. It pops in once when the screen opens.

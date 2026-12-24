@@ -3,7 +3,8 @@
 
 use super::common::{RunOpts, run, to_json_indent};
 use super::skills::normalize;
-use anyhow::{Result, anyhow, bail};
+use crate::util::LockExt;
+use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
@@ -44,25 +45,35 @@ pub fn save_workspaces(file: &Path, list: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// One change at a time. A file that does not parse stays as it is: the user can mend it.
+fn edit_workspaces(file: &Path, f: impl FnOnce(&mut Vec<String>)) -> Result<Vec<String>> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock_ok();
+    if let Some(b) = crate::util::read_user_file(file)? {
+        serde_json::from_slice::<Vec<Value>>(&b).with_context(|| file.display().to_string())?;
+    }
+    let mut list = load_workspaces(file);
+    f(&mut list);
+    save_workspaces(file, &list)?;
+    Ok(list)
+}
+
 /// Adds `path` to the saved list. The path must be a folder. Returns the new list.
 pub fn add_workspace(file: &Path, path: &str) -> Result<Vec<String>> {
     let full = normalize(path);
     if !is_dir(&full) {
         bail!("{path} is not a folder");
     }
-    let mut list = load_workspaces(file);
-    if !list.contains(&full) {
-        list.push(full);
-    }
-    save_workspaces(file, &list)?;
-    Ok(list)
+    edit_workspaces(file, |list| {
+        if !list.contains(&full) {
+            list.push(full);
+        }
+    })
 }
 
 pub fn remove_workspace(file: &Path, path: &str) -> Result<Vec<String>> {
     let full = normalize(path);
-    let list: Vec<String> = load_workspaces(file).into_iter().filter(|p| *p != full).collect();
-    save_workspaces(file, &list)?;
-    Ok(list)
+    edit_workspaces(file, |list| list.retain(|p| *p != full))
 }
 
 fn dirname(p: &str) -> String {
@@ -188,6 +199,9 @@ mod tests {
         assert!(add_workspace(&file, &d.join("nope").display().to_string()).is_err());
         assert!(remove_workspace(&file, &ds).unwrap().is_empty());
         assert!(load_workspaces(&d.join("missing.json")).is_empty());
+        std::fs::write(&file, "[\"/a\",]").unwrap();
+        assert!(add_workspace(&file, &ds).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "[\"/a\",]");
     }
 
     #[tokio::test]

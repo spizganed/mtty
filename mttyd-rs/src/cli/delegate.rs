@@ -321,7 +321,12 @@ pub fn run(args: &[String]) -> i32 {
             });
         }
         return match c.spawn() {
-            Ok(child) => {
+            Ok(mut child) => {
+                // A `wait <id>` right after this line must find the run: wait for its meta file, 5 s at most.
+                let end = Instant::now() + Duration::from_secs(5);
+                while engine::find_delegate(&id, Some(&session), &delegates_dir()).is_none() && child.try_wait().is_ok_and(|s| s.is_none()) && Instant::now() < end {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
                 println!("[mtty-delegate:{id}:{harness}] Started in background (pid {})", child.id());
                 0
             }

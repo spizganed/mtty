@@ -36,6 +36,20 @@ internal object UiIcons {
     val Tunnel: ImageVector by lazy { lines("Tunnel", "M4 19v-6a8 8 0 0 1 16 0v6z", "M9 19v-5a3 3 0 0 1 6 0v5") }
     /** Quit. */
     val Quit: ImageVector by lazy { lines("Quit", "M12 4v7.5", "M7.5 6.5a8 8 0 1 0 9 0") }
+    /** Colours and look. */
+    val Look: ImageVector by lazy { lines("Look", "M12 4a8 8 0 1 0 0 16c1.4 0 2-.9 2-1.9 0-1.5-1-1.6-1-2.7 0-.9.7-1.4 1.6-1.4H17a3 3 0 0 0 3-3C20 7 16.4 4 12 4z", "M8 11h.01M10.5 7.8h.01M14.5 7.8h.01") }
+    /** A folder. */
+    val Folder: ImageVector by lazy { lines("Folder", "M4 17.5v-11a2 2 0 0 1 2-2h3.5l2 2.5H18a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z") }
+    /** A right, a key. */
+    val Lock: ImageVector by lazy { lines("Lock", "M7 11h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z", "M8 11V8a4 4 0 0 1 8 0v3M12 15v1.5") }
+    /** The Linux system. */
+    val Layers: ImageVector by lazy { lines("Layers", "M12 4l8 4.5-8 4.5-8-4.5z", "M4 13.5l8 4.5 8-4.5") }
+    /** Developer tools, a build. */
+    val Tools: ImageVector by lazy { lines("Tools", "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.3-3.3a5.5 5.5 0 0 1-7.3 7.3l-6.2 6.2a2.1 2.1 0 0 1-3-3l6.2-6.2a5.5 5.5 0 0 1 7.3-7.3z") }
+    /** Something is wrong. */
+    val Warning: ImageVector by lazy { lines("Warning", "M12 4.5l8.5 14.5h-17z", "M12 10v4M12 16.7h.01") }
+    /** About. */
+    val Info: ImageVector by lazy { lines("Info", "M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0z", "M12 11.5V16M12 8.2h.01") }
 
     private fun lines(name: String, vararg paths: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
         paths.forEach { addPath(addPathNodes(it), stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) }

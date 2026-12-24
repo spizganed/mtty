@@ -35,17 +35,25 @@ const ws = new WebSocket(`ws://127.0.0.1:${PORT}/?token=${token}`);
 const done = (code = 0) => { ws.close(); setTimeout(() => process.exit(code), 100); };
 // A watch runs as long as asked; every other command gets 2 minutes.
 const timer = setTimeout(() => { console.error('pt: timed out'); done(3); }, cmd === 'watch' ? Math.max(120, Number(args[1] || 8) + 15) * 1000 : 120000);
-const waitFor = type => new Promise(resolve => ws.on('message', (raw, bin) => { if (bin) return; const m = JSON.parse(raw); if (m.t === type) resolve(m); if (m.t === 'error') { console.error('pt: ' + m.error); done(4); } }));
+// A refused `send` comes back as a message, not as a closed link.
+ws.on('message', (raw, bin) => { if (bin) return; const m = JSON.parse(raw); if (m.t === 'error' || m.t === 'send-failed') { console.error('pt: ' + m.error); done(4); } });
+const waitFor = type => new Promise(resolve => ws.on('message', (raw, bin) => { if (bin) return; const m = JSON.parse(raw); if (m.t === type) resolve(m); }));
 
 ws.on('error', e => { console.error('pt: ' + e.message); process.exit(2); });
 ws.on('open', async () => {
+  // mttyd answers `killed` for any name, and a bad name can pass `send` in silence: ask for the list first.
+  if (cmd === 'send' || cmd === 'kill') {
+    const p = waitFor('sessions'); ws.send(JSON.stringify({ t: 'list' }));
+    if (!(await p).list.some(s => s.name === args[0])) { console.error(`pt: no session ${args[0]}`); clearTimeout(timer); return done(4); }
+  }
   if (cmd === 'sessions') { const p = waitFor('sessions'); ws.send(JSON.stringify({ t: 'list' })); const m = await p; for (const s of m.list) console.log(`${s.name}\t${s.window}\t${s.path}\t${s.title || ""}${s.reply != null ? `\treply: ${String(s.reply).slice(0, 60).replace(/\s+/g, " ")}` : ""}`); }
   else if (cmd === 'new') { const p = waitFor('created'); ws.send(JSON.stringify({ t: 'new', name: args[0], cwd: args[1], harness: args[2] || 'shell', model: args[3], ...(process.env.PT_HEADLESS ? { headless: true } : {}), ...(process.env.PT_MODE ? { mode: process.env.PT_MODE } : {}) })); console.log((await p).session); }
   else if (cmd === 'send') { ws.send(JSON.stringify({ t: 'send', session: args[0], text: args[1] })); await new Promise(r => setTimeout(r, 300)); }
   else if (cmd === 'capture') { const p = waitFor('capture'); ws.send(JSON.stringify({ t: 'capture', session: args[0], lines: 200 })); console.log((await p).text); }
   else if (cmd === 'call') { const msg = JSON.parse(args[0]); const p = waitFor(args[1] || msg.t); ws.send(JSON.stringify(msg)); console.log(JSON.stringify(await p)); }
   else if (cmd === 'commands') { // the slash hints that the app shows for a session
-    ws.send(JSON.stringify({ t: 'attach', session: args[0], cols: 80, rows: 24 }));
+    // `follow`, not `attach`: a size would resize the terminal that the user has open.
+    ws.send(JSON.stringify({ t: 'follow', session: args[0] }));
     await new Promise(r => setTimeout(r, 1500));
     const p = waitFor('commands'); ws.send(JSON.stringify({ t: 'commands' }));
     for (const c of (await p).list) console.log(`/${c.name}\t${c.description}`);
@@ -64,7 +72,7 @@ ws.on('open', async () => {
       else if (m.t === 'chat') out(`chat${m.reset ? ' (reset)' : ''}: ${(m.items || []).map(i => `${i.kind}:${String(i.text || i.name || '').slice(0, 40)}`).join(' | ') || '(none)'}`);
       if (m.t === 'usage') out('usage: ' + JSON.stringify(m.usage));
     });
-    ws.send(JSON.stringify({ t: 'attach', session: args[0], cols: 80, rows: 24 }));
+    ws.send(JSON.stringify({ t: 'follow', session: args[0] }));
     await new Promise(r => setTimeout(r, secs * 1000));
   }
   else if (cmd === 'kill') { ws.send(JSON.stringify({ t: 'kill', session: args[0] })); await new Promise(r => setTimeout(r, 300)); }

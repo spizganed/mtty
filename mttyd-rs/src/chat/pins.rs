@@ -71,15 +71,21 @@ impl Pins {
     /// Keeps the first pins of a reply: a second read of the same line must not change its pictures.
     pub fn add(&mut self, id: &str, pics: Map<String, Value>) {
         let all = self.load();
-        if all.iter().any(|(i, _)| i == id) {
-            return;
-        }
-        all.push((id.to_string(), pics));
-        let n = all.len().saturating_sub(MAX);
-        let gone: Vec<_> = all.drain(..n).collect();
+        let again = all.iter().any(|(i, _)| i == id);
+        // A second read of a reply has made copies of the files as they are now: they go when no entry names them.
+        let gone: Vec<_> = if again {
+            vec![(id.to_string(), pics)]
+        } else {
+            all.push((id.to_string(), pics));
+            let n = all.len().saturating_sub(MAX);
+            all.drain(..n).collect()
+        };
         let named: std::collections::HashSet<&str> = all.iter().flat_map(|(_, p)| p.values()).filter_map(Value::as_str).collect();
         for p in gone.iter().flat_map(|(_, p)| p.values()).filter_map(Value::as_str).filter(|p| !named.contains(p)) {
             let _ = std::fs::remove_file(p);
+        }
+        if again {
+            return;
         }
         let data = Value::Array(all.iter().map(|(id, pics)| json!({ "id": id, "pics": pics })).collect()).to_string();
         if let Err(e) = write_atomic(&self.dir.join("pins.json"), data.as_bytes()) {
@@ -108,6 +114,9 @@ mod tests {
         let mut p = Pins::new(store.clone());
         p.add("aaaaaaaaaaaaaaaaaa.0", first.clone());
         p.add("aaaaaaaaaaaaaaaaaa.0", second.clone());
+        // The copy that the second read made has no entry: it goes. The first one stays.
+        let copy = |m: &Map<String, Value>| PathBuf::from(m.values().next().unwrap().as_str().unwrap());
+        assert!(!copy(&second).exists() && copy(&first).exists());
         assert_eq!(Pins::new(store.clone()).get("aaaaaaaaaaaaaaaaaa.0"), Some(first));
         let mut old = reply("cccccccccccccccccc.0");
         old["ts"] = json!(now_ms() as i64 - FRESH_MS - 1000);

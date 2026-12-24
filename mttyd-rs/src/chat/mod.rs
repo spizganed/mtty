@@ -7,27 +7,20 @@
 mod attachments;
 mod feed;
 mod fifo;
-#[allow(dead_code)]
 mod headless;
 mod items;
 mod kinds;
 mod local_commands;
-#[allow(dead_code)]
 mod notices;
 mod permission;
 mod picsize;
 mod pins;
 mod reader;
-#[allow(dead_code)]
 mod sessionstate;
 mod subagent;
-#[allow(dead_code)]
 mod text;
-#[allow(dead_code)]
 mod titles;
-#[allow(dead_code)]
 pub(crate) mod tools;
-#[allow(dead_code)]
 mod transcript;
 mod usage;
 mod watch;
@@ -481,6 +474,10 @@ impl Run {
         st.effort = marker.get("effort").and_then(Value::as_str).filter(|e| !e.is_empty()).map(str::to_string);
         let mut run = Run { sf: sf.to_path_buf(), parser, offset: 0, rest: vec![], pipe: Default::default(), mark, ok_seen: 0 };
         while run.sync() {}
+        // What the replay read is as old as the stream, not new: a newer poll of the limits wins, a cold cache stays cold.
+        if let Ok(t) = std::fs::metadata(side(sf, "stream")).and_then(|m| m.modified()) {
+            run.parser.state.written_by(t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64));
+        }
         run.ok_seen = run.parser.state.ok_turns;
         Some(run)
     }
@@ -726,6 +723,16 @@ mod tests {
         assert_eq!((r.parser.state.turns, r.offset), (6, std::fs::metadata(side(&sf, "stream")).unwrap().len()));
         assert_eq!(r.parser.state.pending.keys().collect::<Vec<_>>(), ["r2"]);
         drop(g);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[tokio::test]
+    async fn a_limit_resend_that_fails_stays_in_the_queue() {
+        let d = crate::settings::common::temp_dir("limit-unsent");
+        let hub = Hub::for_test(&d);
+        watch::resume_after_limit(hub.clone(), "gone".into(), false, "do it".into(), vec![]).await;
+        let q = lock(&hub).queues["gone"].clone();
+        assert_eq!((q[0]["text"].as_str(), truthy(q[0].get("failed"))), (Some("do it"), true));
         let _ = std::fs::remove_dir_all(&d);
     }
 

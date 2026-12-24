@@ -15,7 +15,7 @@
 mod acplists;
 pub mod agysub;
 mod chats;
-pub use chats::saved_title_of;
+pub use chats::{claude_title, saved_title_of};
 pub mod db;
 pub mod env;
 pub mod external;

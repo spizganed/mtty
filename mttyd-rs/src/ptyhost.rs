@@ -193,9 +193,9 @@ impl Conn {
         let (tx, rx) = oneshot::channel();
         self.waiting.lock().await.insert(rid, tx);
         let bytes = frame(b'J', serde_json::to_vec(&Value::Object(m))?.as_slice());
-        if let Err(e) = self.writer.lock().await.write_all(&bytes).await {
+        if let Err(e) = self.send(&bytes).await {
             self.waiting.lock().await.remove(&rid);
-            bail!("PTY host write: {e}");
+            return Err(e);
         }
         match tokio::time::timeout(REQUEST_TIMEOUT, rx).await {
             Ok(r) => r.map_err(|_| anyhow!("the PTY host closed the connection"))?,
@@ -206,10 +206,29 @@ impl Conn {
         }
     }
 
+    /// Writes one frame. A host that does not read blocks no caller for ever: after the time limit the connection is closed,
+    /// since a cut frame leaves the stream unusable.
+    async fn send(&self, frame: &[u8]) -> Result<()> {
+        let write = async {
+            let mut w = self.writer.lock().await;
+            if self.is_closed() {
+                bail!("the PTY host closed the connection");
+            }
+            w.write_all(frame).await.context("PTY host write")
+        };
+        match tokio::time::timeout(REQUEST_TIMEOUT, write).await {
+            Ok(r) => r,
+            Err(_) => {
+                self.closed.store(true, Ordering::SeqCst);
+                self.close().await;
+                bail!("the PTY host took no input for {} s", REQUEST_TIMEOUT.as_secs())
+            }
+        }
+    }
+
     /// Input for session `id`.
     pub async fn write(&self, id: &str, bytes: &[u8]) -> Result<()> {
-        self.writer.lock().await.write_all(&data_frame(id, bytes)).await?;
-        Ok(())
+        self.send(&data_frame(id, bytes)).await
     }
 
     /// Input for session `id` that must arrive whole: an error when its program reads nothing and the queue of the host is full.
@@ -380,4 +399,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+
+    #[tokio::test]
+    async fn a_host_that_does_not_read_blocks_no_caller_for_ever() {
+        let d = crate::settings::common::temp_dir("ptyhost-stall");
+        let path = d.join("s.sock");
+        let listener = tokio::net::UnixListener::bind(&path).unwrap();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let conn = Conn::connect(&path, tx).await.unwrap();
+        let _held = listener.accept().await.unwrap();
+        let e = conn.write("s", &vec![0u8; 8 << 20]).await.unwrap_err();
+        assert!(e.to_string().contains("took no input"), "{e}");
+        assert!(conn.is_closed());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

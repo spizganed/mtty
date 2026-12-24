@@ -56,7 +56,9 @@ pub const AGY_SCRIPT: &str = r#"#!/bin/sh
 # Written by mttyd: runs Antigravity with the Google key of mtty, if there is one.
 C="$HOME/.config/mtty"
 S="$HOME/.gemini/antigravity-cli/settings.json"
-[ -f "$C/omp.env" ] && { set -a; . "$C/omp.env"; set +a; }
+# Only the Google key: the other keys of omp.env are not for Antigravity and its children.
+[ -f "$C/omp.env" ] && k=$(. "$C/omp.env"; printf %s "$GEMINI_API_KEY") && [ -n "$k" ] && export GEMINI_API_KEY="$k"
+unset k
 if [ -n "$GEMINI_API_KEY" ]; then
   mkdir -p "$(dirname "$S")"; [ -f "$S" ] || echo '{}' > "$S"
   jq '.modelProvider="gemini"' "$S" > "$S.tmp.$$" && mv -f "$S.tmp.$$" "$S"; rm -f "$S.tmp.$$"; : > "$C/agy-key-mode"

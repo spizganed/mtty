@@ -43,12 +43,17 @@ fn die(text: &str, code: i32) -> i32 {
     code
 }
 
+fn has_browser(browsers: &std::path::Path) -> bool {
+    crate::util::safe_list(browsers).iter().any(|n| n.starts_with("chromium_headless_shell") && browsers.join(n).join("INSTALLATION_COMPLETE").exists())
+}
+
 pub fn run(args: &[String]) -> i32 {
     let dir: PathBuf = crate::delegates::engine::home().join(".local/share/mtty/browser");
     let mcp_cli = dir.join("node_modules/@playwright/mcp/cli.js");
     let pw_cli = dir.join("node_modules/playwright/cli.js");
     let mcp_config = dir.join("mcp-config.json");
-    let installed = || mcp_cli.exists() && dir.join("browsers").exists();
+    // Playwright writes the marker when a download is complete: a failed one leaves the folder.
+    let installed = || mcp_cli.exists() && has_browser(&dir.join("browsers"));
     let arch = if cfg!(target_arch = "aarch64") { "ubuntu24.04-arm64" } else { "ubuntu24.04-x64" };
     let env = [("PLAYWRIGHT_BROWSERS_PATH", dir.join("browsers").display().to_string()), ("PLAYWRIGHT_HOST_PLATFORM_OVERRIDE", arch.to_string())];
     let cmd = args.first().map(String::as_str).unwrap_or("");

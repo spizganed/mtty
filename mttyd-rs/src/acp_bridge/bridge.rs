@@ -188,6 +188,8 @@ struct S {
     /// Counts the starts: a late answer belongs to its own start only.
     starts: u64,
     sent: bool,
+    /// The sessions that `/new` replaced: their late updates belong to no chat.
+    closed: Vec<String>,
     replay: Option<Vec<Value>>,
     extra_dirs: Vec<String>,
 }

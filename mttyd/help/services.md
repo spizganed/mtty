@@ -17,7 +17,7 @@ env = { REPORT_PORT = "48766" }
 - Put no secrets in the file. A service reads its secrets from its own files.
 - Control: `mtty-svc list [--json] | status <id> | start <id> | stop <id> | restart <id> | logs <id> [lines]`. It waits for the real state. Exit 0 ok, 1 the app said no, 3 no answer.
 - `mtty-svc` does not change the file. For a lasting change, edit `services.toml`.
-- Logs: `~/.config/mtty/logs/<id>.log` (cut to 1000 lines past 512 KB). Python services get `PYTHONUNBUFFERED=1`.
+- Logs: `~/.config/mtty/logs/<id>.log` (past 512 KB it moves to `<id>.log.1` and a new one starts; `mtty-svc logs` shows only the new one). Python services get `PYTHONUNBUFFERED=1`.
 - The user sees each service on the Servers page (state, log, a switch, Edit) and in the chat: `mtty-svc start|stop|restart` shows as a row with Open, Log and Stop.
 - A server that the user wants to keep: make a service of it. A server from a plain command ends with that command.
 - Tailscale is an app feature, not an entry of the file (see `mtty-help network`).

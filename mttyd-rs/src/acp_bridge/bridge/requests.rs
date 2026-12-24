@@ -123,7 +123,8 @@ impl B {
                 let _ = tx.send(if truthy(&m["error"]) { Err(RpcErr { message: acp_error_text(&m["error"]), code: m["error"]["code"].as_i64() }) } else { Ok(m["result"].clone()) });
             }
         } else if method == Some("session/update") {
-            self.on_update(&m["params"]["update"]);
+            let old = m["params"]["sessionId"].as_str().is_some_and(|i| self.st(|s| s.closed.iter().any(|c| c == i)));
+            if !old { self.on_update(&m["params"]["update"]); }
         } else if method == Some("_x.ai/session_notification") {
             // Grok: its usage and its retries come as its own notifications, its model list with the window sizes too.
             let u = &m["params"]["update"];

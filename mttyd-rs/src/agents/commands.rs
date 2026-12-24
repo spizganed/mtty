@@ -2,7 +2,7 @@
 //! A call site asks the adapter, not the harness name: `adapter_of` picks it by name for the known agents, then by the
 //! command (Claude Code accounts, an Oh My Pi command).
 
-use super::claude::{self, EFFORTS, Opts, PERMISSION_MODES};
+use super::claude::{self, Opts, PERMISSION_MODES};
 use super::scripts;
 use super::table::{AcpRow, acp_agent};
 use super::{NODE_DIR, conf, home, keep_prev, sq};
@@ -416,12 +416,6 @@ pub fn write_scripts(cfg: &Config) {
     w("agy.sh", scripts::AGY_SCRIPT);
     w("opencode.sh", &scripts::opencode_script());
     w("codex.sh", scripts::CODEX_SCRIPT);
-}
-
-/// The effort levels the app can pick for Claude models.
-#[allow(dead_code)]
-pub fn claude_efforts() -> &'static [&'static str] {
-    &EFFORTS
 }
 
 #[cfg(test)]

@@ -405,7 +405,13 @@ pub fn chat_files(env: &Env) -> Vec<ChatFile> {
         }
     }
     found.sort_by(|a, b| b.modified.partial_cmp(&a.modified).unwrap_or(std::cmp::Ordering::Equal));
-    unique_chats(found, |h| if h.text == TextKind::Claude && env.is_claude(&h.harness) { "claude".into() } else { h.harness.clone() }, |h| h.id.clone())
+    // `is_claude` reads two files: ask once for each harness, not for each chat.
+    let claude: std::cell::RefCell<HashMap<String, bool>> = Default::default();
+    let kind = |h: &ChatFile| {
+        let is = h.text == TextKind::Claude && *claude.borrow_mut().entry(h.harness.clone()).or_insert_with(|| env.is_claude(&h.harness));
+        if is { "claude".into() } else { h.harness.clone() }
+    };
+    unique_chats(found, kind, |h| h.id.clone())
 }
 
 /// The file to read for a chat: the transcript of an Antigravity chat that only the index knows is in the brain folder.
@@ -428,6 +434,7 @@ pub fn chat_history(env: &Env, index_mem: &std::sync::Mutex<Option<Value>>, limi
     let owners = claude_owners(env);
     let titles = saved_titles(env);
     let mut list = Vec::new();
+    let hidden = hidden_ids(env);
     for h in unique {
         if list.len() >= limit {
             break;
@@ -453,7 +460,8 @@ pub fn chat_history(env: &Env, index_mem: &std::sync::Mutex<Option<Value>>, limi
         if h.entry.is_none() {
             index.insert(key, entry.clone());
         }
-        if let Some(e) = entry["e"].as_object() {
+        // Left out here, before the cut to `limit` and before a title is made for it.
+        if let Some(e) = entry["e"].as_object().filter(|_| !hidden.contains(&h.id)) {
             let mut row = json!({ "id": h.id, "harness": (if claude { owners.get(&h.id).cloned() } else { None }).unwrap_or(h.harness.clone()) });
             for (k, v) in e {
                 row[k] = v.clone();
@@ -493,6 +501,8 @@ pub fn with_open_code_chats(env: &Env, list: Vec<Value>, limit: usize) -> Vec<Va
             .collect::<Vec<_>>())
     });
     let Some(chats) = chats else { return list };
+    let hidden = hidden_ids(env);
+    let chats = chats.into_iter().filter(|c| !c["id"].as_str().is_some_and(|i| hidden.contains(i)));
     let mut all: Vec<Value> = list.into_iter().chain(chats).collect();
     all.sort_by(|a, b| b["modified"].as_f64().partial_cmp(&a["modified"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
     all.truncate(limit);
@@ -522,6 +532,9 @@ fn hidden_ids(env: &Env) -> HashSet<String> {
 /// The chats that the user removed from History (the long-press menu of an earlier chat), by chat id. The file of the agent
 /// stays: only the list of mtty leaves the chat out, so a remove is never a loss.
 pub fn hide_chat(env: &Env, id: &str) {
+    // Two links can hide at once.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock_ok();
     let mut ids = hidden_ids(env);
     ids.insert(id.to_string());
     let mut v: Vec<String> = ids.into_iter().collect();

@@ -2,38 +2,12 @@
 //! DeepSeek), and the title of a live chat. Pure parts of titles.js, and claudeTitle and titleShown of server.js.
 
 use regex::Regex;
-use serde_json::Value;
-use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
 use std::sync::LazyLock;
 
 // The made titles (which kinds, when, the prompt and its answer) are the ones of the history module: one copy.
 pub use crate::history::titles::{TITLE_KINDS, needs_title};
 
-const TITLE_TAIL: u64 = 512 * 1024;
-
-/// The title of a Claude Code (or bridge) transcript: the agent name, the /rename title or the AI title, from its end.
-pub fn claude_title(file: &Path) -> Option<String> {
-    let mut f = std::fs::File::open(file).ok()?;
-    let size = f.metadata().ok()?.len();
-    let len = size.min(TITLE_TAIL);
-    f.seek(SeekFrom::Start(size - len)).ok()?;
-    let mut buf = vec![];
-    f.take(len).read_to_end(&mut buf).ok()?;
-    let text = String::from_utf8_lossy(&buf);
-    let (mut agent, mut custom, mut ai) = (None, None, None);
-    for line in text.split('\n') {
-        if !(line.contains("\"agentName\"") || line.contains("\"customTitle\"") || line.contains("\"aiTitle\"")) {
-            continue;
-        }
-        let Ok(e) = serde_json::from_str::<Value>(line) else { continue };
-        let pick = |k: &str| e.get(k).and_then(Value::as_str).map(str::trim).filter(|x| !x.is_empty()).map(str::to_string);
-        agent = pick("agentName").or(agent);
-        custom = pick("customTitle").or(custom);
-        ai = pick("aiTitle").or(ai);
-    }
-    agent.or(custom).or(ai)
-}
+pub use crate::history::claude_title;
 
 /// The host name of this system.
 pub fn hostname() -> String {

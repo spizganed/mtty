@@ -3,7 +3,7 @@
 //! file until a scan asks for fresh ones ("Scan again"): the page opens on the last scan at once.
 
 use crate::util::LockExt;
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
@@ -291,17 +291,15 @@ impl Storage {
             bail!("mtty does not delete {p}.");
         }
         let bytes = self.du.lock_ok().get(&p).map(|x| x.1).unwrap_or(0);
-        if p == "/var/cache/apt/archives" {
-            for f in crate::util::safe_list(Path::new(&p)) {
-                if f.ends_with(".deb") {
-                    let _ = std::fs::remove_file(Path::new(&p).join(f));
-                }
-            }
+        let gone = if p == "/var/cache/apt/archives" {
+            let debs = crate::util::safe_list(Path::new(&p)).into_iter().filter(|f| f.ends_with(".deb"));
+            debs.map(|f| remove_path(&Path::new(&p).join(f))).fold(Ok(()), |a, b| a.and(b))
         } else {
-            remove_path(Path::new(&p));
-        }
-        // Every cached size above this path is wrong now.
+            remove_path(Path::new(&p))
+        };
+        // Every cached size above this path is wrong now, also after a delete that stopped half way.
         self.forget(|k| k == p || k.starts_with(&format!("{p}/")) || p.starts_with(&format!("{k}/")));
+        gone.with_context(|| format!("mtty could not delete all of {p}"))?;
         Ok(bytes)
     }
 
@@ -335,7 +333,9 @@ impl Storage {
                 // The claude command must point into the versions folder, else nothing is known to be in use.
                 let Ok(rel) = current.strip_prefix(&base) else { return vec![] };
                 let keep = rel.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned()).unwrap_or_default();
-                crate::util::safe_list(&base).into_iter().filter(|n| *n != keep).map(|n| base.join(n).display().to_string()).collect()
+                // A chat that started before an update still runs its old version.
+                let run = running_exes(Path::new("/proc"));
+                crate::util::safe_list(&base).into_iter().filter(|n| *n != keep).map(|n| base.join(n)).filter(|p| !run.iter().any(|x| x.starts_with(p))).map(|p| p.display().to_string()).collect()
             }
             "status-streams" => {
                 let base = home.join(".cache/mtty/status");
@@ -420,7 +420,8 @@ impl Storage {
         let home = format!("{}/", self.home.display());
         let claude_tmp = format!("{}/claude-0/", self.tmp.display());
         let gone: Vec<String> = paths.iter().filter(|p| p.starts_with(&home) || p.starts_with(&claude_tmp)).cloned().collect();
-        tokio::task::spawn_blocking(move || gone.iter().for_each(|p| remove_path(Path::new(p)))).await?;
+        // Every path gets its try; the first error goes to the user.
+        let done = tokio::task::spawn_blocking(move || gone.iter().map(|p| remove_path(Path::new(p)).with_context(|| format!("mtty could not delete all of {p}"))).fold(Ok(()), |a, b| a.and(b))).await?;
         if id == "claude-tmp" {
             // A project folder that has no session left goes too.
             let base = self.tmp.join("claude-0");
@@ -429,6 +430,7 @@ impl Storage {
             }
         }
         self.forget(|k| paths.iter().any(|p| k == p || k.starts_with(&format!("{p}/")) || p.starts_with(&format!("{k}/"))));
+        done?;
         Ok(freed)
     }
 
@@ -438,7 +440,6 @@ impl Storage {
     }
 }
 
-/// `rm -rf` of a path (a link is removed, not followed).
 /// True when the folder that holds `target`, with its links resolved, is `root` or lies inside it. The last name is not
 /// resolved: a link itself may go. A missing parent means nothing to delete, so it passes.
 fn parent_inside(root: &Path, target: &Path) -> Result<bool> {
@@ -451,16 +452,20 @@ fn parent_inside(root: &Path, target: &Path) -> Result<bool> {
     Ok(parent.starts_with(std::fs::canonicalize(root)?))
 }
 
-pub fn remove_path(p: &Path) {
-    match std::fs::symlink_metadata(p) {
-        Ok(m) if m.is_dir() => {
-            let _ = std::fs::remove_dir_all(p);
-        }
-        Ok(_) => {
-            let _ = std::fs::remove_file(p);
-        }
-        Err(_) => {}
-    }
+/// `rm -rf` of a path (a link is removed, not followed).
+pub fn remove_path(p: &Path) -> std::io::Result<()> {
+    let r = match std::fs::symlink_metadata(p) {
+        Ok(m) if m.is_dir() => std::fs::remove_dir_all(p),
+        Ok(_) => std::fs::remove_file(p),
+        Err(e) => Err(e),
+    };
+    // Already gone is what the caller wants.
+    r.or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+}
+
+/// The programs that run now.
+fn running_exes(proc: &Path) -> Vec<PathBuf> {
+    crate::util::safe_list(proc).into_iter().filter(|n| n.bytes().all(|b| b.is_ascii_digit())).filter_map(|n| std::fs::read_link(proc.join(n).join("exe")).ok()).collect()
 }
 
 #[cfg(test)]
@@ -572,5 +577,16 @@ mod tests {
         assert!(!is_newer(Some("2.1.138"), Some("2.1.138")));
         assert!(!is_newer(Some("0.9.0"), Some("0.10.0")));
         assert!(is_newer(Some("1.0.0"), Some("1.0.0-beta.1")));
+    }
+
+    #[test]
+    fn a_delete_that_fails_is_an_error_and_a_gone_path_is_not() {
+        let dir = temp_dir("rm");
+        std::fs::write(dir.join("f"), "x").unwrap();
+        assert!(remove_path(&dir.join("f/below")).is_err());
+        assert!(remove_path(&dir.join("gone")).is_ok());
+        assert!(remove_path(&dir.join("f")).is_ok() && !dir.join("f").exists());
+        assert!(running_exes(Path::new("/proc")).contains(&std::env::current_exe().unwrap()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

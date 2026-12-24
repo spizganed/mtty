@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 /// A message in the queue of Claude Code (claude: true) stays in the file only with its uuid (chat only): the stream that
 /// mttyd reads again after a restart says when Claude Code took it.
@@ -309,14 +309,10 @@ impl Durable {
     }
 }
 
-/// Sleeps a short while: the poll step of the pipe and the ready checks.
-pub async fn nap(ms: u64) {
-    tokio::time::sleep(Duration::from_millis(ms)).await;
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn a_message_taken_back_leaves_its_line_to_the_next_send() {
@@ -443,7 +439,7 @@ mod tests {
         let job = |text: &'static str, ms: u64| async move {
             let b = std::mem::replace(&mut *busy.lock_ok(), true);
             log.lock_ok().push(format!("s:{text}:{}", if b { "saw busy" } else { "idle" }));
-            nap(ms).await;
+            tokio::time::sleep(Duration::from_millis(ms)).await;
             Ok(())
         };
         let (a, _) = chain.send("s", Some("c1"), job("one", 50));
@@ -453,7 +449,7 @@ mod tests {
         assert!(chain.inflight("c1"));
         let _ = a.await;
         let _ = b.await;
-        nap(10).await;
+        tokio::time::sleep(Duration::from_millis(10)).await;
         assert_eq!(*log.lock_ok(), vec!["s:one:idle", "s:two:saw busy"]);
         assert!(!chain.inflight("c1"));
         let (bad, joined) = chain.send("s", Some("c3"), async { Err("no".to_string()) });

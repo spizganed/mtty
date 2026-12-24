@@ -32,9 +32,7 @@ import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
@@ -259,9 +257,9 @@ internal fun BackupSettings() {
     UiReveal(!job.busy && job.text != null) { UiNote(resultText, error = job.failed) }
 
     UiGroup(header = "Options", footer = if (encrypt) "You type the passphrase when the backup starts. Keep it: nobody can recover it." else "Without encryption, anyone who gets the file can read your logins and keys.") {
-        row { UiRow("Folder", icon = Icons.Rounded.Folder, value = if (canWrite) folderName else "None yet", chevron = true, enabled = !job.busy) { pickFolder.launch(null) } }
+        row { UiRow("Folder", icon = UiIcons.Folder, value = if (canWrite) folderName else "None yet", chevron = true, enabled = !job.busy) { pickFolder.launch(null) } }
         row {
-            UiToggleRow("Encrypt", "With a passphrase. Recommended: the file holds your logins.", encrypt, icon = Icons.Rounded.Lock, enabled = !job.busy) {
+            UiToggleRow("Encrypt", "With a passphrase. Recommended: the file holds your logins.", encrypt, icon = UiIcons.Lock, enabled = !job.busy) {
                 encrypt = it; prefs.edit().putBoolean("backupEncrypt", it).apply()
             }
         }
@@ -304,7 +302,7 @@ internal fun BackupSettings() {
                 UiField(cloudDir, { cloudDir = it; CloudBackup.setDir(context, it) }, Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.gap),
                     placeholder = { Text("Folder, for example ${CloudBackup.DEFAULT_DIR}") }, singleLine = true, enabled = !job.busy)
             }
-            row { UiToggleRow("Sync Repos", "~/projects without .git/objects/tmp, build, node_modules and .venv*.", cloudRepos, icon = Icons.Rounded.Folder, enabled = !job.busy) { cloudRepos = it; CloudBackup.setRepos(context, it) } }
+            row { UiToggleRow("Sync Repos", "~/projects without .git/objects/tmp, build, node_modules and .venv*.", cloudRepos, icon = UiIcons.Folder, enabled = !job.busy) { cloudRepos = it; CloudBackup.setRepos(context, it) } }
             row {
                 UiToggleRow("Auto Backup Overnight", "Wi-Fi and charging.${if (lastCloud > 0) " Last ${backupTime(lastCloud)}." else ""}", cloudAuto, icon = Icons.Rounded.NightsStay, enabled = remote != null || cloudAuto) {
                     cloudAuto = it; CloudBackup.schedule(context, it)

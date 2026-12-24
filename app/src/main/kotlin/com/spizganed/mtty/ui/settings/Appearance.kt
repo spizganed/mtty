@@ -14,7 +14,6 @@ import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.RoundedCorner
 import androidx.compose.material.icons.rounded.SelfImprovement
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.width
@@ -267,7 +266,7 @@ private fun AccentRow() {
     val rainbow = remember { (0..6).map { Color.hsl(it * 60f % 360f, ACCENT_SATURATION, ACCENT_LIGHTNESS) } }
     Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
         Row(Modifier.heightIn(min = UiTokens.rowHeight - UiTokens.rowPad * 2), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Palette, null, Modifier.size(UiTokens.rowIcon), tint = p.secondary)
+            Icon(UiIcons.Look, null, Modifier.size(UiTokens.rowIcon), tint = p.secondary)
             Spacer(Modifier.width(UiTokens.gap))
             Text("Accent", Modifier.weight(1f), style = UiTokens.body, color = p.label)
             UiSwapText(if (own) "Your own" else ACCENTS.first { it.second == AppTheme.accent }.first, UiTokens.subhead, p.secondary)

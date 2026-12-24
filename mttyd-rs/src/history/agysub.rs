@@ -183,7 +183,7 @@ pub fn agy_subagent_steps(parent: &str, tool: &str, brain: &Path) -> Option<Valu
     }
     let mut r = AgyTranscript::new(true);
     let items: Vec<Value> = text.split('\n').filter(|l| !l.is_empty()).flat_map(|l| r.feed(l)).collect();
-    Some(json!({ "found": true, "title": found["role"], "harness": "antigravity", "model": model, "effort": null, "done": done, "items": items }))
+    Some(json!({ "found": true, "title": found["role"], "harness": "antigravity", "model": model, "effort": null, "done": done, "items": super::natives::last_items(items) }))
 }
 
 /// `(child, reported)`: the child conversation that the call `tool` of the terminal transcript of `parent` started, and if it

@@ -1,15 +1,10 @@
 # mtty shell integration for bash. mttyd starts the shells of the app with it.
-# - OSC 133 marks (A prompt, B input, C output, D;exit end): tmux keeps them, so its copy mode can jump
-#   from prompt to prompt (next-prompt, previous-prompt).
+# - OSC 133 marks (A prompt, B input, C output, D;exit end): the PTY host keeps the lines itself.
 # - With MTTY_STATUS set (a session of mttyd): one JSON line for each command start and end in
-#   "$MTTY_STATUS.cmds", with the absolute screen line from tmux. mttyd reads the output of a
-#   command from those lines.
+#   "$MTTY_STATUS.cmds". mttyd finds the output of a command by those lines and the marks.
 [ -n "$__MTTY_SI" ] && return 0
 __MTTY_SI=1
 __mt_run="${MTTY_STATUS:-${TMPDIR:-/tmp}/mtty-si.$$}.run"
-
-# Only inside tmux: a PTY host session keeps the lines itself (OSC 133 marks), and tmux outside would name another pane.
-__mt_line() { [ -n "$TMUX" ] && tmux display -p '#{e|+:#{history_size},#{cursor_y}}' 2>/dev/null || echo -1; }
 
 __mt_json() {
   local s=${1//\\/\\\\}
@@ -34,7 +29,7 @@ __mt_preexec() {
     else
       cmd=$(sed 's/^ *[0-9]* *//' <<< "$cmd")
     fi
-    printf '{"start":%s,"cmd":%s,"time":%s}\n' "$(__mt_line)" "$(__mt_json "$cmd")" "$(date +%s)" >> "$MTTY_STATUS.cmds"
+    printf '{"start":-1,"cmd":%s,"time":%s}\n' "$(__mt_json "$cmd")" "$(date +%s)" >> "$MTTY_STATUS.cmds"
   fi
 }
 
@@ -43,7 +38,7 @@ __mt_precmd() {
   if [ -s "$__mt_run" ]; then
     : > "$__mt_run"
     printf '\e]133;D;%s\a' "$ec"
-    [ -n "$MTTY_STATUS" ] && printf '{"end":%s,"exit":%s,"time":%s}\n' "$(__mt_line)" "$ec" "$(date +%s)" >> "$MTTY_STATUS.cmds"
+    [ -n "$MTTY_STATUS" ] && printf '{"end":-1,"exit":%s,"time":%s}\n' "$ec" "$(date +%s)" >> "$MTTY_STATUS.cmds"
   fi
   [ -n "$MTTY_STATUS" ] && __mt_hist=$(HISTTIMEFORMAT='' history 1)
   case "$PS1" in

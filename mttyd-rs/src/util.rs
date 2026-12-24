@@ -157,9 +157,22 @@ pub fn log_error(conf: &Path, what: &str, msg: &str) {
     let line = format!("{what}: {first}");
     eprintln!("{line}");
     let at = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.3fZ");
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(conf.join("errors.log")) {
+    let file = conf.join("errors.log");
+    trim_log(&file);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
         let _ = writeln!(f, "{at} {line}");
     }
+}
+
+/// A log over 512 KB keeps its newer half, from a line start.
+fn trim_log(file: &Path) {
+    if std::fs::metadata(file).map_or(true, |m| m.len() <= 512 * 1024) {
+        return;
+    }
+    let Ok(all) = std::fs::read(file) else { return };
+    let tail = &all[all.len().saturating_sub(256 * 1024)..];
+    let from = tail.iter().position(|b| *b == b'\n').map_or(0, |i| i + 1);
+    let _ = write_atomic(file, &tail[from..]);
 }
 
 
@@ -277,6 +290,16 @@ mod tests {
         assert!(link.symlink_metadata().unwrap().is_symlink());
         assert_eq!(read_json(&real), serde_json::json!({ "a": 1, "k": 1 }));
         assert_eq!(std::fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o640);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn errors_log_stays_bounded_and_starts_at_a_line() {
+        let dir = scratch("log");
+        std::fs::write(dir.join("errors.log"), "old line\n".repeat(70_000)).unwrap();
+        log_error(&dir, "x", "new");
+        let text = std::fs::read_to_string(dir.join("errors.log")).unwrap();
+        assert!(text.len() <= 256 * 1024 + 100 && text.starts_with("old line\n") && text.ends_with("x: new\n"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

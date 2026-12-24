@@ -17,7 +17,7 @@ use std::time::Duration;
 const LIMIT_WAIT_SLACK: f64 = 60.0;
 
 /// Visits the lines of a file from its end, at most 4 MB back, until `visit` returns true.
-fn each_line_back(file: &Path, visit: &mut dyn FnMut(&str) -> bool) {
+pub(super) fn each_line_back(file: &Path, visit: &mut dyn FnMut(&str) -> bool) {
     let Ok(mut f) = std::fs::File::open(file) else { return };
     let Ok(size) = f.metadata().map(|m| m.len()) else { return };
     let len = size.min(4 * 1024 * 1024);
@@ -171,7 +171,9 @@ fn worth_an_alert(origin: Option<&str>, helpers: u64) -> bool {
 
 /// One look at all sessions (`fresh`: not one that another timer just took). Returns true while an agent works.
 async fn look(hub: &Arc<Hub>, fresh: bool) -> bool {
-    expire_subagent_permissions(hub, now_ms()).await;
+    // Its own task: a write to an agent that does not read takes up to 30 s, and the other chats must not wait.
+    let h = hub.clone();
+    tokio::spawn(async move { expire_subagent_permissions(&h, now_ms()).await });
     let all = if fresh { hub.sessions().await } else { hub.sessions_shared().await };
     let clients: Vec<crate::Sender> = hub.clients.lock().await.values().cloned().collect();
     let names: HashSet<String> = all.iter().filter_map(|s| s["name"].as_str().map(str::to_string)).collect();
@@ -363,12 +365,22 @@ pub(super) fn resend_text(last: &str, files: &[String]) -> String {
     if last.trim().is_empty() && files.is_empty() { "Continue.".into() } else { last.trim().to_string() }
 }
 
+/// A resend after a limit that did not go in stays in the queue as `failed`: the wait is gone, the message is not.
+fn keep_unsent(hub: &Arc<Hub>, session: &str, text: &str, files: &[String], error: &str) {
+    crate::util::log_error(&hub.cfg.conf, "limit wait: the message did not go in", error);
+    let mut g = lock(hub);
+    g.queue_seq += 1;
+    let item = json!({ "id": format!("q{}", g.queue_seq), "text": text, "files": files });
+    g.queues.entry(session.to_string()).or_default().push(item.clone());
+    g.queue_failed(session, &item, error);
+}
+
 /// Resumes after a usage limit: continues in the same session when cache is warm (or mode == "same"), or spawns a fresh
 /// session in the same cwd/harness with a concise handoff prompt when `will_hand_off` is true.
 pub(super) async fn resume_after_limit(hub: Arc<Hub>, session: String, will_hand_off: bool, text: String, files: Vec<String>) {
     if !will_hand_off {
         if let Err(e) = send_chained(&hub, &session, &text, &files).await {
-            eprintln!("mttyd: limit wait: {e}");
+            keep_unsent(&hub, &session, &text, &files, &e.to_string());
         }
         return;
     }
@@ -405,7 +417,7 @@ pub(super) async fn resume_after_limit(hub: Arc<Hub>, session: String, will_hand
     };
     let Some((window, cwd, headless, st, transcript)) = info else {
         if let Err(e) = send_chained(&hub, &session, &text, &files).await {
-            eprintln!("mttyd: limit wait: {e}");
+            keep_unsent(&hub, &session, &text, &files, &e.to_string());
         }
         return;
     };
@@ -445,13 +457,13 @@ pub(super) async fn resume_after_limit(hub: Arc<Hub>, session: String, will_hand
             hub.poke();
             if crate::chat::ready_soon(&hub, &new_sess, 90_000, created).await {
                 if let Err(e) = send_chained(&hub, &new_sess, &prompt, &files).await {
-                    eprintln!("mttyd: limit handoff send: {e}");
+                    keep_unsent(&hub, &new_sess, &prompt, &files, &e.to_string());
                 }
             } else {
-                eprintln!("mttyd: limit handoff: new session {new_sess} did not become ready");
+                keep_unsent(&hub, &session, &text, &files, &format!("new session {new_sess} did not become ready"));
             }
         }
-        Err(e) => eprintln!("mttyd: limit handoff new_session: {e}"),
+        Err(e) => keep_unsent(&hub, &session, &text, &files, &e.to_string()),
     }
 }
 

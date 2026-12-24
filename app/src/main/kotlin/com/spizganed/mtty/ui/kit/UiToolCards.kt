@@ -38,7 +38,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Checklist
@@ -360,7 +359,7 @@ internal fun toolIcon(name: String) = when (name) {
     "Monitor" -> Icons.Rounded.Sensors
     "CronCreate", "CronDelete", "CronList" -> UiIcons.Clock
     "Skill" -> Icons.Rounded.AutoAwesome
-    else -> if (name.startsWith("mcp__")) Icons.Rounded.Extension else Icons.Rounded.Build
+    else -> if (name.startsWith("mcp__")) Icons.Rounded.Extension else UiIcons.Tools
 }
 
 /** The input fields that the diff of an edit card replaces. */

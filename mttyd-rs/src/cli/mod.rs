@@ -33,6 +33,11 @@ pub fn which(argv: &[String]) -> Option<(String, Vec<String>)> {
 
 /// Runs a subcommand. Returns the exit code. An unknown name prints the list and returns 2.
 pub fn run(name: &str, args: &[String]) -> i32 {
+    // The commands that only print end quietly in a closed pipe (`| head`), as other tools do: `println!` would panic.
+    // Not the bridges and not `delegate`: they write to a child that can end first.
+    if matches!(name, "svc" | "screen" | "run" | "help" | "systemctl" | "journalctl") {
+        unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
+    }
     match name {
         "acp-bridge" => crate::acp_bridge::run(args),
         "pi-bridge" => crate::pi_bridge::run(args),

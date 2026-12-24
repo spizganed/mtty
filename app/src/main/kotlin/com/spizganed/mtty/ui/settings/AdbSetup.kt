@@ -25,7 +25,6 @@ import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.rounded.Adb
-import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -209,7 +208,7 @@ internal fun AdbSettings() {
     }
     UiGroup(header = "Before You Start") {
         row {
-            UiRow("Developer Options", detail = if (devOn) null else "Tap Build number 7 times in About phone.", icon = androidx.compose.material.icons.Icons.Rounded.Build,
+            UiRow("Developer Options", detail = if (devOn) null else "Tap Build number 7 times in About phone.", icon = UiIcons.Tools,
                 value = if (devOn) "On" else "Off", chevron = !devOn) { if (!devOn) open(Settings.ACTION_DEVICE_INFO_SETTINGS) }
         }
         row {

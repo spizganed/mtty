@@ -57,6 +57,8 @@ fn base_name(name: Option<&str>, dir: &Path) -> String {
     let raw = name.map(str::to_string).or_else(|| dir.file_name().map(|f| f.to_string_lossy().into_owned())).unwrap_or_default();
     let raw = if raw.is_empty() { "home".to_string() } else { raw };
     let s = NAME_BAD.replace_all(&raw, "-").trim_start_matches('_').to_string();
+    // The host takes 80 characters: this leaves room for the number of a second session.
+    let s: String = s.chars().take(72).collect();
     if s.is_empty() { "home".into() } else { s }
 }
 
@@ -128,7 +130,7 @@ pub fn fresh_status(cfg: &Config, session: &str, harness: &str, restore: Option<
         std::fs::create_dir_all(&pi)?;
         std::fs::copy(from, pi.join(r))?;
     }
-    for x in ["headless", "stream", "in", "err", "external", "cmds", "run", "events", "pid"] {
+    for x in ["headless", "stream", "in", "err", "external", "cmds", "run", "events", "pid", "shelltype"] {
         let _ = std::fs::remove_file(format!("{}.{x}", f.display()));
     }
     Ok(f)
@@ -143,6 +145,19 @@ fn fresh(cfg: &Config, session: &str, harness: &str, restore: Option<&str>, sess
         write_atomic(&PathBuf::from(format!("{}.headless", f.display())), marker.to_string().as_bytes())?;
     }
     Ok(f)
+}
+
+/// Keeps the shell that the user picked for this window: the list of open sessions opens it again with the same one.
+fn keep_shell(status: &Path, shell: Option<&str>) {
+    if let Some(shell) = shell {
+        if let Err(e) = write_atomic(&PathBuf::from(format!("{}.shelltype", status.display())), shell.as_bytes()) {
+            eprintln!("mttyd: keep the shell type: {e}");
+        }
+    }
+}
+
+fn kept_shell(status: &Path) -> Option<String> {
+    std::fs::read_to_string(format!("{}.shelltype", status.display())).ok()
 }
 
 // ---- the model and the effort of a saved chat
@@ -539,6 +554,7 @@ pub async fn new_session_with(hub: &Arc<Hub>, a: NewArgs) -> Result<String> {
         hub.agents.chat_ids.lock_ok().remove(&id);
     }
     let status = if harness == "shell" { fresh_status(cfg, &id, harness, None)? } else { fresh(cfg, &id, harness, restore.as_deref(), session_id.as_deref(), a.mode.as_deref(), model.as_deref(), effort.as_deref())? };
+    keep_shell(&status, a.shell.as_deref());
     // The marker goes in before the spawn: the readers never see the window of an outside chat as a normal one.
     if let (Some(o), Some(r)) = (&outside, &resume) {
         wanted["model"] = json!(a.model.clone().or(model));
@@ -606,7 +622,12 @@ pub fn save_open_sessions(hub: &Arc<Hub>, all: &[Value], epoch: u64) {
         .map(|s| {
             // The conversation id: the chat-only process names it; a terminal window has the chat that it resumed.
             let id = s["chat"].as_str().map(str::to_string).or_else(|| hub.agents.chat_ids.lock_ok().get(s["name"].as_str().unwrap_or("")).cloned());
-            opensessions::entry_of(s, id.as_deref(), Map::new())
+            let mut extra = Map::new();
+            let status = hub.cfg.status.join(format!("{}.{}.json", s["name"].as_str().unwrap_or(""), s["window"].as_str().unwrap_or("")));
+            if let Some(shell) = kept_shell(&status) {
+                extra.insert("shell".into(), json!(shell));
+            }
+            opensessions::entry_of(s, id.as_deref(), extra)
         })
         .collect();
     let entries_json = Value::Array(entries.clone()).to_string();
@@ -658,7 +679,7 @@ pub async fn restore_open_sessions(hub: &Arc<Hub>, host_died: bool) {
         }
         let s = |k: &str| e.get(k).and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string);
         let args = NewArgs {
-            name: Some(name.clone()), cwd: s("cwd"), harness, headless: e["headless"] == json!(true), resume: s("resume"), bypass: e["mode"] == json!("bypassPermissions"), mode: s("mode"), model: s("model"), effort: s("effort"), ..Default::default()
+            name: Some(name.clone()), cwd: s("cwd"), harness, headless: e["headless"] == json!(true), resume: s("resume"), bypass: e["mode"] == json!("bypassPermissions"), mode: s("mode"), model: s("model"), effort: s("effort"), shell: s("shell"), ..Default::default()
         };
         if let Err(err) = new_session_with(hub, args).await {
             eprintln!("reopen {name}: {err}");
@@ -690,6 +711,7 @@ mod tests {
         assert_eq!(base_name(None, Path::new("/a/proj")), "proj");
         assert_eq!(base_name(None, Path::new("/")), "home");
         assert_eq!(base_name(Some("___"), Path::new("/x")), "home");
+        assert_eq!(base_name(Some(&"a".repeat(100)), Path::new("/x")).len(), 72);
     }
 
     #[test]

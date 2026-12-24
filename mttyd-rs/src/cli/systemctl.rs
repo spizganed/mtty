@@ -73,7 +73,8 @@ pub fn unit_name(arg: &str) -> UnitName {
 pub fn service_id(name: &str) -> String {
     let n = name.strip_suffix(".service").unwrap_or(name);
     let n = Regex::new(r"[^A-Za-z0-9_-]+").unwrap().replace_all(n, "-");
-    n.trim_matches('-').to_string()
+    // The app reads no id over 40 characters (`SECTION` in Services.kt).
+    n.trim_matches('-').chars().take(40).collect::<String>().trim_end_matches('-').to_string()
 }
 
 #[derive(Debug, PartialEq, Clone)]
@@ -237,6 +238,14 @@ fn ensure(arg: &str, autostart: Option<bool>) -> Option<String> {
     }
     let Some(path) = find_unit(&u.file) else {
         if known(&id) {
+            // An entry that the user wrote: `enable` and `disable` still set its autostart.
+            if autostart.is_some() {
+                let e = Entry { id: id.clone(), label: String::new(), command: String::new(), cwd: String::new(), restart: Restart::Bool(false) };
+                if let Err(err) = add_entry(&services_file(), &e, autostart) {
+                    eprintln!("{}: {err:#}", u.name);
+                    return None;
+                }
+            }
             return Some(id);
         }
         eprintln!("Unit {} not found.", u.name);
@@ -286,13 +295,20 @@ fn other_command(toml: &str, e: &Entry) -> bool {
     !toml[at..].lines().skip(1).take_while(|l| !l.starts_with('[')).any(|l| l.trim() == want)
 }
 
+/// The verb and the units: no flags, and not the value of a flag that takes one (`-n 20`).
+fn plain_words(argv: &[String]) -> Vec<&String> {
+    const WITH_VALUE: &[&str] = &["-n", "--lines", "-o", "--output", "-t", "--type", "-p", "--property", "-H", "--host", "-M", "--machine", "-s", "--signal", "--state", "--job-mode", "--kill-mode", "--kill-whom", "--root"];
+    let mut skip = false;
+    argv.iter().filter(|a| !std::mem::replace(&mut skip, WITH_VALUE.contains(&a.as_str())) && !a.starts_with('-')).collect()
+}
+
 fn systemctl(argv: &[String]) -> i32 {
     let flags: Vec<&String> = argv.iter().filter(|a| a.starts_with('-')).collect();
     let has = |f: &str| flags.iter().any(|x| x.as_str() == f);
     if has("--version") {
         return Command::new("/usr/bin/systemctl").arg("--version").status().ok().and_then(|s| s.code()).unwrap_or(1);
     }
-    let plain: Vec<&String> = argv.iter().filter(|a| !a.starts_with('-')).collect();
+    let plain = plain_words(argv);
     let verb = plain.first().map(|s| s.as_str()).unwrap_or("");
     let units = if plain.is_empty() { &[][..] } else { &plain[1..] };
     let now = has("--now");
@@ -308,7 +324,13 @@ fn systemctl(argv: &[String]) -> i32 {
         code
     };
     match verb {
-        "start" | "restart" | "reload" | "try-restart" | "reload-or-restart" => each(&mut |u| match ensure(u, None) {
+        // Only a service that runs: `try-restart` never starts one.
+        "try-restart" => each(&mut |u| {
+            let id = service_id(&unit_name(u).name);
+            let running = known(&id) && serde_json::from_str::<serde_json::Value>(svc_out(&["status", &id, "--json"]).1.trim()).is_ok_and(|v| v["state"] == "running");
+            if running { svc(&["restart", &id]) } else { 0 }
+        }),
+        "start" | "restart" | "reload" | "reload-or-restart" => each(&mut |u| match ensure(u, None) {
             Some(id) => svc(&[if verb == "start" { "start" } else { "restart" }, &id]),
             None => 5,
         }),
@@ -526,5 +548,12 @@ mod tests {
         let b = with_entry(&a, &e, Some(true));
         assert!(Regex::new(r"\[service\.redis\][^\[]*autostart = true").unwrap().is_match(&b));
         assert!(b.contains("[service.web]\nlabel = \"w\""));
+    }
+
+    #[test]
+    fn a_flag_value_is_no_verb_and_a_long_id_fits_the_app() {
+        let argv: Vec<String> = ["-n", "20", "status", "--no-pager", "x", "--type=service", "-o", "cat"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(plain_words(&argv), ["status", "x"]);
+        assert_eq!(service_id(&format!("{}-b.service", "a".repeat(39))), "a".repeat(39));
     }
 }

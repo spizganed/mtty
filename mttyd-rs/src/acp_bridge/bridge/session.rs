@@ -26,8 +26,8 @@ impl B {
             o
         }).collect();
         let file = Path::new(file);
-        if let Some(d) = file.parent() { let _ = std::fs::create_dir_all(d); }
-        let _ = std::fs::write(file, Value::Array(list).to_string());
+        // Two chats write it and mttyd reads it: never half a file.
+        let _ = crate::util::write_atomic(file, Value::Array(list).to_string().as_bytes());
     }
 
     pub(super) fn apply_config_options(&self, opts: &Value) -> bool {
@@ -234,17 +234,19 @@ impl B {
             // the old one. A failed start gives the old id back.
             let (old, can_close) = self.st(|s| (s.session.take(), truthy(&s.caps.session_capabilities["close"])));
             self.renewing.set(old.is_some());
+            if let Some(old) = old.clone() { self.st(|s| s.closed.push(old)); }
             if let (Some(old), true) = (old.clone(), can_close) { let _ = self.call_rpc("session/close", json!({ "sessionId": old })).await; }
             let r = match self.call_timeout("session/new", self.session_params(None), self.timeout_ms("MTTY_ACP_RPC_TIMEOUT_MS", SESSION_TIMEOUT_MS)).await {
                 Ok(r) => r,
                 Err(e) => {
-                    self.st(|s| if s.session.is_none() { s.session = old });
+                    self.st(|s| { s.closed.retain(|c| Some(c) != old.as_ref()); if s.session.is_none() { s.session = old } });
                     return Err(e);
                 }
             };
             // The background tasks belong to the old chat, and its files are not read any more. `transcript` is still the old one.
             for (id, task) in self.st(|s| s.bg.0.clone()) { self.end_task(&id, &task, "stopped", None); }
-            self.st(|s| s.session = Some(jstr0(&r["sessionId"])));
+            let new = jstr0(&r["sessionId"]);
+            self.st(|s| { s.closed.retain(|c| *c != new); s.session = Some(new); s.sent = false; });
             r
         };
         self.open_session(&r, resume.is_some()).await;

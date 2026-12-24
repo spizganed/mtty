@@ -15,7 +15,6 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
@@ -94,7 +93,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
 
     UiGroup(footer = if (filesMissing) "No Files app can open it. Install one, or open mtty Linux from the menu of any app that picks files." else null) {
         row {
-            UiRow("Open in System Files", icon = Icons.Rounded.FolderOpen, detail = "The Linux system and its home folder in the Files app.", chevron = true, enabled = inUse != null) {
+            UiRow("Open in System Files", icon = UiIcons.Folder, detail = "The Linux system and its home folder in the Files app.", chevron = true, enabled = inUse != null) {
                 filesMissing = !openSystemFiles(context, "linux")
             }
         }

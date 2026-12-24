@@ -43,13 +43,14 @@ export async function startMttyd({ dir, port = 20000 + Math.floor(Math.random() 
   const child = bin ? spawn(bin, [], { cwd: dir, env: { ...env, MTTYD_DIR: dir }, stdio: ['ignore', 'pipe', 'pipe'] })
     : spawn('node', ['server.js'], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
+  const gone = () => { child.kill('SIGKILL'); rmSync(home, { recursive: true, force: true }); };
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`mttyd did not start:\n${log}`)), 20000);
     const on = d => { log += d; if (log.includes('mttyd on ws://')) { clearTimeout(timer); resolve(); } };
     child.stdout.on('data', on);
     child.stderr.on('data', on);
     child.on('exit', code => reject(new Error(`mttyd exited with ${code}:\n${log}`)));
-  });
+  }).catch(e => { gone(); throw e; });
   const token = readFileSync(join(home, '.config', 'mtty', 'token'), 'utf8').trim();
   const { WebSocket } = createRequire(import.meta.url)('ws');
 

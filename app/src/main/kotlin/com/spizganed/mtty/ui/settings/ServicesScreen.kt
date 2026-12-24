@@ -39,7 +39,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -315,7 +314,7 @@ private fun ServiceDetail(
                 startedBy[s.id]?.let { chat -> row { UiRow("Started by the chat", icon = UiIcons.Chats, value = chat, copy = false) } }
                 if (s.port != null) row { UiRow("Address", icon = UiIcons.Servers, value = "127.0.0.1:${s.port}", copy = false) }
                 if (!s.feature) row { UiRow("Command", icon = UiIcons.Terminal, detail = s.command, chevron = true, onClick = onEdit) }
-                if (!s.feature) row { UiRow("Folder", icon = Icons.Rounded.Folder, value = s.cwd, copy = false) }
+                if (!s.feature) row { UiRow("Folder", icon = UiIcons.Folder, value = s.cwd, copy = false) }
                 row { UiToggleRow("Start with the app", checked = s.autostart, icon = Icons.Rounded.RocketLaunch) { services.save(s.copy(autostart = it)) } }
                 if (!s.feature) row { UiToggleRow("Start again when it stops", "After a crash it waits longer each time.", s.restart, icon = Icons.Rounded.Refresh) { services.save(s.copy(restart = it)) } }
             }

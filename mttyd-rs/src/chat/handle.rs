@@ -8,7 +8,19 @@ pub(super) async fn glitch_report(hub: &Arc<Hub>, session: &str) -> Result<Strin
     let sf = lock(hub).status_file(session, &window);
     let r = hub.host().await?.request("screen", json!({ "id": session, "from": 0, "joined": true })).await?;
     let screen = r.get("lines").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n")).unwrap_or_default();
-    let tail = |p: PathBuf| std::fs::read_to_string(p).map(|t| { let l: Vec<&str> = t.split('\n').collect(); l[l.len().saturating_sub(60)..].join("\n") }).unwrap_or_else(|_| "(none)".into());
+    // From the end: a stream can be over 100 MB.
+    let tail = |p: PathBuf| {
+        if !p.exists() {
+            return "(none)".to_string();
+        }
+        let mut lines = vec![];
+        watch::each_line_back(&p, &mut |l| {
+            lines.push(l.to_string());
+            lines.len() >= 60
+        });
+        lines.reverse();
+        lines.join("\n")
+    };
     let status = read_json(&sf);
     let out = [
         format!("mtty report {}", local_commands::iso_now()),

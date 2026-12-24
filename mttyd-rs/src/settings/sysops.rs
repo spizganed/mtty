@@ -477,8 +477,12 @@ pub async fn tmp_clean(hub: &Arc<Hub>, max_age: f64, why: &str, done: impl FnOnc
     if why != "manual" && tmp_clean_state(hub).get("off") == Some(&json!(true)) {
         return;
     }
-    if hub.settings.tmp_cleaning.swap(true, Ordering::SeqCst) {
-        return;
+    // "Clean now" waits for a clean that runs, then does its own: the app waits for the message of `done`.
+    while hub.settings.tmp_cleaning.swap(true, Ordering::SeqCst) {
+        if why != "manual" {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
     }
     // The folders of the open chats in /tmp/claude-0 have the session id of the chat as their name: they stay.
     let super::storage::OpenChats { sessions, chats } = open_chats(hub).await;

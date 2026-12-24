@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The slash commands for the chat box hints: the Claude Code built-ins, then skills and command files.
+/// The Claude Code built-ins for the chat box hints. The user's skills and command files come before them.
 pub(super) const BUILTIN: &[(&str, &str)] = &[
     ("clear", "Start a new conversation"), ("compact", "Summarise the conversation to free context"), ("context", "Show the context use"), ("model", "Change the model"),
     ("effort", "Change the effort level"), ("usage", "Show the plan usage limits"), ("cost", "Show the cost of this session"), ("resume", "Open an earlier conversation"),
@@ -59,7 +59,7 @@ pub(super) fn claude_slash_commands(hub: &Arc<Hub>, cwd: Option<&str>, harness: 
     let key = format!("{}\n{}", config_dir.display(), cwd.unwrap_or(""));
     probe_claude_commands(hub, &key, &config_dir, cwd);
     // The names come from Claude Code itself (a probe, cached). The descriptions come from our list and the skill files.
-    let mut known: IndexMap<String, String> = BUILTIN.iter().map(|(n, d)| (n.to_string(), d.to_string())).collect();
+    let mut own: IndexMap<String, String> = IndexMap::new();
     let mut dirs = vec![config_dir.clone(), home.join(".claude")];
     if let Some(c) = cwd {
         dirs.push(Path::new(c).join(".claude"));
@@ -68,27 +68,36 @@ pub(super) fn claude_slash_commands(hub: &Arc<Hub>, cwd: Option<&str>, harness: 
         for name in crate::util::safe_list(&d.join("skills")) {
             let f = d.join("skills").join(&name).join("SKILL.md");
             if f.exists() {
-                known.insert(name, local_commands::frontmatter(&f, "description"));
+                own.insert(name, local_commands::frontmatter(&f, "description"));
             }
         }
-        for f in crate::util::safe_list(&d.join("commands")).into_iter().filter(|f| f.ends_with(".md")) {
-            let desc = local_commands::frontmatter(&d.join("commands").join(&f), "description");
-            known.insert(f[..f.len() - 3].to_string(), desc);
-        }
+        command_files(&d.join("commands"), "", 3, &mut own);
     }
     // The probe is cached for 12 h: a skill or a command file added since then is not in it. The files on disk join the probed names.
     let probed: Option<Vec<String>> = lock(hub).commands_cache.get(&key).and_then(|v| v.get("names")).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect());
-    let names: Vec<String> = match probed {
-        Some(p) => {
-            let mut all: IndexMap<String, ()> = p.into_iter().map(|n| (n, ())).collect();
-            for k in known.keys().filter(|k| !BUILTIN.iter().any(|(b, _)| b == k)) {
-                all.insert(k.clone(), ());
-            }
-            all.into_keys().collect()
+    in_order(own, probed)
+}
+
+/// The command files of `dir`. A file in a subfolder is `folder:name`. `depth`: how many folders down (a link can loop).
+fn command_files(dir: &Path, prefix: &str, depth: u8, out: &mut IndexMap<String, String>) {
+    for f in crate::util::safe_list(dir) {
+        let path = dir.join(&f);
+        if let Some(name) = f.strip_suffix(".md") {
+            out.insert(format!("{prefix}{name}"), local_commands::frontmatter(&path, "description"));
+        } else if depth > 0 && path.is_dir() {
+            command_files(&path, &format!("{prefix}{f}:"), depth - 1, out);
         }
-        None => known.keys().cloned().collect(),
-    };
-    names.into_iter().map(|n| json!({ "description": known.get(&n).cloned().unwrap_or_default(), "name": n })).collect()
+    }
+}
+
+/// The user's own skills and commands first, then the built-ins (the names of the probe, else our list).
+fn in_order(own: IndexMap<String, String>, probed: Option<Vec<String>>) -> Vec<Value> {
+    let rest = probed.unwrap_or_else(|| BUILTIN.iter().map(|(n, _)| n.to_string()).collect());
+    let mut seen = HashSet::new();
+    own.keys().cloned().chain(rest).filter(|n| seen.insert(n.clone())).map(|n| {
+        let d = own.get(&n).map(String::as_str).or_else(|| BUILTIN.iter().find(|(b, _)| *b == n).map(|(_, d)| *d));
+        json!({ "description": d.unwrap_or(""), "name": n })
+    }).collect()
 }
 
 /// Claude Code names its own slash commands (built-ins, skills, plugins) in the init line of a `claude -p` stream. A probe
@@ -147,4 +156,21 @@ pub(super) fn probe_claude_commands(hub: &Arc<Hub>, key: &str, config_dir: &Path
             let _ = write_atomic(&file, data.as_bytes());
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn own_commands_come_first_and_a_subfolder_is_a_prefix() {
+        let d = crate::settings::common::temp_dir("slash-order");
+        std::fs::create_dir_all(d.join("git")).unwrap();
+        std::fs::write(d.join("git/push.md"), "---\ndescription: Push\n---\n").unwrap();
+        let mut own = IndexMap::new();
+        command_files(&d, "", 3, &mut own);
+        let list = in_order(own, Some(vec!["clear".into(), "git:push".into()]));
+        assert_eq!(list, vec![json!({ "name": "git:push", "description": "Push" }), json!({ "name": "clear", "description": "Start a new conversation" })]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

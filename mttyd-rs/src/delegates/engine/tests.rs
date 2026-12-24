@@ -616,3 +616,19 @@ fn prune_deletes_only_runs_that_ended_long_ago() {
     assert!(!root.join("s2").exists());
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn a_character_cut_between_two_reads_stays_whole() {
+    let dir = std::env::temp_dir().join(format!("mtty-tail-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("a.jsonl");
+    let text = "é\nü\n".as_bytes();
+    let mut t = Tail::default();
+    std::fs::write(&file, &text[..1]).unwrap();
+    assert!(jsonl_tail(&dir, &mut t).is_empty());
+    std::fs::write(&file, &text[..4]).unwrap();
+    assert_eq!(jsonl_tail(&dir, &mut t), ["é"]);
+    std::fs::write(&file, text).unwrap();
+    assert_eq!(jsonl_tail(&dir, &mut t), ["ü"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

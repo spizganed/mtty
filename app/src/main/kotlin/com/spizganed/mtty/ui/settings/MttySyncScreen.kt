@@ -24,13 +24,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -197,15 +195,15 @@ internal fun MttySyncSettings() {
             s.conflicts.forEach { c ->
                 row {
                     var menu by remember { mutableStateOf(false) }
-                    UiRow(c.path.substringAfterLast('/'), detail = "${c.path}  ·  kept: ${c.keptBy}, saved: ${c.savedBy}", icon = Icons.Rounded.Warning, copy = false, trailing = {
+                    UiRow(c.path.substringAfterLast('/'), detail = "${c.path}  ·  kept: ${c.keptBy}, saved: ${c.savedBy}", icon = UiIcons.Warning, copy = false, trailing = {
                         Box {
                             UiButton("Resolve", small = true) { menu = true }
                             UiDropdownMenu(menu, { menu = false }) {
-                                UiMenuItem("Keep This", Icons.Rounded.Folder) {
+                                UiMenuItem("Keep This", UiIcons.Folder) {
                                     menu = false
                                     ask = SyncAsk("Keep This Version?", "You may not get the saved version of ${c.path.substringAfterLast('/')} back.", "Keep This") { act("resolve", "id" to c.id, "keep" to "kept") }
                                 }
-                                UiMenuItem("Use Saved", Icons.Rounded.Folder) {
+                                UiMenuItem("Use Saved", UiIcons.Folder) {
                                     menu = false
                                     ask = SyncAsk("Use the Saved Version?", "It replaces ${c.path.substringAfterLast('/')} in the folder. You may not get that version back.", "Use Saved") { act("resolve", "id" to c.id, "keep" to "saved") }
                                 }
@@ -279,7 +277,7 @@ private fun FolderRow(f: SyncFolderState, s: SyncStatus, done: Float?, act: (Str
     val p = uiPaletteOf()
     Column {
         UiInfoRow(
-            f.label, icon = Icons.Rounded.Folder, detail = "${plural(f.files, "file")}, ${sizeText(f.bytes)}\n${f.path}",
+            f.label, icon = UiIcons.Folder, detail = "${plural(f.files, "file")}, ${sizeText(f.bytes)}\n${f.path}",
             status = statePill(f, done), tone = stateTone(f), facts = listOfNotNull(stateText(f, done).takeIf { f.state == "syncing" }),
             error = f.error.takeIf { f.state == "error" && it.isNotBlank() },
             menu = listOf(

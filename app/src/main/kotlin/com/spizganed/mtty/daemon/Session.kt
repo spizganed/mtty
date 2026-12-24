@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
@@ -135,7 +134,7 @@ private fun ZoomLock(term: Term, modifier: Modifier) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(stamp) { if (stamp > 0) { shown = true; kotlinx.coroutines.delay(3000); shown = false } }
     androidx.compose.animation.AnimatedVisibility(shown, modifier.padding(Space.md), enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade())) {
-        UiButton(if (locked) "Zoom locked" else "Lock zoom", Modifier.glass(Corners.pill), icon = androidx.compose.material.icons.Icons.Rounded.Lock) { term.lockZoom(!locked) }
+        UiButton(if (locked) "Zoom locked" else "Lock zoom", Modifier.glass(Corners.pill), icon = UiIcons.Lock) { term.lockZoom(!locked) }
     }
 }
 

@@ -15,7 +15,6 @@ import com.spizganed.mtty.platform.*
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.ui.unit.Dp
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -54,7 +53,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.AccountTree
@@ -392,7 +390,7 @@ fun UiNewChat(
                         val folderIcon = when (cwd) {
                             "/" -> UiIcons.Terminal
                             "/sdcard" -> Icons.Rounded.PhoneAndroid
-                            else -> Icons.Rounded.Folder
+                            else -> UiIcons.Folder
                         }
                         HomePill(folderIcon, null, folderLabel + branchPick?.takeIf { branches != null && it != branches.current }?.let { " · $it" }.orEmpty(), pickedIcon) { sheet = "folder" }
                         ModelAgentPill(harness, choice.model?.let(::modelName) ?: harnessLabel(harness), choice.effort, "Change agent, model or effort") { sheet = "model" }
@@ -440,7 +438,7 @@ fun UiNewChat(
                 }
                 row { PickRow("Phone Storage", "Android shared storage, /sdcard", !other && project == "/sdcard", null, icon = Icons.Rounded.PhoneAndroid) { project = "/sdcard"; other = false; sheet = null } }
                 row { PickRow("Linux System", "The whole system, from /", !other && project == "/", null, icon = UiIcons.Terminal) { project = "/"; other = false; sheet = null } }
-                row { PickRow("Other Folder", "Any folder of the Linux system", other, null, icon = Icons.Rounded.FolderOpen) { other = true } }
+                row { PickRow("Other Folder", "Any folder of the Linux system", other, null, icon = UiIcons.Folder) { other = true } }
             }
             AnimatedVisibility(other, enter = fadeIn(UiMotion.fade()) + expandVertically(UiMotion.settle()), exit = fadeOut(UiMotion.fade()) + shrinkVertically(UiMotion.settle())) {
                 Column(Modifier.padding(bottom = UiTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -780,9 +778,9 @@ private fun FolderRow(
     val p = uiPaletteOf()
     UiRow(
         title, detail, copy = false, onLongClick = onLongClick, onClick = onClick,
-        leading = { ProjectIcon(icon, FOLDER_ICON) { Icon(Icons.Rounded.Folder, null, Modifier.size(FOLDER_ICON), tint = p.secondary) } },
+        leading = { ProjectIcon(icon, FOLDER_ICON) { Icon(UiIcons.Folder, null, Modifier.size(FOLDER_ICON), tint = p.secondary) } },
         trailing = {
-            if (onRepos != null) FolderPill(Icons.Rounded.FolderOpen, "$repos", "Other repos in $title", onRepos)
+            if (onRepos != null) FolderPill(UiIcons.Folder, "$repos", "Other repos in $title", onRepos)
             if (branch != null) FolderPill(Icons.Rounded.AccountTree, branch, "Branch $branch", onBranch)
             androidx.compose.animation.AnimatedVisibility(on, enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade())) { Icon(Icons.Rounded.Check, "Picked", Modifier.size(UiTokens.rowChevron), tint = p.label) }
         },

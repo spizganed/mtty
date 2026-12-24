@@ -46,6 +46,7 @@ impl Caches {
     pub fn clear_memo(&mut self) {
         self.gen_ += 1;
         self.memo.clear();
+        self.oc_ids = None;
     }
 }
 
@@ -162,11 +163,9 @@ async fn go_models_list(hub: &Arc<Hub>) -> Vec<Value> {
             }
         }
         let mut list: Vec<Value> = all.into_iter().map(|(_, v)| v).collect();
-        let rank = |m: &Value| if m["group"] == json!("Go plan") { 0 } else { 1 };
         let usable = |m: &Value| m["usable"] == json!(true);
         list.sort_by(|a, b| {
             let g = if a["group"] == b["group"] { 0 } else if a["group"] == json!("Go plan") { -1 } else { 1 };
-            let _ = rank;
             g.cmp(&0).then((usable(b) as i32).cmp(&(usable(a) as i32)))
         });
         if !list.is_empty() {
@@ -217,7 +216,7 @@ async fn or_models(hub: &Arc<Hub>) -> Vec<Value> {
 }
 
 /// The models OpenCode can use with the accounts that are connected: `opencode models`, one "provider/model" id on each
-/// line. It is slow (seconds), so the answer is kept for 2 minutes; a finished sign-in clears it.
+/// line. It is slow (seconds), so the answer is kept for 2 minutes; a new key clears it.
 async fn oc_model_ids(hub: &Arc<Hub>) -> Option<Vec<String>> {
     {
         let c = hub.agents.caches.lock_ok();

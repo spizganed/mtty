@@ -86,8 +86,10 @@ impl Tail {
         }
         if !(tail && self.offset == 0 && size > self.tail_bytes) {
             let mut all = std::mem::take(&mut self.rest);
-            all.extend(read_range(&file, self.offset, size));
-            self.offset = size;
+            // Only what was read counts: after a failed open or a short read the next call reads the rest.
+            let read = read_range(&file, self.offset, size);
+            self.offset += read.len() as u64;
+            all.extend(read);
             let (lines, rest) = split_lines(&all);
             self.rest = rest;
             return lines.iter().flat_map(|l| parse(l)).collect();
@@ -95,13 +97,18 @@ impl Tail {
         let mut bytes = self.tail_bytes;
         loop {
             let from = size.saturating_sub(bytes);
-            let (mut lines, last) = split_lines(&read_range(&file, from, size));
+            let read = read_range(&file, from, size);
+            if read.is_empty() {
+                return vec![]; // a failed read: the offset stays, the next call tries again
+            }
+            let end = from + read.len() as u64;
+            let (mut lines, last) = split_lines(&read);
             if from > 0 && !lines.is_empty() {
                 lines.remove(0); // the part line at the cut
             }
             let items: Vec<Value> = lines.iter().flat_map(|l| parse(l)).collect();
             if items.len() >= want || from == 0 || bytes >= self.max_bytes {
-                self.offset = size;
+                self.offset = end;
                 self.rest = last;
                 return items;
             }
@@ -130,36 +137,6 @@ pub fn merge_by_time(items: Vec<Value>, notes: &[Value]) -> Vec<Value> {
     }
     out.extend(notes[n..].iter().cloned());
     out
-}
-
-/// The error of a Claude Code run that never ran a turn (a `claude -p` that failed to sign in), from the text of its chat
-/// file. Claude Code writes such an error as an assistant line of the model "<synthetic>" with `isApiErrorMessage`. A real
-/// reply (any other model) means the chat ran: None. None too for a file with no error.
-pub fn run_failure(text: &str) -> Option<String> {
-    let mut error: Option<String> = None;
-    for line in text.split('\n') {
-        if !line.contains("\"assistant\"") {
-            continue;
-        }
-        let Ok(e) = serde_json::from_str::<Value>(line) else { continue };
-        if e.get("type").and_then(Value::as_str) != Some("assistant") {
-            continue;
-        }
-        if e.pointer("/message/model").and_then(Value::as_str) != Some("<synthetic>") {
-            return None;
-        }
-        if super::headless::truthy(e.get("isApiErrorMessage")) && error.is_none() {
-            let c = e.pointer("/message/content");
-            let t = match c {
-                Some(Value::Array(a)) => a.iter().filter(|x| x.get("type").and_then(Value::as_str) == Some("text")).filter_map(|x| x.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("\n"),
-                Some(Value::String(s)) => s.clone(),
-                _ => String::new(),
-            };
-            let t = t.trim().to_string();
-            error = Some(if t.is_empty() { e.get("error").and_then(Value::as_str).unwrap_or("Failed").to_string() } else { t });
-        }
-    }
-    error
 }
 
 #[cfg(test)]
@@ -251,16 +228,5 @@ mod tests {
         assert_eq!(ids(merge_by_time(items.clone(), &notes)), vec!["a", "n1", "n2", "b", "c", "d", "n3"]);
         assert_eq!(merge_by_time(items.clone(), &[]), items);
         assert_eq!(ids(merge_by_time(vec![], &notes)), vec!["n1", "n2", "n3"]);
-    }
-
-    #[test]
-    fn run_failure_finds_a_synthetic_error() {
-        let user = json!({ "type": "user", "message": { "role": "user", "content": "Say hi" } }).to_string();
-        let err = json!({ "type": "assistant", "error": "authentication_failed", "isApiErrorMessage": true, "message": { "model": "<synthetic>", "content": [{ "type": "text", "text": "Invalid API key · Fix external API key" }] } }).to_string();
-        let real = json!({ "type": "assistant", "message": { "model": "claude-haiku-5-5", "content": [{ "type": "text", "text": "Hi" }] } }).to_string();
-        assert_eq!(run_failure(&[user.clone(), err.clone(), String::new()].join("\n")).as_deref(), Some("Invalid API key · Fix external API key"));
-        assert_eq!(run_failure(&[user.clone(), err, user.clone(), real.clone()].join("\n")), None);
-        assert_eq!(run_failure(&[user.clone(), real].join("\n")), None);
-        assert_eq!(run_failure(&user), None);
     }
 }

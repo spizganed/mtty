@@ -2,7 +2,7 @@
 // Run it after every update of Claude Code: node tests/claude-canary.mjs [path to the mttyd folder]
 // It copies the login of ~/.claude-b (or $CLAUDE_CANARY_CREDENTIALS) into an isolated HOME and deletes it at the end.
 // It uses the model Haiku: a few small requests.
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { startMttyd } from '../lib/mttyd.mjs';
@@ -14,6 +14,8 @@ const results = [];
 const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `: ${detail}`}`); };
 
 const a = await startMttyd({ dir });
+// Ctrl-C skips the `finally` below: the copy of the login must not stay.
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(sig, () => { rmSync(`${a.home}/.claude/.credentials.json`, { force: true }); a.stop().finally(() => process.exit(130)); });
 const pane = () => execSync(`tmux -L litterbox-${a.port} capture-pane -p -t t1`, { encoding: 'utf8' });
 const first = async () => (await a.ask({ t: 'list' }, 'sessions')).list[0];
 async function until(fn, ms = 60000) {

@@ -601,6 +601,7 @@ impl Reader {
                     self.sent_usage = None;
                     self.send(cx, json!({ "t": "usage", "usage": null }), &mut out);
                     self.send(cx, json!({ "t": "working", "working": null }), &mut out);
+                    self.hl_working = None;
                 }
                 if kinds::is_claude(&conf, harness) {
                     let p = kinds::bridge_transcript(&home, &conf, harness, ext.get("cwd").and_then(Value::as_str).unwrap_or(""), id);
@@ -639,6 +640,7 @@ impl Reader {
             self.oc = OpenCode::default();
             self.send(cx, json!({ "t": "usage", "usage": null }), &mut out);
             self.send(cx, json!({ "t": "working", "working": null }), &mut out);
+            self.hl_working = None;
         }
         // The conversation id that the process names (its init), else the one that the window started with.
         let id = st.session_id.clone().or_else(|| read_json(&side(&sf, "headless")).get("sessionId").and_then(Value::as_str).map(str::to_string));

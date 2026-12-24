@@ -262,9 +262,12 @@ pub struct LfRecords(Vec<u8>);
 
 impl LfRecords {
     pub fn feed(&mut self, chunk: &[u8]) -> Vec<String> {
+        // What was there has no LF: scan only the new bytes, or a record of many MB costs quadratic time.
+        let mut from = self.0.len();
         self.0.extend_from_slice(chunk);
         let mut out = vec![];
-        while let Some(i) = self.0.iter().position(|b| *b == b'\n') {
+        while let Some(i) = self.0[from..].iter().position(|b| *b == b'\n').map(|i| i + from) {
+            from = 0;
             let rest = self.0.split_off(i + 1);
             let mut line = std::mem::replace(&mut self.0, rest);
             line.pop();
@@ -431,7 +434,11 @@ impl B {
         let echo = if rest.is_empty() { format!("/{name}") } else { format!("/{name} {rest}") };
         match name {
             "new" => {
-                self.call("new_session", json!({})).await?;
+                // An extension can refuse the new session: the old chat goes on.
+                if truthy(&self.call("new_session", json!({})).await?["cancelled"]) {
+                    self.say(&echo, "pi kept this conversation.");
+                    return Ok(());
+                }
                 self.st.borrow_mut().cost = 0.0;
                 self.learn(&self.call("get_state", json!({})).await?);
                 self.out(self.init_record(None));

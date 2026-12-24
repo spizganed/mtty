@@ -190,7 +190,9 @@ pub async fn start(hub: Arc<Hub>) {
         tokio::time::sleep(Duration::from_secs(2)).await;
         tick += 1;
         if tick % 3 == 0 && !hub.clients.lock().await.is_empty() {
-            agy::poll_plan(&hub, false).await;
+            // Its own task: `agy usage` takes up to 25 s, and the list of open sessions must be saved meanwhile.
+            let hub = hub.clone();
+            tokio::spawn(async move { agy::poll_plan(&hub, false).await });
         }
     }
 }

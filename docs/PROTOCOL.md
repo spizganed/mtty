@@ -136,7 +136,7 @@ mttyd removes `SSH_*`, `CLAUDE*` and `TMUX*` from the window environment (`strip
 
 ## Shell hooks and the command log
 
-mttyd starts bash, zsh and fish with the hooks in `mttyd/shell`, after the user's rc file. The hooks send OSC 133 marks and write one JSON line per command start and end to `$MTTY_STATUS.cmds` (`start`, `cmd`, `time`; `end`, `exit`, `time`). In fish, a command that starts with a space is logged as `(hidden)`. After `clear` the output can be wrong.
+mttyd starts bash and fish with the hooks in `mttyd/shell`, after the user's rc file. The hooks send OSC 133 marks and write one JSON line per command start and end to `$MTTY_STATUS.cmds` (`start`, `cmd`, `time`; `end`, `exit`, `time`). In fish, a command that starts with a space is logged as `(hidden)`. After `clear` the output can be wrong.
 
 `mtty-screen` uses `screen` and `shell-commands`: `list`, `[show] [session]`, `last [session]`, `commands [session]`, `--json`.
 
@@ -169,6 +169,6 @@ The WebSocket protocol on `ws://127.0.0.1:<port>/?token=<token>` is frozen acros
 4. **Git branch and repo info**: `projects`, `project-new`, `project-clone`, `project-trash`, `repos`, `workspace-add`, `workspace-remove`, `workspace-find`, `branches`, `branch-use` -> `projects`, `repos`, `cloned`, `trashed`, `workspace-found`, `branches`, `branch-ready`.
 5. **Single-file read and write**: `open`, `cat`, `save` (1 MB UTF-8 max, `mtime` conflict check) -> `opened`, `file`, `saved`, `save-error`.
 6. **Storage clean up**: `storage-caches`, `storage-safe`, `storage-clean`, `storage-delete`, `tmp-clean-state`, `tmp-clean` -> `storage-caches`, `storage-safe`, `storage-cleaned`, `storage-deleted`, `tmp-clean` (`docs/PROTOCOL-SETTINGS.md`).
-7. **mtty-api**: CLI or stdio MCP sends `{ t: 'api', cmd, text, from?, session? }`. `mttyd` relays it to app clients (`api`) and returns `api-res` (18 s timeout, 310 s for `dialog`), except `delegate` which runs inside `mttyd`. `POST /mcp` serves the same tools over HTTP (`X-Mtty-Token`, `X-Mtty-Session`).
+7. **mtty-api**: CLI or stdio MCP sends `{ t: 'api', cmd, text, from?, session? }`. `mttyd` relays it to app clients (`api`) and returns `api-res` (18 s timeout, 310 s for `dialog`; at once with an error when no other link is there, as for `svc` and `run`), except `delegate` which runs inside `mttyd`. `POST /mcp` serves the same tools over HTTP (`X-Mtty-Token`, `X-Mtty-Session`).
 8. **mtty-svc (and mtty-run)**: `mtty-svc` (`cli/svc.rs`) sends `{ t: 'svc', cmd, id?, lines? }`; `mttyd` relays `svc` to app clients and returns `svc-res` (20 s timeout). `mtty-run` (`cli/run.rs`) uses `run` -> `run-res` (15 min idle timeout).
 9. **Schedules**: `schedules`, `schedule-save`, `schedule-remove`, `schedule-wake`, `schedule-run` -> `schedules` (`docs/PROTOCOL-SETTINGS.md`).

@@ -149,6 +149,7 @@ def main():
                 conn.close()
             conn = p
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            conn.settimeout(10)  # an app that reads nothing must not hold this one thread: send() drops it
             buf = rest
             g = root.get_geometry()
             box = [0, 0, g.width, g.height]

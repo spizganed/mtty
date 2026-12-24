@@ -31,7 +31,7 @@ fn tool_ok(tool: &str) -> Result<()> {
     Ok(())
 }
 
-fn last_items(mut v: Vec<Value>) -> Vec<Value> {
+pub(super) fn last_items(mut v: Vec<Value>) -> Vec<Value> {
     let skip = v.len().saturating_sub(MAX_HISTORY);
     v.drain(..skip);
     v
@@ -174,7 +174,7 @@ pub fn codex_subagent(env: &Env, chat: &str, tool: &str) -> Result<Value> {
     let Ok(text) = std::fs::read_to_string(child) else { return Ok(none_steps()) };
     let lines: Vec<String> = text.split('\n').filter(|l| !l.is_empty()).map(str::to_string).collect();
     let nick = spawned.and_then(|s| s.1).filter(|n| !n.is_empty()).unwrap_or_else(|| "Subagent".into());
-    Ok(json!({ "found": true, "title": nick, "done": codex_done(&lines), "items": lines.iter().flat_map(|l| codex_items(l)).collect::<Vec<_>>() }))
+    Ok(json!({ "found": true, "title": nick, "done": codex_done(&lines), "items": last_items(lines.iter().flat_map(|l| codex_items(l)).collect()) }))
 }
 
 /// The hook for the steps of a Claude Code subagent. The chat module owns the transcript parser: it sets this at its start.
