@@ -23,7 +23,7 @@ pub use install::OC_PATH;
 pub use agy::refresh as agy_refresh;
 pub use models::pretty_model;
 pub use install::agent_login_start;
-pub use session::{Switch, external_of, forget_open, refuse_outside, switch_account, take_over, uuid};
+pub use session::{Switch, external_of, forget_open, keep_mode, refuse_outside, switch_account, take_over, uuid};
 
 use crate::util::LockExt;
 use crate::{Config, Hub, Link, harness};
@@ -118,6 +118,8 @@ pub struct State {
     pub memo_lock: tokio::sync::Mutex<()>,
     pub agy: Mutex<AgyPoll>,
     pub open: Mutex<OpenState>,
+    /// The permission mode of each chat by its conversation id, newest last (chat-modes.json). None: not read yet.
+    pub modes: Mutex<Option<Vec<(String, String)>>>,
     setup: std::sync::OnceLock<()>,
 }
 

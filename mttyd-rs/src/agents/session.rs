@@ -560,7 +560,10 @@ pub async fn new_session_with(hub: &Arc<Hub>, a: NewArgs) -> Result<String> {
         Some(r) => outside_of(hub, harness, &dir_s, r).await,
         None => None,
     };
-    let mut wanted = json!({ "headless": headless, "mode": a.mode, "bypass": a.bypass, "shell": a.shell, "model": a.model, "effort": a.effort, "guard": a.guard });
+    // A resume keeps the permission mode of the chat, when the app names none.
+    let mode = a.mode.clone().or_else(|| resume.as_deref().filter(|_| headless).and_then(|id| kept_mode(hub, id)));
+    let bypass = a.bypass || (a.mode.is_none() && mode.as_deref() == Some("bypassPermissions"));
+    let mut wanted = json!({ "headless": headless, "mode": mode, "bypass": bypass, "shell": a.shell, "model": a.model, "effort": a.effort, "guard": a.guard });
     if outside.is_some() {
         headless = false;
     }
@@ -579,8 +582,10 @@ pub async fn new_session_with(hub: &Arc<Hub>, a: NewArgs) -> Result<String> {
     let kept = resume.is_some() && model.is_none() && effort.is_none();
     if kept {
         (model, effort) = resume_settings(hub, harness, &dir_s, resume.as_deref().unwrap());
+    } else if harness == "hermes" && model.is_none() {
+        model = crate::history::hermes_model(hub);
     }
-    let opts = Opts { mode: a.mode.clone(), bypass: a.bypass, shell: a.shell.clone(), model: model.clone(), effort: effort.clone(), resume: resume.clone(), cwd: Some(dir_s.clone()), headless, session_id: session_id.clone(), replay: false };
+    let opts = Opts { mode: mode.clone(), bypass, shell: a.shell.clone(), model: model.clone(), effort: effort.clone(), resume: resume.clone(), cwd: Some(dir_s.clone()), headless, session_id: session_id.clone(), replay: false };
     // Not for a shell of the user or a sign-in.
     let guard = if a.guard && harness != "shell" && a.login.is_none() { Some(guard_folders(home(cfg), &dir)?) } else { None };
     let command = if let Some(login) = &a.login {
@@ -602,7 +607,7 @@ pub async fn new_session_with(hub: &Arc<Hub>, a: NewArgs) -> Result<String> {
     } else {
         hub.agents.chat_ids.lock_ok().remove(&id);
     }
-    let status = if harness == "shell" { fresh_status(cfg, &id, harness, None)? } else { fresh(cfg, &id, harness, restore.as_deref(), session_id.as_deref(), a.mode.as_deref(), model.as_deref(), effort.as_deref())? };
+    let status = if harness == "shell" { fresh_status(cfg, &id, harness, None)? } else { fresh(cfg, &id, harness, restore.as_deref(), session_id.as_deref(), mode.as_deref(), model.as_deref(), effort.as_deref())? };
     keep_shell(&status, a.shell.as_deref());
     keep_guard(&status, guard.as_deref())?;
     // The marker goes in before the spawn: the readers never see the window of an outside chat as a normal one.
@@ -643,6 +648,39 @@ pub async fn select_window(hub: &Arc<Hub>, session: &str, harness: &str) -> Resu
     bail!("This session runs one program. Start a new session for {harness}.")
 }
 
+// ---- the permission mode of each chat
+
+const MODES_KEPT: usize = 300;
+
+fn modes_file(cfg: &Config) -> PathBuf {
+    conf(cfg).join("chat-modes.json")
+}
+
+fn read_modes(cfg: &Config) -> Vec<(String, String)> {
+    std::fs::read(modes_file(cfg)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn kept_mode(hub: &Hub, id: &str) -> Option<String> {
+    let mut g = hub.agents.modes.lock_ok();
+    g.get_or_insert_with(|| read_modes(&hub.cfg)).iter().find(|(i, _)| i == id).map(|(_, m)| m.clone())
+}
+
+/// Remembers the permission mode of the chat `id`: a sleeping chat wakes with it.
+pub fn keep_mode(hub: &Hub, id: &str, mode: &str) {
+    let mut g = hub.agents.modes.lock_ok();
+    let all = g.get_or_insert_with(|| read_modes(&hub.cfg));
+    if all.iter().any(|(i, m)| i == id && m == mode) {
+        return;
+    }
+    all.retain(|(i, _)| i != id);
+    all.push((id.into(), mode.into()));
+    let extra = all.len().saturating_sub(MODES_KEPT);
+    all.drain(..extra);
+    if let Err(e) = write_atomic(&modes_file(&hub.cfg), json!(all).to_string().as_bytes()) {
+        eprintln!("chat modes save: {e}");
+    }
+}
+
 // ---- the open sessions
 
 fn open_file(cfg: &Config) -> PathBuf {
@@ -653,6 +691,11 @@ fn open_file(cfg: &Config) -> PathBuf {
 /// has opened the saved ones: an empty first list must not clear the file. Writes only when the serialized entries change.
 /// Skips saving if `forget_open` ran while `all` was being fetched (stale snapshot).
 pub fn save_open_sessions(hub: &Arc<Hub>, all: &[Value], epoch: u64) {
+    for s in all.iter().filter(|s| s["headless"] == json!(true)) {
+        if let (Some(id), Some(mode)) = (s["chat"].as_str(), s["mode"].as_str().filter(|m| !m.is_empty())) {
+            keep_mode(hub, id, mode);
+        }
+    }
     let mut st = hub.agents.open.lock_ok();
     if st.epoch != epoch {
         return;

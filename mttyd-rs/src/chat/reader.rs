@@ -66,9 +66,9 @@ pub struct Reader {
     usage_src_at: u64,
     hl_working: Option<String>,
     hl_live: Option<String>,
-    /// The text and thinking items after the last user message of a reset in this read: the store has them, so the live
-    /// text that one of them holds is not sent again (OpenCode resets on each change; a final reply plus "live" is a twin).
-    reset_tail: Vec<Value>,
+    /// The text and thinking items after the last user message that the app has from the store: the live text that one of
+    /// them holds is not sent again. A store can have the reply before the stream ends it (Hermes): "live" would be a twin.
+    stored_tail: Vec<Value>,
     /// The user items of the chat (id, words, time), and the checkpoints of them as last sent, with what they came from.
     users: Vec<(String, String, i64)>,
     marks_out: String,
@@ -164,13 +164,18 @@ impl Reader {
             if let Some(e) = &self.turn_error {
                 notes.push(e.clone());
             }
-            let items = merge_by_time(items, &notes);
-            let from = items.iter().rposition(|i| i["kind"] == "user").map_or(0, |p| p + 1);
-            self.reset_tail = items[from..].iter().filter(|i| i["kind"] == "text" || i["kind"] == "thinking").cloned().collect();
-            items
+            self.stored_tail.clear();
+            merge_by_time(items, &notes)
         } else {
             items
         };
+        for i in &items {
+            if i["kind"] == "user" {
+                self.stored_tail.clear();
+            } else if (i["kind"] == "text" || i["kind"] == "thinking") && i["id"] != "live" && i["id"] != "live-think" {
+                self.stored_tail.push(i.clone());
+            }
+        }
         let items: Vec<Value> = items
             .into_iter()
             .map(|mut i| {
@@ -379,14 +384,14 @@ impl Reader {
     /// the reset already holds that text.
     fn send_live(&mut self, cx: &Ctx, st: &StreamState, out: &mut Vec<Raw>) {
         let live_sig = format!("{}|{}|{:?}|{:?}", st.live.len(), st.think.len(), st.tool_live.as_ref().map(|t| &t.id), st.tool_live.as_ref().map(|t| t.text.len()));
-        let tail = std::mem::take(&mut self.reset_tail);
-        let stored = |kind: &str, live: &str| tail.iter().any(|i| i["kind"] == kind && i["text"].as_str().is_some_and(|t| t.contains(live.trim())));
+        let stored = |kind: &str, live: &str| self.stored_tail.iter().any(|i| i["kind"] == kind && i["text"].as_str().is_some_and(|t| t.contains(live.trim())));
+        let (think_stored, text_stored) = (stored("thinking", &st.think), stored("text", &st.live));
         if self.hl_live.as_ref() != Some(&live_sig) {
             self.hl_live = Some(live_sig);
-            if !st.think.is_empty() && !stored("thinking", &st.think) {
+            if !st.think.is_empty() && !think_stored {
                 self.send(cx, json!({ "t": "chat", "items": [{ "id": "live-think", "kind": "thinking", "text": st.think }] }), out);
             }
-            if !st.live.is_empty() && !stored("text", &st.live) {
+            if !st.live.is_empty() && !text_stored {
                 self.send(cx, json!({ "t": "chat", "items": [{ "id": "live", "kind": "text", "text": st.live }] }), out);
             }
             // The output of a command that runs now: the result of its tool card, marked running, until the real result.

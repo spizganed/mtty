@@ -57,12 +57,21 @@ pub struct Installed {
     pub cmd: Option<&'static str>,
 }
 
+/// A start script of an installer is smaller than this, in bytes.
+const LAUNCHER_MAX: u64 = 4096;
+
+/// A start script (`exec /path/to/program "$@"`) whose program is gone. Hermes left one behind, and showed as installed.
+fn dead_launcher(f: &Path) -> bool {
+    let text = std::fs::read_to_string(f).unwrap_or_default();
+    text.starts_with("#!") && text.lines().filter_map(|l| l.trim().strip_prefix("exec ")?.split_whitespace().next()).map(|p| p.trim_matches('"')).any(|p| p.starts_with('/') && !Path::new(p).exists())
+}
+
 /// An agent is installed when one of its programs ([exe]) is an executable file, its npm folder ([dir]) is there, or its
 /// command ([cmd]) is a program on PATH. Checked in this process: a `sh -c test` for each of the agents cost a spawn each.
 pub fn agent_installed(i: &Installed, path: &str) -> bool {
     let runs = |f: &Path| {
         let ok = std::ffi::CString::new(f.as_os_str().as_encoded_bytes()).map(|c| unsafe { libc::access(c.as_ptr(), libc::X_OK) } == 0).unwrap_or(false);
-        ok && f.metadata().is_ok_and(|m| m.is_file())
+        ok && f.metadata().is_ok_and(|m| m.is_file() && (m.len() > LAUNCHER_MAX || !dead_launcher(f)))
     };
     if i.exe.iter().any(|f| runs(f)) {
         return true;
@@ -579,5 +588,23 @@ mod tests {
         assert_eq!(login_command(&cfg, "codex", None, None).unwrap().as_deref(), Some("codex login --device-auth"));
         assert_eq!(login_command(&cfg, "deepseek", None, None).unwrap(), None);
         assert!(login_command(&cfg, "pi", None, None).unwrap().unwrap().contains("Type /login"));
+    }
+
+    #[test]
+    fn a_start_script_with_no_program_behind_it_is_no_install() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = crate::settings::common::temp_dir("launcher");
+        let (script, real) = (d.join("hermes"), d.join("real/hermes"));
+        std::fs::write(&script, format!("#!/bin/sh\nexec {} \"$@\"\n", real.display())).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let i = Installed { exe: vec![script], ..Default::default() };
+        assert!(!agent_installed(&i, ""));
+        std::fs::create_dir_all(real.parent().unwrap()).unwrap();
+        std::fs::write(&real, "x").unwrap();
+        assert!(agent_installed(&i, ""));
+        // A script that finds its program through a variable counts: nobody can tell from here.
+        std::fs::write(&i.exe[0], "#!/bin/sh\nexec \"$HOME/x\" \"$@\"\n").unwrap();
+        assert!(agent_installed(&i, ""));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

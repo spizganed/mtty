@@ -35,6 +35,15 @@ fn edit_calls_of_each_agent_become_edit_write_or_multiedit() {
 }
 
 #[test]
+fn a_failed_turn_of_hermes_shows_its_reason() {
+    let e = "Internal error: admitted_turn_failed";
+    assert_eq!(failed_turn_text("Internal error: x", "y"), "Internal error: x");
+    assert_eq!(failed_turn_text(e, "Rate limited: HTTP 429\n\nTry later"), "Rate limited: HTTP 429");
+    assert!(failed_turn_text(e, "Billing or credits exhausted: HTTP 402: no\n\nmore").starts_with("This model costs more than the credit"));
+    assert!(failed_turn_text(e, " ").contains("errors.log"));
+}
+
+#[test]
 fn acp_error_text_adds_the_reason_in_data() {
     assert_eq!(acp_error_text(&json!({ "code": -32603, "message": "Internal error", "data": { "details": "unknown_execution: send /discard x" } })), "Internal error: unknown_execution: send /discard x");
     assert_eq!(acp_error_text(&json!({ "message": "Bad", "data": "why" })), "Bad: why");

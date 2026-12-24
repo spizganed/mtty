@@ -182,6 +182,12 @@ fn num0(v: &Value) -> f64 {
     if n.is_nan() { 0.0 } else { n }
 }
 
+/// True when a turn-end event ends the turn. In Oh My Pi a message that never reached the agent (`agentInvoked` false: it
+/// failed before, or it was a command of its own) is a turn only when no other run is live.
+fn ends_turn(ev: &Value, busy: bool) -> bool {
+    busy != (ev["agentInvoked"] == false)
+}
+
 /// The Claude stream records for one session event of pi. The chat items come from the session file, so a message only ends
 /// the live block.
 pub fn stream_of(ev: &Value, st: &mut St) -> Vec<Value> {
@@ -213,9 +219,8 @@ pub fn stream_of(ev: &Value, st: &mut St) -> Vec<Value> {
             let m = &ev["message"];
             if m["role"] == "assistant" {
                 st.cost += num0(&m["usage"]["cost"]["total"]);
-                if m["stopReason"] == "error" && truthy(&m["errorMessage"]) {
-                    st.error = Some(jstr(&m["errorMessage"]));
-                }
+                // The last message counts: a retry that worked ends the error before it.
+                st.error = (m["stopReason"] == "error" && truthy(&m["errorMessage"])).then(|| jstr(&m["errorMessage"]));
                 out.push(json!({ "type": "assistant", "message": { "role": "assistant", "content": [], "usage": usage_of(&m["usage"]) } }));
                 // The calls run after their message. The session file has them; the stream only names them, as the ACP bridge does.
                 for c in m["content"].as_array().into_iter().flatten().filter(|c| c["type"] == "toolCall" && truthy(&c["id"])) {
@@ -240,15 +245,19 @@ pub fn stream_of(ev: &Value, st: &mut St) -> Vec<Value> {
                 out.push(json!({ "type": "system", "subtype": "status", "effort": jstr(&ev["level"]) }));
             }
         }
-        "agent_settled" => {
-            if st.busy {
+        "agent_settled" | "session_settled" | "prompt_result" => {
+            // Oh My Pi: prompt_result ends the turn of a message, session_settled the run that a background job started.
+            if ends_turn(ev, st.busy) {
                 st.busy = false;
+                if let Some(e) = ev["error"]["message"].as_str().filter(|e| !e.is_empty()) {
+                    st.error = Some(e.into());
+                }
                 let err = st.error.take();
                 let mut o = json!({
                     "type": "result", "subtype": if err.is_some() { "error" } else { "success" }, "is_error": err.is_some(),
                     "result": err.map(|e| sign_in_error(&e, &st.who)).unwrap_or_default(), "total_cost_usd": st.cost, "usage": {},
                 });
-                if truthy(&ev["aborted"]) {
+                if truthy(&ev["aborted"]) || ev["status"] == "aborted" {
                     o["stop_reason"] = json!("cancelled");
                 }
                 if let (Some(cw), Some(m)) = (&st.context_window, &st.model) {
@@ -328,6 +337,9 @@ struct B {
     kill: Notify,
     /// How many turns ended, and how long a Stop may take.
     settled: Cell<u64>,
+    omp: bool,
+    /// Oh My Pi: the id of the prompt that ended last.
+    last_result: RefCell<String>,
     stop_limit: Duration,
 }
 
@@ -521,7 +533,7 @@ impl B {
         match self.call("prompt", f).await {
             Ok(r) => {
                 // A prompt that an extension handled starts no run: the turn ends here.
-                if r["disposition"] == "handled" && !running {
+                if (r["disposition"] == "handled" || r["agentInvoked"] == false) && !running {
                     self.done();
                 }
             }
@@ -639,7 +651,10 @@ impl B {
             "response" => {
                 let Some(p) = e["id"].as_str().filter(|s| !s.is_empty()).and_then(|id| self.pending.borrow_mut().remove(id)) else { return };
                 // Here and not where the answer is awaited: a fast turn has settled by then, and the mark would stay for ever.
-                if e["success"] == true && e["data"]["disposition"] == "started" {
+                // Oh My Pi names no disposition, and its prompt_result can come before this answer.
+                let data = &e["data"];
+                let omp_run = self.omp && e["command"] == "prompt" && data["agentInvoked"] != false && *self.last_result.borrow() != jstr(&e["id"]);
+                if e["success"] == true && (data["disposition"] == "started" || omp_run) {
                     self.st.borrow_mut().started = true;
                 }
                 let r = if e["success"] == true {
@@ -661,7 +676,10 @@ impl B {
                 return;
             }
             "thinking_level_changed" if truthy(&e["level"]) => self.st.borrow_mut().level = Some(jstr(&e["level"])),
-            "agent_settled" => {
+            "agent_settled" | "session_settled" | "prompt_result" if e["agentInvoked"] != false || !self.st.borrow().busy => {
+                if e["type"] == "prompt_result" {
+                    *self.last_result.borrow_mut() = jstr(&e["id"]);
+                }
                 self.st.borrow_mut().started = false;
                 self.settled.set(self.settled.get() + 1);
                 for (id, _) in self.dialogs.borrow_mut().drain(..) {
@@ -718,7 +736,7 @@ pub async fn main(vars: HashMap<String, String>, io: Io) -> i32 {
         seq: Cell::new(0), pending: RefCell::new(HashMap::new()), dialogs: RefCell::new(IndexMap::new()),
         notes: var("MTTY_TRANSCRIPT_DIR").map(PathBuf::from), ready: Cell::new(false), failed: Cell::new(false),
         backlog: RefCell::new(vec![]), err_tail: RefCell::new(String::new()), exit: exit_tx, kill: Notify::new(),
-        settled: Cell::new(0), stop_limit: Duration::from_millis(var("MTTY_PI_STOP_MS").and_then(|v| v.parse().ok()).unwrap_or(10_000)),
+        settled: Cell::new(0), omp, last_result: RefCell::default(), stop_limit: Duration::from_millis(var("MTTY_PI_STOP_MS").and_then(|v| v.parse().ok()).unwrap_or(10_000)),
     });
 
     let mut stdin = child.stdin.take().expect("piped");

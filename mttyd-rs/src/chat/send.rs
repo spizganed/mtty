@@ -239,6 +239,10 @@ pub(super) async fn set_mode(hub: &Arc<Hub>, session: &str, mode: &str) -> Resul
     if let Some(r) = lock(hub).runs.get_mut(&sf) {
         r.parser.state.set_mode(rid, sdk);
     }
+    let id = lock(hub).runs.get(&sf).and_then(|r| r.parser.state.session_id.clone());
+    if let Some(id) = id {
+        crate::agents::keep_mode(hub, &id, mode);
+    }
     Ok(())
 }
 

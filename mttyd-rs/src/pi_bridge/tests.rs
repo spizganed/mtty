@@ -81,6 +81,28 @@ fn stream_of_a_run_is_one_turn_a_message_ends_the_live_block_the_cost_adds_up_an
 }
 
 #[test]
+fn oh_my_pi_ends_a_turn_with_prompt_result_and_a_run_of_a_background_job_with_session_settled() {
+    let mut st = St { who: "Oh My Pi".into(), ..Default::default() };
+    let failed = |m: &str| json!({ "type": "message_end", "message": { "role": "assistant", "stopReason": "error", "errorMessage": m } });
+    let result = |status: &str, invoked: bool| json!({ "type": "prompt_result", "id": "b1", "agentInvoked": invoked, "status": status });
+    stream_of(&json!({ "type": "agent_start" }), &mut st);
+    stream_of(&failed("overloaded"), &mut st);
+    stream_of(&json!({ "type": "message_end", "message": { "role": "assistant" } }), &mut st);
+    assert_eq!(stream_of(&json!({ "type": "agent_end" }), &mut st), Vec::<Value>::new(), "a retry or a queued message can follow");
+    assert_eq!(stream_of(&result("completed", false), &mut st), Vec::<Value>::new(), "a command beside the run ends no turn");
+    let end = stream_of(&result("completed", true), &mut st);
+    assert_eq!((end.len(), end[0]["is_error"].clone()), (1, json!(false)), "the retry worked");
+    assert_eq!(stream_of(&json!({ "type": "session_settled" }), &mut st), Vec::<Value>::new());
+    stream_of(&json!({ "type": "agent_start" }), &mut st);
+    assert_eq!(stream_of(&result("aborted", true), &mut st)[0]["stop_reason"], "cancelled");
+    stream_of(&json!({ "type": "agent_start" }), &mut st);
+    assert_eq!(stream_of(&json!({ "type": "session_settled" }), &mut st).len(), 1);
+    let mut early = result("error", false);
+    early["error"] = json!({ "message": "No model" });
+    assert_eq!(stream_of(&early, &mut st)[0]["result"], "No model", "a message that never reached the agent still gets an answer");
+}
+
+#[test]
 fn sign_in_error_a_login_error_gets_the_sign_in_text_another_error_stays() {
     assert_eq!(sign_in_error("No API key found for anthropic", "pi"), "pi is not signed in. Tap Sign In.\nNo API key found for anthropic");
     assert!(sign_in_error("401 Unauthorized", "Oh My Pi").starts_with("Oh My Pi is not signed in."));

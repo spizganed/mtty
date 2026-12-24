@@ -50,6 +50,11 @@ Fixed
 - A project folder with an open chat cannot go to the trash.
 - A small backup stops when it cannot check itself for keys, and a stopped cloud backup really ends.
 - Links after emoji in the terminal open the right page.
+- Codex 0.180 starts again. Its program grew so big that Linux on the phone could not run it.
+- Oh My Pi finishes its answers: a chat no longer says "Working" for ever.
+- A sleeping chat wakes with the permission mode it had.
+- Hermes says why a turn failed, for example a model that costs more than your credit. A new Hermes chat starts with the model of the last one, and an answer no longer shows twice.
+- An agent whose program is gone no longer shows as installed (Hermes), so Install can repair it.
 - Phones with an older Android kernel could not install agents: "tar: Cannot open: Function not implemented".
 
 ## 3.1.0

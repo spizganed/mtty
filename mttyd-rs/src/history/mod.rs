@@ -169,6 +169,15 @@ pub async fn outside_of(hub: &Arc<Hub>, harness: &str, cwd: &str, id: &str) -> O
     }
 }
 
+/// The model for a new Hermes chat with no pick: that of the last chat, unless the config of Hermes changed after it. The
+/// default that Hermes ships costs too much for a small credit.
+pub fn hermes_model(hub: &Hub) -> Option<String> {
+    let env = Env::of(hub);
+    let set = std::fs::metadata(env.home.join(".hermes/config.yaml")).and_then(|m| m.modified()).ok()?;
+    let since = set.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64();
+    db::with_db(&env.hermes_db(), |db| Ok(stores::hermes_last_model(db, since))).flatten()
+}
+
 /// The model and the effort that the chat `id` used last, from the store of its agent: `{ model, effort }`.
 pub fn resume_settings(hub: &Hub, harness: &str, cwd: &str, id: &str) -> Value {
     natives::resume_settings(&Env::of(hub), harness, cwd, id)

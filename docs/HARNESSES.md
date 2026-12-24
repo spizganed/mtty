@@ -55,7 +55,7 @@ Images: see Attachments in `docs/PROTOCOL-CHAT.md`. A done alert comes from the 
 
 ## Notes per agent
 
-**Hermes** (`hermes`): runs as a plain terminal (`hermes` / `hermes chat -r`) or chat only over ACP (`ACP_AGENTS.hermes`). Installer: `hermes-agent.nousresearch.com/install.sh` with `--skip-computer-use`. Both modes share `~/.hermes/state.db`.
+**Hermes** (`hermes`): runs as a plain terminal (`hermes` / `hermes chat -r`) or chat only over ACP (`ACP_AGENTS.hermes`). Installer: `hermes-agent.nousresearch.com/install.sh` with `--skip-computer-use`. Both modes share `~/.hermes/state.db`. A new chat with no picked model takes the model of the last Hermes chat, unless `~/.hermes/config.yaml` changed after it (`hermes_model` in `history/mod.rs`). A failed turn answers only `admitted_turn_failed`: the bridge shows the text that Hermes streamed last (`failed_turn_text`).
 
 **Antigravity** (`agy`): runs as a plain terminal (`agy.sh` / `agy --conversation`) or chat only through the ACP bridge (`mttyd acp-bridge`). Details: `docs/ANTIGRAVITY.md`.
 

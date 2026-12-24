@@ -25,6 +25,8 @@ pi writes JSON records, one for each line. Only LF ends a record: JSON allows U+
 
 An `agent_start` while busy (a retry) starts no new turn. `agent_end` is not the end: retries, compaction and queued messages can follow; `agent_settled` is.
 
+Oh My Pi (19.8.11) has no `agent_settled`. `prompt_result` ends the turn of a message (`status`: completed, aborted or error, with `error.message`). `session_settled` ends a run that a background job started. A `prompt_result` with `agentInvoked` false (the message failed before the agent, or was a command) ends a turn only when no run is live.
+
 ## Commands
 
 - A message: `prompt` with the text and the images (base64 of the file that mttyd kept). During a turn it goes with `streamingBehavior: steer`.

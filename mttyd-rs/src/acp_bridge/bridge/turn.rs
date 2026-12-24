@@ -63,6 +63,7 @@ impl B {
         let watch = self.st(|s| s.cancel_watch.take());
         let stopped = watch.is_some();
         if let Some(h) = watch { h.abort(); }
+        let last_text = self.st(|s| s.text.clone());
         self.flush();
         match &res {
             Err(_) => self.close_tools("The turn failed before this ended"),
@@ -72,7 +73,7 @@ impl B {
         let session = self.st(|s| s.session.clone());
         match res {
             Err(e) => {
-                let mut msg = e.message;
+                let mut msg = failed_turn_text(&e.message, &last_text);
                 if self.stdout_closed.get() {
                     let tail = self.drain_stderr().await;
                     if !tail.is_empty() && !msg.contains(&tail) {

@@ -240,7 +240,7 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
                 ) {
                     Icon(if (prompt.agent != null) UiIcons.Helper else Icons.Rounded.Shield, null, Modifier.size(13.dp), tint = p.accentText)
                     Text(
-                        prompt.agent?.let { "$it, a helper" } ?: "Approval needed",
+                        prompt.agent?.let { "$it, a helper" } ?: if (prompt.kind == "form") "Question" else "Approval needed",
                         style = UiTokens.caption2.copy(fontWeight = FontWeight.SemiBold), color = p.accentText, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }

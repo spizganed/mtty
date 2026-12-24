@@ -181,6 +181,14 @@ pub fn hermes_follow(db: &Connection, id: &str, cwd: &str, taken: &HashSet<Strin
     id
 }
 
+/// The model of the newest Hermes chat that began after `since` (seconds), as the ACP list names it ("<provider>:<model>").
+pub fn hermes_last_model(db: &Connection, since: f64) -> Option<String> {
+    db.query_row(
+        "SELECT billing_provider || ':' || model FROM sessions WHERE started_at > ? AND source != 'subagent' AND model != '' AND billing_provider != '' ORDER BY started_at DESC LIMIT 1",
+        [since], |r| r.get(0),
+    ).ok()
+}
+
 /// One row for each chat, the newest copy first. `list` is sorted newest first; `family` names the store of a row, so that
 /// two copies of one chat get one key. An account switch copies a Claude Code transcript to the other config folder: both
 /// copies have the same chat id.
@@ -359,6 +367,15 @@ mod tests {
         assert_eq!(hermes_follow(&db, "a", "/p", &taken), "b2");
         assert_eq!(hermes_follow(&db, "o", "/p", &HashSet::new()), "o");
         assert_eq!(hermes_follow(&db, "a", "/other", &HashSet::new()), "a");
+    }
+
+    #[test]
+    fn a_new_hermes_chat_takes_the_model_of_the_last_one() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE sessions (source TEXT, model TEXT, billing_provider TEXT, started_at REAL);
+            INSERT INTO sessions VALUES ('local', 'a/x', 'openrouter', 10), ('local', 'b/y', 'openrouter', 20), ('subagent', 'c/z', 'openrouter', 30), ('local', 'd', NULL, 40)").unwrap();
+        assert_eq!(hermes_last_model(&db, 0.0).as_deref(), Some("openrouter:b/y"));
+        assert_eq!(hermes_last_model(&db, 25.0), None, "the config of Hermes changed later: it wins");
     }
 
     #[test]

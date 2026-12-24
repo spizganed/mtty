@@ -360,6 +360,22 @@ pub fn acp_error_text(err: &Value) -> String {
     }
 }
 
+/// The error of a failed turn. Hermes answers only "admitted_turn_failed": the reason is the text that it streamed last, and
+/// its store does not keep that text.
+pub fn failed_turn_text(error: &str, last_text: &str) -> String {
+    if !error.contains("admitted_turn_failed") {
+        return error.to_string();
+    }
+    let why = last_text.trim().split("\n\n").next().unwrap_or("");
+    if why.is_empty() {
+        return "Hermes could not finish this turn. The reason is in ~/.hermes/logs/errors.log.".into();
+    }
+    if why.contains("HTTP 402") {
+        return format!("This model costs more than the credit on your key allows. Pick a cheaper model, or add credit.\n{why}");
+    }
+    why.to_string()
+}
+
 static EXIT_FRAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^Command exited with code [0-9]+\.\s*(?:Command output:\s*)?").unwrap());
 
 /// The output of a command without the frame of agy ("Command exited with code 0. Command output:").

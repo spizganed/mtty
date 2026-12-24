@@ -150,7 +150,7 @@ fun UiChat(
         )
     }
     // One object: a static local with a new value composes the whole chat again.
-    val onStartHere by androidx.compose.runtime.rememberUpdatedState(::startHere)
+    val onStartHere by androidx.compose.runtime.rememberUpdatedState<(String) -> Unit> { startHere(it) }
     val textActions = remember(state) {
         ChatTextActions(
             { picked = it; picking = true }, { state.draft = joinDraft(state.draft, quoted(it)); picking = false }, { onStartHere(it) },

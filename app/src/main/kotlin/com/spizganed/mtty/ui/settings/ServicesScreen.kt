@@ -399,7 +399,7 @@ private fun ServiceEditScreen(
     val changed = label != s.label || command != s.command || cwd != s.cwd || port != (s.port?.toString() ?: "") || autostart != s.autostart ||
         restart != s.restart || parseEnv(env) != s.env
     val leave = discardGuard(changed, onBack)
-    ScreenFrame(if (isNew) "New Service" else "Edit Service", leave, action = { UiButton("Save", prominent = true, small = true, enabled = why == null, onClick = ::save) }) {
+    ScreenFrame(if (isNew) "New Server" else "Edit Server", leave, action = { UiButton("Save", prominent = true, small = true, enabled = why == null, onClick = ::save) }) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin)) {
             UiGroup(header = "Service", footer = "The command runs in bash in the Linux system, in the folder.") {
                 row { UiField(label, { label = it }, field, placeholder = { Text("Name") }, singleLine = true) }
