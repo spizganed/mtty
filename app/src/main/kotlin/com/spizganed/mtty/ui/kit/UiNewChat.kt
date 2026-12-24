@@ -393,7 +393,7 @@ fun UiNewChat(
                             "/sdcard" -> Icons.Rounded.PhoneAndroid
                             else -> UiIcons.Folder
                         }
-                        HomePill(folderIcon, null, folderLabel + branchPick?.takeIf { branches != null && it != branches.current }?.let { " · $it" }.orEmpty(), pickedIcon, Modifier.weight(1f, fill = false)) { sheet = "folder" }
+                        HomePill(folderIcon, null, folderLabel + branchPick?.takeIf { branches != null && it != branches.current }?.let { " · $it" }.orEmpty(), pickedIcon) { sheet = "folder" }
                         ModelAgentPill(harness, choice.model?.let(::modelName) ?: harnessLabel(harness), choice.effort, "Change agent, model or effort", Modifier.weight(1f, fill = false), maxWidth = Dp.Infinity) { sheet = "model" }
                     }
                     Box(
@@ -734,9 +734,9 @@ internal val GREET_RARE = listOf(
 
 /** A pill in the message box of the New Chat home: an icon or a brand mark, and the pick. A tap opens its short picker. */
 @Composable
-private fun HomePill(icon: androidx.compose.ui.graphics.vector.ImageVector?, brand: String?, text: String, picture: String? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun HomePill(icon: androidx.compose.ui.graphics.vector.ImageVector?, brand: String?, text: String, picture: String? = null, onClick: () -> Unit) {
     val p = uiPaletteOf()
-    UiPickPill(text, modifier = modifier, maxWidth = Dp.Infinity, trailing = null, leading = {
+    UiPickPill(text, trailing = null, leading = {
         if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, p.label, UiTokens.pillIcon)
         else ProjectIcon(picture, UiTokens.pillIcon) { icon?.let { Icon(it, null, Modifier.size(UiTokens.pillIcon), tint = p.secondary) } }
     }, height = UiTokens.composerButton, onClick = onClick)
