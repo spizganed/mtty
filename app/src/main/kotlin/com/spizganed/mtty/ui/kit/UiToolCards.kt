@@ -35,7 +35,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -166,7 +165,7 @@ private fun ToolState(running: Boolean, error: Boolean, open: Boolean, p: UiToke
         when (st) {
             0 -> ToolHammerMark(UiTokens.toolIcon)
             1 -> AnimatedCheckMark(UiTokens.toolIcon, p.green, animate = wasRunning)
-            3 -> Icon(Icons.Rounded.PanTool, "Waits for you", Modifier.size(UiTokens.toolIcon), tint = p.accent)
+            3 -> Icon(UiIcons.Ask, "Waits for you", Modifier.size(UiTokens.toolIcon), tint = p.accent)
             else -> AnimatedErrorXMark(UiTokens.toolIcon, red, animate = wasRunning)
         }
     }

@@ -91,5 +91,8 @@ Tests sit in the file of each module (`#[cfg(test)]`) or in a `tests.rs` beside 
 
 SolidJS, TypeScript, Vite. `npm run dev` talks to the mttyd of mtty dev; `npm run build` checks the types and writes `web/dist`, and `setup/pack-mttyd.sh` packs that.
 
-- `src/link.ts`: pairing, the WebSocket link, the state from mttyd. The other end is `mttyd-rs/src/web.rs`.
-- `src/main.tsx`: the screens. `src/style.css`: colors and sizes of `docs/DESIGN.md`.
+- `gen.mjs`: writes `src/gen.css` and `src/gen.ts` (not in git) from the Kotlin files: colors, sizes, corners, springs as `linear()` curves, `UiIcons`, agent marks, greetings, permission modes. It stops the build when a value is not where it was.
+- `src/state.ts`: pairing, the WebSocket link, all state from mttyd, the merge of chat items (`ChatMerge.kt` is the model), sending, uploads. The other end is `mttyd-rs/src/web.rs`.
+- `src/words.ts`: the words of steps, approvals, states and agents (`ToolWords.kt`, `ChatStatus.kt`, `ModelName.kt`, `Handoff.kt`). A change there changes here too.
+- `src/ui.tsx`: icons, buttons, popups, folds, `Swap`, `Wave`. `src/md.tsx`: Markdown as elements (never HTML text), code colors, diffs.
+- `src/chat.tsx` (bar, rows, steps, approval, form), `src/composer.tsx` (message box, model and mode), `src/home.tsx`, `src/drawer.tsx`, `src/main.tsx` (frame, pairing, dialogs), `src/style.css`.

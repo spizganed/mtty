@@ -1,0 +1,95 @@
+// Writes src/gen.css and src/gen.ts from the Kotlin files of the app, so the page has the same colors, sizes, corners, motion,
+// icons, marks and greetings. Runs before each build. A value that it cannot find stops the build: the app moved it.
+import { readFileSync, writeFileSync } from "node:fs"
+
+const app = new URL("../app/src/main/", import.meta.url)
+const kit = name => readFileSync(new URL(`kotlin/com/spizganed/mtty/ui/kit/${name}`, app), "utf8")
+const [ui, theme, icons, newChat, picker, brands] = ["Ui.kt", "Theme.kt", "UiIcons.kt", "UiNewChat.kt", "Picker.kt", "Brands.kt"].map(kit)
+const find = (text, re, what) => {
+  const m = text.match(re)
+  if (!m) throw new Error(`gen.mjs: ${what} is not where it was`)
+  return m
+}
+
+const css = (hex, dark) => {
+  const m = hex.match(/^Color\(0x([0-9A-F]{2})([0-9A-F]{6})\)$/)
+  if (m) return m[1] === "FF" ? `#${m[2]}` : `#${m[2]}${m[1]}`
+  const ref = hex.match(/^dark\.(\w+)$/)
+  if (ref && dark?.[ref[1]]) return dark[ref[1]]
+  throw new Error(`gen.mjs: color ${hex}`)
+}
+function palette(name, dark) {
+  const body = find(ui, new RegExp(`val ${name} = Palette\\(([\\s\\S]*?)\\n    \\)`), `the palette ${name}`)[1]
+  const p = Object.fromEntries([...body.matchAll(/(\w+) = (Color\(0x[0-9A-F]{8}\)|dark\.\w+)/g)].map(([, k, v]) => [k, css(v, dark)]))
+  p.accentText ??= p.accent
+  return p
+}
+const dark = palette("dark")
+const themes = { oled: dark, dark: palette("grey"), light: palette("light") }
+const [, lightError] = find(theme, /error = Color\(0xFF([0-9A-F]{6})\), onError = Color.White/, "the light error color")
+const [, oledError, greyError] = find(theme, /error = if \(oled\) Color\(0xFF([0-9A-F]{6})\) else Color\(0xFF([0-9A-F]{6})\)/, "the dark error colors")
+const errors = { oled: `#${oledError}`, dark: `#${greyError}`, light: `#${lightError}` }
+// Code: the light colors come first in Theme.kt, then the dark ones.
+const code = [...theme.matchAll(/codeString = Color\(0xFF([0-9A-F]{6})\), codeNumber = Color\(0xFF([0-9A-F]{6})\)/g)]
+if (code.length !== 2) throw new Error("gen.mjs: the code colors are not where they were")
+for (const [name, i] of [["light", 0], ["oled", 1], ["dark", 1]]) themes[name] = { ...themes[name], codeString: `#${code[i][1]}`, codeNumber: `#${code[i][2]}` }
+const kebab = s => s.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)
+const vars = (p, error) => [...Object.entries(p), ["error", error]].map(([k, v]) => `--${kebab(k)}: ${v};`).join(" ")
+
+const dp = (name, text = ui) => Number(find(text, new RegExp(`val ${name}(?:: Dp)?(?: get\\(\\))? = ([\\d.]+)\\.dp`), name)[1])
+const shape = name => Number(find(theme, new RegExp(`val ${name} get\\(\\) = RoundedCornerShape\\((\\d+)\\.dp`), `the corner ${name}`)[1])
+const size = name => Number(find(ui, new RegExp(`const val ${name} = ([\\d.]+)f`), name)[1])
+const type = name => {
+  const [, s, l] = find(ui, new RegExp(`val ${name} = TextStyle\\(fontSize = (\\d+)\\.sp, lineHeight = (\\d+)\\.sp`), `the type ${name}`)
+  return `${s}px/${l}px`
+}
+const px = { margin: dp("margin"), "chat-margin": dp("chatMargin"), gap: dp("gap"), "row-height": dp("rowHeight"), "row-icon": dp("rowIcon"), hit: dp("hit"), "bar-icon": dp("barIcon"),
+  "composer-button": dp("composerButton"), "capsule-min": dp("capsuleMin"), "card-gap": dp("cardGap"), "pill-icon": dp("pillIcon"), "tool-icon": dp("toolIcon"), "tool-glyph": dp("toolGlyph"),
+  "r-small": shape("small"), "r-medium": shape("medium"), "r-large": shape("large"), "r-group": dp("groupRadius"), "r-sheet": dp("sheetRadius"), "r-composer": dp("composerRadius") }
+
+/** A spring of Compose (mass 1) as a CSS linear() curve and its length. */
+function spring(damping, stiffness) {
+  const w = Math.sqrt(stiffness), under = damping < 1, wd = under ? w * Math.sqrt(1 - damping ** 2) : 0
+  const at = t => (under ? 1 - Math.exp(-damping * w * t) * (Math.cos(wd * t) + ((damping * w) / wd) * Math.sin(wd * t)) : 1 - Math.exp(-w * t) * (1 + w * t))
+  let end = 0
+  for (let t = 0; t < 2; t += 0.004) if (Math.abs(1 - at(t)) > 0.002) end = t
+  end += 0.004
+  const steps = 28
+  const curve = Array.from({ length: steps + 1 }, (_, i) => (i === steps ? 1 : Number(at((end * i) / steps).toFixed(4))))
+  return { ms: Math.round(end * 1000), curve: `linear(${curve.join(", ")})` }
+}
+const springOf = name => {
+  const m = find(ui, new RegExp(`fun <T> ${name}\\(\\)[\\s\\S]*?spring\\(dampingRatio = ([\\d.]+)f, stiffness = ([\\w.]+?)f?\\)`), `the spring ${name}`)
+  const k = Number(m[2]) || Number(find(ui, new RegExp(`const val ${m[2]} = (\\d+)f`), m[2])[1])
+  return spring(Number(m[1]), k)
+}
+const springs = { press: springOf("press"), settle: springOf("settle"), push: springOf("tab"), "drawer-close": springOf("drawerClose") }
+const main = readFileSync(new URL("kotlin/com/spizganed/mtty/MainActivity.kt", app), "utf8")
+const ms = name => Number(find(main, new RegExp(`const val ${name} = (\\d+)`), name)[1])
+
+writeFileSync(new URL("src/gen.css", import.meta.url), `/* Made by gen.mjs from the Kotlin files of the app. Do not edit. */
+:root { ${vars(themes.oled, errors.oled)} color-scheme: dark; }
+:root[data-theme="dark"] { ${vars(themes.dark, errors.dark)} }
+:root[data-theme="light"] { ${vars(themes.light, errors.light)} color-scheme: light; }
+:root {
+  ${Object.entries(px).map(([k, v]) => `--${k}: ${v}px;`).join(" ")}
+  ${["title2", "headline", "body", "subhead", "footnote", "caption1", "caption2"].map(t => `--t-${t}: ${type(t)};`).join(" ")}
+  --press-button: ${size("PRESS_BUTTON")}; --press-pill: ${size("PRESS_PILL")}; --press-card: ${size("PRESS_CARD")};
+  --fade: ${ms("SMALL")}ms ease;
+  ${Object.entries(springs).map(([k, s]) => `--${k}: ${s.ms}ms ${s.curve};`).join("\n  ")}
+}
+`)
+
+const paths = Object.fromEntries([...icons.matchAll(/val (\w+): ImageVector by lazy \{ lines\("\w+", (.*?)\) \}/g)].map(([, name, args]) => [name, [...args.matchAll(/"([^"]+)"/g)].map(m => m[1])]))
+if (Object.keys(paths).length < 20) throw new Error("gen.mjs: the icons are not where they were")
+const all = JSON.parse(readFileSync(new URL("assets/brands.json", app), "utf8"))
+const ids = Object.fromEntries([...find(brands, /fun brandOfHarness[\s\S]*?when \(id\) \{([\s\S]*?)else/, "brandOfHarness")[1].matchAll(/"(\w+)" -> "(\w+)"/g)].map(([, h, b]) => [h, b]))
+const marks = Object.fromEntries(Object.entries(ids).filter(([, b]) => all[b]).map(([h, b]) => [h, { ...all[b], color: `#${(all[b].color >>> 0).toString(16).slice(2)}` }]))
+const list = name => [...find(newChat, new RegExp(`${name} = listOf\\(([\\s\\S]*?)\\n?\\)\\n`), name)[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => JSON.parse(`"${m[1]}"`))
+const modes = [...find(picker, /PERMISSION_MODES = listOf\(([\s\S]*?)\n\)/, "PERMISSION_MODES")[1].matchAll(/"(\w+)" to "([^"]+)"/g)].map(([, id, label]) => ({ id, label }))
+const out = { ICONS: paths, MARKS: marks, MODES: modes, GREETINGS: { morning: list("GREET_MORNING"), afternoon: list("GREET_AFTERNOON"), evening: list("GREET_EVENING"), night: list("GREET_NIGHT"), rare: list("GREET_RARE") },
+  SPRING: Object.fromEntries(Object.entries(springs).map(([k, s]) => [k === "drawer-close" ? "drawerClose" : k, { duration: s.ms, easing: s.curve }])),
+  REVEAL: { cps: ms("REVEAL_CPS"), lag: ms("REVEAL_LAG") } }
+writeFileSync(new URL("src/gen.ts", import.meta.url), `// Made by gen.mjs from the Kotlin files of the app. Do not edit.
+${Object.entries(out).map(([k, v]) => `export const ${k} = ${JSON.stringify(v, null, 1)}${k === "ICONS" ? " satisfies Record<string, string[]>" : ""}`).join("\n")}
+`)

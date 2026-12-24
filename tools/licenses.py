@@ -38,6 +38,9 @@ add("Lobe Icons (LobeHub)", get(f"{raw}/lobehub/lobe-icons/master/LICENSE").deco
 add("libghostty-vt (Ghostty)", get(f"{raw}/ghostty-org/ghostty/main/LICENSE").decode())
 add("musl libc", get("https://raw.githubusercontent.com/kraj/musl/master/COPYRIGHT").decode())
 add("mtty-xvfb (spizganed)", open(f"{ROOT}/packages/xvfb/LICENSE").read())
+# The page for the browser of a PC.
+add("SolidJS (Ryan Carniato)", open(f"{ROOT}/web/node_modules/solid-js/LICENSE").read())
+add("Marked (Christopher Jeffrey, MarkedJS)", open(f"{ROOT}/web/node_modules/marked/LICENSE").read())
 add("Cascadia Mono (Microsoft)", open(f"{ROOT}/app/src/main/assets/fonts/CascadiaMono-OFL.txt").read())
 add("Unicode Character Database (BoxTable.kt)", get("https://www.unicode.org/license.txt").decode("utf-8-sig"))
 

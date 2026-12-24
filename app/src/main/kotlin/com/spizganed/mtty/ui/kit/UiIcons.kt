@@ -56,6 +56,13 @@ internal object UiIcons {
     /** A new way from here: a chat that starts at a message. */
     val Branch: ImageVector by lazy { lines("Branch", "M7 20V4", "M7 15c0-4 10-2.5 10-8", "M13.5 9L17 5.5 20.5 9") }
 
+    /** The permission modes: a shield that asks, one that passes what is safe, and one that is off. The first also says "waits for you". */
+    val Ask: ImageVector by lazy { lines("Ask", "M12 3.5l7 2.5v5.5c0 4.3-2.9 7.4-7 9-4.1-1.6-7-4.7-7-9V6z", "M9.9 9.8a2.1 2.1 0 1 1 3.1 1.9c-.7.4-1 .8-1 1.4M12 15.8h.01") }
+    val Guard: ImageVector by lazy { lines("Guard", "M12 3.5l7 2.5v5.5c0 4.3-2.9 7.4-7 9-4.1-1.6-7-4.7-7-9V6z", "M9 11.8l2.2 2.2 3.8-4.2") }
+    val Free: ImageVector by lazy { lines("Free", "M8.5 4.8L12 3.5l7 2.5v5.5c0 1.5-.3 2.8-.9 4M15.6 18.6a14 14 0 0 1-3.6 1.9c-4.1-1.6-7-4.7-7-9V6.6", "M4 4l16 16") }
+    /** A plan: its points, line by line. */
+    val Plan: ImageVector by lazy { lines("Plan", "M10 7h9.5M10 12h9.5M10 17h6", "M5 7h.01M5 12h.01M5 17h.01") }
+
     private fun lines(name: String, vararg paths: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
         paths.forEach { addPath(addPathNodes(it), stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) }
     }.build()

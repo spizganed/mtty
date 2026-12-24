@@ -16,9 +16,6 @@ import android.provider.OpenableColumns
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.PanTool
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Code
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -395,11 +392,11 @@ internal fun ComposerButton(label: String, onClick: () -> Unit, enabled: Boolean
 
 /** The mark of a permission mode ([PERMISSION_MODES]) in the message box. */
 private fun modeIcon(mode: String) = when (mode) {
-    "bypassPermissions" -> UiIcons.Warning
+    "bypassPermissions" -> UiIcons.Free
     "acceptEdits" -> UiIcons.Pen
-    "plan" -> Icons.Rounded.Checklist
-    "auto" -> Icons.Rounded.AutoAwesome
-    else -> Icons.Rounded.PanTool
+    "plan" -> UiIcons.Plan
+    "auto" -> UiIcons.Guard
+    else -> UiIcons.Ask
 }
 
 /**

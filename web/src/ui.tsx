@@ -1,0 +1,194 @@
+// The shared parts: icons, marks, buttons, popups, folds, text that changes. Look and motion: docs/DESIGN.md and gen.css.
+import { For, Index, type JSX, Show, createEffect, createSignal, on, onCleanup, onMount, splitProps } from "solid-js"
+import { Portal } from "solid-js/web"
+import { ICONS, MARKS, SPRING } from "./gen"
+
+/** Icons that the app takes from the Material set, in the lines of our own. */
+const EXTRA: Record<string, string[]> = {
+  Menu: ["M4 9h16M4 15.5h9"], Close: ["M6 6l12 12M18 6L6 18"], Plus: ["M12 5v14M5 12h14"], Search: ["M4.5 10.5a6 6 0 1 0 12 0a6 6 0 1 0-12 0z", "M15 15l4.5 4.5"],
+  Send: ["M12 19V5.5", "M6 11l6-6 6 6"], Down: ["M6.5 9.5L12 15l5.5-5.5"], Check: ["M5 12.5l4.5 4.5L19 7.5"], Copy: ["M9.5 8h8a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 8 18.5v-9A1.5 1.5 0 0 1 9.5 8z", "M5 15.5v-10A1.5 1.5 0 0 1 6.5 4H14"],
+  More: ["M6 12h.01M12 12h.01M18 12h.01"], File: ["M7 3.5h6.5L18 8v11a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19V5a1.5 1.5 0 0 1 1-1.5z", "M13 4v4.5h4.5"], Globe: ["M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0z", "M4.5 12h15M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16"],
+}
+export type IconName = keyof typeof ICONS | (string & {})
+
+export function Icon(p: { name: IconName; size?: number; class?: string }) {
+  const paths = () => (ICONS as Record<string, string[]>)[p.name] ?? EXTRA[p.name] ?? []
+  return (
+    <svg class={`icon ${p.class ?? ""}`} width={p.size ?? 24} height={p.size ?? 24} viewBox="0 0 24 24" aria-hidden="true">
+      <For each={paths()}>{d => <path d={d} />}</For>
+    </svg>
+  )
+}
+
+/** The brand mark of an agent. White marks take the text color, so they show in the light theme too. */
+export function Mark(p: { agent: string; size?: number; quiet?: boolean }) {
+  const m = () => (MARKS as Record<string, { viewBox: number; path: string; color: string; evenOdd?: boolean }>)[p.agent.startsWith("claude_") ? "claude" : p.agent]
+  return (
+    <Show when={m()} fallback={<Icon name="Terminal" size={p.size ?? 20} />}>
+      {b => (
+        <svg class="mark" width={p.size ?? 20} height={p.size ?? 20} viewBox={`0 0 ${b().viewBox} ${b().viewBox}`} aria-hidden="true" fill={p.quiet || b().color === "#ffffff" ? "currentColor" : b().color}>
+          <path d={b().path} fill-rule={b().evenOdd ? "evenodd" : "nonzero"} />
+        </svg>
+      )}
+    </Show>
+  )
+}
+
+type ButtonProps = JSX.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "bar" | "main" | "plain" | "stop" | "row" | "pill"; label?: string }
+/** `bar`: an icon with no ground. `main`: a tint of the accent. `label` names a button that shows only an icon. */
+export function Button(props: ButtonProps) {
+  const [p, rest] = splitProps(props, ["kind", "label", "class"])
+  return <button type="button" class={`b b-${p.kind ?? "plain"} ${p.class ?? ""}`} aria-label={p.label} title={p.label} {...rest} />
+}
+
+export const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches
+type Spring = keyof typeof SPRING
+/** Moves an element with a spring of the app. */
+export const move = (el: Element, frames: Keyframe[], spring: Spring | number, fill: FillMode = "none") =>
+  el.animate(frames, { ...(typeof spring === "number" ? { duration: spring, easing: "ease" } : SPRING[spring]), ...(reduced() ? { duration: 0 } : {}), fill })
+
+/** The same for a `ref`: it runs before the element is on the page, where an animation never starts. */
+export const enter = (el: Element, frames: Keyframe[], spring: Spring | number) => queueMicrotask(() => { if (el.isConnected) move(el, frames, spring) })
+
+/** A row or a card that arrives: it rises a little and fades in. */
+export const rise = (el: Element) => enter(el, [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], "settle")
+
+/** Shows and hides a part with a spring on its height. The content leaves the page when it is closed. */
+export function Fold(p: { open: boolean; children: JSX.Element }) {
+  const [there, setThere] = createSignal(p.open)
+  let box!: HTMLDivElement
+  createEffect(on(() => p.open, open => {
+    if (open) {
+      setThere(true)
+      const h = box.scrollHeight
+      move(box, [{ height: "0px", opacity: 0 }, { height: `${h}px`, opacity: 1 }], "settle")
+    } else if (there()) move(box, [{ height: `${box.offsetHeight}px`, opacity: 1 }, { height: "0px", opacity: 0 }], 140, "forwards").finished.then(a => { if (!p.open) setThere(false); a.cancel() }, () => {})
+  }, { defer: true }))
+  return <div ref={box} class="fold">{<Show when={there()}>{p.children}</Show>}</div>
+}
+
+/** Words that change in place: the old rise and fade, the new follow from below. */
+export function Swap(p: { text: string; class?: string }) {
+  let box!: HTMLSpanElement, now!: HTMLSpanElement
+  createEffect(on(() => p.text, (text, before) => {
+    if (before === undefined || before === text || !box.isConnected) return
+    const old = document.createElement("span")
+    old.textContent = before
+    old.className = "swap-old"
+    old.ariaHidden = "true"
+    box.append(old)
+    move(old, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-50%)" }], "settle", "forwards").finished.then(() => old.remove(), () => old.remove())
+    move(now, [{ opacity: 0, transform: "translateY(50%)" }, { opacity: 1, transform: "none" }], "settle")
+  }))
+  return <span ref={box} class={`swap ${p.class ?? ""}`}><span ref={now}>{p.text}</span></span>
+}
+
+/** The working mark of the app: five bars that move as a wave (drawTokenWave in WorkingMark.kt). */
+export function Wave(p: { size?: number }) {
+  let svg!: SVGSVGElement
+  onMount(() => {
+    const bars = [...svg.querySelectorAll("line")]
+    const draw = (t: number) => bars.forEach((b, i) => {
+      const energy = Math.min(1, Math.max(0, (0.55 * Math.sin(6.2832 * (t * 10 - i * 0.19)) + 0.45 * Math.sin(6.2832 * (t * 5 + i * 0.31))) * 0.5 + 0.5)) * (1 - 0.18 * Math.abs(i - 2))
+      const h = 2.4 + 7 * energy
+      b.setAttribute("y1", String(12 - h))
+      b.setAttribute("y2", String(12 + h))
+      b.style.opacity = String(0.4 + 0.6 * Math.min(1, energy * 1.25))
+    })
+    if (reduced()) return draw(0.35)
+    let id = 0, last = 0
+    // 30 frames a second is enough, as in the app. A hidden page gets none.
+    const frame = (now: number) => { if (now - last > 32) { last = now; draw((now % 12_000) / 12_000) } id = requestAnimationFrame(frame) }
+    id = requestAnimationFrame(frame)
+    onCleanup(() => cancelAnimationFrame(id))
+  })
+  return <svg ref={svg} class="wave" width={p.size ?? 20} height={p.size ?? 20} viewBox="0 0 24 24" aria-hidden="true"><Index each={[0, 1, 2, 3, 4]}>{i => <line x1={4 + i() * 4} x2={4 + i() * 4} y1="10" y2="14" />}</Index></svg>
+}
+
+/** A part over the page beside `at`. It grows out of the corner that touches the button, and shrinks back into it. */
+export function Popup(p: { at: () => HTMLElement | undefined; open: boolean; onClose: () => void; width?: number; label: string; children: JSX.Element }) {
+  const [there, setThere] = createSignal(false)
+  let box: HTMLDivElement | undefined, back: Element | null = null
+  createEffect(() => {
+    if (p.open) { back = document.activeElement; setThere(true); queueMicrotask(place) }
+    else if (there() && box) {
+      move(box, [{ opacity: 1 }, { opacity: 0, transform: "scale(.97)" }], 120, "forwards").finished.then(() => { if (!p.open) setThere(false) }, () => {})
+      if (box.contains(document.activeElement)) (back as HTMLElement)?.focus?.()
+    }
+  })
+  function place() {
+    const a = p.at()?.getBoundingClientRect()
+    if (!box || !a) return
+    const w = Math.min(p.width ?? 280, innerWidth - 16), up = a.top > innerHeight - a.bottom, right = a.left + w > innerWidth - 8
+    Object.assign(box.style, {
+      width: `${w}px`, left: `${right ? Math.max(8, a.right - w) : Math.max(8, a.left)}px`, maxHeight: `${(up ? a.top : innerHeight - a.bottom) - 20}px`,
+      top: up ? "auto" : `${a.bottom + 8}px`, bottom: up ? `${innerHeight - a.top + 8}px` : "auto", transformOrigin: `${right ? "right" : "left"} ${up ? "bottom" : "top"}`,
+    })
+    move(box, [{ opacity: 0, transform: "scale(.92)" }, { opacity: 1, transform: "none" }], "settle")
+    ;(box.querySelector<HTMLElement>("[autofocus]") ?? box).focus({ preventScroll: true })
+  }
+  return (
+    <Show when={there()}>
+      <Portal>
+        <div class="scrim clear" onPointerDown={p.onClose} />
+        <div ref={box} class="popup" role="dialog" aria-label={p.label} tabindex="-1" onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); p.onClose() } else arrows(e) }}>{p.children}</div>
+      </Portal>
+    </Show>
+  )
+}
+
+/** The arrow keys move between the rows of a popup. */
+function arrows(e: KeyboardEvent & { currentTarget: HTMLElement }) {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return
+  const all = [...e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled)")], i = all.indexOf(document.activeElement as HTMLElement)
+  all[(i + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length]?.focus()
+  e.preventDefault()
+}
+
+/** A question in the middle of the page. */
+export function Dialog(p: { title: string; onClose: () => void; children: JSX.Element; buttons: JSX.Element }) {
+  let box!: HTMLDivElement
+  const back = document.activeElement as HTMLElement | null
+  onMount(() => { move(box, [{ opacity: 0, transform: "scale(.94)" }, { opacity: 1, transform: "none" }], "settle"); (box.querySelector<HTMLElement>(".b-main") ?? box).focus() })
+  onCleanup(() => back?.focus?.())
+  return (
+    <Portal>
+      <div class="scrim" onPointerDown={e => e.target === e.currentTarget && p.onClose()} onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); p.onClose() } }}>
+        <div ref={box} class="dialog" role="alertdialog" aria-label={p.title} tabindex="-1"><h2>{p.title}</h2>{p.children}<div class="dialog-buttons">{p.buttons}</div></div>
+      </div>
+    </Portal>
+  )
+}
+
+export function MenuItem(p: { icon?: IconName; text: string; detail?: string; on?: boolean; onPick: () => void }) {
+  return (
+    <Button kind="row" onClick={p.onPick} aria-pressed={p.on}>
+      <Show when={p.icon}><Icon name={p.icon!} size={20} /></Show>
+      <span class="grow"><span>{p.text}</span><Show when={p.detail}><small>{p.detail}</small></Show></span>
+      <Show when={p.on}><Icon name="Check" size={18} class="on" /></Show>
+    </Button>
+  )
+}
+
+/** navigator.clipboard needs https. The old way works on http too. */
+export async function copy(text: string): Promise<boolean> {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text).then(() => true, () => false)
+  const t = document.createElement("textarea")
+  t.value = text
+  t.style.cssText = "position:fixed;opacity:0"
+  document.body.append(t)
+  t.select()
+  const ok = document.execCommand("copy")
+  t.remove()
+  return ok
+}
+export function CopyButton(p: { text: () => string; label?: string }) {
+  const [done, setDone] = createSignal(false)
+  let timer = 0
+  onCleanup(() => clearTimeout(timer))
+  return (
+    <Button kind="bar" class="small" label={p.label ?? "Copy"} onClick={async () => { if (await copy(p.text())) { setDone(true); timer = window.setTimeout(() => setDone(false), 1400) } }}>
+      <Show when={done()} fallback={<Icon name="Copy" size={18} />}><Icon name="Check" size={18} class="draw good" /></Show>
+    </Button>
+  )
+}

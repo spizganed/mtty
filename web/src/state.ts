@@ -1,0 +1,370 @@
+// The link to mttyd (docs/PROTOCOL.md) and all that the page knows from it.
+import { batch, createEffect, createRoot, createSignal } from "solid-js"
+import { createStore, produce, reconcile } from "solid-js/store"
+import { handoff, agentName } from "./words"
+
+export interface FormQuestion { question: string; header: string; multi: boolean; options: { label: string; description: string }[] }
+export interface Prompt {
+  question: string; detail: string; options: string[]; kind?: string; form?: FormQuestion[]
+  id?: string | null; agent?: string | null; tool?: string | null; reason?: string | null; expiresAt?: number | null
+}
+export interface Session {
+  name: string; window: string; title: string | null; path: string; project: string | null; chat: string | null; busy: boolean; ready: boolean
+  prompt: Prompt | null; login: unknown; limit: { resetsAt?: number } | null; mode: string | null; helpers?: number; failed?: boolean; paused?: number | null
+  headless: boolean; external: unknown; caps: Record<string, boolean>
+}
+export interface Row {
+  key: string; id: string; kind: "user" | "reply" | "thinking" | "tool" | "notice" | "error"; text?: string; ts?: number
+  /** A message of the user: its id at sending, how far it got, and its pictures. */
+  cid?: string; sent?: "sending" | "sent" | "queued" | "failed"; why?: string; files?: string[]; images?: string[]
+  /** Its id in the queue of mttyd, and true when another screen sent it. */
+  qid?: string; other?: boolean
+  /** A step. [live]: the result so far, or a helper that works on. */
+  name?: string; input?: Record<string, unknown>; result?: string; error?: boolean; live?: boolean; subagent?: boolean; harness?: string; model?: string
+  status?: string; task?: boolean; pics?: Record<string, string>
+}
+export interface Past { id: string; harness: string; cwd: string; title: string; modified: number; project: string | null; external?: boolean; failed?: string | null }
+export interface Project { name: string; path: string }
+export interface Model { id: string; name: string; group?: string; note?: string; usable: boolean }
+export interface Models { list: Model[]; efforts: string[]; ready: boolean }
+interface Limit { used_percentage: number; resets_at: number }
+export interface Usage { model: string | null; modelId: string | null; effort: string | null; context: { used_percentage: number; total_input_tokens: number; context_window_size: number } | null; fiveHour: Limit | null; sevenDay: Limit | null; cost?: number | null }
+export interface Look { id: string; now?: string; back?: Part; change?: Part; gone?: Part; error?: string }
+interface Part { count: number; names: string[] }
+export type Link = "checking" | "unpaired" | "connecting" | "open"
+interface Item { id: string; kind: string; [k: string]: any }
+
+const [link, setLink] = createSignal<Link>("checking")
+const [current, setCurrent] = createSignal<string | null>(null)
+const [starting, setStarting] = createSignal<string | null>(null)
+const [toast, setToast] = createSignal<{ text: string; error?: boolean; action?: string; run?: () => void } | null>(null)
+const [look, setLook] = createSignal<Look | null>(null)
+const [found, setFound] = createSignal<{ q: string; list: (Past & { text?: string })[] } | null>(null)
+const [data, set] = createStore({
+  sessions: [] as Session[],
+  harness: [] as string[],
+  /** The agents that are on the phone, by id. */
+  installed: {} as Record<string, boolean>,
+  history: [] as Past[],
+  projects: [] as Project[],
+  models: {} as Record<string, Models>,
+  rows: {} as Record<string, Row[]>,
+  loaded: {} as Record<string, boolean>,
+  working: {} as Record<string, string | null>,
+  usage: {} as Record<string, Usage | null>,
+  commands: {} as Record<string, { name: string; description: string }[]>,
+  marks: {} as Record<string, Record<string, string>>,
+  unread: {} as Record<string, boolean>,
+  images: {} as Record<string, string>,
+})
+export { current, data, found, link, look, setFound, setLook, setToast, starting, toast }
+
+export const session = () => data.sessions.find(s => s.name === current())
+/** The keys of rows that came with a reload: they do not animate in. */
+export const quiet = new Set<string>()
+
+let ws: WebSocket | undefined
+let wait = 500
+let seq = 0
+const waiting = new Map<string, string>() // cid -> session, until mttyd says what became of it
+
+export function send(t: string, fields: Record<string, unknown> = {}): boolean {
+  if (ws?.readyState !== WebSocket.OPEN) return false
+  ws.send(JSON.stringify({ t, ...fields }))
+  return true
+}
+
+/** Opens the link, and again after each break. A browser hides why a WebSocket was refused: `/me` says if this PC is paired. */
+export async function connect(): Promise<void> {
+  const me = await fetch("/me").catch(() => null)
+  if (me?.status === 401) return void setLink("unpaired")
+  if (!me?.ok) return again()
+  const s = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`)
+  ws = s
+  s.onopen = () => {
+    wait = 500
+    setLink("open")
+    for (const t of ["list", "history", "projects", "agents"]) send(t)
+    send("visible", { on: !document.hidden })
+    if (current()) follow(current()!)
+  }
+  s.onmessage = e => batch(() => handle(JSON.parse(e.data as string)))
+  s.onclose = again
+}
+function again() {
+  setLink("connecting")
+  setTimeout(connect, wait)
+  wait = Math.min(wait * 2, 8000)
+}
+addEventListener("online", () => { wait = 500 })
+
+export async function pair(code: string): Promise<string | null> {
+  const r = await fetch("/pair", { method: "POST", body: JSON.stringify({ code, name: pcName() }) }).catch(() => null)
+  if (!r) return "The phone does not answer. Is it on, and on the same network?"
+  if (!r.ok) return (await r.text()) || "That did not work."
+  void connect()
+  return null
+}
+/** What the phone calls this PC: "Firefox on Linux". */
+function pcName() {
+  const ua = navigator.userAgent
+  const find = (list: [RegExp, string][], other: string) => list.find(([r]) => r.test(ua))?.[1] ?? other
+  const browser = find([[/Edg\//, "Edge"], [/OPR\//, "Opera"], [/Firefox\//, "Firefox"], [/Chrome\//, "Chrome"], [/Safari\//, "Safari"]], "Browser")
+  return `${browser} on ${find([[/Windows/, "Windows"], [/Android/, "Android"], [/iPhone|iPad/, "iOS"], [/Mac OS/, "Mac"], [/CrOS/, "ChromeOS"], [/Linux/, "Linux"]], "a PC")}`
+}
+
+function handle(m: any) {
+  const s: string = m.session
+  switch (m.t) {
+    case "sessions": {
+      const before = new Map(data.sessions.map(x => [x.name, x.busy]))
+      const gone = [...before.keys()].some(n => !m.list.some((x: Session) => x.name === n))
+      set("sessions", reconcile(m.list.filter((x: Session) => x.window !== "shell"), { key: "name" }))
+      set("harness", m.harness)
+      for (const x of data.sessions) if (before.get(x.name) && !x.busy && !seen(x.name)) set("unread", x.name, true)
+      if (gone || data.sessions.length !== before.size) send("history")
+      break
+    }
+    case "status": {
+      const i = data.sessions.findIndex(x => x.name === m.session?.name)
+      if (i >= 0) {
+        if (data.sessions[i].busy && !m.session.busy && !seen(m.session.name)) set("unread", m.session.name, true)
+        set("sessions", i, reconcile(m.session))
+      }
+      break
+    }
+    case "history": set("history", reconcile(m.list, { key: "id" })); break
+    case "history-search": setFound({ q: m.q, list: m.list }); break
+    case "projects": set("projects", reconcile(m.list, { key: "path" })); break
+    case "agents": set("installed", Object.fromEntries(m.list.map((a: { id: string; installed: boolean }) => [a.id, a.installed]))); break
+    case "models": set("models", m.harness, { list: m.list, efforts: m.efforts ?? [], ready: m.ready }); break
+    case "commands": if (current()) set("commands", current()!, m.list); break
+    case "working": set("working", s, m.working ? (m.working.detail ?? "") : null); break
+    case "usage": set("usage", s, reconcile(m.usage)); break
+    case "checkpoints": set("marks", s, reconcile(m.items)); break
+    case "chat": merge(s, m.items, !!m.reset); break
+    case "queue":
+      queue(s, m.list)
+      break
+    case "sent": waiting.delete(m.cid); mark(s, m.cid, m.queued ? "queued" : "sent"); break
+    case "send-failed": waiting.delete(m.cid); mark(s, m.cid, "failed", m.error); break
+    case "image": if (m.data) set("images", m.src, `data:${m.mime};base64,${m.data}`); break
+    case "created": setStarting(null); open(m.session); break
+    case "killed": if (current() === s) go(null); break
+    case "chat-size": sized?.(m); break
+    case "rewind-look": if (look()?.id === m.id) setLook(m); break
+    case "rewind": case "rewound":
+      setToast(m.error ? { text: m.error, error: true } : { text: `${m.count === 1 ? "1 file" : `${m.count} files`} set back`, action: "Undo", run: () => send("rewind", { session: s, id: m.undo }) })
+      break
+    case "error": setStarting(null); setToast({ text: m.error, error: true }); break
+  }
+}
+
+const seen = (name: string) => name === current() && !document.hidden
+
+// ---- the rows of a chat (ChatMerge.kt)
+
+/** The key that a final row took from its live one: a reload gives it the same row on screen. */
+const keys = new Map<string, string>()
+const keyOf = (id: string) => keys.get(id) ?? id
+const isMine = (r: Row) => r.kind === "user" && r.id.startsWith("mine-")
+
+function merge(s: string, items: Item[], reset: boolean) {
+  if (reset) {
+    // Messages that mttyd does not know yet stay at the end.
+    const mine = (data.rows[s] ?? []).filter(r => isMine(r) && r.sent !== "sent" && !items.some(i => i.cid === r.cid))
+    const rows: Row[] = []
+    for (const i of items) put(rows, i)
+    for (const r of rows) quiet.add(r.key)
+    set("rows", s, reconcile([...rows, ...mine.map(r => ({ ...r }))], { key: "key" }))
+    set("loaded", s, true)
+    return
+  }
+  if (!data.rows[s]) set("rows", s, [])
+  // A growing live row is the common case: only its text changes.
+  if (items.length === 1 && (items[0].id === "live" || items[0].id === "live-think")) {
+    const i = data.rows[s].findIndex(r => r.id === items[0].id)
+    if (i >= 0 && !stale(data.rows[s], i)) return set("rows", s, i, "text", items[0].text)
+  }
+  set("rows", s, produce(rows => { for (const i of items) put(rows, i) }))
+}
+
+/** A live row that a later message or step follows belongs to an older part of the turn. */
+const stale = (rows: Row[], at: number) => rows.slice(at + 1).some(r => (r.kind === "user" && !isMine(r)) || r.kind === "tool")
+
+let pictures: string[] = []
+function put(rows: Row[], i: Item) {
+  const add = (r: Row) => {
+    let at = rows.length
+    while (at > 0 && isMine(rows[at - 1])) at--
+    rows.splice(at, 0, r)
+  }
+  const drop = (id: string) => { const at = rows.findIndex(r => r.id === id); if (at >= 0) rows.splice(at, 1) }
+  const at = rows.findIndex(r => r.id === i.id)
+  switch (i.kind) {
+    case "image": pictures.push(i.src); break
+    case "user": {
+      const mine = i.cid ? rows.findIndex(r => r.cid === i.cid) : -1
+      const row: Row = { key: keyOf(i.id), id: i.id, kind: "user", text: i.text, ts: i.ts, cid: i.cid, images: pictures }
+      pictures = []
+      if (at >= 0) Object.assign(rows[at], row, { key: rows[at].key, images: row.images!.length ? row.images : rows[at].images })
+      else if (mine >= 0) {
+        keys.set(i.id, rows[mine].key)
+        rows[mine] = { ...row, key: rows[mine].key, images: row.images!.length ? row.images : rows[mine].images }
+      } else add(row)
+      break
+    }
+    case "text": case "thinking": {
+      const kind = i.kind === "text" ? "reply" : "thinking", liveId = i.kind === "text" ? "live" : "live-think"
+      const live = rows.findIndex(r => r.id === liveId), usable = live >= 0 && !stale(rows, live)
+      const row: Row = { key: keyOf(i.id), id: i.id, kind, text: i.text, ts: i.ts, pics: i.pics }
+      if (i.id === liveId) {
+        if (usable) rows[live].text = i.text
+        else { if (live >= 0) rows.splice(live, 1); add({ ...row, key: `${liveId}-${++seq}` }) }
+        break
+      }
+      if (at >= 0) Object.assign(rows[at], row, { key: rows[at].key })
+      else if (usable) { keys.set(i.id, rows[live].key); Object.assign(rows[live], row, { key: rows[live].key }) }
+      else add(row)
+      drop(liveId)
+      if (i.kind === "text") drop("live-think")
+      break
+    }
+    case "tool": {
+      const row: Partial<Row> = { id: i.id, kind: "tool", name: i.name, input: i.input, ts: i.ts, subagent: i.subagent, harness: i.harness, model: i.model }
+      if (at >= 0) Object.assign(rows[at], row)
+      else add({ key: keyOf(i.id), ...row } as Row)
+      break
+    }
+    case "result": {
+      const t = rows.find(r => r.kind === "tool" && r.id === i.tool)
+      if (t) Object.assign(t, { result: i.text ?? "", error: !!i.error, live: !!i.running, images: i.images ?? [], subagent: t.subagent || i.subagent })
+      break
+    }
+    case "notice": {
+      const t = i.tool && rows.find(r => r.kind === "tool" && r.id === i.tool)
+      if (t) t.live = false
+      if (at < 0) add({ key: i.id, id: i.id, kind: "notice", text: i.text, ts: i.ts, status: i.status, task: i.task })
+      break
+    }
+    case "error": if (at < 0) add({ key: i.id, id: i.id, kind: "error", text: i.text, ts: i.ts })
+  }
+}
+
+function mark(s: string, cid: string, sent: Row["sent"], why?: string) {
+  const i = (data.rows[s] ?? []).findIndex(r => r.cid === cid && isMine(r))
+  if (i >= 0) set("rows", s, i, { sent, why })
+}
+
+/** The messages that wait in mttyd. One that the phone or another PC sent shows here too, until the agent takes it. */
+function queue(s: string, list: { id: string; text: string; cid?: string; failed?: string }[]) {
+  set("rows", s, rows => {
+    const out = (rows ?? []).filter(r => !r.other || list.some(q => q.id === r.qid)).map(r => {
+      const q = r.cid && isMine(r) && list.find(q => (q.cid ?? q.id) === r.cid)
+      return q ? { ...r, qid: q.id, sent: q.failed ? "failed" as const : "queued" as const, why: q.failed } : r
+    })
+    for (const q of list) {
+      const cid = q.cid ?? q.id
+      if (!out.some(r => r.cid === cid)) out.push({ key: `mine-${cid}`, id: `mine-${cid}`, kind: "user", text: q.text, cid, qid: q.id, other: true, sent: q.failed ? "failed" : "queued", why: q.failed })
+    }
+    return out
+  })
+}
+
+// ---- what the user does
+
+const follow = (name: string) => { send("follow", { session: name }); send("commands", { session: name }) }
+
+/** Shows a chat, or the home (null). The address keeps it, so Back and a reload work. */
+export function go(name: string | null, push = true) {
+  if (name === current()) return
+  if (push) history.pushState(null, "", name ? `#${encodeURIComponent(name)}` : "#")
+  batch(() => { setCurrent(name); if (name) set("unread", name, false) })
+  if (name) follow(name)
+  else send("follow", { session: null })
+}
+const open = (name: string) => go(name)
+const fromAddress = () => decodeURIComponent(location.hash.slice(1)) || null
+addEventListener("popstate", () => go(fromAddress(), false))
+setCurrent(fromAddress())
+
+document.addEventListener("visibilitychange", () => {
+  send("visible", { on: !document.hidden })
+  if (!document.hidden && current()) set("unread", current()!, false)
+})
+
+/** crypto.randomUUID needs https, and the page has http on the tailnet. */
+const id = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join("")
+
+export function say(text: string, files: string[] = [], cid = id()) {
+  const s = current()
+  if (!s) return
+  const row: Row = { key: `mine-${cid}`, id: `mine-${cid}`, kind: "user", text, cid, files, sent: "sending", ts: Date.now() }
+  const at = (data.rows[s] ?? []).findIndex(r => r.cid === cid)
+  if (at >= 0) set("rows", s, at, { sent: "sending", why: undefined })
+  else set("rows", s, r => [...(r ?? []), row])
+  waiting.set(cid, s)
+  if (!send("send", { session: s, text, files, cid })) mark(s, cid, "failed", "The phone is not connected.")
+  // The same cid is never sent twice, so a lost answer ends in a Try again that is safe.
+  setTimeout(() => { if (waiting.delete(cid)) mark(s, cid, "failed", "No answer from the phone.") }, 30_000)
+}
+/** Takes back a message that waits or did not go in. */
+export function forget(r: Row) {
+  const s = current()!
+  if (r.qid) send("unqueue", { session: s, id: r.qid })
+  set("rows", s, rows => rows.filter(x => x.key !== r.key))
+}
+
+export function start(fields: Record<string, unknown>, title = "Starting") {
+  setStarting(title)
+  if (!send("new", { headless: true, ...fields })) { setStarting(null); setToast({ text: "The phone is not connected.", error: true }) }
+}
+
+let sized: ((m: { id: string; tokens: number | null }) => void) | undefined
+const BIG = 100_000, CACHE_MS = 300_000
+/** Wakes an earlier chat. `ask`: a big one whose cache is cold sends all of its context again, so it asks first. */
+export function wake(p: Past, ask: (tokens: number) => void, sure = false) {
+  const open = data.sessions.find(s => s.chat === p.id)
+  if (open) return go(open.name)
+  const run = () => start({ cwd: p.cwd, harness: p.harness, resume: p.id }, p.title)
+  if (sure || Date.now() - p.modified < CACHE_MS) return run()
+  setStarting(p.title)
+  const late = setTimeout(() => { sized = undefined; run() }, 2000)
+  sized = m => {
+    if (m.id !== p.id) return
+    clearTimeout(late)
+    sized = undefined
+    if ((m.tokens ?? 0) < BIG) return run()
+    setStarting(null)
+    ask(m.tokens!)
+  }
+  send("chat-size", { harness: p.harness, id: p.id })
+}
+
+/** A new chat with the same agent, model, effort and mode, and the messages up to `row`. */
+export function startHere(row: Row) {
+  const s = session(), rows = data.rows[current()!] ?? [], u = data.usage[current()!]
+  if (!s) return
+  const part = rows.slice(0, rows.findIndex(r => r.key === row.key) + 1)
+  start({ cwd: s.path, harness: s.window, text: handoff(agentName(s.window), part), model: u?.modelId ?? undefined, effort: u?.effort ?? undefined, mode: s.mode ?? undefined, bypass: s.mode === "bypassPermissions" }, "New chat from here")
+}
+
+export async function upload(file: File): Promise<string | null> {
+  const r = await fetch(`/upload?name=${encodeURIComponent(file.name || "file")}`, { method: "POST", body: file }).catch(() => null)
+  const j = await r?.json().catch(() => null)
+  if (r?.ok && j?.path) return j.path
+  setToast({ text: `${file.name}: ${j?.error ?? "could not be sent"}`, error: true })
+  return null
+}
+
+const asked = new Set<string>()
+export function image(src: string): string | undefined {
+  if (!asked.has(src)) { asked.add(src); send("image", { src, session: current() }) }
+  return data.images[src]
+}
+export const needModels = (h: string) => { if (!data.models[h]?.ready) send("models", { harness: h }) }
+
+createRoot(() => createEffect(() => {
+  const n = data.sessions.filter(s => s.prompt).length, title = session()?.title
+  document.title = `${n ? `(${n}) ` : ""}${title ? `${title} · ` : ""}mtty`
+}))

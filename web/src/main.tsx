@@ -1,56 +1,100 @@
-import { For, Match, Show, Switch, createSignal } from "solid-js"
+import { Match, Show, Switch, createEffect, createSignal, on } from "solid-js"
 import { render } from "solid-js/web"
-import { connect, pair, sessions, state } from "./link"
+import { Chat } from "./chat"
+import { Drawer } from "./drawer"
+import { Home } from "./home"
+import { connect, current, data, go, link, look, pair, send, setLook, setToast, starting, toast } from "./state"
+import { Button, Dialog, Icon, Wave, move, enter } from "./ui"
+import "./gen.css"
+import "./style.css"
 
 function Pair() {
   const [error, setError] = createSignal<string | null>(null)
   const [busy, setBusy] = createSignal(false)
   let field!: HTMLInputElement
-  const go = async () => {
+  const check = async () => {
+    setError(null)
     const code = field.value.replace(/\D/g, "")
     if (code.length !== 6 || busy()) return
     setBusy(true)
     const e = await pair(code)
     setBusy(false)
     setError(e)
-    if (e) field.select()
+    if (e) { move(field, [0, -8, 8, -5, 5, 0].map(x => ({ transform: `translateX(${x}px)` })), 300); field.select() }
   }
   return (
-    <main class="card">
-      <h1>Pair this PC</h1>
-      <p>
-        On your phone open <b>Settings, Servers and remote access, mtty on your PC</b> and tap <b>Show a code</b>.
-      </p>
-      <input
-        ref={field} class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000"
-        aria-label="Code from the phone" autofocus onInput={() => { setError(null); void go() }}
-      />
-      <p class="error" role="alert">{error()}</p>
+    <main class="alone">
+      <div class="pair" ref={el => enter(el, [{ opacity: 0, transform: "translateY(16px)" }, { opacity: 1, transform: "none" }], "settle")}>
+        <Icon name="Helper" size={56} class="cat" />
+        <h1>Pair this PC</h1>
+        <p>On your phone open <b>Settings, Servers and Remote Access, mtty on Your PC</b> and tap <b>Show a Code</b>.</p>
+        <input ref={field} class="code-field" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" aria-label="Code from the phone" autofocus onInput={check} />
+        <p class="bad" role="alert">{error()}</p>
+      </div>
     </main>
   )
 }
 
-function Chats() {
+const WIDE = matchMedia("(min-width: 900px)")
+function App() {
+  const [wide, setWide] = createSignal(WIDE.matches)
+  const [shown, setShown] = createSignal(WIDE.matches && localStorage.getItem("mtty.drawer") !== "0")
+  WIDE.addEventListener("change", e => { setWide(e.matches); setShown(e.matches) })
+  const show = (on: boolean) => { setShown(on); if (wide()) localStorage.setItem("mtty.drawer", on ? "1" : "0") }
+  document.addEventListener("keydown", e => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "k") { e.preventDefault(); show(true); document.querySelector<HTMLInputElement>(".drawer .search input")?.focus() }
+    else if (e.altKey && e.key === "n") { e.preventDefault(); go(null) }
+    else if (e.key === "Escape" && !e.defaultPrevented && !wide() && shown()) show(false)
+  })
+  let page!: HTMLDivElement
+  // One page turns into the next in place, on the push spring.
+  createEffect(on(current, () => move(page, [{ opacity: 0.3 }, { opacity: 1 }], "push"), { defer: true }))
   return (
-    <main class="card">
-      <h1>Connected</h1>
-      <Show when={sessions().length} fallback={<p>No open chats on the phone.</p>}>
-        <ul>
-          <For each={sessions()}>{s => <li><span class="dot" classList={{ busy: s.busy }} />{s.title || s.name}</li>}</For>
-        </ul>
-      </Show>
-    </main>
+    <div class="app" classList={{ open: shown() }}>
+      <Show when={!wide() && shown()}><div class="scrim" ref={el => enter(el, [{ opacity: 0 }, { opacity: 1 }], 140)} onPointerDown={() => show(false)} /></Show>
+      <aside inert={!shown()}><Drawer close={() => show(false)} onDone={() => { if (!wide()) show(false) }} /></aside>
+      <main ref={page} class="page">
+        <Show when={current()} fallback={<Home menu={() => show(!shown())} />}><Chat menu={() => show(!shown())} /></Show>
+        <Show when={link() !== "open"}><div class="offline" role="status"><span class="spin" />Looking for your phone…</div></Show>
+      </main>
+      <Show when={starting()}><div class="starting" ref={el => enter(el, [{ opacity: 0 }, { opacity: 1 }], 140)} role="status"><Wave size={48} /><p>{starting()}</p></div></Show>
+      <RewindDialog />
+    </div>
   )
 }
 
-render(
-  () => (
+function RewindDialog() {
+  const count = () => (look()?.back?.count ?? 0) + (look()?.change?.count ?? 0) + (look()?.gone?.count ?? 0)
+  const parts = () => ([["Come back", look()?.back], ["Change", look()?.change], ["Go away", look()?.gone]] as const).filter(([, x]) => x?.count)
+  const ready = () => !!look()?.now && count() > 0
+  const close = () => setLook(null)
+  return (
+    <Show when={look()}>
+      <Dialog title={ready() ? `Rewind ${count() === 1 ? "1 file" : `${count()} files`}?` : "Rewind Files"} onClose={close} buttons={<><Button onClick={close}>{ready() ? "Cancel" : "Close"}</Button><Show when={ready()}><Button kind="main" onClick={() => { send("rewind", { session: current(), id: look()!.id, now: look()!.now }); close() }}>Rewind</Button></Show></>}>
+        <Switch fallback={<p>The project files go back to how they were before this message. The chat stays. You can undo it.</p>}>
+          <Match when={look()!.error}><p>{look()!.error}</p></Match>
+          <Match when={!look()!.now}><p>Looking at the files…</p></Match>
+          <Match when={!count()}><p>The files are the same as before this message.</p></Match>
+        </Switch>
+        {parts().map(([title, x]) => <div class="rewind-part"><b>{title}</b><p>{x!.names.slice(0, 8).join("\n")}{x!.count > 8 ? `\nand ${x!.count - 8} more` : ""}</p></div>)}
+      </Dialog>
+    </Show>
+  )
+}
+
+function Toast() {
+  createEffect(on(toast, t => { if (t) { const id = setTimeout(() => setToast(now => (now === t ? null : now)), t.action ? 9000 : 5000); return id } }))
+  return <Show when={toast()} keyed>{t => <div class="toast" classList={{ bad: t.error }} role="status" ref={el => enter(el, [{ opacity: 0, transform: "translate(-50%, 24px)" }, { opacity: 1, transform: "translate(-50%, 0)" }], "settle")}><span>{t.text}</span><Show when={t.action}><Button class="link" onClick={() => { t.run?.(); setToast(null) }}>{t.action}</Button></Show></div>}</Show>
+}
+
+render(() => (
+  <>
     <Switch>
-      <Match when={state() === "unpaired"}><Pair /></Match>
-      <Match when={state() === "open"}><Chats /></Match>
-      <Match when={state() === "connecting"}><main class="card"><h1>Looking for your phone…</h1></main></Match>
+      <Match when={link() === "unpaired"}><Pair /></Match>
+      <Match when={link() === "open" || data.sessions.length || data.harness.length}><App /></Match>
+      <Match when={link() === "connecting"}><main class="alone"><Wave size={48} /><p class="note">Looking for your phone…</p></main></Match>
     </Switch>
-  ),
-  document.getElementById("app")!,
-)
+    <Toast />
+  </>
+), document.getElementById("app")!)
 void connect()

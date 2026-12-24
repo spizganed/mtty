@@ -21,3 +21,6 @@ __pycache__/
 
 # Rust build output
 mttyd-rs/target/
+web/node_modules/
+web/src/gen.css
+web/src/gen.ts

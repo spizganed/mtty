@@ -1,0 +1,439 @@
+// The chat: its bar, the rows, the approval card. UiChatRows.kt and UiToolCards.kt are the model.
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js"
+import { createStore } from "solid-js/store"
+import { Composer } from "./composer"
+import { REVEAL } from "./gen"
+import { Code, Diff, Markdown } from "./md"
+import { type FormQuestion, type Prompt, type Row, current, data, forget, image, quiet, say, send, session, setLook, startHere } from "./state"
+import { Button, CopyButton, Fold, Icon, Mark, MenuItem, Popup, Swap, Wave, move, reduced, rise, enter } from "./ui"
+import { agentName, askLabel, askPhrase, chatStatus, clock, command, filePath, isEdit, isHelper, isService, leadStep, runPhrase, running, statusWords, toolIcon, toolPhrase } from "./words"
+
+export function Chat(p: { menu: () => void }) {
+  const rows = () => data.rows[current()!] ?? []
+  return (
+    <section class="chat" aria-label="Chat">
+      <Bar menu={p.menu} />
+      <Show when={current()} keyed>{name => <Rows name={name} rows={rows()} />}</Show>
+      <div class="dock">
+        <Show when={session()?.prompt} keyed>{prompt => <Ask prompt={prompt} />}</Show>
+        <Composer />
+      </div>
+    </section>
+  )
+}
+
+function Bar(p: { menu: () => void }) {
+  const s = session
+  const status = () => (s() ? chatStatus(s()!, false) : "idle")
+  return (
+    <header class="bar">
+      <Button kind="bar" label="Menu" onClick={p.menu}><Icon name="Menu" /></Button>
+      <div class="bar-title">
+        <h1><Swap text={s()?.title || s()?.name || current() || ""} /></h1>
+        <Show when={s()}>
+          <p><Mark agent={s()!.window} size={14} /><span>{agentName(s()!.window)} · {s()!.project ?? s()!.path}</span><Show when={status() !== "idle"}><span class={`st st-${status()}`}> · <Swap text={statusWords(s()!, status())} /></span></Show></p>
+        </Show>
+      </div>
+      <UsageRing />
+      <SessionMenu />
+    </header>
+  )
+}
+
+function UsageRing() {
+  const [open, setOpen] = createSignal(false)
+  let at!: HTMLButtonElement
+  const u = () => data.usage[current()!]
+  const used = () => u()?.context?.used_percentage ?? 0
+  const limits = () => ([["Context", u()?.context], ["5 hours", u()?.fiveHour], ["7 days", u()?.sevenDay]] as const).filter(([, l]) => l).map(([name, l]) => ({ name, percent: l!.used_percentage, until: "resets_at" in l! ? l.resets_at : undefined }))
+  return (
+    <Show when={limits().length}>
+      <Button ref={at} kind="bar" label={`Usage: context ${Math.round(used())} %`} onClick={() => setOpen(true)}>
+        <svg class="ring" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="9" pathLength="100" stroke-dasharray={`${Math.max(2, used())} 100`} classList={{ high: used() > 80 }} /></svg>
+      </Button>
+      <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Usage" width={260}>
+        <div class="usage">
+          <For each={limits()}>{l => (
+            <div><p><b>{l.name}</b><span>{Math.round(l.percent)} %</span></p><div class="meter"><i style={{ width: `${Math.min(100, l.percent)}%` }} classList={{ high: l.percent > 80 }} /></div>
+              <Show when={l.until}><small>Starts again {new Date(l.until! * 1000).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</small></Show></div>
+          )}</For>
+          <Show when={u()?.cost}><p><b>Cost</b><span>${u()!.cost!.toFixed(2)}</span></p></Show>
+        </div>
+      </Popup>
+    </Show>
+  )
+}
+
+function SessionMenu() {
+  const [open, setOpen] = createSignal(false)
+  let at!: HTMLButtonElement
+  return (
+    <>
+      <Button ref={at} kind="bar" label="More" onClick={() => setOpen(true)}><Icon name="More" /></Button>
+      <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Chat" width={220}>
+        <MenuItem icon="Sleep" text="Put to Sleep" detail="It stays in the list" onPick={() => { setOpen(false); send("kill", { session: current() }) }} />
+      </Popup>
+    </>
+  )
+}
+
+// ---- rows
+
+/** Steps in a row are one card. The words of the agent, a helper and a service stand alone. */
+type Block = { key: string; rows: Row[]; run: boolean }
+const alone = (r: Row) => isHelper(r) || isService(r) || r.name === "TodoWrite"
+
+function Rows(p: { name: string; rows: Row[] }) {
+  let box!: HTMLDivElement, inner!: HTMLDivElement
+  const [away, setAway] = createSignal(false)
+  const blocks = createMemo(() => {
+    const out = new Map<string, Block>()
+    let run: Block | undefined
+    for (const r of p.rows) {
+      const step = r.kind === "tool" && !alone(r)
+      if (step && run) run.rows.push(r)
+      else { const b = { key: r.key, rows: [r], run: step }; out.set(r.key, b); run = step ? b : undefined }
+    }
+    return out
+  })
+  // Strings keep the element of a row when the list is made again.
+  const keys = createMemo(() => [...blocks().keys()])
+  const busy = () => { const s = session(); return !!s?.busy && !s.prompt }
+  const last = () => p.rows[p.rows.length - 1]
+  const silent = () => busy() && !(last()?.id === "live") && !(last()?.kind === "tool" && running(last()!) && !last()!.subagent)
+
+  const down = (smooth = false) => box.scrollTo({ top: box.scrollHeight, behavior: smooth && !reduced() ? "smooth" : "instant" })
+  onMount(() => {
+    down()
+    let grow = 0
+    const o = new ResizeObserver(() => { if (!away()) { cancelAnimationFrame(grow); grow = requestAnimationFrame(() => down()) } })
+    o.observe(inner)
+    o.observe(box)
+    onCleanup(() => o.disconnect())
+    move(box, [{ opacity: 0 }, { opacity: 1 }], "push")
+  })
+  // The user sent something: the end of the chat comes back.
+  createEffect(on(() => p.rows.filter(r => r.sent === "sending").length, n => { if (n) { setAway(false); down(true) } }, { defer: true }))
+  let before = 0
+  const scrolled = () => {
+    const gap = box.scrollHeight - box.scrollTop - box.clientHeight
+    if (box.scrollTop < before - 1 && gap > 60) setAway(true)
+    else if (gap < 40) setAway(false)
+    before = box.scrollTop
+  }
+  return (
+    <div class="rows-wrap">
+      <div ref={box} class="rows" onScroll={scrolled} tabindex="-1">
+        <div ref={inner} class="rows-in" role="log" aria-live="polite" aria-busy={busy()}>
+          <Show when={data.loaded[p.name] || p.rows.length} fallback={<p class="note">Opening the chat…</p>}>
+            <Show when={p.rows.length} fallback={<p class="note">Nothing here yet. Write the first message.</p>}>
+              <For each={keys()}>{key => <RowView key={key} block={() => blocks().get(key)} />}</For>
+            </Show>
+          </Show>
+          <Show when={silent()}><div ref={rise} class="working"><Wave size={22} /><Swap text={data.working[p.name] || "Thinking"} /></div></Show>
+        </div>
+      </div>
+      <Show when={away()}><button type="button" ref={el => enter(el, [{ opacity: 0, scale: 0.8 }, { opacity: 1, scale: 1 }], "settle")} class="b b-latest" onClick={() => { setAway(false); down(true) }}><Icon name="Down" size={18} />Latest</button></Show>
+    </div>
+  )
+}
+
+function RowView(p: { key: string; block: () => Block | undefined }) {
+  let el!: HTMLDivElement
+  onMount(() => { if (!quiet.has(p.key)) rise(el) })
+  // The block goes a moment before its row does: keep the last one.
+  const b = createMemo<Block>(old => p.block() ?? old!)
+  const r = () => b().rows[0]
+  const kind = createMemo(() => (b().run ? "run" : r().kind))
+  return (
+    <div ref={el} class={`row row-${kind()}`}>
+      <Switch>
+        <Match when={kind() === "user"}><Mine r={r()} /></Match>
+        <Match when={kind() === "reply"}><Reply r={r()} /></Match>
+        <Match when={kind() === "thinking"}><Thinking r={r()} /></Match>
+        <Match when={kind() === "run"}><Run tools={b().rows} /></Match>
+        <Match when={kind() === "tool"}><Alone t={r()} /></Match>
+        <Match when={kind() === "error"}><div class="error-row"><Icon name="Warning" size={20} /><span>{r().text}</span></div></Match>
+        <Match when={kind() === "notice"}><Notice r={r()} /></Match>
+      </Switch>
+    </div>
+  )
+}
+
+const REACTION = /^\s*\[react:([^\]]{1,16})]\s*/
+
+function Mine(p: { r: Row }) {
+  /** The agent may think or work first: the reaction is the first reply before the next message. */
+  const reaction = () => {
+    const rows = data.rows[current()!] ?? [], from = rows.findIndex(r => r.key === p.r.key) + 1
+    for (let i = from; from > 0 && i < rows.length && rows[i].kind !== "user"; i++) if (rows[i].kind === "reply") return rows[i].text?.match(REACTION)?.[1].trim()
+  }
+  const names = () => (p.r.sent ? p.r.files ?? [] : []).map(f => f.split("/").pop()!)
+  return (
+    <>
+      <Show when={p.r.images?.length}><div class="pics mine"><For each={p.r.images}>{src => <Picture src={src} />}</For></div></Show>
+      <div class="bubble" classList={{ waits: p.r.sent === "sending" || p.r.sent === "queued", failed: p.r.sent === "failed" }}>
+        <span>{p.r.text}</span>
+        <For each={names()}>{n => <span class="chip"><Icon name="File" size={16} />{n}</span>}</For>
+      </div>
+      <div class="meta mine">
+        <Show when={reaction()}><span ref={el => enter(el, [{ scale: 0 }, { scale: 1 }], "press")} class="reaction">{reaction()}</span></Show>
+        <Switch>
+          <Match when={p.r.sent === "failed"}><span class="bad">{p.r.why ?? "Not sent"}</span><Button class="link" onClick={() => say(p.r.text!, p.r.files, p.r.cid)}>Try Again</Button><Button class="link" onClick={() => forget(p.r)}>Remove</Button></Match>
+          <Match when={p.r.sent === "queued"}><Icon name="Clock" size={14} /><span>Goes in after this turn</span><Button class="link" onClick={() => forget(p.r)}>Take Back</Button></Match>
+          <Match when={true}><CopyButton text={() => p.r.text ?? ""} /><RowMenu r={p.r} /><Show when={p.r.sent !== "sending"} fallback={<Icon name="Clock" size={14} />}><Icon name="Check" size={14} class="draw" /></Show><time>{p.r.ts ? clock(p.r.ts) : ""}</time></Match>
+        </Switch>
+      </div>
+    </>
+  )
+}
+
+function RowMenu(p: { r: Row }) {
+  const [open, setOpen] = createSignal(false)
+  let at!: HTMLButtonElement
+  const point = () => (p.r.kind === "user" ? data.marks[current()!]?.[p.r.id] : undefined)
+  const pick = (f: () => void) => () => { setOpen(false); f() }
+  return (
+    <>
+      <Button ref={at} kind="bar" class="small" label="More for this message" onClick={() => setOpen(true)}><Icon name="More" size={18} /></Button>
+      <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Message" width={250}>
+        <MenuItem icon="Branch" text="New Chat from Here" detail="This chat stays as it is" onPick={pick(() => startHere(p.r))} />
+        <Show when={point()}><MenuItem icon="Rewind" text="Rewind Files to Here" detail="You see what changes first" onPick={pick(() => { setLook({ id: point()! }); send("rewind-look", { session: current(), id: point() }) })} /></Show>
+      </Popup>
+    </>
+  )
+}
+
+/** A streaming reply appears at a steady pace and is never more than a moment behind (REVEAL_CPS, REVEAL_LAG in the app). */
+function smooth(text: () => string, live: () => boolean) {
+  const [n, setN] = createSignal(live() && !reduced() ? 0 : Infinity)
+  createEffect(() => {
+    const goal = text().length
+    if (n() >= goal || reduced()) return
+    let id = 0, last = performance.now(), at = Math.min(n(), goal)
+    const step = (now: number) => {
+      at += ((now - last) / 1000) * Math.max(REVEAL.cps, (goal - at) / (REVEAL.lag / 1000))
+      last = now
+      if (at >= goal) return void setN(live() ? goal : Infinity)
+      setN(at)
+      id = requestAnimationFrame(step)
+    }
+    id = requestAnimationFrame(step)
+    onCleanup(() => cancelAnimationFrame(id))
+  })
+  // Never half of a character pair.
+  return () => { const t = text(), i = Math.floor(n()); return i >= t.length ? t : t.slice(0, /[\uD800-\uDBFF]/.test(t[i - 1] ?? "") ? i - 1 : i) }
+}
+
+function Reply(p: { r: Row }) {
+  const live = () => p.r.id === "live"
+  const body = () => (p.r.text ?? "").replace(REACTION, "")
+  const shown = smooth(body, live)
+  const picture = (href: string) => { const src = p.r.pics?.[href] ?? p.r.pics?.[href.split("/").pop()!] ?? href; return <Picture src={src} alt={href} /> }
+  return (
+    <Show when={body().trim()}>
+      <div class="reply"><Markdown text={shown()} picture={picture} /></div>
+      <Show when={!live()}><div class="meta"><CopyButton text={body} label="Copy the reply" /><RowMenu r={p.r} /><time>{p.r.ts ? clock(p.r.ts) : ""}</time></div></Show>
+    </Show>
+  )
+}
+
+function Thinking(p: { r: Row }) {
+  const [open, setOpen] = createSignal(false)
+  const live = () => p.r.id === "live-think"
+  const lines = createMemo(() => (p.r.text ?? "").trim().split("\n").filter(l => l.trim()))
+  return (
+    <div class="capsule thinking" classList={{ open: open(), live: live() }}>
+      <button type="button" class="capsule-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
+        <Show when={live()}><Wave size={18} /></Show><b>Thinking</b>
+        <span class="peek">{open() ? "" : live() ? lines().slice(-2).join("\n") : lines()[0]}</span>
+        <small>{lines().length === 1 ? "1 line" : `${lines().length} lines`}</small><Icon name="Down" size={16} class="turn" />
+      </button>
+      <Fold open={open()}><p class="thinking-text">{p.r.text?.trim()}</p></Fold>
+    </div>
+  )
+}
+
+/** The state of a step: it works, it is done (the check draws itself), or it failed (the cross shakes). */
+function State(p: { on: boolean; bad: boolean; held?: boolean }) {
+  return (
+    <Switch fallback={<Icon name="Check" size={18} class="draw good" />}>
+      <Match when={p.held}><Icon name="Ask" size={18} class="held" /></Match>
+      <Match when={p.on}><span class="spin" /></Match>
+      <Match when={p.bad}><Icon name="Close" size={16} class="shake bad" /></Match>
+    </Switch>
+  )
+}
+
+const held = (t: Row) => running(t) && session()?.prompt?.kind === "permission" && t === (data.rows[current()!] ?? []).findLast(r => r.kind === "tool")
+
+function Run(p: { tools: Row[] }) {
+  const [open, setOpen] = createSignal(false)
+  const words = createMemo(() => runPhrase(p.tools))
+  const on = () => p.tools.some(running)
+  const waits = () => p.tools.some(held)
+  return (
+    <div class="capsule" classList={{ open: open() }}>
+      <button type="button" class="capsule-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
+        <Icon name={toolIcon(leadStep(p.tools))} size={20} class={on() && !waits() ? "swing" : ""} />
+        <Swap class="b-text" text={waits() ? "Waits for you" : words()[0]} /><Show when={words()[1]}><span class="peek">{words()[1]}</span></Show>
+        <Show when={p.tools.length > 1}><small>{p.tools.length} steps</small></Show>
+        <State on={on()} bad={!on() && p.tools.every(t => t.error)} held={waits()} /><Icon name="Down" size={16} class="turn" />
+      </button>
+      <Fold open={open()}><Show when={p.tools.length > 1} fallback={<Details t={p.tools[0]} />}><div class="steps"><For each={p.tools}>{t => <Step t={t} />}</For></div></Show></Fold>
+    </div>
+  )
+}
+
+function Step(p: { t: Row }) {
+  const [open, setOpen] = createSignal(false)
+  return (
+    <div class="step">
+      <button type="button" class="step-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
+        <Icon name={toolIcon(p.t)} size={18} /><span class="grow">{toolPhrase(p.t)}</span><span class="peek mono">{peek(p.t)}</span><State on={running(p.t)} bad={!!p.t.error} held={held(p.t)} /><Icon name="Down" size={14} class="turn" />
+      </button>
+      <Fold open={open()}><Details t={p.t} /></Fold>
+    </div>
+  )
+}
+const peek = (t: Row) => (command(t) || filePath(t) || String(t.input?.pattern ?? t.input?.query ?? t.input?.url ?? "")).split("\n")[0]
+
+/** What ran and what came back, in one block. */
+function Details(p: { t: Row }) {
+  const str = (k: string) => (typeof p.t.input?.[k] === "string" ? (p.t.input[k] as string) : "")
+  const rest = () => Object.entries(p.t.input ?? {}).filter(([k]) => !["command", "description"].includes(k)).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join("\n")
+  return (
+    <div class="details">
+      <Switch fallback={<Show when={rest()}><Code text={rest()} lang={p.t.name} /></Show>}>
+        <Match when={command(p.t)}><Code text={command(p.t)} lang="bash" /></Match>
+        <Match when={isEdit(p.t) && (str("new_string") || str("content"))}><p class="path-line">{filePath(p.t)}</p><Diff before={str("old_string")} after={str("new_string") || str("content")} /></Match>
+      </Switch>
+      <Show when={p.t.result?.trim()}><pre class="result" classList={{ bad: p.t.error }} tabindex="0">{p.t.result!.trim()}</pre></Show>
+      <Show when={p.t.images?.length}><div class="pics"><For each={p.t.images}>{src => <Picture src={src} />}</For></div></Show>
+    </div>
+  )
+}
+
+function Alone(p: { t: Row }) {
+  return (
+    <Switch>
+      <Match when={p.t.name === "TodoWrite"}><Todos t={p.t} /></Match>
+      <Match when={isHelper(p.t)}><Helper t={p.t} /></Match>
+      <Match when={true}><Run tools={[p.t]} /></Match>
+    </Switch>
+  )
+}
+
+function Todos(p: { t: Row }) {
+  const list = () => (Array.isArray(p.t.input?.todos) ? (p.t.input.todos as { content: string; status: string }[]) : [])
+  return (
+    <div class="card todos">
+      <p><Icon name="Plan" size={20} /><b>Plan</b><small>{list().filter(t => t.status === "completed").length} of {list().length}</small></p>
+      <ul><For each={list()}>{t => <li class={t.status}><span class="box" classList={{ on: t.status === "completed", now: t.status === "in_progress" }} />{t.content}</li>}</For></ul>
+    </div>
+  )
+}
+
+/** Work that the agent handed over: both marks, the task and the first line of the answer. */
+function Helper(p: { t: Row }) {
+  const [open, setOpen] = createSignal(false)
+  const task = () => String(p.t.input?.description || p.t.input?.role || p.t.input?.prompt || p.t.input?.task || "A task")
+  return (
+    <div class="card helper" classList={{ open: open() }}>
+      <button type="button" class="helper-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
+        <span class="face" classList={{ on: running(p.t) }}><Mark agent={p.t.harness ?? session()?.window ?? ""} size={20} /></span>
+        <span class="grow"><b>{task().split("\n")[0]}</b><small>{running(p.t) ? "A helper works" : p.t.error ? "The helper failed" : p.t.result?.trim().split("\n")[0] || "Done"}</small></span>
+        <State on={running(p.t)} bad={!!p.t.error} /><Icon name="Down" size={16} class="turn" />
+      </button>
+      <Fold open={open()}><div class="details"><Show when={p.t.input?.prompt}><p class="thinking-text">{String(p.t.input!.prompt)}</p></Show><Show when={p.t.result?.trim()}><Markdown text={p.t.result!.trim()} /></Show></div></Fold>
+    </div>
+  )
+}
+
+function Notice(p: { r: Row }) {
+  return (
+    <Show when={p.r.task} fallback={<p class="note">{p.r.text}</p>}>
+      <div class="notice"><Switch fallback={<Icon name="Clock" size={18} />}><Match when={p.r.status === "completed"}><Icon name="Check" size={18} class="good" /></Match><Match when={p.r.status === "failed"}><Icon name="Warning" size={18} class="bad" /></Match></Switch><span>{p.r.text}</span></div>
+    </Show>
+  )
+}
+
+function Picture(p: { src: string; alt?: string }) {
+  const [big, setBig] = createSignal(false)
+  const url = () => image(p.src)
+  return (
+    <Show when={url()} fallback={<span class="pic empty" />}>
+      <button type="button" class="pic" aria-label="Open the picture" onClick={() => setBig(true)}><img src={url()} alt={p.alt ?? ""} /></button>
+      <Show when={big()}>
+        <button type="button" class="viewer" aria-label="Close the picture" ref={el => { enter(el, [{ opacity: 0 }, { opacity: 1 }], 140); queueMicrotask(() => el.focus()) }} onClick={() => setBig(false)} onKeyDown={e => e.key === "Escape" && setBig(false)}><img src={url()} alt={p.alt ?? ""} /></button>
+      </Show>
+    </Show>
+  )
+}
+
+// ---- the approval card and the question form
+
+function Ask(p: { prompt: Prompt }) {
+  const agent = agentName(session()?.window ?? "")
+  const form = p.prompt.kind === "form"
+  const title = p.prompt.kind === "permission" && p.prompt.tool && p.prompt.question.endsWith(`Allow ${p.prompt.tool}?`)
+    ? askPhrase(p.prompt.agent ? `${p.prompt.agent}, a helper of ${agent},` : agent, p.prompt.tool, p.prompt.detail) : p.prompt.question
+  // The card can land under a click that was meant for something else: its buttons wait half a second.
+  const [armed, setArmed] = createSignal(false)
+  const [typing, setTyping] = createSignal<number | null>(null)
+  const t = setTimeout(() => setArmed(true), 500)
+  onCleanup(() => clearTimeout(t))
+  const answer = (index: number, more: object = {}) => { if (armed()) { setArmed(false); send("answer", { session: current(), index, id: p.prompt.id ?? undefined, ...more }) } }
+  const typed = (o: string) => /^type something/i.test(o)
+  const pick = (i: number) => (typed(p.prompt.options[i]) ? setTyping(i) : answer(i))
+  const last = p.prompt.options.length - 1
+  return (
+    <div ref={rise} class="ask" role="group" aria-label={form ? "Question" : "Approval"}>
+      <p class="ask-tag"><Icon name={form ? "Chat" : "Ask"} size={14} />{p.prompt.agent ? `${p.prompt.agent}, a helper` : form ? "Question" : "Approval needed"}</p>
+      <Show when={title}><h2>{title}</h2></Show>
+      <Show when={p.prompt.reason}><p class="reason">{p.prompt.reason}</p></Show>
+      <Show when={p.prompt.detail}><pre class="ask-detail" tabindex="0">{p.prompt.detail}</pre></Show>
+      <Show when={!form} fallback={<Form questions={p.prompt.form ?? []} armed={armed()} answer={a => answer(-1, a ? { answers: a } : {})} />}>
+        <div class="ask-rules"><For each={p.prompt.options.slice(1, last)}>{(o, i) => <Button kind="row" onClick={() => pick(i() + 1)}>{askLabel(o)}</Button>}</For></div>
+        <Show when={typing() !== null}><form class="ask-own" onSubmit={e => { e.preventDefault(); const v = new FormData(e.currentTarget).get("own"); if (v) answer(typing()!, { text: v }) }}><input name="own" class="field" placeholder="Your answer" autofocus /><Button kind="main" type="submit">Send</Button></form></Show>
+        <div class="ask-buttons">
+          <Show when={last > 0}><Button kind="stop" disabled={!armed()} onClick={() => pick(last)}>{askLabel(p.prompt.options[last])}</Button></Show>
+          <Button kind="main" disabled={!armed()} onClick={() => pick(0)}>{askLabel(p.prompt.options[0] ?? "OK")}</Button>
+        </div>
+      </Show>
+    </div>
+  )
+}
+
+const OWN = "\0own"
+function Form(p: { questions: FormQuestion[]; armed: boolean; answer: (a: Record<string, string> | null) => void }) {
+  const [picks, setPicks] = createStore<Record<string, string[]>>({})
+  const [own, setOwn] = createStore<Record<string, string>>({})
+  const toggle = (q: FormQuestion, label: string) => setPicks(q.question, now => (now?.includes(label) ? now.filter(l => l !== label) : q.multi ? [...(now ?? []), label] : [label]))
+  const answers = () => {
+    const out: Record<string, string> = {}
+    for (const q of p.questions) {
+      const mine = picks[q.question] ?? [], typed = own[q.question]?.trim() ?? ""
+      if (!mine.length || (mine.includes(OWN) && !typed)) return null
+      out[q.question] = mine.map(l => (l === OWN ? typed : l)).join(", ")
+    }
+    return out
+  }
+  return (
+    <>
+      <div class="form">
+        <For each={p.questions}>{q => (
+          <fieldset><legend>{q.question}</legend>
+            <For each={[...q.options, { label: OWN, description: "" }]}>{o => (
+              <button type="button" class="option" role={q.multi ? "checkbox" : "radio"} aria-checked={!!picks[q.question]?.includes(o.label)} onClick={() => toggle(q, o.label)}>
+                <span class="grow">{o.label === OWN ? "Something else" : o.label}<Show when={o.description}><small>{o.description}</small></Show></span><Show when={picks[q.question]?.includes(o.label)}><Icon name="Check" size={18} class="draw" /></Show>
+              </button>
+            )}</For>
+            <Show when={picks[q.question]?.includes(OWN)}><input class="field" placeholder="Your answer" autofocus onInput={e => setOwn(q.question, e.currentTarget.value)} /></Show>
+          </fieldset>
+        )}</For>
+      </div>
+      <div class="ask-buttons"><Button disabled={!p.armed} onClick={() => p.answer(null)}>Skip</Button><Button kind="main" disabled={!p.armed || !answers()} onClick={() => p.answer(answers())}>Send</Button></div>
+    </>
+  )
+}

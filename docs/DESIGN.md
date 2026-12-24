@@ -48,7 +48,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - A chat has no Terminal button: the terminal is a shortcut of the drawer.
 - The top of a chat (`UiSessionTop`): menu, title with agent and folder, then usage, servers, helpers and More. Servers show only when there are any. The helpers button shows once every helper is done: while one works, the team pill takes its place.
 - One screen where possible: the chat stays, and a quick look (usage, model, servers, helpers, folder) is a sheet over it (`UiSheet`). Only a long page (Settings, the file viewer) is a screen of its own.
-- The message box: the field, then + (`UiAttachButton`), the permission mode as an icon, the model pill, the mic, Send.
+- The message box: the field, then + (`UiAttachButton`), the permission mode as an icon (`UiIcons.Ask`, `Guard`, `Free`: a shield; `Pen`, `Plan`), the model pill, the mic, Send.
 
 ## Settings
 - 8 rows on the first page, then group pages. A new setting is a `SettingsEntry`, so the search finds it. Never cut a look option.
@@ -89,6 +89,12 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - Work handed over is a card (`HandOverCard`), never a tool row, and it stays outside a run of tool calls. It shows both marks, a status ring, the task, and the first line of the answer. A tap opens the work.
 - While helpers work, `TeamPill` over the message box shows a mark for each.
 - `@` in the message box lists the installed agents that can help.
+
+## The page for the browser of a PC
+- It is the app in a browser (`web/`): the same colors, corners, icons, springs and words, made from the Kotlin files (`web/gen.mjs`). Write no color, size or curve of its own there.
+- From 900 px the drawer stays beside the chat. Below that it is the panel of the app. A chat is at most 800 px wide.
+- Enter sends, Shift+Enter is a new line, Ctrl+K searches the chats, Alt+N is New Chat. Files come by drop, paste or +.
+- What needs the phone (sign-in, keys, installs) says so.
 
 ## Words
 - Say what the user gets, then stop. A button is a verb. No path, program name or log line outside details.

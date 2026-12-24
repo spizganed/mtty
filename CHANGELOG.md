@@ -9,6 +9,9 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 New
 - mtty on your PC (Settings, Servers and remote access): your chats in the browser of your PC, over Tailscale or Wi-Fi. Pair it with a code from the phone. Off by default.
 
+Better
+- The permission mode has icons that say what they do: a shield that asks, passes what is safe, or is off. The hand is gone.
+
 Gone
 - mtty sync, with its page in Settings.
 
