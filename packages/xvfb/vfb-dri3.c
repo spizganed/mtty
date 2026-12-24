@@ -22,6 +22,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <drm_fourcc.h>
 
@@ -175,6 +176,8 @@ vfbDri3PixmapFromFds(ScreenPtr screen, CARD8 num_fds, const int *fds, CARD16 wid
 {
     PixmapPtr pixmap;
     VfbDri3Pixmap *p;
+    struct stat st;
+    off_t len;
     size_t size;
     void *map;
 
@@ -187,6 +190,16 @@ vfbDri3PixmapFromFds(ScreenPtr screen, CARD8 num_fds, const int *fds, CARD16 wid
         return NULL;
 
     size = (size_t) offsets[0] + (size_t) strides[0] * height;
+    /* The client gives the stride and the height. A read past the end of a smaller buffer is a SIGBUS, and the server ends.
+       A dma-buf has no size in fstat; a seek gives it. An fd with no size at all: as it is. */
+    if (fstat(fds[0], &st) == 0 && S_ISREG(st.st_mode))
+        len = st.st_size;
+    else
+        len = lseek(fds[0], 0, SEEK_END);
+    if (len >= 0 && (size_t) len < size) {
+        ErrorF("vfb-dri3: a buffer of %zu bytes, the client says %zu\n", (size_t) len, size);
+        return NULL;
+    }
     map = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fds[0], 0);
     if (map == MAP_FAILED) {
         ErrorF("vfb-dri3: mmap of %zu bytes failed: %s\n", size, strerror(errno));
