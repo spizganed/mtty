@@ -36,7 +36,7 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -239,10 +239,10 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
                     Modifier.clip(chipShape).background(p.accent.copy(alpha = 0.16f), chipShape).padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(if (prompt.agent != null) UiIcons.Helper else Icons.Rounded.Shield, null, Modifier.size(13.dp), tint = p.accent)
+                    Icon(if (prompt.agent != null) UiIcons.Helper else Icons.Rounded.Shield, null, Modifier.size(13.dp), tint = p.accentText)
                     Text(
                         prompt.agent?.let { "$it, a helper" } ?: "Approval needed",
-                        style = UiTokens.caption2.copy(fontWeight = FontWeight.SemiBold), color = p.accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = UiTokens.caption2.copy(fontWeight = FontWeight.SemiBold), color = p.accentText, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (!simple) prompt.tool?.takeIf { it.isNotBlank() }?.let { tool ->
@@ -434,6 +434,7 @@ internal fun UiModels(
     val hidden by remember { HiddenModels(prefs) }.map.collectAsState()
     val bypassAllowed by remember { LaunchPrefs(prefs) }.bypass.collectAsState()
     var query by remember { mutableStateOf("") }
+    var allModels by remember { mutableStateOf(false) }
     // The model pill over the message box opens the unified agent, model, effort and permission mode sheet.
     val quick = focus == "model"
     // The list can be older than the chat (see SessionLinkEffects): the open sheet asks for the current one.
@@ -477,7 +478,9 @@ internal fun UiModels(
                     Spacer(Modifier.height(UiTokens.gap))
                 }
                 UiGroup(header = if (choices.size > 10) null else "Model", footer = claudeFooter) {
-                    shown.forEach { m ->
+                    val short = if (allModels || query.isNotBlank() || shown.size <= MODELS_SHORT + 1) shown else shown.filterIndexed { i, m -> i < MODELS_SHORT || selected(m, usage?.modelId) }
+                    if (short.size < shown.size) row { UiActionRow("Show All ${shown.size} Models", icon = Icons.Rounded.ExpandMore) { allModels = true } }
+                    short.forEach { m ->
                         val on = selected(m, usage?.modelId)
                         row {
                             UiRow(modelName(m.name), detail = m.note.ifBlank { null }, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {

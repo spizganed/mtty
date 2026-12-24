@@ -1,4 +1,7 @@
 package com.spizganed.mtty.ui.kit
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
 import com.spizganed.mtty.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
@@ -290,7 +293,7 @@ fun UiNewChat(
 
         val quick = presets.filter { pr -> projects.isEmpty() || pr.cwd == "/" || pr.cwd == "/sdcard" || choices.any { it.path == pr.cwd } }.take(HOME_QUICK)
         val ready = cwd != null && harness in chips && starting == null && uploading == 0 && !waitBranch
-        Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding().imePadding()) {
+        Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding().windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Horizontal)).imePadding()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = MENU_TOP),
                 verticalAlignment = Alignment.CenterVertically,
@@ -743,6 +746,8 @@ private fun HomePill(icon: androidx.compose.ui.graphics.vector.ImageVector?, bra
 }
 
 /** Ours: the Quick Start chips and the folders of the home screen, and the size of its mark. */
+/** Ours: the models of a list before "Show All". */
+internal const val MODELS_SHORT = 30
 private const val HOME_QUICK = 4
 private const val HOME_CHATS = 3
 
@@ -829,6 +834,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
     // Back closes the open list first.
     androidx.activity.compose.BackHandler(!expanded && open) { open = false }
     var query by remember { mutableStateOf("") }
+    var allModels by remember(harness) { mutableStateOf(false) }
     if (picks.isNotEmpty()) {
         val pickedSource = (picks.firstOrNull { it.second.id == model && it.first == choice.modelSource } ?: picks.firstOrNull { it.second.id == model })?.first
         val picked = picks.firstOrNull { it.second.id == model && it.first == pickedSource }?.second
@@ -852,11 +858,14 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
                 UiGroup {
                     row { PickRow("Default", "The model the agent picks", model == null, null) { choice.pickModel(null, null); open = false } }
                     val multi = found.map { (h, m) -> sourceLabel(h, m) }.distinct().size > 1
-                    found.forEach { (h, m) ->
+                    // Hundreds of models (OpenRouter) made the sheet open slowly: the first ones, the picked one, then all on a tap or a search.
+                    val short = if (allModels || query.isNotBlank() || found.size <= MODELS_SHORT + 1) found else found.filterIndexed { i, (_, m) -> i < MODELS_SHORT || m.id == model }
+                    short.forEach { (h, m) ->
                         row {
                             PickRow(modelName(m.name), if (multi) sourceLabel(h, m) else null, m.id == model && h == pickedSource, null) { choice.pickModel(m.id, h); open = false }
                         }
                     }
+                    if (short.size < found.size) row { UiActionRow("Show All ${found.size} Models", icon = Icons.Rounded.ExpandMore) { allModels = true } }
                 }
             }
         }

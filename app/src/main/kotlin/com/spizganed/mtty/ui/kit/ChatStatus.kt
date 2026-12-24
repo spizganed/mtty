@@ -3,11 +3,6 @@ import com.spizganed.mtty.*
 import com.spizganed.mtty.daemon.*
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -113,8 +108,7 @@ internal fun ChatFace(harness: String, path: String?, status: ChatStatus, size: 
 internal fun StatusRing(status: ChatStatus, size: Dp, content: @Composable BoxScope.() -> Unit) {
     val p = uiPaletteOf()
     val ring by animateColorAsState(if (status == ChatStatus.Idle) p.label.copy(alpha = 0f) else if (status == ChatStatus.Working) p.accent else statusColor(status), UiMotion.fade(), label = "ring")
-    val turn = if (status == ChatStatus.Working && !Motion.reduced())
-        rememberInfiniteTransition(label = "face").animateFloat(0f, 360f, infiniteRepeatable(tween(Motion.PULSE, easing = LinearEasing)), label = "faceTurn") else null
+    val turn = if (status == ChatStatus.Working && !Motion.reduced()) rememberMarkClock(true, Motion.PULSE) else null
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(size)) {
             val w = 2.dp.toPx()
@@ -122,7 +116,7 @@ internal fun StatusRing(status: ChatStatus, size: Dp, content: @Composable BoxSc
             val area = Size(this.size.width - w, this.size.height - w)
             if (status == ChatStatus.Working) {
                 drawArc(ring.copy(alpha = ring.alpha * 0.25f), 0f, 360f, false, at, area, style = Stroke(w))
-                drawArc(ring, turn?.value ?: -90f, 100f, false, at, area, style = Stroke(w, cap = StrokeCap.Round))
+                drawArc(ring, turn?.let { it.value * 360f } ?: -90f, 100f, false, at, area, style = Stroke(w, cap = StrokeCap.Round))
             } else drawArc(ring, 0f, 360f, false, at, area, style = Stroke(w))
         }
         content()

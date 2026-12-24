@@ -85,13 +85,9 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     var fixing by remember { mutableStateOf<Distro?>(null) }
     var fixDone by remember { mutableStateOf<Pair<Distro, String>?>(null) }
     var filesMissing by remember { mutableStateOf(false) }
-    var copyLine by remember { mutableStateOf<String?>(null) }
-    var copyBusy by remember { mutableStateOf(false) }
-    var copyFiles by remember { mutableIntStateOf(0) }
-    var copyStarted by remember { mutableLongStateOf(0L) }
     var copyNow by remember { mutableLongStateOf(0L) }
     // The clock of the copy: one tick a second, so the user sees that it runs.
-    LaunchedEffect(copyBusy) { while (copyBusy) { copyNow = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
+    LaunchedEffect(CopyJob.busy) { while (CopyJob.busy) { copyNow = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
     // A remove or an install changes the state on disk: count to read it again.
     var changes by remember { mutableIntStateOf(0) }
     val installedSet = remember(changes, running) { Distro.entries.filter { userland.isInstalled(it) }.toSet() }
@@ -113,14 +109,14 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                     UiRow(
                         d.label + if (d == Distro.RECOMMENDED) " (recommended)" else "", copy = false, leading = brandMark(d.brand),
                         detail = when { now -> "In use"; installing == d && running -> "Installing"; installed -> d.line; else -> "${d.size} MB" },
-                        onLongClick = if (installed && !now && !running && !copyBusy) ({ ask = DistroAsk.Remove(d) }) else null,
+                        onLongClick = if (installed && !now && !running && !CopyJob.busy) ({ ask = DistroAsk.Remove(d) }) else null,
                         trailing = {
                             val kind = when { now -> 0; installing == d && running -> 1; installed -> 2; else -> 3 }
                             androidx.compose.animation.Crossfade(kind, animationSpec = UiMotion.fade(), label = "distroState") { k ->
                                 when (k) {
                                     0 -> InstalledMark()
                                     1 -> WorkingSpinner()
-                                    2 -> UiButton("Use", small = true, enabled = !running && !copyBusy) { ask = DistroAsk.Use(d) }
+                                    2 -> UiButton("Use", small = true, enabled = !running && !CopyJob.busy) { ask = DistroAsk.Use(d) }
                                     else -> UiButton("Install", icon = Icons.Rounded.Download, small = true, enabled = !running) { ask = DistroAsk.Install(d) }
                                 }
                             }
@@ -130,7 +126,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                     UiReveal(needsFix) { Column {
                         UiNote("An older version installed this system with wrong file modes. Fix them so that other users in it get the access of Linux. Downloads ${d.size} MB.")
                         Box(Modifier.padding(start = UiTokens.margin, bottom = UiTokens.gap)) {
-                            UiButton("Fix file modes", small = true, enabled = !running && !copyBusy) {
+                            UiButton("Fix file modes", small = true, enabled = !running && !CopyJob.busy) {
                                 fixing = d; fixDone = null
                                 scope.launch { val n = userland.fixModes(d); if (n != null) { fixDone = d to "Fixed $n files. New sessions use the new modes."; fixing = null }; changes++ }
                             }
@@ -144,7 +140,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                 }
             }
             // Apple: a hidden action (the hold) also lives in the main interface.
-            if (installed && !now) row { UiActionRow("Remove ${d.label}", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true, enabled = !running && !copyBusy) { ask = DistroAsk.Remove(d) } }
+            if (installed && !now) row { UiActionRow("Remove ${d.label}", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true, enabled = !running && !CopyJob.busy) { ask = DistroAsk.Remove(d) } }
         }
     }
     val others = installedSet.filter { it != inUse }
@@ -153,19 +149,19 @@ internal fun ColumnScope.LinuxSystemsPanel() {
         others.forEach { from ->
             UiGroup(header = "Copy from ${from.label}", footer = if (from == others.last()) "Copies the home folder, the projects, the agent logins and the settings into ${target.label}. Programs of the package manager are not copied." else null) {
                 listOf(CopyWhat.Everything to "The whole setup", CopyWhat.Projects to "Projects only", CopyWhat.Logins to "Agent logins only").forEach { (what, label) ->
-                    row { UiActionRow(label, enabled = !copyBusy) { ask = DistroAsk.Copy(from, what) } }
+                    row { UiActionRow(label, enabled = !CopyJob.busy) { ask = DistroAsk.Copy(from, what) } }
                 }
             }
         }
-        UiReveal(copyBusy) {
-            val sec = ((copyNow - copyStarted) / 1000).coerceAtLeast(0)
+        UiReveal(CopyJob.busy) {
+            val sec = ((copyNow - CopyJob.started) / 1000).coerceAtLeast(0)
             UiGroup {
-                row { UiRow("Copying", detail = "%d:%02d, %d files".format(sec / 60, sec % 60, copyFiles), trailing = { WorkingSpinner() }) }
+                row { UiRow("Copying", detail = "%d:%02d, %d files".format(sec / 60, sec % 60, CopyJob.files), trailing = { WorkingSpinner() }) }
                 row { UiActionRow("Cancel", icon = androidx.compose.material.icons.Icons.Rounded.Close) { userland.cancelCopy() } }
             }
         }
-        val copyText = rememberKept(copyLine)
-        UiReveal(copyLine != null) { UiNote(copyText) }
+        val copyText = rememberKept(CopyJob.line)
+        UiReveal(CopyJob.line != null) { UiNote(copyText) }
     }
     ask?.let { a ->
         val (title, text, ok) = when (a) {
@@ -207,29 +203,29 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                         is DistroAsk.Remove -> scope.launch { userland.remove(a.d)?.let { fixDone = a.d to it }; changes++ }
                         is DistroAsk.Copy -> {
                             val to = inUse ?: return@UiAlertButton
-                            copyBusy = true
-                            copyFiles = 0
-                            copyStarted = System.currentTimeMillis(); copyNow = copyStarted
-                            copyLine = "Starting…"
-                            scope.launch {
+                            CopyJob.busy = true
+                            CopyJob.files = 0
+                            CopyJob.started = System.currentTimeMillis(); copyNow = CopyJob.started
+                            CopyJob.line = "Starting…"
+                            app.scope.launch {
                                 var shown = 0L
                                 val error = userland.copyHome(a.from, to, a.what) { l ->
                                     // tar -v prints one name per file: count them, and show a name only 4 times a second.
-                                    if (l.startsWith("Copying") || l == "Done") { copyLine = l; return@copyHome }
-                                    copyFiles++
+                                    if (l.startsWith("Copying") || l == "Done") { CopyJob.line = l; return@copyHome }
+                                    CopyJob.files++
                                     val t = System.currentTimeMillis()
-                                    if (t - shown > 250) { shown = t; copyLine = l }
+                                    if (t - shown > 250) { shown = t; CopyJob.line = l }
                                 }
-                                copyBusy = false
-                                copyLine = if (error != null) "Failed: $error" else {
+                                CopyJob.busy = false
+                                CopyJob.line = if (error != null) "Failed: $error" else {
                                     // Check the result: does Claude start in the target, and how new is its newest session?
-                                    copyLine = "Copied $copyFiles files. Checking…"
+                                    CopyJob.line = "Copied $CopyJob.files files. Checking…"
                                     val check = withContext(Dispatchers.IO) {
                                         val out = StringBuilder()
                                         userland.runIn(to, "claude --version 2>&1 | head -1; ls -t .claude/projects/*/*.jsonl 2>/dev/null | head -1 | xargs -r stat -c 'Newest session: %y' | cut -c1-35") { out.appendLine(it) }
                                         out.toString().trim()
                                     }
-                                    "Done: $copyFiles files.\n" + (if (check.isBlank()) "Claude does not start in ${to.label}." else "Claude: $check")
+                                    "Done: $CopyJob.files files.\n" + (if (check.isBlank()) "Claude does not start in ${to.label}." else "Claude: $check")
                                 }
                             }
                         }
@@ -277,3 +273,11 @@ internal fun PhoneStorageToggle() {
 
 /** Android 11 and later check "All files access" at each read of /sdcard. Older Android has no such grant. */
 private fun hasAllFilesAccess() = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
+
+/** The copy between two systems. It belongs to the app, not to the page: a page that opens again shows it, with its Cancel. */
+private object CopyJob {
+    var line by mutableStateOf<String?>(null)
+    var busy by mutableStateOf(false)
+    var files by mutableIntStateOf(0)
+    var started by mutableLongStateOf(0L)
+}

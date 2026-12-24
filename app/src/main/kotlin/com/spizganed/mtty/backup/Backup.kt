@@ -79,7 +79,9 @@ object Backup {
             }
             // A SQLite WAL and its shm file belong to the db file of the same moment. A copy of a live db pairs them wrongly
             // and the restored db is "malformed" (OpenCode). Without them the db opens at its last checkpoint.
-            skip += listOf("*.db-wal", "*.db-shm")
+            // So the newest rows go from the WAL into the db first.
+            val open = Distro.entries.filter { File(dir, "${it.name.lowercase()}/root").isDirectory }.flatMap { flushDatabases(context, it) }
+            skip += listOf("*-wal", "*-shm")
             val err = File(context.cacheDir, "backup-tar.err")
             // The key comes first: tar starts only when the encryption can take its output.
             val enc = if (passphrase != null) Encrypt(Counting(out, progress), passphrase)
@@ -92,12 +94,32 @@ object Backup {
                 tar.destroy()
                 throw e
             }
-            return tarResult(tar.waitFor()) { err.readLines().firstOrNull().orEmpty() }
+            return listOfNotNull(
+                tarResult(tar.waitFor()) { err.readLines().firstOrNull().orEmpty() },
+                if (open.isEmpty()) null else "The newest entries of ${open.joinToString(", ")} are not in the backup: a program used the file. Close the chats and back up again to get them.",
+            ).joinToString("\n").ifEmpty { null }
         } finally {
             prefsFile.delete()
             passphrase?.fill('\u0000')
         }
     }
+
+    /** Writes the WAL of each SQLite database in the home of [d] into its db file. Gives the names of those that kept one. */
+    private fun flushDatabases(context: Context, d: Distro): List<String> {
+        val left = mutableListOf<String>()
+        runCatching {
+            (context.applicationContext as App).userland.runIn(d, FLUSH) { if (it.startsWith(LEFT)) left += it.removePrefix(LEFT).substringAfterLast('/').removeSuffix("-wal") }
+        }.onFailure { Logs.w("Backup", "flush the databases", it) }
+        return left.distinct()
+    }
+    private const val LEFT = "left:"
+    private const val FLUSH = """cd ~ && find . -xdev \( -name node_modules -o -path ./projects -o -path ./.cache \) -prune -o -name '*-wal' -size +0 -print 2>/dev/null | while IFS= read -r w; do
+        python3 - "${'$'}{w%-wal}" <<'P' 2>/dev/null || echo "left:${'$'}w"
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1], timeout=5)
+sys.exit(c.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0])
+P
+        done"""
 
     /**
      * The downloads of an install (DistroInstaller) at the top of the data folder. Exact names: in the toybox tar of Android 9

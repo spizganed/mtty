@@ -7,7 +7,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 ## Next
 
 New
-- The menu is one list of all your chats: pinned, open and earlier ones by project, with the search and a + for a new chat in each project. The separate Chats page is gone.
+- The menu is one list of all your chats: pinned, open, then the earlier ones by time, with the search and one "Show all". The separate Chats page is gone.
 - New Chat stays in the folder of the chat you come from. The home screen shows the chats of the picked folder.
 - Usage: a big ring with the forecast, small rings for the rest. Customize hides, moves and picks what shows, as rings or bars.
 - New icons for the menu, usage, servers and helpers. The buttons at the top have no grey boxes.
@@ -15,11 +15,19 @@ New
 Better
 - The menu button stays in its corner and closes the menu from the same spot. A dot says when a chat needs you, is done or failed.
 - A chat that wakes opens over what you see, with no jump to another page.
+- Chats with a lot of text scroll and type with less work for the phone. Long model lists open faster.
+- Light theme: green and grey text are darker and read well.
 - The files of helper runs go 30 days after the run ended.
 
 Fixed
 - A tap on a notification opens the bubble of its chat, or the chat in the app when bubbles are off.
 - The keyboard stays closed when you switch between bubbles.
+- Ten or more pictures on screen no longer load again and again.
+- After Quit, a widget on the home screen no longer starts the servers again.
+- A full backup holds the newest rows of databases, and says so when it cannot.
+- A copy between Linux systems goes on, with its progress and Cancel, when you leave the page.
+- Two bubbles of one chat no longer add a file twice.
+- A mouse wheel and TalkBack can scroll up in a chat that works. Pinch zoom in the terminal follows the fingers. In landscape no button is under the side bar.
 - Phones with an older Android kernel could not install agents: "tar: Cannot open: Function not implemented".
 
 ## 3.1.0

@@ -982,7 +982,10 @@ class TermView(context: Context, private val client: Client) : View(context) {
                 }
             }
         }
-        scaler.onTouchEvent(e)
+        // The pinch scales this view, and Android gives the fingers in the scaled space: the detector must see them as they are on screen.
+        val outer = MotionEvent.obtain(e).apply { transform(matrix) }
+        scaler.onTouchEvent(outer)
+        outer.recycle()
         if (!scaler.isInProgress) gestures.onTouchEvent(e)
         return true
     }

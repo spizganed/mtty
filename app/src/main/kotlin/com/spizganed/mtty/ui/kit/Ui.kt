@@ -273,8 +273,8 @@ object UiTokens {
     )
     val light = Palette(
         content = Color(0xFFF2F2F7), group = Color(0xFFFFFFFF), control = Color(0xFFFFFFFF), sheet = Color(0xFFFFFFFF), menu = Color(0xFFFFFFFF),
-        edge = Color(0xFFD3D3D8), label = Color(0xFF000000), secondary = Color(0x993C3C43), separator = Color(0x4A3C3C43),
-        accent = Color(0xFFC77700), onAccent = Color(0xFF000000), green = Color(0xFF34C759), accentText = Color(0xFF9A5C00),
+        edge = Color(0xFFD3D3D8), label = Color(0xFF000000), secondary = Color(0xFF66666B), separator = Color(0x4A3C3C43),
+        accent = Color(0xFFC77700), onAccent = Color(0xFF000000), green = Color(0xFF1F7A35), accentText = Color(0xFF9A5C00),
     )
 
     class Palette(

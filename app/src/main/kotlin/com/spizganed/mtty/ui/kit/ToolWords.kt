@@ -143,6 +143,8 @@ internal data class FileChange(val path: String, val calls: List<ChatItem.Tool>)
     val name get() = path.trimEnd('/').substringAfterLast('/')
     val edits by lazy { calls.mapNotNull(::editTexts) }
     private val lines by lazy { edits.flatMap { (a, b) -> DiffText.lineDiff(if (a.isEmpty()) emptyList() else DiffText.lines(a), DiffText.lines(b)) } }
+    /** mttyd cut a long text (its last line is "…"): the counts are a lower limit. */
+    val cut by lazy { edits.any { (a, b) -> a.endsWith("\n…") || b.endsWith("\n…") } }
     val added by lazy { lines.count { it.k == '+' } }
     val removed by lazy { lines.count { it.k == '-' } }
 }

@@ -80,4 +80,13 @@ class MttydMemoryTest {
         link.handle(userLine("u3").put("reset", true))
         assertEquals(listOf("${PENDING}c3"), link.chat.value.map { it.key })
     }
+
+    @Test fun aPictureOnScreenStaysOverTheBudget() {
+        val b = PicBudget(maxCount = 10, maxBytes = 100)
+        val screen = (1..12).map { "p$it" }.toSet()
+        screen.forEach { assertEquals(emptyList<String>(), b.put(it, 20, screen)) }
+        assertEquals(12, b.count)
+        // One leaves the screen: it is the first to go.
+        assertEquals(listOf("p3"), b.put("p12", 20, screen - "p3"))
+    }
 }

@@ -1,4 +1,7 @@
 package com.spizganed.mtty.ui.kit
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
 import com.spizganed.mtty.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
@@ -157,7 +160,8 @@ fun UiFrame(
         }
     }
     val edge by animateFloatAsState(if (scrolled > 1f) 1f else 0f, UiMotion.fade(), label = "edge")
-    Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding()) {
+    // Landscape: the side navigation bar and the camera take the ends of the rows.
+    Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding().windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Horizontal))) {
         // The first button sits [MENU_TOP] under the status bar, at the same height in every bar.
         Row(
             Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = MENU_TOP).heightIn(min = UiTokens.hit),
@@ -1084,11 +1088,7 @@ fun ProjectIconAt(path: String?, size: Dp) {
 
 /** The icon of the project with the name [name] (a project or one repo of a group), or null. */
 internal fun projectIconOf(projects: List<Project>, name: String?): String? =
-    name?.let { projectNamed(projects, it)?.icon }
-
-/** The project with the name [name], or the project that holds a repo of that name. */
-internal fun projectNamed(projects: List<Project>, name: String): Project? =
-    projects.firstOrNull { it.name == name } ?: projects.firstOrNull { p -> p.repos.any { it.name == name } }
+    name?.let { n -> projects.firstOrNull { it.name == n }?.icon ?: projects.firstOrNull { p -> p.repos.any { it.name == n } }?.icon }
 
 /** Ours: the corner of a project icon, as a part of its size. */
 private const val PROJECT_ICON_ROUND = 0.25f

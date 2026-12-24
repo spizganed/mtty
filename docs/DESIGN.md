@@ -41,8 +41,8 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - The app opens on the home screen (`UiNewChat`): up to three chats that need you, work, are done or are open in the picked folder, then the greeting, the earlier chats of the folder and the message box. The folder pill opens every folder choice (branch, new project, GitHub), the agent pill every agent choice. There is no page with all options.
 - `UiFrame` is the frame of a page: a top page has the menu button, any other page a back button, with the title next to it.
 - The menu button (`UiMenuIconButton`) is two lines in the top start corner of every bar. It opens the drawer, turns into an X with the finger, and closes it from the same spot. A dot shows the most urgent news of the other chats (`menuNews`), in its status colour.
-- The drawer (`SessionsDrawer`) is a floating panel and the one list of chats (`ChatList`): shortcuts the user picks, pinned, open and earlier chats by project, then Settings, Search and New Chat at the thumb. There is no Chats page: "All chats" and the Chats button of the bottom bar open the drawer.
-- New Chat stays with the work: it takes the folder of the chat on screen, and the + of a project starts there. The home shows the chats of the picked folder.
+- The drawer (`SessionsDrawer`) is a floating panel and the one list of chats (`ChatList`): shortcuts the user picks, pinned and open chats, then the earlier ones in one flat list with one "Show all", then Settings, Search and New Chat at the thumb. There is no Chats page: "All chats" and the Chats button of the bottom bar open the drawer.
+- New Chat stays with the work: it takes the folder of the chat on screen, and New Chat Here in the menu of a chat takes the folder of that chat. The home shows the chats of the picked folder.
 - A chat that wakes opens over the place on screen. The place never changes first.
 - The bottom bar (`UiBottomBar`) is off by default (Settings, Look). The keyboard, Settings, sheets and full screens hide it (`CoversBottomBar`).
 - A chat has no Terminal button: the terminal is a shortcut of the drawer.
@@ -77,7 +77,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 
 ## Chats and their state
 - One status for each open chat (`ChatStatus`): Needs you, Working, Failed, Done (not seen), At the limit, Idle. The drawer, the home, the bar of the chat, a bubble and an alert all take it from there. Never word a state in a screen.
-- A row that shows the rest of a section is as quiet as the chats over it: a small arrow and words, no box.
+- The row that shows the rest of a list is as quiet as the chats over it: a small arrow and words, no box.
 - An open chat is a card (`OpenChatCard`) with a round face and a status ring. A past chat is one quiet line (`PastChatRow`). They never look alike.
 - There is one list of chats, and a tap on any of them opens it. A chat that is not in use sleeps: say "Put to sleep", "sleeps", "Wake", never "close", "history" or "resume". Only a shell closes.
 - A bubble is a main way to use the app: its icon carries the same status ring, its words are the state now.

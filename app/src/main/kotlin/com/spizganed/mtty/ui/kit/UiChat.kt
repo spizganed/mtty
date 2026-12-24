@@ -189,7 +189,8 @@ fun UiChat(
     Box(Modifier.fillMaxSize().background(p.content).imePadding().drawerSwipe(enabled = onSwitch != null) { drawerOpen.value = true }) {
         // The helpers of this chat: native subagents and the agents of mtty-delegate.
         val delegates by mttyd.delegates.collectAsState()
-        val subagents = remember(items, delegates) { sessionSubagents(items, delegates) }
+        val done = settled(items)
+        val subagents = remember(done, delegates) { sessionSubagents(done, delegates) }
         val helpers = remember(subagents, session?.window) { Helpers(session?.window, subagents) }
         val workingSubagents = remember(subagents) { subagents.count { it.working } }
         var subagentsOpen by remember(name) { mutableStateOf(false) }
@@ -237,7 +238,7 @@ fun UiChat(
             kotlinx.coroutines.delay((at - System.currentTimeMillis()).coerceAtLeast(0L))
             longTick++
         }
-        val shells = remember(items, session, longTick) { backgroundTasks(items, session) }
+        val shells = remember(done, session, longTick) { backgroundTasks(done, session) }
         var serversOpen by remember { mutableStateOf(false) }
         val serversContext = androidx.compose.ui.platform.LocalContext.current
         // The top: the sessions button, the title in a glass capsule, the buttons. The terminal draws the same bar (UiSessionTop).

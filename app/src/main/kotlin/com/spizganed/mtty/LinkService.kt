@@ -58,6 +58,7 @@ class LinkService : Service() {
         }
         if (shown == null) { stopSelf(); return START_NOT_STICKY }
         running = true
+        (application as App).wake()
         if (lock == null) {
             val wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mtty:agents").apply { setReferenceCounted(false) }
             lock = wake
@@ -132,6 +133,7 @@ class LinkService : Service() {
         fun quit(app: App) {
             if (!quitting.compareAndSet(false, true)) return
             running = false
+            app.sleepUntilOpened()
             android.os.Handler(app.mainLooper).post {
                 runCatching { app.getSystemService(android.app.ActivityManager::class.java).appTasks.forEach { it.finishAndRemoveTask() } }
                     .onFailure { Logs.w("Quit", "close the windows", it) }

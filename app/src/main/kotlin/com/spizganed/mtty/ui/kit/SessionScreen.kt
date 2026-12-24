@@ -1,4 +1,5 @@
 package com.spizganed.mtty.ui.kit
+import kotlinx.coroutines.sync.withLock
 import com.spizganed.mtty.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
@@ -153,21 +154,22 @@ private fun SessionInputEffects(link: Mttyd, window: SessionWindow) {
     val wanted by link.wanted.collectAsState()
     val target by rememberUpdatedState(wanted?.let(window::of))
     // A file goes to the chat that it was picked in ([uploadTo]), also when another one is open by now.
+    // Two bubbles of one chat share the link and the message box: one of them takes each file and each text, the other waits for its turn.
     LaunchedEffect(link) {
-        link.events.collect { e ->
+        link.uploadsTaken.withLock { link.events.collect { e ->
             if (e is Event.Uploaded) (if (e.to == null) target else e.to.takeIf { it.startsWith(UPLOAD_CHAT) }?.let { window.of(it.removePrefix(UPLOAD_CHAT)) })?.let {
                 it.attachments.add(e.path)
                 it.uploading = maxOf(0, it.uploading - 1)
             }
-        }
+        } }
     }
     LaunchedEffect(link) {
-        link.backToBox.collect { q ->
+        link.backToBoxTaken.withLock { link.backToBox.collect { q ->
             target?.let { s ->
                 if (q.words.isNotBlank()) s.draft = joinDraft(s.draft, q.words)
                 s.attachments += q.files.filter { it !in s.attachments }
             }
-        }
+        } }
     }
     // A Stop that came before the turn ran gives the prompt back. Claude Code puts it in its input box; the app moves the
     // text from its bubble to the chat box, so the user can edit it there. A text in the box stays: the prompt goes after it.

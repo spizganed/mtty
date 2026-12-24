@@ -570,6 +570,11 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     private val imageMtimes = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val pics = PicBudget(PIC_COUNT, PIC_BYTES)
 
+    /** How many places on screen show each picture now: such a picture stays, also over the budget. Else the pictures of one screen drop each other for ever. */
+    private val onScreen = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    fun showPic(key: String) { onScreen.merge(key, 1, Int::plus) }
+    fun hidePic(key: String) { onScreen.computeIfPresent(key) { _, n -> (n - 1).takeIf { it > 0 } } }
+
     /** A decoded picture (or its error) came: it goes into [images], and the oldest pictures over the budget go out. */
     private fun putPic(src: String, pic: Pic, bytes: Long, mtime: Long? = null) {
         val old = images[src]
@@ -578,7 +583,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         images[src] = pic
         if (pic is Pic.Ready) {
             if (mtime != null) imageMtimes[src] = mtime else imageMtimes.remove(src)
-            pics.put(src, bytes).forEach { images.remove(it); imageMtimes.remove(it); fullSrcs.remove(it) }
+            pics.put(src, bytes, onScreen.keys).forEach { images.remove(it); imageMtimes.remove(it); fullSrcs.remove(it) }
         } else {
             pics.remove(src)
             imageMtimes.remove(src)
@@ -1380,6 +1385,10 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         return if (name == u.model) u else u.copy(model = name)
     }
 
+    /** Held by the one window that reads the uploads and the texts that come back: two bubbles can share this link. */
+    val uploadsTaken = kotlinx.coroutines.sync.Mutex()
+    val backToBoxTaken = kotlinx.coroutines.sync.Mutex()
+
     /** A queued message that the user took back: the chat box of the open chat adds its text and files. */
     val backToBox = kotlinx.coroutines.flow.MutableSharedFlow<Queued>(extraBufferCapacity = 4)
 
@@ -1619,8 +1628,8 @@ internal class PicBudget(private val maxCount: Int, private val maxBytes: Long) 
     private val sizes = LinkedHashMap<String, Long>(16, 0.75f, true)
     private var total = 0L
 
-    /** Adds [src] or uses it again. Gives back the sources to drop, oldest first; never [src] itself. */
-    fun put(src: String, bytes: Long): List<String> {
+    /** Adds [src] or uses it again. Gives back the sources to drop, oldest first; never [src] itself or one of [keep]. */
+    fun put(src: String, bytes: Long, keep: Set<String> = emptySet()): List<String> {
         sizes.remove(src)?.let { total -= it }
         sizes[src] = bytes
         total += bytes
@@ -1628,7 +1637,7 @@ internal class PicBudget(private val maxCount: Int, private val maxBytes: Long) 
         val it = sizes.entries.iterator()
         while ((sizes.size > maxCount || total > maxBytes) && it.hasNext()) {
             val e = it.next()
-            if (e.key == src) continue
+            if (e.key == src || e.key in keep) continue
             total -= e.value
             drop += e.key
             it.remove()
@@ -1673,6 +1682,7 @@ internal fun rememberPic(mttyd: Mttyd, src: String, full: Boolean = false): Pic 
     // The chat of the first show: while a chat slides out, the link follows the next one already.
     val key = androidx.compose.runtime.remember(src) { picKey(src, mttyd.wanted.value) }
     val pic = mttyd.images[key]
+    androidx.compose.runtime.DisposableEffect(mttyd, key) { mttyd.showPic(key); onDispose { mttyd.hidePic(key) } }
     // Asks when the picture is not in memory; else marks it as used now, so the budget drops another one first.
     androidx.compose.runtime.LaunchedEffect(key, pic == null, full && (pic as? Pic.Ready)?.full == false) { if (full) mttyd.fullImage(key) else mttyd.image(key) }
     // The agent can name a picture before it is written: ask again a few times.

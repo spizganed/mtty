@@ -268,6 +268,7 @@ class MainActivity : ComponentActivity() {
         this.term = term
         val hidden = HiddenModels(prefs)
         val launch = LaunchPrefs(prefs)
+        app.wake()
         if (savedInstanceState == null && Backup.unfinished(this)) wantSettings = Backup.PAGE
         // An activity that Android made again has done its intent already: it must not jump to that chat, or share, a second time.
         if (savedInstanceState == null) openFrom(intent)

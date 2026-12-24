@@ -1,4 +1,5 @@
 package com.spizganed.mtty
+import kotlinx.coroutines.flow.first
 import com.spizganed.mtty.ui.kit.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
@@ -127,6 +128,13 @@ class App : Application() {
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) android.os.Handler(mainLooper).post { mttyd.dropImages() }
     }
 
+    /** False from Quit until the user (the app, a widget button) or a schedule starts mtty again: Android makes this process also for a widget update, and nothing may run then. */
+    private val awake by lazy { kotlinx.coroutines.flow.MutableStateFlow(!getSharedPreferences("mtty", MODE_PRIVATE).getBoolean(QUIT, false)) }
+    fun wake() { if (!awake.value) { getSharedPreferences("mtty", MODE_PRIVATE).edit().remove(QUIT).apply(); awake.value = true } }
+    /** Call before the process ends: it writes at once. */
+    @android.annotation.SuppressLint("ApplySharedPref")
+    fun sleepUntilOpened() { getSharedPreferences("mtty", MODE_PRIVATE).edit().putBoolean(QUIT, true).commit() }
+
     override fun onCreate() {
         super.onCreate()
         // First: a crash from here on leaves a report (Crashes).
@@ -149,7 +157,7 @@ class App : Application() {
         // The services of services.toml: the file is watched, and the entries that ask for it start now.
         // Wi-Fi only for sync: it must know the network before the services start.
         syncNetwork.install()
-        scope.launch(kotlinx.coroutines.Dispatchers.IO) { services.watch() }
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { awake.first { it }; services.watch() }
         // The module Sound: while its service runs, the app plays its pipe.
         scope.launch {
             services.states.map { it["sound"] == SvcState.Running }.distinctUntilChanged().collectLatest { on ->
@@ -170,6 +178,7 @@ class App : Application() {
         // when its process ended, else after 10 s with no link. startMttyd does nothing while a mttyd still holds the port:
         // after 30 s with no link a mttyd that holds the port but does not answer (a hung event loop) is stopped first.
         scope.launch {
+            awake.first { it }
             mttyd.connected.collectLatest { up ->
                 if (up) {
                     val mins = getSharedPreferences("mtty", MODE_PRIVATE).getInt("subagent_perm_timeout_mins", 0)
@@ -214,6 +223,8 @@ class App : Application() {
 }
 
 /** The name of the agent of a harness, for people: "Claude Code", "Codex", "OpenCode", "Oh My Pi", "pi", "Shell". */
+private const val QUIT = "quit"
+
 fun agentName(harness: String?): String = when (brandOfHarness(harness ?: "") ?: harness) {
     "claudecode" -> "Claude Code"
     "openrouter" -> "Claude"

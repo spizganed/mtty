@@ -108,14 +108,16 @@ internal fun UiChatRows(
     val list = state.uiScroll.list
     // Compact tool steps (Settings, Look): a run of two or more tool calls in a row shows as one capsule.
     val compact = AppTheme.toolSteps == ToolSteps.Compact
-    val runs = remember(items, compact) { toolRuns(items, compact) }
+    // The live text changes several times a second and is always last: what reads the whole chat looks at the finished rows only.
+    val settled = settled(items)
+    val runs = remember(settled, compact) { toolRuns(settled, compact) }
     // Images sent one after another show in one row. The first image of a run holds the whole run. The transcript puts the
     // images of a message right before its line: that run shows with the message, under its bubble ([bubbleImages]), not as a row.
-    val (imageRuns, bubbleImages) = remember(items) {
+    val (imageRuns, bubbleImages) = remember(settled) {
         val runs = mutableMapOf<String, List<String>>()
         val inBubble = mutableMapOf<String, List<String>>()
         var first: String? = null
-        for (item in items) {
+        for (item in settled) {
             if (item is ChatItem.Image) { val f = first ?: item.key.also { first = it }; runs[f] = runs[f].orEmpty() + item.src; continue }
             val f = first
             if (item is ChatItem.User && f != null) inBubble[item.key] = runs.remove(f).orEmpty()
@@ -126,10 +128,10 @@ internal fun UiChatRows(
     // A quick reaction of the agent ("[react: 👍]") sits on the bubble of the message it answers, as in a messenger: the key of
     // that message to the emoji. The reaction gets no row of its own. Thinking steps and tool calls may sit between the message and the reaction.
     // The agent also answers a system line (a background task that ended) with no message of yours: the reaction goes on that line.
-    val reactions = remember(items) {
+    val reactions = remember(settled) {
         val out = mutableMapOf<String, String>()
         var last: ChatItem? = null
-        for (item in items) when {
+        for (item in settled) when {
             item is ChatItem.User || item is ChatItem.Notice -> last = item
             item is ChatItem.Reply && item.id != "live" -> {
                 val r = splitReaction(item.text).first
@@ -142,12 +144,12 @@ internal fun UiChatRows(
         out
     }
     // The call that an approval holds back: it waits, it does not run.
-    val lastTool = remember(items, runs) { items.lastOrNull { it is ChatItem.Tool && it.result == null }?.let { t -> runs.entries.firstOrNull { e -> e.value.any { it.key == t.key } }?.key ?: t.key } }
+    val lastTool = remember(settled, runs) { settled.lastOrNull { it is ChatItem.Tool && it.result == null }?.let { t -> runs.entries.firstOrNull { e -> e.value.any { it.key == t.key } }?.key ?: t.key } }
     // The newest finished step of each service: its buttons show under it.
-    val serviceSteps = remember(items) {
-        items.filterIsInstance<ChatItem.Tool>().filter { !toolRunning(it) }.mapNotNull { t -> serviceStep(t)?.let { it.second to t.key } }.toMap().entries.associate { (id, key) -> key to id }
+    val serviceSteps = remember(settled) {
+        settled.filterIsInstance<ChatItem.Tool>().filter { !toolRunning(it) }.mapNotNull { t -> serviceStep(t)?.let { it.second to t.key } }.toMap().entries.associate { (id, key) -> key to id }
     }
-    val changes = remember(items, busy) { turnChanges(items, busy) }
+    val changes = remember(settled, busy) { turnChanges(settled, busy) }
     // Read once for the list, not in each row: the queued message of each pending bubble.
     val queue by mttyd.queue.collectAsState()
     val queuedFor = remember(queue, items) {
@@ -169,7 +171,11 @@ internal fun UiChatRows(
     LaunchedEffect(list) {
         var dragged = false
         launch { list.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) { dragged = true; pinned = false } } }
-        snapshotFlow { list.isScrollInProgress }.collect { moving -> if (!moving && dragged) { dragged = false; pinned = !list.canScrollForward } }
+        snapshotFlow { list.isScrollInProgress }.collect { moving -> if (moving) return@collect
+            if (dragged) { dragged = false; pinned = !list.canScrollForward }
+            // A mouse wheel or TalkBack scrolls with no drag. The app itself only scrolls towards the end.
+            else if (list.lastScrolledBackward && list.canScrollForward) pinned = false
+        }
     }
     // The end of the chat is on screen: what this chat sent to the shade goes.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -607,3 +613,14 @@ internal fun UiImageRow(srcs: List<String>, mttyd: Mttyd, start: Boolean = false
 /** Ours: a single picture in the chat is this share of the chat width; its loading box is this shape (width / height). */
 private const val SINGLE_IMAGE_FRACTION = 0.7f
 private const val SINGLE_IMAGE_ASPECT = 4f / 3f
+
+/** The chat without the text that streams now. The same list as before while only that text changes, so what is worked out from it stays. */
+@Composable
+internal fun settled(items: List<ChatItem>): List<ChatItem> {
+    val memory = remember { arrayOf<List<ChatItem>>(emptyList()) }
+    return remember(items) {
+        val now = items.filter { it.id != "live" && it.id != "live-think" }
+        val old = memory[0]
+        if (now.size == old.size && now.indices.all { now[it] === old[it] }) old else now.also { memory[0] = it }
+    }
+}

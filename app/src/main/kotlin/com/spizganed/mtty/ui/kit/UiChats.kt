@@ -51,10 +51,10 @@ import androidx.compose.ui.unit.dp
 private val CONTINUE_AGENTS = listOf("claude", "opencode", "pi", "pimono", "codex", "hermes", "antigravity", "cursor", "grok", "deepseek")
 
 /**
- * The one list of chats, in the menu drawer ([SessionsDrawer]): the pinned chats, the open chats, then the chats that sleep, by
- * project. A chat that is open shows only once. [query] filters all of them by title, folder and agent; "codex: text" keeps one
+ * The one list of chats, in the menu drawer ([SessionsDrawer]): the pinned chats, the open chats, then the chats that sleep,
+ * newest first. A chat that is open shows only once. [query] filters all of them by title, folder and agent; "codex: text" keeps one
  * agent; 2 or more letters also ask mttyd for chats whose messages hold the text.
- * A tap opens or wakes a chat ([close] closes the drawer first). A hold opens its menu. The + of a project starts a chat in it.
+ * A tap opens or wakes a chat ([close] closes the drawer first). A hold opens its menu.
  * No row swipes: a drag across moves the drawer. [top] scrolls with the list, over the chats.
  */
 @Composable
@@ -65,10 +65,9 @@ internal fun ChatList(
     val p = uiPaletteOf()
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as App
     val history by mttyd.history.collectAsState()
-    val projects by mttyd.projects.collectAsState()
     val agents by mttyd.agentSetup.agents.collectAsState()
     val pins by app.pins.keys.collectAsState()
-    LaunchedEffect(Unit) { mttyd.send("history"); mttyd.send("projects") }
+    LaunchedEffect(Unit) { mttyd.send("history") }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var menuOf by remember { mutableStateOf<String?>(null) }
     // The open chat whose sleep button waits for the second tap.
@@ -82,8 +81,8 @@ internal fun ChatList(
     // The name too: a chat with no title shows its name in the row.
     fun hit(s: Session) = cq.agentOk(s.window) && (cq.text.isEmpty() ||
         listOf(s.title, s.name, s.path, agentLabel(s.window)).any { it.contains(cq.text, ignoreCase = true) })
-    // The project sections that show all their earlier chats, and how many search results show before "Show More".
-    var expanded by remember { mutableStateOf(setOf<String>()) }
+    // All earlier chats show, and how many search results show before "Show More".
+    var all by remember { mutableStateOf(false) }
     var limit by remember(q) { mutableStateOf(HISTORY_PAGE) }
     // The chats that need you come first. A pinned one shows in Pinned.
     val live = remember(sessions, cq, unread) { activeOrder(sessions.filter(::hit), unread) }
@@ -128,8 +127,7 @@ internal fun ChatList(
         items(shown, key = { "live-${it.name}" }) { row(it, false, uiItem()) }
         if (sessions.isEmpty() && history?.isEmpty() == true && q.isEmpty()) item(key = "none") { UiNote("No chats yet. Start one below.") }
         historyItems(search, history, cq.text, limit, p, onMore = { limit += HISTORY_PAGE }, onResume = wake, onHold = { held = it }, pinned = pins, openHits = live.isNotEmpty(),
-            expanded = expanded, onExpand = { g -> expanded = if (g in expanded) expanded - g else expanded + g },
-            onNew = { g -> projectNamed(projects, g)?.let { pr -> nav?.let { n -> { close(); n.newChat(pr.path) } } } })
+            all = all, onAll = { all = !all })
     }
     // The actions of an earlier chat (a hold on its row).
     held?.let { e ->
@@ -141,6 +139,7 @@ internal fun ChatList(
                     UiRow("Open", icon = Icons.Rounded.PlayArrow, copy = false) { held = null; wake(e) }
                     UiRow(if (e.id in pins) "Unpin" else "Pin", icon = Icons.Rounded.PushPin, copy = false) { held = null; app.pins.toggle(e.id) }
                     if (installed.any { it != e.harness }) UiRow("Continue with another agent", icon = Icons.AutoMirrored.Rounded.ArrowForward, copy = false) { held = null; continueOf = e }
+                    if (nav != null) UiRow("New Chat Here", icon = Icons.Rounded.Add, copy = false) { held = null; close(); nav.newChat(e.cwd) }
                     UiRow("Copy Path", icon = Icons.Rounded.ContentCopy, copy = false) { held = null; clipboard.setText(androidx.compose.ui.text.AnnotatedString(e.cwd)) }
                     UiRow("Hide from the List", icon = Icons.Rounded.DeleteOutline, destructive = true) { held = null; mttyd.send("history-hide", "id" to e.id) }
                 }

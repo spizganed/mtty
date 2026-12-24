@@ -148,18 +148,12 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
 @Composable
 private fun ToolBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, p: UiTokens.Palette, running: Boolean = false) {
     val turns = icon == Icons.Rounded.HourglassTop
-    val move = if (running && !Motion.reduced()) androidx.compose.animation.core.rememberInfiniteTransition(label = "toolIcon").animateFloat(
-        0f, if (turns) 360f else 1f,
-        if (turns) androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.keyframes {
-            durationMillis = Motion.PULSE * 4
-            0f at Motion.PULSE; 180f at Motion.PULSE * 2; 180f at Motion.PULSE * 3
-        }) else androidx.compose.animation.core.infiniteRepeatable(
-            androidx.compose.animation.core.tween(Motion.PULSE), androidx.compose.animation.core.RepeatMode.Reverse,
-        ), label = "toolMove",
-    ) else null
+    val clock = if (running && !Motion.reduced()) rememberMarkClock(true, Motion.PULSE * if (turns) 4 else 2) else null
     Box(
         Modifier.size(UiTokens.toolBadge).graphicsLayer {
-            val v = move?.value ?: return@graphicsLayer
+            val t = clock?.value ?: return@graphicsLayer
+            // The hourglass: rest, half a turn, rest, half a turn. The others: up and back.
+            val v = if (turns) { val q = t * 4; when { q < 1 -> 0f; q < 2 -> 180f * (q - 1); q < 3 -> 180f; else -> 180f * (q - 2) } } else 0.5f - 0.5f * kotlin.math.cos(t * 2 * Math.PI.toFloat())
             if (turns) rotationZ = v else { alpha = 1f - 0.5f * v; scaleX = 1f - 0.12f * v; scaleY = scaleX }
         }, contentAlignment = Alignment.Center,
     ) {
@@ -311,7 +305,7 @@ internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette) {
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
         ) {
             Text(if (changes.size == 1) "${changes[0].name} changed" else "${changes.size} files changed", Modifier.weight(1f), style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            ChangeCount(changes.sumOf { it.added }, changes.sumOf { it.removed }, p)
+            ChangeCount(changes.sumOf { it.added }, changes.sumOf { it.removed }, p, cut = changes.any { it.cut })
             UiSwapText(if (open) "Hide" else "View", UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), p.accentText)
         }
         if (open) changes.forEach { c ->
@@ -322,7 +316,7 @@ internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette) {
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
             ) {
                 Text(c.name, Modifier.weight(1f), style = UiTokens.subhead, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                ChangeCount(c.added, c.removed, p)
+                ChangeCount(c.added, c.removed, p, cut = c.cut)
             }
             if (diff) Column(Modifier.padding(horizontal = UiTokens.gap).padding(bottom = UiTokens.gap)) { c.edits.forEach { (a, b) -> EditDiff(a, b, c.path) } }
         }
@@ -330,8 +324,8 @@ internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette) {
 }
 
 @Composable
-private fun ChangeCount(added: Int, removed: Int, p: UiTokens.Palette) {
-    if (added > 0) Text("+$added", style = UiTokens.footnote, color = p.green)
+private fun ChangeCount(added: Int, removed: Int, p: UiTokens.Palette, cut: Boolean = false) {
+    if (added > 0) Text("+$added" + if (cut) " or more" else "", style = UiTokens.footnote, color = p.green)
     if (removed > 0) Text("−$removed", style = UiTokens.footnote, color = MaterialTheme.colorScheme.error)
 }
 

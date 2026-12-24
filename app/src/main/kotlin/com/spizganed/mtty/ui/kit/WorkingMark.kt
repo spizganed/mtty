@@ -9,10 +9,6 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.Canvas
@@ -345,9 +341,7 @@ private fun DrawScope.drawTokenWave(t: Float, accent: Color, rail: Color, rim: C
 fun ToolHammerMark(size: Dp, modifier: Modifier = Modifier) {
     val p = uiPaletteOf()
     val reduced = Motion.reduced()
-    val swing = if (reduced) null else rememberInfiniteTransition(label = "hammer").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(680, easing = LinearEasing)), label = "hammerSwing",
-    )
+    val swing = if (reduced) null else rememberMarkClock(true, 680)
     Canvas(modifier.size(size).semantics { contentDescription = "Running tool" }) {
         val s = swing?.value ?: 0.5f
         // Quick wind-up, crisp tap down.
@@ -422,9 +416,7 @@ fun AnimatedErrorXMark(size: Dp, color: Color, modifier: Modifier = Modifier, an
 @Composable
 fun DownloadArrowMark(size: Dp, color: Color, modifier: Modifier = Modifier) {
     val reduced = Motion.reduced()
-    val bob = if (reduced) null else rememberInfiniteTransition(label = "dl").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "dlBob",
-    )
+    val bob = if (reduced) null else rememberMarkClock(true, 900)
     Canvas(modifier.size(size).semantics { contentDescription = "Downloading" }) {
         val v = bob?.value ?: 0.5f
         val dy = sin(v * 2f * PI.toFloat()) * this.size.height * 0.10f
@@ -510,8 +502,9 @@ private fun DrawScope.drawAttentionLattice(
     drawCircle(rim, hr * 0.55f, pulse)
 }
 
+/** The clock of every moving mark: 0 to 1 in [loopMs], at 30 fps, and it stands still while the app is not resumed. Marks sit under the blur, so each step can cost a blur. */
 @Composable
-private fun rememberMarkClock(run: Boolean): androidx.compose.runtime.MutableFloatState {
+internal fun rememberMarkClock(run: Boolean, loopMs: Int = MARK_LOOP_MS): androidx.compose.runtime.MutableFloatState {
     val clock = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.LaunchedEffect(run, owner) {
@@ -524,7 +517,7 @@ private fun rememberMarkClock(run: Boolean): androidx.compose.runtime.MutableFlo
                     val dt = (now - last) / 1_000_000L
                     if (dt >= MARK_FRAME_MS) {
                         last = now
-                        clock.floatValue = (clock.floatValue + dt.toFloat() / MARK_LOOP_MS) % 1f
+                        clock.floatValue = (clock.floatValue + dt.toFloat() / loopMs) % 1f
                     }
                 }
             }
@@ -614,14 +607,12 @@ private fun pose(seeds: FloatArray, t: Float, out: FloatArray) {
 @Composable
 fun ShimmerText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
     val p = uiPaletteOf()
-    val sweep = if (Motion.reduced()) null else rememberInfiniteTransition(label = "shimmer").animateFloat(
-        -1f, 2f, infiniteRepeatable(tween(SHIMMER_MS, easing = LinearEasing)), label = "shimmerAt",
-    )
+    val sweep = if (Motion.reduced()) null else rememberMarkClock(true, SHIMMER_MS)
     Text(
         text,
         modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
             drawContent()
-            val at = sweep?.value ?: return@drawWithContent
+            val at = -1f + 3f * (sweep?.value ?: return@drawWithContent)
             val w = size.width
             val band = w * SHIMMER_BAND
             drawRect(

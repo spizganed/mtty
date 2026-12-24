@@ -54,28 +54,14 @@ import androidx.compose.ui.unit.dp
 internal class HistorySearch(val matches: List<HistoryEntry>, val inText: List<SearchHit>, val more: Boolean) {
     private var cachedPins: Set<String>? = null
     private var cachedRows: List<HistoryEntry> = emptyList()
-    private var cachedGroups: HistoryGroups? = null
 
     /** The matches without the [pinned] chats, newest first (running elsewhere first). Sorted once for each search result and pin set, not for each recomposition. */
     fun byTime(pinned: Set<String>): List<HistoryEntry> {
-        if (cachedPins != pinned) { cachedPins = pinned; cachedRows = matches.filter { it.id !in pinned }.sortedWith(compareByDescending<HistoryEntry> { it.external }.thenByDescending { it.modified }); cachedGroups = null }
+        if (cachedPins != pinned) { cachedPins = pinned; cachedRows = matches.filter { it.id !in pinned }.sortedWith(compareByDescending<HistoryEntry> { it.external }.thenByDescending { it.modified }) }
         return cachedRows
     }
 
-    /** The project sections for [pinned], built once for each search result and pin set. */
-    fun groups(pinned: Set<String>): HistoryGroups {
-        val rows = byTime(pinned)
-        return cachedGroups ?: run {
-            val earlier = rows.filter { !it.external }
-            val first = chatGroups(earlier, emptyList(), phoneLast = false).take(GROUP_PREVIEW)
-            HistoryGroups(rows.filter { it.external }, earlier, earlier.groupBy { chatGroup(it.project) }, first, first + chatGroups(earlier, emptyList()).filter { it !in first })
-                .also { cachedGroups = it }
-        }
-    }
 }
-
-/** The project sections of the chat list: [first] show at once, [all] after "More Projects". [byGroup] keeps each list newest first. */
-internal class HistoryGroups(val running: List<HistoryEntry>, val earlier: List<HistoryEntry>, val byGroup: Map<String, List<HistoryEntry>>, val first: List<String>, val all: List<String>)
 
 /** The agents that a search can name ([chatQuery]). */
 private val QUERY_AGENTS = listOf("claude", "opencode", "pi", "pimono", "codex", "hermes", "antigravity", "cursor", "grok", "deepseek", "shell")
@@ -117,9 +103,6 @@ internal fun rememberHistorySearch(mttyd: Mttyd, list: List<HistoryEntry>?, quer
 
 /** Ours: the earlier chats the chat list shows before "Show More", and how many more each tap adds. */
 internal const val HISTORY_PAGE = 40
-/** The group of the chats whose folder is no project (home, /tmp, a folder that is gone): "Linux System". */
-internal const val PHONE_GROUP = ""
-
 /** The folder of an earlier chat as a chip and a detail line show it: the last part of its path. */
 internal fun historyFolder(cwd: String) = cwd.substringAfterLast('/').ifEmpty { "root" }
 
@@ -148,54 +131,30 @@ internal fun historyTime(at: Long, now: Long, zone: java.time.ZoneId = java.time
     return t.format(java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.ENGLISH))
 }
 
-/** The group of a chat for the project tabs of the chat list: its project, or [PHONE_GROUP]. */
-internal fun chatGroup(project: String?) = project ?: PHONE_GROUP
-
-/** The label of a project tab. */
-internal fun groupLabel(group: String) = if (group == PHONE_GROUP) "Linux System" else group
-
 /**
- * The project sections of the chat list: the project with the newest chat first (an open chat counts as now), "Linux System"
- * last ([phoneLast]) or in its place by its newest chat.
- * [open]: the projects of the open chats.
- */
-internal fun chatGroups(list: List<HistoryEntry>, open: List<String?>, phoneLast: Boolean = true): List<String> {
-    val newest = HashMap<String, Long>()
-    list.filter { !it.external }.forEach { e -> val g = chatGroup(e.project); newest[g] = maxOf(newest[g] ?: 0L, e.modified) }
-    open.forEach { newest[chatGroup(it)] = Long.MAX_VALUE }
-    if (!phoneLast) return newest.keys.sortedByDescending { newest[it] }
-    val projects = newest.keys.filter { it != PHONE_GROUP }.sortedByDescending { newest[it] }
-    return if (PHONE_GROUP in newest) projects + PHONE_GROUP else projects
-}
-
-/**
- * The folder part of a row detail: the last part of [cwd]. In the tab of its own project ([group]) a chat in the project
- * folder itself leaves it out; a chat in a folder under the project shows that folder.
- */
-internal fun folderDetail(cwd: String, project: String?, group: String?): String? {
-    val f = historyFolder(cwd)
-    return if (group != null && group != PHONE_GROUP && f == project) null else f
-}
-
-/**
- * The earlier chats in the Chats list. The chats that run outside mtty come first ("Running outside mtty").
- * With no search: one section for each project ([chatGroups]: newest first, "Linux System" last), with its [GROUP_CHATS] newest
- * chats and a row that shows all of them in place ([expanded], [onExpand]). Only the [GROUP_PREVIEW] newest projects show;
- * a last row shows the others.
- * With a search: one list by time, in a section for each day range ([historySection]); it shows [limit] chats and a
- * "Show More" row. Then the chats whose messages hold the text. A tap resumes a chat (it opens when its session shows up).
- * [onNew]: the action of the + at a project header (a new chat in it), or null for no +.
- * [openHits]: an open chat on the page matches the search, so "No chat matches" does not show.
+ * The earlier chats, newest first in one flat list (the user asked: no project sections). The chats that run outside mtty come first.
+ * With no search: the [EARLIER] newest, then one row that shows all ([all], [onAll]).
+ * With a search: by time, in a section for each day range ([historySection]); it shows [limit] chats and a "Show More" row. Then the
+ * chats whose messages hold the text. A tap wakes a chat (it opens when its session shows up).
+ * [openHits]: an open chat matches the search, so "No chat matches" does not show.
  */
 internal fun LazyListScope.historyItems(
     s: HistorySearch, list: List<HistoryEntry>?, q: String, limit: Int, p: UiTokens.Palette,
     onMore: () -> Unit, onResume: (HistoryEntry) -> Unit, onHold: (HistoryEntry) -> Unit, pinned: Set<String> = emptySet(),
-    openHits: Boolean = false, expanded: Set<String> = emptySet(), onExpand: (String) -> Unit = {}, onNew: (String) -> (() -> Unit)? = { null },
+    openHits: Boolean = false, all: Boolean = false, onAll: () -> Unit = {},
 ) {
     if (list == null) item(key = "h-loading") { UiSkeletonRows() }
     else if (s.matches.isEmpty() && s.inText.isEmpty() && q.isNotEmpty() && !openHits) item(key = "h-none") { UiNote(if (q.length >= 2) "No chat matches \"$q\"." else "No chat matches.") }
     val now = System.currentTimeMillis()
-    if (q.isEmpty()) { groupedHistory(s.groups(pinned), p, now, expanded, onExpand, onResume, onHold, onNew); return }
+    if (q.isEmpty()) {
+        val (running, earlier) = s.byTime(pinned).partition { it.external }
+        if (running.isNotEmpty()) item(key = "s-running") { HistoryHeader(p, "Running outside mtty") }
+        itemsIndexed(running, key = { _, e -> "${e.harness}:${e.id}" }) { _, e -> HistoryRow(e, "Running", p, onResume, onHold) }
+        if (earlier.isNotEmpty()) item(key = "s-history") { ChatsHeader("Earlier", quiet = true, modifier = uiItem()) }
+        itemsIndexed(if (all) earlier else earlier.take(EARLIER), key = { _, e -> "${e.harness}:${e.id}" }) { _, e -> HistoryRow(e, groupTime(e.modified, now), p, onResume, onHold) }
+        if (earlier.size > EARLIER) item(key = "h-all") { MoreRow(if (all) "Show less" else "Show all ${earlier.size}", all, uiItem(), onAll) }
+        return
+    }
     // A pinned chat shows in Pinned on top, not here.
     val rows = s.byTime(pinned)
     val shown = rows.take(limit)
@@ -203,7 +162,7 @@ internal fun LazyListScope.historyItems(
     sections.forEach { (title, rowsOf) ->
         item(key = "s-$title") { HistoryHeader(p, title) }
         itemsIndexed(rowsOf, key = { _, e -> "${e.harness}:${e.id}" }) { _, e ->
-            HistoryRow(e, null, historyTime(e.modified, now), p, onResume, onHold)
+            HistoryRow(e, historyTime(e.modified, now), p, onResume, onHold)
         }
     }
     if (rows.size > shown.size) item(key = "h-more") {
@@ -224,52 +183,8 @@ internal fun LazyListScope.historyItems(
     }
 }
 
-/** Ours: the project sections before "More Projects". */
-internal const val GROUP_PREVIEW = 3
-/** The chats that a project section shows before its "Show All" row (the user: 2 are enough). */
-internal const val GROUP_CHATS = 2
-
-/** The earlier chats, by project: a header, the [GROUP_CHATS] newest chats, and a row that shows or hides the rest. */
-private fun LazyListScope.groupedHistory(
-    hg: HistoryGroups, p: UiTokens.Palette, now: Long, expanded: Set<String>, onExpand: (String) -> Unit,
-    onResume: (HistoryEntry) -> Unit, onHold: (HistoryEntry) -> Unit, onNew: (String) -> (() -> Unit)?,
-) {
-    val running = hg.running
-    if (running.isNotEmpty()) {
-        item(key = "s-running") { HistoryHeader(p, "Running outside mtty") }
-        itemsIndexed(running, key = { _, e -> "${e.harness}:${e.id}" }) { _, e -> HistoryRow(e, null, "Running", p, onResume, onHold) }
-    }
-    val earlier = hg.earlier
-    val first = hg.first
-    val groups = hg.all
-    val allGroups = MORE_GROUPS in expanded
-    if (earlier.isNotEmpty()) item(key = "s-history") { ChatsHeader("Earlier", quiet = true, modifier = uiItem()) }
-    (if (allGroups) groups else first).forEach { g ->
-        val chats = hg.byGroup[g].orEmpty()
-        val open = g in expanded
-        item(key = "g-$g") {
-            val projects by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).mttyd.projects.collectAsState()
-            Box(uiItem()) {
-                HistoryHeader(
-                    p,
-                    groupLabel(g),
-                    projectIconOf(projects, g.takeIf { it != PHONE_GROUP }),
-                    vector = Icons.Rounded.Terminal.takeIf { g == PHONE_GROUP },
-                    onNew = onNew(g),
-                )
-            }
-        }
-        itemsIndexed(if (open) chats else chats.take(GROUP_CHATS), key = { _, e -> "${e.harness}:${e.id}" }) { _, e ->
-            HistoryRow(e, g, groupTime(e.modified, now), p, onResume, onHold)
-        }
-        if (chats.size > GROUP_CHATS) item(key = "g-more-$g") {
-            MoreRow(if (open) "Show less" else "Show all ${chats.size}", open, uiItem()) { onExpand(g) }
-        }
-    }
-    if (groups.size > GROUP_PREVIEW) item(key = "g-more-groups") {
-        MoreRow(if (allGroups) "Show fewer projects" else "Show ${groups.size - GROUP_PREVIEW} more projects", allGroups, uiItem()) { onExpand(MORE_GROUPS) }
-    }
-}
+/** Ours: the earlier chats before "Show all". */
+internal const val EARLIER = 15
 
 /** The row that shows or hides the rest of a section: as quiet as the chats over it, with a small arrow in the place of their mark. */
 @Composable
@@ -286,41 +201,25 @@ private fun MoreRow(text: String, open: Boolean, modifier: Modifier, onClick: ()
     }
 }
 
-/** The key in the expanded set of the chat list for "show every project section". */
-internal const val MORE_GROUPS = "\u0000more"
-
-/** The time of a row in a project section, which has no day headers: the hour today, "Yesterday", then as [historyTime]. */
+/** The time of a row in a list with no day headers: the hour today, "Yesterday", then as [historyTime]. */
 internal fun groupTime(at: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
     val days = java.time.temporal.ChronoUnit.DAYS.between(java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate(), java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate())
     return if (days == 1L) "Yesterday" else historyTime(at, now, zone)
 }
 
-/** One earlier chat. [group]: the project section it shows in (its folder shows only when it adds something), null in a search. */
+/** One earlier chat, with its folder and its time. */
 @Composable
 private fun androidx.compose.foundation.lazy.LazyItemScope.HistoryRow(
-    e: HistoryEntry, group: String?, time: String, p: UiTokens.Palette, onResume: (HistoryEntry) -> Unit, onHold: (HistoryEntry) -> Unit,
+    e: HistoryEntry, time: String, p: UiTokens.Palette, onResume: (HistoryEntry) -> Unit, onHold: (HistoryEntry) -> Unit,
 ) {
     // A run that never ran a turn says so in red; a tap opens it read only (T-29).
     PastChatRow(
-        e.harness, e.title, listOfNotNull(folderDetail(e.cwd, e.project, group), if (e.failed != null) "Failed" else time).joinToString(" · "), uiItem(),
+        e.harness, e.title, "${historyFolder(e.cwd)} · ${if (e.failed != null) "Failed" else time}", uiItem(),
         noteColor = if (e.failed != null) MaterialTheme.colorScheme.error else null, onLongClick = { onHold(e) },
     ) { onResume(e) }
 }
 
 /** The header of one group of earlier chats. */
 @Composable
-private fun HistoryHeader(p: UiTokens.Palette, text: String, icon: String? = null, vector: ImageVector? = null, onNew: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(start = UiTokens.margin, top = UiTokens.gap).heightIn(min = UiTokens.hit), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        if (vector != null) Icon(vector, null, Modifier.size(HEADER_ICON), tint = p.secondary)
-        else ProjectIcon(icon, HEADER_ICON)
-        Text(text, Modifier.weight(1f), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        if (onNew != null) Box(
-            Modifier.pressScale().size(UiTokens.hit).clip(Corners.pill).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onNew)
-                .semantics { contentDescription = "New chat in $text" },
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.Add, null, Modifier.size(20.dp), tint = p.secondary) }
-    }
-}
-
-/** Ours: the project icon in a section header of the chat list. */
-private val HEADER_ICON = 18.dp
+private fun HistoryHeader(p: UiTokens.Palette, text: String) =
+    Text(text, Modifier.padding(start = UiTokens.margin, top = UiTokens.margin, bottom = 8.dp), style = UiTokens.footnote, color = p.secondary)
