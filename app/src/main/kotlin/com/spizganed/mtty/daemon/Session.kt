@@ -88,7 +88,7 @@ internal fun ColumnScope.SessionPane(mttyd: Mttyd, term: Term, launch: LaunchPre
             )
             // A tab switch in Glass: the picture of the old terminal slides out, the live terminal slides in (SwitchMemory.shot).
             TermSwitchSlide(term, Modifier.fillMaxSize().padding(horizontal = Space.sm, vertical = Space.xs))
-            if (terminal) TermSlider(mttyd, term, Modifier.align(Alignment.CenterEnd))
+            if (terminal) TermSlider(term, Modifier.align(Alignment.CenterEnd))
             if (terminal) ZoomLock(term, Modifier.align(Alignment.TopEnd))
             if (terminal) TermFindBar(term, Modifier.align(Alignment.TopCenter))
             // The search belongs to the terminal on screen: a switch to the chat or another session ends it.

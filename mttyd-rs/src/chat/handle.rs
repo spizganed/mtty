@@ -103,10 +103,11 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
         }
         "stop" => match headless_of(&hub, &target).await {
             Some(sf) => {
+                let turn = lock(&hub).runs.get(&sf).and_then(busy_turn);
                 headless_write(&hub, &sf, &control_request(&format!("stop-{}", now_ms()), json!({ "subtype": "interrupt" }))).await?;
-                if let Some((window, _)) = window_of(&hub, &target).await {
+                if let (Some(turn), Some((window, _))) = (turn, window_of(&hub, &target).await) {
                     if kinds::is_claude(&hub.cfg.conf, &window) {
-                        schedule_claude_stop_confirm(hub.clone(), sf, Duration::from_secs(10));
+                        schedule_claude_stop_confirm(hub.clone(), sf, turn, Duration::from_secs(10));
                     }
                 }
             }
@@ -309,19 +310,23 @@ fn fifo_has_reader(sf: &Path) -> bool {
     std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(side(sf, "in")).is_ok()
 }
 
-/// After sending `interrupt` to headless Claude, confirm within `wait` (10s) that the turn stopped; if the process is
+/// What names the turn that runs now in a run.
+type Turn = ((u64, i64, i64), u64, u64, u64);
+
+/// The turn that runs now, or None when the run is idle.
+fn busy_turn(r: &Run) -> Option<Turn> {
+    let st = &r.parser.state;
+    st.busy.then_some((r.mark, st.turns, st.sent_at, st.after_stop))
+}
+
+/// After sending `interrupt` to headless Claude, confirm within `wait` (10s) that `turn` stopped; if the process is
 /// still alive and busy on the same turn, escalate with SIGTERM -> SIGKILL and clear busy state.
-fn schedule_claude_stop_confirm(hub: Arc<Hub>, sf: PathBuf, wait: Duration) {
-    let snap = lock(&hub).runs.get(&sf).map(|r| (r.mark, r.parser.state.busy, r.parser.state.turns, r.parser.state.sent_at));
-    let Some((mark, true, turns, sent_at)) = snap else { return };
+fn schedule_claude_stop_confirm(hub: Arc<Hub>, sf: PathBuf, turn: Turn, wait: Duration) {
     tokio::spawn(async move {
         tokio::time::sleep(wait).await;
         let (h, f) = (hub.clone(), sf.clone());
         let _ = tokio::task::spawn_blocking(move || sync_run(&h, &f)).await;
-        let still_stuck = lock(&hub)
-            .runs
-            .get(&sf)
-            .is_some_and(|r| r.mark == mark && r.parser.state.busy && r.parser.state.turns == turns && r.parser.state.sent_at == sent_at);
+        let still_stuck = lock(&hub).runs.get(&sf).is_some_and(|r| busy_turn(r) == Some(turn));
         if !still_stuck {
             return;
         }
@@ -339,7 +344,7 @@ fn schedule_claude_stop_confirm(hub: Arc<Hub>, sf: PathBuf, wait: Duration) {
         }
         {
             let mut g = lock(&hub);
-            if let Some(r) = g.runs.get_mut(&sf).filter(|r| r.mark == mark && r.parser.state.busy && r.parser.state.turns == turns && r.parser.state.sent_at == sent_at) {
+            if let Some(r) = g.runs.get_mut(&sf).filter(|r| busy_turn(r) == Some(turn)) {
                 let st = &mut r.parser.state;
                 st.busy = false;
                 st.running.clear();
@@ -373,12 +378,13 @@ mod tests {
         let pid = child.id() as i32;
         std::fs::write(side(&sf, "pid"), format!("{pid}\n")).unwrap();
 
-        {
+        let turn = {
             let mut g = lock(&hub);
             let run = g.run_for(&sf).unwrap();
             run.mark_sent();
-        }
-        schedule_claude_stop_confirm(hub.clone(), sf.clone(), Duration::from_millis(100));
+            busy_turn(run).unwrap()
+        };
+        schedule_claude_stop_confirm(hub.clone(), sf.clone(), turn, Duration::from_millis(100));
 
         // Wait up to 2s for stop-confirm to fire and terminate the wedged process.
         for _ in 0..40 {

@@ -21,12 +21,18 @@ class ShareActivity : Activity() {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         // The right to read the files ends with this activity, so it goes along. A sender that gave none makes Android refuse: the text still goes.
         val from = intent.clipData
+        @Suppress("DEPRECATION")
+        val count = (intent.extras?.get(Intent.EXTRA_STREAM) as? List<*>)?.size ?: 0
+        if (count > SHARE_FILES) say("mtty takes the first $SHARE_FILES files.")
         runCatching { startActivity(Intent(to).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = from }) }.onFailure {
             Logs.w("Share", "files without the right to read them", it)
+            say("The app did not let mtty read the files.")
             startActivity(Intent(to).apply { removeExtra(Intent.EXTRA_STREAM) })
         }
         finish()
     }
+
+    private fun say(text: String) = android.widget.Toast.makeText(applicationContext, text, android.widget.Toast.LENGTH_LONG).show()
 }
 
 /** The shared content of [intent], or null. Only content links of other apps: a link to our own files must not leave them through an agent. */

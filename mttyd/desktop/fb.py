@@ -27,6 +27,23 @@ COALESCE = 0.008
 CLIP_MAX = 1 << 20
 
 
+class SpareKeys:
+    """Keysyms that no key has, on the keycodes with no keysym. Each sign gets the keycode that waited longest: an X program that
+    reads its key event late still finds the sign there, not the next one. `put(code, sym)` changes the map."""
+    def __init__(self, codes, put):
+        self.codes = {c: None for c in codes}  # keycode -> keysym, the one used longest ago first
+        self.put = put
+
+    def code(self, sym):
+        code = next((c for c, s in self.codes.items() if s == sym), None)
+        if code is None:
+            code = next(iter(self.codes))
+            self.put(code, sym)
+        del self.codes[code]
+        self.codes[code] = sym  # now the newest
+        return code
+
+
 def main():
     try:
         token = fbauth.read_token()
@@ -61,7 +78,7 @@ def main():
     pending = {}  # connections that wait for their login: socket -> Login
     box = None  # the union of the changed areas that wait: [x0, y0, x1, y1]
     due = 0.0
-    spare = None  # a keycode with no keysym: the helper puts an unknown keysym on it
+    spare = None  # SpareKeys, made for the first sign that no key has
 
     def send(b):
         nonlocal conn
@@ -82,18 +99,20 @@ def main():
         pixels = struct.pack(f'<{len(c.cursor_image)}I', *[p & 0xffffffff for p in c.cursor_image])
         send(b'C' + struct.pack('<4HB', c.width, c.height, c.xhot, c.yhot, len(name)) + name + pixels)
 
+    def put_key(code, sym):
+        d.change_keyboard_mapping(code, [(sym, sym)])
+        d.sync()
+
     def keycode_for(sym):
         """The keycode and whether Shift is needed. A keysym that no key has goes on a spare keycode."""
         nonlocal spare
         for code, index in d.keysym_to_keycodes(sym):
-            if index in (0, 1):
+            if index in (0, 1) and not (spare and code in spare.codes):
                 return code, index == 1
         if spare is None:
             m = d.get_keyboard_mapping(lo, hi - lo + 1)
-            spare = next((lo + i for i, syms in enumerate(m) if not any(syms)), hi)
-        d.change_keyboard_mapping(spare, [(sym, sym)])
-        d.sync()
-        return spare, False
+            spare = SpareKeys([lo + i for i, syms in enumerate(m) if not any(syms)] or [hi], put_key)
+        return spare.code(sym), False
 
     shift = d.keysym_to_keycode(XK.XK_Shift_L)
     down_with_shift = {}

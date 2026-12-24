@@ -52,6 +52,8 @@ class BubbleActivity : ComponentActivity() {
         val session = intent.getStringExtra(Notify.EXTRA_SESSION) ?: run { finish(); return }
         this.session = session
         val mttyd = app.bubbleLink(session)
+        link = mttyd
+        mttyd.visible = true // an earlier window of this bubble set it off
         val sessionWindow = app.bubbleWindow(session)
         val prefs = getSharedPreferences("mtty", MODE_PRIVATE)
         val launch = LaunchPrefs(prefs)
@@ -131,6 +133,19 @@ class BubbleActivity : ComponentActivity() {
     private fun closeBubble() {
         session?.let { Notify.closeBubble(this, it) }
         finish()
+    }
+
+    private var link: Mttyd? = null
+
+    // A folded or closed bubble shows nothing: mttyd then looks less often.
+    override fun onStart() {
+        super.onStart()
+        link?.visible = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) link?.visible = false
     }
 
     override fun onResume() {

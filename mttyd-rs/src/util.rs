@@ -69,7 +69,7 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
 }
 
 /// Like `write_atomic`, but the new file gets exactly `mode` (the umask does not apply): an edit keeps the mode of the old file.
-pub fn write_atomic_mode(path: &Path, data: &[u8], mode: u32) -> std::io::Result<()> {
+fn write_atomic_mode(path: &Path, data: &[u8], mode: u32) -> std::io::Result<()> {
     write_via_tmp(path, data, mode, true)
 }
 

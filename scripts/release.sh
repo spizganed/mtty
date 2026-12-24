@@ -27,6 +27,8 @@ git merge-base --is-ancestor origin/main HEAD || { echo "origin/main has commits
 
 # The lint, the tests, and the binaries that git does not hold.
 sh scripts/check.sh
+# A call that the oldest Android of the app does not have crashes only on that phone.
+sh gradlew -q :app:lintDebug -PmttyNewApi
 sh gradlew assembleRelease
 APK="app/build/outputs/apk/release/mtty-$V.apk"
 cp app/build/outputs/apk/release/mtty-release.apk "$APK"

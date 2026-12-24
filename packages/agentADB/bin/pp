@@ -49,9 +49,14 @@ mkdir -p "$OUT"
 scrcpy_jar() {
   ver=${PP_SCRCPY_VERSION:-5.0.1}
   jar=${XDG_CACHE_HOME:-$HOME/.cache}/agentADB/scrcpy-server-$ver.jar
-  [ -s "$jar" ] && return
+  sum=${PP_SCRCPY_SHA256:-}
+  [ "$ver" = 5.0.1 ] && sum=764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536
+  [ -n "$sum" ] || { echo "pp: set PP_SCRCPY_SHA256 for scrcpy-server $ver (from SHA256SUMS.txt of its release)" >&2; exit 4; }
+  # It runs as the shell user: a file of another content does not run.
+  [ -s "$jar" ] && echo "$sum  $jar" | sha256sum -c >/dev/null 2>&1 && return
   mkdir -p "$(dirname "$jar")"
   curl -fsSL -o "$jar" "https://github.com/Genymobile/scrcpy/releases/download/v$ver/scrcpy-server-v$ver" || { rm -f "$jar"; echo "pp: could not download scrcpy-server" >&2; exit 4; }
+  echo "$sum  $jar" | sha256sum -c >/dev/null 2>&1 || { rm -f "$jar"; echo "pp: scrcpy-server does not match its SHA-256" >&2; exit 4; }
 }
 
 # The second display: its id is in $OUT/display, and the id of SurfaceFlinger (for screencap) in $OUT/display.sf.

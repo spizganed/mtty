@@ -63,6 +63,8 @@ class TaskClockTest {
         assertEquals(45_000L, sleepDurationMs("python3 -c \"import time; time.sleep(45)\""))
         assertEquals(120_000L, sleepDurationMs("timeout 2m make test"))
         assertNull(sleepDurationMs("echo \"sleep 10\""))
+        assertNull(sleepDurationMs("server & sleep 2; run_long_job"))
+        assertNull(sleepDurationMs("until curl -s localhost; do sleep 5; done"))
         assertNull(sleepDurationMs("npm test"))
 
         assertTrue(isMonitorTool(ChatItem.Tool("1", "Monitor", emptyMap())))

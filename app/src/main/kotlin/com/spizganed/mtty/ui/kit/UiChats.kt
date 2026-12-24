@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -109,7 +108,7 @@ internal fun ChatList(
                 if (new) UiMenuItem("Mark as Read", Icons.Rounded.DoneAll) { menuOf = null; app.unread.read(s.name) }
                 if (nav != null) UiMenuItem("New Chat Here", Icons.Rounded.Add) { menuOf = null; close(); nav.newChat(s.path) }
                 UiMenuItem("Copy Path", Icons.Rounded.ContentCopy) { menuOf = null; clipboard.setText(androidx.compose.ui.text.AnnotatedString(s.path)) }
-                if (nav != null) UiMenuItem(if (shell) "Close Shell" else "Put to Sleep", if (shell) Icons.Rounded.Close else Icons.Rounded.Bedtime, destructive = shell) { menuOf = null; sleep(s) }
+                if (nav != null) UiMenuItem(if (shell) "Close Shell" else "Put to Sleep", if (shell) Icons.Rounded.Close else UiIcons.Sleep, destructive = shell) { menuOf = null; sleep(s) }
             }
         }
     }

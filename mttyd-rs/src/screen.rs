@@ -221,6 +221,16 @@ pub async fn pane_screen(hub: &Arc<Hub>, session: &str, history: i64) -> Result<
     }))
 }
 
+/// The first and the last row of the output of a command, from its mark of the host. None: the rows cannot be read now. A row is
+/// null when it left the history or lies on the screen that does not show (vim runs); only a command that still runs has no end.
+fn output_rows(mark: &Value) -> Option<(i64, i64)> {
+    let start = mark["start"].as_i64()?;
+    match mark["end"].as_i64() {
+        Some(end) => Some((start, end - 1)),
+        None => (mark["running"] == json!(true)).then_some((start, 100_000)),
+    }
+}
+
 /// The commands of a shell session from its command log (mttyd/shell writes it), newest last: cmd, exit, time, seconds,
 /// running, and for the last `outputs` commands the output (cut at 64 KB). The OSC 133 marks of the host give the lines.
 pub async fn pane_commands(hub: &Arc<Hub>, session: &str, count: i64, outputs: i64) -> Result<Value> {
@@ -256,10 +266,9 @@ pub async fn pane_commands(hub: &Arc<Hub>, session: &str, count: i64, outputs: i
         e.insert("running".into(), json!(running));
         if i >= last.len() - with_output {
             let m = (marks.len() + i).checked_sub(last.len()).and_then(|k| marks.get(k));
-            match m.and_then(|m| m.get("start").and_then(Value::as_i64).map(|s| (s, m.get("end").and_then(Value::as_i64)))) {
+            match m.and_then(output_rows) {
                 None => drop(e.insert("output".into(), Value::Null)),
-                Some((start, end)) => {
-                    let to = end.map(|x| x - 1).unwrap_or(100000);
+                Some((start, to)) => {
                     let r = c.request("screen", json!({ "id": session, "from": start, "to": to, "joined": true })).await?;
                     let text = r.get("lines").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n")).unwrap_or_default();
                     let text = text.trim_end();
@@ -293,6 +302,15 @@ mod tests {
         assert_eq!(rows[1][0], json!({ "text": "link", "link": "https://x.y" }));
         assert_eq!(rows[1][2], json!({ "text": "rgb", "fg": "#ff0000" }));
         assert_eq!(rows[1][3], json!({ "text": "curly", "fg": "#ff0000", "underline": "curly" }));
+    }
+
+    #[test]
+    fn a_mark_with_no_row_gives_no_output() {
+        let rows = |start: Value, end: Value, running: bool| output_rows(&json!({ "start": start, "end": end, "running": running, "exit": 0 }));
+        assert_eq!(rows(json!(-4), json!(2), false), Some((-4, 1)));
+        assert_eq!(rows(json!(-4), Value::Null, true), Some((-4, 100_000)));
+        assert_eq!(rows(Value::Null, json!(2), false), None);
+        assert_eq!(rows(json!(-4), Value::Null, false), None, "it ended on the other screen");
     }
 
     #[test]

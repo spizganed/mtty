@@ -1,4 +1,5 @@
 package com.spizganed.mtty.ui.kit
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.only
@@ -160,8 +161,8 @@ fun UiFrame(
         }
     }
     val edge by animateFloatAsState(if (scrolled > 1f) 1f else 0f, UiMotion.fade(), label = "edge")
-    // Landscape: the side navigation bar and the camera take the ends of the rows.
-    Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding().windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Horizontal))) {
+    // Landscape: the side navigation bar and the camera take the ends of the rows. The keyboard takes the bottom.
+    Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding().windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Horizontal)).imePadding()) {
         // The first button sits [MENU_TOP] under the status bar, at the same height in every bar.
         Row(
             Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = MENU_TOP).heightIn(min = UiTokens.hit),
@@ -837,7 +838,7 @@ internal fun AgentStrip(
     onPick: (String) -> Unit,
 ) {
     val p = uiPaletteOf()
-    val shape = RoundedCornerShape(14.dp)
+    val shape = Corners.medium
     Row(
         modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),

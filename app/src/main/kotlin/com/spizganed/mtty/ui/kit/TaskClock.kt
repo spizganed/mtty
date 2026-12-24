@@ -19,6 +19,8 @@ private val SLEEP_RE = Regex("""(?:^|[;&|(\n]\s*)sleep\s+([0-9]+(?:\.[0-9]+)?)\s
 private val PY_SLEEP_RE = Regex("""time\.sleep\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)""")
 private val TIMEOUT_RE = Regex("""(?:^|[;&|(\n]\s*)timeout\s+(?:-[a-zA-Z]+\s+)*([0-9]+(?:\.[0-9]+)?)\s*([smhd]?)(?=\s|[;&|)]|$)""")
 
+private val WAITS = Regex("""^(?:(?:sleep|timeout)\b|python[0-9.]*\s+-c\b)|^time\.sleep""")
+
 private fun unitMs(unit: String): Double? = when (unit) {
     "", "s" -> 1_000.0
     "m" -> 60_000.0
@@ -29,7 +31,9 @@ private fun unitMs(unit: String): Double? = when (unit) {
 
 /** Duration in ms of a wait command (`sleep`, `time.sleep(...)`, `timeout ...`) in [command], or null. */
 internal fun sleepDurationMs(command: String): Long? {
-    val trimmed = command.trim()
+    val trimmed = shellParts(command).second
+    // Only a command that starts with the wait waits. A `sleep` in the middle of other work does not, and a loop has no known end.
+    if (!WAITS.containsMatchIn(trimmed)) return null
     (SLEEP_RE.find(trimmed) ?: TIMEOUT_RE.find(trimmed))?.let { m ->
         val n = m.groupValues[1].toDoubleOrNull() ?: return@let
         val mult = unitMs(m.groupValues[2]) ?: return@let
@@ -116,9 +120,6 @@ internal fun taskElapsed(ms: Long): String {
         else -> "%d h %02d min".format(s / 3600, s % 3600 / 60)
     }
 }
-
-/** True while [t] needs a tick each second (a running task under an hour); else each 30 s is enough. */
-internal fun taskTicksFast(t: ChatItem.Tool, now: Long) = t.name != "CronCreate" && t.ts != null && now - t.ts < 3_600_000
 
 /** The next run of a scheduled job, in the form of [taskClock]. */
 private fun nextRun(at: ZonedDateTime, now: Long): String {

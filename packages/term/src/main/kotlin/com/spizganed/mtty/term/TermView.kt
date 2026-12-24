@@ -184,6 +184,9 @@ class TermView(context: Context, private val client: Client) : View(context) {
 
     /** How many rows the view is scrolled back into the history. 0 shows the screen. */
     private var scrollRows = 0
+    private var drawnReverse = false
+    /** The accent of a dead key of a hardware keyboard, for the next key. 0: none. */
+    private var deadAccent = 0
     private var lastScrolled = 0L
     private val syncTimeout = Runnable { invalidate() }
 
@@ -230,7 +233,11 @@ class TermView(context: Context, private val client: Client) : View(context) {
         val t = terminal ?: return
         val added = t.scrolledRows - lastScrolled
         lastScrolled = t.scrolledRows
-        if (scrollRows > 0 && added > 0) scrollRows = minOf(scrollRows + added.toInt(), t.historySize)
+        if (scrollRows > 0 && added > 0) scrollRows += added.toInt()
+        // The history can shrink (CSI 3 J, a reset): a view past its start is blank.
+        scrollRows = minOf(scrollRows, t.historySize)
+        // DECSCNM turns every row around, also the rows that did not change.
+        if (t.reverseVideo != drawnReverse) { drawnReverse = t.reverseVideo; invalidateAll() }
         if (t.isAlt) scrollRows = 0
         // DECSET 2026: the program draws a whole frame first. Draw at the end, or after at most SYNC_MS.
         removeCallbacks(syncTimeout)
@@ -366,24 +373,18 @@ class TermView(context: Context, private val client: Client) : View(context) {
             }
             val link = linkCells[x]
             setStyle(t, style, link)
-            if (cp < 0x80 && row.extraAt(x) == null) {
-                var e = x
-                var k = 0
-                while (e < n && row.style[e] == style && row.cp[e] in 0x21..0x7E && row.extraAt(e) == null && linkCells[e] == link &&
-                    row.underlineColorAt(e) == ul
-                ) {
-                    chars[k++] = row.cp[e].toChar(); e++
-                }
-                c.drawText(chars, 0, k, x * cellWidth, py + baseline, paint)
-                decorate(c, t, style, x, e, py, link, ul)
-                x = e
+            val end = runEnd(row, x, n, linkCells)
+            val w = end - x
+            if (cp in 0x21..0x7E && row.extraAt(x) == null) {
+                for (i in x until end) chars[i - x] = row.cp[i].toChar()
+                c.drawText(chars, 0, w, x * cellWidth, py + baseline, paint)
+                decorate(c, t, style, x, end, py, link, ul)
+                x = end
             } else if (glyphs.handles(cp, fontHas)) {
-                val w = if (x + 1 < n && row.cp[x + 1] == Row.WIDE_TAIL) 2 else 1
                 glyphs.draw(c, cp, x * cellWidth, py, w * cellWidth, cellHeight.toFloat(), line.strokeWidth, paint.color)
                 decorate(c, t, style, x, x + w, py, link, ul)
                 x += w
             } else {
-                val w = if (x + 1 < n && row.cp[x + 1] == Row.WIDE_TAIL) 2 else 1
                 val text = String(Character.toChars(cp)) + (row.extraAt(x) ?: "")
                 val target = w * cellWidth
                 val measured = paint.measureText(text)
@@ -889,8 +890,6 @@ class TermView(context: Context, private val client: Client) : View(context) {
         canvas.restore()
     }
 
-    /** Called when the view sends wheel events to a program (tmux): the slider reads the new position. */
-    var onWheel: (() -> Unit)? = null
 
     /** Called when the view scrolls its own history: the rows up from the bottom and the history size. A slider follows it. */
     var onScroll: ((rows: Int, history: Int) -> Unit)? = null
@@ -910,7 +909,6 @@ class TermView(context: Context, private val client: Client) : View(context) {
                 val (col, row) = cell(e)
                 val button = if (n < 0) Keys.Button.WHEEL_UP else Keys.Button.WHEEL_DOWN
                 repeat(abs(n)) { Keys.mouse(t, button, Keys.MouseAction.PRESS, col, row)?.let(client::write) }
-                onWheel?.invoke()
             }
             t.isAlt -> repeat(abs(n)) { Keys.key(t, if (n < 0) Key.UP else Key.DOWN)?.let(client::write) }
             else -> setScroll(scrollRows - n)
@@ -1024,7 +1022,8 @@ class TermView(context: Context, private val client: Client) : View(context) {
         client.onTyped()
     }
 
-    private fun scrollToBottom() {
+    /** Back to the newest output, with no selection: a key was typed. Also for the keys row of the app. */
+    fun scrollToBottom() {
         if (scrollRows != 0) setScroll(0)
         if (hasSelection) clearSelection()
     }
@@ -1077,7 +1076,8 @@ class TermView(context: Context, private val client: Client) : View(context) {
         if (event.isAltPressed) mods = mods or Keys.ALT
         if (event.isCtrlPressed) mods = mods or Keys.CTRL
         if (event.isMetaPressed) mods = mods or Keys.SUPER
-        val k = KEYS[keyCode]
+        // With Num Lock off the number pad moves the cursor.
+        val k = (if (event.isNumLockOn) null else NUMPAD_MOVES[keyCode]) ?: KEYS[keyCode]
         val out = if (k != null) {
             Keys.key(t, k, mods, action)
         } else {
@@ -1093,9 +1093,23 @@ class TermView(context: Context, private val client: Client) : View(context) {
                     mods = (mods and Keys.ALT.inv()) or (client.latchedModifiers() and Keys.ALT)
                 }
             }
-            if (cp == 0 || cp and android.view.KeyCharacterMap.COMBINING_ACCENT != 0) return false
+            if (cp == 0) return false
+            // A dead key waits for its letter.
+            if (cp and android.view.KeyCharacterMap.COMBINING_ACCENT != 0) {
+                if (action != KeyAction.RELEASE) deadAccent = cp and android.view.KeyCharacterMap.COMBINING_ACCENT_MASK
+                return true
+            }
             // The latched Shift of the key row is not in the meta state: it makes the letter upper case here.
-            Keys.text(t, if (mods and Keys.SHIFT != 0 && Character.isLetter(cp)) Character.toUpperCase(cp) else cp, mods and Keys.SHIFT.inv(), action)
+            if (mods and Keys.SHIFT != 0 && Character.isLetter(cp)) cp = Character.toUpperCase(cp)
+            var accent: String? = null
+            if (deadAccent != 0 && action != KeyAction.RELEASE) {
+                val both = android.view.KeyCharacterMap.getDeadChar(deadAccent, cp)
+                // A letter that does not take the accent: both go, one after the other.
+                if (both != 0) cp = both else accent = Keys.text(t, deadAccent)
+                deadAccent = 0
+            }
+            val typed = Keys.text(t, cp, mods and Keys.SHIFT.inv(), action)
+            if (accent != null) accent + typed.orEmpty() else typed
         }
         if (action != KeyAction.RELEASE) {
             restartBlink()
@@ -1128,6 +1142,13 @@ class TermView(context: Context, private val client: Client) : View(context) {
         private val HAPTIC_SELECT = android.view.HapticFeedbackConstants.LONG_PRESS
         private val LINK = Regex("""https?://[^\s<>"'`]+[^\s<>"'`.,;:)\]}]""")
 
+        private val NUMPAD_MOVES: Map<Int, Key> = mapOf(
+            KeyEvent.KEYCODE_NUMPAD_0 to Key.INSERT, KeyEvent.KEYCODE_NUMPAD_DOT to Key.DELETE,
+            KeyEvent.KEYCODE_NUMPAD_1 to Key.END, KeyEvent.KEYCODE_NUMPAD_2 to Key.DOWN, KeyEvent.KEYCODE_NUMPAD_3 to Key.PAGE_DOWN,
+            KeyEvent.KEYCODE_NUMPAD_4 to Key.LEFT, KeyEvent.KEYCODE_NUMPAD_6 to Key.RIGHT,
+            KeyEvent.KEYCODE_NUMPAD_7 to Key.HOME, KeyEvent.KEYCODE_NUMPAD_8 to Key.UP, KeyEvent.KEYCODE_NUMPAD_9 to Key.PAGE_UP,
+        )
+
         private val KEYS: Map<Int, Key> = mapOf(
             KeyEvent.KEYCODE_DPAD_UP to Key.UP, KeyEvent.KEYCODE_DPAD_DOWN to Key.DOWN,
             KeyEvent.KEYCODE_DPAD_LEFT to Key.LEFT, KeyEvent.KEYCODE_DPAD_RIGHT to Key.RIGHT,
@@ -1149,6 +1170,18 @@ class TermView(context: Context, private val client: Client) : View(context) {
             KeyEvent.KEYCODE_NUMPAD_EQUALS to Key.KP_EQUAL,
         )
     }
+}
+
+/**
+ * Where the run of cells that starts at [x] ends, always past [x]: a row draws it in one step. Printable ASCII with one look
+ * is one run; any other cell is its own, with the tail of a wide character.
+ */
+internal fun runEnd(row: Row, x: Int, n: Int, links: BooleanArray): Int {
+    fun plain(i: Int) = row.cp[i] in 0x21..0x7E && row.extraAt(i) == null
+    if (!plain(x)) return if (x + 1 < n && row.cp[x + 1] == Row.WIDE_TAIL) x + 2 else x + 1
+    var e = x + 1
+    while (e < n && plain(e) && row.style[e] == row.style[x] && links[e] == links[x] && row.underlineColorAt(e) == row.underlineColorAt(x)) e++
+    return e
 }
 
 /** Main-thread time of the terminal (parse and draw), logged once a second while it works. Debug builds only. */

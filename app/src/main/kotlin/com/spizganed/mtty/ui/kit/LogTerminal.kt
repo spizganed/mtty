@@ -64,7 +64,7 @@ internal class LogTerm(context: Context) : TermView.Client {
     }
 
     /** Frees the native terminal. Call when the window leaves the screen. */
-    fun close() { terminal?.close(); terminal = null }
+    fun close() { view.terminal = null; terminal?.close(); terminal = null }
 
     override fun write(text: String) {}
     override fun onTap(column: Int, row: Int) {}

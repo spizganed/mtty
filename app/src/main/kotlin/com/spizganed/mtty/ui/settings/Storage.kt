@@ -75,7 +75,7 @@ internal fun StorageSpace(mttyd: Mttyd) {
     val safe by mttyd.storage.safe.collectAsState()
     val caches by mttyd.storage.caches.collectAsState()
     val cleaned by mttyd.storage.cleaned.collectAsState()
-    val disk = remember(cleaned) { android.os.StatFs(context.filesDir.path) }
+    val disk = remember(cleaned, caches) { android.os.StatFs(context.filesDir.path) }
     val tmp by mttyd.storage.tmpClean.collectAsState()
     LaunchedEffect(Unit) {
         mttyd.storage.scanSafe(); mttyd.storage.tmpCleanState()
@@ -143,7 +143,7 @@ internal fun StorageSpace(mttyd: Mttyd) {
     asking?.let { a ->
         AlertDialog(
             onDismissRequest = { asking = null }, title = { Text(a.title) }, text = { Text("${a.detail}\nThis cannot be undone.") },
-            confirmButton = { UiAlertButton("Clean", destructive = true) { a.go(); asking = null } },
+            confirmButton = { UiAlertButton("Clean", destructive = true) { mttyd.storage.cleaned.value = null; a.go(); asking = null } },
             dismissButton = { UiAlertButton("Cancel") { asking = null } },
         )
     }
@@ -154,5 +154,17 @@ internal fun StorageSpace(mttyd: Mttyd) {
 private fun UiRowText(title: String, detail: String) {
     Text(title, style = UiTokens.body, color = uiPaletteOf().label)
     Text(detail, style = UiTokens.footnote, color = uiPaletteOf().secondary)
+}
+
+
+/** How long ago [at] was: "now", "5 min ago", "3 h ago", "2 d ago". */
+internal fun ago(at: Long): String {
+    val min = (System.currentTimeMillis() - at) / 60_000
+    return when {
+        min < 1 -> "now"
+        min < 60 -> "$min min ago"
+        min < 60 * 24 -> "${min / 60} h ago"
+        else -> "${min / (60 * 24)} d ago"
+    }
 }
 

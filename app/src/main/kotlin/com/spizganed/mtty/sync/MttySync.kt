@@ -45,6 +45,7 @@ class MttySync(private val app: App) {
     fun running(): Boolean = userland.serviceRunning(ID)
 
     /** Starts the daemon. Returns an error text, or null. */
+    @Synchronized
     fun start(): String? {
         val root = root() ?: return "Install a Linux system first."
         if (running()) return null

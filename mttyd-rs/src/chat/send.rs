@@ -20,7 +20,8 @@ pub(super) async fn headless_of(hub: &Arc<Hub>, session: &str) -> Option<PathBuf
         return None;
     }
     let sf = hub.cfg.status.join(format!("{session}.{window}.json"));
-    sync_run(hub, &sf);
+    let (h, f) = (hub.clone(), sf.clone());
+    let _ = tokio::task::spawn_blocking(move || sync_run(&h, &f)).await;
     lock(hub).run_for(&sf).map(|r| r.sf.clone())
 }
 
@@ -79,7 +80,7 @@ pub(super) async fn send_effort(hub: &Arc<Hub>, session: &str, sf: &Path, level:
 /// Types text into a terminal window as one bracketed paste: its line breaks do not send it. A key right after the paste
 /// must come in a later read: OpenCode took an Enter in the same read as part of the paste.
 pub(super) async fn paste_text(hub: &Arc<Hub>, session: &str, text: &str) -> Result<()> {
-    hub.host().await?.write(session, format!("\x1b[200~{text}\x1b[201~").as_bytes()).await?;
+    hub.host().await?.write_whole(session, format!("\x1b[200~{text}\x1b[201~").as_bytes()).await?;
     tokio::time::sleep(Duration::from_millis(60)).await;
     Ok(())
 }
@@ -98,7 +99,7 @@ async fn send_text_inner(hub: &Arc<Hub>, session: &str, text: &str, uuid: Option
     let Some((window, _)) = window_of(hub, session).await else { bail!("can't find session: {session}") };
     // A shell has no paste box: the text and a Return go as typed.
     if window == "shell" {
-        hub.host().await?.write(session, format!("{text}\r").as_bytes()).await?;
+        hub.host().await?.write_whole(session, format!("{text}\r").as_bytes()).await?;
         if record_last_sent {
             lock(hub).keep_last(session, text, &[]);
         }
@@ -121,7 +122,7 @@ async fn send_text_inner(hub: &Arc<Hub>, session: &str, text: &str, uuid: Option
     if !text.is_empty() {
         paste_text(hub, session, text).await?;
     }
-    hub.host().await?.write(session, b"\r").await?;
+    hub.host().await?.write_whole(session, b"\r").await?;
     if record_last_sent {
         lock(hub).keep_last(session, text, &[]);
     }
@@ -596,11 +597,12 @@ pub(super) async fn answer_headless(hub: &Arc<Hub>, sf: &Path, index: Option<usi
         (p, out)
     };
     let sent = headless_write(hub, sf, &permission_answer(&p.id, &out)).await;
-    if sent.is_err() {
+    let mut g = lock(hub);
+    if sent.is_ok() {
+        g.remember_answer(sf, &p.id);
+    } else if let Some(r) = g.runs.get_mut(sf) {
         // The agent still waits: its card comes back.
-        if let Some(r) = lock(hub).runs.get_mut(sf) {
-            r.parser.state.pending.insert(p.id.clone(), p);
-        }
+        r.parser.state.pending.insert(p.id.clone(), p);
     }
     sent
 }

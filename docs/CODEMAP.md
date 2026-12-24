@@ -49,7 +49,7 @@ Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest live
 - **`daemon/`**:
   - `Mttyd.kt`: the WebSocket client, shared protocol data classes and state flows.
   - Feature clients (`Mttyd.handle` offers messages to each): `StorageClient.kt`, `OpenCodeAuthClient.kt`, `AgentSetupClient.kt`, `AccountSetupClient.kt`.
-  - `Session.kt`, `History.kt`, `ModelName.kt`, `Handoff.kt` (first message of a chat moved to another agent), `ApiCommand.kt` (`mtty-api`), `RunCommand.kt` (`mtty-run`).
+  - `Session.kt`, `ModelName.kt`, `Handoff.kt` (first message of a chat moved to another agent), `ApiCommand.kt` (`mtty-api`), `RunCommand.kt` (`mtty-run`).
 - **`userland/`**:
   - `Userland.kt`: facade, install state, command runner and `/proc` binds (`fakeProc`).
   - `DistroInstaller.kt`: download, verify and unpack Linux distros.

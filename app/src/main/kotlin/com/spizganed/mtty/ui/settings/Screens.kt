@@ -20,8 +20,6 @@ import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.NewReleases
@@ -36,11 +34,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.VpnLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -103,7 +97,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.AccountTree
@@ -114,10 +107,7 @@ import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Adb
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Apps
@@ -170,6 +160,9 @@ private fun NotificationSettings(launch: LaunchPrefs, mttyd: Mttyd) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val nm = remember { context.getSystemService(android.app.NotificationManager::class.java) }
     val bubblesOn by launch.bubbles.collectAsState()
+    // Phone access writes the same pref on its own.
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { launch.bubbles.value = ctx.getSharedPreferences("mtty", Context.MODE_PRIVATE).getBoolean(Notify.BUBBLES, Notify.BUBBLES_DEFAULT) }
     var allowed by remember { mutableStateOf(android.os.Build.VERSION.SDK_INT < 29 || nm.areBubblesAllowed()) }
     // The answer comes from a system screen: read it again when the app comes back.
     ResumeCheck { allowed = android.os.Build.VERSION.SDK_INT < 29 || nm.areBubblesAllowed() }
@@ -191,7 +184,7 @@ private fun NotificationSettings(launch: LaunchPrefs, mttyd: Mttyd) {
         }
     }
     UiGroup(header = "Bubbles", footer = if (bubblesOn && !allowed) "Android blocks bubbles for mtty. Allow them, or turn chat bubbles off." else "Tap an alert to open the chat as a floating window over other apps.") {
-        row { UiToggleRow("Chat bubbles", "An alert can open as a floating chat.", bubblesOn, icon = I.ChatBubble) { launch.setBubbles(it); if (it && !allowed) openSystem(true) } }
+        row { UiToggleRow("Chat bubbles", "An alert can open as a floating chat.", bubblesOn, icon = UiIcons.Chat) { launch.setBubbles(it); if (it && !allowed) openSystem(true) } }
         if (bubblesOn && !allowed) row { UiActionRow("Allow Bubbles in Android", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.OpenInNew) { openSystem(true) } }
     }
     val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
@@ -202,7 +195,7 @@ private fun NotificationSettings(launch: LaunchPrefs, mttyd: Mttyd) {
         row {
             UiChoiceRow(
                 "Say no for helpers that wait too long",
-                I.Schedule,
+                UiIcons.Clock,
                 timeoutOptions.map { it.second },
                 selectedTimeout,
                 detail = "A helper that waits for your answer gets a no after this time.",
@@ -218,17 +211,17 @@ private fun NotificationSettings(launch: LaunchPrefs, mttyd: Mttyd) {
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String, val icon: ImageVector) {
-    Appearance("Look", Icons.Rounded.Palette), Agents("Agents and accounts", Icons.Rounded.SmartToy), 
-    Claude("Claude Code accounts", Icons.Rounded.Key), OpenCode("OpenCode accounts", Icons.Rounded.Key), Windows("Terminal", Icons.Rounded.Terminal),
+    Appearance("Look", Icons.Rounded.Palette), Agents("Agents and accounts", UiIcons.Helper), 
+    Claude("Claude Code accounts", Icons.Rounded.Key), OpenCode("OpenCode accounts", Icons.Rounded.Key), Windows("Terminal", UiIcons.Terminal),
     Notifications("Alerts and bubbles", Icons.Rounded.Notifications), Models("Models", Icons.Rounded.AutoAwesome),
     Backup("Backup and restore", Icons.Rounded.Save),
-    Tunnel("Tunnel", Icons.Rounded.VpnLock), Desktop("Desktop", Icons.Rounded.DesktopWindows), Tools("Developer tools", Icons.Rounded.Build),
+    Tunnel("Tunnel", UiIcons.Tunnel), Desktop("Desktop", UiIcons.Desktop), Tools("Developer tools", Icons.Rounded.Build),
     Linux("Linux systems", Icons.Rounded.Layers), Permissions("Phone access", Icons.Rounded.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
-    ChildLimit("Child process limit", Icons.Rounded.AccountTree), Schedules("Scheduled chats", Icons.Rounded.Schedule),
-    MttySync("mtty sync", Icons.Rounded.Sync), Adb("Always-on ADB", Icons.Rounded.Adb), AllAccounts("Accounts", Icons.Rounded.Key), Agent("Agent", Icons.Rounded.SmartToy),
+    ChildLimit("Child process limit", Icons.Rounded.AccountTree), Schedules("Scheduled chats", UiIcons.Clock),
+    MttySync("mtty sync", Icons.Rounded.Sync), Adb("Always-on ADB", Icons.Rounded.Adb), AllAccounts("Accounts", Icons.Rounded.Key), Agent("Agent", UiIcons.Helper),
     Skills("Skills", Icons.Rounded.AutoAwesome), Skill("Skill", Icons.Rounded.AutoAwesome), ErrorLogs("Errors and logs", Icons.Rounded.Warning),
-    Mcp("MCP servers", Icons.Rounded.Dns), McpServer("MCP server", Icons.Rounded.Dns), AgentConfig("CLI settings", Icons.Rounded.Settings),
-    ChatsHub("Chats and alerts", Icons.Rounded.Forum), FilesHub("Files and backup", Icons.Rounded.Folder), RemoteHub("Servers and remote access", Icons.Rounded.Dns),
+    Mcp("MCP servers", UiIcons.Servers), McpServer("MCP server", UiIcons.Servers), AgentConfig("CLI settings", UiIcons.Settings),
+    ChatsHub("Chats and alerts", UiIcons.Chats), FilesHub("Files and backup", Icons.Rounded.Folder), RemoteHub("Servers and remote access", UiIcons.Servers),
     Advanced("Advanced", Icons.Rounded.Build), Space("Free up space", Icons.Rounded.DeleteSweep),
 }
 
@@ -308,6 +301,7 @@ fun SettingsScreen(
     // The Models page from an agent page shows only the models of that agent. From Settings it shows all agents.
     var modelsOf by rememberSaveable { mutableStateOf<String?>(null) }
     fun back() {
+        FormGuard.ask?.let { it(); return }
         forward = false
         page?.let { pageScrolls.remove(it) }
         if (from.isEmpty() && external) { external = false; page = null; onExternalBack(); return }
@@ -337,7 +331,7 @@ fun SettingsScreen(
         add(entry(SettingsPage.FilesHub, SettingsPage.MttySync, "mtty sync", "The same folders on all your devices", "syncthing pc share"))
         add(entry(SettingsPage.FilesHub, SettingsPage.Space, "Free up space", "What is safe to clean", "storage cache clean delete disk memory"))
         add(entry(SettingsPage.Permissions, SettingsPage.Permissions, "Phone access", "Permissions, battery, setup guide", "permission battery background storage guide first start"))
-        add(SettingsEntry(SettingsPage.RemoteHub, "Servers", "Websites and programs that keep running", Icons.Rounded.Dns, "service web port log autostart", open = onServices))
+        add(SettingsEntry(SettingsPage.RemoteHub, "Servers", "Websites and programs that keep running", UiIcons.Servers, "service web port log autostart", open = onServices))
         add(entry(SettingsPage.RemoteHub, SettingsPage.Tunnel, "Remote access", "Reach this phone from your other devices", "tunnel tailscale wireguard vpn ssh cloudflare"))
         add(entry(SettingsPage.Advanced, SettingsPage.Windows, "Terminal", "Shell, keys and font", "fish bash keyboard"))
         add(entry(SettingsPage.Advanced, SettingsPage.Desktop, "Desktop", "A Linux desktop on this phone", "kde plasma window"))
@@ -355,7 +349,7 @@ fun SettingsScreen(
         if (askQuit) QuitDialog { askQuit = false }
         UiGroup {
             row { RestartMttydRow() }
-            row { UiRow("Quit mtty", "Stops every chat and server, then closes the app", icon = Icons.Rounded.PowerSettingsNew, destructive = true, detailLines = 2) { askQuit = true } }
+            row { UiRow("Quit mtty", "Stops every chat and server, then closes the app", icon = UiIcons.Quit, destructive = true, detailLines = 2) { askQuit = true } }
         }
     }
     // The list keeps its place while a page shows, also across About and the other screens ([listScroll] lives in Main).
@@ -380,7 +374,7 @@ fun SettingsScreen(
         SettingsPage.McpServer -> mcpName.ifEmpty { "Add Server" }
         SettingsPage.AgentConfig -> "${agents.firstOrNull { it.id == agentId }?.name ?: "Agent"} Settings"
         else -> shown?.title ?: "Settings"
-    }, { if (shown != null) back() else onBack() }, icon = shown?.icon ?: Icons.Rounded.Settings, menu = onMenu.takeIf { shown == null },
+    }, { if (shown != null) back() else onBack() }, icon = shown?.icon ?: UiIcons.Settings, menu = onMenu.takeIf { shown == null },
         copy = shown != SettingsPage.Skill && shown != SettingsPage.McpServer) { // a skill or server name stays as it is written
         Column(Modifier.padding(horizontal = UiTokens.margin).scrollFaded(if (shown == null) listScroll else pageScrolls.getOrPut(shown) { androidx.compose.foundation.ScrollState(0) }).padding(bottom = Space.xxl)) {
             when (shown) {
@@ -394,13 +388,13 @@ fun SettingsScreen(
                         fun group(p: SettingsPage) = entries.filter { it.group == p }.joinToString(", ") { it.title }
                         UiGroup {
                             row { UiRow("Look", "Theme, colours, text size, how much to show", icon = Icons.Rounded.Palette, value = AppTheme.mode.label, chevron = true, detailLines = 1) { page = SettingsPage.Appearance } }
-                            row { UiRow("Agents and accounts", "Install, sign in, models, tools", icon = Icons.Rounded.SmartToy, value = agents.count { it.installed }.takeIf { it > 0 }?.toString(), chevron = true, detailLines = 1) { page = SettingsPage.Agents } }
-                            row { UiRow("Chats and alerts", group(SettingsPage.ChatsHub), icon = Icons.Rounded.Forum, chevron = true, detailLines = 1) { page = SettingsPage.ChatsHub } }
+                            row { UiRow("Agents and accounts", "Install, sign in, models, tools", icon = UiIcons.Helper, value = agents.count { it.installed }.takeIf { it > 0 }?.toString(), chevron = true, detailLines = 1) { page = SettingsPage.Agents } }
+                            row { UiRow("Chats and alerts", group(SettingsPage.ChatsHub), icon = UiIcons.Chats, chevron = true, detailLines = 1) { page = SettingsPage.ChatsHub } }
                         }
                         UiGroup {
                             row { UiRow("Files and backup", group(SettingsPage.FilesHub), icon = Icons.Rounded.Folder, chevron = true, detailLines = 1) { page = SettingsPage.FilesHub } }
                             row { UiRow("Phone access", "Permissions, battery, setup guide", icon = Icons.Rounded.Lock, chevron = true, detailLines = 1) { page = SettingsPage.Permissions } }
-                            row { UiRow("Servers and remote access", group(SettingsPage.RemoteHub), icon = Icons.Rounded.Dns, chevron = true, detailLines = 1) { page = SettingsPage.RemoteHub } }
+                            row { UiRow("Servers and remote access", group(SettingsPage.RemoteHub), icon = UiIcons.Servers, chevron = true, detailLines = 1) { page = SettingsPage.RemoteHub } }
                         }
                         // Detailed shows the advanced rows at once.
                         if (AppTheme.detail == DetailLevel.Detailed) { advancedRows() }
@@ -420,7 +414,7 @@ fun SettingsScreen(
                     val ctx = LocalContext.current
                     UiGroup(header = "Open in Files", footer = if (missing) "No Files app can open it. Install one, or open mtty Linux from the menu of any app that picks files." else null) {
                         row { UiRow("Your projects and notes", icon = Icons.Rounded.Home, chevron = true) { missing = !openSystemFiles(ctx, "home") } }
-                        row { UiRow("The whole Linux system", icon = Icons.Rounded.Terminal, chevron = true) { missing = !openSystemFiles(ctx, "linux") } }
+                        row { UiRow("The whole Linux system", icon = UiIcons.Terminal, chevron = true) { missing = !openSystemFiles(ctx, "linux") } }
                         row { UiRow("Logs of the app", icon = Icons.Rounded.Description, chevron = true) { missing = !openSystemFiles(ctx, "logs") } }
                     }
                 }
@@ -706,7 +700,7 @@ internal fun TailscaleSettings(embedded: Boolean = false) {
     if (embedded) UiNote(proxyNote)
     else UiGroup(footer = proxyNote) {
         row {
-            UiToggleRow("Run Tailscale", runState, wanted, icon = I.VpnLock) { on ->
+            UiToggleRow("Run Tailscale", runState, wanted, icon = UiIcons.Tunnel) { on ->
                 wanted = on
                 if (on) app.services.start(tsId) else { userland.stopTailscaleLogin(); app.services.stop(tsId) }
             }
@@ -742,7 +736,7 @@ internal fun TailscaleSettings(embedded: Boolean = false) {
         val host = st.name?.substringBefore('.') ?: BuildConfig.TS_HOSTNAME
         UiGroup(header = "SSH", footer = "Your other devices on the tailnet log in with no password.") {
             row {
-                UiToggleRow("Tailscale SSH", if (st.ssh) "On" else "Off", st.ssh, busy = sshBusy, icon = I.Terminal) { on ->
+                UiToggleRow("Tailscale SSH", if (st.ssh) "On" else "Off", st.ssh, busy = sshBusy, icon = UiIcons.Terminal) { on ->
                     sshBusy = true
                     scope.launch {
                         userland.tailscaleSsh(on)?.let { failed = true; line = it }

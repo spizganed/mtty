@@ -48,14 +48,13 @@ pub fn claude_steps(hub: &Arc<Hub>, session: &str, transcript: &Path, tool: &str
     }
     let windows = read_json(&hub.cfg.status.parent().map(|p| p.join("context-windows.json")).unwrap_or_default());
     let window_of = |id: &str| windows.get(id).and_then(|w| w.get("contextWindow")).and_then(Value::as_i64);
-    let mut g = lock(hub);
-    let mut none = Images::new();
-    let images = match g.feeds.get_mut(session) {
-        Some(f) => &mut f.images,
-        None => &mut none,
-    };
-    let mut steps = |text: &str, meta: &Value, done: bool| {
-        let items: Vec<Value> = text.split('\n').filter(|l| !l.is_empty()).flat_map(|l| chat_items(l, images, true)).collect();
+    let steps = |text: &str, meta: &Value, done: bool| {
+        // The files are read with no chat lock held: only the images go in under it.
+        let mut images = Images::new();
+        let items: Vec<Value> = text.split('\n').filter(|l| !l.is_empty()).flat_map(|l| chat_items(l, &mut images, true)).collect();
+        if let Some(f) = lock(hub).feeds.get_mut(session) {
+            f.add_images(images);
+        }
         let title = ["description", "agentType"].iter().find_map(|k| meta.get(*k).and_then(Value::as_str).filter(|s| !s.is_empty())).unwrap_or("Subagent");
         json!({ "found": true, "title": title, "done": done, "items": items[items.len().saturating_sub(MAX_HISTORY)..], "stats": subagent_stats(text, &window_of) })
     };
@@ -95,6 +94,22 @@ mod tests {
     fn a_resumed_agent_is_named_in_the_result_line() {
         let l = r#"{"x":"{\"resumedAgentId\": \"ab-12\"}"}"#;
         assert_eq!(&RESUMED.captures(l).unwrap()[1], "ab-12");
+    }
+
+    #[test]
+    fn the_steps_put_their_images_into_the_feed() {
+        let d = crate::settings::common::temp_dir("steps");
+        let hub = Hub::for_test(&d);
+        lock(&hub).feeds.insert("s".into(), super::super::Feed::default());
+        let dir = d.join("chat").join("subagents");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("agent-a.meta.json"), r#"{"toolUseId":"t1","finished":true}"#).unwrap();
+        let line = json!({ "type": "user", "uuid": "u1", "message": { "content": [{ "type": "tool_result", "tool_use_id": "x", "content": [{ "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": "aGk=" } }] }] } });
+        std::fs::write(dir.join("agent-a.jsonl"), line.to_string()).unwrap();
+        let r = claude_steps(&hub, "s", &d.join("chat.jsonl"), "t1").unwrap();
+        assert_eq!((&r["found"], &r["done"]), (&json!(true), &json!(true)));
+        assert_eq!(lock(&hub).feeds["s"].images.len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

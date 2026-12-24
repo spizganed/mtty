@@ -15,6 +15,9 @@ import org.junit.Test
 class ThinkingMergeTest {
     private val tool = ChatItem.Tool("t1", "Bash", emptyMap())
 
+    private fun mergeThinking(items: List<ChatItem>, think: ChatItem.Thinking, keys: MutableMap<String, String> = HashMap()) =
+        ChatMerger(items, keys).apply { think(think) }.items
+
     @Test fun finalThinking_takesThePlaceAndKeyOfTheLiveOne() {
         var items: List<ChatItem> = listOf(ChatItem.User("u", "hi"))
         items = mergeThinking(items, ChatItem.Thinking("live-think", "I look"))
@@ -46,7 +49,6 @@ class ThinkingMergeTest {
         // A reset (the chat opens again) sends the same item into an empty list: it keeps the row key, so no row fades out.
         val reloaded = mergeThinking(listOf(ChatItem.User("u", "hi")), ChatItem.Thinking("th-1", "I look."), keys)
         assertEquals(liveKey, reloaded.last().key)
-        assertEquals("r1", keyOf(keys, "r1", reloaded)) // an item that never streamed keeps its id
     }
 
     @Test fun aNewLiveThinkingAfterAUserOrToolMovesToTheEndBeforePending() {

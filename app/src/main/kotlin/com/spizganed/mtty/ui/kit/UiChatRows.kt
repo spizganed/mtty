@@ -47,7 +47,6 @@ import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -288,7 +287,7 @@ internal fun UiWorkingRow(
                 Modifier.fillMaxWidth()
                     .let { m -> if (showSubagents && onOpenSubagents != null) m.clickable(role = Role.Button, onClickLabel = "Show the helpers") { onOpenSubagents() } else m }
                     .padding(vertical = 4.dp)
-                    .semantics(mergeDescendants = true) { contentDescription = "Working" },
+                    .semantics(mergeDescendants = true) {}, // TalkBack reads the words of the row: the retry reason too
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 WorkingMark(22.dp)
@@ -379,7 +378,7 @@ internal fun UiChatItem(
                 if (reaction != null) ReactionMark(reaction, reactionKey(item.key), p)
                 if (text.isNotBlank() && !failed && queuedNow == null) MessageActions(text, md = false, "Copy your message")
                 Icon(
-                    when { failed -> Icons.Rounded.ErrorOutline; sending -> Icons.Rounded.Schedule; else -> Icons.Rounded.Done },
+                    when { failed -> Icons.Rounded.ErrorOutline; sending -> UiIcons.Clock; else -> Icons.Rounded.Done },
                     null, Modifier.size(12.dp), tint = if (failed) error else p.secondary,
                 )
                 Text(
@@ -443,7 +442,7 @@ internal fun UiChatItem(
         }
         // A new call pops in, as a new bubble does.
         is ChatItem.Tool -> Box(Modifier.popIn(popped)) { planSteps(item)?.let { UiPlanCard(it, p) } ?: if (item.subagent) HandOverCard(item) else UiToolCapsule(item, p, held) }
-        is ChatItem.Failure -> Text(item.text, style = UiTokens.subhead, color = Color(0xFFFF453A))
+        is ChatItem.Failure -> SelectionContainer { Text(item.text, style = UiTokens.subhead, color = MaterialTheme.colorScheme.error) }
         // A system line (a recap, a finished task, a scheduled prompt): a full message, in grey text, so it reads whole.
         // A short line (a finished task) is a small grey caption, not a bubble. A recap or a long text reads whole, as below.
         // A reaction of the agent to the line comes under it.

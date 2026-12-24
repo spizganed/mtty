@@ -172,7 +172,8 @@ class Userland(internal val context: Context) {
     fun runIn(d: Distro, command: String, started: (Process) -> Unit = {}, onLine: (String) -> Unit): Int = runCatching {
         val p = nativeEnv(ProcessBuilder(linuxCmd(d, "/bin/bash", "-c", command))).redirectErrorStream(true).start()
         started(p)
-        p.inputStream.bufferedReader().forEachLine { onLine(it) }
+        // [onLine] throws to cancel: the program must end with it.
+        try { p.inputStream.bufferedReader().forEachLine { onLine(it) } } catch (e: Exception) { killTree(p); throw e }
         p.waitFor()
     }.getOrElse { onLine(it.message ?: it.toString()); -1 }
 

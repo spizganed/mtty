@@ -163,7 +163,8 @@ internal fun BackupSettings() {
     androidx.compose.runtime.LaunchedEffect(rcloneHere, job.busy) {
         remotes = if (rcloneHere) withContext(Dispatchers.IO) { CloudBackup.listRemotes(context) } else emptyList()
         lastCloud = CloudBackup.last(context)
-        if (remote !in (remotes ?: emptyList())) remote = remotes?.firstOrNull()?.also { CloudBackup.setRemote(context, it) }
+        // A chosen remote that is gone stays chosen: the nightly backup must not go to another one without a word.
+        if (remote == null) remote = remotes?.firstOrNull()?.also { CloudBackup.setRemote(context, it) }
     }
 
     val folderName = folder?.let { runCatching { DocumentsContract.getTreeDocumentId(it).substringAfter(':').ifEmpty { "Phone storage" } }.getOrNull() }
@@ -291,7 +292,7 @@ internal fun BackupSettings() {
             val list = remotes
             row {
                 Box {
-                    UiRow("Remote", icon = Icons.Rounded.Cloud, value = remote ?: if (list == null) "Looking" else "None found", chevron = true, enabled = !list.isNullOrEmpty() && !job.busy) { remoteMenu = true }
+                    UiRow("Remote", icon = Icons.Rounded.Cloud, value = remote?.let { if (list != null && it !in list) "$it is gone" else it } ?: if (list == null) "Looking" else "None found", chevron = true, enabled = !list.isNullOrEmpty() && !job.busy) { remoteMenu = true }
                     UiDropdownMenu(remoteMenu, { remoteMenu = false }) {
                         list?.forEach { r -> UiMenuItem(r, Icons.Rounded.Cloud, trailing = if (r == remote) ({ Icon(Icons.Rounded.Check, null, Modifier.size(UiTokens.pillIcon), tint = p.accent) }) else null) {
                             remote = r; CloudBackup.setRemote(context, r); remoteMenu = false
@@ -310,14 +311,14 @@ internal fun BackupSettings() {
                 }
             }
             row {
-                UiActionRow("Back Up Now", icon = Icons.Rounded.CloudUpload, enabled = remote != null && distro != null && !job.busy) {
+                UiActionRow("Back Up Now", icon = Icons.Rounded.CloudUpload, enabled = remote != null && list?.contains(remote) == true && distro != null && !job.busy) {
                     if (encrypt) { toCloud = true; asking = true } else backUpToCloud(null)
                 }
             }
         }
     }
 
-    UiGroup(header = "Restore", footer = "A full or a nightly backup. All sessions stop, files with the same name are replaced, and the app starts again.") {
+    UiGroup(header = "Restore", footer = "A full or a nightly backup. All sessions stop, files with the same name are replaced. Then tap Restart App.") {
         row { UiActionRow("Restore From File", icon = Icons.Rounded.SettingsBackupRestore, enabled = !job.busy) { pickFile.launch(arrayOf("*/*")) } }
     }
 

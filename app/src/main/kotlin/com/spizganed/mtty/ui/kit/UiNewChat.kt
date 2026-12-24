@@ -12,7 +12,6 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
-import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.ui.unit.Dp
@@ -59,7 +58,6 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.AccountTree
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.widthIn
@@ -254,7 +252,7 @@ fun UiNewChat(
     fun startChat(at: String?) {
         if (starting != null) return
         Haptic.confirm(view)
-        launch.saveLast(project, harness, choice.model, choice.effort, choice.modelSource)
+        launch.saveLast(if (other) cwd else project, harness, choice.model, choice.effort, choice.modelSource)
         if (harness == "claude") launch.saveAccount(choice.account)
         // Claude models run on the account that the pick names. The Go and OpenRouter sources have their own login.
         val source = choice.modelSource ?: realHarness(harness, choice.model, models)
@@ -332,7 +330,7 @@ fun UiNewChat(
                 if (noAgent) {
                     val nav = LocalSessionNav.current
                     Text("Install an agent first. It does the work.", Modifier.padding(top = 8.dp, bottom = UiTokens.margin), style = UiTokens.subhead, color = p.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    nav?.settings?.let { go -> UiButton("Pick an Agent", icon = Icons.Rounded.SmartToy, prominent = true) { go("Agents") } }
+                    nav?.settings?.let { go -> UiButton("Pick an Agent", icon = UiIcons.Helper, prominent = true) { go("Agents") } }
                 }
                 if (quick.isEmpty() && !noAgent) HOME_EXAMPLES.forEach { t ->
                     Spacer(Modifier.height(8.dp))
@@ -392,7 +390,7 @@ fun UiNewChat(
                             else -> folderName(cwd) ?: "Folder"
                         }
                         val folderIcon = when (cwd) {
-                            "/" -> Icons.Rounded.Terminal
+                            "/" -> UiIcons.Terminal
                             "/sdcard" -> Icons.Rounded.PhoneAndroid
                             else -> Icons.Rounded.Folder
                         }
@@ -441,7 +439,7 @@ fun UiNewChat(
                     UiActionRow(if (allFolders) "Show Fewer" else "Show All ${projects.size} Folders", icon = if (allFolders) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore) { allFolders = !allFolders }
                 }
                 row { PickRow("Phone Storage", "Android shared storage, /sdcard", !other && project == "/sdcard", null, icon = Icons.Rounded.PhoneAndroid) { project = "/sdcard"; other = false; sheet = null } }
-                row { PickRow("Linux System", "The whole system, from /", !other && project == "/", null, icon = Icons.Rounded.Terminal) { project = "/"; other = false; sheet = null } }
+                row { PickRow("Linux System", "The whole system, from /", !other && project == "/", null, icon = UiIcons.Terminal) { project = "/"; other = false; sheet = null } }
                 row { PickRow("Other Folder", "Any folder of the Linux system", other, null, icon = Icons.Rounded.FolderOpen) { other = true } }
             }
             AnimatedVisibility(other, enter = fadeIn(UiMotion.fade()) + expandVertically(UiMotion.settle()), exit = fadeOut(UiMotion.fade()) + shrinkVertically(UiMotion.settle())) {
@@ -480,7 +478,7 @@ fun UiNewChat(
                         }
                     }
                 }
-                ModelSection(choice, harness, models, hidden, launch, expanded = true)
+                ModelSection(choice, harness, models, hidden, launch)
                 if (harness == "claude" || harness == "antigravity" || harness == "opencode") UiGroup(header = "Permission mode", footer = PERMISSION_HELP[mode]) {
                     PERMISSION_MODES.filter { harness != "antigravity" || it.first != "auto" }.forEach { (id, label) -> row { PickRow(label, null, mode == id, null) { launch.setMode(id); if (id == "bypassPermissions") launch.setBypass(true) } } }
                 }
@@ -814,9 +812,9 @@ private fun PickRow(
     )
 }
 
-/** The model list (inline when [expanded], collapsible otherwise), the effort and the default of the agent. */
+/** The model list, the effort and the default of the agent. */
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: AgentChoice, harness: String, models: Map<String, Models>, hidden: Map<String, Set<String>>, launch: LaunchPrefs, expanded: Boolean = false) {
+private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: AgentChoice, harness: String, models: Map<String, Models>, hidden: Map<String, Set<String>>, launch: LaunchPrefs) {
     val p = uiPaletteOf()
     val sources = modelSources(harness)
     // The same id can sit in two sources: both show, each under its own source, so a tap says which harness serves it.
@@ -830,14 +828,10 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
     val changes by launch.defaultsChanged.collectAsState()
     val saved = remember(harness, changes) { launch.agentDefault(harness) }
     val isDefault = model != null && saved != null && saved.model == model && saved.source == choice.modelSource && saved.effort == choice.effort
-    var open by remember { mutableStateOf(false) }
-    // Back closes the open list first.
-    androidx.activity.compose.BackHandler(!expanded && open) { open = false }
     var query by remember { mutableStateOf("") }
     var allModels by remember(harness) { mutableStateOf(false) }
     if (picks.isNotEmpty()) {
         val pickedSource = (picks.firstOrNull { it.second.id == model && it.first == choice.modelSource } ?: picks.firstOrNull { it.second.id == model })?.first
-        val picked = picks.firstOrNull { it.second.id == model && it.first == pickedSource }?.second
         Row(Modifier.fillMaxWidth().padding(start = UiTokens.margin), verticalAlignment = Alignment.Bottom) {
             Text(uiTitle("Model"), Modifier.weight(1f).padding(top = UiTokens.gap, bottom = 8.dp), style = UiTokens.footnote, color = p.secondary)
             if (isDefault) Text(
@@ -848,35 +842,23 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
                 style = UiTokens.footnote, color = p.accentText,
             )
         }
-        val list: @Composable () -> Unit = {
-            Column {
-                if (picks.size > 10) {
-                    UiField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search models") }, singleLine = true)
-                    Spacer(Modifier.height(UiTokens.gap))
-                }
-                val found = picks.filter { (_, m) -> query.isBlank() || m.id == model || m.name.contains(query, true) || m.id.contains(query, true) }
-                UiGroup {
-                    row { PickRow("Default", "The model the agent picks", model == null, null) { choice.pickModel(null, null); open = false } }
-                    val multi = found.map { (h, m) -> sourceLabel(h, m) }.distinct().size > 1
-                    // Hundreds of models (OpenRouter) made the sheet open slowly: the first ones, the picked one, then all on a tap or a search.
-                    val short = if (allModels || query.isNotBlank() || found.size <= MODELS_SHORT + 1) found else found.filterIndexed { i, (_, m) -> i < MODELS_SHORT || m.id == model }
-                    short.forEach { (h, m) ->
-                        row {
-                            PickRow(modelName(m.name), if (multi) sourceLabel(h, m) else null, m.id == model && h == pickedSource, null) { choice.pickModel(m.id, h); open = false }
-                        }
-                    }
-                    if (short.size < found.size) row { UiActionRow("Show All ${found.size} Models", icon = Icons.Rounded.ExpandMore) { allModels = true } }
-                }
+        Column {
+            if (picks.size > 10) {
+                UiField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search models") }, singleLine = true)
+                Spacer(Modifier.height(UiTokens.gap))
             }
-        }
-        if (expanded) {
-            list()
-        } else {
+            val found = picks.filter { (_, m) -> query.isBlank() || m.id == model || m.name.contains(query, true) || m.id.contains(query, true) }
             UiGroup {
-                row { UiRow(picked?.name?.let(::modelName) ?: "Default", copy = false, chevron = true) { open = !open } }
-            }
-            AnimatedVisibility(open, enter = fadeIn(UiMotion.fade()) + expandVertically(UiMotion.settle()), exit = fadeOut(UiMotion.fade()) + shrinkVertically(UiMotion.settle())) {
-                list()
+                row { PickRow("Default", "The model the agent picks", model == null, null) { choice.pickModel(null, null) } }
+                val multi = found.map { (h, m) -> sourceLabel(h, m) }.distinct().size > 1
+                // Hundreds of models (OpenRouter) made the sheet open slowly: the first ones, the picked one, then all on a tap or a search.
+                val short = if (allModels || query.isNotBlank() || found.size <= MODELS_SHORT + 1) found else found.filterIndexed { i, (_, m) -> i < MODELS_SHORT || m.id == model }
+                short.forEach { (h, m) ->
+                    row {
+                        PickRow(modelName(m.name), if (multi) sourceLabel(h, m) else null, m.id == model && h == pickedSource, null) { choice.pickModel(m.id, h) }
+                    }
+                }
+                if (short.size < found.size) row { UiActionRow("Show All ${found.size} Models", icon = Icons.Rounded.ExpandMore) { allModels = true } }
             }
         }
     }

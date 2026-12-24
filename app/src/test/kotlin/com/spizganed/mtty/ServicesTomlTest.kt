@@ -101,3 +101,13 @@ class ServicesTomlTest {
         assertEquals(null, s.error)
     }
 }
+
+class ServicesMemoryTest {
+    /** A line of /proc/<pid>/stat with [ppid] as the 4th field and [rss] as the 24th. */
+    private fun stat(pid: Int, ppid: Int, rss: Int) = "$pid (a ) b) S $ppid " + "0 ".repeat(19) + "$rss 0"
+
+    @org.junit.Test fun countsTheTreeOfEachRoot() {
+        val stats = mapOf(10 to stat(10, 1, 5), 11 to stat(11, 10, 7), 12 to stat(12, 11, 2), 20 to stat(20, 1, 100))
+        org.junit.Assert.assertEquals(14L, com.spizganed.mtty.ui.settings.ServicesToml.treePages(listOf(10), stats))
+    }
+}

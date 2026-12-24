@@ -52,8 +52,6 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
     val alt = MutableStateFlow(false)
     val shift = MutableStateFlow(false)
 
-    /** Counts wheel events sent to the program: the slider of the terminal reads the scroll position after each. */
-    val wheel = kotlinx.coroutines.flow.MutableStateFlow(0)
 
     /** The scroll state of the view's own history (rows up from the bottom, history size). A PTY host session scrolls here, not in tmux. */
     val localScroll = MutableStateFlow(0 to 0)
@@ -94,7 +92,6 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
         view.isFocusable = true
         view.isFocusableInTouchMode = true
         view.contentDescription = "Terminal"
-        view.onWheel = { wheel.value++ }
         view.onScroll = { rows, history -> localScroll.value = rows to history }
         val feed: (ByteArray) -> Unit = { bytes ->
             // While a selection shows, the text holds still: the output waits, and the selection end feeds it.
@@ -146,11 +143,12 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
     /** Types a key combo of the keys row ("ctrl+shift+t"), with the latched Ctrl, Alt and Shift, encoded for the key modes of the program. */
     fun combo(combo: String) {
         val t = terminal ?: return
-        Combo.encode(t, combo, latchedModifiers())?.let { mttyd.keys(it.toByteArray()); onTyped() }
+        Combo.encode(t, combo, latchedModifiers())?.let { mttyd.keys(it.toByteArray()); view.scrollToBottom(); onTyped() }
     }
 
     /** Sends bytes as if typed. Ctrl, Alt and Shift stay latched for the next typed key only. */
-    fun type(bytes: ByteArray) = mttyd.keys(bytes)
+    /** Keys of the tray: the view goes to the live end, as for a key of the keyboard. */
+    fun type(bytes: ByteArray) { mttyd.keys(bytes); view.scrollToBottom() }
 
     private fun sp(context: Context, v: Float) =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, context.resources.displayMetrics).toInt()
@@ -230,10 +228,10 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
         while (first > -t.historySize && continues(first - 1)) first--
         var last = row
         while (last < t.rows - 1 && continues(last)) last++
-        // Join the rows cell by cell (no newlines), so the cell offset matches the text offset for narrow text.
+        // Join the rows with no newlines.
         val text = StringBuilder()
-        for (r in first..last) t.row(r).text(out = text)
-        val at = (row - first) * columns + col
+        var at = 0 // the place of the tap in the text: a wide character takes two cells and one place
+        for (r in first..last) { if (r == row) at = text.length + t.row(r).text(0, col).length; t.row(r).text(out = text) }
         return LINK.findAll(text).firstOrNull { at in it.range }?.value?.trimEnd('.', ',', ')', ';', ':', '\'', '"')
     }
 

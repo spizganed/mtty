@@ -113,6 +113,8 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -1032,11 +1034,22 @@ private fun saveImage(context: android.content.Context, bitmap: ImageBitmap, src
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
         put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/mtty")
     }
-    val saved = Logs.tryLog("Chat", "save of an image to Pictures/mtty") {
-        val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
-        context.contentResolver.openOutputStream(uri)!!.use { bitmap.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
-    } == true
-    Toast.makeText(context, if (saved) "Saved to Pictures/mtty" else "Could not save the image", Toast.LENGTH_SHORT).show()
+    // The PNG of a large picture takes long to encode: off the main thread.
+    val app = context.applicationContext as App
+    app.scope.launch {
+        val saved = withContext(Dispatchers.IO) {
+            val resolver = app.contentResolver
+            var uri: android.net.Uri? = null
+            val ok = Logs.tryLog("Chat", "save of an image to Pictures/mtty") {
+                val at = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
+                uri = at
+                resolver.openOutputStream(at)!!.use { bitmap.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+            } == true
+            if (!ok) uri?.let { at -> Logs.tryLog("Chat", "removal of the empty picture") { resolver.delete(at, null, null) } }
+            ok
+        }
+        Toast.makeText(app, if (saved) "Saved to Pictures/mtty" else "Could not save the image", Toast.LENGTH_SHORT).show()
+    }
 }
 
 @Composable

@@ -242,6 +242,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_bash_log_never_names_another_command_for_a_hidden_one() {
+        use std::io::Write;
+        let d = crate::settings::common::temp_dir("bash-log");
+        let hook = Path::new(env!("CARGO_MANIFEST_DIR")).join("../mttyd/shell/integration.bash");
+        let log = |control: &str| -> Vec<String> {
+            let sf = d.join(format!("s-{control}"));
+            let mut c = std::process::Command::new("bash")
+                .arg("--rcfile").arg(&hook).arg("-i")
+                .env("HISTFILE", "/dev/null").env("HISTCONTROL", control).env("MTTY_STATUS", &sf).env_remove("TMUX").env_remove("__MTTY_SI")
+                .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+                .spawn().unwrap();
+            c.stdin.take().unwrap().write_all(b"echo one\n echo secret\necho two\necho two\n").unwrap();
+            c.wait().unwrap();
+            let text = std::fs::read_to_string(format!("{}.cmds", sf.display())).unwrap();
+            text.lines().filter_map(|l| serde_json::from_str::<Value>(l).unwrap()["cmd"].as_str().map(str::to_string)).collect()
+        };
+        assert_eq!(log("ignoreboth"), ["echo one", "(repeated or hidden)", "echo two", "(repeated or hidden)"]);
+        assert_eq!(log("ignorespace"), ["echo one", "(hidden)", "echo two", "echo two"]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn the_shell_is_last_and_claude_first() {
         let l = list(Path::new("/nonexistent"));
         assert_eq!(l.first().map(String::as_str), Some("claude"));

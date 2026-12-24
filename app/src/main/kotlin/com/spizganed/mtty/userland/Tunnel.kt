@@ -11,7 +11,6 @@ import com.spizganed.mtty.platform.*
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lan
-import androidx.compose.material.icons.rounded.VpnLock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,7 +48,7 @@ internal fun TunnelSettings() {
     ) {
         Tunnel.entries.forEach { t ->
             val here = t in found
-            row { UiRow(t.label, icon = if (t == Tunnel.WireGuard) Icons.Rounded.Lan else Icons.Rounded.VpnLock, value = if (here) "Installed" else "Not found", copy = false) }
+            row { UiRow(t.label, icon = if (t == Tunnel.WireGuard) Icons.Rounded.Lan else UiIcons.Tunnel, value = if (here) "Installed" else "Not found", copy = false) }
         }
     }
 }

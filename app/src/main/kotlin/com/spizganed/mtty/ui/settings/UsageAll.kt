@@ -44,10 +44,8 @@ private const val USAGE_ALL_POLL_MS = 60_000L
 fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
     val list by mttyd.usageAll.collectAsState()
     val history by mttyd.usageHistory.collectAsState()
-    LaunchedEffect(Unit) {
-        mttyd.send("usage-history", "days" to USAGE_HISTORY_DAYS)
-        while (true) { mttyd.send("usage-all"); kotlinx.coroutines.delay(USAGE_ALL_POLL_MS) }
-    }
+    LaunchedEffect(Unit) { mttyd.send("usage-history", "days" to USAGE_HISTORY_DAYS) }
+    PollWhileResumed(everyMs = USAGE_ALL_POLL_MS) { mttyd.send("usage-all") }
     FadeDialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), page = true) { close ->
         val p = uiPaletteOf()
         val now by rememberNow(true)

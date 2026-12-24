@@ -10,13 +10,9 @@ import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.material.icons.rounded.Bedtime
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.ui.layout.onSizeChanged
@@ -38,7 +34,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -56,7 +51,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -84,12 +78,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.VpnLock
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.Color
 
@@ -196,8 +186,7 @@ private const val DRAWER_CLOSE_SHARE = 0.33f
 
 /**
  * The menu drawer: the one navigation of the app and the one list of chats ([ChatList]), from a chat, a terminal and every top page
- * of the home. A panel slides in from the start edge over a dim screen; the menu button stays in its corner and turns into the
- * close button. A tap on it, on the dim part or Back closes the drawer.
+ * of the home. A panel slides in from the start edge over a dim screen; the menu button stays in its corner. A tap on it, on the dim part or Back closes the drawer.
  * The shortcut grid over the chats opens the top pages ([SessionNav]); [page] is the top page on screen (it is in the accent),
  * null over a session. The foot holds Settings, the search of all chats and New Chat, in reach of the thumb.
  */
@@ -277,7 +266,7 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                     .clip(shape).background(p.sheet).border(1.dp, p.edge, shape),
             ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(start = UiTokens.margin, end = UiTokens.margin, top = UiTokens.gap, bottom = Space.sm),
+                    Modifier.fillMaxWidth().padding(start = UiTokens.margin, end = UiTokens.margin, top = MENU_TOP - Space.sm, bottom = Space.sm),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     // The room of the menu button, which floats over the panel in the same corner as in every bar.
@@ -290,15 +279,9 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
                 }
                 if (nav != null) DrawerFoot(page, nav, query, { query = it }, close)
             }
-            // The menu button stays in its corner, so the same spot opens and closes the drawer. It only settles into the padding of the panel.
-            Box(
-                Modifier.statusBarsPadding().graphicsLayer {
-                    val progress = (1f + slide.value).coerceIn(0f, 1f)
-                    translationX = (UiTokens.margin + Space.sm * progress).toPx()
-                    translationY = (MENU_TOP + (Space.sm + UiTokens.gap - MENU_TOP) * progress).toPx()
-                },
-            ) {
-                UiMenuIconButton("Close menu", null, close, open = { 1f + slide.value })
+            // The same menu button in the same place, over the panel: one spot opens and closes the drawer.
+            Box(Modifier.statusBarsPadding().padding(start = UiTokens.margin, top = MENU_TOP)) {
+                UiMenuIconButton("Close menu", menuNews(tabs, current), close, inDrawer = true)
             }
         }
     }
@@ -320,13 +303,13 @@ private fun DrawerShortcuts(nav: SessionNav, page: String?, desktopRow: Boolean,
     val p = uiPaletteOf()
     val all = remember(nav, page) {
         listOfNotNull(
-            DrawerTile("terminal", "Terminal", Icons.Rounded.Terminal, false) { nav.newShell() },
+            DrawerTile("terminal", "Terminal", UiIcons.Terminal, false) { nav.newShell() },
             nav.usage?.let { go -> DrawerTile("usage", "Usage", UiIcons.Usage, false) { go() } },
             DrawerTile("servers", "Servers", UiIcons.Servers, page == "servers") { nav.services() },
-            nav.settings?.let { go -> DrawerTile("scheduled", "Scheduled", Icons.Rounded.Schedule, false) { go("Schedules") } },
-            DrawerTile("desktop", "Desktop", Icons.Rounded.DesktopWindows, false) { nav.desktop() },
-            nav.settings?.let { go -> DrawerTile("tunnel", "Tunnel", Icons.Rounded.VpnLock, false) { go("Tunnel") } },
-            DrawerTile("quit", "Quit mtty", Icons.Rounded.PowerSettingsNew, false, ask = true) {},
+            nav.settings?.let { go -> DrawerTile("scheduled", "Scheduled", UiIcons.Clock, false) { go("Schedules") } },
+            DrawerTile("desktop", "Desktop", UiIcons.Desktop, false) { nav.desktop() },
+            nav.settings?.let { go -> DrawerTile("tunnel", "Tunnel", UiIcons.Tunnel, false) { go("Tunnel") } },
+            DrawerTile("quit", "Quit mtty", UiIcons.Quit, false, ask = true) {},
         )
     }
     var pinned by remember { mutableStateOf(prefs.getString(DRAWER_TILES, null)?.split(',')?.filter { it.isNotBlank() }) }
@@ -379,13 +362,13 @@ private fun DrawerShortcuts(nav: SessionNav, page: String?, desktopRow: Boolean,
 private fun DrawerFoot(page: String?, nav: SessionNav, query: String, onQuery: (String) -> Unit, close: () -> Unit) {
     val p = uiPaletteOf()
     Row(Modifier.fillMaxWidth().padding(UiTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
-        UiIconButton(Icons.Rounded.Settings, "Settings", { close(); if (page != "settings") nav.page("settings") }, tint = if (page == "settings") p.accent else null)
+        UiIconButton(UiIcons.Settings, "Settings", { close(); if (page != "settings") nav.page("settings") }, tint = if (page == "settings") p.accent else null)
         UiSearchField(query, onQuery, Modifier.weight(1f), placeholder = "Search chats")
         Box(
             Modifier.pressScale().size(UiTokens.hit).uiButtonSurface(RoundedCornerShape(UiTokens.buttonRadius), accent = true)
                 .clickable(role = Role.Button) { close(); nav.newChat(null) }.semantics { contentDescription = "New Chat" },
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.Edit, null, Modifier.size(20.dp), tint = p.accentText) }
+        ) { Icon(UiIcons.Pen, null, Modifier.size(20.dp), tint = p.accentText) }
     }
 }
 
@@ -409,7 +392,7 @@ internal fun DrawerClose(title: String, armed: Boolean, shell: Boolean, onClick:
             androidx.compose.animation.fadeIn(inSpec) togetherWith androidx.compose.animation.fadeOut(outSpec) using androidx.compose.animation.SizeTransform(clip = false)
         }) { on ->
             if (on) Text(if (shell) "Close" else "Sleep", Modifier.padding(horizontal = 8.dp), style = UiTokens.footnote, color = ink)
-            else Icon(if (shell) Icons.Rounded.Close else Icons.Rounded.Bedtime, null, Modifier.size(20.dp), tint = ink)
+            else Icon(if (shell) Icons.Rounded.Close else UiIcons.Sleep, null, Modifier.size(20.dp), tint = ink)
         }
     }
 }

@@ -9,8 +9,6 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
-import android.app.Notification
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -35,7 +33,8 @@ class ScriptsWidget : AppWidgetProvider() {
             val userland = (context.applicationContext as App).userland
             val d = userland.installed.value ?: return emptyList()
             val dir = File(userland.root(d), "root/.shortcuts")
-            return dir.listFiles { f -> f.isFile && !f.name.startsWith(".") }?.map { it.name }?.sorted().orEmpty()
+            // A name with a quote cannot go into the shell line of [run]: it is not in the list.
+            return dir.listFiles { f -> f.isFile && !f.name.startsWith(".") && '\'' !in f.name }?.map { it.name }?.sorted().orEmpty()
         }
 
         /** Draws every scripts widget again from the folder. */
@@ -48,7 +47,7 @@ class ScriptsWidget : AppWidgetProvider() {
             views.setOnClickPendingIntent(
                 R.id.widget_root,
                 PendingIntent.getActivity(
-                    context, 2, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    context, Notify.WIDGET_SCRIPTS_CODE, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 ),
             )
@@ -90,13 +89,11 @@ class ScriptsWidget : AppWidgetProvider() {
         }
 
         private fun notify(context: Context, name: String, code: Int, last: String) {
-            if (!notifyAllowed(context)) return
-            val b = Notification.Builder(context, Notify.ALERTS)
-                .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
+            val b = Notify.builder(context, Notify.SCRIPTS)
                 .setContentTitle(if (code == 0) "$name finished" else "$name failed (exit $code)")
                 .setAutoCancel(true)
             if (last.isNotBlank()) b.setContentText(last.take(200))
-            context.getSystemService(NotificationManager::class.java).notify(name.hashCode(), b.build())
+            Notify.post(context, name.hashCode(), b, Notify.SCRIPT_TAG)
         }
     }
 }

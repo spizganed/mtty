@@ -13,7 +13,6 @@ import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.BatteryFull
-import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Notifications
 import android.Manifest
 import android.content.Context
@@ -184,7 +183,7 @@ internal fun ColumnScope.KeepAliveItems(childRow: Boolean = true, keep: Boolean 
     fun state(on: Boolean, open: () -> Unit): @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = { if (on) Text("Allowed", style = UiTokens.body, color = uiPaletteOf().secondary) else UiButton("Allow", small = true, onClick = open) }
     if (keep) UiGroup(header = "Keep agents running", footer = "Allow these so an agent runs on with the screen off.") {
         if (Build.VERSION.SDK_INT >= 33) row { UiRow("Notifications", icon = androidx.compose.material.icons.Icons.Rounded.Notifications, detail = "Alerts when an agent ends or waits.", trailing = state(notify) { ask() }) }
-        row { UiToggleRow("Chat bubbles", "Answer an agent from any app.", bubbles, icon = androidx.compose.material.icons.Icons.Rounded.ChatBubble) { bubbles = it; prefs.edit().putBoolean(Notify.BUBBLES, it).apply() } }
+        row { UiToggleRow("Chat bubbles", "Answer an agent from any app.", bubbles, icon = UiIcons.Chat) { bubbles = it; prefs.edit().putBoolean(Notify.BUBBLES, it).apply() } }
         row {
             UiRow("No battery limit", icon = androidx.compose.material.icons.Icons.Rounded.BatteryFull, detail = "Android does not stop mtty.", trailing = state(battery) {
                 openSystemPage(context, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))

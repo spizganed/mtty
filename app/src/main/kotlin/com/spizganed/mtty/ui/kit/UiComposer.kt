@@ -20,7 +20,6 @@ import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Code
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -138,10 +137,12 @@ internal fun UiComposer(
         // Attachments: one chip each; the cross removes it.
         UiReveal(attachments.isNotEmpty()) { UiAttachmentChips(attachments.toList(), mttyd, onOpenImage) { attachments.remove(it) } }
         // Slash commands: the list narrows as you type.
-        val matching = if (draft.startsWith("/") && ' ' !in draft) commands.filter { it.name.startsWith(draft.drop(1), true) }.take(14) else emptyList()
+        val matching = if (draft.startsWith("/") && ' ' !in draft) commands.filter { it.name.startsWith(draft.drop(1), true) } else emptyList()
         AnimatedVisibility(matching.isNotEmpty(), enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade())) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                matching.forEach { c ->
+            // Lazy and whole: the commands of the user come after the built-ins, so a cut hid them.
+            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(matching.size) { i ->
+                    val c = matching[i]
                     Column(
                         Modifier.pressScale(UiMotion.PRESS_PILL).clip(Corners.pill).background(p.label.copy(alpha = 0.12f)).clickable { draft = "/${c.name} " }.padding(horizontal = UiTokens.gap, vertical = 6.dp),
                     ) {
@@ -280,14 +281,14 @@ internal fun UiComposer(
  */
 @Composable
 internal fun rememberAttachPicker(mttyd: Mttyd, to: String? = null, onPending: (Int) -> Unit = {}): AttachPick {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // The app, not the screen: a pick of many files goes on when the user leaves the chat.
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext as App
     val pending by androidx.compose.runtime.rememberUpdatedState(onPending)
     fun attach(uris: List<Uri>) {
         if (uris.isEmpty()) return
         pending(uris.size)
         // Uploads run off the main thread. Images <= 20 MB are optimized first; all other files stream directly up to 512 MB.
-        scope.launch {
+        context.scope.launch {
             for (uri in uris) {
                 val ok = withContext(Dispatchers.IO) {
                     runCatching {
@@ -304,9 +305,11 @@ internal fun rememberAttachPicker(mttyd: Mttyd, to: String? = null, onPending: (
                         if (size > STREAM_UPLOAD_MAX) return@runCatching false
                         val mime = context.contentResolver.getType(uri)
                         val isImage = GLASS_IMAGE.containsMatchIn(file) || mime?.startsWith("image/") == true
-                        if (isImage && size in 0..UPLOAD_MAX.toLong()) {
+                        // Size -1: the provider does not name it. The read is bounded, so try it as an image.
+                        if (isImage && size <= UPLOAD_MAX) {
                             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBounded(UPLOAD_MAX + 1) }
-                            if (bytes == null || bytes.size > UPLOAD_MAX) false
+                            if (bytes == null) false
+                            else if (bytes.size > UPLOAD_MAX) mttyd.uploadStream(file, to, size) { context.contentResolver.openInputStream(uri) }
                             else {
                                 val (optName, optBytes) = optimizedAttachment(file, bytes)
                                 mttyd.uploadStream(optName, to, optBytes.size.toLong()) { optBytes.inputStream() }
@@ -395,7 +398,7 @@ internal fun ComposerButton(label: String, onClick: () -> Unit, enabled: Boolean
 /** The mark of a permission mode ([PERMISSION_MODES]) in the message box. */
 private fun modeIcon(mode: String) = when (mode) {
     "bypassPermissions" -> Icons.Rounded.WarningAmber
-    "acceptEdits" -> Icons.Rounded.Edit
+    "acceptEdits" -> UiIcons.Pen
     "plan" -> Icons.Rounded.Checklist
     "auto" -> Icons.Rounded.AutoAwesome
     else -> Icons.Rounded.PanTool

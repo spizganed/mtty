@@ -71,7 +71,7 @@ The app connects over the socket `~/.config/mtty/mttyd.sock` with the path `/?to
 | `new` with `resume` | `resume`: a Claude Code session id, for pi the name of a kept session file, for Codex a chat UUID, for OpenCode a `ses_` id | Starts the window with that chat: `--resume` (Claude Code), `-c` (pi), `codex resume <id>` or `opencode --session <id>` (or chat-only ACP/RPC). With no `model` and no `effort`, the window gets the last model and effort of the chat from its store (`history/stores.rs`). A chat that runs outside mtty gets a window that follows it read only |
 | `cat` | `path` | Replies `file`: the text of a file, up to 1 MB (the file viewer) |
 | `save` | `path` (a link: the file it names is written, the link stays), `text` (1 MB of UTF-8 or less), `mtime` (of the file as the editor loaded it) | Writes the text through a temp file and keeps the file mode. A file with another `mtime` is refused (an agent changed it): `save-error` with `conflict: true`. The same save with `force: true` overwrites it. Replies `saved` or `save-error` |
-| `project-trash` | `name` | Moves the folder to `~/.local/share/mtty/trash`. Nothing is deleted. Replies `trashed`, then `projects` |
+| `project-trash` | `name` | Moves the folder to `~/.local/share/mtty/trash`. Nothing is deleted. An `error` when a session runs in the folder or below it. Replies `trashed`, then `projects` |
 | `workspace-add`, `workspace-remove` | `path` | Saves or drops a folder in `~/.config/mtty/workspaces.json`. Replies `projects` (an entry has `saved`) |
 | `workspace-find` | none | Finds git repos in `$HOME`, 4 levels deep. Replies `workspace-found` with `list` |
 | `branches` | `path` | Replies `branches`: `current`, `list`, `dirty` |
@@ -88,11 +88,11 @@ The app connects over the socket `~/.config/mtty/mttyd.sock` with the path `/?to
 | `created` | `session` |
 | `interface` | `session`, `to` |
 | `reported` | `path` |
-| `status` | `session`: one session, sent when it changes (1 s check) |
+| `status` | `session`: one session, sent when it changes (1 s check; a change can show 1 s later when no message of mttyd caused it) |
 | `delegates` | `session`, `list`: cross-harness delegates `{ id, harness, role, model, effort, done, error, startedAt, endedAt }` |
 | `capture` | `text` |
 | `screen` | `cols`, `rows`, `history`, `cursor` {`x`, `y`, `visible`}, `alternate`, `copyMode`, `command`, `title`, `lines`: [{`text`, `runs`: [{`text`, style}]}]. A style lists only non-default values (`bold`, `dim`, `italic`, `underline`, `blink`, `inverse`, `hidden`, `strike`, `overline`, `fg`, `bg`, `underlineColor`, `link`; colors are a palette index or `#rrggbb`). `error` if the session is missing |
-| `shell-commands` | `list`: [{`cmd`, `exit`, `time`, `seconds`, `running`, `output`, `cut`}], newest last |
+| `shell-commands` | `list`: [{`cmd`, `exit`, `time`, `seconds`, `running`, `output`, `cut`}], newest last. `output` is null when its rows left the history or lie on the screen that does not show (a full-screen program runs). A bash command that is not in the history has the `cmd` `(hidden)` or `(repeated or hidden)` |
 | `uploaded` | `path` (absolute), `to` (the `to` of the `upload`, or null) |
 | `detached` | `session` (its terminal ended) |
 | `killed` | `session` (the app hides the row at `kill`; a row still listed after 5 s comes back with an error) |
@@ -119,7 +119,7 @@ The app connects over the socket `~/.config/mtty/mttyd.sock` with the path `/?to
 A session is `{ name, path, project, window, caps, chat, limit, external, update, title, busy, mode, prompt, shells, shellTools, cronTools, helpers?, failed?, ready, login, headless, attached, reply?, replyAt?, hosted? }`. `chat` is the conversation id: a `new` with `resume` of a running chat replies with its session. `limit` is `{ resetsAt, wait, at, retry, accounts: [{ harness, name, signedIn, used, resetsAt }] }` while a usage limit stops the window: Claude Code from its plan limits or limit line, others from the error of the last turn (`limit_info` in `chat/notices.rs`). `wait` is true while mttyd waits to send the last message again at `at`: a limit that failed the last turn of this chat waits by itself, until the reset, or every 15 minutes when the agent named no reset (`retry`). `accounts` lists the other Claude Code accounts, and is empty for other agents. `headless` is true for a chat-only window or an external chat follower. `helpers` counts the subagents that work on after the turn; `failed` is true when the last turn ended with an error that is no limit (both: chat only). `login` of a chat-only window is the sign-in of its agent over ACP: `{ url, code: false, title, shown? }` (`shown`: the device code of the link). `external` is `{ pid, since }` while the window follows a chat that another process runs, else null. mttyd refuses `send` and `account` on it while that process lives. After the process ends, the first `send` takes the chat over: mttyd starts the agent on it with the options of the `new`, then sends the text.
 `mode` is the permission mode (`manual`, `acceptEdits`, `plan`, `auto`, `bypassPermissions`). `prompt` is `{ question, detail, options, selected, kind, form }` while a chat-only session holds a permission or question request, else null. `detail` is the whole command or plan; over 20,000 characters it keeps the start and the end, and its first line says how many characters are hidden.
 A `done` alert comes from the Claude Code `Stop` hook (`.events`) or a bridge turn end (`result`). A `waiting` alert comes when a new `prompt` shows.
-The session watcher (`watch_sessions`) looks each second while an agent works, else each 2 s. A write to a hook or status file starts a look at once, so a done alert never waits.
+The session watcher (`watch_sessions`) looks each second while an agent works, else each 2 s. The alert watcher looks when the events file of a window grows: it checks the files each 250 ms while an agent works, else each second.
 `busy` is true while the stream reports busy (chat only) or OSC 7501 reports `working` (PTY host terminal).
 
 

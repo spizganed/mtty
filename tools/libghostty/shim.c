@@ -23,6 +23,7 @@ typedef struct {
   jmethodID m_clip;    // clipboard(byte[])
   GhosttyTrackedGridRef anchor;  // follows the first active row: counts the rows that scroll into the history
   int64_t scrolled;
+  int anchor_lost;               // a resize on the alternate screen: set the anchor again on the main screen
   int rows;
   uint32_t cell_w, cell_h;       // pixels, for size reports
   Mark marks[MAX_MARKS];         // OSC 133 events, each on a tracked row
@@ -186,6 +187,7 @@ static void anchor_reset(H* h) {
 static void anchor_update(H* h) {
   int scr = 0; ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &scr);
   if (scr == GHOSTTY_TERMINAL_SCREEN_ALTERNATE) return;  // the alternate screen has no history
+  if (h->anchor_lost) { h->anchor_lost = 0; anchor_reset(h); return; }
   size_t hist = 0; ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, &hist);
   GhosttyPointCoordinate pc;
   if (ghostty_tracked_grid_ref_point(h->anchor, GHOSTTY_POINT_TAG_SCREEN, &pc) == GHOSTTY_SUCCESS) {
@@ -306,7 +308,10 @@ void J(nResize)(JNIEnv* e, jclass k, jlong hp, jint cols, jint rows) {
   (void)k; H* h = (H*)(intptr_t)hp; h->env = e;
   ghostty_terminal_resize(h->term, (uint16_t)cols, (uint16_t)rows, 0, 0);
   h->rows = rows;
-  anchor_reset(h);  // a reflow moves rows between the history and the screen: not counted
+  // A reflow moves rows between the history and the screen: not counted. On the alternate screen (the keyboard opens in vim)
+  // the anchor must not move to that screen: `scrolled` then jumped by the whole history at the return.
+  int scr = 0; ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &scr);
+  if (scr == GHOSTTY_TERMINAL_SCREEN_ALTERNATE) h->anchor_lost = 1; else anchor_reset(h);
   h->env = NULL;
 }
 
@@ -368,7 +373,10 @@ jint J(nReadRows)(JNIEnv* e, jclass k, jlong hp, jint tag, jint first, jint coun
       else if (wide == GHOSTTY_CELL_WIDE_SPACER_HEAD) cp = 0;
       else {
         uint32_t g[16]; size_t n = 0;
-        if (ghostty_grid_ref_graphemes(&cr, g, 16, &n) == GHOSTTY_SUCCESS && n > 0) {
+        GhosttyResult gr = ghostty_grid_ref_graphemes(&cr, g, 16, &n);
+        if (gr == GHOSTTY_OUT_OF_SPACE) { // more code points than g holds: the base character alone
+          uint32_t base = 0; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CODEPOINT, &base); cp = (int32_t)base;
+        } else if (gr == GHOSTTY_SUCCESS && n > 0) {
           cp = (int32_t)g[0];
           if (n > 1 && xpos + 4 + (n - 1) * 4 <= cap) {
             put32(out + xpos, (int32_t)(n - 1)); memcpy(out + xpos + 4, g + 1, (n - 1) * 4);
@@ -421,15 +429,20 @@ void J(nInfo)(JNIEnv* e, jclass k, jlong hp, jintArray arr) {
   (*e)->SetIntArrayRegion(e, arr, 0, 12, o);
 }
 
-static jstring string_of(JNIEnv* e, H* h, GhosttyTerminalData d) {
-  GhosttyString s; memset(&s, 0, sizeof s);
-  if (ghostty_terminal_get(h->term, d, &s) != GHOSTTY_SUCCESS || !s.len) return NULL;
-  jbyteArray a = (*e)->NewByteArray(e, (jsize)s.len);
-  (*e)->SetByteArrayRegion(e, a, 0, (jsize)s.len, (const jbyte*)s.ptr);
+// A Java string from bytes of a program, which need not be UTF-8: NewStringUTF aborts a debuggable app on a bad one.
+static jstring java_string(JNIEnv* e, const void* p, size_t n) {
+  jbyteArray a = (*e)->NewByteArray(e, (jsize)n);
+  (*e)->SetByteArrayRegion(e, a, 0, (jsize)n, (const jbyte*)p);
   jclass sc = (*e)->FindClass(e, "java/lang/String");
   jmethodID ctor = (*e)->GetMethodID(e, sc, "<init>", "([BLjava/lang/String;)V");
   jstring cs = (*e)->NewStringUTF(e, "UTF-8");
   return (jstring)(*e)->NewObject(e, sc, ctor, a, cs);
+}
+
+static jstring string_of(JNIEnv* e, H* h, GhosttyTerminalData d) {
+  GhosttyString s; memset(&s, 0, sizeof s);
+  if (ghostty_terminal_get(h->term, d, &s) != GHOSTTY_SUCCESS || !s.len) return NULL;
+  return java_string(e, s.ptr, s.len);
 }
 
 jstring J(nTitle)(JNIEnv* e, jclass k, jlong hp) { (void)k; return string_of(e, (H*)(intptr_t)hp, GHOSTTY_TERMINAL_DATA_TITLE); }
@@ -476,5 +489,7 @@ void J(nSetCell)(JNIEnv* e, jclass k, jlong hp, jint w, jint hh) { (void)e; (voi
 // The URI of a link id from a row read, or NULL (also for an id that newer links pushed out).
 jstring J(nLink)(JNIEnv* e, jclass k, jlong hp, jint id) {
   (void)k; H* h = (H*)(intptr_t)hp;
-  return link_kept(h, id) ? (*e)->NewStringUTF(e, h->links[id % MAX_LINKS].uri) : NULL;
+  if (!link_kept(h, id)) return NULL;
+  const char* uri = h->links[id % MAX_LINKS].uri;
+  return java_string(e, uri, strlen(uri));
 }

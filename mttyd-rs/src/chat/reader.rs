@@ -105,6 +105,8 @@ struct OpenCode {
     /// When the last read began (ms), and whether the database had the chat (None: not asked yet).
     at: u64,
     db: Option<bool>,
+    /// The chat and the files of the database at the last read: with no change there is nothing to read.
+    seen: Option<(String, [crate::util::FileStamp; 2])>,
     /// The chat items as last sent: the app draws again on each message.
     sig: Option<String>,
     running: bool,
@@ -515,6 +517,11 @@ impl Reader {
             Items(Vec<Value>),
         }
         let path = cx.home.join(".local/share/opencode/opencode.db");
+        let seen = Some((id.to_string(), [crate::util::file_stamp(&path), crate::util::file_stamp(&PathBuf::from(format!("{}-wal", path.display())))]));
+        if self.oc.db == Some(true) && self.oc.seen == seen {
+            return;
+        }
+        self.oc.seen = seen;
         let from_db = with_db(&path, |c| {
             if oc_session_table(c) != "session_v2" {
                 return Ok(Db::Old);
@@ -599,7 +606,7 @@ impl Reader {
                     let p = kinds::bridge_transcript(&home, &conf, harness, ext.get("cwd").and_then(Value::as_str).unwrap_or(""), id);
                     self.follow(cx, Some(p), &mut |l| chat_items(l, images, false), true, &mut out);
                 } else if kinds::kind_of(&conf, harness) == "codex" {
-                    self.follow(cx, codex_resume_file(&home, id), &mut |l| codex_items(l), false, &mut out);
+                    self.follow(cx, codex_resume_file(&home, id), &mut |l| codex_items(l), true, &mut out);
                 } else {
                     self.clear_chat(cx, &mut out);
                 }
@@ -645,10 +652,10 @@ impl Reader {
         match src.as_str() {
             "opencode" => self.read_opencode(cx, cwd, id.as_deref(), &mut out),
             // The rollout of the thread that codex-acp names (codex app-server writes it).
-            "codex" => self.follow(cx, id.as_deref().and_then(|i| codex_resume_file(&home, i)), &mut |l| codex_items(l), false, &mut out),
+            "codex" => self.follow(cx, id.as_deref().and_then(|i| codex_resume_file(&home, i)), &mut |l| codex_items(l), true, &mut out),
             "hermes" => self.read_hermes(cx, cwd, id, &mut out),
             // pi: the session file in the session folder of the window. The live text and the usage come from the stream.
-            "pi" => self.follow(cx, newest_pi_session(&PathBuf::from(format!("{}.pi", sf.display()))), &mut |l| pi_items(l), false, &mut out),
+            "pi" => self.follow(cx, newest_pi_session(&PathBuf::from(format!("{}.pi", sf.display()))), &mut |l| pi_items(l), true, &mut out),
             // 'bridge': the transcript that the bridge writes. 'claude': the transcript of `claude -p`.
             _ => {
                 let want = transcript.filter(|p| p.exists());
@@ -768,13 +775,7 @@ pub fn tick(hub: &Arc<Hub>, session: &str) {
         f.links.send(&m);
         f.log.record(&m);
     }
-    for (id, img) in images {
-        f.images.shift_remove(&id);
-        f.images.insert(id, img);
-    }
-    while f.images.len() > super::items::MAX_IMAGES {
-        f.images.shift_remove_index(0);
-    }
+    f.add_images(images);
     if std::mem::take(&mut f.forget) {
         reader.forget();
     }
@@ -1091,6 +1092,27 @@ mod tests {
         r.forget();
         r.send_live(&cx, &st, &mut out);
         assert_eq!(live_ids(&out), ["live"]);
+    }
+
+    #[test]
+    fn opencode_reads_its_database_only_when_it_changed() {
+        let d = crate::settings::common::temp_dir("oc-seen");
+        std::fs::create_dir_all(d.join(".local/share/opencode")).unwrap();
+        let db = rusqlite::Connection::open(d.join(".local/share/opencode/opencode.db")).unwrap();
+        db.execute_batch("CREATE TABLE session_v2 (id TEXT); CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, data TEXT, seq INTEGER); INSERT INTO session_v2 VALUES ('c1');").unwrap();
+        let cx = Ctx { home: d.clone(), conf: d.clone(), status: d.clone() };
+        let mut r = Reader::default();
+        let mut look = || {
+            let mut out = vec![];
+            r.oc.at = 0;
+            r.oc.sig = None; // a read sends the chat again
+            r.read_opencode(&cx, "/", Some("c1"), &mut out);
+            out.len()
+        };
+        assert_eq!((look(), look()), (1, 0));
+        db.execute("INSERT INTO session_message VALUES ('m1', 'c1', 'user', '{}', 1)", []).unwrap();
+        assert_eq!((look(), look()), (1, 0));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// OpenCode resets on each change of its database: a reset that already holds the final reply must not bring "live"

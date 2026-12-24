@@ -29,12 +29,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -256,7 +255,7 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
                 remainingSec?.let { sec ->
                     val clock = if (sec >= 60) "${sec / 60}:${(sec % 60).toString().padStart(2, '0')}" else "${sec}s"
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Icon(Icons.Rounded.Schedule, null, Modifier.size(13.dp), tint = p.secondary)
+                        Icon(UiIcons.Clock, null, Modifier.size(13.dp), tint = p.secondary)
                         Text(clock, style = UiTokens.caption2.copy(fontFamily = FontFamily.Monospace), color = p.secondary)
                     }
                 }
@@ -264,7 +263,7 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
         }
         if (prompt.question.isNotBlank()) Text(asks ?: prompt.question, style = UiTokens.headline, color = p.label, maxLines = 3, overflow = TextOverflow.Ellipsis)
         prompt.reason?.takeIf { it.isNotBlank() }?.let { reason ->
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.accent.copy(alpha = 0.10f)).padding(horizontal = 10.dp, vertical = 7.dp)) {
+            Box(Modifier.fillMaxWidth().clip(Corners.small).background(p.accent.copy(alpha = 0.10f)).padding(horizontal = 10.dp, vertical = 7.dp)) {
                 Text(reason, style = UiTokens.footnote, color = p.label)
             }
         }
@@ -352,6 +351,8 @@ internal fun promptLayout(options: List<String>): Pair<List<Pair<Int, String>>, 
 private fun UiForm(prompt: Prompt, armed: Boolean, mttyd: Mttyd) {
     val p = uiPalette()
     var picks by remember(prompt) { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
+    // "Something else": the questions that take own words, with the words typed so far.
+    var own by remember(prompt) { mutableStateOf<Map<String, String>>(emptyMap()) }
     // One answer for each form, with its id: a fast second tap must not close the next question.
     var sent by remember(prompt) { mutableStateOf(false) }
     fun answer(answers: org.json.JSONObject?) {
@@ -359,39 +360,65 @@ private fun UiForm(prompt: Prompt, armed: Boolean, mttyd: Mttyd) {
         sent = true
         mttyd.send("answer", *listOfNotNull("index" to -1, prompt.id?.let { "id" to it }, answers?.let { "answers" to it }).toTypedArray())
     }
-    val ready = prompt.form.all { picks[it.question].orEmpty().isNotEmpty() }
+    val answers = formAnswers(prompt.form.map { it.question }, picks, own)
     Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
         prompt.form.forEach { q ->
             Text(q.question, style = UiTokens.headline, color = p.label)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 q.options.forEach { o ->
                     val on = o.label in picks[q.question].orEmpty()
-                    val bg by androidx.compose.animation.animateColorAsState(if (on) p.accent.copy(alpha = UiTokens.FILL) else p.label.copy(alpha = 0.10f), UiMotion.fade(), label = "formOption")
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = UiTokens.hit).clip(Corners.medium).background(bg)
-                            .toggleable(on, role = if (q.multi) Role.Checkbox else Role.RadioButton) {
-                                val now = picks[q.question].orEmpty()
-                                picks = picks + (q.question to if (q.multi) (if (on) now - o.label else now + o.label) else setOf(o.label))
-                            }.padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(o.label, style = UiTokens.body, color = if (on) p.accentText else p.label)
-                            if (o.description.isNotBlank()) Text(o.description, style = UiTokens.footnote, color = p.secondary)
-                        }
-                        if (on) Icon(Icons.Rounded.Check, null, Modifier.size(UiTokens.margin), tint = p.accentText)
+                    FormOption(o.label, o.description, on, q.multi) {
+                        val now = picks[q.question].orEmpty()
+                        picks = picks + (q.question to if (q.multi) (if (on) now - o.label else now + o.label) else setOf(o.label))
+                        if (!q.multi) own = own - q.question
                     }
                 }
+                val typing = q.question in own
+                FormOption("Something else", "", typing, q.multi) {
+                    if (typing) own = own - q.question
+                    else {
+                        own = own + (q.question to "")
+                        if (!q.multi) picks = picks - q.question
+                    }
+                }
+                if (typing) UiField(own[q.question].orEmpty(), { own = own + (q.question to it) }, Modifier.fillMaxWidth(), placeholder = { Text("Your answer") })
             }
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         UiButton("Skip", Modifier.weight(1f)) { answer(null) }
-        UiButton("Send", Modifier.weight(1f), prominent = true, enabled = ready) {
-            answer(org.json.JSONObject(picks.mapValues { it.value.joinToString(", ") }))
+        UiButton("Send", Modifier.weight(1f), prominent = true, enabled = answers != null) {
+            answers?.let { answer(org.json.JSONObject(it)) }
         }
     }
 }
+
+/** One choice of a question: a capsule that shows its pick by the tint and a check. */
+@Composable
+private fun FormOption(label: String, description: String, on: Boolean, multi: Boolean, onPick: () -> Unit) {
+    val p = uiPalette()
+    val bg by androidx.compose.animation.animateColorAsState(if (on) p.accent.copy(alpha = UiTokens.FILL) else p.label.copy(alpha = 0.10f), UiMotion.fade(), label = "formOption")
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = UiTokens.hit).clip(Corners.medium).background(bg)
+            .toggleable(on, role = if (multi) Role.Checkbox else Role.RadioButton) { onPick() }
+            .padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = UiTokens.body, color = if (on) p.accentText else p.label)
+            if (description.isNotBlank()) Text(description, style = UiTokens.footnote, color = p.secondary)
+        }
+        if (on) Icon(Icons.Rounded.Check, null, Modifier.size(UiTokens.margin), tint = p.accentText)
+    }
+}
+
+/** The answers of a form: the picked options of each question, with the own words. Null while a question has no answer. */
+internal fun formAnswers(questions: List<String>, picks: Map<String, Set<String>>, own: Map<String, String>): Map<String, String>? =
+    questions.associateWith { q ->
+        val typed = own[q]?.trim()
+        if (typed == "") return null // "Something else" is on with no words yet
+        (picks[q].orEmpty() + listOfNotNull(typed)).joinToString(", ").ifEmpty { return null }
+    }
 
 /**
  * The head of the chat sheet: the agent mark, the full title and the folder. No usage here: the usage ring in the bar opens
@@ -426,7 +453,10 @@ internal fun UiModels(
     mttyd: Mttyd, window: String, usage: Usage?, models: Models?, levels: List<String>, mode: String?,
     onClose: () -> Unit, onAccounts: (() -> Unit)? = null,
     session: Session? = null,
-    agents: List<Agent> = emptyList(), onMove: ((String) -> Unit)? = null, focus: String? = null, onDone: () -> Unit,
+    agents: List<Agent> = emptyList(), onMove: ((String) -> Unit)? = null, focus: String? = null,
+    /** Set when the commands of the agent no longer start ([shellBroken]). */
+    onRestart: (() -> Unit)? = null,
+    onDone: () -> Unit,
 ) {
     val p = uiPalette()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -443,6 +473,9 @@ internal fun UiModels(
     val others = agents.filter { it.installed && it.caps?.has("chat") != false && brandOfHarness(it.id) != brandOfHarness(window) }
     Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
         if (!quick) session?.let { ChatSheetHead(it) }
+        if (!quick && onRestart != null) UiGroup(footer = "Commands do not start. The agent stops and starts again, and the chat goes on.") {
+            row { UiActionRow("Restart the Agent", icon = Icons.Rounded.Refresh, onClick = onRestart) }
+        }
         val choices = models?.list.orEmpty().filter { it.usable && (it.id !in hidden[window].orEmpty() || selected(it, usage?.modelId)) }
         val shown = choices.filter { query.isBlank() || selected(it, usage?.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }
         val pi = isPiHarness(window)
@@ -546,6 +579,6 @@ internal fun UiModels(
             row { UiRow("OpenCode Accounts", icon = Icons.Rounded.Key, chevron = true, onClick = onAccounts) }
         }
         // The same action as the long press in Chats (Apple: a context menu item also exists in the main interface).
-        UiGroup(footer = "The agent stops and frees memory. The chat stays in the list, and a tap wakes it.") { row { UiActionRow("Put to Sleep", icon = Icons.Rounded.Bedtime, onClick = onClose) } }
+        UiGroup(footer = "The agent stops and frees memory. The chat stays in the list, and a tap wakes it.") { row { UiActionRow("Put to Sleep", icon = UiIcons.Sleep, onClick = onClose) } }
     }
 }

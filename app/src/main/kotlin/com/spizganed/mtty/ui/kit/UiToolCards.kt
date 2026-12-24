@@ -39,15 +39,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Extension
@@ -57,13 +54,9 @@ import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.QuestionAnswer
 import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sensors
-import androidx.compose.material.icons.rounded.SmartToy
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.VpnLock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -98,7 +91,7 @@ internal fun Modifier.foldTap(label: String, onClick: () -> Unit): Modifier = co
 internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean = false, flat: Boolean = false) {
     val pic = pictureOf(item)
     // A Read of a picture starts open, so the picture shows at once (the user asked); closed, a thumbnail stays.
-    var open by remember(item.id) { mutableStateOf(pic != null) }
+    var open by androidx.compose.runtime.saveable.rememberSaveable(item.id) { mutableStateOf(pic != null) }
     val error = MaterialTheme.colorScheme.error
     Column(
         Modifier.animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse())
@@ -171,7 +164,7 @@ private fun ToolState(running: Boolean, error: Boolean, open: Boolean, p: UiToke
     val spec = UiMotion.fade<Float>()
     var wasRunning by remember { mutableStateOf(running) }
     if (running) wasRunning = true
-    androidx.compose.animation.Crossfade(when { held -> 3; error -> 2; running -> 0; else -> 1 }, animationSpec = spec, label = "toolState") { st ->
+    androidx.compose.animation.Crossfade(when { held -> 3; running -> 0; error -> 2; else -> 1 }, animationSpec = spec, label = "toolState") { st ->
         when (st) {
             0 -> ToolHammerMark(UiTokens.toolIcon)
             1 -> AnimatedCheckMark(UiTokens.toolIcon, p.green, animate = wasRunning)
@@ -354,18 +347,18 @@ private fun ToolThumb(src: String, p: UiTokens.Palette) {
 
 /** The icon of a tool by its name (tools.js maps every agent to the Claude Code names). */
 internal fun toolIcon(name: String) = when (name) {
-    "Bash", "BashOutput", "KillShell", "KillBash" -> Icons.Rounded.Terminal
+    "Bash", "BashOutput", "KillShell", "KillBash" -> UiIcons.Terminal
     "Read" -> Icons.Rounded.Description
-    "Edit", "MultiEdit", "NotebookEdit" -> Icons.Rounded.Edit
+    "Edit", "MultiEdit", "NotebookEdit" -> UiIcons.Pen
     "Write" -> Icons.Rounded.NoteAdd
     "Grep", "Glob", "ToolSearch" -> Icons.Rounded.Search
     "WebFetch", "WebSearch" -> Icons.Rounded.Language
     "Task", "Agent" -> UiIcons.Helper
-    "SendMessage" -> Icons.Rounded.ChatBubbleOutline
+    "SendMessage" -> UiIcons.Chat
     "AskUserQuestion" -> Icons.Rounded.QuestionAnswer
     "TodoWrite", "EnterPlanMode", "ExitPlanMode" -> Icons.Rounded.Checklist
     "Monitor" -> Icons.Rounded.Sensors
-    "CronCreate", "CronDelete", "CronList" -> Icons.Rounded.Schedule
+    "CronCreate", "CronDelete", "CronList" -> UiIcons.Clock
     "Skill" -> Icons.Rounded.AutoAwesome
     else -> if (name.startsWith("mcp__")) Icons.Rounded.Extension else Icons.Rounded.Build
 }
@@ -516,7 +509,7 @@ internal fun taskTitle(t: ChatItem.Tool) = when (t.name) {
 }
 
 internal fun taskIcon(t: ChatItem.Tool) = when {
-    serviceStep(t) != null -> if (serviceStep(t)?.second == "tailscale") Icons.Rounded.VpnLock else Icons.Rounded.Dns
+    serviceStep(t) != null -> if (serviceStep(t)?.second == "tailscale") UiIcons.Tunnel else UiIcons.Servers
     isTests(t) -> Icons.Rounded.Science
     isBuild(t) -> Icons.Rounded.Construction
     t.name != "Monitor" && isMonitorTool(t) -> Icons.Rounded.HourglassTop // it waits

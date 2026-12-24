@@ -264,12 +264,6 @@ class AppColors(
 
 val LocalAppColors = staticCompositionLocalOf { appColors(Style.Oled) }
 
-/** The state colours: a running service, a warning. */
-internal object StateColor {
-    val ok @Composable get() = LocalAppColors.current.ok
-    val warn @Composable get() = LocalAppColors.current.warn
-}
-
 internal enum class Style { Oled, Soft, Dark, Light }
 
 private fun appColors(style: Style) = when (style) {

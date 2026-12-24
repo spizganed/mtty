@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -79,7 +78,7 @@ internal fun SkillsPage(mttyd: Mttyd, harness: String, onSkill: (SkillInfo) -> U
 internal fun SkillPage(mttyd: Mttyd, harness: String, path: String) {
     val all by mttyd.skills.collectAsState()
     val s = all?.takeIf { it.harness == harness }
-    val k = s?.list?.firstOrNull { it.path == path } ?: run { UiSkeletonRows(); return }
+    val k = s?.list?.firstOrNull { it.path == path } ?: run { if (s == null) UiSkeletonRows() else UiNote("This skill is gone."); return }
     LaunchedEffect(path, k.modified) { mttyd.send("skill-text", "path" to path) }
     val text by mttyd.skillText.collectAsState()
     if (k.description.isNotBlank()) UiNote(k.description)
@@ -91,7 +90,7 @@ internal fun SkillPage(mttyd: Mttyd, harness: String, path: String) {
         }
     } else UiNote("This agent starts a skill when the task fits its description; type /${k.name} to start it yourself. It has no setting for only /name. Changed ${ago(k.modified)}.")
     UiGroup {
-        row { UiActionRow("Edit file", icon = Icons.Rounded.Edit) { mttyd.events.tryEmit(Event.Opened(path, false)) } }
+        row { UiActionRow("Edit file", icon = UiIcons.Pen) { mttyd.events.tryEmit(Event.Opened(path, false)) } }
     }
     val body = text?.takeIf { it.first == path }
     androidx.compose.animation.Crossfade(body, animationSpec = UiMotion.fade(), label = "skillBody") { b ->

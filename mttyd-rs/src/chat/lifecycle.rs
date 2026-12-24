@@ -175,7 +175,7 @@ pub async fn on_follow(l: &mut Link, session: &str) {
             followers.push(l.tx.clone());
         }
         let fresh_feed = !g.feeds.contains_key(session);
-        let f = g.feeds.entry(session.to_string()).or_insert_with(|| Feed { links: Default::default(), log: Default::default(), reader: reader::Reader::default(), images: Default::default(), reading: 0, delegate_ids: Default::default(), forget: false });
+        let f = g.feeds.entry(session.to_string()).or_default();
         let joined = f.links.list.iter().any(|(t, _)| t.same_channel(&l.tx));
         if !joined {
             if !f.links.list.is_empty() {

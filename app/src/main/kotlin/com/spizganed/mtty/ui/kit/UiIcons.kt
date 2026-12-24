@@ -13,11 +13,29 @@ internal object UiIcons {
     /** A helper: the cat of the app, small, with two eyes. */
     val Helper: ImageVector by lazy { lines("Helper", "M5 17V5l4 3h6l4-3v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z", "M9.5 12.5v1.5M14.5 12.5v1.5") }
     /** The servers: two slabs with a light each. */
-    val Servers: ImageVector by lazy {
-        lines("Servers", "M6 4h12a2 2 0 0 1 2 2v2.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "M6 13.5h12a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.5a2 2 0 0 1 2-2z", "M8 7.25h.01M8 16.75h.01M12 7.25h4M12 16.75h4")
-    }
+    val Servers: ImageVector by lazy { lines("Servers", "M6 4h12a2 2 0 0 1 2 2v2.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "M6 13.5h12a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.5a2 2 0 0 1 2-2z", "M8 7.25h.01M8 16.75h.01M12 7.25h4M12 16.75h4") }
     /** The usage: a gauge with its needle. */
     val Usage: ImageVector by lazy { lines("Usage", "M6 18.5a9 9 0 1 1 12 0", "M12 13l3.5-4") }
+    /** A terminal: the window of the cat, with no ears. */
+    val Terminal: ImageVector by lazy { lines("Terminal", "M6 5h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", "M8 9.5l2.5 2.5L8 14.5M13 14.5h3") }
+    /** Settings: two sliders, in line with the menu button. */
+    val Settings: ImageVector by lazy { lines("Settings", "M4 8h8M17 8h3M4 16h3M12 16h8", "M12 8a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0z", "M7 16a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0z") }
+    /** New chat, edit. */
+    val Pen: ImageVector by lazy { lines("Pen", "M5 19l1-4.5L16 4.5l3.5 3.5L9.5 18z", "M13.5 7l3.5 3.5") }
+    /** A chat that sleeps. */
+    val Sleep: ImageVector by lazy { lines("Sleep", "M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z") }
+    /** One chat. */
+    val Chat: ImageVector by lazy { lines("Chat", "M6 5h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-6.5L7 19.5V16H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z") }
+    /** The list of chats. */
+    val Chats: ImageVector by lazy { lines("Chats", "M5.5 4h8a2 2 0 0 1 2 2v4.5a2 2 0 0 1-2 2H7.5L3.5 15.5V6a2 2 0 0 1 2-2z", "M19 9a2 2 0 0 1 1.5 2v9.5l-4-3.5H11a2 2 0 0 1-1.7-1") }
+    /** The Linux desktop. */
+    val Desktop: ImageVector by lazy { lines("Desktop", "M6 4.5h12a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2z", "M12 16v3.5M8.5 19.5h7") }
+    /** A time, a schedule. */
+    val Clock: ImageVector by lazy { lines("Clock", "M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0z", "M12 7.5V12l3 2") }
+    /** The way to other devices. */
+    val Tunnel: ImageVector by lazy { lines("Tunnel", "M4 19v-6a8 8 0 0 1 16 0v6z", "M9 19v-5a3 3 0 0 1 6 0v5") }
+    /** Quit. */
+    val Quit: ImageVector by lazy { lines("Quit", "M12 4v7.5", "M7.5 6.5a8 8 0 1 0 9 0") }
 
     private fun lines(name: String, vararg paths: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
         paths.forEach { addPath(addPathNodes(it), stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) }

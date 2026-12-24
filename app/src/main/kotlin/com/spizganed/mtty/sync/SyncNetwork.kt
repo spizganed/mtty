@@ -62,7 +62,7 @@ class SyncNetwork(private val app: App) {
 
     /** Stops or starts the syncs for the network now. Off the main thread. */
     fun apply() {
-        Thread {
+        order.execute {
             if (blocked()) {
                 if (app.mttySync.running()) { waiting += "mtty-sync"; app.mttySync.stop() }
                 if (waiting.isNotEmpty()) Logs.i("SyncNetwork", "mobile data: paused ${waiting.joinToString()}")
@@ -71,8 +71,11 @@ class SyncNetwork(private val app: App) {
                 if ("mtty-sync" in ids && app.mttySync.wanted) app.mttySync.start() // the user can turn it off while it waits
                 if (ids.isNotEmpty()) Logs.i("SyncNetwork", "Wi-Fi: started ${ids.joinToString()}")
             }
-        }.apply { isDaemon = true }.start()
+        }
     }
+
+    /** One thread: two network changes in a row run in their order, so an old stop does not win over a new start. */
+    private val order = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it).apply { isDaemon = true } }
 
     companion object {
         const val PREF = "sync_mobile_data"

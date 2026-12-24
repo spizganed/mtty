@@ -4,9 +4,10 @@
 //! `J` is a JSON object (`{op, rid?, ...}`); the host answers with the same `rid`.
 //! `D` is terminal bytes: `[id length: 1 byte][id][bytes]`.
 
+use crate::util::LockExt;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,7 +19,7 @@ use tokio::net::unix::OwnedWriteHalf;
 use tokio::sync::{Mutex, mpsc, oneshot};
 
 /// The host version this mttyd speaks. An older host keeps running while it has sessions.
-pub const VERSION: u64 = 6;
+pub const VERSION: u64 = 7;
 
 /// One frame.
 pub fn frame(kind: u8, payload: &[u8]) -> Vec<u8> {
@@ -108,6 +109,8 @@ pub struct Conn {
     waiting: Waiting,
     rid: AtomicU64,
     closed: Arc<std::sync::atomic::AtomicBool>,
+    /// The sessions with input that the host dropped (its `error` event), until the next [Conn::write_whole].
+    dropped: Arc<std::sync::Mutex<HashSet<String>>>,
     pub hello: Mutex<Value>,
 }
 
@@ -118,7 +121,8 @@ impl Conn {
         let (mut rd, wr) = sock.into_split();
         let waiting: Waiting = Arc::default();
         let closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let conn = Arc::new(Conn { writer: Mutex::new(wr), waiting: waiting.clone(), rid: AtomicU64::new(0), closed: closed.clone(), hello: Mutex::new(Value::Null) });
+        let dropped: Arc<std::sync::Mutex<HashSet<String>>> = Arc::default();
+        let conn = Arc::new(Conn { writer: Mutex::new(wr), waiting: waiting.clone(), rid: AtomicU64::new(0), closed: closed.clone(), dropped: dropped.clone(), hello: Mutex::new(Value::Null) });
         tokio::spawn(async move {
             let mut reader = Reader::default();
             let mut buf = vec![0u8; 64 * 1024];
@@ -156,6 +160,9 @@ impl Conn {
                             let _ = w.send(r);
                         }
                         None => {
+                            if let (Some("error"), Some(id)) = (m.get("op").and_then(Value::as_str), m.get("id").and_then(Value::as_str)) {
+                                dropped.lock_ok().insert(id.to_string());
+                            }
                             let _ = tx.send(Incoming::Event(m));
                         }
                     }
@@ -202,6 +209,23 @@ impl Conn {
     /// Input for session `id`.
     pub async fn write(&self, id: &str, bytes: &[u8]) -> Result<()> {
         self.writer.lock().await.write_all(&data_frame(id, bytes)).await?;
+        Ok(())
+    }
+
+    /// Input for session `id` that must arrive whole: an error when its program reads nothing and the queue of the host is full.
+    pub async fn write_whole(&self, id: &str, bytes: &[u8]) -> Result<()> {
+        self.dropped.lock_ok().remove(id);
+        self.write(id, bytes).await?;
+        // The host takes its frames in order: the `error` event for these bytes comes before the answer to this request. A host
+        // that is only slow still has the bytes.
+        if let Err(e) = self.request("hello", json!({})).await {
+            if self.is_closed() {
+                return Err(e);
+            }
+        }
+        if self.dropped.lock_ok().remove(id) {
+            bail!("The program in this window does not read its input.");
+        }
         Ok(())
     }
 
@@ -321,6 +345,39 @@ mod tests {
         }
         assert_eq!(n, 200);
         assert_eq!(r.pos, 0);
+    }
+
+    #[tokio::test]
+    async fn input_that_the_host_drops_is_an_error() {
+        let d = crate::settings::common::temp_dir("dropped");
+        let path = d.join("host.sock");
+        let l = tokio::net::UnixListener::bind(&path).unwrap();
+        tokio::spawn(async move {
+            let (mut s, _) = l.accept().await.unwrap();
+            let (mut r, mut buf) = (Reader::default(), [0u8; 4096]);
+            while let Ok(n) = s.read(&mut buf).await {
+                if n == 0 {
+                    break;
+                }
+                r.push(&buf[..n]);
+                while let Some((k, p)) = r.next().unwrap() {
+                    let answer = if k == b'D' {
+                        if parse_data(&p).unwrap().0 != "stuck" {
+                            continue;
+                        }
+                        json!({ "op": "error", "id": "stuck", "error": "the program does not read its input", "dropped": 2 })
+                    } else {
+                        json!({ "op": "hello", "rid": serde_json::from_slice::<Value>(&p).unwrap()["rid"] })
+                    };
+                    s.write_all(&frame(b'J', answer.to_string().as_bytes())).await.unwrap();
+                }
+            }
+        });
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let c = Conn::connect(&path, tx).await.unwrap();
+        assert!(c.write_whole("stuck", b"hi").await.is_err());
+        c.write_whole("ok", b"hi").await.unwrap();
+        let _ = std::fs::remove_dir_all(&d);
     }
 
 }

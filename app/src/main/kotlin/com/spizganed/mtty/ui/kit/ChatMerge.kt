@@ -136,7 +136,8 @@ internal class ChatMerger(
     private fun user(user: ChatItem.User, cid: String?, reset: Boolean) {
         // A prompt that a Stop gave back to the chat box is not a bubble when its late transcript line comes.
         val back = takenBack
-        if (back != null && user.text.trim() == back.trim()) { takenBack = null; return }
+        // A reset replays a whole chat: the same words there are a message of their own.
+        if (!reset && back != null && user.text.trim() == back.trim()) { takenBack = null; return }
         // A line that is already in the chat (mttyd sent it again) replaces itself: no second bubble.
         val same = find(ChatItem.User::class.java, user.id)
         // Else it replaces the bubble shown at send time: the one with the same text, else the oldest that is not in the
@@ -232,13 +233,13 @@ internal class ChatMerger(
     }
 
     /** The row key of an item that comes again: the key that it took from a live row before, while no row has that key; else its id. */
-    fun keyOf(id: String): String = keys[id]?.takeIf { it !in rowKeys } ?: id
+    private fun keyOf(id: String): String = keys[id]?.takeIf { it !in rowKeys } ?: id
 
     /**
      * Inserts [item] after the last non-pending row, so queued and not-yet-confirmed user bubbles stay at the end
      * of the chat while a running turn adds thinking, tool calls, replies or reset items.
      */
-    fun appendBeforePending(item: ChatItem) {
+    private fun appendBeforePending(item: ChatItem) {
         var at = list.size
         while (at > 0 && isPending(list[at - 1])) at--
         add(at, item)
@@ -349,15 +350,3 @@ internal class ChatMerger(
         }
     }
 }
-
-/** Inserts [item] after the last non-pending row ([ChatMerger.appendBeforePending]). */
-internal fun appendBeforePending(items: List<ChatItem>, item: ChatItem): List<ChatItem> =
-    ChatMerger(items).apply { appendBeforePending(item) }.items
-
-/** Puts a thinking item into the chat ([ChatMerger.think]). */
-internal fun mergeThinking(items: List<ChatItem>, think: ChatItem.Thinking, keys: MutableMap<String, String> = HashMap()): List<ChatItem> =
-    ChatMerger(items, keys).apply { think(think) }.items
-
-/** The row key of an item that comes again ([ChatMerger.keyOf]). */
-internal fun keyOf(keys: Map<String, String>, id: String, items: List<ChatItem>): String =
-    keys[id]?.takeIf { k -> items.none { it.key == k } } ?: id

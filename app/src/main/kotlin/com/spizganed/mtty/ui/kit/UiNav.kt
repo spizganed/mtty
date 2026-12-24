@@ -103,6 +103,8 @@ internal class UiNav(tab: Int, chat: String?, newChat: Boolean = chat == null &&
         commit()
         stack.removeAll { it.chat == name }
         if (chatState == name) go(afterChat())
+        // The place before the chat can be the one on screen now: a Back to it would change nothing.
+        while (stack.lastOrNull() == place) stack.removeAt(stack.lastIndex)
     }
 
     /** The page leaves the open chat as a step back (Back on its terminal screen). The chat stays on the stack. */

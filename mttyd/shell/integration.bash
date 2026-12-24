@@ -23,7 +23,17 @@ __mt_preexec() {
   printf 1 > "$__mt_run"
   if [ -n "$MTTY_STATUS" ]; then
     local cmd
-    cmd=$(HISTTIMEFORMAT='' history 1 | sed 's/^ *[0-9]* *//')
+    cmd=$(HISTTIMEFORMAT='' history 1)
+    if [ "$cmd" = "$__mt_hist" ]; then
+      # Not in the history: a space in front or HISTIGNORE keeps it out, with "ignoredups" also a repeat. PS0 does not get the
+      # typed text, and the last line of the history is another command.
+      case ":$HISTCONTROL:" in
+        *:ignoreboth:*|*dups:*) cmd="(repeated or hidden)" ;;
+        *) cmd="(hidden)" ;;
+      esac
+    else
+      cmd=$(sed 's/^ *[0-9]* *//' <<< "$cmd")
+    fi
     printf '{"start":%s,"cmd":%s,"time":%s}\n' "$(__mt_line)" "$(__mt_json "$cmd")" "$(date +%s)" >> "$MTTY_STATUS.cmds"
   fi
 }
@@ -35,6 +45,7 @@ __mt_precmd() {
     printf '\e]133;D;%s\a' "$ec"
     [ -n "$MTTY_STATUS" ] && printf '{"end":%s,"exit":%s,"time":%s}\n' "$(__mt_line)" "$ec" "$(date +%s)" >> "$MTTY_STATUS.cmds"
   fi
+  [ -n "$MTTY_STATUS" ] && __mt_hist=$(HISTTIMEFORMAT='' history 1)
   case "$PS1" in
     *'133;A'*) ;;
     *) PS1='\[\e]133;A\a\]'"$PS1"'\[\e]133;B\a\]' ;;

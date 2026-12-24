@@ -295,7 +295,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
         }
         "project-trash" => {
             let name = jstr(m.get("name").unwrap_or(&Value::Null));
-            let to = sysops::trash_project(&hub, &name)?;
+            let to = sysops::trash_project(&hub, &name, &hub.host_sessions().await)?;
             l.reply(json!({ "t": "trashed", "name": m.get("name"), "to": to }));
         }
         "workspace-add" | "workspace-remove" => {
@@ -545,7 +545,7 @@ pub async fn start(hub: Arc<Hub>) {
         let mut last = 0usize;
         loop {
             tokio::time::sleep(Duration::from_secs(3)).await;
-            let n = h.host_sessions().await.len();
+            let n = h.host_list.lock().await.len(); // `watch_sessions` keeps it new
             if last > 0 && n == 0 {
                 sysops::tmp_clean(&h, tmpclean::TMP_AGE_CLOSED, "closed", |_| {}).await;
             }

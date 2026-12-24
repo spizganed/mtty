@@ -26,7 +26,15 @@ internal class TailscaleHost(private val u: Userland) {
 
     /** Installs the current stable Tailscale (a static program, for every distro). Returns an error text, or null when done. */
     suspend fun install(onLine: (String) -> Unit): String? = withContext(Dispatchers.IO) {
-        val d = u.installed.value ?: return@withContext "The Linux system is not installed."
+        // The page can be left and opened again while an install runs: two would write the same /tmp/ts.tgz.
+        if (!installing.compareAndSet(false, true)) return@withContext "Tailscale installs already."
+        try { installNow(onLine) } finally { installing.set(false) }
+    }
+
+    private val installing = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun installNow(onLine: (String) -> Unit): String? {
+        val d = u.installed.value ?: return "The Linux system is not installed."
         val script = """
             cd /tmp
             echo "Looking for the current version"
@@ -50,7 +58,7 @@ internal class TailscaleHost(private val u: Userland) {
             tail.addLast(l); if (tail.size > 6) tail.removeFirst()
             onLine(l.take(120))
         }
-        if (p.waitFor() != 0) "Exit code ${p.exitValue()}: ${tail.joinToString(" / ")}" else null
+        return if (p.waitFor() != 0) "Exit code ${p.exitValue()}: ${tail.joinToString(" / ")}" else null
     }
 
     /**
@@ -84,7 +92,7 @@ internal class TailscaleHost(private val u: Userland) {
     suspend fun status(): Userland.TsStatus? = withContext(Dispatchers.IO) {
         val d = u.installed.value ?: return@withContext null
         runCatching {
-            val p = u.nativeEnv(ProcessBuilder(u.linuxCmd(d, "/bin/bash", "-c", "$tsCli status --json 2>/dev/null; echo; echo '#prefs'; $tsCli debug prefs 2>/dev/null"))).redirectErrorStream(true).start()
+            val p = u.nativeEnv(ProcessBuilder(u.linuxCmd(d, "/bin/bash", "-c", "timeout 10 $tsCli status --json 2>/dev/null; echo; echo '#prefs'; timeout 10 $tsCli debug prefs 2>/dev/null"))).redirectErrorStream(true).start()
             val text = p.inputStream.bufferedReader().readText()
             p.waitFor()
             val (status, prefs) = text.split("#prefs").let { it[0] to it.getOrElse(1) { "" } }

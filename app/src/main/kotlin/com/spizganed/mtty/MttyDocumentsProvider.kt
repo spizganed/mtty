@@ -187,11 +187,25 @@ class MttyDocumentsProvider : DocumentsProvider() {
     override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean {
         val p = parse(parentDocumentId)
         val d = parse(documentId)
-        return p.area.id == d.area.id && (if (p.path == "/") d.path != "/" else d.path.startsWith(p.path + "/"))
+        if (p.area.id != d.area.id || !(if (p.path == "/") d.path != "/" else d.path.startsWith(p.path + "/"))) return false
+        // A grant on a folder must not reach, through a link in it, a file outside that folder.
+        return p.path == "/" || within(file(documentId), file(parentDocumentId))
+    }
+
+    /** True when [f] is inside [dir]. Both are resolved ([resolveInRoot]). */
+    private fun within(f: File, dir: File) = f.toPath().startsWith(dir.toPath())
+
+    /** True when [target] is [source] or below it by name. */
+    private fun below(source: String, target: String): Boolean {
+        val s = parse(source)
+        val t = parse(target)
+        return s.area.id == t.area.id && (s.path == "/" || t.path == s.path || t.path.startsWith(s.path + "/"))
     }
 
     override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
         val f = file(documentId)
+        // A FIFO (/tmp/mtty-sound) blocks the open until a writer comes, and holds a thread of the provider.
+        if (f.exists() && !f.isFile) throw FileNotFoundException("Not a file: $documentId")
         val bits = ParcelFileDescriptor.parseMode(mode)
         if (mode.contains('w')) {
             val parent = parentOf(parse(documentId))
@@ -239,7 +253,7 @@ class MttyDocumentsProvider : DocumentsProvider() {
         val s = parse(sourceDocumentId)
         val tp = parse(targetParentDocumentId)
         if (s.path == "/") throw SecurityException("The root cannot be moved")
-        if (isChildDocument(sourceDocumentId, targetParentDocumentId) || sourceDocumentId == targetParentDocumentId) throw IllegalArgumentException("Cannot move a folder into itself")
+        if (below(sourceDocumentId, targetParentDocumentId)) throw IllegalArgumentException("Cannot move a folder into itself")
         val src = file(sourceDocumentId, followLast = false)
         val dir = existing(targetParentDocumentId)
         val name = freeName(dir, src.name)
@@ -252,7 +266,8 @@ class MttyDocumentsProvider : DocumentsProvider() {
         val tp = parse(targetParentDocumentId)
         val src = existing(sourceDocumentId)
         val dir = existing(targetParentDocumentId)
-        if (isChildDocument(sourceDocumentId, targetParentDocumentId) || sourceDocumentId == targetParentDocumentId) throw IllegalArgumentException("Cannot copy a folder into itself")
+        // The resolved folders count too: a link in the target can point back into the source.
+        if (below(sourceDocumentId, targetParentDocumentId) || (src.isDirectory && within(dir, src))) throw IllegalArgumentException("Cannot copy a folder into itself")
         val name = freeName(dir, parse(sourceDocumentId).path.substringAfterLast('/').ifEmpty { src.name })
         copyTree(src.toPath(), File(dir, name).toPath())
         changed(tp)

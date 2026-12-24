@@ -11,6 +11,7 @@ import com.spizganed.mtty.platform.*
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 /**
@@ -103,7 +104,12 @@ internal class DesktopHost(private val u: Userland) {
     }
 
     /** Starts `start.sh` of the desktop [k] and waits until its port answers. The output goes to /tmp/mtty-desktop.log. */
-    suspend fun start(k: DesktopDef): Boolean = withContext(Dispatchers.IO) {
+    suspend fun start(k: DesktopDef): Boolean = turn.withLock { startNow(k) }
+
+    /** A start waits for a stop that still runs: else it finds the old desktop and reports success. */
+    private val turn = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun startNow(k: DesktopDef): Boolean = withContext(Dispatchers.IO) {
         val d = u.installed.value ?: return@withContext false
         if (running()) {
             // A desktop on the shared buffer of an earlier app process: this process has no handle to that buffer.
@@ -248,7 +254,9 @@ internal class DesktopHost(private val u: Userland) {
     }
 
     /** Stops the desktop and waits until its port is closed: a new start must not find the old one. */
-    suspend fun stop() = withContext(Dispatchers.IO) {
+    suspend fun stop() = turn.withLock { stopNow() }
+
+    private suspend fun stopNow() = withContext(Dispatchers.IO) {
         u.killService("desktop")
         for (i in 0 until 20) { if (!running()) break; Thread.sleep(250) }
         // The server is gone: free its screen buffer and sockets now, not at the next start.

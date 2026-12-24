@@ -66,12 +66,10 @@ import androidx.compose.material.icons.automirrored.rounded.WrapText
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -216,13 +214,19 @@ internal fun CopyText(label: String, text: String, wide: Boolean = false, small:
 @Composable
 internal fun FileViewerScreen(mttyd: Mttyd, path: String, line: Int?, onBack: () -> Unit) {
     val file by mttyd.viewer.file.collectAsState()
-    LaunchedEffect(path) { mttyd.viewer.file.value = null; mttyd.send("cat", "path" to path) }
+    // A file that mttyd cannot read gives an error and no file.
+    var failed by remember(path) { mutableStateOf<String?>(null) }
+    LaunchedEffect(path) {
+        launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { mttyd.events.collect { if (it is Event.Failed) failed = it.error } }
+        mttyd.viewer.file.value = null
+        mttyd.send("cat", "path" to path)
+    }
     BackHandler(onBack = onBack)
     // mttyd answers with the resolved absolute path: a relative or ~ request matches by its tail.
     val tail = path.removePrefix("~/").removePrefix("./")
     val f = file?.takeIf { it.path == path || (!path.startsWith("/") && it.path.endsWith("/$tail")) }
     if (f != null) FileViewer(mttyd, f, startLine = line)
-    else UiFrame(path.substringAfterLast('/'), copy = false, onBack = onBack) { UiSkeletonRows(6) }
+    else UiFrame(path.substringAfterLast('/'), copy = false, onBack = onBack) { failed?.let { UiNote(it, error = true) } ?: UiSkeletonRows(6) }
 }
 
 /**
@@ -374,8 +378,8 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
                                 if (!f.binary && mode != ViewMode.Rendered) UiMenuItem("Go to Line", Icons.Rounded.FormatListNumbered) { menu = false; goTo = true }
                                 UiMenuItem("Copy Path", Icons.Rounded.ContentCopy) { menu = false; copy("Path", f.path) }
                                 if (!f.binary) UiMenuItem("Copy All", Icons.Rounded.ContentCopy) { menu = false; copy("File", f.text) }
-                                if (ask != null) UiMenuItem("Ask the Agent", Icons.Rounded.ChatBubbleOutline) { menu = false; ask("About ${shortPath(f.path)}: ") }
-                                if (canEditThis) UiMenuItem("Edit", Icons.Rounded.Edit) { menu = false; startEdit() }
+                                if (ask != null) UiMenuItem("Ask the Agent", UiIcons.Chat) { menu = false; ask("About ${shortPath(f.path)}: ") }
+                                if (canEditThis) UiMenuItem("Edit", UiIcons.Pen) { menu = false; startEdit() }
                             }
                         }
                     }

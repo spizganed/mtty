@@ -33,7 +33,11 @@ val releaseProps = Properties().apply {
 
 android {
     // No lint in a release build: it took about a minute on the phone. Run `gradlew lint` on its own.
-    lint { checkReleaseBuilds = false }
+    lint {
+        checkReleaseBuilds = false
+        // -PmttyNewApi (scripts/release.sh): only the calls that an Android of minSdk does not have, also in :term.
+        if (providers.gradleProperty("mttyNewApi").isPresent) { checkOnly += "NewApi"; checkDependencies = true }
+    }
     // Unit tests run on the JVM: an Android call such as Os.chmod (TarExtract) does nothing there instead of throwing.
     testOptions { unitTests.isReturnDefaultValues = true }
     namespace = "com.spizganed.mtty"

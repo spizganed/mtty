@@ -40,6 +40,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -344,6 +346,26 @@ internal fun SessionEvents(link: Mttyd, window: SessionWindow, snackbar: Snackba
 /** How long a session may be missing from the list before it counts as ended: a new session reaches the list a moment after it starts. */
 internal const val SESSION_GONE_MS = 1500L
 
+/** The sessions that this app restarts now: they leave the list and come back under the same name. The main thread only. */
+private val restarting = mutableSetOf<String>()
+private const val RESTART_GONE_MS = 15_000L
+
+/** The agent of [s] stops and starts again on the same [chat], under the same session name, so its screen or bubble stays. */
+internal fun restartAgent(app: App, mttyd: Mttyd, s: Session, chat: String) {
+    if (!restarting.add(s.name)) return
+    mttyd.newSession.value = null
+    // "kill" as a message and not Mttyd.kill: that one closes the screen and the bubble at once.
+    mttyd.send("kill", "session" to s.name)
+    mttyd.send("new", "cwd" to s.path, "harness" to s.window, "resume" to chat, "name" to s.name,
+        // The permission mode of the chat stays: a restart must never give the agent more rights.
+        *(s.mode?.let { arrayOf("mode" to it, "bypass" to (it == "bypassPermissions")) } ?: emptyArray()), *(if (s.headless) arrayOf("headless" to true) else emptyArray()))
+    app.scope.launch {
+        // The link followed the old session: it follows the new one.
+        if (withTimeoutOrNull(RESTART_GONE_MS) { mttyd.newSession.first { it == s.name } } != null) mttyd.send("follow", "session" to s.name)
+        restarting -= s.name
+    }
+}
+
 /**
  * The session [name] ended: [onGone] runs once it is missing from the list for [SESSION_GONE_MS]. A session that this app
  * closed (Close Chat, a swipe) is gone at once.
@@ -355,7 +377,7 @@ internal fun SessionGoneEffect(link: Mttyd, name: String?, onGone: () -> Unit) {
     val gone by rememberUpdatedState(onGone)
     LaunchedEffect(sessions, known, name) {
         if (!known || name == null || sessions.any { it.name == name }) return@LaunchedEffect
-        if (!link.closedHere(name)) delay(SESSION_GONE_MS)
+        if (!link.closedHere(name)) delay(if (name in restarting) RESTART_GONE_MS else SESSION_GONE_MS)
         if (link.sessions.value.none { it.name == name }) { Timing.mark("close:$name", "screen gone"); gone() }
     }
 }

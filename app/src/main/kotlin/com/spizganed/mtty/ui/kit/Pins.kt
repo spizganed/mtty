@@ -24,12 +24,23 @@ class Pins(private val prefs: SharedPreferences) {
         prefs.edit().putStringSet(KEY, keys.value).apply()
     }
 
+    /** A new chat was pinned by its session name. Its chat id takes the place of the name, so the pin stays with the chat. */
+    fun adopt(sessions: List<Session>) {
+        val next = adoptPins(keys.value, sessions)
+        if (next == keys.value) return
+        keys.value = next
+        prefs.edit().putStringSet(KEY, next).apply()
+    }
+
     companion object {
         private const val KEY = "pins"
         /** The key of an open session: its chat id, else its name. */
         fun of(s: Session) = s.chat ?: s.name
     }
 }
+
+internal fun adoptPins(keys: Set<String>, sessions: List<Session>): Set<String> =
+    sessions.fold(keys) { out, s -> val chat = s.chat; if (chat != null && chat != s.name && s.name in out) out - s.name + chat else out }
 
 /**
  * A saved start of New Chat: the agent (the real harness, a Claude account included), the folder, the model and its source,

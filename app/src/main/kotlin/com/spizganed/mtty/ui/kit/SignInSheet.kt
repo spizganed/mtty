@@ -75,23 +75,9 @@ import kotlinx.coroutines.delay
 internal sealed interface SignInStep {
     data object Starting : SignInStep
     data class Link(val url: String, val code: String?, val field: String? = null, val secret: Boolean = false) : SignInStep
-    data class Choice(val title: String?, val options: List<String>) : SignInStep
-    data class Text(val title: String?, val secret: Boolean, val optional: Boolean = false) : SignInStep
     data class Key(val name: String, val error: String? = null, val saving: Boolean = false) : SignInStep
-    /** [text]: what the agent uses now, when its login names it (Hermes: the model and the provider). */
-    data class Done(val signedOut: Boolean = false, val text: String? = null) : SignInStep
+    data object Done : SignInStep
     data class Failed(val text: String) : SignInStep
-}
-
-/** The step of a sign-in window of mttyd (agent-login), or null while none came. */
-internal fun signInStepOf(login: AgentLogin?, signingOut: Boolean): SignInStep? = when (login?.kind) {
-    null -> null
-    "choice" -> SignInStep.Choice(login.title, login.options)
-    "text" -> SignInStep.Text(login.title, login.secret, login.optional)
-    "link" -> login.url?.let { SignInStep.Link(it, login.code, if (login.input == "code") "Code from the page, if it shows one" else null) } ?: SignInStep.Starting
-    "done" -> SignInStep.Done(signingOut, login.text?.takeIf { it != "Signed in" && it != "Connected" })
-    "error" -> SignInStep.Failed(login.text ?: "The sign-in did not finish.")
-    else -> SignInStep.Starting
 }
 
 /**
@@ -101,7 +87,7 @@ internal fun signInStepOf(login: AgentLogin?, signingOut: Boolean): SignInStep? 
 @Composable
 internal fun SignInSheet(
     visible: Boolean, agent: String, title: String, step: SignInStep,
-    onOpen: (SignInStep.Link) -> Unit, onChoose: (Int) -> Unit, onSend: (String) -> Unit, onRetry: () -> Unit, onDismiss: () -> Unit,
+    onOpen: (SignInStep.Link) -> Unit, onSend: (String) -> Unit, onRetry: () -> Unit, onDismiss: () -> Unit,
     extra: (@Composable () -> Unit)? = null,
 ) {
     val p = uiPaletteOf()
@@ -133,7 +119,7 @@ internal fun SignInSheet(
             }
             val fadeSpec = UiMotion.fade<Float>(Motion.SCREEN)
             AnimatedContent(step, transitionSpec = { fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec) }, contentKey = { it::class }, label = "signInStep") { s ->
-                Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) { StepBody(s, p, onOpen, onChoose, onSend, onRetry) }
+                Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) { StepBody(s, p, onOpen, onSend, onRetry) }
             }
             extra?.invoke()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiTokens.gap, androidx.compose.ui.Alignment.End)) {
@@ -148,15 +134,13 @@ internal fun SignInSheet(
 private fun statusLine(step: SignInStep) = when (step) {
     SignInStep.Starting -> "Starting the sign-in"
     is SignInStep.Link -> if (step.code != null) "Open the page and type the code there" else "Open the page and sign in"
-    is SignInStep.Choice -> "Pick one"
-    is SignInStep.Text -> if (step.secret) "Paste your key" else "Type the answer"
     is SignInStep.Key -> "This agent has no sign-in: it uses an API key"
-    is SignInStep.Done -> if (step.signedOut) "Signed out" else "Signed in on this phone"
+    SignInStep.Done -> "Signed in on this phone"
     is SignInStep.Failed -> "The sign-in stopped"
 }
 
 @Composable
-private fun StepBody(s: SignInStep, p: UiTokens.Palette, onOpen: (SignInStep.Link) -> Unit, onChoose: (Int) -> Unit, onSend: (String) -> Unit, onRetry: () -> Unit) {
+private fun StepBody(s: SignInStep, p: UiTokens.Palette, onOpen: (SignInStep.Link) -> Unit, onSend: (String) -> Unit, onRetry: () -> Unit) {
     val context = LocalContext.current
     when (s) {
         SignInStep.Starting -> Row(Modifier.fillMaxWidth().padding(vertical = Space.md), horizontalArrangement = Arrangement.Center) { WorkingSpinner() }
@@ -179,19 +163,6 @@ private fun StepBody(s: SignInStep, p: UiTokens.Palette, onOpen: (SignInStep.Lin
             }
             s.field?.let { SignInField(it, s.secret, onSend) }
         }
-        is SignInStep.Choice -> {
-            s.title?.let { Text(it, style = UiTokens.subhead, color = p.label) }
-            Column(Modifier.clip(RoundedCornerShape(UiTokens.fieldRadius)).background(trayColor())) {
-                s.options.forEachIndexed { i, o ->
-                    UiRow(o, copy = false) { onChoose(i) }
-                }
-            }
-        }
-        is SignInStep.Text -> {
-            s.title?.let { Text(it, style = UiTokens.subhead, color = p.label) }
-            SignInField(if (s.optional) "Empty keeps the value in brackets" else if (s.secret) "Key" else "Answer", s.secret, onSend, allowEmpty = s.optional)
-            if (s.secret) Text("The key goes to the agent only. mtty does not keep a copy.", style = UiTokens.footnote, color = p.secondary)
-        }
         is SignInStep.Key -> {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Icon(Icons.Rounded.Key, null, Modifier.size(18.dp), tint = p.secondary)
@@ -201,10 +172,9 @@ private fun StepBody(s: SignInStep, p: UiTokens.Palette, onOpen: (SignInStep.Lin
             s.error?.let { Text(it, style = UiTokens.footnote, color = MaterialTheme.colorScheme.error) }
             Text("The key stays in the Linux system of this app, readable only by you.", style = UiTokens.footnote, color = p.secondary)
         }
-        is SignInStep.Done -> Column(Modifier.fillMaxWidth().padding(vertical = Space.md), horizontalAlignment = Alignment.CenterHorizontally) {
+        SignInStep.Done -> Column(Modifier.fillMaxWidth().padding(vertical = Space.md), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Rounded.CheckCircle, null, Modifier.size(48.dp), tint = p.green)
-            Text(if (s.signedOut) "Signed Out" else "Signed In", style = UiTokens.headline, color = p.label)
-            s.text?.let { Text(it, style = UiTokens.subhead, color = p.secondary, textAlign = TextAlign.Center) }
+            Text("Signed In", style = UiTokens.headline, color = p.label)
         }
         is SignInStep.Failed -> {
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
@@ -232,8 +202,12 @@ internal fun AgentSignInSheet(
     val all by mttyd.agentSetup.login.collectAsState()
     val keyResult by mttyd.agentSetup.keyResult.collectAsState()
     var keySent by remember(visible, id) { mutableStateOf(false) }
+    // mttyd answers a sign-in or a key that it cannot start with a plain error: the sheet says it and stops its spinner.
+    var failed by remember(visible, id, target) { mutableStateOf<String?>(null) }
+    LaunchedEffect(visible, id, target) { if (visible) mttyd.events.collect { if (it is Event.Failed) failed = it.error } }
     fun start() {
         started = false
+        failed = null
         if (nav != null) nav.openNew { mttyd.agentSetup.startLogin(id, target, action) }
         else mttyd.agentSetup.startLogin(id, target, action)
         started = true
@@ -247,20 +221,19 @@ internal fun AgentSignInSheet(
     }
     val step: SignInStep = when {
         keyName != null -> when {
-            keySent && keyResult == null -> SignInStep.Key(keyName, saving = true)
-            keySent && keyResult?.first == true -> SignInStep.Done()
-            else -> SignInStep.Key(keyName, error = keyResult?.second?.takeIf { keySent })
+            keySent && keyResult?.first == true -> SignInStep.Done
+            keySent && keyResult == null && failed == null -> SignInStep.Key(keyName, saving = true)
+            else -> SignInStep.Key(keyName, error = (keyResult?.second ?: failed).takeIf { keySent })
         }
-        else -> signInStepOf(all?.takeIf { it.id == id }, out) ?: SignInStep.Starting
+        else -> failed?.let { SignInStep.Failed(it) } ?: SignInStep.Starting
     }
     LaunchedEffect(step) {
-        if (step is SignInStep.Done) { onDone(); delay(if (step.text != null) Motion.SIGNED_IN_READ_MS else Motion.SIGNED_IN_MS); onDismiss() }
+        if (step == SignInStep.Done) { onDone(); delay(Motion.SIGNED_IN_MS); onDismiss() }
     }
     SignInSheet(
         visible, id, if (out) "Sign Out of $name" else title, step,
         onOpen = { l -> l.code?.let { copyText(context, it) }; openLink(context, l.url) },
-        onChoose = {},
-        onSend = { if (keyName != null) { keySent = true; mttyd.agentSetup.saveKey(id, it) } },
+        onSend = { if (keyName != null) { failed = null; keySent = true; mttyd.agentSetup.saveKey(id, it) } },
         onRetry = { keySent = false; start() },
         onDismiss = onDismiss,
         extra = extra,
@@ -280,14 +253,14 @@ internal fun ChatSignInSheet(mttyd: Mttyd, session: Session?) {
     SignInSheet(
         step != null && !dismissed, session?.window.orEmpty(), login?.title ?: "Sign In", step ?: SignInStep.Starting,
         onOpen = { l -> l.code?.let { copyText(context, it) }; openLink(context, l.url) },
-        onChoose = {}, onSend = { mttyd.send("send", "text" to it) }, onRetry = {},
+        onSend = { mttyd.send("send", "text" to it) }, onRetry = {},
         onDismiss = { dismissed = true },
     )
 }
 
-/** A field with a Send button: a key ([secret]), an answer, or the code of a page. [allowEmpty]: an empty Send keeps a default. */
+/** A field with a Send button: a key ([secret]), or the code of a page. */
 @Composable
-internal fun SignInField(placeholder: String, secret: Boolean, onSend: (String) -> Unit, allowEmpty: Boolean = false) {
+internal fun SignInField(placeholder: String, secret: Boolean, onSend: (String) -> Unit) {
     // A key stays out of the saved state of the activity, and the keyboard does not learn it.
     val kept = rememberSaveable { mutableStateOf("") }
     val hidden = remember { mutableStateOf("") }
@@ -297,7 +270,7 @@ internal fun SignInField(placeholder: String, secret: Boolean, onSend: (String) 
         placeholder = { Text(placeholder) }, singleLine = true,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = if (secret) androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Password) else androidx.compose.foundation.text.KeyboardOptions.Default,
-        trailingIcon = { UiButton(if (secret) "Save" else "Send", prominent = true, enabled = allowEmpty || typed.isNotBlank()) { onSend(typed.trim()); typed = "" } },
+        trailingIcon = { UiButton(if (secret) "Save" else "Send", prominent = true, enabled = typed.isNotBlank()) { onSend(typed.trim()); typed = "" } },
     )
 }
 

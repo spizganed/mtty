@@ -14,16 +14,13 @@ import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.RoundedCorner
 import androidx.compose.material.icons.rounded.SelfImprovement
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MotionPhotosOn
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material.icons.rounded.DesktopWindows
 
 import androidx.compose.material.icons.rounded.ExpandLess
 
@@ -212,7 +209,7 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
         }
         row {
             var desk by remember { mutableStateOf(prefs.getBoolean(TABBAR_DESKTOP, false)) }
-            UiToggleRow("Desktop in the menu", "Adds a Desktop row to the menu drawer.", desk, icon = Icons.Rounded.DesktopWindows) {
+            UiToggleRow("Desktop in the menu", "Adds a Desktop row to the menu drawer.", desk, icon = UiIcons.Desktop) {
                 desk = it; prefs.edit().putBoolean(TABBAR_DESKTOP, it).apply()
             }
         }
@@ -220,7 +217,7 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
     UiGroup(header = "Chat", footer = "Compact tool steps show a run of tool calls as one line. A tap opens it.") {
         row { UiChoiceRow("Chat text", Icons.Rounded.FormatSize, ChatText.entries.map { it.label }, AppTheme.chatText.label) { l -> ChatText.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatText) } }
         row { UiChoiceRow("Chat font", Icons.Rounded.FontDownload, ChatStyle.entries.map { it.label }, AppTheme.chatStyle.label) { l -> ChatStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatStyle) } }
-        row { UiChoiceRow("Replies", Icons.Rounded.ChatBubbleOutline, ReplyStyle.entries.map { it.label }, AppTheme.replyStyle.label) { l -> ReplyStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickReplyStyle) } }
+        row { UiChoiceRow("Replies", UiIcons.Chat, ReplyStyle.entries.map { it.label }, AppTheme.replyStyle.label) { l -> ReplyStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickReplyStyle) } }
         row { UiChoiceRow("Tool steps", Icons.Rounded.Reorder, ToolSteps.entries.map { it.label }, AppTheme.toolSteps.label) { l -> ToolSteps.entries.firstOrNull { it.label == l }?.let(AppTheme::pickToolSteps) } }
         row { UiChoiceRow("Step names", Icons.Rounded.TextFields, StepWords.entries.map { it.label }, AppTheme.stepWords.label, detail = "\"Edited 2 files\" or \"2 steps, Edit\".") { l -> StepWords.entries.firstOrNull { it.label == l }?.let(AppTheme::pickStepWords) } }
         row {
@@ -419,7 +416,7 @@ private fun AppearancePreview(collapseThinking: Boolean, spinner: SpinnerStyle) 
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(Icons.Rounded.Terminal, null, Modifier.size(13.dp), tint = p.label)
+                        Icon(UiIcons.Terminal, null, Modifier.size(13.dp), tint = p.label)
                         Text("Bash", style = UiTokens.caption1, color = p.label)
                         Text("20/30s", style = UiTokens.caption1.copy(fontFeatureSettings = "tnum"), color = p.secondary)
                     }

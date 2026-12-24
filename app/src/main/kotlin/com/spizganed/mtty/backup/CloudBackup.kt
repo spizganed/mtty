@@ -86,7 +86,7 @@ object CloudBackup {
      * Uploads [file] (in the home folder of the Linux system, path relative to it), deletes the local copy, keeps the newest [KEEP]
      * files of its [kind] (a name pattern) in the target folder, and syncs the repos when the user asked. Returns null, or a short message.
      */
-    private fun upload(c: Context, rel: String, kind: String, onLine: (String) -> Unit): String? {
+    private fun upload(c: Context, rel: String, kind: String, started: (Process) -> Unit, onLine: (String) -> Unit): String? {
         val u = (c.applicationContext as App).userland
         val d = u.installed.value ?: return "No Linux system yet."
         if (remote(c) == null) return "Pick a remote first."
@@ -100,7 +100,7 @@ object CloudBackup {
             appendLine(prune(q(target(c)), q(kind), q(name)))
             if (repos(c)) appendLine("rclone copy \"\$HOME/projects\" ${q(target(c, "projects"))} $excludes --stats-one-line -v 2>&1")
         }
-        val code = u.runIn(d, script, BackupJob::started, onLine)
+        val code = u.runIn(d, script, started, onLine)
         return if (code == 0) null else "The upload failed (rclone exit $code). Check the remote in a terminal: rclone lsd ${remote(c)}"
     }
 
@@ -121,7 +121,7 @@ object CloudBackup {
         try {
             val warn = file.outputStream().use { out -> Backup.export(c, out, passphrase) { progress("Writing the backup · ${it / (1 shl 20)} MB") } }
             progress("Uploading to ${remote(c)}")
-            upload(c, "$WORK/$name", FULL, { progress(it.take(120)) })?.let { error(it) }
+            upload(c, "$WORK/$name", FULL, BackupJob::started, { progress(it.take(120)) })?.let { error(it) }
             prefs(c).edit().putLong("cloud.last", System.currentTimeMillis()).apply()
             return "Uploaded $name to ${target(c)}." + (warn?.let { " $it" } ?: "")
         } finally {
@@ -130,7 +130,7 @@ object CloudBackup {
     }
 
     /** The overnight run: the small backup goes to the cloud. Returns null, or a short message. Call off the main thread. */
-    fun runOvernight(c: Context): String? {
+    fun runOvernight(c: Context, started: (Process) -> Unit = {}): String? {
         if (remote(c) == null) return "Pick a remote first."
         val name = SMALL_PREFIX + LocalDateTime.now().toString().take(16).replace(':', '-') + ".tar.gz"
         val u = (c.applicationContext as App).userland
@@ -144,7 +144,7 @@ object CloudBackup {
                 if (!archive.renameTo(moved)) archive.copyTo(moved, overwrite = true)
                 archive.parentFile?.deleteRecursively()
             }
-            upload(c, "$WORK/$name", "$SMALL_PREFIX*") {}.also { if (it == null) prefs(c).edit().putLong("cloud.last", System.currentTimeMillis()).apply() }
+            upload(c, "$WORK/$name", "$SMALL_PREFIX*", started) {}.also { if (it == null) prefs(c).edit().putLong("cloud.last", System.currentTimeMillis()).apply() }
         } finally {
             moved.delete()
         }
@@ -169,16 +169,28 @@ object CloudBackup {
 
 /** The overnight job of [CloudBackup]: Wi-Fi (unmetered) and charging, once a day. A failure shows a notification. */
 class CloudBackupJob : JobService() {
-    @Volatile private var thread: Thread? = null
+    @Volatile private var process: Process? = null
+    @Volatile private var stopped = false
 
     override fun onStartJob(params: JobParameters): Boolean {
-        thread = Thread {
-            val error = runCatching { CloudBackup.runOvernight(this) }.getOrElse { it.message ?: it.toString() }
-            error?.let { Logs.w("CloudBackup", it); Notify.backupFailed(this, it) }
-            jobFinished(params, false)
+        stopped = false
+        Thread {
+            val error = runCatching { CloudBackup.runOvernight(this) { process = it; if (stopped) end() } }.getOrElse { it.message ?: it.toString() }
+            // Android stopped the job: it runs again later, so there is nothing to report.
+            if (!stopped) {
+                error?.let { Logs.w("CloudBackup", it); Notify.backupFailed(this, it) }
+                jobFinished(params, false)
+            }
         }.apply { isDaemon = true; start() }
         return true
     }
 
-    override fun onStopJob(params: JobParameters): Boolean { thread?.interrupt(); return true }
+    // The upload ends with the job: a second run must not overlap it.
+    override fun onStopJob(params: JobParameters): Boolean { stopped = true; end(); return true }
+
+    private fun end() {
+        val p = process ?: return
+        val app = application as App
+        Thread { app.userland.killTree(p) }.start()
+    }
 }

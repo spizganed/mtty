@@ -79,7 +79,7 @@ pub fn save_text_file(home: &Path, path: &str, text: &Value, mtime: Option<i64>)
         bail!(CONFLICT);
     }
     let Some(text) = text.as_str().filter(|t| t.len() as u64 <= MAX_FILE) else { bail!("The text is too long to save here.") };
-    crate::util::write_atomic_mode(&file, text.as_bytes(), st.mode() & 0o7777)?;
+    crate::util::write_user_file(&file, text.as_bytes())?;
     Ok(json!({ "path": file.display().to_string(), "mtime": ms(&std::fs::metadata(&file)?) }))
 }
 

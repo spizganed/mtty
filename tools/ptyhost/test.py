@@ -98,8 +98,66 @@ try:
     b.req("list")
     assert b"1000h" not in b.out and b"2004h" not in b.out and b"new" in b.out, b.out
     print("replace: the new program starts with clean modes, the history stays")
+    a.req("spawn", id="mask", file="grep", args=["SigBlk", "/proc/self/status"])
+    time.sleep(0.5)
+    line = a.req("screen", id="mask")["lines"][0]
+    assert int(line.split()[1], 16) & 1 << 16 == 0, line  # SIGCHLD
+    a.req("spawn", id="end", file="sleep", args=["0.3"])
+    a.req("attach", id="end")
+    a.events.clear()
+    while not [e for e in a.events if e["op"] == "exit" and e["id"] == "end"]:
+        a.events.append(a.read())
+    wakes = lambda: int(open("/proc/%d/status" % p.pid).read().split("\nvoluntary_ctxt_switches:")[1].split()[0])
+    time.sleep(0.3)
+    w = wakes()
+    time.sleep(3)
+    assert wakes() - w <= 1, wakes() - w
+    print("an exit arrives by itself, an idle host sleeps")
+    a.req("spawn", id="bytes", file="sh", args=["-c", r"sleep 0.3; printf '\033]9;bad\377\300\257 caf\303\251\007'; sleep 60"])
+    a.events.clear()
+    while not [e for e in a.events if e["op"] == "notify"]:
+        a.events.append(a.read())  # read() fails on a frame that is not UTF-8
+    body = [e for e in a.events if e["op"] == "notify"][0]["body"]
+    assert body == "bad\ufffd\ufffd\ufffd caf\u00e9", repr(body)
+    print("bytes that are not UTF-8: a valid frame")
+    a.req("spawn", id="marks", file="sh", args=["-c", r"printf '\033]133;C\007out\n\033]133;D;0\007\033[?1049h'; sleep 1; printf '\033[?1049l'; sleep 60"])
+    time.sleep(0.4)
+    m = a.req("commands", id="marks")["list"]
+    assert m[0]["start"] is None and m[0]["end"] is None and m[0]["exit"] == 0, m
+    time.sleep(1.2)
+    m = a.req("commands", id="marks")["list"]
+    assert m[0]["start"] == 0 and m[0]["end"] == 1, m
+    print("marks: not on the alternate screen")
+    rss = lambda: int(open("/proc/%d/status" % p.pid).read().split("VmRSS:")[1].split()[0])
+    def again():
+        a.req("spawn", id="again", file="sh", args=["-c", "stty raw -echo; exec sleep 60"])
+        time.sleep(0.2)
+        a.data("again", b"x" * 4000000)
+        a.req("kill", id="again", signal="SIGKILL")
+        while [x for x in a.req("list")["list"] if x["id"] == "again" and not x.get("exit")]:
+            time.sleep(0.02)
+    again()
+    r0 = rss()
+    for _ in range(8):
+        again()
+    assert rss() - r0 < 12000, (r0, rss())  # KB; a leak keeps 4 MB of each round
+    print("a spawn over an ended session frees its input queue")
+    for i in ("stuck", "mask", "bytes", "marks"):
+        a.req("kill", id=i, signal="SIGKILL")
+    for n in range(40):
+        path = "%s/r%d" % (d, n)
+        hosts = [subprocess.Popen([HOST, path]) for _ in range(6)]
+        time.sleep(0.15)
+        up = [h for h in hosts if h.poll() is None]
+        for h in up:
+            h.kill()
+        for h in hosts:
+            h.wait()
+        assert len(up) == 1, (n, len(up))
+    print("hosts that start together: one stays")
     a.req("kill", id="modes", signal="SIGKILL")
     a.req("kill", id="ok", signal="SIGKILL")
+    end = time.time() + 5
     while a.req("quit")["op"] == "error":  # refused while a session lives: the kill takes a moment
         assert time.time() < end, "quit refused"
         time.sleep(0.05)

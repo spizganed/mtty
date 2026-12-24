@@ -178,11 +178,17 @@ fn iso_file_time() -> String {
     chrono::Utc::now().format("%Y-%m-%dT%H-%M-%S-%3fZ").to_string()
 }
 
-/// Trash moves the folder out of ~/projects. Nothing is deleted.
-pub fn trash_project(hub: &Hub, name: &str) -> Result<String> {
+/// Trash moves the folder out of ~/projects. Nothing is deleted. `sessions` is the host list: a folder that holds an open
+/// session (also in a folder below) stays.
+pub fn trash_project(hub: &Hub, name: &str, sessions: &[Value]) -> Result<String> {
     let path = project_path(hub, name)?;
     if !path.exists() {
         bail!("no project {name}");
+    }
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let dir = real(&path);
+    if sessions.iter().filter_map(|s| s["cwd"].as_str()).any(|c| real(Path::new(c)).starts_with(&dir)) {
+        bail!("This project has an open chat. Close the chat first.");
     }
     let trash = hub.cfg.home.join(".local/share/mtty/trash");
     std::fs::create_dir_all(&trash)?;
@@ -682,10 +688,11 @@ pub async fn ensure_git_defaults() {
 pub async fn ensure_npm_prefix(hub: &Arc<Hub>) {
     let home = &hub.cfg.home;
     let rc = home.join(".npmrc");
-    let text = std::fs::read_to_string(&rc).unwrap_or_default();
-    if !text.lines().any(|l| l.strip_prefix("prefix").is_some_and(|r| r.trim_start().starts_with('='))) {
+    // A file that does not read stays as it is.
+    let text = crate::util::read_user_file(&rc).ok().and_then(|b| String::from_utf8(b.unwrap_or_default()).ok());
+    if let Some(text) = text.filter(|t| !t.lines().any(|l| l.strip_prefix("prefix").is_some_and(|r| r.trim_start().starts_with('=')))) {
         let sep = if !text.is_empty() && !text.ends_with('\n') { "\n" } else { "" };
-        let _ = std::fs::write(&rc, format!("{text}{sep}prefix={}\n", home.join(".local").display()));
+        let _ = crate::util::write_user_file(&rc, format!("{text}{sep}prefix={}\n", home.join(".local").display()).as_bytes());
     }
     let local = home.join(".local/share/mtty");
     let root = npm_root(home);
@@ -805,3 +812,23 @@ pub async fn watch_projects(hub: Arc<Hub>) {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_project_with_an_open_chat_does_not_go_to_the_trash() {
+        let d = crate::settings::common::temp_dir("trash");
+        let hub = Hub::for_test(&d);
+        let app = d.join("projects/app");
+        std::fs::create_dir_all(app.join("sub")).unwrap();
+        let at = |p: PathBuf| vec![json!({ "id": "s", "cwd": p.display().to_string() })];
+        for busy in [app.clone(), app.join("sub")] {
+            assert!(trash_project(&hub, "app", &at(busy)).unwrap_err().to_string().contains("open chat"));
+        }
+        assert!(app.exists());
+        trash_project(&hub, "app", &at(d.join("projects/app2"))).unwrap();
+        assert!(!app.exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

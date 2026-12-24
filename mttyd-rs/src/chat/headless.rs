@@ -208,8 +208,11 @@ pub struct StreamState {
     pub agents: HashMap<String, String>,
     /// The scheduled jobs of this process (job id -> job), see track_crons.
     pub crons: IndexMap<String, Cron>,
-    /// A reply of the agent came after the last user message.
+    /// A reply of the agent came in this turn, after the last user message.
     pub turn_seen: bool,
+    /// The process took a Stop, and the turns that began after one: such a turn is not the one that the user stopped.
+    pub stop_taken: bool,
+    pub after_stop: u64,
     pub retry: Option<Retry>,
     /// The turns that ended (a turn that the user stopped does not count), and the last text reply of the agent.
     pub turns: u64,
@@ -497,6 +500,9 @@ impl Parser {
                     st.reply.clear();
                     st.busy = true;
                     st.turn_seen = true;
+                    if std::mem::take(&mut st.stop_taken) {
+                        st.after_stop += 1;
+                    }
                     if st.since == 0 {
                         st.since = now_ms();
                     }
@@ -595,6 +601,8 @@ impl Parser {
                     st.reply = live_trimmed.clone();
                 }
                 st.busy = false;
+                // Claude Code does not echo a message of the user: the next turn starts with no line of its own.
+                st.turn_seen = false;
                 st.since = 0;
                 st.tokens = 0;
                 st.live.clear();
@@ -685,6 +693,7 @@ impl Parser {
             }
             "control_response" => {
                 let rid = js_str(e.pointer("/response/request_id"));
+                st.stop_taken |= rid.starts_with("stop-");
                 // The answer to a Stop (mttyd names it stop-<time>). With no reply started there is no turn to end, so no result comes.
                 if rid.starts_with("stop-") && st.busy && !st.turn_seen {
                     st.busy = false;
@@ -741,6 +750,25 @@ mod tests {
         assert!(!p.state.busy);
         assert!(r.done);
         assert_eq!(p.state.cost, Some(json!(0.004)));
+    }
+
+    #[test]
+    fn a_stop_before_the_first_reply_of_a_later_turn_ends_it() {
+        let mut p = Parser::new();
+        let start = line(json!({ "type": "stream_event", "event": { "type": "message_start" } }));
+        let stopped = line(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": "stop-1" } }));
+        for l in [&start, &line(json!({ "type": "assistant", "message": { "content": [] } })), &line(json!({ "type": "result" }))] {
+            p.feed(l, &mut none);
+        }
+        p.state.busy = true; // Run::mark_sent: the next message went in
+        p.feed(&stopped, &mut none);
+        assert!(!p.state.busy);
+        // A message that waited in Claude Code starts now: a new turn, not the stopped one.
+        p.feed(&start, &mut none);
+        assert_eq!((p.state.busy, p.state.after_stop), (true, 1));
+        // A Stop in the middle of a reply waits for its result.
+        p.feed(&stopped, &mut none);
+        assert!(p.state.busy);
     }
 
     #[test]

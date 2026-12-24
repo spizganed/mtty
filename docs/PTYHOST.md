@@ -29,7 +29,7 @@ Frames are `[type][length][payload]` on the Unix socket. `J` is a JSON request o
 
 Events: `exit` to the views of the session; `status` (OSC 7501), `progress` (OSC 9;4) and `notify` (OSC 9, 99, 777) to every client; `error` with an `id` (`error`, `dropped`: the bytes) to the client whose input was dropped.
 
-Input that a program does not read waits in a queue of 4 MB for each session. When it is full, the host drops the rest of the frame and sends the `error` event. The connection never waits for one session: mttyd sends the text, `kill` and `list` of all sessions over one connection. mttyd ignores the event.
+Input that a program does not read waits in a queue of 4 MB for each session. When it is full, the host drops the rest of the frame and sends the `error` event. The connection never waits for one session: mttyd sends the text, `kill` and `list` of all sessions over one connection. A message to an agent then fails in the app (`write_whole`); keys typed in the terminal are lost.
 
 ## How mttyd uses it
 

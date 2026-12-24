@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -28,7 +29,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION 6
+#define VERSION 7
 #define HISTORY 5000          // history lines of each session (about 1.5 KB each at 80 columns)
 #define MAX_CLIENTS 64
 #define MAX_SESSIONS 128
@@ -55,7 +56,19 @@ static void b_fmt(Buf* b, const char* f, ...) {
   if (n > 0) b_put(b, t, (size_t)n < sizeof t ? (size_t)n : sizeof t - 1);
 }
 static void b_drop(Buf* b, size_t n) { memmove(b->p, b->p + n, b->n - n); b->n -= n; }
-// A JSON string. Bytes of 0x80 and up pass as they are (UTF-8).
+// The length of the UTF-8 sequence at s, 0 when it is not valid (also for an overlong form and a surrogate).
+static size_t u8_len(const unsigned char* s, size_t n) {
+  unsigned c = s[0], lo = 0x80, hi = 0xbf; size_t len;
+  if (c >= 0xc2 && c <= 0xdf) len = 2;
+  else if (c >= 0xe0 && c <= 0xef) { len = 3; if (c == 0xe0) lo = 0xa0; if (c == 0xed) hi = 0x9f; }
+  else if (c >= 0xf0 && c <= 0xf4) { len = 4; if (c == 0xf0) lo = 0x90; if (c == 0xf4) hi = 0x8f; }
+  else return 0;
+  if (len > n || s[1] < lo || s[1] > hi) return 0;
+  for (size_t i = 2; i < len; i++) if ((s[i] & 0xc0) != 0x80) return 0;
+  return len;
+}
+// A JSON string. A byte that is no UTF-8 (a program can put any byte into a notification) becomes U+FFFD: mttyd drops a frame
+// that is not valid.
 static void b_jstr(Buf* b, const char* s, size_t n) {
   b_need(b, n + 2); b->p[b->n++] = '"';
   for (size_t i = 0; i < n; i++) {
@@ -65,7 +78,11 @@ static void b_jstr(Buf* b, const char* s, size_t n) {
     else if (c == '\r') b_cat(b, "\\r");
     else if (c == '\t') b_cat(b, "\\t");
     else if (c < 0x20 || c == 0x7f) b_fmt(b, "\\u%04x", c);
-    else { b_need(b, 1); b->p[b->n++] = (char)c; }
+    else if (c < 0x80) { b_need(b, 1); b->p[b->n++] = (char)c; }
+    else {
+      size_t l = u8_len((const unsigned char*)s + i, n - i);
+      if (l) { b_put(b, s + i, l); i += l - 1; } else b_cat(b, "\xef\xbf\xbd");
+    }
   }
   b_need(b, 1); b->p[b->n++] = '"';
 }
@@ -174,7 +191,8 @@ static int j_has(Jv* o, const char* key) { Jv* v = j_get(o, key); return v && v-
 
 // ---- sessions and clients ----
 
-typedef struct { GhosttyTrackedGridRef start, end; int exit; } Cmd;
+// start_alt, end_alt: the mark is a row of the alternate screen. A row of one screen means nothing while the other one shows.
+typedef struct { GhosttyTrackedGridRef start, end; int exit, start_alt, end_alt; } Cmd;
 
 typedef struct Session {
   char id[81];
@@ -203,6 +221,7 @@ typedef struct { int fd; Buf in, out; } Client;
 static Session* sessions[MAX_SESSIONS];
 static Client clients[MAX_CLIENTS];
 static int listen_fd = -1;
+static sigset_t wait_mask; // the mask while the host waits: SIGCHLD comes only then, so none is lost between reap() and ppoll()
 static char* sock_path;
 
 static int64_t now_ms(void) { struct timespec t; clock_gettime(CLOCK_REALTIME, &t); return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000; }
@@ -271,6 +290,7 @@ static bool on_size(GhosttyTerminal t, void* ud, GhosttySizeReportSize* o) {
   o->columns = c; o->rows = r; o->cell_width = 10; o->cell_height = 20;
   return true;
 }
+static int alternate(GhosttyTerminal t);
 static GhosttyTrackedGridRef track_cursor(GhosttyTerminal t) {
   uint16_t cy = 0; ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cy);
   GhosttyPoint p; memset(&p, 0, sizeof p); p.tag = GHOSTTY_POINT_TAG_ACTIVE; p.value.coordinate.y = cy;
@@ -285,9 +305,9 @@ static void on_prompt(GhosttyTerminal t, void* ud, const GhosttyTerminalSemantic
       ghostty_tracked_grid_ref_free(s->cmds[0].start); ghostty_tracked_grid_ref_free(s->cmds[0].end);
       memmove(s->cmds, s->cmds + 1, sizeof(Cmd) * (MAX_CMDS - 1)); s->ncmds--;
     }
-    Cmd* c = &s->cmds[s->ncmds++]; c->start = track_cursor(t); c->end = NULL; c->exit = -1;
+    Cmd* c = &s->cmds[s->ncmds++]; c->start = track_cursor(t); c->end = NULL; c->exit = -1; c->start_alt = alternate(t);
   } else if (ev->kind == GHOSTTY_SEMANTIC_PROMPT_COMMAND_END && s->ncmds && !s->cmds[s->ncmds - 1].end) {
-    Cmd* c = &s->cmds[s->ncmds - 1]; c->end = track_cursor(t); c->exit = ev->has_exit_code ? ev->exit_code : -1;
+    Cmd* c = &s->cmds[s->ncmds - 1]; c->end = track_cursor(t); c->end_alt = alternate(t); c->exit = ev->has_exit_code ? ev->exit_code : -1;
   }
 }
 static char* dup_gs(GhosttyString g) { char* c = malloc(g.len + 1); if (c) { memcpy(c, g.ptr, g.len); c[g.len] = 0; } return c; }
@@ -383,6 +403,8 @@ static void info_json(Buf* j, Session* s) {
 
 // ---- spawn, end ----
 
+static void free_session(int i);
+
 static void set_size(int fd, int cols, int rows) {
   struct winsize w = { (unsigned short)rows, (unsigned short)cols, 0, 0 };
   ioctl(fd, TIOCSWINSZ, &w);
@@ -459,6 +481,7 @@ static const char* spawn_session(Jv* m, Session** out) {
     if (sl > 2) close(sl);
     for (int fd = 3; fd < 1024; fd++) close(fd);
     signal(SIGPIPE, SIG_DFL); signal(SIGHUP, SIG_DFL); signal(SIGCHLD, SIG_DFL);
+    sigprocmask(SIG_SETMASK, &wait_mask, NULL); // the host blocks SIGCHLD, and exec keeps the mask
     if (envp) environ = envp;
     if (!getenv("TERM") || !envp) setenv("TERM", tname, 1);
     if (cwd && chdir(cwd)) { const char* h = getenv("HOME"); if (h && chdir(h)) {} }
@@ -482,11 +505,7 @@ static const char* spawn_session(Jv* m, Session** out) {
     *out = old;
     return NULL;
   }
-  if (old) { // the slot of an ended session with the same id: free it first
-    for (int i = 0; i < old->ncmds; i++) { ghostty_tracked_grid_ref_free(old->cmds[i].start); ghostty_tracked_grid_ref_free(old->cmds[i].end); }
-    ghostty_terminal_free(old->term); free(old->file); free(old->cwd); free(old->name); free(old->pending.p); free(old->st_title); free(old->st_message); free(old);
-    sessions[slot] = NULL;
-  }
+  if (old) free_session(slot); // the slot of an ended session with the same id
   Session* s = calloc(1, sizeof *s);
   snprintf(s->id, sizeof s->id, "%s", id);
   s->pid = pid; s->fd = master; s->cols = cols; s->rows = rows; s->created = now_ms();
@@ -656,14 +675,15 @@ static void request(int c, Jv* m) {
     b_cat(&j, "}");
   } else if (!strcmp(op, "commands")) {
     // The OSC 133 command marks, oldest first: start and end in tmux lines (0 = the top row of the screen, negative =
-    // history), null for a mark that left the history or a command that still runs.
+    // history), null for a mark that left the history, for a mark of the screen that does not show now (the alternate screen of
+    // vim), or for a command that still runs.
     if (!s) { answer_error(c, m, "no session"); return; }
-    int hist = history_rows(s->term);
+    int hist = history_rows(s->term), alt = alternate(s->term);
     begin(&j, m, "commands"); b_cat(&j, ",\"id\":"); b_jcstr(&j, s->id); b_fmt(&j, ",\"history\":%d,\"list\":[", hist);
     for (int i = 0; i < s->ncmds; i++) {
       GhosttyPointCoordinate a, b;
-      int ha = ghostty_tracked_grid_ref_point(s->cmds[i].start, GHOSTTY_POINT_TAG_SCREEN, &a) == GHOSTTY_SUCCESS;
-      int hb = s->cmds[i].end && ghostty_tracked_grid_ref_point(s->cmds[i].end, GHOSTTY_POINT_TAG_SCREEN, &b) == GHOSTTY_SUCCESS;
+      int ha = s->cmds[i].start_alt == alt && ghostty_tracked_grid_ref_point(s->cmds[i].start, GHOSTTY_POINT_TAG_SCREEN, &a) == GHOSTTY_SUCCESS;
+      int hb = s->cmds[i].end && s->cmds[i].end_alt == alt && ghostty_tracked_grid_ref_point(s->cmds[i].end, GHOSTTY_POINT_TAG_SCREEN, &b) == GHOSTTY_SUCCESS;
       b_cat(&j, i ? ",{" : "{");
       if (ha) b_fmt(&j, "\"start\":%d", (int)a.y - hist); else b_cat(&j, "\"start\":null");
       if (hb) b_fmt(&j, ",\"end\":%d", (int)b.y - hist); else b_cat(&j, ",\"end\":null");
@@ -795,6 +815,11 @@ int main(int argc, char** argv) {
   if (strlen(sock_path) >= sizeof(((struct sockaddr_un*)0)->sun_path)) { fprintf(stderr, "socket path too long\n"); return 2; }
   struct sockaddr_un a; memset(&a, 0, sizeof a); a.sun_family = AF_UNIX; strcpy(a.sun_path, sock_path);
   // One host for each socket: a socket that answers belongs to a running host. A dead one (a host that was killed) is removed.
+  // The lock covers the steps up to listen(): of two hosts that start together, one removed the socket of the other, and that
+  // one lived on with its sessions out of reach.
+  char lp[600]; snprintf(lp, sizeof lp, "%s.lock", sock_path);
+  int lock = open(lp, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+  if (lock >= 0) while (flock(lock, LOCK_EX) && errno == EINTR) {}
   int probe = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
   if (connect(probe, (struct sockaddr*)&a, sizeof a) == 0) { close(probe); return 0; }
   close(probe);
@@ -804,9 +829,12 @@ int main(int argc, char** argv) {
   if (bind(listen_fd, (struct sockaddr*)&a, sizeof a) || listen(listen_fd, 16)) { perror("bind"); return 1; }
   umask(um);
   { char pp[600]; snprintf(pp, sizeof pp, "%s.pid", sock_path); FILE* f = fopen(pp, "w"); if (f) { fprintf(f, "%d", (int)getpid()); fclose(f); } }
+  if (lock >= 0) close(lock);
   // The host lives on when mttyd and its terminal go.
   signal(SIGHUP, SIG_IGN); signal(SIGPIPE, SIG_IGN);
   struct sigaction sa; memset(&sa, 0, sizeof sa); sa.sa_handler = on_term; sigaction(SIGCHLD, &sa, NULL);
+  sigset_t chld; sigemptyset(&chld); sigaddset(&chld, SIGCHLD);
+  sigprocmask(SIG_BLOCK, &chld, &wait_mask); sigdelset(&wait_mask, SIGCHLD);
   for (int i = 0; i < MAX_CLIENTS; i++) clients[i].fd = -1;
 
   struct pollfd pf[1 + MAX_CLIENTS + MAX_SESSIONS];
@@ -819,17 +847,18 @@ int main(int argc, char** argv) {
       for (int c = 0; c < MAX_CLIENTS; c++) if (clients[c].fd >= 0) { fcntl(clients[c].fd, F_SETFL, 0); client_output(c); }
       unlink(sock_path); return 0;
     }
-    int n = 0, timeout = 1000;
+    int n = 0, timeout = -1; // ms; -1: nothing to do until a client, a program or SIGCHLD
     pf[n].fd = listen_fd; pf[n].events = POLLIN; who[n++] = MAX_CLIENTS;
     for (int c = 0; c < MAX_CLIENTS; c++) if (clients[c].fd >= 0) { pf[n].fd = clients[c].fd; pf[n].events = POLLIN | (clients[c].out.n ? POLLOUT : 0); who[n++] = c; }
     int64_t t = mono_ms();
     for (int i = 0; i < MAX_SESSIONS; i++) {
       Session* s = sessions[i]; if (!s) continue;
-      if (s->pending.n) { int left = (int)(s->pending_since + BATCH_MS - t); if (left < 1) left = 0; if (left < timeout) timeout = left; }
+      if (s->pending.n) { int left = (int)(s->pending_since + BATCH_MS - t); if (left < 1) left = 0; if (timeout < 0 || left < timeout) timeout = left; }
       if (s->fd >= 0) { pf[n].fd = s->fd; pf[n].events = POLLIN | (s->in_len ? POLLOUT : 0); who[n++] = -(i + 1); }
     }
     if (quit_at) timeout = 20;
-    int r = poll(pf, (nfds_t)n, timeout);
+    struct timespec ts = { timeout / 1000, (timeout % 1000) * 1000000L };
+    int r = ppoll(pf, (nfds_t)n, timeout < 0 ? NULL : &ts, &wait_mask);
     if (r < 0 && errno != EINTR) return 1;
     for (int i = 0; r > 0 && i < n; i++) {
       if (!pf[i].revents) continue;

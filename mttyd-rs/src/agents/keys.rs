@@ -5,7 +5,7 @@ use super::claude::write_private;
 use super::install::{agent_key_info};
 use super::{conf, home};
 use super::State;
-use crate::util::read_json;
+use crate::util::{read_json, read_user_file};
 use anyhow::{Result, bail};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -59,9 +59,11 @@ pub fn save_agent_key(cfg: &crate::Config, _st: &State, id: &str, key: &str) -> 
         bail!("That does not look like a key");
     }
     let path = home(cfg).join(file);
-    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    let old = String::from_utf8(read_user_file(&path)?.unwrap_or_default())?;
     let mut lines: Vec<String> = old.split('\n').filter(|l| !l.is_empty() && !l.starts_with(&format!("{name}="))).map(str::to_string).collect();
     lines.push(format!("{name}={key}"));
+    // Through a link to the file that it names. A file with a key is for the owner only, whatever its mode was.
+    let path = std::fs::canonicalize(&path).unwrap_or(path);
     write_private(&path, (lines.join("\n") + "\n").as_bytes())?;
     Ok(())
 }
@@ -102,5 +104,15 @@ mod tests {
         save_agent_key(c, &h, "deepseek", "sk-deepseek-123").unwrap();
         assert_eq!(std::fs::read_to_string(c.home.join(".dsh/.env")).unwrap(), "OTHER=1\nDEEPSEEK_API_KEY=sk-deepseek-123\n");
         assert!(super::super::install::agent_key_set(c, "deepseek"));
+        // A link stays a link, and the file it names is for the owner only.
+        use std::os::unix::fs::PermissionsExt;
+        let (env, real) = (c.home.join(".dsh/.env"), c.home.join("real.env"));
+        std::fs::rename(&env, &real).unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o644)).unwrap();
+        std::os::unix::fs::symlink(&real, &env).unwrap();
+        save_agent_key(c, &h, "deepseek", "sk-deepseek-456").unwrap();
+        assert!(env.symlink_metadata().unwrap().is_symlink());
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "OTHER=1\nDEEPSEEK_API_KEY=sk-deepseek-456\n");
+        assert_eq!(std::fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o600);
     }
 }

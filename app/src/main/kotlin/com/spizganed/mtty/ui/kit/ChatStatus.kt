@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -128,7 +127,7 @@ internal fun StatusRing(status: ChatStatus, size: Dp, content: @Composable BoxSc
 internal fun AgentMark(harness: String?, tint: Color, size: Dp, useTint: Boolean = false) {
     val brand = harness?.takeIf { it != SHELL }?.let(::brandOfHarness)
     if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, tint, size, useTint)
-    else Icon(Icons.Rounded.Terminal, null, Modifier.size(size), tint = tint)
+    else Icon(UiIcons.Terminal, null, Modifier.size(size), tint = tint)
 }
 
 /**

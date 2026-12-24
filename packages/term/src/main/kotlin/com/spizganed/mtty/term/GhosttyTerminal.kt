@@ -64,7 +64,7 @@ class GhosttyTerminal(
         GhosttyNative.nInfo(handle, info)
         syncColors()
         val used = GhosttyNative.nReadRows(handle, GhosttyNative.TAG_ACTIVE, 0, rows, buffer)
-        if (used >= 0) for (y in 0 until rows) load(screen[y], y, rows, buffer)
+        if (used >= 0) extras(rows, buffer).let { e -> for (y in 0 until rows) load(screen[y], y, buffer, e) }
     }
 
     private fun syncColors() {
@@ -77,8 +77,21 @@ class GhosttyTerminal(
         if (changed) host.colorsChanged()
     }
 
-    /** Copies row [index] of [count] rows in [buf] into [row]. Cells that did not change keep their data, and the row keeps its version. */
-    private fun load(row: Row, index: Int, count: Int, buf: ByteBuffer) {
+    /** The extra code points of cells (combining marks) of a read of [count] rows: they come after the rows. */
+    private fun extras(count: Int, buf: ByteBuffer): Array<String>? {
+        var at = count * (4 + columns * CELL)
+        val extraCount = buf.getInt(at); at += 4
+        if (extraCount <= 0) return null
+        return Array(extraCount) {
+            val n = buf.getInt(at); at += 4
+            val sb = StringBuilder()
+            repeat(n) { sb.appendCodePoint(buf.getInt(at)); at += 4 }
+            sb.toString()
+        }
+    }
+
+    /** Copies row [index] of the rows in [buf] into [row]. Cells that did not change keep their data, and the row keeps its version. */
+    private fun load(row: Row, index: Int, buf: ByteBuffer, extras: Array<String>?) {
         val rowBytes = 4 + columns * CELL
         val base = index * rowBytes
         val wrapped = buf.getInt(base) and 1 != 0
@@ -87,18 +100,6 @@ class GhosttyTerminal(
         val marks = (flags ushr 4) and 15
         val exit = (flags ushr 16).let { if (it == 0) null else it - 1 }
         if (row.marks != marks || row.exitCode != exit) { row.marks = marks; row.exitCode = exit; row.touch() }
-        // The extra code points of cells (combining marks) come after the rows.
-        var extras: Array<String>? = null
-        var at = count * rowBytes
-        val extraCount = buf.getInt(at); at += 4
-        if (extraCount > 0) {
-            extras = Array(extraCount) {
-                val n = buf.getInt(at); at += 4
-                val sb = StringBuilder()
-                repeat(n) { sb.appendCodePoint(buf.getInt(at)); at += 4 }
-                sb.toString()
-            }
-        }
         for (x in 0 until columns) {
             val p = base + 4 + x * CELL
             val cp = buf.getInt(p)
@@ -148,7 +149,7 @@ class GhosttyTerminal(
             val row = Row(columns)
             val y = info[6] + i
             val one = rowBuffer
-            if (y >= 0 && GhosttyNative.nReadRows(handle, GhosttyNative.TAG_HISTORY, y, 1, one) >= 0) load(row, 0, 1, one)
+            if (y >= 0 && GhosttyNative.nReadRows(handle, GhosttyNative.TAG_HISTORY, y, 1, one) >= 0) load(row, 0, one, extras(1, one))
             row
         }
     }
@@ -183,8 +184,6 @@ class GhosttyTerminal(
     fun close() {
         if (handle != 0L) { GhosttyNative.nFree(handle); handle = 0 }
     }
-
-    protected fun finalize() = close()
 
     companion object {
         private const val CELL = 24

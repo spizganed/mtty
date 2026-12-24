@@ -266,7 +266,7 @@ pub fn set_command_only(file: &Path, on: bool) -> anyhow::Result<()> {
     let text = std::fs::read_to_string(file)?;
     let Some(next) = with_command_only(&text, on) else { anyhow::bail!("The SKILL.md has no front matter (the lines between two ---).") };
     if next != text {
-        std::fs::write(file, next)?;
+        crate::util::write_user_file(file, next.as_bytes())?;
     }
     Ok(())
 }
@@ -280,6 +280,21 @@ pub fn skills_reply(home: &Path, harness: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_switch_writes_through_a_link_and_keeps_the_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = crate::settings::common::temp_dir("skill-link");
+        let (real, link) = (d.join("real.md"), d.join("SKILL.md"));
+        std::fs::write(&real, "---\nname: a\n---\nx\n").unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o640)).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        set_command_only(&link, true).unwrap();
+        assert!(link.symlink_metadata().unwrap().is_symlink());
+        assert!(std::fs::read_to_string(&real).unwrap().contains("disable-model-invocation: true"));
+        assert_eq!(std::fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o640);
+        let _ = std::fs::remove_dir_all(&d);
+    }
     use crate::settings::common::temp_dir;
     use std::fs;
 

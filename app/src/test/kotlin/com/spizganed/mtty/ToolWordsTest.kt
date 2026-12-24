@@ -60,6 +60,14 @@ class ToolWordsTest {
         assertEquals("Always allow Bash(ls)", askLabel("Yes, always allow Bash(ls)"))
     }
 
+    @Test fun aFailedStepDoesNotReadAsDone() {
+        val edit = tool("Edit", "file_path" to "/a/x.kt")
+        val failed = tool("Edit", "file_path" to "/a/y.kt", error = true)
+        assertEquals("Could not edit y.kt", toolPhrase(failed))
+        assertEquals("Edited x.kt" to "could not edit y.kt", runPhrase(listOf(edit, failed)))
+        assertEquals("2 steps failed" to "", runPhrase(listOf(failed, failed.copy(id = "z"))))
+    }
+
     @Test fun aFinishedTurnListsItsFiles() {
         val edit = tool("Edit", "file_path" to "/a/x.kt", "old_string" to "one\ntwo", "new_string" to "one\n2\n3")
         val failed = tool("Edit", "file_path" to "/a/y.kt", "old_string" to "a", "new_string" to "b", error = true)

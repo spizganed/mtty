@@ -57,10 +57,10 @@ const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 const MAX_IMAGE: u64 = 15 * 1024 * 1024;
 const MAX_UPLOAD: usize = 20 * 1024 * 1024;
 pub const MAX_STREAM_UPLOAD: u64 = 512 * 1024 * 1024;
-/// At most this much of a stream in one read: after a restart of mttyd the stream of a long chat is read from its start,
-/// and one read of all of it held every client. The next reads go on.
+/// At most this much of a stream in one read: the stream of a long chat has 100 MB and more.
 const STREAM_CHUNK: u64 = 4 * 1024 * 1024;
 const SENT_CIDS_MAX: usize = 500;
+const ANSWERED_MAX: usize = 100;
 
 /// The app name of a permission mode of the stream.
 fn hl_mode(m: &str) -> Option<&'static str> {
@@ -104,6 +104,7 @@ pub(crate) struct RowInfo {
 }
 
 /// The chat feed of one session: its links, its replay log, its reader and the images of its transcript.
+#[derive(Default)]
 pub(crate) struct Feed {
     pub links: feed::Links,
     pub log: feed::Log,
@@ -117,6 +118,19 @@ pub(crate) struct Feed {
     pub forget: bool,
 }
 
+impl Feed {
+    /// Adds the images of a read; the oldest go over the cap.
+    fn add_images(&mut self, images: items::Images) {
+        for (id, img) in images {
+            self.images.shift_remove(&id);
+            self.images.insert(id, img);
+        }
+        while self.images.len() > items::MAX_IMAGES {
+            self.images.shift_remove_index(0);
+        }
+    }
+}
+
 /// The state of all chats. All of it sits behind one lock that is never held across an await.
 pub(crate) struct Inner {
     pub home: PathBuf,
@@ -128,7 +142,7 @@ pub(crate) struct Inner {
     pub queue_seq: u64,
     /// The sessions whose queue came back from the file: they send their first message once they are idle.
     pub restored: HashSet<String>,
-    /// lastSent, limitWaits, limitWaitUnknown, limitDeclined, limitModes, limitDismissed, limitRetries, sentCids, firstMessages: they live on after a restart (session-state.json).
+    /// lastSent, limitWaits, limitWaitUnknown, limitDeclined, limitModes, limitDismissed, limitRetries, sentCids, firstMessages, answered: they live on after a restart (session-state.json).
     pub durable: Durable,
     pub cids: CidMatcher,
     pub feeds: HashMap<String, Feed>,
@@ -197,36 +211,41 @@ impl Inner {
     }
 
     /// The chat-only run of status file `sf`, or None for a terminal window. The marker file (`.headless`) names such a window.
+    /// Call [sync_run] first, with no lock held: then the run is here and only its last bytes are read under the lock.
     pub fn run_for(&mut self, sf: &Path) -> Option<&mut Run> {
-        let marker_path = side(sf, "headless");
         // A new window with the name of an ended one writes a new marker: its run starts again from nothing.
-        let mark = marker_id(&marker_path);
+        let mark = marker_id(&side(sf, "headless"));
         if self.runs.get(sf).is_some_and(|r| Some(r.mark) != mark) {
             self.runs.remove(sf);
         }
         if !self.runs.contains_key(sf) {
-            let mark = mark?;
-            let mut parser = Parser::new();
-            // Before the first message the process has said nothing: the pill shows what the window was started with.
-            let marker = read_json(&marker_path);
-            let st = &mut parser.state;
-            st.session_id = marker.get("sessionId").and_then(Value::as_str).map(str::to_string);
-            if let Some(m) = marker.get("mode").and_then(Value::as_str) {
-                st.permission_mode = Some(if m == "manual" { "default".into() } else { m.into() });
-            }
-            if let Some(m) = marker.get("model").and_then(Value::as_str).filter(|m| m.starts_with("claude-")) {
-                st.model = Some(m.into());
-            }
-            st.effort = marker.get("effort").and_then(Value::as_str).filter(|e| !e.is_empty()).map(str::to_string);
-            let mut run = Run { sf: sf.to_path_buf(), parser, offset: 0, rest: vec![], pipe: Default::default(), mark, ok_seen: 0 };
-            run.sync();
-            run.ok_seen = run.parser.state.ok_turns;
-            self.runs.insert(sf.to_path_buf(), run);
+            self.add_run(Run::open(sf)?);
             return self.runs.get_mut(sf);
         }
         let run = self.runs.get_mut(sf)?;
         run.sync();
         Some(run)
+    }
+
+    /// Takes a run that was just opened, unless the run of that window is here already.
+    fn add_run(&mut self, mut run: Run) {
+        if self.runs.get(&run.sf).is_some_and(|r| r.mark == run.mark) {
+            return;
+        }
+        // The stream has the requests, not the answers: a request that was answered before the restart must not ask again.
+        let (mark, sf, durable) = (json!(run.mark), run.sf.clone(), &self.durable);
+        run.parser.state.pending.retain(|id, _| durable.get("answered", &answer_key(&sf, id)) != Some(&mark));
+        self.runs.insert(sf, run);
+    }
+
+    /// The permission request `id` of the run of `sf` has its answer.
+    fn remember_answer(&mut self, sf: &Path, id: &str) {
+        let Some(mark) = self.runs.get(sf).map(|r| json!(r.mark)) else { return };
+        self.durable.set("answered", &answer_key(sf, id), mark);
+        if self.durable.len("answered") > ANSWERED_MAX {
+            self.durable.drop_oldest("answered");
+        }
+        self.durable.flush();
     }
 
     /// Clears limit state for `name` when a new successful turn (`result` with `is_error != true`) completes.
@@ -396,6 +415,12 @@ pub(crate) fn side(sf: &Path, x: &str) -> PathBuf {
     PathBuf::from(format!("{}.{x}", sf.display()))
 }
 
+/// The key of an answered request in `Durable`: "<session>.<request id>", so it goes with its session.
+fn answer_key(sf: &Path, id: &str) -> String {
+    let name = sf.file_name().unwrap_or_default().to_string_lossy();
+    format!("{}.{id}", name.split('.').next().unwrap_or(""))
+}
+
 /// What a stream file holds past `offset`: its size and at most STREAM_CHUNK bytes. None when there is nothing new or the
 /// file is gone. A file that shrank (a new run) is read from its start. Pure file I/O: the caller holds no lock.
 fn read_stream(path: &Path, offset: u64) -> Option<(u64, Vec<u8>)> {
@@ -412,29 +437,60 @@ fn read_stream(path: &Path, offset: u64) -> Option<(u64, Vec<u8>)> {
     Some((size, buf))
 }
 
-/// Reads the new part of the stream of the run of `sf` with no chat lock held, then gives it to the run. A run that changed
-/// in the meantime (another read, a new window) keeps its state: the stale bytes go. The run itself comes from
-/// `Inner::run_for`, which then only checks the size.
+/// Brings the run of `sf` up to the end of its stream. The files are read with no chat lock held. A run that is not here yet
+/// (mttyd started again, or a new window) comes in only when its whole stream is read: a state from the middle of the stream
+/// would show old turns, limits and questions as new. `Inner::run_for` then only checks the size. It blocks.
 fn sync_run(hub: &Hub, sf: &Path) {
-    let snap = lock(hub).runs.get(sf).map(|r| (r.mark, r.offset));
-    let Some((mark, offset)) = snap else { return };
-    if marker_id(&side(sf, "headless")) != Some(mark) {
-        return; // a new window: run_for starts its run again
+    let Some(mark) = marker_id(&side(sf, "headless")) else { return };
+    let offset_of = || lock(hub).runs.get(sf).filter(|r| r.mark == mark).map(|r| r.offset);
+    if offset_of().is_none() {
+        // One at a time: the links and the watcher ask for the same run at once.
+        let _one = hub.chat.opening.lock_ok();
+        if offset_of().is_none() {
+            if let Some(run) = Run::open(sf) {
+                lock(hub).add_run(run);
+            }
+        }
+        return;
     }
-    let Some((size, buf)) = read_stream(&side(sf, "stream"), offset) else { return };
-    let mut g = lock(hub);
-    if let Some(r) = g.runs.get_mut(sf).filter(|r| r.mark == mark && r.offset == offset) {
-        r.apply(offset, size, buf);
+    while let Some(offset) = offset_of() {
+        let Some((size, buf)) = read_stream(&side(sf, "stream"), offset) else { return };
+        // A run that changed in the meantime (another read, a new window) keeps its state: the stale bytes go.
+        if let Some(r) = lock(hub).runs.get_mut(sf).filter(|r| r.mark == mark && r.offset == offset) {
+            r.apply(offset, size, buf);
+        }
     }
 }
 
 impl Run {
-    /// Reads what the process has written since the last call and updates its state.
-    fn sync(&mut self) {
-        let offset = self.offset;
-        if let Some((size, buf)) = read_stream(&side(&self.sf, "stream"), offset) {
-            self.apply(offset, size, buf);
+    /// The run of the window of `sf`, read to the end of its stream. None: a terminal window.
+    fn open(sf: &Path) -> Option<Run> {
+        let marker_path = side(sf, "headless");
+        let mark = marker_id(&marker_path)?;
+        let mut parser = Parser::new();
+        // Before the first message the process has said nothing: the pill shows what the window was started with.
+        let marker = read_json(&marker_path);
+        let st = &mut parser.state;
+        st.session_id = marker.get("sessionId").and_then(Value::as_str).map(str::to_string);
+        if let Some(m) = marker.get("mode").and_then(Value::as_str) {
+            st.permission_mode = Some(if m == "manual" { "default".into() } else { m.into() });
         }
+        if let Some(m) = marker.get("model").and_then(Value::as_str).filter(|m| m.starts_with("claude-")) {
+            st.model = Some(m.into());
+        }
+        st.effort = marker.get("effort").and_then(Value::as_str).filter(|e| !e.is_empty()).map(str::to_string);
+        let mut run = Run { sf: sf.to_path_buf(), parser, offset: 0, rest: vec![], pipe: Default::default(), mark, ok_seen: 0 };
+        while run.sync() {}
+        run.ok_seen = run.parser.state.ok_turns;
+        Some(run)
+    }
+
+    /// Reads what the process has written since the last call (at most STREAM_CHUNK) and updates its state. False: nothing new.
+    fn sync(&mut self) -> bool {
+        let offset = self.offset;
+        let Some((size, buf)) = read_stream(&side(&self.sf, "stream"), offset) else { return false };
+        self.apply(offset, size, buf);
+        true
     }
 
     /// Takes the bytes that [read_stream] read at `offset` from a file of `size` bytes.
@@ -527,6 +583,8 @@ pub(crate) fn limit_mode_of(durable: &Durable, name: &str) -> String {
 pub struct State {
     inner: Mutex<Option<Inner>>,
     chain: SendChain,
+    /// Held while a run is opened ([sync_run]).
+    opening: Mutex<()>,
     started: std::sync::atomic::AtomicBool,
 }
 
@@ -642,6 +700,33 @@ mod tests {
         let sf = std::env::temp_dir().join("mttyd-test-hub").join("x.claude.json");
         assert!(!try_local_command(&hub, "x", &sf, "/İtest").await.unwrap());
         assert!(!try_local_command(&hub, "x", &sf, "/İ").await.unwrap());
+    }
+
+    #[test]
+    fn a_long_stream_comes_in_whole_after_a_restart_and_an_answered_request_does_not_ask_again() {
+        let d = crate::settings::common::temp_dir("long-stream");
+        let sf = d.join("s.claude.json");
+        std::fs::write(side(&sf, "headless"), "{}").unwrap();
+        let ok = json!({ "type": "result", "result": "x".repeat(1 << 20) }).to_string();
+        let ask = |id: &str| json!({ "type": "control_request", "request_id": id, "request": { "subtype": "can_use_tool", "tool_name": "Bash", "input": {} } }).to_string();
+        let start = json!({ "type": "stream_event", "event": { "type": "message_start" } }).to_string();
+        std::fs::write(side(&sf, "stream"), [format!("{start}\n{ok}\n").repeat(6), format!("{start}\n{}\n{}\n", ask("r1"), ask("r2"))].concat()).unwrap();
+        {
+            let hub = Hub::for_test(&d);
+            sync_run(&hub, &sf);
+            lock(&hub).remember_answer(&sf, "r1");
+        }
+        let hub = Hub::for_test(&d);
+        lock(&hub).durable.set("limitDismissed", "s", json!("at:5"));
+        sync_run(&hub, &sf);
+        let mut g = lock(&hub);
+        g.clear_limit_on_ok_turn("s", &sf);
+        assert!(g.durable.has("limitDismissed", "s"), "old turns are not new");
+        let r = &g.runs[&sf];
+        assert_eq!((r.parser.state.turns, r.offset), (6, std::fs::metadata(side(&sf, "stream")).unwrap().len()));
+        assert_eq!(r.parser.state.pending.keys().collect::<Vec<_>>(), ["r2"]);
+        drop(g);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[tokio::test]

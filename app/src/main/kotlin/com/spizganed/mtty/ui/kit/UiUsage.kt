@@ -20,12 +20,10 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DataUsage
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
@@ -225,7 +223,7 @@ fun UiUsage(usage: Usage?, chat: String, window: String? = null, history: UsageH
         onBack = onClose,
         actions = {
             UiIconButton(
-                if (editing) Icons.Rounded.Check else Icons.Rounded.Edit,
+                if (editing) Icons.Rounded.Check else UiIcons.Pen,
                 if (editing) "Done" else "Customize",
                 { editing = !editing },
                 prominent = editing,
@@ -475,7 +473,7 @@ internal fun ColdCacheDialog(context: Long, onFresh: () -> Unit, onResume: () ->
 
 /** The icon of a usage bar, by its key. */
 internal fun usageIcon(key: String): ImageVector = when {
-    key == "5h" -> Icons.Rounded.Schedule
+    key == "5h" -> UiIcons.Clock
     key == "7d" -> Icons.Rounded.CalendarMonth
     key.startsWith("w:") -> Icons.Rounded.Event
     key == "context" -> Icons.Rounded.DataUsage

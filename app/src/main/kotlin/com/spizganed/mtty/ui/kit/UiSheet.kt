@@ -33,6 +33,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -166,10 +171,14 @@ fun UiSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (expan
                 Modifier.align(Alignment.BottomCenter)
                     .animateEnterExit(enter = slideInVertically(UiMotion.settle()) { it }, exit = slideOutVertically(UiMotion.fade(Motion.SCREEN)) { it })
                     .graphicsLayer { translationY = pull }.then(if (visible) Modifier.nestedScroll(hand) else Modifier)
+                    // Landscape: the side navigation bar and the camera cutout, as in UiFrame.
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                     .padding(horizontal = Space.sm).statusBarsPadding().imePadding().navigationBarsPadding().padding(bottom = Space.sm)
                     // The sheet is as tall as its content, up to the detent: a short sheet leaves no empty glass (the user asked).
                     .fillMaxWidth().heightIn(max = height).animateContentSize(UiMotion.settle())
-                    .clip(shape).background(ground).border(UiTokens.sheetBorderWidth, edge, shape),
+                    .clip(shape).background(ground).border(UiTokens.sheetBorderWidth, edge, shape)
+                    // The sheet takes its own taps: one on its side padding went to the scrim and closed it.
+                    .then(if (visible) Modifier.pointerInput(Unit) {} else Modifier),
             ) {
                 // The grabber and its drag area.
                 Box(

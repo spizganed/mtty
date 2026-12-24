@@ -10,13 +10,20 @@ New
 - The menu is one list of all your chats: pinned, open, then the earlier ones by time, with the search and one "Show all". The separate Chats page is gone.
 - New Chat stays in the folder of the chat you come from. The home screen shows the chats of the picked folder.
 - Usage: a big ring with the forecast, small rings for the rest. Customize hides, moves and picks what shows, as rings or bars.
-- New icons for the menu, usage, servers and helpers. The buttons at the top have no grey boxes.
+- New icons in one line style that fits the cat: menu, chats, terminal, usage, servers, helpers, settings and more. The buttons at the top have no grey boxes.
+- Restart the Agent in the More menu of a chat, when its commands no longer start.
+- A question form has "Something else" for an answer of your own. Your own / commands show in the list.
+- The Servers page shows how much memory the servers use.
 
 Better
 - The menu button stays in its corner and closes the menu from the same spot. A dot says when a chat needs you, is done or failed.
 - A chat that wakes opens over what you see, with no jump to another page.
 - Chats with a lot of text scroll and type with less work for the phone. Long model lists open faster.
 - Light theme: green and grey text are darker and read well.
+- A step that failed says so ("Tests failed").
+- mtty checks its sessions less often and the terminal host sleeps when nothing runs, so an idle phone uses less battery.
+- Opening a link or sharing a file from an agent works with mtty in the background: a notification waits for your tap.
+- Forms for servers, MCP and schedules ask before they drop what you typed, and show why a save failed.
 - The files of helper runs go 30 days after the run ended.
 
 Fixed
@@ -28,6 +35,11 @@ Fixed
 - A copy between Linux systems goes on, with its progress and Cancel, when you leave the page.
 - Two bubbles of one chat no longer add a file twice.
 - A mouse wheel and TalkBack can scroll up in a chat that works. Pinch zoom in the terminal follows the fingers. In landscape no button is under the side bar.
+- After a restart of the engine, long chats come back in one step, and an answered question does not ask again.
+- Stop before the first reply ends the turn. A message that a stuck program did not take shows as failed.
+- A project folder with an open chat cannot go to the trash.
+- A small backup stops when it cannot check itself for keys, and a stopped cloud backup really ends.
+- Links after emoji in the terminal open the right page.
 - Phones with an older Android kernel could not install agents: "tar: Cannot open: Function not implemented".
 
 ## 3.1.0

@@ -249,6 +249,25 @@ object ServicesToml {
         return t
     }
 
+    /**
+     * The resident pages of the processes [roots] and all below them. [stats]: the line of `/proc/<pid>/stat` of each process.
+     * The name in it is in brackets and can hold spaces: the fields count from the last ")".
+     */
+    fun treePages(roots: List<Int>, stats: Map<Int, String>): Long {
+        val fields = stats.mapValues { it.value.substringAfterLast(')').trim().split(' ') }
+        val children = fields.keys.groupBy { fields[it]!!.getOrNull(1)?.toIntOrNull() }
+        val seen = HashSet<Int>()
+        val todo = ArrayDeque(roots)
+        var pages = 0L
+        while (todo.isNotEmpty()) {
+            val pid = todo.removeLast()
+            if (!seen.add(pid)) continue
+            pages += fields[pid]?.getOrNull(21)?.toLongOrNull() ?: 0L
+            todo.addAll(children[pid].orEmpty())
+        }
+        return pages
+    }
+
     /** [text] with the entry [s] added at the end. */
     fun add(text: String, s: SvcEntry): String {
         val base = text.trimEnd()
@@ -575,15 +594,17 @@ class Services(private val context: Context, private val userland: Userland) {
         }
     }
 
-    fun save(s: SvcEntry) {
+    /** False when services.toml did not take the entry: the form stays open. */
+    fun save(s: SvcEntry): Boolean {
         if (s.feature) {
             prefs.edit().putBoolean("ts", s.autostart).apply()
             refreshFeatures()
-            return
+            return true
         }
-        val text = read() ?: return
-        write(ServicesToml.put(text, s))
+        val text = read() ?: return false
+        val ok = write(ServicesToml.put(text, s))
         reload()
+        return ok
     }
 
     fun add(s: SvcEntry) {
@@ -602,6 +623,8 @@ class Services(private val context: Context, private val userland: Userland) {
         stop(id)
         val text = read() ?: return
         if (!write(ServicesToml.remove(text, id))) return
+        // A new service with this name starts by itself again.
+        stopped.remove(id)
         logFile(id).delete()
         File(logFile(id).path + ".1").delete()
         lanes.remove(id)?.shutdown()
@@ -630,6 +653,20 @@ class Services(private val context: Context, private val userland: Userland) {
             android.widget.Toast.makeText(context, "services.toml did not save. Check the free space.", android.widget.Toast.LENGTH_LONG).show()
         }
         return ok
+    }
+
+    /** The memory of the running services and their child programs, in bytes. Shared pages count once for each program. */
+    fun memoryBytes(): Long {
+        val roots = procs.values.filter { it.isAlive }.mapNotNull { p ->
+            runCatching { p.javaClass.getDeclaredField("pid").apply { isAccessible = true }.getInt(p) }.getOrNull()
+        }
+        if (roots.isEmpty()) return 0
+        // Android shows an app only its own processes in /proc.
+        val stats = File("/proc").list().orEmpty().mapNotNull { n ->
+            val pid = n.toIntOrNull() ?: return@mapNotNull null
+            runCatching { File("/proc/$n/stat").readText() }.getOrNull()?.let { pid to it }
+        }.toMap()
+        return ServicesToml.treePages(roots, stats) * android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE)
     }
 
     /** When each running service started to run, for its uptime on the screen. */

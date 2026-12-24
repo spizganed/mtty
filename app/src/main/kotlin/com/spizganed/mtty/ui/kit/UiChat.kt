@@ -43,8 +43,6 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PendingActions
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.SmartToy
 
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -353,7 +351,7 @@ fun UiChat(
                             limitPill.clickable(role = Role.Button, onClickLabel = "Usage limit options") { limitSheetOpen = true }.padding(horizontal = Space.md),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
                         ) {
-                            Icon(Icons.Rounded.Schedule, null, Modifier.size(16.dp), tint = warn)
+                            Icon(UiIcons.Clock, null, Modifier.size(16.dp), tint = warn)
                             UiLimitPillText(l, p)
                             Icon(Icons.Rounded.ExpandMore, null, Modifier.size(16.dp), tint = p.secondary)
                         }
@@ -419,6 +417,9 @@ fun UiChat(
                 session = session,
                 agents = mttyd.agentSetup.agents.collectAsState().value, onMove = { h -> modelOpen = false; moveTo(h, items) },
                 focus = modelFocus,
+                onRestart = session?.takeIf { !it.external && shellBroken(items) }?.let { s -> s.chat?.let { chat ->
+                    { modelOpen = false; restartAgent(context.applicationContext as App, mttyd, s, chat) }
+                } },
             ) { modelOpen = false }
         }
         // The usage lies over the chat, as every quick look: the chat stays where it is.

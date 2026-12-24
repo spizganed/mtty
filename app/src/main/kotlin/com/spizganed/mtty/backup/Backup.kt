@@ -202,13 +202,13 @@ P
     /** The Settings page of the backup, by its name there. */
     const val PAGE = "Backup"
 
-    private fun unfinishedMark(context: Context) = File(context.filesDir, "restore-unfinished")
+    internal fun unfinishedMark(context: Context) = File(context.filesDir, "restore-unfinished")
 
     /** True when the last restore stopped while it wrote: old and new files are mixed until a restore runs to its end. */
     fun unfinished(context: Context) = unfinishedMark(context).exists()
 
     /** The tar in the backup file [input], and true for a full backup or false for an old home backup. */
-    private fun unpacked(input: InputStream, passphrase: CharArray): Pair<InputStream, Boolean> {
+    internal fun unpacked(input: InputStream, passphrase: CharArray): Pair<InputStream, Boolean> {
         val counted = java.io.PushbackInputStream(input, MAGIC_PLAIN.length)
         val head = ByteArray(MAGIC_PLAIN.length)
         var got = 0
@@ -298,7 +298,7 @@ P
         updateAAD(byteArrayOf((header ushr 24).toByte(), (header ushr 16).toByte(), (header ushr 8).toByte(), header.toByte()))
     }
 
-    private class Encrypt(out: OutputStream, passphrase: CharArray) : OutputStream() {
+    internal class Encrypt(out: OutputStream, passphrase: CharArray) : OutputStream() {
         private val out = DataOutputStream(out)
         private val key: SecretKeySpec
         private val buf = ByteArray(CHUNK)
@@ -344,7 +344,7 @@ P
         }
     }
 
-    private class Decrypt(input: InputStream, private val passphrase: CharArray) : InputStream() {
+    internal class Decrypt(input: InputStream, private val passphrase: CharArray) : InputStream() {
         private val inp = DataInputStream(input)
         private var key: SecretKeySpec? = null
         /** The format of the file: [MAGIC] or [MAGIC_HOME]. Set by [open]. */

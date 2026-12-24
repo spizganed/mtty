@@ -42,7 +42,7 @@ class ServicesWidget : AppWidgetProvider() {
             views.setOnClickPendingIntent(
                 R.id.widget_root,
                 PendingIntent.getActivity(
-                    context, 0, Intent(context, MainActivity::class.java).putExtra(Notify.EXTRA_SERVICES, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    context, Notify.WIDGET_SERVICES_CODE, Intent(context, MainActivity::class.java).putExtra(Notify.EXTRA_SERVICES, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 ),
             )

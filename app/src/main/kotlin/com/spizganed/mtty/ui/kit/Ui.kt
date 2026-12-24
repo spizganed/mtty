@@ -9,15 +9,8 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.sync.*
 import com.spizganed.mtty.platform.*
 
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -25,7 +18,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.composed
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +45,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
@@ -63,12 +56,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.PushPin
@@ -112,6 +101,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -127,7 +117,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.animation.core.VisibilityThreshold
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
@@ -175,7 +164,6 @@ object UiTokens {
     /** Ours: the wash of the label colour under a selected flat row (the session on screen in the drawer). */
     const val SELECTED = 0.12f
     /** Apple, HIG Typography: iOS text styles at the default size, in points (size, leading). Weights are Apple's. */
-    val largeTitle = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
     val title2 = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
     val headline = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
     val body = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.sp) // 0: else the 0.5 sp of Material stays
@@ -226,8 +214,6 @@ object UiTokens {
     val cardGap: Dp = 6.dp
     /** The top corners of a sheet. */
     val sheetRadius: Dp get() = 24.dp * AppTheme.corners.scale
-    /** The dot of a session with a reply not seen yet (menu drawer). */
-    val unreadDot: Dp = 10.dp
     /** The dim over the screen behind a sheet: the same in light and dark. */
     val scrim = Color.Black.copy(alpha = 0.45f)
     /** The disc of a button over a full screen picture: dark enough for a white picture. */
@@ -678,9 +664,9 @@ data class UiTab(val id: String, val label: String, val icon: ImageVector)
  * Back from another page goes there. The chats have no page: they are in the drawer.
  */
 internal val GLASS_TABS = listOf(
-    UiTab("home", "Home", Icons.Rounded.ChatBubble),
+    UiTab("home", "Home", UiIcons.Chat),
     UiTab("servers", "Servers", UiIcons.Servers),
-    UiTab("settings", "Settings", Icons.Rounded.Settings),
+    UiTab("settings", "Settings", UiIcons.Settings),
 )
 
 /** The pref of Settings, Look: true adds a Desktop row to the menu drawer. */
@@ -741,8 +727,8 @@ private const val EXIT_WINDOW_MS = 2000L
  */
 @Composable
 internal fun UiShell(
-    mttyd: Mttyd, launch: LaunchPrefs, tab: Int, onTab: (Int) -> Unit, chat: String?, onChat: (String?) -> Unit, nav: UiNav,
-    onTerminal: (String) -> Unit, onDesktop: () -> Unit,
+    mttyd: Mttyd, launch: LaunchPrefs, tab: Int, chat: String?, onChat: (String?) -> Unit, nav: UiNav,
+    onTerminal: (String) -> Unit,
     onSettings: (String) -> Unit,
     window: SessionWindow, snackbar: androidx.compose.material3.SnackbarHostState,
     newChatState: androidx.compose.runtime.MutableState<Boolean>, opening: androidx.compose.runtime.MutableState<Boolean>, onStarted: () -> Unit,
@@ -930,10 +916,10 @@ internal val UI_BOTTOM_BAR_HEIGHT = 60.dp
 internal fun UiBottomBar(active: String?, nav: SessionNav, onChats: () -> Unit, modifier: Modifier = Modifier, inChat: Boolean = false) {
     val p = uiPaletteOf()
     val items = listOf(
-        Triple("chat", "Chat", if (active == "chat") Icons.Rounded.ChatBubble else Icons.Rounded.ChatBubbleOutline),
-        Triple("chats", "Chats", if (active == "chats") Icons.Rounded.Forum else Icons.Outlined.Forum),
+        Triple("chat", "Chat", UiIcons.Chat),
+        Triple("chats", "Chats", UiIcons.Chats),
         Triple("servers", "Servers", UiIcons.Servers),
-        Triple("settings", "Settings", Icons.Outlined.Settings),
+        Triple("settings", "Settings", UiIcons.Settings),
     )
     // A list scrolls out under the bar: the ground fades in over it.
     val fade = remember(p.content) { androidx.compose.ui.graphics.Brush.verticalGradient(0f to p.content.copy(alpha = 0f), 0.2f to p.content) }
@@ -973,7 +959,7 @@ internal fun UiBottomBar(active: String?, nav: SessionNav, onChats: () -> Unit, 
                             "settings" -> nav.page("settings")
                         }
                     }
-                    .semantics { contentDescription = label },
+                    .semantics { contentDescription = label; this.selected = selected },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, null, Modifier.size(UiTokens.barIcon), tint = tint)
@@ -1010,26 +996,46 @@ fun UiSegmented(options: List<String>, selected: String?, copy: Boolean = true, 
     val p = uiPaletteOf()
     var picked by remember(selected) { mutableStateOf(selected) }
     val index = options.indexOf(picked).coerceAtLeast(0)
-    val at by androidx.compose.animation.core.animateFloatAsState(index.toFloat(), UiMotion.settle(), label = "segment")
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().clip(Corners.pill).background(p.label.copy(alpha = 0.10f)).padding(3.dp)) {
-        val w = maxWidth / options.size
-        if (picked in options) Box(
-            Modifier.matchParentSize().wrapContentWidth(Alignment.Start).offset { IntOffset((w.toPx() * at).roundToInt(), 0) }
-                .width(w).clip(Corners.pill).background(p.label.copy(alpha = 0.22f)),
-        )
-        Row(Modifier.fillMaxWidth()) {
-            options.forEach { o ->
-                Box(
-                    Modifier.weight(1f).heightIn(min = 34.dp).clip(Corners.pill)
-                        .selectable(o == picked, role = Role.RadioButton) { picked = o; onPick(o) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(if (copy) uiTitle(o) else o, style = UiTokens.footnote.copy(fontWeight = if (o == picked) FontWeight.SemiBold else FontWeight.Normal), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Six to eight effort levels in one line were cut: they take two lines then.
+        val perRow = segmentsPerRow(options.size, maxWidth.value, density.fontScale)
+        val shape = if (perRow == options.size) Corners.pill else Corners.medium
+        val w = (maxWidth - 6.dp) / perRow
+        val h = maxOf(34.dp, with(density) { UiTokens.footnote.lineHeight.toDp() } + 8.dp)
+        val x by androidx.compose.animation.core.animateFloatAsState((index % perRow).toFloat(), UiMotion.settle(), label = "segment")
+        val y by androidx.compose.animation.core.animateFloatAsState((index / perRow).toFloat(), UiMotion.settle(), label = "segmentRow")
+        Box(Modifier.fillMaxWidth().clip(shape).background(p.label.copy(alpha = 0.10f)).padding(3.dp)) {
+            if (picked in options) Box(
+                Modifier.matchParentSize().wrapContentSize(Alignment.TopStart).offset { IntOffset((w.toPx() * x).roundToInt(), (h.toPx() * y).roundToInt()) }
+                    .size(w, h).clip(shape).background(p.label.copy(alpha = 0.22f)),
+            )
+            Column(Modifier.fillMaxWidth()) {
+                options.chunked(perRow).forEach { line ->
+                    Row(Modifier.fillMaxWidth()) {
+                        line.forEach { o ->
+                            Box(
+                                Modifier.weight(1f).height(h).clip(shape).selectable(o == picked, role = Role.RadioButton) { picked = o; onPick(o) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(if (copy) uiTitle(o) else o, style = UiTokens.footnote.copy(fontWeight = if (o == picked) FontWeight.SemiBold else FontWeight.Normal), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        // A shorter last line keeps the width of the segments.
+                        repeat(perRow - line.size) { Spacer(Modifier.weight(1f)) }
+                    }
                 }
             }
         }
     }
 }
+
+/** Ours: the narrowest segment that shows its word ("Default", "Medium") at the normal font size, in dp. */
+private const val SEGMENT_MIN = 52f
+
+/** How many of [count] segments go on one line of a control [width] dp wide: all, else half. */
+internal fun segmentsPerRow(count: Int, width: Float, fontScale: Float) =
+    if (count <= 3 || width / count >= SEGMENT_MIN * fontScale) count else (count + 1) / 2
 
 /*
  * The shared controls of the Settings pages, Storage and the other shared screens: the control of Apple's spec (a filled capsule,
@@ -1199,19 +1205,6 @@ fun UiAlertButton(label: String, destructive: Boolean = false, main: Boolean = f
 internal fun trayColor(): Color = uiPaletteOf().label.copy(alpha = 0.06f)
 
 /**
- * The "more" button of a page bar: a round glass button that opens a popup menu. [content] gets `close`. Items are [UiMenuItem].
- * [label] is the accessibility label.
- */
-@Composable
-fun UiMenuButton(label: String = "More", icon: ImageVector = Icons.Rounded.MoreVert, content: @Composable androidx.compose.foundation.layout.ColumnScope.(close: () -> Unit) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        UiIconButton(icon, label, { open = true })
-        UiDropdownMenu(open, { open = false }) { content { open = false } }
-    }
-}
-
-/**
  * The popup menu of Glass: every popup menu of the app uses it (Apple: a menu is a glass panel). A popup is its own window, so
  * the blur of [LocalGlassHaze] cannot reach it: the panel is the glass tint over the group fill, with the glass edge, the shadow
  * and the group radius of [Modifier.glass]. Items are [UiMenuItem].
@@ -1281,33 +1274,29 @@ fun androidx.compose.foundation.layout.BoxScope.UiCountBadge(n: Int, accent: Boo
 internal val MENU_TOP = 10.dp
 
 /**
- * The menu button of a page bar or a session bar: two lines with no ground. The drawer draws the same button in the same corner, and
- * [open] (0 to 1, how far the panel is in) turns the lines into an X with the finger, so one spot opens and closes the menu.
+ * The menu button of a page bar or a session bar: two lines with no ground, always the same (the user asked: no X). The drawer draws it
+ * over the panel in the same place ([inDrawer]), so one spot opens and closes the menu.
  * [news]: the most urgent [ChatStatus] of the chats that are not on screen ([menuNews]), as a dot in its colour. Null: no dot.
  */
 @Composable
-fun UiMenuIconButton(label: String, news: ChatStatus?, onClick: () -> Unit, open: (() -> Float)? = null) {
+fun UiMenuIconButton(label: String, news: ChatStatus?, onClick: () -> Unit, inDrawer: Boolean = false) {
     val p = uiPaletteOf()
     val host = LocalOverlay.current
     val dot = news?.let { statusColor(it) }
     val words = when (news) { ChatStatus.NeedsYou -> ", a chat needs you"; ChatStatus.Failed -> ", a chat stopped with an error"; ChatStatus.Done -> ", a chat is done"; else -> "" }
     Box(
-        Modifier.graphicsLayer { alpha = if (open != null || host?.wantBackdrop != true) 1f else 0f }
+        Modifier.graphicsLayer { alpha = if (inDrawer || host?.wantBackdrop != true) 1f else 0f }
             .pressScale().size(UiTokens.hit).clip(RoundedCornerShape(UiTokens.buttonRadius))
             .clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label + words },
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.foundation.Canvas(Modifier.size(UiTokens.barIcon)) {
-            val t = open?.invoke()?.coerceIn(0f, 1f) ?: 0f
             val w = 2.dp.toPx()
-            val gap = 3.5.dp.toPx() * (1f - t)
+            val gap = 3.5.dp.toPx()
             val half = size.width / 2 - w
-            // The lower line is short at rest. As an X both are long.
-            fun line(y: Float, end: Float, turn: Float) = rotate(turn) {
-                drawLine(p.label, Offset(center.x - half, y), Offset(center.x + end, y), w, androidx.compose.ui.graphics.StrokeCap.Round)
-            }
-            line(center.y - gap, half, 45f * t)
-            line(center.y + gap, half * (0.2f + 0.8f * t), -45f * t)
+            fun line(y: Float, end: Float) = drawLine(p.label, Offset(center.x - half, y), Offset(center.x + end, y), w, androidx.compose.ui.graphics.StrokeCap.Round)
+            line(center.y - gap, half)
+            line(center.y + gap, half * 0.2f)
         }
         if (dot != null) Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(Space.sm).clip(androidx.compose.foundation.shape.CircleShape).background(dot))
     }

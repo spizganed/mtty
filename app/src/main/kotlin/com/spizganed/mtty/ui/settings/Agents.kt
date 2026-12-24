@@ -23,7 +23,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.background
@@ -151,7 +150,7 @@ private fun AntigravityCard(mttyd: Mttyd, launch: LaunchPrefs) {
                 }
             }
             row {
-                UiExpandRow("Executor", o.executor, orchPart == "executor", { orchPart = if (orchPart == "executor") null else "executor" }, Icons.Rounded.Settings) {
+                UiExpandRow("Executor", o.executor, orchPart == "executor", { orchPart = if (orchPart == "executor") null else "executor" }, UiIcons.Settings) {
                     o.executors.forEach { opt ->
                         val on = opt == o.executor
                         UiRow(opt, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {

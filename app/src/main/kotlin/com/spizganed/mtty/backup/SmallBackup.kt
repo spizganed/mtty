@@ -125,7 +125,12 @@ object SmallBackup {
         if (code != 0 || !archive.isFile) return null to "The pack failed" + if (tail.isNotBlank()) ": $tail" else "."
         // The last check: no secret leaves the phone, also when a new agent puts a key in a new place.
         val leaked = mutableListOf<String>()
-        userland.runIn(distro, "tar -tzf ~/.cache/mtty-small/backup.tar.gz") { if (isSecret(it)) leaked += it }
+        val listed = userland.runIn(distro, "tar -tzf ~/.cache/mtty-small/backup.tar.gz") { if (isSecret(it)) leaked += it }
+        // A listing that fails has not looked at all of the file: it is no proof that no secret is in it.
+        if (listed != 0) {
+            File(home, ".cache/mtty-small").deleteRecursively()
+            return null to "Stopped: the backup could not be checked for keys (tar exit $listed). Nothing was saved."
+        }
         if (leaked.isNotEmpty()) {
             File(home, ".cache/mtty-small").deleteRecursively()
             return null to "Stopped: the backup held a key file (${leaked.first()}). Nothing was saved."
@@ -146,7 +151,13 @@ object SmallBackup {
             val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
             val name = PREFIX + LocalDateTime.now().toString().take(16).replace(':', '-') + ".tar.gz"
             val file = DocumentsContract.createDocument(r, parent, "application/gzip", name) ?: return "The folder does not take a new file."
-            r.openOutputStream(file)!!.use { out -> archive.inputStream().use { it.copyTo(out) } }
+            try {
+                r.openOutputStream(file)!!.use { out -> archive.inputStream().use { it.copyTo(out) } }
+            } catch (e: Exception) {
+                // A half file would count as one of the newest [KEEP].
+                Logs.tryLog("Backup", "delete of the half file") { DocumentsContract.deleteDocument(r, file) }
+                throw e
+            }
             prune(c, tree)
             prefs(c).edit().putLong(LAST, System.currentTimeMillis()).apply()
             archive.parentFile!!.deleteRecursively()
@@ -164,11 +175,28 @@ object SmallBackup {
      */
     fun restore(c: Context, distro: Distro, open: () -> InputStream, beforeWrite: () -> Unit): String? {
         val home = File((c.applicationContext as App).userland.root(distro), "root")
-        open().use { Backup.check(GZIPInputStream(it, 1 shl 16), home) }
+        open().use { check(GZIPInputStream(it, 1 shl 16), home) }
         beforeWrite()
+        // Android can end the app while it writes: the mark says so at the next start. A mark of a full restore stays.
+        val mark = Backup.unfinishedMark(c)
+        val mine = mark.createNewFile()
         val failed = Backup.write { open().use { TarExtract.extract(GZIPInputStream(it, 1 shl 16), home, emptyList(), lenient = true) } }
+        if (mine) mark.delete()
         return if (failed.isEmpty()) null else "${failed.size} entries could not be written, for example ${failed.first().take(160)}"
     }
+
+    /** Reads all of [tar] before a restore into [home]: throws when it is damaged, does not fit, or is no small backup. */
+    internal fun check(tar: InputStream, home: File) {
+        val note = File(home, NOTE)
+        var small = false
+        Backup.check(tar, home) { if (it == note) small = true }
+        if (!small) throw java.io.IOException("This file is not a mtty small backup. Nothing changed.")
+    }
+    /** The restore note of [SCRIPT]: every small backup holds it. */
+    private const val NOTE = ".cache/mtty-small/RESTORE.txt"
+
+    /** Which of the small backups in [names] go: all but the newest [KEEP]. A name holds its time, so a name sort is a time sort. */
+    internal fun old(names: List<String>) = names.filter { it.startsWith(PREFIX) }.sortedDescending().drop(KEEP)
 
     /** Deletes the oldest small backups: the newest [KEEP] stay. The file name holds the time, so a name sort is a time sort. */
     private fun prune(c: Context, tree: android.net.Uri) {
@@ -176,9 +204,10 @@ object SmallBackup {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         val found = mutableListOf<Pair<String, String>>()
         r.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
-            while (it.moveToNext()) if (it.getString(1).startsWith(PREFIX)) found += it.getString(0) to it.getString(1)
+            while (it.moveToNext()) found += it.getString(0) to it.getString(1)
         }
-        found.sortedByDescending { it.second }.drop(KEEP).forEach { (id, _) ->
+        val gone = old(found.map { it.second }).toSet()
+        found.filter { it.second in gone }.forEach { (id, _) ->
             Logs.tryLog("Backup", "delete of an old small backup") { DocumentsContract.deleteDocument(r, DocumentsContract.buildDocumentUriUsingTree(tree, id)) }
         }
     }

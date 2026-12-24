@@ -11,7 +11,6 @@ import com.spizganed.mtty.platform.*
 
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Download
@@ -455,7 +454,7 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
             }
             UiGroup {
                 row {
-                    if (installed) UiActionRow("Open Desktop", icon = Icons.Rounded.DesktopWindows, enabled = busy.isEmpty()) { start(k) }
+                    if (installed) UiActionRow("Open Desktop", icon = UiIcons.Desktop, enabled = busy.isEmpty()) { start(k) }
                     else UiActionRow("Install ${k.label}", icon = Icons.Rounded.Download, enabled = busy.isEmpty()) { install(k) }
                 }
                 if (running) row { UiActionRow("Stop Desktop", icon = Icons.Rounded.Stop, destructive = true) { running = false; scope.launch { userland.stopDesktop() } } }

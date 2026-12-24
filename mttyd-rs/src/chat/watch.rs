@@ -139,6 +139,8 @@ pub(super) async fn expire_subagent_permissions(hub: &Arc<Hub>, now: u64) -> Vec
     for (sf, id) in &expired {
         if let Err(e) = super::headless_write(hub, sf, &super::headless::permission_answer(id, &deny)).await {
             eprintln!("mttyd: subagent auto-deny {id}: {e}");
+        } else {
+            lock(hub).remember_answer(sf, id);
         }
     }
     if !expired.is_empty() {
@@ -167,10 +169,10 @@ fn worth_an_alert(origin: Option<&str>, helpers: u64) -> bool {
     }
 }
 
-/// One look at all sessions. Returns true while an agent works.
-async fn look(hub: &Arc<Hub>) -> bool {
+/// One look at all sessions (`fresh`: not one that another timer just took). Returns true while an agent works.
+async fn look(hub: &Arc<Hub>, fresh: bool) -> bool {
     expire_subagent_permissions(hub, now_ms()).await;
-    let all = hub.sessions().await;
+    let all = if fresh { hub.sessions().await } else { hub.sessions_shared().await };
     let clients: Vec<crate::Sender> = hub.clients.lock().await.values().cloned().collect();
     let names: HashSet<String> = all.iter().filter_map(|s| s["name"].as_str().map(str::to_string)).collect();
     let mut drains = vec![];
@@ -201,7 +203,7 @@ async fn look(hub: &Arc<Hub>) -> bool {
             }
         }
         // The durable maps of sessions that no longer run go too.
-        for map in ["firstMessages", "lastSent", "lastFiles", "limitWaits", "limitWaitUnknown", "limitDeclined", "limitModes", "limitDismissed", "limitRetries"] {
+        for map in ["firstMessages", "lastSent", "lastFiles", "limitWaits", "limitWaitUnknown", "limitDeclined", "limitModes", "limitDismissed", "limitRetries", "answered"] {
             let stale: Vec<String> = g.durable.maps.get(map).map(|m| m.keys().filter(|k| !names.contains(k.split('.').next().unwrap_or(""))).cloned().collect()).unwrap_or_default();
             for k in stale {
                 g.durable.delete(map, &k);
@@ -505,8 +507,8 @@ async fn limit_waits(hub: &Arc<Hub>) {
     }
 }
 
-/// The watcher loop. It looks each 1.5 s while an agent works and each 3 s when all are idle, and at once when the events
-/// file of a window grows (the Stop hook of Claude Code writes it): no done alert waits for a slow look.
+/// The watcher loop. It looks each 1.5 s while an agent works and each 3 s when all are idle, and also when the events file of a
+/// window grows (the Stop hook of Claude Code writes it): it checks the files each 250 ms while an agent works, else each second.
 pub async fn run(hub: Arc<Hub>) {
     let mut last_look = 0u64;
     let mut busy = true;
@@ -514,7 +516,7 @@ pub async fn run(hub: Arc<Hub>) {
     let mut last_sweep = 0u64;
     let mut sizes: HashMap<String, i64> = HashMap::new();
     loop {
-        tokio::time::sleep(Duration::from_millis(250)).await;
+        tokio::time::sleep(Duration::from_millis(if busy { 250 } else { 1000 })).await;
         let now = now_ms();
         // A cheap check of the events files between looks.
         let grew = {
@@ -530,7 +532,7 @@ pub async fn run(hub: Arc<Hub>) {
         };
         if grew || now - last_look >= if busy { 1500 } else { 3000 } {
             last_look = now;
-            busy = look(&hub).await;
+            busy = look(&hub, grew).await;
         }
         if now - last_wait >= 30_000 {
             last_wait = now;

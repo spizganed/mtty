@@ -12,9 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.VpnLock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
@@ -39,7 +37,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -191,8 +188,8 @@ private fun ColumnScope.GuideExtras() {
     KeepAliveItems(keep = false)
     UiGroup(header = "Later, in Settings") {
         row { UiRow("Backup", "One locked file with everything. In Files and backup.", icon = Icons.Rounded.Save, copy = false) }
-        row { UiRow("Remote access", "Reach this phone from your other devices.", icon = Icons.Rounded.VpnLock, copy = false) }
-        row { UiRow("Desktop", "A Linux desktop on this phone. In Advanced.", icon = Icons.Rounded.DesktopWindows, copy = false) }
+        row { UiRow("Remote access", "Reach this phone from your other devices.", icon = UiIcons.Tunnel, copy = false) }
+        row { UiRow("Desktop", "A Linux desktop on this phone. In Advanced.", icon = UiIcons.Desktop, copy = false) }
     }
 }
 
@@ -209,7 +206,7 @@ private fun GuideReady(mttyd: Mttyd) {
             when {
                 have.isNotEmpty() -> UiRow(have.joinToString(", ") { it.name }, "Sign in when the first chat starts.", icon = Icons.Rounded.CheckCircle, copy = false)
                 working -> UiRow("Your agent installs", "You can go on. It shows on the next page when it is ready.", copy = false, trailing = { UiSpinner() })
-                else -> UiRow("No agent yet", "Go back one or two pages and install one, or do it later in Settings, Agents and accounts.", icon = Icons.Rounded.SmartToy, copy = false)
+                else -> UiRow("No agent yet", "Go back one or two pages and install one, or do it later in Settings, Agents and accounts.", icon = UiIcons.Helper, copy = false)
             }
         }
     }
@@ -234,7 +231,7 @@ private fun GuideAgents(mttyd: Mttyd) {
                     a.name,
                     detail = when { a.busy != null -> a.line.ifBlank { "Installing" }; else -> GUIDE_NEEDS[a.id] ?: a.about },
                     leading = brand?.let { b -> { BrandIcon(b, p.label, 24.dp) } },
-                    icon = if (brand == null) Icons.Rounded.SmartToy else null,
+                    icon = if (brand == null) UiIcons.Helper else null,
                     status = if (a.installed && a.busy == null) "Installed" else null, tone = PillTone.Good,
                     statusIcon = if (a.installed && a.busy == null) Icons.Rounded.CheckCircle else null,
                     loading = a.busy != null, error = a.error,

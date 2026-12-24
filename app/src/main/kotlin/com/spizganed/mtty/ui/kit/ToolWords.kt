@@ -59,32 +59,42 @@ internal fun leadStep(tools: List<ChatItem.Tool>): ChatItem.Tool = tools.lastOrN
 
 /** One tool call: "Reading Theme.kt" while it runs, "Read Theme.kt" after. */
 internal fun toolPhrase(t: ChatItem.Tool, running: Boolean = toolRunning(t)): String {
-    fun say(now: String, done: String) = if (running) now else done
+    fun say(now: String, done: String, failed: String) = if (running) now else if (t.error) failed else done
     val command = t.input["command"].orEmpty()
     serviceStep(t)?.let { (action, id) -> return servicePhrase(action, id, running, t.error) }
     return when (t.name) {
-        "Read" -> say("Reading", "Read") + " " + (fileName(t) ?: "a file")
-        "Edit", "MultiEdit", "NotebookEdit" -> say("Editing", "Edited") + " " + (fileName(t) ?: "a file")
-        "Write" -> say("Writing", "Wrote") + " " + (fileName(t) ?: "a file")
-        "Grep", "Glob", "ToolSearch" -> say("Searching the files", "Searched the files")
-        "WebSearch" -> say("Searching the web", "Searched the web")
-        "WebFetch" -> say("Reading", "Read") + " " + (host(t.input["url"]) ?: "a web page")
-        "Task", "Agent" -> say("A helper works", "A helper worked")
-        "Skill" -> say("Using", "Used") + " " + (t.input["skill"] ?: "a skill")
+        "Read" -> say("Reading", "Read", "Could not read") + " " + (fileName(t) ?: "a file")
+        "Edit", "MultiEdit", "NotebookEdit" -> say("Editing", "Edited", "Could not edit") + " " + (fileName(t) ?: "a file")
+        "Write" -> say("Writing", "Wrote", "Could not write") + " " + (fileName(t) ?: "a file")
+        "Grep", "Glob", "ToolSearch" -> say("Searching the files", "Searched the files", "Could not search the files")
+        "WebSearch" -> say("Searching the web", "Searched the web", "Could not search the web")
+        "WebFetch" -> say("Reading", "Read", "Could not read") + " " + (host(t.input["url"]) ?: "a web page")
+        "Task", "Agent" -> say("A helper works", "A helper worked", "A helper failed")
+        "Skill" -> say("Using", "Used", "Could not use") + " " + (t.input["skill"] ?: "a skill")
         "Bash" -> when {
-            TESTS.containsMatchIn(command) -> say("Running the tests", "Ran the tests")
-            BUILDS.containsMatchIn(command) -> say("Building", "Ran the build")
-            isMonitorTool(t) -> say("Waiting", "Waited")
-            else -> say("Running a command", "Ran a command")
+            TESTS.containsMatchIn(command) -> say("Running the tests", "Ran the tests", "Tests failed")
+            BUILDS.containsMatchIn(command) -> say("Building", "Ran the build", "Build failed")
+            isMonitorTool(t) -> say("Waiting", "Waited", "Wait failed")
+            else -> say("Running a command", "Ran a command", "A command failed")
         }
         // mcp__server__tool: the server is the name the user knows.
-        else -> if (t.name.startsWith("mcp__")) say("Using", "Used") + " " + t.name.removePrefix("mcp__").substringBefore("__").replace('_', ' ') else t.name
+        else -> if (t.name.startsWith("mcp__")) say("Using", "Used", "Could not use") + " " + t.name.removePrefix("mcp__").substringBefore("__").replace('_', ' ') else say(t.name, t.name, "${t.name} failed")
     }
+}
+
+private val BROKEN_SHELL = Regex("""Unable to execute|\bENOENT\b""")
+
+/** The last two commands of the chat did not start at all: the agent needs a restart. */
+internal fun shellBroken(items: List<ChatItem>): Boolean {
+    val last = items.asReversed().asSequence().filterIsInstance<ChatItem.Tool>().filter { it.name == "Bash" && it.result != null }.take(2).toList()
+    return last.size == 2 && last.all { it.error && BROKEN_SHELL.containsMatchIn(it.result.orEmpty()) }
 }
 
 /** A run of tool calls: what it did in one or two parts, the most important first. While a step runs, that step leads. */
 internal fun runPhrase(tools: List<ChatItem.Tool>): Pair<String, String> {
-    val (shell, rest) = tools.partition { it.name == "Bash" }
+    // A failed step did not do its work: the counts leave it out, and the title says that it failed.
+    val (bad, good) = tools.partition { it.error && !toolRunning(it) }
+    val (shell, rest) = good.partition { it.name == "Bash" }
     val tests = shell.filter(::isTests)
     val builds = shell.filter(::isBuild)
     val commands = shell.size - tests.size - builds.size
@@ -105,7 +115,8 @@ internal fun runPhrase(tools: List<ChatItem.Tool>): Pair<String, String> {
         if (reads.isNotEmpty()) add(if (files(reads) == 1) "read ${fileName(reads[0]) ?: "a file"}" else "read ${files(reads)} files")
         if (searches > 0) add("searched the files")
         if (web > 0) add("looked on the web")
-        if (tools.size > known) add(count(tools.size - known, "used a tool", "other steps"))
+        if (good.size > known) add(count(good.size - known, "used a tool", "other steps"))
+        if (bad.isNotEmpty()) add(minOf(1, size), if (bad.size == 1) toolPhrase(bad[0], false).replaceFirstChar(Char::lowercase) else "${bad.size} steps failed")
     }
     val now = tools.lastOrNull(::toolRunning)?.let { toolPhrase(it, true) }
     val said = if (now != null) listOf(now) + parts else parts

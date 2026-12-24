@@ -13,7 +13,6 @@ import android.content.Context
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -92,7 +91,7 @@ fun BrandIcon(brand: String, tint: Color, size: Dp = 16.dp, useTint: Boolean = f
     val color = if (useTint) tint else own ?: MaterialTheme.colorScheme.onSurface
     val mark: @Composable (Dp) -> Unit = { s ->
         when (brand) {
-            "shell" -> Icon(Icons.Rounded.Terminal, null, Modifier.size(s), tint = color)
+            "shell" -> Icon(UiIcons.Terminal, null, Modifier.size(s), tint = color)
             else -> vector(brand)?.let { Icon(it, null, Modifier.size(s), tint = color) }
         }
     }

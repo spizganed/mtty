@@ -16,6 +16,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
@@ -57,8 +58,7 @@ object ApiCommand {
             val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or if (mutable) android.app.PendingIntent.FLAG_MUTABLE else android.app.PendingIntent.FLAG_IMMUTABLE
             return android.app.PendingIntent.getBroadcast(context, id * 8 + code, i, flags)
         }
-        val b = android.app.Notification.Builder(context, Notify.QUESTIONS)
-            .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle("$who asks").setContentText(question)
+        val b = Notify.builder(context, Notify.QUESTIONS).setContentTitle("$who asks").setContentText(question)
             .setStyle(android.app.Notification.BigTextStyle().bigText(question))
             .setContentIntent(Notify.open(context, null)).setDeleteIntent(pending(7, null)).setOngoing(false)
         when (kind) {
@@ -79,13 +79,33 @@ object ApiCommand {
         val wait = java.util.concurrent.CompletableFuture<String?>()
         asked[id] = wait
         val nm = context.getSystemService(android.app.NotificationManager::class.java)
-        nm.notify(Notify.SCRIPT_TAG, id, b.build())
+        if (!Notify.post(context, id, b, Notify.SCRIPT_TAG)) {
+            asked.remove(id)
+            return JSONObject().put("ok", false).put("error", OFF)
+        }
         val got = runCatching { wait.get(DIALOG_WAIT_S, TimeUnit.SECONDS) }.getOrNull()
         asked.remove(id)
         nm.cancel(Notify.SCRIPT_TAG, id)
         return if (got == null) JSONObject().put("ok", false).put("error", "No answer") else JSONObject().put("ok", true).put("text", got)
     }
     private const val DIALOG_WAIT_S = 300L
+    private const val OFF = "The notifications of mtty are off: allow them in Android Settings, Apps, mtty."
+
+    /**
+     * Opens [intent]. With no window of mtty on the screen Android drops the start and says nothing: a notification
+     * waits for the tap of the user then, and the answer says so.
+     */
+    private fun show(context: Context, intent: Intent, title: String): JSONObject {
+        if ((context.applicationContext as App).onScreen > 0) {
+            context.startActivity(intent)
+            return JSONObject().put("ok", true)
+        }
+        val id = SCRIPT_IDS.getAndIncrement()
+        val tap = android.app.PendingIntent.getActivity(context, id, intent, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        val b = Notify.builder(context, Notify.QUESTIONS).setContentTitle(title).setContentText("Tap to continue.").setContentIntent(tap).setAutoCancel(true)
+        return if (Notify.post(context, id, b, Notify.SCRIPT_TAG)) JSONObject().put("ok", true).put("text", "mtty is not on the screen: a notification waits for a tap.")
+        else JSONObject().put("ok", false).put("error", OFF)
+    }
 
     /** Runs [block] on the main thread and waits for its result. */
     private fun <T> onMain(block: () -> T): T {
@@ -150,8 +170,10 @@ object ApiCommand {
                 "toast" -> { onMain { Toast.makeText(context, text, Toast.LENGTH_LONG).show() }; ok() }
                 "vibrate" -> {
                     val ms = text.trim().toLongOrNull()?.coerceIn(1, 5000) ?: 200L
-                    context.getSystemService(VibratorManager::class.java).defaultVibrator
-                        .vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+                    @Suppress("DEPRECATION")
+                    val vibrator = if (Build.VERSION.SDK_INT >= 31) context.getSystemService(VibratorManager::class.java).defaultVibrator
+                        else context.getSystemService(android.os.Vibrator::class.java)
+                    vibrator.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
                     ok()
                 }
                 "battery" -> {
@@ -167,19 +189,20 @@ object ApiCommand {
                 "open" -> {
                     val uri = Uri.parse(text.trim())
                     if (uri.scheme != "http" && uri.scheme != "https") return JSONObject().put("ok", false).put("error", "Only http and https links open.")
-                    if (openLink(context, uri.toString())) ok() else JSONObject().put("ok", false).put("error", "No app on the phone opens the link.")
+                    val view = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    try { show(context, view, "$who opens a link") } catch (e: android.content.ActivityNotFoundException) {
+                        JSONObject().put("ok", false).put("error", "No app on the phone opens the link.")
+                    }
                 }
                 "notify" -> {
                     val title = text.substringBefore('\n').ifBlank { "mtty" }
                     val body = text.substringAfter('\n', "")
-                    val n = android.app.Notification.Builder(context, Notify.SCRIPTS)
-                        .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle(title).setContentText(body)
+                    val n = Notify.builder(context, Notify.SCRIPTS).setContentTitle(title).setContentText(body)
                         .setStyle(android.app.Notification.BigTextStyle().bigText(body)).setAutoCancel(true)
                         // A tap opens the chat that sent it. The chat takes it away once its end was seen ([Notify.seen]).
                         .addExtras(android.os.Bundle().apply { putString(Notify.EXTRA_SESSION, session) })
-                        .setContentIntent(Notify.open(context, session.ifBlank { null })).build()
-                    context.getSystemService(android.app.NotificationManager::class.java).notify(Notify.SCRIPT_TAG, SCRIPT_IDS.getAndIncrement(), n)
-                    ok()
+                        .setContentIntent(Notify.open(context, session.ifBlank { null }))
+                    if (Notify.post(context, SCRIPT_IDS.getAndIncrement(), n, Notify.SCRIPT_TAG)) ok() else JSONObject().put("ok", false).put("error", OFF)
                 }
                 "share" -> {
                     // The file lives in the Linux system: copy it to the share folder of the cache, then hand Android a content link.
@@ -188,18 +211,20 @@ object ApiCommand {
                     // resolveInRoot keeps a ".." or an absolute link inside the Linux system: no other file of the app leaves it.
                     val src = resolveInRoot(app.userland.root(distro), text) ?: return JSONObject().put("ok", false).put("error", "No such file: $text")
                     if (!src.isFile) return JSONObject().put("ok", false).put("error", "No such file: $text")
-                    val dir = java.io.File(context.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
+                    // A folder for each share: the app of an earlier share can still read its file. After a day it goes.
+                    val shares = java.io.File(context.cacheDir, "share")
+                    shares.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 24 * 3600_000L }?.forEach { it.deleteRecursively() }
+                    val dir = java.io.File(shares, System.nanoTime().toString()).apply { mkdirs() }
                     val copy = java.io.File(dir, src.name).also { src.copyTo(it, overwrite = true) }
                     val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.share", copy)
                     val type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(src.extension.lowercase()) ?: "application/octet-stream"
                     val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    context.startActivity(Intent.createChooser(send, src.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                    ok()
+                    send.clipData = ClipData.newRawUri(src.name, uri)
+                    show(context, Intent.createChooser(send, src.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION), "$who shares ${src.name}")
                 }
                 "share-text" -> {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-                    context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    ok()
+                    show(context, Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "$who shares a text")
                 }
                 "network" -> {
                     val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
@@ -233,13 +258,15 @@ object ApiCommand {
                     var loc: android.location.Location? = null
                     val done = CountDownLatch(1)
                     val cancel = android.os.CancellationSignal()
-                    lm.getCurrentLocation(provider, cancel, context.mainExecutor) { loc = it; done.countDown() }
-                    if (!done.await(8, TimeUnit.SECONDS)) cancel.cancel()
+                    // Before Android 11 there is only the last known place.
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        lm.getCurrentLocation(provider, cancel, context.mainExecutor) { loc = it; done.countDown() }
+                        if (!done.await(8, TimeUnit.SECONDS)) cancel.cancel()
+                    }
                     val l = loc ?: lm.getLastKnownLocation(provider) ?: return JSONObject().put("ok", false).put("error", "No location fix in 8 s.")
                     // The user always sees who read the location.
-                    context.getSystemService(android.app.NotificationManager::class.java).notify(Notify.SCRIPT_TAG, SCRIPT_IDS.getAndIncrement(),
-                        android.app.Notification.Builder(context, Notify.SCRIPTS).setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
-                            .setContentTitle("$who read your location").setContentIntent(Notify.open(context, null)).setAutoCancel(true).build())
+                    Notify.post(context, SCRIPT_IDS.getAndIncrement(), Notify.builder(context, Notify.SCRIPTS)
+                        .setContentTitle("$who read your location").setContentIntent(Notify.open(context, null)).setAutoCancel(true), Notify.SCRIPT_TAG)
                     ok().put("data", JSONObject().put("latitude", l.latitude).put("longitude", l.longitude)
                         .put("accuracy", l.accuracy.toDouble()).put("altitude", if (l.hasAltitude()) l.altitude else JSONObject.NULL)
                         .put("provider", l.provider).put("time", l.time))

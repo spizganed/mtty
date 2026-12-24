@@ -276,8 +276,6 @@ data class Usage(
 /** [group] and [note] are for the Settings list; an unusable model is on a route the harness cannot use. */
 data class Model(val id: String, val name: String, val group: String = "", val note: String = "", val usable: Boolean = true, val efforts: List<String> = emptyList(), val hasEfforts: Boolean = false)
 
-/** The scroll state of a tmux pane. [pos] counts lines up from the bottom; [hist] is the lines above the screen. */
-data class Scrollbar(val mode: Boolean = false, val pos: Int = 0, val hist: Int = 0, val rows: Int = 0)
 
 /**
  * One earlier chat that can be resumed. [modified] is epoch milliseconds. [external]: it runs in a process outside mtty now.
@@ -558,8 +556,6 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     val chatAvailable = MutableStateFlow(true)
     val usage = MutableStateFlow<Usage?>(null)
     val commands = MutableStateFlow<List<Command>>(emptyList())
-    /** The scroll state of the shown pane, for the slider at the side of the terminal. */
-    val scrollbar = MutableStateFlow(Scrollbar())
     /** The shells installed in the userland, for the shell setting. */
     val shells = MutableStateFlow<List<String>>(emptyList())
     /**
@@ -628,6 +624,8 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     private val jobs = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @OptIn(ExperimentalCoroutinesApi::class) private val runLane = Dispatchers.IO.limitedParallelism(8)
     @OptIn(ExperimentalCoroutinesApi::class) private val apiLane = Dispatchers.IO.limitedParallelism(4)
+    // A dialog waits up to 5 minutes for the user: its own lane, so it does not block the other calls.
+    @OptIn(ExperimentalCoroutinesApi::class) private val askLane = Dispatchers.IO.limitedParallelism(8)
     @OptIn(ExperimentalCoroutinesApi::class) private val svcLane = Dispatchers.IO.limitedParallelism(4)
 
     /** Runs a command of mtty-run in [runLane] and streams the output lines back, then {done, code}. */
@@ -810,7 +808,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                     // A cancel goes at once: the lane can be full of commands that run for long.
                     jobs.launch(if (m.optBoolean("cancel")) Dispatchers.IO else runLane) { Logs.tryLog("Mttyd", "mtty-run") { run(m) } }
                 } else if (m.optString("t") == "api") {
-                    jobs.launch(apiLane) { api(m) }
+                    jobs.launch(if (m.optString("cmd") == "dialog") askLane else apiLane) { api(m) }
                 } else if (m.optString("t") == "svc") {
                     // A services command waits until the service really started or stopped: off the main thread.
                     jobs.launch(svcLane) { svc(m) }
@@ -1134,7 +1132,6 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                     } ?: usage.value?.cache, // A status line with no cache data keeps the last clock: the bar must not vanish.
                 )
             })
-            "scrollbar" -> scrollbar.value = Scrollbar(m.optBoolean("mode"), m.optInt("pos"), m.optInt("hist"), m.optInt("rows"))
             "shells" -> m.getJSONArray("list").let { l -> shells.value = (0 until l.length()).map { l.getString(it) } }
             "models" -> {
                 val parsed = (decoded as? DecodedPayload.ModelList) ?: decodeModels(m)
@@ -1255,6 +1252,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         if (wanted.value != name) {
             chat.value = chatCache[name].orEmpty() + outbox.values.filter { it.session == name }.mapNotNull { it.bubble }; queue.value = emptyList(); usage.value = null; working.value = null; delegates.value = emptyList(); subagent.value = null
             showFirst(name)
+            takenBackText = null // it belonged to the chat before
             settling = name; settleUntil = System.currentTimeMillis() + SETTLE_MS
             // The chat of the new session is asked for at once. The terminal view attaches later, after the frame that shows the
             // new screen, and its attach follows the same session again.
@@ -1580,7 +1578,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
  * The messages that only follow the view (size, scroll, a picture to show, attach and visible: the link sends them again when it
  * opens). With no link they go with no error. Only a user action (send, model, mode, effort, account) reports "No link".
  */
-private val QUIET = setOf("resize", "scrollbar", "scroll-end", "scroll-to", "image", "keys", "attach", "visible")
+private val QUIET = setOf("resize", "scroll-end", "image", "keys", "attach", "visible")
 
 /** The actions on the open chat. */
 private val OF_CHAT = setOf("send", "stop", "answer", "unqueue", "mode", "model", "effort")

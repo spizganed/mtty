@@ -70,15 +70,10 @@ class LinkService : Service() {
                 kotlinx.coroutines.flow.combine(app.mttyd.agentsBusy, starts, app.services.states) { busy, starting, st ->
                     busy || starting || st.values.any { it == SvcState.Running || it == SvcState.Starting }
                 }.collectLatest { need ->
-                    if (need) { if (!wake.isHeld) wake.acquire() }
-                    else { kotlinx.coroutines.delay(WAKE_GRACE_MS); if (wake.isHeld) wake.release() }
+                    if (need) { if (!wake.isHeld) wake.acquire(); multicast(true) }
+                    else { kotlinx.coroutines.delay(WAKE_GRACE_MS); if (wake.isHeld) wake.release(); multicast(false) }
                 }
             }
-        }
-        // Without it Android drops multicast packets and .local names fail.
-        if (multicast == null) multicast = getSystemService(android.net.wifi.WifiManager::class.java)?.createMulticastLock("mtty")?.apply {
-            setReferenceCounted(false)
-            Logs.tryLog("Link", "multicast lock") { acquire() }
         }
         // The nightly small backup: every 30 minutes, check if the phone charges and the last backup is old (see SmallBackup).
         if (nightly == null) nightly = Thread {
@@ -93,6 +88,13 @@ class LinkService : Service() {
         val app = application as App
         app.scope.launch { app.userland.startMttyd()?.let { app.mttyd.open(it) } }
         return START_STICKY
+    }
+
+    /** The multicast lock goes with the wake lock: without it Android drops multicast packets and .local names fail. */
+    private fun multicast(on: Boolean) {
+        val m = multicast ?: getSystemService(android.net.wifi.WifiManager::class.java)?.createMulticastLock("mtty")?.apply { setReferenceCounted(false) } ?: return
+        multicast = m
+        Logs.tryLog("Link", "multicast lock") { if (on) m.acquire() else if (m.isHeld) m.release() }
     }
 
     /** False after this service ends: the backup thread of this instance stops, also when a new service already runs. */

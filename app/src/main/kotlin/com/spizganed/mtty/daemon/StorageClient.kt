@@ -29,7 +29,7 @@ data class TmpClean(val off: Boolean, val running: Boolean, val last: TmpCleanRu
 class StorageClient(private val mttyd: Mttyd) {
     val caches = MutableStateFlow<Caches?>(null)
     val safe = MutableStateFlow<SafeCleans?>(null)
-    /** The bytes that the last safe clean freed, with its id: the page says it in a short note. */
+    /** The bytes that the cleans since the last confirm freed, with the id of the last one: the page says it in a short note. */
     val cleaned = MutableStateFlow<Pair<String, Long>?>(null)
 
     /** Lists the build caches. It sends only when no list is known, or when [fresh] is set. */
@@ -45,7 +45,7 @@ class StorageClient(private val mttyd: Mttyd) {
     fun tmpCleanState() { mttyd.send("tmp-clean-state") }
     fun tmpCleanOff(off: Boolean) { mttyd.send("tmp-clean", "off" to off) }
 
-    fun clean(id: String) { cleaned.value = null; mttyd.send("storage-clean", "id" to id) }
+    fun clean(id: String) { mttyd.send("storage-clean", "id" to id) }
 
     fun delete(paths: List<String>) = paths.forEach { mttyd.send("storage-delete", "path" to it) }
 
@@ -72,13 +72,14 @@ class StorageClient(private val mttyd: Mttyd) {
             )
             "storage-cleaned" -> {
                 val id = m.getString("id")
-                cleaned.value = id to m.optLong("freed")
+                cleaned.value = id to (cleaned.value?.second ?: 0L) + m.optLong("freed")
                 safe.value = safe.value?.let { c -> c.copy(items = c.items.filterNot { it.id == id }) }
                 // The sizes of the Space page are older than this clean.
                 scanSafe()
             }
             "storage-deleted" -> {
                 val p = m.getString("path")
+                cleaned.value = p to (cleaned.value?.second ?: 0L) + m.optLong("freed")
                 caches.value = caches.value?.let { c -> c.copy(items = c.items.filterNot { it.path == p }) }
             }
             else -> return false

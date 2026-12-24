@@ -21,7 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,7 +58,7 @@ internal fun AgentMcpRow(mttyd: Mttyd, harness: String, onOpen: () -> Unit) {
     val s = all?.takeIf { it.harness == harness }
     if (s != null && !s.supported) return
     UiGroup(footer = "Extra tools for the agent: a program on this phone, or a web address.") {
-        row { UiRow("MCP Servers", icon = Icons.Rounded.Dns, value = s?.servers?.size?.toString(), chevron = true, onClick = onOpen) }
+        row { UiRow("MCP Servers", icon = UiIcons.Servers, value = s?.servers?.size?.toString(), chevron = true, onClick = onOpen) }
     }
 }
 
@@ -171,7 +170,7 @@ internal fun McpEditPage(mttyd: Mttyd, harness: String, name: String, onDone: ()
     LaunchedEffect(sending) {
         if (!sending) return@LaunchedEffect
         val error = mttyd.mcpServers.filterNotNull().first { it.harness == harness }.error
-        if (error == null) onDone() else { refused = error; sending = false }
+        if (error == null) { FormGuard.ask = null; onDone() } else { refused = error; sending = false }
     }
     LaunchedEffect(mttyd) { mttyd.events.collect { if (sending && it is Event.Failed) { refused = it.error; sending = false } } }
     if (s == null && name.isNotEmpty()) { UiSkeletonRows(); return }
@@ -188,6 +187,11 @@ internal fun McpEditPage(mttyd: Mttyd, harness: String, name: String, onDone: ()
     val headers = rememberSaveable(name, saver = KeyValueSaver) { mutableStateListOf<KeyValue>().apply { old?.headers?.forEach { add(KeyValue(it, true)) } } }
     var tried by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
+    fun rows(saved: List<String>?, now: List<KeyValue>) = now.map { it.name to it.value } != saved.orEmpty().map { it to "" }
+    val changed = newName != name || transport != (old?.transport ?: "stdio") || command != old?.command.orEmpty() ||
+        args != old?.args?.joinToString("\n").orEmpty() || url != old?.url.orEmpty() || rows(old?.env, env) || rows(old?.headers, headers)
+    // The page goes by itself when mttyd took the change.
+    discardGuard(changed && !sending, onDone)
     val local = transport == "stdio"
     val nameBad = newName.isBlank()
     val targetBad = if (local) command.isBlank() else url.isBlank()

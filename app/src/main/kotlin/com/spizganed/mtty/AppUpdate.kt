@@ -150,7 +150,8 @@ object AppUpdate {
 
     /** Downloads [release] into cache/update and reports 0 to 100 (-1: size unknown). Blocking. The dex metadata is optional. */
     fun download(context: Context, release: Release, onProgress: (Int) -> Unit): Download {
-        val dir = File(context.cacheDir, "update").apply { mkdirs() }
+        // The files of earlier updates go.
+        val dir = File(context.cacheDir, "update").apply { deleteRecursively(); mkdirs() }
         val apk = fetchFile(release.apkUrl, File(dir, "mtty-${release.version}.apk"), onProgress)
         val dm = release.dmUrl?.let { url ->
             runCatching { fetchFile(url, File(dir, "mtty-${release.version}.dm")) {} }.onFailure { Logs.w("AppUpdate", "no dex metadata: ${it.message}") }.getOrNull()
@@ -208,7 +209,7 @@ object AppUpdate {
         val params = android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL)
             .apply { setAppPackageName(context.packageName) }
         val id = installer.createSession(params)
-        installer.openSession(id).use { s ->
+        try { installer.openSession(id).use { s ->
             fun put(name: String, f: File) = s.openWrite(name, 0, f.length()).use { out -> f.inputStream().use { it.copyTo(out) }; s.fsync(out) }
             put("base.apk", apk)
             dm?.let { put("base.dm", it) }
@@ -216,6 +217,10 @@ object AppUpdate {
             // Mutable: the installer adds the status and the confirm intent to it.
             val pending = android.app.PendingIntent.getBroadcast(context, id, result, android.app.PendingIntent.FLAG_MUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
             s.commit(pending.intentSender)
+        } } catch (e: Exception) {
+            // A session that is only closed stays on the phone with its copy of the APK.
+            runCatching { installer.abandonSession(id) }
+            throw e
         }
     }
 

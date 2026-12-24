@@ -57,6 +57,7 @@ class App : Application() {
     // the usage already loaded, so it shows at once. A link closes BUBBLE_KEEP_MS after its bubble closed.
     private val bubbleLinks = mutableMapOf<String, Mttyd>()
     private val bubbleClose = mutableMapOf<String, kotlinx.coroutines.Job>()
+    private val bubbleAlerts = mutableMapOf<String, kotlinx.coroutines.Job>()
 
     /** The session state of the app window (drafts, scroll places): it outlives a new MainActivity. */
     val mainWindow = SessionWindow()
@@ -74,7 +75,16 @@ class App : Application() {
     fun bubbleLink(session: String): Mttyd {
         bubbleClose.remove(session)?.cancel()
         bubbleUsers[session] = (bubbleUsers[session] ?: 0) + 1
-        return bubbleLinks.getOrPut(session) { newLink().also { it.attach(session); scope.launch { connectLink(it) } } }
+        return bubbleLinks.getOrPut(session) {
+            newLink().also { link ->
+                // mttyd gives the alerts it kept to the first link that connects. When that is a bubble, the main link is down.
+                bubbleAlerts[session] = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                    link.events.collect { if (it is Event.Alert && !mttyd.connected.value) alertOutside(it, link) }
+                }
+                link.attach(session)
+                scope.launch { connectLink(link) }
+            }
+        }
     }
 
     /**
@@ -89,6 +99,7 @@ class App : Application() {
             kotlinx.coroutines.delay(BUBBLE_KEEP_MS)
             bubbleClose.remove(session)
             bubbleLinks.remove(session)?.close()
+            bubbleAlerts.remove(session)?.cancel()
             bubbleWindows.remove(session)
         }
     }
@@ -115,6 +126,21 @@ class App : Application() {
     /** True from the tap on Install until the install ends: `userland.running` turns true only later, in the IO thread. */
     private var installing = false
 
+    /** The started activities of the app: more than none means a window is on the screen. */
+    @Volatile
+    var onScreen = 0
+        private set
+
+    /** An alert of [link] for a chat that no window in front shows. */
+    private fun alertOutside(e: Event.Alert, link: Mttyd) {
+        if (unread.isShown(e.session)) return
+        val s = link.sessions.value.firstOrNull { it.name == e.session }
+        // Helpers work on: the chat is not done yet, and its last helper brings the alert.
+        if (e.kind != "waiting" && e.helpers > 0) return
+        if (e.kind != "waiting") unread.done(e.session)
+        if (!foreground) Notify.alert(this, e, s)
+    }
+
     /** True while MainActivity is in front. */
     @Volatile
     var foreground = false
@@ -137,6 +163,15 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(a: android.app.Activity) { onScreen++ }
+            override fun onActivityStopped(a: android.app.Activity) { onScreen-- }
+            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
+            override fun onActivityResumed(a: android.app.Activity) {}
+            override fun onActivityPaused(a: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
+            override fun onActivityDestroyed(a: android.app.Activity) {}
+        })
         // First: a crash from here on leaves a report (Crashes).
         Crashes.install(this)
         initBrands(this)
@@ -170,6 +205,7 @@ class App : Application() {
         mttyd.onServices = { cmd, id, lines, chat -> services.handle(cmd, id, lines, chat) }
         ScriptsWidget.update(this)
         mttyd.onKill = { Notify.closeBubble(this, it) }
+        scope.launch { mttyd.sessions.collect(pins::adopt) }
         mttyd.onApi = { cmd, text, who, session -> ApiCommand.run(this, cmd, text, who, session) }
         mttyd.onRun = { m, out, stop -> RunCommand.run(userland, m, out, stop) }
         // Scheduled chats run with the app closed: each new list of mttyd sets the alarm to the next run.
@@ -204,14 +240,7 @@ class App : Application() {
         // An alert comes when no window in front shows its chat. With the app in front, a chat that needs you says so inside the app
         // ([Event.Alert] in MainActivity) and a finished one marks the menu button.
         scope.launch {
-            mttyd.events.collect { e ->
-                if (e !is Event.Alert || unread.isShown(e.session)) return@collect
-                val s = mttyd.sessions.value.firstOrNull { it.name == e.session }
-                // Helpers work on: the chat is not done yet, and its last helper brings the alert.
-                if (e.kind != "waiting" && e.helpers > 0) return@collect
-                if (e.kind != "waiting") unread.done(e.session)
-                if (!foreground) Notify.alert(this@App, e, s)
-            }
+            mttyd.events.collect { e -> if (e is Event.Alert) alertOutside(e, mttyd) }
         }
         // What is on the phone outside the app follows the chats: a bubble shows its state, an answered question goes away.
         scope.launch {
@@ -283,16 +312,29 @@ object Notify {
      */
     private const val BACKUP_FAILED_ID = 4
 
+    /** A notification with the icon and the colour of the app. */
+    fun builder(context: Context, channel: String): Notification.Builder =
+        Notification.Builder(context, channel).setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
+
+    /** Posts [b]. False when the notifications of the app are off: nothing shows then. */
+    fun post(context: Context, id: Int, b: Notification.Builder, tag: String? = null): Boolean {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (!nm.areNotificationsEnabled()) return false
+        nm.notify(tag, id, b.build())
+        return true
+    }
+
+    // Request codes of the PendingIntents that open MainActivity. Each its own: two with one code and one target are one,
+    // and the last extras win. [open] with no chat takes 0, and SERVICES_ID, STOPPED_ID to SCHEDULE_ID are taken too.
+    const val WIDGET_SERVICES_CODE = 6
+    const val WIDGET_SCRIPTS_CODE = 7
+
     /** The nightly small backup failed: say why. A tap opens the app. The next failure replaces this alert. */
     fun backupFailed(context: Context, error: String) {
-        if (!notifyAllowed(context)) return
         val target = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
         val tap = PendingIntent.getActivity(context, BACKUP_FAILED_ID, target, PendingIntent.FLAG_IMMUTABLE)
-        context.getSystemService(NotificationManager::class.java).notify(
-            BACKUP_FAILED_ID,
-            Notification.Builder(context, ALERTS).setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle("The small backup failed")
-                .setContentText(error).setStyle(Notification.BigTextStyle().bigText(error)).setContentIntent(tap).setAutoCancel(true).setOnlyAlertOnce(true).build(),
-        )
+        post(context, BACKUP_FAILED_ID, builder(context, ALERTS).setContentTitle("The small backup failed")
+            .setContentText(error).setStyle(Notification.BigTextStyle().bigText(error)).setContentIntent(tap).setAutoCancel(true).setOnlyAlertOnce(true))
     }
 
     fun stopped(context: Context) {
@@ -304,22 +346,15 @@ object Notify {
         val target = Intent(context, MainActivity::class.java).putExtra(EXTRA_SETTINGS_PAGE, ChildLimit.PAGE).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val tap = PendingIntent.getActivity(context, STOPPED_ID, target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
         val text = "mtty started it again. Tap to see how to lift the child process limit, so agents keep running."
-        context.getSystemService(NotificationManager::class.java).notify(
-            STOPPED_ID,
-            Notification.Builder(context, STOPPED).setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle("Android stopped the Linux system")
-                .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(tap).setAutoCancel(true).build(),
-        )
+        post(context, STOPPED_ID, builder(context, STOPPED).setContentTitle("Android stopped the Linux system")
+            .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(tap).setAutoCancel(true))
     }
 
     /** The time of a schedule came, and Android did not let the closed app start. A tap opens the app, which runs it. */
     fun scheduleWaits(context: Context) {
-        if (!notifyAllowed(context)) return
         val tap = PendingIntent.getActivity(context, SCHEDULE_ID, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
-        context.getSystemService(NotificationManager::class.java).notify(
-            SCHEDULE_ID,
-            Notification.Builder(context, ALERTS).setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle("A scheduled chat waits")
-                .setContentText("Tap to open mtty and run it.").setContentIntent(tap).setAutoCancel(true).build(),
-        )
+        post(context, SCHEDULE_ID, builder(context, ALERTS).setContentTitle("A scheduled chat waits")
+            .setContentText("Tap to open mtty and run it.").setContentIntent(tap).setAutoCancel(true))
     }
 
     fun channels(context: Context) {
@@ -367,19 +402,18 @@ object Notify {
 
     /** A service crashed for good. The button opens a new chat with the request to fix it, ready to send ([fixRequest]). */
     fun serviceFailed(context: Context, s: SvcEntry, reason: String?) {
-        if (!notifyAllowed(context)) return
         fun to(code: Int, fill: Intent.() -> Unit) = PendingIntent.getActivity(
             context, code, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK).apply(fill),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val text = reason ?: "It stopped with an error."
-        context.getSystemService(NotificationManager::class.java).notify(
-            SERVICE_TAG, s.id.hashCode(),
-            Notification.Builder(context, STOPPED).setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange)).setContentTitle("${s.label} stopped")
+        post(context, s.id.hashCode(),
+            builder(context, STOPPED).setContentTitle("${s.label} stopped")
                 .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setAutoCancel(true)
                 .setContentIntent(to(s.id.hashCode()) { putExtra(EXTRA_SERVICES, true) })
-                .addAction(Notification.Action.Builder(null, "Ask an agent to fix it", to(s.id.hashCode() + 1) { putExtra(EXTRA_FIX, s.id) }).build())
-                .build(),
+                // Its own action: the hash of "web2" is the hash of "web1" plus one, so the code alone does not tell them apart.
+                .addAction(Notification.Action.Builder(null, "Ask an agent to fix it", to(s.id.hashCode()) { setAction(EXTRA_FIX).putExtra(EXTRA_FIX, s.id) }).build()),
+            tag = SERVICE_TAG,
         )
     }
 

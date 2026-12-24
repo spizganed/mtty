@@ -34,13 +34,13 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 
 ## Shape and size
 - Every radius comes from `Corners` or `UiTokens` and follows the Corners choice (Sharp, Rounded, Round). `Corners.pill` is the fully round end, small corners in Sharp. `CircleShape` is only for things that are round by nature: a dot, a knob, a spinner.
-- A bar button is an icon in a 44 dp rounded square. The icons of helpers, servers and usage are our own (`UiIcons`): round lines of one weight, as the cat. A row is at least 48 dp. A touch target is 48 dp.
+- A bar button is an icon in a 44 dp rounded square. The main icons are our own (`UiIcons`): round lines of one weight, as the cat. An icon that is in `UiIcons` never comes from the Material set. A row is at least 48 dp. A touch target is 48 dp.
 - Controls and rows read at 16 sp (`body`), a bar title at 17, a top page title at 22. The chat text has its own size (15 sp times Chat text).
 
 ## Navigation
 - The app opens on the home screen (`UiNewChat`): up to three chats that need you, work, are done or are open in the picked folder, then the greeting, the earlier chats of the folder and the message box. The folder pill opens every folder choice (branch, new project, GitHub), the agent pill every agent choice. There is no page with all options.
 - `UiFrame` is the frame of a page: a top page has the menu button, any other page a back button, with the title next to it.
-- The menu button (`UiMenuIconButton`) is two lines in the top start corner of every bar. It opens the drawer, turns into an X with the finger, and closes it from the same spot. A dot shows the most urgent news of the other chats (`menuNews`), in its status colour.
+- The menu button (`UiMenuIconButton`) is two lines in the top start corner of every bar. It opens the drawer and closes it from the same spot, and it always looks the same: no X. A dot shows the most urgent news of the other chats (`menuNews`), in its status colour.
 - The drawer (`SessionsDrawer`) is a floating panel and the one list of chats (`ChatList`): shortcuts the user picks, pinned and open chats, then the earlier ones in one flat list with one "Show all", then Settings, Search and New Chat at the thumb. There is no Chats page: "All chats" and the Chats button of the bottom bar open the drawer.
 - New Chat stays with the work: it takes the folder of the chat on screen, and New Chat Here in the menu of a chat takes the folder of that chat. The home shows the chats of the picked folder.
 - A chat that wakes opens over the place on screen. The place never changes first.

@@ -34,7 +34,7 @@ if command -v adb >/dev/null 2>&1 && [ "$(timeout 5 adb get-state 2>/dev/null)" 
   # Each crash starts with "FATAL EXCEPTION", then "Process: <package>, PID: n". The time is local: date turns it into UTC.
   crashes=$(timeout 10 adb logcat -b crash -d -v year 2>/dev/null | awk -v s="$since" -v rel="$REL" '
     / E AndroidRuntime: FATAL EXCEPTION/ { show = 0; n = 0; next }
-    / E AndroidRuntime: Process: / { if (index($0, "Process: " rel ",")) { cmd = "date -u -d \"" $1 " " $2 "\" +%Y-%m-%dT%H:%M:%S"; cmd | getline t; close(cmd); show = (t > s) } }
+    / E AndroidRuntime: Process: / { if (index($0, "Process: " rel ",")) { cmd = "date -u -d @$(date -d \"" $1 " " $2 "\" +%s) +%Y-%m-%dT%H:%M:%S"; cmd | getline t; close(cmd); show = (t > s) } }
     show && / E AndroidRuntime: / && n++ < 4 { print }' | head -n 24)
   add "mtty (release): crashes in logcat" "$crashes"
 fi

@@ -100,7 +100,8 @@ internal fun CrashDialog() {
     val context = LocalContext.current
     var file by remember { mutableStateOf(Crashes.unseen(context)) }
     val f = file ?: return
-    val text = remember(f) { runCatching { f.readText() }.getOrDefault("The report could not be read.") }
+    // Shared and copied text goes without keys and tokens, as the logs do.
+    val text = remember(f) { runCatching { Logs.redact(f.readText()) }.getOrDefault("The report could not be read.") }
     // The cause: the first line of the stack trace (the exception and its message).
     val cause = remember(text) { text.substringAfter("\n\n", text).lineSequence().firstOrNull().orEmpty() }
     fun close() { Crashes.markSeen(context); file = null }

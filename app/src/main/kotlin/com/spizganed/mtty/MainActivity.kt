@@ -351,7 +351,8 @@ class MainActivity : ComponentActivity() {
             if (listOf(EXTRA_OPEN_SHELL, EXTRA_SETTINGS_PAGE, EXTRA_OPEN_PATH).none(intent::hasExtra)) wantChat = it
         }
         if (intent?.getBooleanExtra(Notify.EXTRA_SERVICES, false) == true) wantServices = true
-        intent?.getStringExtra(Notify.EXTRA_FIX)?.let { id -> app.services.list.value.firstOrNull { it.id == id } }?.let { askToFix(app, it) }
+        // A new process has not read services.toml yet.
+        intent?.getStringExtra(Notify.EXTRA_FIX)?.also { if (!app.services.loaded) app.services.reload() }?.let { id -> app.services.list.value.firstOrNull { it.id == id } }?.let { askToFix(app, it) }
         // A bubble asks the app to open a shell window in the folder of its chat (EXTRA_OPEN_SHELL).
         if (intent?.getBooleanExtra(EXTRA_OPEN_SHELL, false) == true) intent.getStringExtra(Notify.EXTRA_SESSION)?.takeIf { SESSION_NAME.matches(it) }?.let { wantShell = it }
         // A bubble asks the app to open a page of Settings (BubbleHost).
@@ -707,7 +708,7 @@ private fun Main(
         when (s) {
             Screen.Main -> Box(Modifier.fillMaxSize())
             Screen.Glass -> uiState.SaveableStateProvider("glass") { UiShell(
-                mttyd, launch, uiTab, onTab = { uiTab = it }, chat = uiChat, onChat = { uiChat = it }, nav = nav,
+                mttyd, launch, uiTab, chat = uiChat, onChat = { uiChat = it }, nav = nav,
                 onTerminal = { name ->
                     // A chat-only window has no terminal: a new shell window in its folder opens (openShellOf), and the chat
                     // stays. A terminal window shows its own terminal.
@@ -715,7 +716,6 @@ private fun Main(
                     if (s?.headless == true) sessionNav.openNew { openShellOf(mttyd, s) }
                     else { mttyd.attach(name); terminalWanted = true; screen = Screen.Main }
                 },
-                onDesktop = { showSettings("Desktop") },
                 onSettings = showSettings,
                 window = window, snackbar = snackbar, newChatState = uiNewChat, opening = uiOpening, onStarted = onStarted, resuming = uiResume, newChatFolder = newChatFolder,
                 servers = { menu, bottomPad, onSubpage -> ServicesScreen(appContext.services, onMenu = menu, bottomBarHeight = bottomPad, onSubpageChange = onSubpage) },
