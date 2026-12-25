@@ -212,11 +212,23 @@ pub(super) async fn try_local_command(hub: &Arc<Hub>, session: &str, sf: &Path, 
         let Some(r) = g.run_for(sf) else { return Ok(false) };
         r.parser.state.clone()
     };
-    let id = state.session_id.clone().or_else(|| read_json(&side(sf, "headless")).get("sessionId").and_then(Value::as_str).map(str::to_string));
-    let transcript = id.map(|id| config_dir.join("projects").join(kinds::slug(&cwd)).join(format!("{id}.jsonl"))).filter(|p| p.exists());
-    let mut images = items::Images::new();
-    // Only /export shows the messages: the others need no parse of the whole transcript.
-    let chat: Vec<Value> = transcript.as_ref().filter(|_| name == "export").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.split('\n').filter(|l| !l.is_empty()).flat_map(|l| items::chat_items(l, &mut images, false)).collect()).unwrap_or_default();
+    let (transcript, chat) = {
+        let sf_c = sf.to_path_buf();
+        let sid = state.session_id.clone();
+        let cfg_dir = config_dir.clone();
+        let cwd_c = cwd.clone();
+        let is_export = name == "export";
+        tokio::task::spawn_blocking(move || {
+            let id = sid.or_else(|| read_json(&side(&sf_c, "headless")).get("sessionId").and_then(Value::as_str).map(str::to_string));
+            let transcript = id.map(|id| cfg_dir.join("projects").join(kinds::slug(&cwd_c)).join(format!("{id}.jsonl"))).filter(|p| p.exists());
+            let mut images = items::Images::new();
+            // Only /export shows the messages: the others need no parse of the whole transcript.
+            let chat: Vec<Value> = transcript.as_ref().filter(|_| is_export).and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.split('\n').filter(|l| !l.is_empty()).flat_map(|l| items::chat_items(l, &mut images, false)).collect()).unwrap_or_default();
+            (transcript, chat)
+        })
+        .await
+        .unwrap_or((None, vec![]))
+    };
     let cmds = commands_of(hub, Some(&cwd), &window, true, &state.commands).into_iter().map(|c| (s(&c, "name").to_string(), s(&c, "description").to_string())).collect();
     let ctx = local_commands::Ctx { cwd: PathBuf::from(&cwd), config_dir, version, state: &state, commands: cmds, items: chat, transcript };
     let Some(answer) = local_commands::local_command(text, &ctx).await else { return Ok(false) };
@@ -271,7 +283,13 @@ pub(super) async fn switch_account(hub: &Arc<Hub>, session: &str, to: &str) -> R
         }
         st.clone()
     };
-    let id = st.session_id.clone().or_else(|| read_json(&side(&sf, "headless")).get("sessionId").and_then(Value::as_str).map(str::to_string));
+    let id = match st.session_id.clone() {
+        Some(id) => Some(id),
+        None => {
+            let p = side(&sf, "headless");
+            tokio::task::spawn_blocking(move || read_json(&p).get("sessionId").and_then(Value::as_str).map(str::to_string)).await.ok().flatten()
+        }
+    };
     let mode = st.permission_mode.as_deref().and_then(hl_mode).map(str::to_string);
     crate::agents::switch_account(hub, session, &win, to, &cwd, crate::agents::Switch { id, model: st.model.clone(), effort: st.effort.clone(), mode }).await?;
     // The old window has its run no more.

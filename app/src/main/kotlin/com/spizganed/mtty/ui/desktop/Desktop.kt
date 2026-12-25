@@ -132,6 +132,9 @@ class RfbClient(private val port: Int, private val token: String) : DesktopLink 
     /** True when the pointer shape is a text cursor: a tap then opens the Android keyboard. */
     @Volatile override var textCursor = false
         private set
+    /** Changes with the pointer shape: the cursor overlay redraws. */
+    var cursorTick by mutableIntStateOf(0)
+        private set
     private var updates = 0
     private var bytes = 0L
     private var statsAt = System.nanoTime()
@@ -139,6 +142,18 @@ class RfbClient(private val port: Int, private val token: String) : DesktopLink 
     private var screenFlags = 0
     private var wantW = 0
     private var wantH = 0
+    private var rawBuf = ByteArray(0)
+    private var pxBuf = IntArray(0)
+    private var rawIntBuf: java.nio.IntBuffer = java.nio.ByteBuffer.wrap(rawBuf).order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer()
+
+    private fun ensureRaw(nPixels: Int) {
+        val nBytes = nPixels * 4
+        if (rawBuf.size < nBytes) {
+            rawBuf = ByteArray(nBytes)
+            rawIntBuf = java.nio.ByteBuffer.wrap(rawBuf).order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer()
+        }
+        if (pxBuf.size < nPixels) pxBuf = IntArray(nPixels)
+    }
 
     override val width get() = bitmap?.width ?: 0
     override val height get() = bitmap?.height ?: 0
@@ -220,19 +235,23 @@ class RfbClient(private val port: Int, private val token: String) : DesktopLink 
         val w = input.readUnsignedShort(); val h = input.readUnsignedShort()
         when (val enc = input.readInt()) {
             0 -> {
-                val bytes = ByteArray(w * h * 4).also { input.readFully(it) }
-                this.bytes += bytes.size
+                val count = w * h
+                val nBytes = count * 4
+                ensureRaw(count)
+                input.readFully(rawBuf, 0, nBytes)
+                this.bytes += nBytes
                 // Little endian, red shift 16: each int is 0x00RRGGBB. Read them in one call, then set the alpha byte.
-                val px = IntArray(w * h)
-                java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(px)
-                for (i in px.indices) px[i] = px[i] or -0x1000000
-                bitmap?.setPixels(px, 0, w, x, y, w, h)
+                rawIntBuf.position(0)
+                rawIntBuf.get(pxBuf, 0, count)
+                for (i in 0 until count) pxBuf[i] = pxBuf[i] or -0x1000000
+                bitmap?.setPixels(pxBuf, 0, w, x, y, w, h)
             }
             1 -> {
                 val sx = input.readUnsignedShort(); val sy = input.readUnsignedShort()
-                val px = IntArray(w * h)
-                bitmap?.getPixels(px, 0, w, sx, sy, w, h)
-                bitmap?.setPixels(px, 0, w, x, y, w, h)
+                val count = w * h
+                if (pxBuf.size < count) pxBuf = IntArray(count)
+                bitmap?.getPixels(pxBuf, 0, w, sx, sy, w, h)
+                bitmap?.setPixels(pxBuf, 0, w, x, y, w, h)
             }
             -239 -> cursorShape(input, x, y, w, h)
             -223 -> return resize(w, h)
@@ -255,7 +274,7 @@ class RfbClient(private val port: Int, private val token: String) : DesktopLink 
         val bytes = ByteArray(w * h * 4).also { input.readFully(it) }
         val rowBytes = (w + 7) / 8
         val mask = ByteArray(rowBytes * h).also { input.readFully(it) }
-        if (w * h == 0) { cursor = null; textCursor = false; return }
+        if (w * h == 0) { cursor = null; textCursor = false; cursorTick++; return }
         var minX = w; var maxX = -1; var minY = h; var maxY = -1
         val px = IntArray(w * h) { i ->
             val x = i % w; val y = i / w
@@ -269,6 +288,7 @@ class RfbClient(private val port: Int, private val token: String) : DesktopLink 
         // A text cursor is a tall thin shape and its hot spot is in the middle. An arrow has its hot spot at a corner.
         val bw = maxX - minX + 1; val bh = maxY - minY + 1
         textCursor = bw > 0 && bh >= bw * 1.6 && kotlin.math.abs(hx - minX - bw / 2.0) <= bw * 0.35 && hy >= minY + bh * 0.25 && hy <= minY + bh * 0.75
+        cursorTick++
         if (BuildConfig.DEBUG) android.util.Log.d("Desktop", "cursor ${w}x$h box ${bw}x$bh hot $hx,$hy text=$textCursor")
     }
 
@@ -483,10 +503,6 @@ val DESKTOP_FB_PORT = 5903 + BuildConfig.DESKTOP_SLOT
 val DESKTOP_DISPLAY = 2 + BuildConfig.DESKTOP_SLOT
 
 private const val HOLD_MS = 350L
-/** After a change of the shared screen buffer, the desktop redraws at every display frame for this long. */
-private const val LIVE_NS = 500_000_000L
-/** At most 60 redraws a second: a 120 Hz screen would draw each picture twice, and that takes GPU time from the apps. */
-private const val REDRAW_NS = 15_000_000L
 /** The pointer moves this many picture pixels for one pixel of finger distance. */
 private const val GAIN = 1.5f
 /** Finger distance of a two-finger drag for one wheel step. */
@@ -564,18 +580,21 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
                     val byWidth = box.width / client.width.coerceAtLeast(1).toFloat()
                     return if (keyboard) byWidth else minOf(byWidth, box.height / client.height.coerceAtLeast(1).toFloat())
                 }
-                // The fast path: the picture is a GL view under the Canvas. The Canvas then draws only the pointer.
-                // The shared buffer shows the newest pixels at each draw. The reports of the helper come late when the
-                // CPU is busy (a video): after each report, redraw at every display frame for a while.
+                // The shared buffer shows the newest pixels at each draw: after a damage event, schedule at most one
+                // trailing VSync frame so any in-flight write finishes, then stay idle until the next damage.
                 (client as? FbClient)?.takeIf { it.shared }?.let { fb ->
                     LaunchedEffect(fb) {
-                        var last = 0L
+                        var drawnChange = fb.lastChange
                         while (true) {
-                            // A still picture asks for no frames: the next report of the helper changes the tick.
                             val seen = fb.tick
-                            if (System.nanoTime() - fb.lastChange >= LIVE_NS) androidx.compose.runtime.snapshotFlow { fb.tick }.first { it != seen }
-                            androidx.compose.runtime.withFrameNanos { now ->
-                                if (now - fb.lastChange < LIVE_NS && now - last >= REDRAW_NS) { last = now; fb.redraw() }
+                            if (fb.lastChange == drawnChange) {
+                                androidx.compose.runtime.snapshotFlow { fb.tick }.first { it != seen }
+                            }
+                            val change = fb.lastChange
+                            if (change != drawnChange) {
+                                androidx.compose.runtime.withFrameNanos { }
+                                drawnChange = change
+                                fb.redraw()
                             }
                         }
                     }
@@ -595,6 +614,7 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
                     Modifier.fillMaxSize(),
                     onRelease = { (client as FbClient).onFrame = null },
                 )
+                val picDst = remember { android.graphics.RectF() }
                 Canvas(
                     Modifier.fillMaxSize()
                         .onSizeChanged { box = it }
@@ -647,24 +667,34 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
                             }
                         },
                 ) {
-                    // Subscribe to the redraw: a new picture, or a new pointer shape.
-                    if (client is RfbClient) client.tick else (client as FbClient).let { it.tick; it.cursorTick }
+                    // Subscribe only to picture updates; cursor movement redraws only the overlay Canvas below.
+                    if (client is RfbClient) client.tick else (client as FbClient).tick
                     if (client.width == 0) return@Canvas
                     val s = scale()
                     drawIntoCanvas { c ->
                         val pictureH = client.height * s
-                        val top = if (pictureH <= size.height) (size.height - pictureH) / 2
+                        val top = if (!keyboard || pictureH <= size.height) (size.height - pictureH) / 2
                         else (size.height / 2 - client.py * s).coerceIn(size.height - pictureH, 0f)
-                        val dst = android.graphics.RectF((size.width - client.width * s) / 2, top, (size.width + client.width * s) / 2, top + pictureH)
-                        if (client is RfbClient) client.bitmap?.let { c.nativeCanvas.drawBitmap(it, null, dst, null) }
-                        else (client as FbClient).hwBitmap?.let { c.nativeCanvas.drawBitmap(it, null, dst, FbClient.SWAP); client.countFrame(0, 0) }
-                            ?: run { if (renderer != null && renderer.dst != dst) { renderer.dst = dst; client.onFrame?.invoke() } }
-                        client.cursor?.let { cur ->
-                            val ox = dst.left + (client.px - client.hotX) * s
-                            val oy = dst.top + (client.py - client.hotY) * s
-                            c.nativeCanvas.drawBitmap(cur, null, android.graphics.RectF(ox, oy, ox + cur.width * s, oy + cur.height * s), null)
-                        }
+                        picDst.set((size.width - client.width * s) / 2, top, (size.width + client.width * s) / 2, top + pictureH)
+                        if (client is RfbClient) client.bitmap?.let { c.nativeCanvas.drawBitmap(it, null, picDst, null) }
+                        else (client as FbClient).hwBitmap?.let { c.nativeCanvas.drawBitmap(it, null, picDst, FbClient.SWAP); client.countFrame(0, 0) }
+                            ?: run { if (renderer != null && renderer.dst != picDst) { renderer.dst = android.graphics.RectF(picDst); client.onFrame?.invoke() } }
                     }
+                }
+                val curDst = remember { android.graphics.RectF() }
+                Canvas(Modifier.fillMaxSize().graphicsLayer()) {
+                    if (client is RfbClient) client.cursorTick else (client as FbClient).cursorTick
+                    if (client.width == 0) return@Canvas
+                    val cur = client.cursor ?: return@Canvas
+                    val s = scale()
+                    val pictureH = client.height * s
+                    val top = if (!keyboard || pictureH <= size.height) (size.height - pictureH) / 2
+                    else (size.height / 2 - client.py * s).coerceIn(size.height - pictureH, 0f)
+                    val left = (size.width - client.width * s) / 2
+                    val ox = left + (client.px - client.hotX) * s
+                    val oy = top + (client.py - client.hotY) * s
+                    curDst.set(ox, oy, ox + cur.width * s, oy + cur.height * s)
+                    drawIntoCanvas { c -> c.nativeCanvas.drawBitmap(cur, null, curDst, null) }
                 }
                 if (client.status.isNotEmpty()) {
                     Text(client.status, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(Space.lg))

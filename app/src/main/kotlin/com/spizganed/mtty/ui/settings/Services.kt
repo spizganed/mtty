@@ -9,8 +9,11 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
 import android.content.Context
+import android.os.Build
+import android.os.FileObserver
 import android.os.PowerManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
@@ -361,13 +364,69 @@ class Services(private val context: Context, private val userland: Userland) {
     @Volatile var loaded = false
         private set
 
-    /** Looks at the file every second while the app lives. */
+    /** Watches services.toml with FileObserver (0 CPU wakeups while idle), with a safe polling fallback. */
     suspend fun watch() = withContext(Dispatchers.IO) {
-        while (true) {
+        fun check() {
             val m = runCatching { file().lastModified() }.getOrDefault(0L)
             if (m != mtime && !userland.halted) { mtime = m; reload() }
-            kotlinx.coroutines.delay(1000)
         }
+        check()
+        while (true) {
+            val d = dir()
+            if (!d.isDirectory) {
+                kotlinx.coroutines.delay(2000)
+                check()
+                continue
+            }
+            val signals = Channel<Unit>(Channel.CONFLATED)
+            val mask = FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO or FileObserver.CREATE or FileObserver.DELETE or FileObserver.MODIFY or FileObserver.DELETE_SELF or FileObserver.MOVE_SELF
+            var dirGone = false
+            val onEvent: (Int, String?) -> Unit = { event, path ->
+                if ((event and (FileObserver.DELETE_SELF or FileObserver.MOVE_SELF)) != 0) {
+                    dirGone = true
+                    signals.trySend(Unit)
+                } else if (path == null || path == "services.toml") {
+                    signals.trySend(Unit)
+                }
+            }
+            val observer: FileObserver? = runCatching {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    object : FileObserver(d, mask) {
+                        override fun onEvent(event: Int, path: String?) = onEvent(event, path)
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    object : FileObserver(d.path, mask) {
+                        override fun onEvent(event: Int, path: String?) = onEvent(event, path)
+                    }
+                }
+            }.getOrNull()
+            if (observer == null) {
+                kotlinx.coroutines.delay(2000)
+                check()
+                continue
+            }
+            try {
+                observer.startWatching()
+                // Catch any write that raced between check() and startWatching().
+                check()
+                while (!dirGone) {
+                    signals.receive()
+                    kotlinx.coroutines.delay(150) // coalesce rapid write + rename
+                    // Drain any extra signals queued during debounce.
+                    while (signals.tryReceive().isSuccess) {}
+                    if (dir() != d || !d.isDirectory) break
+                    check()
+                }
+            } finally {
+                runCatching { observer.stopWatching() }
+            }
+        }
+    }
+
+    /** Shared single-thread scheduler for 200 ms batched service log flushes. */
+    private val logFlusher = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "mtty-svc-log").apply { isDaemon = true }
     }
 
     /**
@@ -435,19 +494,55 @@ class Services(private val context: Context, private val userland: Userland) {
         notifyState()
         Thread {
             val tail = ArrayDeque<String>()
+            val pendingFile = ArrayList<String>()
+            val flushLock = Any()
+            val flushScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+            fun flushLogs() {
+                val batch: List<String>
+                val snap: List<String>
+                synchronized(flushLock) {
+                    if (pendingFile.isEmpty()) return
+                    batch = ArrayList(pendingFile)
+                    pendingFile.clear()
+                    snap = tail.toList()
+                }
+                appendBatch(id, batch)
+                logs.update { it + (id to snap) }
+            }
             runCatching {
                 p.inputStream.bufferedReader().forEachLine { line ->
                     val l = line.substringAfterLast('\r')
-                    synchronized(tail) { tail.addLast(l); if (tail.size > 200) tail.removeFirst() }
-                    append(id, l)
-                    val snap = synchronized(tail) { tail.toList() }
-                    logs.update { it + (id to snap) }
+                    val flushNow: Boolean
+                    synchronized(flushLock) {
+                        tail.addLast(l)
+                        if (tail.size > 200) tail.removeFirst()
+                        pendingFile.add(l)
+                        flushNow = pendingFile.size >= 64
+                    }
+                    if (flushNow) {
+                        flushLogs()
+                    } else if (flushScheduled.compareAndSet(false, true)) {
+                        runCatching {
+                            logFlusher.schedule({
+                                flushScheduled.set(false)
+                                flushLogs()
+                            }, 200L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        }.onFailure { flushScheduled.set(false) }
+                    }
                 }
             }
             val code = runCatching { p.waitFor() }.getOrDefault(-1)
-            val lastLine = synchronized(tail) { tail.lastOrNull { it.isNotBlank() } }?.substringAfter(": line 1: ")?.trim()
-            synchronized(tail) { tail.addLast("— stopped (exit $code) —") }
-            val last = synchronized(tail) { tail.toList() }
+            val remaining: List<String>
+            val lastLine: String?
+            val last: List<String>
+            synchronized(flushLock) {
+                remaining = ArrayList(pendingFile)
+                pendingFile.clear()
+                lastLine = tail.lastOrNull { it.isNotBlank() }?.substringAfter(": line 1: ")?.trim()
+                tail.addLast("— stopped (exit $code) —")
+                last = tail.toList()
+            }
+            if (remaining.isNotEmpty()) appendBatch(id, remaining)
             logs.update { it + (id to last) }
             // A newer process of this service runs already: this end changes nothing.
             if (procs[id] !== p && procs[id] != null) return@Thread
@@ -581,7 +676,10 @@ class Services(private val context: Context, private val userland: Userland) {
     }
 
     // The file stays small: the app keeps the last part only.
-    private fun append(id: String, line: String) {
+    private fun append(id: String, line: String) = appendBatch(id, listOf(line))
+
+    private fun appendBatch(id: String, lines: List<String>) {
+        if (lines.isEmpty()) return
         val f = logFile(id)
         Logs.tryLog("Services", "log write of $id") {
             if (f.length() >= 512 * 1024) {
@@ -589,7 +687,9 @@ class Services(private val context: Context, private val userland: Userland) {
                 old.delete()
                 f.renameTo(old)
             }
-            f.appendText(line + "\n")
+            java.io.BufferedWriter(java.io.FileWriter(f, true)).use { w ->
+                for (l in lines) { w.write(l); w.newLine() }
+            }
         }
     }
 

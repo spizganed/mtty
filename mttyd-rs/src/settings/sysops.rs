@@ -661,10 +661,40 @@ pub fn ensure_desktop_shell(hub: &Hub) {
     write_exec(&format!("{}/mtty-shell", link_dir()), &format!("#!/bin/sh\n# Written by mttyd: the shell of a mtty window, for the terminal of the desktop.\n{cmd}\n"));
 }
 
+/// Finds the CPU core index with the highest `cpuinfo_max_freq` once at daemon startup.
+fn fastest_cpu_core() -> Option<u32> {
+    let mut best_freq = 0u64;
+    let mut best_core = None;
+    let rd = std::fs::read_dir("/sys/devices/system/cpu").ok()?;
+    for entry in rd.flatten() {
+        let name = entry.file_name();
+        let Some(s) = name.to_str() else { continue };
+        let Some(rest) = s.strip_prefix("cpu") else { continue };
+        if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(core) = rest.parse::<u32>() else { continue };
+        let freq_path = entry.path().join("cpufreq/cpuinfo_max_freq");
+        if let Ok(text) = std::fs::read_to_string(freq_path) {
+            if let Ok(freq) = text.trim().parse::<u64>() {
+                if freq > best_freq {
+                    best_freq = freq;
+                    best_core = Some(core);
+                }
+            }
+        }
+    }
+    best_core
+}
+
 /// mtty-fast <command>: runs one command on the fastest CPU core. A one-thread job runs faster there. Parallel work gets
-/// slower: only for one-thread jobs.
+/// slower: only for one-thread jobs. Precomputes the fastest core once so each invocation avoids scanning sysfs with 8+ forks.
 pub fn ensure_fast_command() {
-    write_exec(&format!("{}/mtty-fast", link_dir()), "#!/bin/sh\n# Written by mttyd: runs a command on the fastest CPU core.\nbest=0; core=\nfor f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq; do\n  v=$(cat \"$f\" 2>/dev/null) || continue\n  if [ \"$v\" -gt \"$best\" ]; then best=$v; core=${f#/sys/devices/system/cpu/cpu}; core=${core%%/*}; fi\ndone\nif [ -n \"$core\" ] && command -v taskset >/dev/null; then exec taskset -c \"$core\" \"$@\"; fi\nexec \"$@\"\n");
+    let script = match fastest_cpu_core() {
+        Some(core) => format!("#!/bin/sh\n# Written by mttyd: runs a command on the fastest CPU core.\nif command -v taskset >/dev/null 2>&1; then exec taskset -c {core} \"$@\"; fi\nexec \"$@\"\n"),
+        None => "#!/bin/sh\n# Written by mttyd: runs a command on the fastest CPU core.\nexec \"$@\"\n".to_string(),
+    };
+    write_exec(&format!("{}/mtty-fast", link_dir()), &script);
 }
 
 /// git creates objects with link(). fastroot turns each hard link into a symlink and hidden .l2s.* files, which break sync tools.
@@ -730,38 +760,78 @@ const TOOLS: &[[&str; 4]] = &[
     ["/usr/share/zoneinfo/UTC", "tzdata", "tzdata", "tzdata"],
 ];
 
+fn is_executable_file(p: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+fn in_path(cmd: &str, dirs: &[PathBuf]) -> bool {
+    dirs.iter().any(|d| is_executable_file(&d.join(cmd)))
+}
+
+fn stamp_due(home: &Path, name: &str) -> bool {
+    let p = home.join(".cache/mtty").join(format!("{name}.stamp"));
+    !std::fs::metadata(&p)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|d| d.as_secs() < 86400)
+}
+
 pub async fn ensure_tools() {
     // MTTY_LINK_DIR names a test: it installs no packages.
     if std::env::var("MTTY_LINK_DIR").is_ok() {
         return;
     }
-    let probe = |cmd: &str| if cmd == "sl" { "[ -x /usr/games/sl ] || command -v sl >/dev/null".to_string() } else if cmd.starts_with('/') { format!("[ -e {cmd} ]") } else { format!("command -v {cmd} >/dev/null") };
-    let list: String = TOOLS.iter().map(|t| format!("{} || {{ apt=\"$apt {}\"; pac=\"$pac {}\"; dnf=\"$dnf {}\"; }}", probe(t[0]), t[1], t[2], t[3])).collect::<Vec<_>>().join("\n    ");
-    let script = format!(
-        "
-    apt=\"\"; pac=\"\"; dnf=\"\"
-    # The network work (a package install, a git pull) runs at most once a day, not at each start of mttyd: a stamp file says when.
-    # A failed install writes no stamp: the next start tries again.
-    due() {{ [ -z \"$(find \"$HOME/.cache/mtty/$1.stamp\" -mmin -1440 2>/dev/null)\" ]; }}
-    done_() {{ mkdir -p \"$HOME/.cache/mtty\" && touch \"$HOME/.cache/mtty/$1.stamp\"; }}
-    {list}
-    if [ -n \"$apt$pac\" ] && due tools; then
-      # One missing name fails the whole list: then each package goes alone.
-      if command -v apt-get >/dev/null; then
-        export DEBIAN_FRONTEND=noninteractive
-        apt-get update >/dev/null 2>&1
-        apt-get -y install --no-install-recommends $apt && done_ tools || for p in $apt; do apt-get -y install --no-install-recommends $p || true; done
-      elif command -v dnf >/dev/null; then
-        dnf -y install $dnf && done_ tools || for p in $dnf; do dnf -y install $p || true; done
-      else
-        pacman -Sy --noconfirm --needed $pac && done_ tools || for p in $pac; do pacman -S --noconfirm --needed $p || true; done
-      fi
-    fi
-    # agentADB (pp) is the module agentadb. An installed copy gets its update here.
-    dir=\"$HOME/.local/share/agentADB\"
-    if [ -d \"$dir/.git\" ] && due agentadb; then (cd \"$dir\" && timeout 30 git pull -q --ff-only) && done_ agentadb || true; fi
-    true"
-    );
+    let home = std::env::var("HOME").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("/root"));
+    let check = tokio::task::spawn_blocking(move || {
+        let path_dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+        let mut apt = Vec::new();
+        let mut pac = Vec::new();
+        let mut dnf = Vec::new();
+        for t in TOOLS {
+            let cmd = t[0];
+            let present = if cmd == "sl" {
+                is_executable_file(Path::new("/usr/games/sl")) || in_path("sl", &path_dirs)
+            } else if cmd.starts_with('/') {
+                Path::new(cmd).exists()
+            } else {
+                in_path(cmd, &path_dirs)
+            };
+            if !present {
+                apt.push(t[1]);
+                pac.push(t[2]);
+                dnf.push(t[3]);
+            }
+        }
+        let need_tools = !apt.is_empty() && stamp_due(&home, "tools");
+        let need_agentadb = home.join(".local/share/agentADB/.git").is_dir() && stamp_due(&home, "agentadb");
+        (need_tools, apt.join(" "), pac.join(" "), dnf.join(" "), need_agentadb)
+    })
+    .await;
+    let Ok((need_tools, apt, pac, dnf, need_agentadb)) = check else { return };
+    if !need_tools && !need_agentadb {
+        return;
+    }
+    let mut script = String::from("done_() { mkdir -p \"$HOME/.cache/mtty\" && touch \"$HOME/.cache/mtty/$1.stamp\"; }\n");
+    if need_tools {
+        script.push_str(&format!(
+            "apt=\"{apt}\"; pac=\"{pac}\"; dnf=\"{dnf}\"\n\
+             if command -v apt-get >/dev/null; then\n\
+               export DEBIAN_FRONTEND=noninteractive\n\
+               apt-get update >/dev/null 2>&1\n\
+               apt-get -y install --no-install-recommends $apt && done_ tools || for p in $apt; do apt-get -y install --no-install-recommends $p || true; done\n\
+             elif command -v dnf >/dev/null; then\n\
+               dnf -y install $dnf && done_ tools || for p in $dnf; do dnf -y install $p || true; done\n\
+             else\n\
+               pacman -Sy --noconfirm --needed $pac && done_ tools || for p in $pac; do pacman -S --noconfirm --needed $p || true; done\n\
+             fi\n"
+        ));
+    }
+    if need_agentadb {
+        script.push_str("dir=\"$HOME/.local/share/agentADB\"\n(cd \"$dir\" && timeout 30 git pull -q --ff-only) && done_ agentadb || true\n");
+    }
+    script.push_str("true");
     if let Err(e) = run_simple("sh", &["-c", &script]).await {
         eprintln!("mttyd: tools install failed: {e}");
     }

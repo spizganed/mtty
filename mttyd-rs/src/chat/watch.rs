@@ -567,29 +567,43 @@ async fn limit_waits(hub: &Arc<Hub>) {
     }
 }
 
-/// The watcher loop. It looks each 1.5 s while an agent works and each 3 s when all are idle, and also when the events file of a
-/// window grows (the Stop hook of Claude Code writes it): it checks the files each 250 ms while an agent works, else each second.
+/// The watcher loop. Wakes immediately via `inotify` on the status directory when any events/stream file changes,
+/// with a fallback heartbeat of 1.5 s while an agent works and 3 s when all are idle.
 pub async fn run(hub: Arc<Hub>) {
     let mut last_look = 0u64;
     let mut busy = true;
     let mut last_wait = 0u64;
     let mut last_sweep = 0u64;
     let mut sizes: HashMap<String, i64> = HashMap::new();
+    let mut watcher = super::fsnotify::Watcher::new();
+    watcher.watch(&hub.cfg.status);
     loop {
-        tokio::time::sleep(Duration::from_millis(if busy { 250 } else { 1000 })).await;
+        watcher.watch(&hub.cfg.status);
+        let timeout = Duration::from_millis(if busy { 1500 } else { 3000 });
+        let woken = watcher.wait(timeout).await;
+        if woken {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
         let now = now_ms();
-        // A cheap check of the events files between looks.
-        let grew = {
+        // Check events file sizes off the tokio worker thread and without holding the chat lock.
+        let targets: Vec<(String, std::path::PathBuf)> = {
             let g = lock(&hub);
-            let mut grew = false;
-            for (name, row) in &g.rows {
-                let n = events_size(&g, name, &row.window);
-                if sizes.insert(name.clone(), n).is_some_and(|old| n > old) {
-                    grew = true;
-                }
-            }
-            grew
+            g.rows.iter().map(|(name, row)| (name.clone(), side(&g.status_file(name, &row.window), "events"))).collect()
         };
+        let checked = tokio::task::spawn_blocking(move || {
+            targets
+                .into_iter()
+                .map(|(name, p)| (name, std::fs::metadata(&p).map(|m| m.len() as i64).unwrap_or(0)))
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        let mut grew = false;
+        for (name, n) in checked {
+            if sizes.insert(name, n).is_some_and(|old| n > old) {
+                grew = true;
+            }
+        }
         if grew || now - last_look >= if busy { 1500 } else { 3000 } {
             last_look = now;
             busy = look(&hub, grew).await;
@@ -601,7 +615,8 @@ pub async fn run(hub: Arc<Hub>) {
         }
         if now - last_sweep >= 60_000 {
             last_sweep = now;
-            sweep_attachments(&lock(&hub));
+            let h = hub.clone();
+            let _ = tokio::task::spawn_blocking(move || sweep_attachments(&lock(&h))).await;
         }
     }
 }

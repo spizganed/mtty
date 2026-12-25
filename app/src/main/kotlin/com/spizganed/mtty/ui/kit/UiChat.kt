@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /** The last measured heights of the two bars of a chat: the guess of the next one. */
@@ -95,17 +96,26 @@ fun UiChat(
     val name = state.name
     traceBegin("UiChat:head")
     val p = uiPalette()
-    // mttyd has one chat list: that of the attached session. A switch to another chat changes it while this screen
-    // still slides out, so this screen keeps its last list when it is not the attached session.
-    val live by mttyd.chat.collectAsState()
+    // mttyd has one chat list: that of the attached session. Only ChatListSlot subscribes to live mttyd.chat emissions
+    // so streaming tokens never recompose UiSessionTop, UiComposer, or whole-chat scans.
     val attached by mttyd.wanted.collectAsState()
-    var kept by remember(name) { mutableStateOf(live) }
-    if (attached == name) SideEffect { kept = live }
     // The chat in view is read; a chat that slides out is not in view.
     SeenEffect(name.takeIf { attached == name })
-    // A short reset with no rows (a new link, a status write) keeps the old rows (steadyItems). Keyed by the chat: a switch
-    // never holds the rows of the chat before. UiChatRows shows these rows for the chat in front.
-    val rows = androidx.compose.runtime.key(name) { steadyItems(if (attached == name) live else kept) }
+    var settledRaw by remember(name) {
+        mutableStateOf(
+            if (attached == name) mttyd.chat.value.filter { it.id != "live" && it.id != "live-think" }
+            else emptyList(),
+        )
+    }
+    LaunchedEffect(mttyd, name, attached) {
+        if (attached != name) return@LaunchedEffect
+        mttyd.chat.collectLatest { incoming ->
+            if (incoming.isEmpty()) kotlinx.coroutines.delay(EMPTY_HOLD_MS)
+            val now = incoming.filter { it.id != "live" && it.id != "live-think" }
+            val old = settledRaw
+            if (now.size != old.size || now.indices.any { now[it] !== old[it] }) settledRaw = now
+        }
+    }
     val sessions by mttyd.sessions.collectAsState()
     val session = sessions.firstOrNull { it.name == name }
     KeepDraft(state, session?.chat)
@@ -117,7 +127,7 @@ fun UiChat(
     var idle by remember(name) { mutableStateOf(idleNow) }
     LaunchedEffect(name, idleNow) { if (idleNow) kotlinx.coroutines.delay(IDLE_AFTER_MS); idle = idleNow }
     val helpersNow = session?.helpers ?: 0
-    val items = remember(rows, idle && idleNow, helpersNow) { stoppedCalls(rows, idle && idleNow, helpersNow) }
+    val done = remember(settledRaw, idle && idleNow, helpersNow) { stoppedCalls(settledRaw, idle && idleNow, helpersNow) }
     // [onSwitch] (the main app only; a bubble has its own row of bubbles): go to another open chat. The Boolean is true for the
     // chat before this one, so the push slides back. Shells have no chat: they are not in the order. The order is that of mttyd.
     // The tabs: every open session. A shell tab opens its terminal (the caller of onSwitch).
@@ -139,7 +149,8 @@ fun UiChat(
     // New Chat from Here: the same agent, model, effort and permission mode, with the chat up to that message. This chat stays.
     fun startHere(id: String) {
         val s = session ?: return
-        val part = chatUpTo(items, id) ?: return
+        val currentItems = if (attached == name && mttyd.chat.value.isNotEmpty()) mttyd.chat.value else done
+        val part = chatUpTo(currentItems, id) ?: return
         val u = mttyd.usage.value.takeIf { attached == name }
         onStarted()
         mttyd.send(
@@ -208,8 +219,8 @@ fun UiChat(
     // LocalOpenImage and LocalUriHandler are static locals: a new value composes all of the content again. Both stay one object.
     val openImage = remember { { src: String -> viewing = src } }
     val openHelper = remember(state) { { t: ChatItem.Tool -> state.subagentOpen = t } }
-    val canSummarize = session != null && items.any { it is ChatItem.User || (it is ChatItem.Reply && it.text.isNotBlank()) }
-    val summarize: (() -> Unit)? = if (canSummarize) { { moveTo(session.window, items) } } else null
+    val canSummarize = session != null && done.any { it is ChatItem.User || (it is ChatItem.Reply && it.text.isNotBlank()) }
+    val summarize: (() -> Unit)? = if (canSummarize) { { moveTo(session.window, done) } } else null
     // The menu drawer: the sessions button of the bar and a swipe to the right on the chat open it (drawerSwipe). A bubble has no
     // drawer (no session switch), so it has no swipe.
     val drawerOpen = remember { mutableStateOf(false) }
@@ -222,32 +233,21 @@ fun UiChat(
     Box(Modifier.fillMaxSize().background(p.content).imePadding().drawerSwipe(enabled = onSwitch != null) { drawerOpen.value = true }) {
         // The helpers of this chat: native subagents and the agents of mtty-delegate.
         val delegates by mttyd.delegates.collectAsState()
-        val done = settled(items)
         val subagents = remember(done, delegates) { sessionSubagents(done, delegates) }
         val helpers = remember(subagents, session?.window) { Helpers(session?.window, subagents) }
         val workingSubagents = remember(subagents) { subagents.count { it.working } }
         var subagentsOpen by remember(name) { mutableStateOf(false) }
         val openHelpers = { if (subagents.size == 1) subagentOpen = subagents.first().tool else subagentsOpen = true }
-        // One bar and one composer for every chat: a switch slides only the list. The order of the tabs gives the side.
-        val order = sessions.map { it.name }
-        androidx.compose.animation.AnimatedContent(
-            state, Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m },
-            transitionSpec = { UiMotion.switch(order.indexOf(targetState.name) >= order.indexOf(initialState.name), reducedMotion) },
-            contentKey = { it.name }, label = "chatSwitch",
-        ) { shown ->
-            // The chat in front shares the rows of this screen (one steadyItems); a chat that slides out keeps its last rows.
-            val shownSession = sessions.firstOrNull { it.name == shown.name }
-            val outer = LocalSliding.current
-            val sliding = remember(outer) { { outer() || transition.currentState == androidx.compose.animation.EnterExitState.PreEnter } }
-            CompositionLocalProvider(LocalHelpers provides helpers, LocalSliding provides sliding, LocalChatText provides textActions) { UiChatRows(
-                mttyd, shown, attached, items, current = attached == shown.name && shown.name == name,
-                working.takeIf { attached == shown.name }, shownSession?.busy == true,
-                topBar, bottomBar, shownSession?.window,
-                pendingApproval = shownSession?.prompt != null,
-                workingSubagents = if (attached == shown.name) workingSubagents else 0,
-                onOpenSubagents = openHelpers.takeIf { attached == shown.name && subagents.isNotEmpty() },
-            ) }
-        }
+        // One bar and one composer for every chat: a switch slides only the list. Streaming tokens only recompose ChatListSlot.
+        ChatListSlot(
+            mttyd = mttyd, state = state, name = name, attached = attached,
+            sessions = sessions, stoppedSettled = done, working = working,
+            topBar = topBar, bottomBar = bottomBar,
+            workingSubagents = workingSubagents, subagentsNotEmpty = subagents.isNotEmpty(),
+            onOpenSubagents = openHelpers, helpers = helpers, textActions = textActions,
+            reducedMotion = reducedMotion,
+            modifier = Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m },
+        )
         // Scrolled up: a button above the composer goes back to the newest message and pins the chat again.
         val canScrollForward by remember(list) { androidx.compose.runtime.derivedStateOf { list.canScrollForward } }
         AnimatedVisibility(
@@ -262,12 +262,12 @@ fun UiChat(
         val bottomFade = remember(p.content) { Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content.copy(alpha = 0.85f))) }
         Box(Modifier.fillMaxWidth().height(topBar + UiTokens.gap).align(Alignment.TopCenter).background(topFade))
         Box(Modifier.fillMaxWidth().height(bottomBar + UiTokens.gap).align(Alignment.BottomCenter).background(bottomFade))
-        // Local servers: ports of this chat and registered services that answer now. The pill shows for one or more live ones.
-        val localServers = rememberLocalServers(items)
+        // Local servers: ports of this chat and registered services that answer now. Fed settled items so streaming never re-scans.
+        val localServers = rememberLocalServers(done)
         val liveServers = remember(localServers) { localServers.filter { it.running } }
         var longTick by remember { mutableStateOf(0) }
-        LaunchedEffect(items, session, longTick) {
-            val at = nextLongToolAt(items, session) ?: return@LaunchedEffect
+        LaunchedEffect(done, session, longTick) {
+            val at = nextLongToolAt(done, session) ?: return@LaunchedEffect
             kotlinx.coroutines.delay((at - System.currentTimeMillis()).coerceAtLeast(0L))
             longTick++
         }
@@ -461,9 +461,9 @@ fun UiChat(
                 onClose = { modelOpen = false; mttyd.kill(name); onClosed() },
                 onAccounts = onAccounts?.let { go -> { modelOpen = false; go() } },
                 session = session,
-                agents = mttyd.agentSetup.agents.collectAsState().value, onMove = { h -> modelOpen = false; moveTo(h, items) },
+                agents = mttyd.agentSetup.agents.collectAsState().value, onMove = { h -> modelOpen = false; moveTo(h, done) },
                 focus = modelFocus,
-                onRestart = session?.takeIf { !it.external && shellBroken(items) }?.let { s -> s.chat?.let { chat ->
+                onRestart = session?.takeIf { !it.external && shellBroken(done) }?.let { s -> s.chat?.let { chat ->
                     { modelOpen = false; restartAgent(context.applicationContext as App, mttyd, s, chat) }
                 } },
             ) { modelOpen = false }
@@ -480,10 +480,57 @@ fun UiChat(
     }
     viewing?.let { src ->
         // A queued picture is in neither list: the viewer adds it.
-        val sources = (imageSources(items) + attachments.filter { GLASS_IMAGE.containsMatchIn(it) } + src).distinct()
+        val sources = (imageSources(done) + attachments.filter { GLASS_IMAGE.containsMatchIn(it) } + src).distinct()
         ImageViewer(sources, sources.indexOf(src)) { viewing = null }
     }
     }
+    }
+}
+
+/**
+ * Isolated message-list slot for [UiChat]: collects live [Mttyd.chat] emissions here so streaming tokens only recompose
+ * the message list, never [UiSessionTop] or [UiComposer]. Merges the live streaming tail onto [stoppedSettled].
+ */
+@Composable
+private fun ChatListSlot(
+    mttyd: Mttyd, state: SessionScreenState, name: String, attached: String?,
+    sessions: List<Session>, stoppedSettled: List<ChatItem>, working: com.spizganed.mtty.daemon.Working?,
+    topBar: androidx.compose.ui.unit.Dp, bottomBar: androidx.compose.ui.unit.Dp,
+    workingSubagents: Int, subagentsNotEmpty: Boolean, onOpenSubagents: () -> Unit,
+    helpers: Helpers, textActions: ChatTextActions, reducedMotion: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val live by mttyd.chat.collectAsState()
+    var kept by remember(name) { mutableStateOf(live) }
+    if (attached == name) SideEffect { kept = live }
+    val rows = androidx.compose.runtime.key(name) { steadyItems(if (attached == name) live else kept) }
+    val items = remember(rows, stoppedSettled) {
+        val settledCount = rows.count { it.id != "live" && it.id != "live-think" }
+        if (settledCount != stoppedSettled.size) rows
+        else {
+            val liveTail = rows.filter { it.id == "live" || it.id == "live-think" }
+            if (liveTail.isEmpty()) stoppedSettled else stoppedSettled + liveTail
+        }
+    }
+    val order = sessions.map { it.name }
+    androidx.compose.animation.AnimatedContent(
+        state, modifier,
+        transitionSpec = { UiMotion.switch(order.indexOf(targetState.name) >= order.indexOf(initialState.name), reducedMotion) },
+        contentKey = { it.name }, label = "chatSwitch",
+    ) { shown ->
+        val shownSession = sessions.firstOrNull { it.name == shown.name }
+        val outer = LocalSliding.current
+        val sliding = remember(outer) { { outer() || transition.currentState == androidx.compose.animation.EnterExitState.PreEnter } }
+        CompositionLocalProvider(LocalHelpers provides helpers, LocalSliding provides sliding, LocalChatText provides textActions) {
+            UiChatRows(
+                mttyd, shown, attached, items, current = attached == shown.name && shown.name == name,
+                working.takeIf { attached == shown.name }, shownSession?.busy == true,
+                topBar, bottomBar, shownSession?.window,
+                pendingApproval = shownSession?.prompt != null,
+                workingSubagents = if (attached == shown.name) workingSubagents else 0,
+                onOpenSubagents = onOpenSubagents.takeIf { attached == shown.name && subagentsNotEmpty },
+            )
+        }
     }
 }
 

@@ -116,6 +116,31 @@ internal fun PollWhileResumed(vararg keys: Any?, everyMs: Long, tick: suspend ()
     }
 }
 
+private val PROC_WS = Regex("\\s+")
+
+/** Reads listening TCP ports from /proc/net/tcp and /proc/net/tcp6 with 0 sockets created. Null if unreadable. */
+private suspend fun listeningPorts(): Set<Int>? = withContext(Dispatchers.IO) {
+    runCatching {
+        val out = HashSet<Int>()
+        var readAny = false
+        for (path in arrayOf("/proc/net/tcp", "/proc/net/tcp6")) {
+            val f = java.io.File(path)
+            if (!f.canRead()) continue
+            readAny = true
+            f.useLines { seq ->
+                seq.drop(1).forEach { line ->
+                    val parts = line.trim().split(PROC_WS)
+                    if (parts.size > 3 && parts[3] == "0A") {
+                        val colon = parts[1].indexOf(':')
+                        if (colon >= 0) parts[1].substring(colon + 1).toIntOrNull(16)?.let { out += it }
+                    }
+                }
+            }
+        }
+        if (readAny) out else null
+    }.getOrNull()
+}
+
 private suspend fun reachable(port: Int): Boolean = withContext(Dispatchers.IO) {
     runCatching { Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 300); true } }.getOrDefault(false)
 }
@@ -141,7 +166,13 @@ fun rememberLocalServers(items: List<ChatItem>): List<LocalServerEntry> {
     val ports = (chat.keys + registered.mapNotNull { it.port }).toSortedSet().toList()
     var up by remember { mutableStateOf<Map<Int, Boolean>>(emptyMap()) }
     PollWhileResumed(ports, everyMs = 4000) {
-        up = coroutineScope { ports.map { p -> async { p to reachable(p) } }.awaitAll().toMap() }
+        if (ports.isEmpty()) { up = emptyMap(); return@PollWhileResumed }
+        val open = listeningPorts()
+        up = if (open != null) {
+            ports.associateWith { it in open }
+        } else {
+            coroutineScope { ports.map { p -> async { p to reachable(p) } }.awaitAll().toMap() }
+        }
     }
     return ports.mapNotNull { port ->
         val svc = registered.firstOrNull { it.port == port }

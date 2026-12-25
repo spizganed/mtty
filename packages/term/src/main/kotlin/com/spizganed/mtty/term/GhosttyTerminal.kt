@@ -42,11 +42,15 @@ class GhosttyTerminal(
     override var cellHeight = 0
         set(v) { field = v; GhosttyNative.nSetCell(handle, cellWidth, v) }
     private val colorsOf = Palette()
-    override val palette: Palette get() = run { sync(); colorsOf }
+    override val palette: Palette get() = run { syncColors(); colorsOf }
 
     private val info = IntArray(12)
     private val colors = IntArray(Palette.SIZE)
-    private var dirty = true
+    private var infoDirty = true
+    private var rowsDirty = true
+    private var paletteDirty = true
+    private var lastSyncScrolled = 0L
+    private var lastSyncAlt = false
     private var screen = Array(rows) { Row(columns) }
     private var buffer = ByteBuffer.allocateDirect(bufferSize(columns, rows)).order(ByteOrder.nativeOrder())
     /** The buffer for one history row: one for all reads, made again after a resize. */
@@ -57,18 +61,39 @@ class GhosttyTerminal(
 
     private fun bufferSize(columns: Int, rows: Int) = rows * (4 + columns * CELL) + 4 + EXTRA_ROOM
 
-    /** Refreshes the cursor, the modes, the colors and the screen rows when something changed since the last read. */
-    private fun sync() {
-        if (!dirty) return
-        dirty = false
+    /** Refreshes cursor and mode metadata only (no row copy). */
+    private fun syncInfo() {
+        if (!infoDirty) return
+        infoDirty = false
         GhosttyNative.nInfo(handle, info)
+    }
+
+    /** Refreshes the screen rows and colors when something changed since the last read. */
+    private fun syncRows() {
+        if (!rowsDirty) return
+        rowsDirty = false
+        syncInfo()
         syncColors()
+        val alt = info[5] != 0
+        val scrolled = GhosttyNative.nScrolled(handle)
+        if (!alt && !lastSyncAlt && scrolled > lastSyncScrolled) {
+            val delta = (scrolled - lastSyncScrolled).toInt()
+            if (delta in 1 until rows) {
+                val displaced = Array(delta) { screen[it] }
+                for (y in 0 until rows - delta) screen[y] = screen[y + delta]
+                for (y in 0 until delta) screen[rows - delta + y] = displaced[y]
+            }
+        }
+        lastSyncScrolled = scrolled
+        lastSyncAlt = alt
         val used = GhosttyNative.nReadRows(handle, GhosttyNative.TAG_ACTIVE, 0, rows, buffer)
         if (used >= 0) extras(rows, buffer).let { e -> for (y in 0 until rows) load(screen[y], y, buffer, e) }
     }
 
     private fun syncColors() {
-        GhosttyNative.nPalette(handle, colors)
+        if (!paletteDirty) return
+        paletteDirty = false
+        if (!GhosttyNative.nPalette(handle, colors)) return
         var changed = false
         for (i in 0 until Palette.SIZE) {
             val want = if (colors[i] == -1) Palette.DEFAULTS[i] else colors[i]
@@ -115,16 +140,16 @@ class GhosttyTerminal(
         }
     }
 
-    override val isAlt get() = run { sync(); info[5] != 0 }
-    override val cursorX get() = run { sync(); info[0] }
-    override val cursorY get() = run { sync(); info[1] }
-    override val cursorVisible get() = run { sync(); info[2] != 0 }
-    override val cursorShape get() = run { sync(); info[3] }
-    override val cursorBlink get() = run { sync(); info[4] != 0 }
-    override val mouseMode get() = run { sync(); info[7] }
+    override val isAlt get() = run { syncInfo(); info[5] != 0 }
+    override val cursorX get() = run { syncInfo(); info[0] }
+    override val cursorY get() = run { syncInfo(); info[1] }
+    override val cursorVisible get() = run { syncInfo(); info[2] != 0 }
+    override val cursorShape get() = run { syncInfo(); info[3] }
+    override val cursorBlink get() = run { syncInfo(); info[4] != 0 }
+    override val mouseMode get() = run { syncInfo(); info[7] }
     /** Only the flags the key encoder does (see [Keys.KITTY_SUPPORTED]): libghostty keeps all 5, and a program that asks for more must not get what we cannot send. */
-    override val keyboardFlags get() = run { sync(); info[8] and Keys.KITTY_SUPPORTED }
-    private fun mode(bit: Int) = run { sync(); info[9] and bit != 0 }
+    override val keyboardFlags get() = run { syncInfo(); info[8] and Keys.KITTY_SUPPORTED }
+    private fun mode(bit: Int) = run { syncInfo(); info[9] and bit != 0 }
     override val cursorKeysApp get() = mode(1)
     override val keypadApp get() = mode(2)
     override val bracketedPaste get() = mode(4)
@@ -138,11 +163,14 @@ class GhosttyTerminal(
     override val workingDirectory: String? get() = GhosttyNative.nPwd(handle)
     override val scrolledRows get() = GhosttyNative.nScrolled(handle)
     /** The library prunes whole pages, so it can keep more rows than asked: the view sees only [historyRows]. */
-    override val historySize get() = run { sync(); minOf(info[6], maxOf(historyRows, 0)) }
+    override val historySize get() = run { syncInfo(); minOf(info[6], maxOf(historyRows, 0)) }
 
     override fun row(i: Int): Row {
-        sync()
-        if (i >= 0) return screen[i]
+        if (i >= 0) {
+            syncRows()
+            return screen[i]
+        }
+        syncInfo()
         // A history row. A line (scrolledRows plus the row) names it for good, so the cache holds it while the text stays.
         val line = scrolledRows + i
         return oldRows.getOrPut(line) {
@@ -158,7 +186,9 @@ class GhosttyTerminal(
 
     override fun feed(data: ByteArray, offset: Int, length: Int) {
         GhosttyNative.nFeed(handle, data, offset, length)
-        dirty = true
+        infoDirty = true
+        rowsDirty = true
+        paletteDirty = true
         if (titleChanged) { titleChanged = false; host.title(title) }
     }
 
@@ -171,7 +201,10 @@ class GhosttyTerminal(
         buffer = ByteBuffer.allocateDirect(bufferSize(columns, rows)).order(ByteOrder.nativeOrder())
         rowBuffer = ByteBuffer.allocateDirect(bufferSize(columns, 1)).order(ByteOrder.nativeOrder())
         oldRows.clear()  // a reflow changes the history rows
-        dirty = true
+        lastSyncScrolled = GhosttyNative.nScrolled(handle)
+        infoDirty = true
+        rowsDirty = true
+        paletteDirty = true
     }
 
     override fun text(startRow: Int, startCol: Int, endRow: Int, endCol: Int) = textBetween(startRow, startCol, endRow, endCol)

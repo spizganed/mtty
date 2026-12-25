@@ -131,8 +131,9 @@ internal fun AgentMark(harness: String?, tint: Color, size: Dp, useTint: Boolean
 }
 
 /**
- * An open chat in a list: a card with its [ChatFace], the title, the status in its colour with the folder, and the start of the last
- * reply ([quote]). A chat that needs you has an accent edge. [current]: the chat on screen. [trailing]: a button at the end.
+ * An open chat in a list: a sleek row with its [ChatFace], the title, the status in its colour with the folder, and the start of the last
+ * reply ([quote]). A chat that needs you has an accent tint and edge; [current] highlights the chat on screen with [UiTokens.Palette.bubble].
+ * [trailing]: a button at the end.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -142,27 +143,44 @@ internal fun OpenChatCard(
 ) {
     val p = uiPaletteOf()
     val shape = RoundedCornerShape(UiTokens.fieldRadius)
-    val edge by animateColorAsState(if (status == ChatStatus.NeedsYou) p.accent.copy(alpha = 0.6f) else if (current) p.label.copy(alpha = 0.35f) else p.edge, UiMotion.fade(), label = "chatEdge")
+    val bg by animateColorAsState(
+        when {
+            current -> p.bubble
+            status == ChatStatus.NeedsYou -> p.accent.copy(alpha = UiTokens.TINT_OFF)
+            else -> p.group
+        },
+        UiMotion.fade(), label = "chatBg",
+    )
+    val edge by animateColorAsState(
+        when {
+            status == ChatStatus.NeedsYou -> p.accent.copy(alpha = 0.5f)
+            current -> p.accent.copy(alpha = UiTokens.FILL)
+            else -> Color.Transparent
+        },
+        UiMotion.fade(), label = "chatEdge",
+    )
     val shell = s.window == SHELL
     val time = s.replyAt.takeIf { it > 0 }?.let { historyTime(it, System.currentTimeMillis()) }
     val words = if (s.external) OUTSIDE_LABEL else statusWords(s, status) ?: time ?: if (shell) "Shell" else "Ready"
     Row(
-        modifier.pressScale(UiMotion.PRESS_CARD).fillMaxWidth().clip(shape).background(p.group).border(1.dp, edge, shape)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick).heightIn(min = 60.dp).padding(start = 10.dp, end = if (trailing != null) 0.dp else 12.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier.pressScale(UiMotion.PRESS_CARD).fillMaxWidth().clip(shape).background(bg)
+            .then(if (edge.alpha > 0f) Modifier.border(UiTokens.sheetBorderWidth, edge, shape) else Modifier)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick).heightIn(min = UiTokens.rowHeight)
+            .padding(start = Space.sm, end = if (trailing != null) Space.xxs else Space.md, top = Space.sm, bottom = Space.sm),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md),
     ) {
-        ChatFace(s.window, s.path.takeIf { !shell }, status)
+        ChatFace(s.window, s.path.takeIf { !shell }, status, size = UiTokens.composerButton)
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (pinned) Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(14.dp), tint = p.secondary)
-                Text(s.title.ifBlank { if (shell) s.name else "New chat" }, style = UiTokens.body.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                if (pinned) Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(UiTokens.detailIcon), tint = p.secondary)
+                Text(s.title.ifBlank { if (shell) s.name else "New chat" }, style = UiTokens.body.copy(fontWeight = FontWeight.SemiBold), color = if (current) p.accentText else p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val strong = status != ChatStatus.Idle
                 UiSwapText(words, UiTokens.footnote.copy(fontWeight = if (strong) FontWeight.SemiBold else FontWeight.Normal), statusColor(status))
                 folderName(s.path)?.let { Text(" · $it", style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
-            quote?.takeIf { it.isNotBlank() }?.let { Text(it.replace(SPACES, " "), Modifier.padding(top = 2.dp), style = UiTokens.footnote, color = p.label.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            quote?.takeIf { it.isNotBlank() }?.let { Text(it.replace(SPACES, " "), Modifier.padding(top = Space.xxs), style = UiTokens.footnote, color = p.label.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
         trailing?.invoke(this)
     }
@@ -178,13 +196,13 @@ internal fun PastChatRow(
     val p = uiPaletteOf()
     Row(
         modifier.pressScale(UiMotion.PRESS_CARD).fillMaxWidth().clip(RoundedCornerShape(UiTokens.fieldRadius)).combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .heightIn(min = UiTokens.rowHeight).padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .heightIn(min = UiTokens.rowHeight).padding(horizontal = Space.md),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md),
     ) {
-        AgentMark(harness, p.secondary, 16.dp, useTint = true)
-        if (pinned) Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(14.dp), tint = p.secondary)
+        AgentMark(harness, p.secondary, UiTokens.pillIcon, useTint = true)
+        if (pinned) Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(UiTokens.detailIcon), tint = p.secondary)
         Column(Modifier.weight(1f)) {
-            Text(title.ifBlank { "Chat" }, style = UiTokens.subhead, color = p.label.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title.ifBlank { "Chat" }, style = UiTokens.subhead, color = p.label.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             detail?.let { Text(it, style = UiTokens.caption1, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         Text(note, style = UiTokens.caption1, color = noteColor ?: p.secondary, maxLines = 1)
@@ -195,9 +213,9 @@ internal fun PastChatRow(
 @Composable
 internal fun ChatsHeader(text: String, count: Int? = null, quiet: Boolean = false, modifier: Modifier = Modifier, end: (@Composable () -> Unit)? = null) {
     val p = uiPaletteOf()
-    Row(modifier.fillMaxWidth().padding(start = 4.dp, top = if (quiet) 20.dp else 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text, style = if (quiet) UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold) else UiTokens.headline, color = if (quiet) p.secondary else p.label)
-        count?.let { UiCountText(it, UiTokens.headline, p.secondary) }
+    Row(modifier.fillMaxWidth().padding(start = Space.xs, top = if (quiet) Space.md else Space.sm, bottom = Space.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        Text(text, style = if (quiet) UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold) else UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = if (quiet) p.secondary else p.label)
+        count?.let { UiCountText(it, UiTokens.footnote, p.secondary) }
         Box(Modifier.weight(1f))
         end?.invoke()
     }

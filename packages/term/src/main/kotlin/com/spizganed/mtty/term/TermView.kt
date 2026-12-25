@@ -79,6 +79,8 @@ class TermView(context: Context, private val client: Client) : View(context) {
             scrollRows = 0
             clearSelection()
             lastScrolled = t?.scrolledRows ?: 0
+            lastTopLine = Long.MIN_VALUE
+            lastWasAlt = false
             invalidateAll()
         }
 
@@ -130,13 +132,19 @@ class TermView(context: Context, private val client: Client) : View(context) {
         measureCells()
     }
 
+    private var dottedEffect: DashPathEffect? = null
+    private var dashedEffect: DashPathEffect? = null
+
     private fun measureCells() {
         paint.typeface = faces[0]
         cellWidth = paint.measureText("M")
         val fm = paint.fontMetricsInt
         cellHeight = maxOf(1, fm.descent - fm.ascent)
         baseline = -fm.ascent.toFloat()
-        line.strokeWidth = maxOf(1f, cellHeight / 16f)
+        val sw = maxOf(1f, cellHeight / 16f)
+        line.strokeWidth = sw
+        dottedEffect = DashPathEffect(floatArrayOf(sw, sw * 2), 0f)
+        dashedEffect = DashPathEffect(floatArrayOf(sw * 4, sw * 3), 0f)
         hasGlyph.clear() // another font has other glyphs
         updateGrid()
         invalidateAll()
@@ -195,30 +203,65 @@ class TermView(context: Context, private val client: Client) : View(context) {
     /** True: the cursor blinks also when the program asks for a steady one (fish and tmux do), so it is easy to see. */
     var alwaysBlink = true
 
+    /** Cached system animation scale: updated on attach/visibility change instead of IPC on every PTY chunk. */
+    private var animationsEnabled = true
+
+    private fun refreshAnimationsEnabled() {
+        animationsEnabled = android.provider.Settings.Global.getFloat(
+            context.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        ) > 0f
+    }
+
+    init {
+        refreshAnimationsEnabled()
+    }
+
     /** False while the blinking cursor is in its off phase. */
     private var blinkOn = true
     private val blink = object : Runnable {
         override fun run() {
             blinkOn = !blinkOn
-            invalidate()
+            invalidateCursor()
             postDelayed(this, BLINK_MS)
         }
+    }
+
+    private fun invalidateCursor() {
+        val t = terminal
+        if (t == null) { invalidate(); return }
+        val y = t.cursorY + scrollRows
+        if (y !in 0 until rows) return
+        val x = t.cursorX
+        val l = (x * cellWidth).toInt()
+        val top = y * cellHeight
+        val r = ceil((x + 2) * cellWidth).toInt()
+        @Suppress("DEPRECATION")
+        invalidate(l, top, r, top + cellHeight)
     }
 
     /** Shows the cursor and starts the blink again: after input and output, the cursor stays on for a moment. */
     private fun restartBlink() {
         removeCallbacks(blink)
-        if (!blinkOn) { blinkOn = true; invalidate() }
+        if (!blinkOn) { blinkOn = true; invalidateCursor() }
         val t = terminal ?: return
         // Reduced motion (animations off in the system settings): no blink.
-        val animations = android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
-        if ((t.cursorBlink || alwaysBlink) && t.cursorVisible && hasFocus() && isAttachedToWindow && animations) postDelayed(blink, BLINK_MS)
+        if ((t.cursorBlink || alwaysBlink) && t.cursorVisible && hasFocus() && isAttachedToWindow && animationsEnabled) postDelayed(blink, BLINK_MS)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        refreshAnimationsEnabled()
     }
 
     /** Back from the background: draw every row again (the cached drawings may be gone). */
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE) invalidateAll()
+        if (visibility == VISIBLE) {
+            refreshAnimationsEnabled()
+            invalidateAll()
+        }
     }
 
     override fun onDetachedFromWindow() {
@@ -251,6 +294,8 @@ class TermView(context: Context, private val client: Client) : View(context) {
     private var nodeKeys = arrayOfNulls<Any>(0)
     private var nodeVersions = LongArray(0)
     private var drawVersion = 0L
+    private var lastTopLine = Long.MIN_VALUE
+    private var lastWasAlt = false
 
     /** Drops all cached rows: after a change of font, colors or size. */
     fun invalidateAll() {
@@ -280,7 +325,44 @@ class TermView(context: Context, private val client: Client) : View(context) {
         drawnCellHeight = cellHeight
         if (useNodes && nodes.size != rows) {
             nodes = arrayOfNulls(rows); nodeKeys = arrayOfNulls(rows); nodeVersions = LongArray(rows)
+            lastTopLine = Long.MIN_VALUE
         }
+        val alt = t.isAlt
+        val topLine = t.scrolledRows - scrollRows
+        if (useNodes && !alt && !lastWasAlt && lastTopLine != Long.MIN_VALUE && topLine != lastTopLine) {
+            val delta = topLine - lastTopLine
+            if (delta in 1 until rows) {
+                val d = delta.toInt()
+                val tmp = arrayOfNulls<RenderNode>(d)
+                for (y in 0 until d) tmp[y] = nodes[y]
+                for (y in 0 until rows - d) {
+                    nodes[y] = nodes[y + d]
+                    nodeKeys[y] = nodeKeys[y + d]
+                    nodeVersions[y] = nodeVersions[y + d]
+                }
+                for (y in 0 until d) {
+                    nodes[rows - d + y] = tmp[y]
+                    nodeKeys[rows - d + y] = null
+                    nodeVersions[rows - d + y] = 0L
+                }
+            } else if (-delta in 1 until rows) {
+                val d = (-delta).toInt()
+                val tmp = arrayOfNulls<RenderNode>(d)
+                for (y in 0 until d) tmp[y] = nodes[rows - d + y]
+                for (y in rows - 1 downTo d) {
+                    nodes[y] = nodes[y - d]
+                    nodeKeys[y] = nodeKeys[y - d]
+                    nodeVersions[y] = nodeVersions[y - d]
+                }
+                for (y in 0 until d) {
+                    nodes[y] = tmp[y]
+                    nodeKeys[y] = null
+                    nodeVersions[y] = 0L
+                }
+            }
+        }
+        lastTopLine = topLine
+        lastWasAlt = alt
         for (y in 0 until rows) {
             val i = top + y
             if (i >= t.rows) break
@@ -444,8 +526,8 @@ class TermView(context: Context, private val client: Client) : View(context) {
                 }
                 c.drawPath(path, line)
             }
-            Style.UNDERLINE_DOTTED -> { line.pathEffect = DashPathEffect(floatArrayOf(sw, sw * 2), 0f); c.drawLine(l, under, r, under, line) }
-            Style.UNDERLINE_DASHED -> { line.pathEffect = DashPathEffect(floatArrayOf(sw * 4, sw * 3), 0f); c.drawLine(l, under, r, under, line) }
+            Style.UNDERLINE_DOTTED -> { line.pathEffect = dottedEffect; c.drawLine(l, under, r, under, line) }
+            Style.UNDERLINE_DASHED -> { line.pathEffect = dashedEffect; c.drawLine(l, under, r, under, line) }
         }
         line.pathEffect = null
         line.color = lineColor
@@ -453,19 +535,32 @@ class TermView(context: Context, private val client: Client) : View(context) {
         if (over) c.drawLine(l, py + sw, r, py + sw, line)
     }
 
+    private val linkBuf = StringBuilder(256)
+    private var linkCols = IntArray(513)
+
     /** Marks the cells of the row that are part of a URL. */
     private fun findLinks(row: Row, n: Int) {
         linkCells.fill(false, 0, n)
         if (row.link != null) for (x in 0 until n) if (row.linkAt(x) != 0) linkCells[x] = true
-        val sb = StringBuilder(n)
-        val col = IntArray(n + 1)
-        for (x in 0 until n) {
-            val cp = row.cp[x]
-            if (cp == Row.WIDE_TAIL) continue
-            col[sb.length] = x
-            sb.append(if (cp in 0x21..0x7E) cp.toChar() else ' ')
+        val cp = row.cp
+        var hasScheme = false
+        for (x in 0 until n - 2) {
+            if (cp[x] == ':'.code && cp[x + 1] == '/'.code && cp[x + 2] == '/'.code) {
+                hasScheme = true
+                break
+            }
         }
-        if (sb.indexOf("://") < 0) return
+        if (!hasScheme) return
+        val sb = linkBuf
+        sb.setLength(0)
+        if (linkCols.size <= n) linkCols = IntArray(n + 1)
+        val col = linkCols
+        for (x in 0 until n) {
+            val c = cp[x]
+            if (c == Row.WIDE_TAIL) continue
+            col[sb.length] = x
+            sb.append(if (c in 0x21..0x7E) c.toChar() else ' ')
+        }
         for (m in LINK.findAll(sb)) {
             if (m.range.last >= n) continue
             val first = col[m.range.first]

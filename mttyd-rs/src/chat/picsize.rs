@@ -3,13 +3,20 @@
 
 use super::items::Images;
 use super::pins::PIC;
+use crate::util::LockExt;
 use base64::Engine;
 use serde_json::{Map, Value, json};
+use std::collections::HashMap;
 use std::io::Read;
-use std::path::Path;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// The size stands in the first bytes; a JPEG can have a thumbnail and a colour profile before it.
 const HEAD: usize = 192 * 1024;
+
+type SizeCache = HashMap<PathBuf, (i64, i64, u64, Option<(u32, u32)>)>;
+static SIZE_CACHE: Mutex<Option<SizeCache>> = Mutex::new(None);
 
 /// Adds `sizes` (`{ src: [width, height] }`) to the chat message `m`: the picture items, the results and the replies.
 /// `images`: the transcript images of this read. A picture with no readable header is left out.
@@ -29,7 +36,7 @@ pub fn add(m: &mut Value, images: &Images, home: &Path, cwd: &Path) {
         };
         for src in srcs {
             if !sizes.contains_key(src)
-                && let Some((w, h)) = head(src, images, home, cwd).and_then(|b| size_of(&b))
+                && let Some((w, h)) = image_size(src, images, home, cwd)
             {
                 sizes.insert(src.to_string(), json!([w, h]));
             }
@@ -40,19 +47,41 @@ pub fn add(m: &mut Value, images: &Images, home: &Path, cwd: &Path) {
     }
 }
 
-fn head(src: &str, images: &Images, home: &Path, cwd: &Path) -> Option<Vec<u8>> {
+fn image_size(src: &str, images: &Images, home: &Path, cwd: &Path) -> Option<(u32, u32)> {
     if let Some(id) = src.strip_prefix("tx:") {
         let data = images.get(id)?.1.as_bytes();
         // 4 characters hold 3 bytes: a cut at a multiple of 4 decodes.
-        return base64::engine::general_purpose::STANDARD.decode(&data[..data.len().min(HEAD)]).ok();
+        let bytes = base64::engine::general_purpose::STANDARD.decode(&data[..data.len().min(HEAD)]).ok()?;
+        return size_of(&bytes);
     }
     let file = src.strip_prefix("~/").map_or_else(|| cwd.join(src), |r| home.join(r));
-    if !std::fs::metadata(&file).is_ok_and(|m| m.is_file()) {
+    let meta = std::fs::metadata(&file).ok()?;
+    if !meta.is_file() {
         return None; // a pipe would block the read
     }
+    let stamp = (meta.mtime(), meta.mtime_nsec(), meta.len());
+    {
+        let g = SIZE_CACHE.lock_ok();
+        if let Some(map) = g.as_ref() {
+            if let Some(&(mt, mn, len, res)) = map.get(&file) {
+                if (mt, mn, len) == stamp {
+                    return res;
+                }
+            }
+        }
+    }
     let mut out = Vec::new();
-    std::fs::File::open(&file).ok()?.take(HEAD as u64).read_to_end(&mut out).ok()?;
-    Some(out)
+    let res = std::fs::File::open(&file)
+        .ok()
+        .and_then(|f| f.take(HEAD as u64).read_to_end(&mut out).ok())
+        .and_then(|_| size_of(&out));
+    let mut g = SIZE_CACHE.lock_ok();
+    let map = g.get_or_insert_with(HashMap::new);
+    if map.len() >= 2048 {
+        map.clear();
+    }
+    map.insert(file, (stamp.0, stamp.1, stamp.2, res));
+    res
 }
 
 /// Width and height of a PNG, GIF, BMP, WebP or JPEG.

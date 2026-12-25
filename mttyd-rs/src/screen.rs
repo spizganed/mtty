@@ -15,6 +15,200 @@ fn hex(r: i64, g: i64, b: i64) -> String {
     format!("#{:02x}{:02x}{:02x}", r.clamp(0, 255), g.clamp(0, 255), b.clamp(0, 255))
 }
 
+#[derive(Copy, Clone, PartialEq, Eq, Default)]
+enum Color {
+    #[default]
+    None,
+    Indexed(i64),
+    Rgb(u8, u8, u8),
+}
+
+impl Color {
+    fn to_value(self) -> Option<Value> {
+        match self {
+            Color::None => None,
+            Color::Indexed(n) => Some(json!(n)),
+            Color::Rgb(r, g, b) => Some(Value::String(format!("#{r:02x}{g:02x}{b:02x}"))),
+        }
+    }
+}
+
+const FLAG_BOLD: u8 = 1 << 0;
+const FLAG_DIM: u8 = 1 << 1;
+const FLAG_ITALIC: u8 = 1 << 2;
+const FLAG_BLINK: u8 = 1 << 3;
+const FLAG_INVERSE: u8 = 1 << 4;
+const FLAG_HIDDEN: u8 = 1 << 5;
+const FLAG_STRIKE: u8 = 1 << 6;
+const FLAG_OVERLINE: u8 = 1 << 7;
+
+#[derive(Copy, Clone, PartialEq, Eq, Default)]
+struct FastStyle<'a> {
+    flags: u8,
+    underline: u8,
+    fg: Color,
+    bg: Color,
+    underline_color: Color,
+    link: Option<&'a str>,
+}
+
+impl<'a> FastStyle<'a> {
+    fn clear(&mut self) {
+        self.flags = 0;
+        self.underline = 0;
+        self.fg = Color::None;
+        self.bg = Color::None;
+        self.underline_color = Color::None;
+        self.link = None;
+    }
+
+    fn apply_params(&mut self, params: &[&str]) {
+        let fallback = ["0"];
+        let list = if params.is_empty() { &fallback[..] } else { params };
+        let num = |x: &str| x.parse::<i64>().unwrap_or(-1);
+        let mut i = 0;
+        while i < list.len() {
+            let mut sub = [-1i64; 6];
+            let mut sub_len = 0usize;
+            for part in list[i].split(':') {
+                if sub_len < sub.len() {
+                    sub[sub_len] = if part.is_empty() { -1 } else { num(part) };
+                }
+                sub_len += 1;
+            }
+            let code = sub[0].max(0);
+            let color = |i: &mut usize| -> Option<Color> {
+                if sub_len > 1 {
+                    return match sub[1] {
+                        5 if sub_len >= 3 => Some(Color::Indexed(sub[2])),
+                        2 if sub_len >= 6 => Some(Color::Rgb(sub[3].clamp(0, 255) as u8, sub[4].clamp(0, 255) as u8, sub[5].clamp(0, 255) as u8)),
+                        2 if sub_len >= 5 => Some(Color::Rgb(sub[2].clamp(0, 255) as u8, sub[3].clamp(0, 255) as u8, sub[4].clamp(0, 255) as u8)),
+                        _ => None,
+                    };
+                }
+                let at = |k: usize| list.get(*i + k).map(|x| num(x)).unwrap_or(-1);
+                match at(1) {
+                    5 => {
+                        let n = at(2);
+                        *i += 2;
+                        Some(Color::Indexed(n))
+                    }
+                    2 => {
+                        let c = Color::Rgb(at(2).clamp(0, 255) as u8, at(3).clamp(0, 255) as u8, at(4).clamp(0, 255) as u8);
+                        *i += 4;
+                        Some(c)
+                    }
+                    _ => None,
+                }
+            };
+            match code {
+                0 => self.clear(),
+                1 => self.flags |= FLAG_BOLD,
+                2 => self.flags |= FLAG_DIM,
+                3 => self.flags |= FLAG_ITALIC,
+                4 => {
+                    let kind = if sub_len > 1 { sub[1] } else { 1 };
+                    if kind == 0 {
+                        self.underline = 0;
+                    } else if (1..=5).contains(&kind) {
+                        self.underline = kind as u8;
+                    } else {
+                        self.underline = 1;
+                    }
+                }
+                5 | 6 => self.flags |= FLAG_BLINK,
+                7 => self.flags |= FLAG_INVERSE,
+                8 => self.flags |= FLAG_HIDDEN,
+                9 => self.flags |= FLAG_STRIKE,
+                21 => self.underline = 2,
+                22 => self.flags &= !(FLAG_BOLD | FLAG_DIM),
+                23 => self.flags &= !FLAG_ITALIC,
+                24 => self.underline = 0,
+                25 => self.flags &= !FLAG_BLINK,
+                27 => self.flags &= !FLAG_INVERSE,
+                28 => self.flags &= !FLAG_HIDDEN,
+                29 => self.flags &= !FLAG_STRIKE,
+                30..=37 => self.fg = Color::Indexed(code - 30),
+                38 => {
+                    if let Some(c) = color(&mut i) {
+                        self.fg = c;
+                    }
+                }
+                39 => self.fg = Color::None,
+                40..=47 => self.bg = Color::Indexed(code - 40),
+                48 => {
+                    if let Some(c) = color(&mut i) {
+                        self.bg = c;
+                    }
+                }
+                49 => self.bg = Color::None,
+                53 => self.flags |= FLAG_OVERLINE,
+                55 => self.flags &= !FLAG_OVERLINE,
+                58 => {
+                    if let Some(c) = color(&mut i) {
+                        self.underline_color = c;
+                    }
+                }
+                59 => self.underline_color = Color::None,
+                90..=97 => self.fg = Color::Indexed(code - 90 + 8),
+                100..=107 => self.bg = Color::Indexed(code - 100 + 8),
+                _ => {}
+            }
+            i += 1;
+        }
+    }
+
+    fn apply_sgr_str(&mut self, body: &str) {
+        if body.is_empty() {
+            self.clear();
+            return;
+        }
+        // Fast stack buffer for up to 16 semicolon-separated params (covers 99.9% of SGR codes).
+        let mut stack = [""; 16];
+        let mut count = 0usize;
+        let mut overflow: Option<Vec<&str>> = None;
+        for p in body.split(';') {
+            if let Some(v) = overflow.as_mut() {
+                v.push(p);
+            } else if count < stack.len() {
+                stack[count] = p;
+                count += 1;
+            } else {
+                let mut v = Vec::with_capacity(32);
+                v.extend_from_slice(&stack);
+                v.push(p);
+                overflow = Some(v);
+            }
+        }
+        match overflow {
+            Some(v) => self.apply_params(&v),
+            None => self.apply_params(&stack[..count]),
+        }
+    }
+
+    fn to_run_value(self, text: String) -> Value {
+        let mut o = Map::new();
+        o.insert("text".into(), Value::String(text));
+        if self.flags & FLAG_BOLD != 0 { o.insert("bold".into(), Value::Bool(true)); }
+        if self.flags & FLAG_DIM != 0 { o.insert("dim".into(), Value::Bool(true)); }
+        if self.flags & FLAG_ITALIC != 0 { o.insert("italic".into(), Value::Bool(true)); }
+        if self.underline != 0 {
+            const NAMES: [&str; 6] = ["", "single", "double", "curly", "dotted", "dashed"];
+            o.insert("underline".into(), Value::String(NAMES.get(self.underline as usize).copied().unwrap_or("single").into()));
+        }
+        if self.flags & FLAG_BLINK != 0 { o.insert("blink".into(), Value::Bool(true)); }
+        if self.flags & FLAG_INVERSE != 0 { o.insert("inverse".into(), Value::Bool(true)); }
+        if self.flags & FLAG_HIDDEN != 0 { o.insert("hidden".into(), Value::Bool(true)); }
+        if self.flags & FLAG_STRIKE != 0 { o.insert("strike".into(), Value::Bool(true)); }
+        if let Some(c) = self.fg.to_value() { o.insert("fg".into(), c); }
+        if let Some(c) = self.bg.to_value() { o.insert("bg".into(), c); }
+        if self.flags & FLAG_OVERLINE != 0 { o.insert("overline".into(), Value::Bool(true)); }
+        if let Some(c) = self.underline_color.to_value() { o.insert("underlineColor".into(), c); }
+        if let Some(url) = self.link { o.insert("link".into(), Value::String(url.into())); }
+        Value::Object(o)
+    }
+}
+
 /// Applies the SGR parameters to a style. The parameters keep ':' inside one parameter ("38:2::255:0:0", "4:3").
 pub fn apply_sgr(style: &Style, params: &[&str]) -> Style {
     let mut s = style.clone();
@@ -115,89 +309,96 @@ pub fn apply_sgr(style: &Style, params: &[&str]) -> Style {
 /// Parses styled text: one row for each line, each row a list of runs `{text, ...style}`. The style holds only what is
 /// not default. It carries over from one line to the next. OSC 8 links become a `link` field.
 pub fn parse_styled(text: &str) -> Vec<Vec<Value>> {
+    fn flush<'a>(buf: &mut String, runs: &mut Vec<(String, FastStyle<'a>)>, style: FastStyle<'a>) {
+        if buf.is_empty() {
+            return;
+        }
+        match runs.last_mut() {
+            Some(last) if last.1 == style => {
+                last.0.push_str(buf);
+                buf.clear();
+            }
+            _ => runs.push((std::mem::take(buf), style)),
+        }
+    }
     let mut rows = Vec::new();
-    let mut style = Style::new();
+    let mut style = FastStyle::default();
     let text = text.strip_suffix('\n').unwrap_or(text);
     for line in text.split('\n') {
-        let mut runs: Vec<(String, Style)> = Vec::new();
+        let mut runs: Vec<(String, FastStyle)> = Vec::new();
         let mut buf = String::new();
-        let flush = |buf: &mut String, runs: &mut Vec<(String, Style)>, style: &Style| {
-            if buf.is_empty() {
-                return;
-            }
-            match runs.last_mut() {
-                Some(last) if last.1 == *style => last.0.push_str(buf),
-                _ => runs.push((buf.clone(), style.clone())),
-            }
-            buf.clear();
-        };
-        let ch: Vec<char> = line.chars().collect();
+        let bytes = line.as_bytes();
         let mut i = 0;
-        while i < ch.len() {
-            if ch[i] != '\x1b' {
-                buf.push(ch[i]);
-                i += 1;
+        while i < bytes.len() {
+            if bytes[i] != 0x1b {
+                let start = i;
+                match bytes[i..].iter().position(|&b| b == 0x1b) {
+                    Some(off) => {
+                        buf.push_str(&line[start..start + off]);
+                        i = start + off;
+                    }
+                    None => {
+                        buf.push_str(&line[start..]);
+                        break;
+                    }
+                }
                 continue;
             }
-            match ch.get(i + 1) {
-                Some('[') => {
+            match bytes.get(i + 1) {
+                Some(b'[') => {
                     // CSI: only SGR (final 'm') matters; others are skipped.
                     let mut j = i + 2;
-                    while j < ch.len() && !('\x40'..='\x7e').contains(&ch[j]) {
+                    while j < bytes.len() && !(0x40..=0x7e).contains(&bytes[j]) {
                         j += 1;
                     }
-                    let body: String = ch[(i + 2).min(ch.len())..j.min(ch.len())].iter().collect();
-                    match ch.get(j) {
-                        Some('m') => {
-                            flush(&mut buf, &mut runs, &style);
-                            let params: Vec<&str> = if body.is_empty() { vec![] } else { body.split(';').collect() };
-                            style = apply_sgr(&style, &params);
+                    let body = &line[(i + 2).min(bytes.len())..j.min(bytes.len())];
+                    match bytes.get(j) {
+                        Some(b'm') => {
+                            flush(&mut buf, &mut runs, style);
+                            style.apply_sgr_str(body);
                         }
                         // Cursor forward: the PTY host writes a gap of empty cells this way, as spaces in the current style.
-                        Some('C') => buf.push_str(&" ".repeat(body.parse::<usize>().unwrap_or(1).clamp(1, 1000))),
+                        Some(b'C') => {
+                            let count = body.parse::<usize>().unwrap_or(1).clamp(1, 1000);
+                            buf.reserve(count);
+                            for _ in 0..count {
+                                buf.push(' ');
+                            }
+                        }
                         _ => {}
                     }
-                    i = j + 1;
+                    i = (j + 1).min(bytes.len());
                 }
-                Some(']') => {
+                Some(b']') => {
                     // OSC, to BEL or ST. OSC 8 sets or ends a link.
                     let mut j = i + 2;
-                    while j < ch.len() && ch[j] != '\x07' && !(ch[j] == '\x1b' && ch.get(j + 1) == Some(&'\\')) {
+                    while j < bytes.len() && bytes[j] != 0x07 && !(bytes[j] == 0x1b && bytes.get(j + 1) == Some(&b'\\')) {
                         j += 1;
                     }
-                    let body: String = ch[(i + 2).min(ch.len())..j.min(ch.len())].iter().collect();
+                    let body = &line[(i + 2).min(bytes.len())..j.min(bytes.len())];
                     if let Some(rest) = body.strip_prefix("8;") {
-                        flush(&mut buf, &mut runs, &style);
+                        flush(&mut buf, &mut runs, style);
                         let url = rest.split_once(';').map(|x| x.1).unwrap_or("");
-                        if url.is_empty() {
-                            style.remove("link");
-                        } else {
-                            style.insert("link".into(), json!(url));
-                        }
+                        style.link = if url.is_empty() { None } else { Some(url) };
                     }
-                    i = if ch.get(j) == Some(&'\x07') { j + 1 } else { j + 2 };
+                    i = (if bytes.get(j) == Some(&0x07) { j + 1 } else { j + 2 }).min(bytes.len());
                 }
                 _ => {
                     // Another escape: ESC, any intermediates (0x20 to 0x2F), the final char.
                     let mut j = i + 1;
-                    while j < ch.len() && (' '..='/').contains(&ch[j]) {
+                    while j < bytes.len() && (0x20..=0x2f).contains(&bytes[j]) {
                         j += 1;
                     }
-                    i = j + 1;
+                    j = (j + 1).min(bytes.len());
+                    while j < bytes.len() && !line.is_char_boundary(j) {
+                        j += 1;
+                    }
+                    i = j;
                 }
             }
         }
-        flush(&mut buf, &mut runs, &style);
-        rows.push(
-            runs.into_iter()
-                .map(|(t, st)| {
-                    let mut o = Map::new();
-                    o.insert("text".into(), json!(t));
-                    o.extend(st);
-                    Value::Object(o)
-                })
-                .collect(),
-        );
+        flush(&mut buf, &mut runs, style);
+        rows.push(runs.into_iter().map(|(t, st)| st.to_run_value(t)).collect());
     }
     rows
 }

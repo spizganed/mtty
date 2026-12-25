@@ -33,6 +33,8 @@ class FbRenderer(private val fb: FbClient) : GLSurfaceView.Renderer {
     private var texW = 0
     private var texH = 0
     private var program = 0
+    private var posLoc = -1
+    private var texLoc = -1
     private val quad = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
         // x, y, u, v. The first row of the screen file is the top: v = 0 at the top.
         put(floatArrayOf(-1f, -1f, 0f, 1f, 1f, -1f, 1f, 1f, -1f, 1f, 0f, 0f, 1f, 1f, 1f, 0f)).position(0)
@@ -44,6 +46,8 @@ class FbRenderer(private val fb: FbClient) : GLSurfaceView.Renderer {
             // The texture holds B G R X: swap blue and red. The X byte is not alpha: Xvfb leaves it 0.
             "precision mediump float; uniform sampler2D s; varying vec2 v; void main() { gl_FragColor = vec4(texture2D(s, v).bgr, 1.0); }",
         )
+        posLoc = GLES20.glGetAttribLocation(program, "p")
+        texLoc = GLES20.glGetAttribLocation(program, "t")
         // The old context is gone with its texture: the id is void, so glDeleteTextures must not run on it.
         tex = 0
         texW = 0; texH = 0
@@ -59,7 +63,7 @@ class FbRenderer(private val fb: FbClient) : GLSurfaceView.Renderer {
         GLES20.glClearColor((g shr 16 and 0xff) / 255f, (g shr 8 and 0xff) / 255f, (g and 0xff) / 255f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         val w = fb.width; val h = fb.height
-        if (w == 0 || fb.pixelsAt(0, 0) == null) return
+        if (w == 0 || !fb.hasPixels) return
         // A new texture takes the whole screen; after that, only the changed area.
         val fresh = texW != w || texH != h
         if (fresh) {
@@ -85,14 +89,12 @@ class FbRenderer(private val fb: FbClient) : GLSurfaceView.Renderer {
         if (d.width() <= 0f) return
         GLES20.glViewport(d.left.toInt(), (viewH - d.bottom).toInt(), d.width().toInt(), d.height().toInt())
         GLES20.glUseProgram(program)
-        val p = GLES20.glGetAttribLocation(program, "p")
-        val t = GLES20.glGetAttribLocation(program, "t")
         quad.position(0)
-        GLES20.glVertexAttribPointer(p, 2, GLES20.GL_FLOAT, false, 16, quad)
+        GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT, false, 16, quad)
         quad.position(2)
-        GLES20.glVertexAttribPointer(t, 2, GLES20.GL_FLOAT, false, 16, quad)
-        GLES20.glEnableVertexAttribArray(p)
-        GLES20.glEnableVertexAttribArray(t)
+        GLES20.glVertexAttribPointer(texLoc, 2, GLES20.GL_FLOAT, false, 16, quad)
+        GLES20.glEnableVertexAttribArray(posLoc)
+        GLES20.glEnableVertexAttribArray(texLoc)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
 

@@ -23,9 +23,11 @@ regex = { version = "1", default-features = false, features = ["std", "perf", "u
 rand = "0.9"
 subtle = "2"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std", "alloc"] }
+bytes = "1"
+mimalloc = { version = "0.1", default-features = false }
 
 [profile.release]
-opt-level = "s"
+opt-level = 3
 lto = true
 codegen-units = 1
 strip = true

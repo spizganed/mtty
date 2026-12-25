@@ -56,7 +56,7 @@ impl B {
                 let session = me.st(|s| s.session.clone()).unwrap_or_default();
                 for e in agy_task_ends(&session, &me.brain()) {
                     if e.id == "*" {
-                        let all: Vec<(String, Task)> = me.st(|s| s.bg.0.clone());
+                        let all: Vec<(String, Task)> = me.st(|s| s.bg.entries());
                         for (id, task) in all {
                             let at = e.at.unwrap_or(0);
                             if at == 0 || task.at == 0 || at + 1000 >= task.at { me.end_task(&id, &task, e.status, Some(&e)); }

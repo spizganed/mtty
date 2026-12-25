@@ -7,6 +7,7 @@
 mod attachments;
 mod feed;
 mod fifo;
+mod fsnotify;
 mod headless;
 mod items;
 mod kinds;

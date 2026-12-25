@@ -34,7 +34,29 @@ typedef struct {
   char* uri; size_t uri_cap;     // the URI that link_id reads
   int fs, fp, fn;                // finds CSI 22 t and CSI 23 t in the input (title stack)
   char* titles[10]; int ntitles;
+  size_t max_scrollback;
+  uint8_t* feed_buf; size_t feed_cap;
+  int palette_dirty;
 } H;
+
+static jclass g_string_cls = NULL;
+static jmethodID g_string_ctor = NULL;
+static jstring g_utf8 = NULL;
+
+static void init_string_cache(JNIEnv* e) {
+  if (g_string_cls) return;
+  jclass sc = (*e)->FindClass(e, "java/lang/String");
+  if (!sc) return;
+  jmethodID ctor = (*e)->GetMethodID(e, sc, "<init>", "([BLjava/lang/String;)V");
+  jstring cs = (*e)->NewStringUTF(e, "UTF-8");
+  if (ctor && cs) {
+    g_string_cls = (jclass)(*e)->NewGlobalRef(e, sc);
+    g_string_ctor = ctor;
+    g_utf8 = (jstring)(*e)->NewGlobalRef(e, cs);
+  }
+  (*e)->DeleteLocalRef(e, sc);
+  if (cs) (*e)->DeleteLocalRef(e, cs);
+}
 
 #define CELL_BYTES 24
 #define ROW_FLAG_WRAPPED 1
@@ -203,7 +225,9 @@ static void anchor_update(H* h) {
 static int title_stack_step(H* h, uint8_t b) {
   switch (h->fs) {
     case 0: if (b == 0x1b) h->fs = 1; return 0;
-    case 1: h->fs = b == '[' ? 2 : b == 0x1b ? 1 : 0; h->fp = 0; h->fn = 0; return 0;
+    case 1:
+      if (b == ']' || b == 'c') h->palette_dirty = 1;
+      h->fs = b == '[' ? 2 : b == 0x1b ? 1 : 0; h->fp = 0; h->fn = 0; return 0;
     default:
       if (b >= '0' && b <= '9') { if (!h->fn && h->fp < 1000) h->fp = h->fp * 10 + (b - '0'); return 0; }
       if (b == ';') { h->fn = 1; return 0; }
@@ -238,8 +262,11 @@ jlong J(nCreate)(JNIEnv* e, jclass k, jint cols, jint rows, jlong scrollback_lin
   H* h = calloc(1, sizeof *h);
   if (!h) return 0;
   if (ghostty_terminal_new(NULL, &h->term, (uint16_t)cols, (uint16_t)rows) != GHOSTTY_SUCCESS) { free(h); return 0; }
+  init_string_cache(e);
   ghostty_render_state_new(NULL, &h->st);
   h->rows = rows;
+  h->max_scrollback = (size_t)scrollback_lines;
+  h->palette_dirty = 1;
   (*e)->GetJavaVM(e, &h->vm);
   h->cb = (*e)->NewGlobalRef(e, cb);
   jclass c = (*e)->GetObjectClass(e, cb);
@@ -268,7 +295,7 @@ void J(nFree)(JNIEnv* e, jclass k, jlong hp) {
   for (int i = 0; i < h->nmarks; i++) ghostty_tracked_grid_ref_free(h->marks[i].ref);
   if (h->links) for (int i = 0; i < MAX_LINKS; i++) free(h->links[i].uri);
   for (int i = 0; i < h->ntitles; i++) free(h->titles[i]);
-  free(h->links); free(h->heads); free(h->uri);
+  free(h->links); free(h->heads); free(h->uri); free(h->feed_buf);
   ghostty_render_state_free(h->st);
   ghostty_terminal_free(h->term);
   (*e)->DeleteGlobalRef(e, h->cb);
@@ -277,31 +304,70 @@ void J(nFree)(JNIEnv* e, jclass k, jlong hp) {
 
 void J(nFeed)(JNIEnv* e, jclass k, jlong hp, jbyteArray data, jint off, jint len) {
   (void)k; H* h = (H*)(intptr_t)hp;
+  if (len <= 0) return;
+  if ((size_t)len > h->feed_cap) {
+    size_t cap = (size_t)len < 4096 ? 4096 : (size_t)len;
+    uint8_t* nb = realloc(h->feed_buf, cap);
+    if (!nb) return;
+    h->feed_buf = nb; h->feed_cap = cap;
+  }
   jbyte* p = (*e)->GetPrimitiveArrayCritical(e, data, NULL);
   if (!p) return;
   // Callbacks call back into Java: copy first, then release the array.
-  uint8_t* copy = malloc((size_t)len);
-  if (copy) memcpy(copy, p + off, (size_t)len);
+  memcpy(h->feed_buf, p + off, (size_t)len);
   (*e)->ReleasePrimitiveArrayCritical(e, data, p, JNI_ABORT);
-  if (!copy) return;
+  uint8_t* copy = h->feed_buf;
   h->env = e;
-  // The scroll count needs an anchor row that stays in the history. One write that scrolls more rows than the
-  // history keeps loses it, so a write has at most about 48 rows of scroll: 32 line feeds and 16 rows of bytes.
+  // The scroll count needs an anchor row that stays in the history. Flush before a write can push it out.
   uint16_t cols = 0; ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_COLS, &cols);
-  int from = 0, lf = 0;
-  size_t row_bytes = (size_t)(cols ? cols : 80) * 16;
-  for (int i = 0; i < len; i++) {
+  size_t chunk_rows = h->max_scrollback >= 8 ? h->max_scrollback / 2 : 32;
+  if (chunk_rows > 1000) chunk_rows = 1000;
+  size_t max_bytes = (size_t)(cols ? cols : 80) * chunk_rows;
+  int from = 0, i = 0;
+  size_t lf = 0;
+  while (i < len) {
+    if (h->fs == 0) {
+      uint8_t* esc = memchr(copy + i, 0x1b, (size_t)(len - i));
+      int next_esc = esc ? (int)(esc - copy) : len;
+      // Plain text [i, next_esc): skip at SIMD speed; only scan for newlines if this chunk could hit chunk_rows.
+      if ((size_t)(next_esc - from) < chunk_rows) {
+        i = next_esc;
+      } else {
+        while (i < next_esc) {
+          size_t rem_bytes = (size_t)(from) + max_bytes > (size_t)i ? (size_t)from + max_bytes - (size_t)i : 0;
+          int limit = (size_t)(next_esc - i) < rem_bytes ? next_esc : i + (int)rem_bytes;
+          uint8_t* nl = limit > i ? memchr(copy + i, '\n', (size_t)(limit - i)) : NULL;
+          if (nl) {
+            i = (int)(nl - copy) + 1;
+            lf++;
+            if (lf >= chunk_rows || (size_t)(i - from) >= max_bytes) {
+              ghostty_terminal_vt_write(h->term, copy + from, (size_t)(i - from));
+              anchor_update(h);
+              from = i; lf = 0;
+            }
+          } else {
+            i = limit;
+            if ((size_t)(i - from) >= max_bytes) {
+              ghostty_terminal_vt_write(h->term, copy + from, (size_t)(i - from));
+              anchor_update(h);
+              from = i; lf = 0;
+            }
+          }
+        }
+      }
+      if (i >= len) break;
+    }
     if (copy[i] == '\n') lf++;
-    int k = title_stack_step(h, copy[i]);
-    if (!k && lf < 32 && (size_t)(i + 1 - from) < row_bytes) continue;
-    ghostty_terminal_vt_write(h->term, copy + from, (size_t)(i + 1 - from));
+    int ts = title_stack_step(h, copy[i]);
+    i++;
+    if (!ts && lf < chunk_rows && (size_t)(i - from) < max_bytes) continue;
+    ghostty_terminal_vt_write(h->term, copy + from, (size_t)(i - from));
     anchor_update(h);
-    from = i + 1; lf = 0;
-    if (k) title_stack(h, k);
+    from = i; lf = 0;
+    if (ts) title_stack(h, ts);
   }
   if (from < len) { ghostty_terminal_vt_write(h->term, copy + from, (size_t)(len - from)); anchor_update(h); }
   h->env = NULL;
-  free(copy);
 }
 
 void J(nResize)(JNIEnv* e, jclass k, jlong hp, jint cols, jint rows) {
@@ -362,16 +428,27 @@ jint J(nReadRows)(JNIEnv* e, jclass k, jlong hp, jint tag, jint first, jint coun
       GhosttyGridRef cr = ref; cr.x = x;
       GhosttyCell cell = 0; ghostty_grid_ref_cell(&cr, &cell);
       GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
-      GhosttyStyle sty; ghostty_style_default(&sty);
-      ghostty_grid_ref_style(&cr, &sty);
       int ctag = 0; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CONTENT_TAG, &ctag);
       int32_t bg_override = -1;
       if (ctag == GHOSTTY_CELL_CONTENT_BG_COLOR_PALETTE) { uint8_t pi = 0; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_COLOR_PALETTE, &pi); bg_override = pi + 1; }
       else if (ctag == GHOSTTY_CELL_CONTENT_BG_COLOR_RGB) { GhosttyColorRgb rgb; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_COLOR_RGB, &rgb); bg_override = (1 << 24) | (rgb.r << 16) | (rgb.g << 8) | rgb.b; }
+      bool has_styling = false; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_HAS_STYLING, &has_styling);
+      int64_t packed_style = 0;
+      int32_t ul_color = 0;
+      if (has_styling) {
+        GhosttyStyle sty; ghostty_style_default(&sty);
+        ghostty_grid_ref_style(&cr, &sty);
+        packed_style = pack_style(&sty, -1, bg_override);
+        if ((sty.flags >> GHOSTTY_STYLE_UNDERLINE_SHIFT) & 7) ul_color = color_code(sty.underline_color);
+      } else if (bg_override >= 0) {
+        packed_style = ((int64_t)bg_override & 0x1FFFFFF) << 25;
+      }
       int32_t cp = 0, extra = 0;
       if (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL) cp = -1;
       else if (wide == GHOSTTY_CELL_WIDE_SPACER_HEAD) cp = 0;
-      else {
+      else if (ctag == GHOSTTY_CELL_CONTENT_CODEPOINT) {
+        uint32_t base = 0; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CODEPOINT, &base); cp = (int32_t)base;
+      } else if (ctag == GHOSTTY_CELL_CONTENT_CODEPOINT_GRAPHEME) {
         uint32_t g[16]; size_t n = 0;
         GhosttyResult gr = ghostty_grid_ref_graphemes(&cr, g, 16, &n);
         if (gr == GHOSTTY_OUT_OF_SPACE) { // more code points than g holds: the base character alone
@@ -385,9 +462,9 @@ jint J(nReadRows)(JNIEnv* e, jclass k, jlong hp, jint tag, jint first, jint coun
         }
       }
       bool has_link = false; ghostty_cell_get(cell, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &has_link);
-      put32(c, cp); put32(c + 4, extra); put64(c + 8, pack_style(&sty, -1, bg_override));
+      put32(c, cp); put32(c + 4, extra); put64(c + 8, packed_style);
       put32(c + 16, has_link ? link_id(h, &cr) : 0);
-      put32(c + 20, (sty.flags >> GHOSTTY_STYLE_UNDERLINE_SHIFT) & 7 ? color_code(sty.underline_color) : 0);
+      put32(c + 20, ul_color);
     }
   }
   put32(out + extras_at, xcount);
@@ -431,12 +508,14 @@ void J(nInfo)(JNIEnv* e, jclass k, jlong hp, jintArray arr) {
 
 // A Java string from bytes of a program, which need not be UTF-8: NewStringUTF aborts a debuggable app on a bad one.
 static jstring java_string(JNIEnv* e, const void* p, size_t n) {
+  init_string_cache(e);
+  if (!g_string_cls) return NULL;
   jbyteArray a = (*e)->NewByteArray(e, (jsize)n);
+  if (!a) return NULL;
   (*e)->SetByteArrayRegion(e, a, 0, (jsize)n, (const jbyte*)p);
-  jclass sc = (*e)->FindClass(e, "java/lang/String");
-  jmethodID ctor = (*e)->GetMethodID(e, sc, "<init>", "([BLjava/lang/String;)V");
-  jstring cs = (*e)->NewStringUTF(e, "UTF-8");
-  return (jstring)(*e)->NewObject(e, sc, ctor, a, cs);
+  jstring s = (jstring)(*e)->NewObject(e, g_string_cls, g_string_ctor, a, g_utf8);
+  (*e)->DeleteLocalRef(e, a);
+  return s;
 }
 
 static jstring string_of(JNIEnv* e, H* h, GhosttyTerminalData d) {
@@ -452,27 +531,36 @@ jlong J(nScrolled)(JNIEnv* e, jclass k, jlong hp) { (void)e; (void)k; return ((H
 
 // Fills out[259] with the colors that a program changed (OSC 4, 10, 11, 12): 0xFFRRGGBB, or -1 for a color that
 // is still the default. Indexes: 0 to 255 the palette, 256 foreground, 257 background, 258 cursor.
-void J(nPalette)(JNIEnv* e, jclass k, jlong hp, jintArray arr) {
+// Returns JNI_FALSE if no color-changing escape was seen since the last call.
+jboolean J(nPalette)(JNIEnv* e, jclass k, jlong hp, jintArray arr) {
   (void)k; H* h = (H*)(intptr_t)hp;
+  if (!h->palette_dirty) return JNI_FALSE;
+  h->palette_dirty = 0;
   GhosttyColorRgb cur[256], def[256]; jint o[259];
   ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE, cur);
   ghostty_terminal_get(h->term, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, def);
-  for (int i = 0; i < 256; i++)
-    o[i] = memcmp(&cur[i], &def[i], sizeof cur[i]) ? (jint)(0xFF000000u | (cur[i].r << 16) | (cur[i].g << 8) | cur[i].b) : -1;
+  if (!memcmp(cur, def, sizeof cur)) {
+    for (int i = 0; i < 256; i++) o[i] = -1;
+  } else {
+    for (int i = 0; i < 256; i++)
+      o[i] = memcmp(&cur[i], &def[i], sizeof cur[i]) ? (jint)(0xFF000000u | (cur[i].r << 16) | (cur[i].g << 8) | cur[i].b) : -1;
+  }
   GhosttyTerminalData ids[3] = { GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND, GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND, GHOSTTY_TERMINAL_DATA_COLOR_CURSOR };
+  GhosttyTerminalData dids[3] = { GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND_DEFAULT, GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND_DEFAULT, GHOSTTY_TERMINAL_DATA_COLOR_CURSOR_DEFAULT };
   for (int i = 0; i < 3; i++) {
-    GhosttyColorRgb c;
-    GhosttyColorRgb d;
-    GhosttyTerminalData dids[3] = { GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND_DEFAULT, GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND_DEFAULT, GHOSTTY_TERMINAL_DATA_COLOR_CURSOR_DEFAULT };
-    bool same = ghostty_terminal_get(h->term, dids[i], &d) == GHOSTTY_SUCCESS && ghostty_terminal_get(h->term, ids[i], &c) == GHOSTTY_SUCCESS && !memcmp(&c, &d, sizeof c);
-    o[256 + i] = !same && ghostty_terminal_get(h->term, ids[i], &c) == GHOSTTY_SUCCESS ? (jint)(0xFF000000u | (c.r << 16) | (c.g << 8) | c.b) : -1;
+    GhosttyColorRgb c, d;
+    bool has_c = ghostty_terminal_get(h->term, ids[i], &c) == GHOSTTY_SUCCESS;
+    bool same = has_c && ghostty_terminal_get(h->term, dids[i], &d) == GHOSTTY_SUCCESS && !memcmp(&c, &d, sizeof c);
+    o[256 + i] = (has_c && !same) ? (jint)(0xFF000000u | (c.r << 16) | (c.g << 8) | c.b) : -1;
   }
   (*e)->SetIntArrayRegion(e, arr, 0, 259, o);
+  return JNI_TRUE;
 }
 
 // Sets the default colors (the same layout as nPalette, 0xFFRRGGBB) and the size of a cell.
 void J(nSetDefaults)(JNIEnv* e, jclass k, jlong hp, jintArray arr) {
   (void)k; H* h = (H*)(intptr_t)hp; jint o[259];
+  h->palette_dirty = 1;
   (*e)->GetIntArrayRegion(e, arr, 0, 259, o);
   GhosttyColorRgb p[256];
   for (int i = 0; i < 256; i++) { p[i].r = (o[i] >> 16) & 255; p[i].g = (o[i] >> 8) & 255; p[i].b = o[i] & 255; }

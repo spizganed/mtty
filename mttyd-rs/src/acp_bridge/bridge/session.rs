@@ -244,7 +244,7 @@ impl B {
                 }
             };
             // The background tasks belong to the old chat, and its files are not read any more. `transcript` is still the old one.
-            for (id, task) in self.st(|s| s.bg.0.clone()) { self.end_task(&id, &task, "stopped", None); }
+            for (id, task) in self.st(|s| s.bg.entries()) { self.end_task(&id, &task, "stopped", None); }
             let new = jstr0(&r["sessionId"]);
             self.st(|s| { s.closed.retain(|c| *c != new); s.session = Some(new); s.sent = false; });
             r

@@ -109,9 +109,16 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
             if (!open && collapsed.isNotEmpty()) Text(collapsed, Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!open && pic != null) ToolThumb(pic, p)
             if (!open) editTexts(item)?.let { (a, b) ->
-                val d = remember(a, b) { DiffText.lineDiff(if (a.isEmpty()) emptyList() else DiffText.lines(a), DiffText.lines(b)) }
-                Text("+${d.count { it.k == '+' }}", style = UiTokens.footnote, color = p.green)
-                Text("−${d.count { it.k == '-' }}", style = UiTokens.footnote, color = error)
+                val counts by androidx.compose.runtime.produceState<Pair<Int, Int>?>(null, a, b) {
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        val d = DiffText.lineDiff(if (a.isEmpty()) emptyList() else DiffText.lines(a), DiffText.lines(b))
+                        d.count { it.k == '+' } to d.count { it.k == '-' }
+                    }
+                }
+                counts?.let { (added, removed) ->
+                    Text("+$added", style = UiTokens.footnote, color = p.green)
+                    Text("−$removed", style = UiTokens.footnote, color = error)
+                }
             }
             val monitorOrCron = isMonitorTool(item) || item.name == "CronCreate"
             var longRunning by remember(item.id, item.ts) {
@@ -369,30 +376,52 @@ internal fun editTexts(t: ChatItem.Tool): Pair<String, String>? = DiffText.editT
 /** Ours: the most lines that the diff of an edit card shows. */
 private const val EDIT_LINES = 60
 
-/** The change of an edit card: removed lines red, added lines green, with word marks. */
+private data class PreparedDiff(
+    val lines: List<DiffLine>,
+    val styled: List<androidx.compose.ui.text.AnnotatedString>,
+    val totalLines: Int,
+)
+
+/** The change of an edit card: removed lines red, added lines green, with word marks. Computed off the main thread. */
 @Composable
 private fun EditDiff(old: String, new: String, file: String) {
     val p = uiPaletteOf()
     val app = LocalAppColors.current
     val colors = syntaxColors()
+    val errorColor = MaterialTheme.colorScheme.error
     val ext = file.substringAfterLast('.', "").lowercase()
-    val lines = remember(old, new) { DiffText.lineDiff(if (old.isEmpty()) emptyList() else DiffText.lines(old), DiffText.lines(new)) }
-    val marks = remember(lines) { DiffText.hunkMarks(lines) }
+    val prepared by androidx.compose.runtime.produceState<PreparedDiff?>(null, old, new, ext, colors, p.green, errorColor) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val all = DiffText.lineDiff(if (old.isEmpty()) emptyList() else DiffText.lines(old), DiffText.lines(new))
+            val shown = all.take(EDIT_LINES)
+            val marks = DiffText.hunkMarks(all)
+            val addMark = p.green.copy(alpha = 0.35f)
+            val remMark = errorColor.copy(alpha = 0.35f)
+            val styled = shown.mapIndexed { i, l ->
+                val base = highlight(l.t, ext, colors)
+                val ms = marks[i]
+                if (ms.isNullOrEmpty()) base
+                else androidx.compose.ui.text.buildAnnotatedString {
+                    append(base)
+                    val bg = if (l.k == '+') addMark else remMark
+                    ms.forEach { r -> addStyle(androidx.compose.ui.text.SpanStyle(background = bg), r.first, minOf(r.last + 1, l.t.length)) }
+                }
+            }
+            PreparedDiff(shown, styled, all.size)
+        }
+    }
+    val diff = prepared ?: return
     val style = CodeStyle
     Column(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(UiTokens.fieldRadius))) {
-        lines.take(EDIT_LINES).forEachIndexed { i, l ->
+        diff.lines.forEachIndexed { i, l ->
             val ground = when (l.k) { '+' -> app.diffAdd; '-' -> app.diffRemove; else -> Color.Transparent }
-            val mark = if (l.k == '+') p.green.copy(alpha = 0.35f) else MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
-            val text = remember(l, colors) {
-                val base = highlight(l.t, ext, colors)
-                marks[i]?.let { ms -> androidx.compose.ui.text.buildAnnotatedString { append(base); ms.forEach { r -> addStyle(androidx.compose.ui.text.SpanStyle(background = mark), r.first, minOf(r.last + 1, l.t.length)) } } } ?: base
-            }
+            val text = diff.styled[i]
             Row(Modifier.fillMaxWidth().background(ground).padding(horizontal = 6.dp)) {
-                Text(if (l.k == ' ') " " else l.k.toString(), Modifier.width(14.dp), style = style, color = when (l.k) { '+' -> p.green; '-' -> MaterialTheme.colorScheme.error; else -> p.secondary })
+                Text(if (l.k == ' ') " " else l.k.toString(), Modifier.width(14.dp), style = style, color = when (l.k) { '+' -> p.green; '-' -> errorColor; else -> p.secondary })
                 Text(if (text.isEmpty()) androidx.compose.ui.text.AnnotatedString(" ") else text, style = style, color = p.label)
             }
         }
-        if (lines.size > EDIT_LINES) Text("${lines.size - EDIT_LINES} more lines", Modifier.padding(6.dp), style = UiTokens.caption1, color = p.secondary)
+        if (diff.totalLines > EDIT_LINES) Text("${diff.totalLines - EDIT_LINES} more lines", Modifier.padding(6.dp), style = UiTokens.caption1, color = p.secondary)
     }
 }
 

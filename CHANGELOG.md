@@ -4,6 +4,20 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
+## 3.4.0
+
+New
+- Unified New Chat and Chat layout: starting a new chat uses the same top bar and floating glass composer as an active chat, with compact folder, branch, and permission pills right above the box.
+- Redesigned left side menu: full-height OLED panel with a `+ New` button, search, compact horizontal shortcuts, tighter session list, and a clean icon footer.
+
+Better
+- Faster `fastroot` file I/O and process startup: 1-syscall `openat2` fast path, `NOFOLLOW`-first `stat`/`statx`, `tpidr_el0` hook-stack lookup on glibc, `-O3 -flto`, `CTR_EL0` cache-flush checks, and `<128 KB` library caching (up to 1.8× faster open/read, 1.4× faster stat).
+- Much smoother terminal bursts and scrolling: VSync PTY coalescing, dirty-row `libghostty` reads, SIMD escape scanning, and scroll-rotated `RenderNode` caching.
+- Much smoother long AI chat streaming: incremental sealed-block markdown, off-main syntax highlighting and diff computation, O(1) live-tail `ChatMerger`, and isolated chat list recomposition.
+- Faster `mttyd` daemon and lower idle battery: `mimalloc` allocator, `-O3` release build, `inotify` replacing 200 ms polling loops, zero-copy PTY frames with batched WebSocket flushes, ring-buffered `ptyhost`, and zero-fork bash integration and `mtty-fast`.
+- Faster cold start and subprocess launch: build-time `mttyd.tar` hash, streaming tar unpack, cached `/usr/lib` path lookup, lazy brand SVG parsing, and `FileObserver` service watching.
+- Lower Desktop GPU/CPU overhead: stopped 500 ms 60 Hz redraw spins, split cursor into its own overlay, cached GL attribute locations, and fixed O(N²) input slicing.
+
 ## 3.3.0
 
 New

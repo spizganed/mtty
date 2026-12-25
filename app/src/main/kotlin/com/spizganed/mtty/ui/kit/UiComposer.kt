@@ -31,7 +31,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -248,18 +247,9 @@ internal fun UiComposer(
                         }.semantics { contentDescription = if (stop) "Stop" else "Send" },
                     contentAlignment = Alignment.Center,
                 ) {
-                    val stopPulse = if (stop && !Motion.reduced()) {
-                        androidx.compose.animation.core.rememberInfiniteTransition(label = "stopPulse").animateFloat(
-                            0.86f, 1.0f,
-                            androidx.compose.animation.core.infiniteRepeatable(
-                                androidx.compose.animation.core.tween(650),
-                                androidx.compose.animation.core.RepeatMode.Reverse,
-                            ),
-                            label = "stopScale",
-                        )
-                    } else null
+                    // Static icon inside .glass(): avoids 120 Hz full-screen Haze re-blur while the agent works.
                     androidx.compose.animation.Crossfade(stop, animationSpec = UiMotion.fade(), label = "sendStop") { isStop ->
-                        if (isStop) Icon(Icons.Rounded.Stop, null, Modifier.size(20.dp).graphicsLayer { val s = stopPulse?.value ?: 1f; scaleX = s; scaleY = s }, tint = MaterialTheme.colorScheme.error)
+                        if (isStop) Icon(Icons.Rounded.Stop, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
                         else Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = p.accentText)
                     }
                 }
@@ -391,7 +381,7 @@ internal fun ComposerButton(label: String, onClick: () -> Unit, enabled: Boolean
 }
 
 /** The mark of a permission mode ([PERMISSION_MODES]) in the message box. */
-private fun modeIcon(mode: String) = when (mode) {
+internal fun modeIcon(mode: String) = when (mode) {
     "bypassPermissions" -> UiIcons.Free
     "acceptEdits" -> UiIcons.Pen
     "plan" -> UiIcons.Plan

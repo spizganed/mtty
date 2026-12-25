@@ -90,6 +90,47 @@ pub fn search_lines<'a>(lines: impl Iterator<Item = &'a str>, q: &str) -> Option
     first.map(|f| (f, count))
 }
 
+/// Streams the last `max_bytes` of `file` line-by-line looking for `q`, without loading the whole file into memory.
+/// Returns `Some((hit, whole))` where `whole` is true if the entire file was searched.
+pub fn search_file(file: &std::path::Path, max_bytes: u64, q: &str) -> Option<(Option<(String, usize)>, bool)> {
+    use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(file).ok()?;
+    let size = f.metadata().ok()?.len();
+    let from = size.saturating_sub(max_bytes);
+    f.seek(SeekFrom::Start(from)).ok()?;
+    let mut reader = BufReader::with_capacity(64 * 1024, f.take(max_bytes));
+    let low = json_inner(q).to_lowercase();
+    let ascii = low.is_ascii();
+    let (mut first, mut count) = (None, 0usize);
+    let mut buf = Vec::with_capacity(4096);
+    loop {
+        buf.clear();
+        let n = reader.read_until(b'\n', &mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        if buf.last() == Some(&b'\n') {
+            buf.pop();
+        }
+        if buf.is_empty() {
+            continue;
+        }
+        let hit = if ascii {
+            contains_ascii_ci(&buf, low.as_bytes())
+        } else {
+            String::from_utf8_lossy(&buf).to_lowercase().contains(&low)
+        };
+        if !hit {
+            continue;
+        }
+        let line = String::from_utf8_lossy(&buf);
+        let Some(s) = line_text(&line).and_then(|t| snippet(&t, q, 90)) else { continue };
+        count += 1;
+        first.get_or_insert(s);
+    }
+    Some((first.map(|f| (f, count)), from == 0))
+}
+
 /// `q` as it stands inside a JSON string.
 pub fn json_inner(q: &str) -> String {
     let s = serde_json::to_string(q).unwrap_or_default();

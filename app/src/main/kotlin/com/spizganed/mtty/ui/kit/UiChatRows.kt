@@ -181,6 +181,8 @@ internal fun UiChatRows(
     // The end of the chat is on screen: what this chat sent to the shade goes.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val prefs = remember(app) { app.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
+    val collapseThinking = rememberPref(prefs, COLLAPSE_THINKING) { it.getBoolean(COLLAPSE_THINKING, false) }
     LaunchedEffect(name, current, rows.size) {
         if (current && rows.isNotEmpty()) lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
             snapshotFlow { !list.canScrollForward }.collect { if (it) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Notify.seen(app, name) } }
@@ -245,6 +247,7 @@ internal fun UiChatRows(
                     item, p, mttyd, held = pendingApproval && item.key == lastTool, popped = popped, reaction = reactions[item.key], images = bubbleImages[item.key].orEmpty(),
                     queuedNow = queuedFor[item.key], canRewind = item is ChatItem.User && item.id in rewinds,
                     thinkingLive = busy && item.id == items.lastOrNull()?.id,
+                    collapseThinking = collapseThinking,
                 )
                 serviceSteps[item.key]?.let { ServiceStepActions(it) }
                 changes[item.key]?.let { UiTurnChanges(it, p) } }
@@ -333,7 +336,7 @@ private const val QUIET_S = 60L
 @Composable
 internal fun UiChatItem(
     item: ChatItem, p: UiTokens.Palette, mttyd: Mttyd, held: Boolean = false, popped: Boolean = false, reaction: String? = null, images: List<String> = emptyList(),
-    queuedNow: Queued? = null, thinkingLive: Boolean = false, canRewind: Boolean = false,
+    queuedNow: Queued? = null, thinkingLive: Boolean = false, canRewind: Boolean = false, collapseThinking: Boolean? = null,
 ) {
     CountRedraws("UiChatItem")
     when (item) {
@@ -411,18 +414,8 @@ internal fun UiChatItem(
                 is ReplyPart.Pictures -> Box(Modifier.popIn(popped)) { UiImageRow(part.srcs, mttyd, start = true) }
                 // Plain: the text gets the whole width. Bubble: as wide as its text (Settings, Look, Replies).
                 is ReplyPart.Text -> Box(Modifier.popIn(popped).then(if (AppTheme.replyStyle == ReplyStyle.Bubble) Modifier.clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp) else Modifier)) {
-                    // Inline code, file names and links take the accent,. The Glass theme keeps `primary` neutral for controls.
-                    // Remember the scheme: a new one on each recomposition rebuilt every reply on each key, keyboard frame and tool call.
-                    // One scheme while the theme and accent stay.
-                    val base = MaterialTheme.colorScheme
-                    val scheme = remember(base, p.accentText) { base.copy(primary = p.accentText) }
-                    // MaterialTheme sets the selection colours from `primary`: keep the neutral selection of the app theme.
-                    val selection = LocalTextSelectionColors.current
-                    MaterialTheme(colorScheme = scheme) {
-                        androidx.compose.runtime.CompositionLocalProvider(LocalTextSelectionColors provides selection) {
-                            SelectionContainer { Markdown(part.md, live = live && i == parts.lastIndex, selectable = false) }
-                        }
-                    }
+                    // Inline code, file names and links take p.accentText directly without a per-bubble MaterialTheme wrapper.
+                    SelectionContainer { Markdown(part.md, live = live && i == parts.lastIndex, selectable = false, codeColor = p.accentText) }
                 }
             } }
             // The copy button and the time, under a finished reply.
@@ -434,8 +427,10 @@ internal fun UiChatItem(
         // What the agent writes between tool calls: shown whole, as a response, in the grey of the agent bubble (dimmer text: it is not the answer).
         // With Settings, Look, Collapse thinking on, it folds into one row like a tool call.
         is ChatItem.Thinking -> {
-            val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
-            val fold = rememberPref(prefs, COLLAPSE_THINKING) { it.getBoolean(COLLAPSE_THINKING, false) }
+            val fold = collapseThinking ?: run {
+                val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
+                rememberPref(prefs, COLLAPSE_THINKING) { it.getBoolean(COLLAPSE_THINKING, false) }
+            }
             if (fold) Box(Modifier.popIn(popped)) { UiThinkingCapsule(item, thinkingLive || item.id == "live-think", p) }
             else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp)) {
                 // Trimmed: the thinking text can end in blank lines.

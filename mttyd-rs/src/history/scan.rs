@@ -160,26 +160,40 @@ pub fn scan_usage(env: &Env) -> (Days, Vec<Facets>) {
     let mut cache: Cache = std::fs::read(&cache_file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let mut next: BTreeMap<String, Entry> = BTreeMap::new();
     let mut agy_dirs: Option<HashMap<String, String>> = None;
+    let mut dirty = false;
     for f in usage_files(env) {
         let key = f.file.display().to_string();
         // v 2: the entry also has the facets (model, folder, hour); an older entry is read again from the start.
         let mut entry = match cache.files.remove(&key) {
             Some(e) if e.kind == f.kind && e.v == 2 && f.size >= e.offset => e,
-            _ => Entry { v: 2, kind: f.kind.to_string(), ..Default::default() },
+            _ => {
+                dirty = true;
+                Entry { v: 2, kind: f.kind.to_string(), ..Default::default() }
+            }
         };
         if f.kind == "agy" && entry.state.cwd.is_empty() {
             let id = f.file.ancestors().nth(3).and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            entry.state.cwd = agy_dirs.get_or_insert_with(|| agy_conversation_folders(env)).get(&id).cloned().unwrap_or_default();
+            let cwd = agy_dirs.get_or_insert_with(|| agy_conversation_folders(env)).get(&id).cloned().unwrap_or_default();
+            if !cwd.is_empty() {
+                entry.state.cwd = cwd;
+                dirty = true;
+            }
         }
         if f.size > entry.offset {
             let _ = read_new(&mut entry, &f, &f.agent);
+            dirty = true;
         }
         next.insert(key, entry);
     }
-    let _ = std::fs::create_dir_all(env.cache_dir());
+    if !cache.files.is_empty() {
+        dirty = true;
+    }
     let cache = Cache { files: next };
-    if let Ok(j) = serde_json::to_vec(&cache) {
-        let _ = crate::util::write_atomic(&cache_file, &j);
+    if dirty {
+        let _ = std::fs::create_dir_all(env.cache_dir());
+        if let Ok(j) = serde_json::to_vec(&cache) {
+            let _ = crate::util::write_atomic(&cache_file, &j);
+        }
     }
     // Hermes keeps the tokens and the cost of each session and model in its database (no row for each reply): one record each.
     let (mut hermes, mut hermes_facets) = (Days::new(), Facets::new());

@@ -60,6 +60,42 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
 
     /** The output that arrived during a selection (see [onSelectionEnd]). */
     private val held = java.io.ByteArrayOutputStream()
+    private class ByteQueue : java.io.ByteArrayOutputStream(8192) {
+        fun buffer(): ByteArray = buf
+        fun length(): Int = count
+    }
+    private val pendingLock = Any()
+    private var incoming = ByteQueue()
+    private var draining = ByteQueue()
+    private var frameScheduled = false
+    private val choreographer = android.view.Choreographer.getInstance()
+    private val frameCallback = android.view.Choreographer.FrameCallback {
+        val batch: ByteQueue
+        synchronized(pendingLock) {
+            frameScheduled = false
+            if (incoming.length() == 0) return@FrameCallback
+            batch = incoming
+            incoming = draining
+            draining = batch
+            incoming.reset()
+        }
+        val len = batch.length()
+        val buf = batch.buffer()
+        val t = terminal
+        if (view.hasSelection && t != null) {
+            held.write(buf, 0, len)
+            if (held.size() > HOLD_MAX_BYTES) view.clearSelection()
+        } else if (t != null) {
+            val t0 = if (TermPerf.enabled) System.nanoTime() else 0L
+            t.feed(buf, 0, len)
+            view.onScreenUpdated()
+            if (TermPerf.enabled) TermPerf.parse(System.nanoTime() - t0, len)
+        }
+        batch.reset()
+        if (batch.buffer().size > 256 * 1024) {
+            synchronized(pendingLock) { draining = ByteQueue() }
+        }
+    }
     private var name: String? = null
     private var attached: String? = null
     private val prefs = context.getSharedPreferences("mtty", Context.MODE_PRIVATE)
@@ -93,15 +129,14 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
         view.contentDescription = "Terminal"
         view.onScroll = { rows, history -> localScroll.value = rows to history }
         val feed: (ByteArray) -> Unit = { bytes ->
-            // While a selection shows, the text holds still: the output waits, and the selection end feeds it.
-            if (view.hasSelection && terminal != null) {
-                held.write(bytes)
-                if (held.size() > HOLD_MAX_BYTES) view.clearSelection()
-            } else terminal?.let {
-                val t0 = if (TermPerf.enabled) System.nanoTime() else 0
-                it.feed(bytes)
-                view.onScreenUpdated()
-                if (TermPerf.enabled) TermPerf.parse(System.nanoTime() - t0, bytes.size)
+            if (bytes.isNotEmpty()) {
+                val schedule: Boolean
+                synchronized(pendingLock) {
+                    incoming.write(bytes)
+                    schedule = !frameScheduled
+                    if (schedule) frameScheduled = true
+                }
+                if (schedule) choreographer.postFrameCallback(frameCallback)
             }
         }
         sink = feed
@@ -113,6 +148,8 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
     fun release() {
         if (mttyd.onBytes === sink) mttyd.onBytes = {}
         sink = null
+        choreographer.removeFrameCallback(frameCallback)
+        synchronized(pendingLock) { incoming.reset(); frameScheduled = false }
         (terminal as? GhosttyTerminal)?.close()
         terminal = null
         view.terminal = null
@@ -122,6 +159,8 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
     fun show(name: String) {
         this.name = name
         held.reset()
+        choreographer.removeFrameCallback(frameCallback)
+        synchronized(pendingLock) { incoming.reset(); frameScheduled = false }
         attached = null
         (terminal as? GhosttyTerminal)?.close()
         val cols = maxOf(view.columns, 2)

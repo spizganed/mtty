@@ -12,10 +12,27 @@ impl B {
 
     pub(super) fn append(&self, v: &Value) {
         use std::io::Write;
-        if let Some(p) = self.st(|s| s.transcript.clone()) {
-            // One write for the whole line: `writeln!` of a Value writes each piece of the JSON by itself.
-            let r = std::fs::OpenOptions::new().append(true).create(true).open(&p).and_then(|mut f| f.write_all(format!("{v}\n").as_bytes()));
-            if let Err(e) = r { (self.err)(&format!("transcript {}: {e}\n", p.display())); }
+        let line = format!("{v}\n");
+        let err = self.st(|s| {
+            let Some(p) = s.transcript.as_ref() else { return None };
+            let need_open = s.transcript_file.as_ref().is_none_or(|(opened, _)| opened != p);
+            if need_open {
+                match std::fs::OpenOptions::new().append(true).create(true).open(p) {
+                    Ok(f) => s.transcript_file = Some((p.clone(), f)),
+                    Err(e) => return Some(format!("transcript {}: {e}\n", p.display())),
+                }
+            }
+            if let Some((_, f)) = s.transcript_file.as_mut() {
+                if let Err(e) = f.write_all(line.as_bytes()) {
+                    let msg = format!("transcript {}: {e}\n", p.display());
+                    s.transcript_file = None;
+                    return Some(msg);
+                }
+            }
+            None
+        });
+        if let Some(msg) = err {
+            (self.err)(&msg);
         }
     }
 

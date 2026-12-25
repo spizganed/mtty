@@ -255,6 +255,9 @@ internal fun WorkingSpinner(size: Int = 18) {
  * The count also lives in [ChatMotionMemory] by [key] ("<session>:<row key>"): a row that scrolls off, or a chat that opens
  * again, goes on from what it showed and never types the text again from 0.
  */
+/** Interval between smoothReveal steps (~25 Hz instead of 120 Hz per-frame markdown re-parses). */
+private const val REVEAL_STEP_MS = 40L
+
 @Composable
 internal fun smoothReveal(key: String, text: String, live: Boolean): String {
     val still = Motion.reduced()
@@ -266,12 +269,20 @@ internal fun smoothReveal(key: String, text: String, live: Boolean): String {
         if (still) { shown.intValue = text.length; ChatMotionMemory.reveal(key, text.length); return@LaunchedEffect }
         var last = withFrameMillis { it }
         while (shown.intValue < text.length) {
+            delay(REVEAL_STEP_MS)
             val now = withFrameMillis { it }
-            val dt = (now - last).coerceIn(1L, 100L)
+            val dt = (now - last).coerceIn(1L, 120L)
             last = now
             val behind = text.length - shown.intValue
             val step = maxOf(Math.ceil(dt * Motion.REVEAL_CPS / 1000.0), Math.ceil(behind * dt.toDouble() / Motion.REVEAL_LAG)).toInt()
             var next = minOf(text.length, shown.intValue + step)
+            // Snap forward up to 8 chars to a whitespace boundary so chunks land cleanly on words.
+            if (next < text.length && !text[next].isWhitespace()) {
+                val limit = minOf(text.length, next + 8)
+                var ws = next
+                while (ws < limit && !text[ws].isWhitespace()) ws++
+                if (ws < limit) next = ws
+            }
             if (next < text.length && text[next - 1].isHighSurrogate()) next++ // never split an emoji
             shown.intValue = next
             ChatMotionMemory.reveal(key, next)
@@ -294,6 +305,7 @@ private fun fadeIn(text: AnnotatedString, color: Color): AnnotatedString {
     last[0] = text.length
     LaunchedEffect(text.length) {
         while (marks.isNotEmpty()) {
+            delay(32L)
             withFrameMillis { }
             now = SystemClock.uptimeMillis()
             marks.removeAll { now - it.at >= Motion.FADE_IN }
@@ -401,16 +413,25 @@ private fun summarizeSteps(raw: String?): String {
 // Markdown: the subset Claude Code writes. Code fences, headings, lists, quotes, rules, tables, and inline code,
 // bold, italic and links.
 
+@androidx.compose.runtime.Immutable
 internal sealed interface Block {
+    @androidx.compose.runtime.Immutable
     data class Code(val text: String, val lang: String) : Block
+    @androidx.compose.runtime.Immutable
     data class Heading(val level: Int, val text: String) : Block
     /** [done]: null for a plain item, else the box of a task ("- [x]"). */
+    @androidx.compose.runtime.Immutable
     data class Item(val marker: String, val indent: Int, val text: String, val done: Boolean? = null) : Block
+    @androidx.compose.runtime.Immutable
     data class Quote(val text: String) : Block
     /** [header] is null when the table has no separator row. [align]: of each column, from the separator ("---:" is the end). */
+    @androidx.compose.runtime.Immutable
     data class Table(val header: List<String>?, val rows: List<List<String>>, val align: List<TextAlign>) : Block
+    @androidx.compose.runtime.Immutable
     data class Para(val text: String) : Block
+    @androidx.compose.runtime.Immutable
     data class Picture(val alt: String, val src: String) : Block
+    @androidx.compose.runtime.Immutable
     data object Rule : Block
 }
 
@@ -534,39 +555,105 @@ private fun blocks(md: String): List<Block> {
     return out
 }
 
+/** Last char index right after a blank line outside any code fence; everything before it is sealed during streaming. */
+private fun lastSealedBoundary(md: String): Int {
+    var fence = 0
+    var pos = 0
+    var lastBlankEnd = 0
+    val len = md.length
+    while (pos < len) {
+        val nl = md.indexOf('\n', pos)
+        val lineEnd = if (nl < 0) len else nl
+        val nextPos = if (nl < 0) len else nl + 1
+        val t = md.substring(pos, lineEnd).trim()
+        if (fence > 0) {
+            if (closesFence(t, fence)) fence = 0
+        } else {
+            val f = fenceOf(t)
+            if (f > 0) fence = f
+            else if (t.isEmpty() && nextPos < len) lastBlankEnd = nextPos
+        }
+        pos = nextPos
+    }
+    return lastBlankEnd
+}
+
+@androidx.compose.runtime.Immutable
+private class BlockList(val items: List<Block>)
+
+private class IncrementalBlocks {
+    private var sealedPrefix = ""
+    private var sealed = BlockList(emptyList())
+    private var lastMd: String? = null
+    private var lastTail = BlockList(emptyList())
+
+    fun update(md: String): Pair<BlockList, BlockList> {
+        if (md == lastMd) return sealed to lastTail
+        val split = lastSealedBoundary(md)
+        if (split > sealedPrefix.length && md.startsWith(sealedPrefix)) {
+            val delta = md.substring(sealedPrefix.length, split)
+            sealed = BlockList(sealed.items + blocks(delta))
+            sealedPrefix = md.substring(0, split)
+        } else if (split < sealedPrefix.length || !md.startsWith(sealedPrefix)) {
+            sealedPrefix = if (split > 0) md.substring(0, split) else ""
+            sealed = BlockList(if (split > 0) blocks(sealedPrefix) else emptyList())
+        }
+        lastTail = BlockList(if (sealedPrefix.length < md.length) blocks(md.substring(sealedPrefix.length)) else emptyList())
+        lastMd = md
+        return sealed to lastTail
+    }
+}
+
 @Composable
-internal fun Markdown(md: String, live: Boolean = false, selectable: Boolean = true) {
+internal fun Markdown(
+    md: String,
+    live: Boolean = false,
+    selectable: Boolean = true,
+    codeColor: Color = MaterialTheme.colorScheme.primary,
+) {
     CountRedraws("Markdown")
     val color = MaterialTheme.colorScheme.onSurface
-    val parts = remember(md) { blocks(md) }
+    val cache = remember { IncrementalBlocks() }
+    val (sealed, tail) = if (live) cache.update(md) else remember(md) { BlockList(blocks(md)) to BlockList(emptyList()) }
     val wrap: @Composable (@Composable () -> Unit) -> Unit = { if (selectable) SelectionContainer { it() } else it() }
     wrap {
         Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-            for (b in parts) when (b) {
-                is Block.Code -> CodeBlock(b.text, b.lang)
-                is Block.Heading -> LinkText(
-                    inline(b.text), color = color, fontWeight = FontWeight.SemiBold,
-                    fontSize = if (b.level <= 2) TextSize.heading else TextSize.reading,
+            if (sealed.items.isNotEmpty()) MarkdownBlockList(sealed, color, codeColor, live = false)
+            if (tail.items.isNotEmpty()) MarkdownBlockList(tail, color, codeColor, live = live)
+        }
+    }
+}
+
+@Composable
+private fun MarkdownBlockList(parts: BlockList, color: Color, codeColor: Color, live: Boolean) {
+    val list = parts.items
+    for (i in list.indices) {
+        val b = list[i]
+        val isLiveTail = live && i == list.lastIndex
+        when (b) {
+            is Block.Code -> CodeBlock(b.text, b.lang, live = isLiveTail)
+            is Block.Heading -> LinkText(
+                inline(b.text, codeColor), color = color, fontWeight = FontWeight.SemiBold,
+                fontSize = if (b.level <= 2) TextSize.heading else TextSize.reading,
+            )
+            is Block.Item -> Row(Modifier.padding(start = (b.indent * 16).dp)) {
+                if (b.done != null) Icon(
+                    if (b.done) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank, if (b.done) "Done" else "Not done",
+                    Modifier.padding(top = Space.xxs, end = Space.xs).size(18.dp), tint = if (b.done) uiPaletteOf().green else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                is Block.Item -> Row(Modifier.padding(start = (b.indent * 16).dp)) {
-                    if (b.done != null) Icon(
-                        if (b.done) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank, if (b.done) "Done" else "Not done",
-                        Modifier.padding(top = Space.xxs, end = Space.xs).size(18.dp), tint = if (b.done) uiPaletteOf().green else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    else Text(if (b.marker[0].isDigit()) b.marker else "•", Modifier.width(22.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.reading)
-                    LinkText(if (live && b === parts.last()) fadeIn(inline(b.text), color) else inline(b.text), color = color, fontSize = TextSize.reading)
-                }
-                is Block.Quote -> LinkText(
-                    if (live && b === parts.last()) fadeIn(inline(b.text), MaterialTheme.colorScheme.onSurfaceVariant) else inline(b.text),
-                    uiPaletteOf().accent.let { bar -> Modifier.fillMaxWidth().drawBehind { drawRoundRect(bar, size = Size(3.dp.toPx(), size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx())) } }
-                        .padding(start = Space.md, top = Space.xxs, bottom = Space.xxs),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.reading,
-                )
-                is Block.Table -> TableBlock(b, color)
-                is Block.Para -> LinkText(if (live && b === parts.last()) fadeIn(inline(b.text), color) else inline(b.text), color = color, fontSize = TextSize.reading, lineHeight = 22.sp)
-                Block.Rule -> Box(Modifier.fillMaxWidth().height(0.5.dp).background(uiPaletteOf().separator))
-                is Block.Picture -> ChatImage(b.src, b.alt.ifBlank { b.src })
+                else Text(if (b.marker[0].isDigit()) b.marker else "•", Modifier.width(22.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.reading)
+                LinkText(if (isLiveTail) fadeIn(inline(b.text, codeColor), color) else inline(b.text, codeColor), color = color, fontSize = TextSize.reading)
             }
+            is Block.Quote -> LinkText(
+                if (isLiveTail) fadeIn(inline(b.text, codeColor), MaterialTheme.colorScheme.onSurfaceVariant) else inline(b.text, codeColor),
+                uiPaletteOf().accent.let { bar -> Modifier.fillMaxWidth().drawBehind { drawRoundRect(bar, size = Size(3.dp.toPx(), size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx())) } }
+                    .padding(start = Space.md, top = Space.xxs, bottom = Space.xxs),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.reading,
+            )
+            is Block.Table -> TableBlock(b, color, codeColor)
+            is Block.Para -> LinkText(if (isLiveTail) fadeIn(inline(b.text, codeColor), color) else inline(b.text, codeColor), color = color, fontSize = TextSize.reading, lineHeight = 22.sp)
+            Block.Rule -> Box(Modifier.fillMaxWidth().height(0.5.dp).background(uiPaletteOf().separator))
+            is Block.Picture -> ChatImage(b.src, b.alt.ifBlank { b.src })
         }
     }
 }
@@ -588,7 +675,7 @@ private fun tableMarkdown(t: Block.Table): String = buildList {
  * at full column width: its first column stays in place, and the cut edge fades, so it shows that there is more.
  */
 @Composable
-private fun TableBlock(t: Block.Table, color: Color) {
+private fun TableBlock(t: Block.Table, color: Color, codeColor: Color) {
     val rows = listOfNotNull(t.header) + t.rows
     val cols = rows.maxOf { it.size }.coerceAtLeast(1)
     val line = MaterialTheme.colorScheme.outlineVariant
@@ -617,7 +704,7 @@ private fun TableBlock(t: Block.Table, color: Color) {
                 content = {
                     rows.forEachIndexed { r, row ->
                         for (c in 0 until cols) LinkText(
-                            inline(row.getOrElse(c) { "" }),
+                            inline(row.getOrElse(c) { "" }, codeColor),
                             Modifier.padding(horizontal = Space.md, vertical = Space.sm),
                             color = color, fontSize = TextSize.small,
                             fontWeight = if (r == 0 && t.header != null) FontWeight.SemiBold else null,
@@ -733,16 +820,19 @@ private fun LinkText(
     textAlign: TextAlign? = null,
 ) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val currentText by androidx.compose.runtime.rememberUpdatedState(text)
     val view = LocalView.current
     Text(
         text,
-        modifier.pointerInput(text) {
+        modifier.pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
                 val l = layout ?: return@awaitEachGesture
-                val at = l.getOffsetForPosition(held.position).coerceAtMost(text.length - 1).coerceAtLeast(0)
-                val url = (text.getLinkAnnotations(at, at + 1).firstOrNull()?.item as? LinkAnnotation.Url)?.url
+                val t = currentText
+                if (t.isEmpty()) return@awaitEachGesture
+                val at = l.getOffsetForPosition(held.position).coerceAtMost(t.length - 1).coerceAtLeast(0)
+                val url = (t.getLinkAnnotations(at, at + 1).firstOrNull()?.item as? LinkAnnotation.Url)?.url
                     ?: return@awaitEachGesture
                 held.consume()
                 view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Link", url.removePrefix(FILE_SCHEME)))
@@ -799,8 +889,7 @@ internal fun linkTargetUri(target: String): String? = when {
 }
 
 @Composable
-private fun inline(text: String): AnnotatedString {
-    val code = MaterialTheme.colorScheme.primary
+private fun inline(text: String, code: Color = MaterialTheme.colorScheme.primary): AnnotatedString {
     return remember(text, code) { buildAnnotatedString { appendInline(text, code, TextLinkStyles(SpanStyle(color = code))) } }
 }
 
@@ -1052,7 +1141,7 @@ private fun saveImage(context: android.content.Context, bitmap: ImageBitmap, src
 }
 
 @Composable
-internal fun CodeBlock(code: String, lang: String) {
+internal fun CodeBlock(code: String, lang: String, live: Boolean = false) {
     Column(Modifier.fillMaxWidth().clip(Corners.medium).background(MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().padding(start = Space.md), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.foundation.text.selection.DisableSelection {
@@ -1061,8 +1150,19 @@ internal fun CodeBlock(code: String, lang: String) {
             CopyButton(code, "Copy code")
         }
         // Code colours by the fence name (```kotlin): Highlights for 17 languages, our scan for JSON and YAML.
+        // Never highlight synchronously on the main thread: render plain monospace while streaming, then highlight on Dispatchers.Default.
         val colors = syntaxColors()
-        val styledCode = remember(code, lang, colors) { highlight(code, lang.trim().lowercase(), colors) }
+        val styledCode by androidx.compose.runtime.produceState(
+            initialValue = AnnotatedString(code),
+            code, lang, colors, live,
+        ) {
+            if (live || lang.isBlank()) {
+                value = AnnotatedString(code)
+            } else {
+                if (value.text != code) value = AnnotatedString(code)
+                value = withContext(Dispatchers.Default) { highlight(code, lang.trim().lowercase(), colors) }
+            }
+        }
         Text(
             styledCode,
             Modifier.horizontalScroll(rememberScrollState()).padding(start = Space.md, end = Space.md, bottom = Space.md),

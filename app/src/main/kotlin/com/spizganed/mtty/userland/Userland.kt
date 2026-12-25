@@ -120,6 +120,7 @@ class Userland(internal val context: Context) {
 
     /** Makes [d] the system in use at the next start of the app. The caller stops everything and restarts the app. */
     fun use(d: Distro) {
+        invalidateLibCache(d)
         prefs.edit().putString("distro", d.name).commit()
     }
 
@@ -135,6 +136,7 @@ class Userland(internal val context: Context) {
         if (rm.waitFor() != 0 || root(d).exists()) return@withContext "Some files of ${d.label} could not be deleted" + (out.lineSequence().firstOrNull()?.let { ": $it" } ?: ".")
         for (i in 0..3 + MODULES.size) mark(d, i).delete() // steps 0..3, then one step for each module
         tarball(d).delete(); File(tarball(d).path + ".part").delete()
+        invalidateLibCache(d)
         null
     }
 
@@ -154,12 +156,30 @@ class Userland(internal val context: Context) {
     fun killTree(p: Process) {
         // The Android SDK has no Process.pid(): read the field of the libcore implementation (ProcessImpl.pid).
         val pid = runCatching { p.javaClass.getDeclaredField("pid").apply { isAccessible = true }.getInt(p) }.getOrNull()
-        fun children(parent: Int): List<Int> = runCatching {
-            val q = ProcessBuilder("/system/bin/pgrep", "-P", parent.toString()).start()
-            q.inputStream.bufferedReader().readLines().mapNotNull { it.trim().toIntOrNull() }.also { q.waitFor() }
-        }.getOrDefault(emptyList())
-        fun tree(parent: Int): List<Int> = children(parent).flatMap { listOf(it) + tree(it) }
-        val all = pid?.let { tree(it) }.orEmpty()
+        val all = if (pid != null) {
+            val children = HashMap<Int, ArrayList<Int>>()
+            File("/proc").list()?.forEach { name ->
+                val child = name.toIntOrNull() ?: return@forEach
+                val stat = runCatching { File("/proc/$name/stat").readText() }.getOrNull() ?: return@forEach
+                val rp = stat.lastIndexOf(')')
+                if (rp < 0 || rp + 2 >= stat.length) return@forEach
+                // After ") ": state (0), ppid (1)
+                val rest = stat.substring(rp + 2)
+                val sp1 = rest.indexOf(' ')
+                if (sp1 < 0) return@forEach
+                val sp2 = rest.indexOf(' ', sp1 + 1)
+                val ppid = (if (sp2 < 0) rest.substring(sp1 + 1) else rest.substring(sp1 + 1, sp2)).toIntOrNull() ?: return@forEach
+                children.getOrPut(ppid) { ArrayList() }.add(child)
+            }
+            val out = ArrayList<Int>()
+            val queue = ArrayDeque<Int>()
+            queue.add(pid)
+            while (queue.isNotEmpty()) {
+                val cur = queue.removeFirst()
+                children[cur]?.forEach { c -> out.add(c); queue.add(c) }
+            }
+            out
+        } else emptyList()
         p.destroyForcibly()
         all.forEach { runCatching { android.os.Process.killProcess(it) } }
     }
@@ -246,7 +266,8 @@ class Userland(internal val context: Context) {
     }
 
     /** Runs the install of [d]. Returns true when all steps are done. */
-    suspend fun install(d: Distro, modules: Set<String> = emptySet()): Boolean = installer.install(d, modules)
+    suspend fun install(d: Distro, modules: Set<String> = emptySet()): Boolean =
+        installer.install(d, modules).also { invalidateLibCache(d) }
 
     /** The script of a module, from the assets. */
     internal fun moduleScript(m: ModuleDef) = context.assets.open("modules/${m.id}.sh").bufferedReader().readText()
@@ -269,6 +290,7 @@ class Userland(internal val context: Context) {
                 line.substringAfterLast('\r').trim().takeIf { it.isNotEmpty() }?.let { last = it; logLine(it); onLine(it.take(120)) }
             }
             script.delete()
+            invalidateLibCache(d)
             if (p.waitFor() != 0) last.ifBlank { "The install failed." } + " (see the log)" else null
         }.getOrElse { it.message ?: it.toString() }
     }
@@ -358,6 +380,13 @@ class Userland(internal val context: Context) {
     private fun loader(d: Distro) = listOf("usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", "usr/lib/ld-linux-aarch64.so.1", "usr/lib64/ld-linux-aarch64.so.1")
         .firstOrNull { File(root(d), it).exists() }
 
+    /** Cached library search path per distro to avoid walking /usr/lib on every subprocess spawn. */
+    private val libPathCache = java.util.concurrent.ConcurrentHashMap<Distro, String>()
+
+    internal fun invalidateLibCache(d: Distro? = null) {
+        if (d == null) libPathCache.clear() else libPathCache.remove(d)
+    }
+
     /**
      * The command line that runs [cmd] in [d] under fastroot (packages/fastroot, packages/fastroot/docs/ARCHITECTURE.md).
      * [extra] are "host:guest" folders. Every system of [Distro] is glibc, so it has a loader.
@@ -369,11 +398,13 @@ class Userland(internal val context: Context) {
         // The shim starts after ld.so has found the libraries of a program, so an absolute RUNPATH such as /usr/lib/aarch64-linux-gnu/libproxy
         // is not translated: the folders with libraries of their own are in the search path (after the main folders: they never shadow).
         // The main library folder: usr/lib/aarch64-linux-gnu (Debian, Ubuntu) or usr/lib64 (Fedora).
-        val mains = listOf("usr/lib/aarch64-linux-gnu", "usr/lib64", "usr/lib").filter { File(r, it).isDirectory }.map { "$r/$it" }
-        val main = mains.firstOrNull() ?: error("${d.label} is broken: no usr/lib folder in ${r}. Install it again.")
-        val sub = File(main).listFiles { f -> f.isDirectory && f.list { _, n -> n.startsWith("lib") && ".so" in n }?.isNotEmpty() == true }
-            ?.map { it.path }?.sorted().orEmpty()
-        val lib = (mains + sub).joinToString(":")
+        val lib = libPathCache.getOrPut(d) {
+            val mains = listOf("usr/lib/aarch64-linux-gnu", "usr/lib64", "usr/lib").filter { File(r, it).isDirectory }.map { "$r/$it" }
+            val main = mains.firstOrNull() ?: error("${d.label} is broken: no usr/lib folder in ${r}. Install it again.")
+            val sub = File(main).listFiles { f -> f.isDirectory && f.list { _, n -> n.startsWith("lib") && ".so" in n }?.isNotEmpty() == true }
+                ?.map { it.path }?.sorted().orEmpty()
+            (mains + sub).joinToString(":")
+        }
         val shim = "$nld/libfastroot.so"
         val binds = listOf("/dev/shm=${files.canonicalPath}/shm", "/dev/fd=/proc/self/fd",
             "/dev/stdin=/proc/self/fd/0", "/dev/stdout=/proc/self/fd/1", "/dev/stderr=/proc/self/fd/2")
@@ -394,7 +425,7 @@ class Userland(internal val context: Context) {
      * the mode and the owner of the tarball. Files of later packages have their modes already: dpkg sets them. Then the
      * system is marked (Owners.modesFile), and fastroot checks the rights of fake users there. Returns the number of files.
      */
-    suspend fun fixModes(d: Distro): Int? = installer.fixModes(d)
+    suspend fun fixModes(d: Distro): Int? = installer.fixModes(d).also { invalidateLibCache(d) }
 
     // mttyd ----------------------------------------------------------------------------------------------------
 

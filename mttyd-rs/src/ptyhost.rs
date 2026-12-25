@@ -6,6 +6,7 @@
 
 use crate::util::LockExt;
 use anyhow::{Context, Result, anyhow, bail};
+use bytes::{Buf, Bytes, BytesMut};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 use std::os::unix::process::CommandExt;
@@ -46,41 +47,34 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// The largest payload the host may send in one frame.
 const MAX_FRAME: usize = 16 * 1024 * 1024;
 
-/// Splits a byte stream into frames. `push` adds a chunk; `next` gives each whole frame.
-/// `pos` marks the start of the unread bytes, so a frame costs no memmove; the buffer is compacted now and then.
+/// Splits a byte stream into frames. `push` adds a chunk; `next` gives each whole frame as zero-copy `Bytes`.
 #[derive(Default)]
 pub struct Reader {
-    buf: Vec<u8>,
-    pos: usize,
+    buf: BytesMut,
 }
 
 impl Reader {
     pub fn push(&mut self, chunk: &[u8]) {
         self.buf.extend_from_slice(chunk);
     }
+    pub fn buf_mut(&mut self) -> &mut BytesMut {
+        &mut self.buf
+    }
     /// The next whole frame, `None` when more bytes are needed, an error for a length above `MAX_FRAME`.
-    pub fn next(&mut self) -> std::io::Result<Option<(u8, Vec<u8>)>> {
-        let rest = &self.buf[self.pos..];
-        if rest.len() < 5 {
+    pub fn next(&mut self) -> std::io::Result<Option<(u8, Bytes)>> {
+        if self.buf.len() < 5 {
             return Ok(None);
         }
-        let n = u32::from_be_bytes([rest[1], rest[2], rest[3], rest[4]]) as usize;
+        let n = u32::from_be_bytes([self.buf[1], self.buf[2], self.buf[3], self.buf[4]]) as usize;
         if n > MAX_FRAME {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "ptyhost frame too large"));
         }
-        if rest.len() < 5 + n {
+        if self.buf.len() < 5 + n {
             return Ok(None);
         }
-        let kind = rest[0];
-        let payload = rest[5..5 + n].to_vec();
-        self.pos += 5 + n;
-        if self.pos == self.buf.len() {
-            self.buf.clear();
-            self.pos = 0;
-        } else if self.pos >= 64 * 1024 && self.pos * 2 >= self.buf.len() {
-            self.buf.drain(..self.pos);
-            self.pos = 0;
-        }
+        let kind = self.buf[0];
+        self.buf.advance(5);
+        let payload = self.buf.split_to(n).freeze();
         Ok(Some((kind, payload)))
     }
 }
@@ -94,9 +88,20 @@ pub fn parse_data(p: &[u8]) -> Option<(String, &[u8])> {
     Some((String::from_utf8_lossy(&p[1..1 + n]).into_owned(), &p[1 + n..]))
 }
 
+/// Zero-copy split of a `D` payload into `(id, bytes)`.
+pub fn parse_data_bytes(mut p: Bytes) -> Option<(String, Bytes)> {
+    let n = *p.first()? as usize;
+    if p.len() < 1 + n {
+        return None;
+    }
+    p.advance(1);
+    let id_bytes = p.split_to(n);
+    Some((String::from_utf8_lossy(&id_bytes).into_owned(), p))
+}
+
 /// What a connection gets from the host apart from answers.
 pub enum Incoming {
-    Data(String, Vec<u8>),
+    Data(String, Bytes),
     Event(Value),
     Closed,
 }
@@ -124,14 +129,15 @@ impl Conn {
         let dropped: Arc<std::sync::Mutex<HashSet<String>>> = Arc::default();
         let conn = Arc::new(Conn { writer: Mutex::new(wr), waiting: waiting.clone(), rid: AtomicU64::new(0), closed: closed.clone(), dropped: dropped.clone(), hello: Mutex::new(Value::Null) });
         tokio::spawn(async move {
-            let mut reader = Reader::default();
-            let mut buf = vec![0u8; 64 * 1024];
+            let mut reader = Reader { buf: BytesMut::with_capacity(64 * 1024) };
             'read: loop {
-                let n = match rd.read(&mut buf).await {
+                if reader.buf_mut().capacity() - reader.buf_mut().len() < 64 * 1024 {
+                    reader.buf_mut().reserve(64 * 1024);
+                }
+                match rd.read_buf(reader.buf_mut()).await {
                     Ok(0) | Err(_) => break,
-                    Ok(n) => n,
-                };
-                reader.push(&buf[..n]);
+                    Ok(_) => {}
+                }
                 loop {
                     let (kind, p) = match reader.next() {
                         Ok(Some(f)) => f,
@@ -139,8 +145,8 @@ impl Conn {
                         Err(_) => break 'read,
                     };
                     if kind == b'D' {
-                        if let Some((id, bytes)) = parse_data(&p) {
-                            let _ = tx.send(Incoming::Data(id, bytes.to_vec()));
+                        if let Some((id, bytes)) = parse_data_bytes(p) {
+                            let _ = tx.send(Incoming::Data(id, bytes));
                         }
                         continue;
                     }
@@ -333,12 +339,12 @@ mod tests {
         assert!(r.next().unwrap().is_none());
         r.push(&bytes[3..]);
         let (k, p) = r.next().unwrap().unwrap();
-        assert_eq!((k, p.as_slice()), (b'J', br#"{"op":"hello"}"#.as_slice()));
+        assert_eq!((k, p.as_ref()), (b'J', br#"{"op":"hello"}"#.as_slice()));
         let (k, p) = r.next().unwrap().unwrap();
         assert_eq!(k, b'D');
         assert_eq!(parse_data(&p).unwrap(), ("s1".to_string(), b"hi".as_slice()));
         assert!(r.next().unwrap().is_none());
-        assert_eq!((r.buf.len(), r.pos), (0, 0));
+        assert_eq!(r.buf.len(), 0);
     }
 
     #[test]
@@ -363,7 +369,7 @@ mod tests {
             n += 1;
         }
         assert_eq!(n, 200);
-        assert_eq!(r.pos, 0);
+        assert_eq!(r.buf.len(), 0);
     }
 
     #[tokio::test]

@@ -289,13 +289,50 @@ fun UiNewChat(
 
         val quick = presets.filter { pr -> projects.isEmpty() || pr.cwd == "/" || pr.cwd == "/sdcard" || choices.any { it.path == pr.cwd } }.take(HOME_QUICK)
         val ready = cwd != null && harness in chips && starting == null && uploading == 0 && !waitBranch
+        val sessions by mttyd.sessions.collectAsState()
+        val nav = LocalSessionNav.current
+        val pickedIcon = projects.firstOrNull { pr -> !other && (pr.path == project || pr.repos.any { it.path == project }) }?.icon
+        val folderLabel = when (cwd) {
+            "/" -> "Linux System"
+            "/sdcard" -> "Phone Storage"
+            "/root" -> "Home folder"
+            else -> folderName(cwd) ?: "Folder"
+        }
+        val folderIcon = when (cwd) {
+            "/" -> UiIcons.Terminal
+            "/sdcard" -> Icons.Rounded.PhoneAndroid
+            else -> UiIcons.Folder
+        }
+        val branchSuffix = branchPick?.takeIf { branches != null && it != branches.current }?.let { " · $it" }.orEmpty()
+        val modelLabel = choice.model?.let(::modelName)
+        val agentSummary = listOfNotNull(harnessLabel(harness), modelLabel).joinToString(" · ")
+        val brand = brandOfHarness(harness)
+        val supportsMode = harness == "claude" || harness == "antigravity" || harness == "opencode"
         Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding().windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Horizontal)).imePadding()) {
+            // Top bar matching UiSessionTop: menu button, clickable folder + agent/model header, quick terminal action.
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = MENU_TOP),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
             ) {
-                val sessions by mttyd.sessions.collectAsState()
                 UiMenuIconButton("Open menu", menuNews(sessions, null), onCancel)
+                Row(
+                    Modifier.weight(1f).pressScale(UiMotion.PRESS_CARD).heightIn(min = UiTokens.hit)
+                        .clip(RoundedCornerShape(UiTokens.buttonRadius))
+                        .clickable(role = Role.Button) { sheet = "folder" }
+                        .semantics { contentDescription = "Change folder: $folderLabel" }
+                        .padding(horizontal = Space.xs, vertical = Space.xxs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        UiSwapText(folderLabel + branchSuffix, UiTokens.headline, p.label)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                            brand?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.secondary, UiTokens.detailIcon) }
+                            if (pickedIcon != null) ProjectIcon(pickedIcon, UiTokens.detailIcon)
+                            UiSwapText(agentSummary, UiTokens.caption1, p.secondary, Modifier.weight(1f, fill = false))
+                        }
+                    }
+                }
+                if (nav != null) UiIconButton(UiIcons.Terminal, "New terminal", { nav.newShell() })
             }
             val fade = UiMotion.fade<Float>()
             val rise = UiMotion.settle<androidx.compose.ui.unit.IntOffset>()
@@ -308,98 +345,115 @@ fun UiNewChat(
             else androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) { val slot = maxHeight
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = slot).padding(horizontal = UiTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 // What waits for you or just happened comes first, then the open chats of the picked folder.
-                val sessions by mttyd.sessions.collectAsState()
                 val unread = unreadSessions()
                 val news = remember(sessions, unread, cwd) {
                     activeOrder(sessions, unread).filter { chatStatus(it, it.name in unread) != ChatStatus.Idle || (it.window != SHELL && inFolder(it.path, cwd)) }.take(HOME_CHATS)
                 }
                 val earlier = remember(sessions, history, cwd) { folderChats(sessions, history.orEmpty(), cwd) }
                 if (news.isNotEmpty()) {
-                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                         news.forEach { s -> androidx.compose.runtime.key(s.name) { OpenChatCard(s, chatStatus(s, s.name in unread)) { onOpen(s.name) } } }
                     }
-                    Spacer(Modifier.height(Space.xxl))
+                    Spacer(Modifier.height(Space.xl))
                 }
-                val brand = brandOfHarness(harness)
                 if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, p.accent, HOME_MARK) else LogoHead(HOME_MARK.value.toInt(), p.accent)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Space.sm))
                 Text(greeting, style = UiTokens.title2, color = p.label, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 // Nothing can start without an agent: say it, with the one thing to do.
                 if (noAgent) {
-                    val nav = LocalSessionNav.current
-                    Text("Install an agent first. It does the work.", Modifier.padding(top = 8.dp, bottom = UiTokens.margin), style = UiTokens.subhead, color = p.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text("Install an agent first. It does the work.", Modifier.padding(top = Space.sm, bottom = UiTokens.margin), style = UiTokens.subhead, color = p.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     nav?.settings?.let { go -> UiButton("Pick an Agent", icon = UiIcons.Helper, prominent = true) { go("Agents") } }
                 }
-                if (quick.isEmpty() && !noAgent) HOME_EXAMPLES.forEach { t ->
-                    Spacer(Modifier.height(8.dp))
-                    UiChip(t, false, null, null, modifier = Modifier.heightIn(min = UiTokens.hit)) { firstText = t }
-                }
-                if (quick.isNotEmpty() && !noAgent) {
-                    Spacer(Modifier.height(14.dp))
+                if (!noAgent && earlier.isNotEmpty()) {
+                    Spacer(Modifier.height(Space.lg))
                     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        earlier.forEach { e ->
+                            UiChip(e.title.ifBlank { "Chat" }.take(SESSION_TAB_MAX), false, brandOfHarness(e.harness), null, modifier = Modifier.heightIn(min = UiTokens.chip)) { onResume(e) }
+                        }
+                        Box(
+                            Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.chip).clip(Corners.pill)
+                                .clickable(role = Role.Button, onClick = onCancel).padding(horizontal = Space.md),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("All chats", style = UiTokens.footnote, color = p.accentText) }
+                    }
+                } else if (!noAgent && quick.isNotEmpty()) {
+                    Spacer(Modifier.height(Space.md))
+                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                         quick.forEach { pr ->
                             val what = pr.model?.let(::modelName) ?: harnessLabel(pr.harness)
                             val dirLabel = if (pr.cwd == "/sdcard") "Phone Storage" else folderName(pr.cwd) ?: "/"
-                            UiChip("$dirLabel · $what", false, brandOfHarness(pr.harness), null, modifier = Modifier.heightIn(min = UiTokens.hit)) { startPreset(pr) }
+                            UiChip("$dirLabel · $what", false, brandOfHarness(pr.harness), null, modifier = Modifier.heightIn(min = UiTokens.chip)) { startPreset(pr) }
+                        }
+                    }
+                } else if (!noAgent) {
+                    Spacer(Modifier.height(Space.md))
+                    HOME_EXAMPLES.forEach { t ->
+                        Spacer(Modifier.height(Space.sm))
+                        UiChip(t, false, null, null, modifier = Modifier.heightIn(min = UiTokens.chip)) { firstText = t }
+                    }
+                }
+            }
+            }
+            }
+            // Bottom controls matching UiChat: sleek selector pill strip above the floating glass composer.
+            val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+            Column(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = bottomBarHeight)
+                    .padding(horizontal = UiTokens.margin, vertical = Space.xs),
+                verticalArrangement = Arrangement.spacedBy(Space.xs),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HomePill(folderIcon, null, folderLabel, pickedIcon) { sheet = "folder" }
+                    if (branches != null && branches.list.size > 1) {
+                        HomePill(Icons.Rounded.AccountTree, null, branchPick ?: branches.current) { branchOpen = true }
+                    }
+                    if (supportsMode) {
+                        PERMISSION_MODES.firstOrNull { it.first == mode }?.second?.let { label ->
+                            HomePill(modeIcon(mode.orEmpty()), null, label) { sheet = "model" }
                         }
                     }
                 }
-                // Go on with a chat of the picked folder, in place of a new one. All chats are in the menu.
-                if (earlier.isNotEmpty() && !noAgent) {
-                    val now = System.currentTimeMillis()
-                    ChatsHeader("Earlier in ${folderName(cwd) ?: "/"}", quiet = true, end = {
-                        Box(Modifier.heightIn(min = UiTokens.hit).clip(Corners.pill).clickable(role = Role.Button, onClick = onCancel).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                            Text("All chats", style = UiTokens.footnote, color = p.accentText)
-                        }
-                    })
-                    earlier.forEach { e -> androidx.compose.runtime.key(e.id) { PastChatRow(e.harness, e.title, groupTime(e.modified, now)) { onResume(e) } } }
-                }
-            }
-            }
-            }
-            // The message box: the first message (it may stay empty), then the pills and Start.
-            val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
-            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = bottomBarHeight).padding(horizontal = UiTokens.margin, vertical = 6.dp).glass(RoundedCornerShape(UiTokens.composerRadius)).padding(COMPOSER_PAD)) {
-                UiReveal(firstFiles.isNotEmpty()) {
-                    Box(Modifier.padding(horizontal = UiTokens.gap, vertical = 6.dp)) { UiAttachmentChips(firstFiles.toList(), mttyd, null) { firstFiles.remove(it) } }
-                }
-                Box(
-                    Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                        .clickable(remember { MutableInteractionSource() }, null) { focusRequester.requestFocus() }
-                        .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 12.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (firstText.isEmpty()) Text("Ask an agent...", style = UiTokens.body, color = p.secondary, maxLines = 1)
-                    androidx.compose.foundation.text.BasicTextField(
-                        firstText, { firstText = it },
-                        Modifier.fillMaxWidth().focusRequester(focusRequester).semantics { contentDescription = "First message" },
-                        textStyle = UiTokens.body.copy(color = p.label), cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent), maxLines = 6,
-                    )
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
-                    UiAttachButton(pick, enabled = starting == null, busy = uploading > 0)
-                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val pickedIcon = projects.firstOrNull { pr -> !other && (pr.path == project || pr.repos.any { it.path == project }) }?.icon
-                        val folderLabel = when (cwd) {
-                            "/" -> "Linux System"
-                            "/sdcard" -> "Phone Storage"
-                            "/root" -> "Home folder"
-                            else -> folderName(cwd) ?: "Folder"
-                        }
-                        val folderIcon = when (cwd) {
-                            "/" -> UiIcons.Terminal
-                            "/sdcard" -> Icons.Rounded.PhoneAndroid
-                            else -> UiIcons.Folder
-                        }
-                        HomePill(folderIcon, null, folderLabel + branchPick?.takeIf { branches != null && it != branches.current }?.let { " · $it" }.orEmpty(), pickedIcon) { sheet = "folder" }
-                        ModelAgentPill(harness, choice.model?.let(::modelName) ?: harnessLabel(harness), choice.effort, "Change agent, model or effort", Modifier.weight(1f, fill = false), maxWidth = Dp.Infinity) { sheet = "model" }
+                Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(UiTokens.composerRadius)).padding(COMPOSER_PAD)) {
+                    UiReveal(firstFiles.isNotEmpty()) {
+                        Box(Modifier.padding(horizontal = UiTokens.gap, vertical = Space.xs)) { UiAttachmentChips(firstFiles.toList(), mttyd, null) { firstFiles.remove(it) } }
                     }
                     Box(
-                        Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(Corners.pill, accent = true, enabled = ready)
-                            .clickable(enabled = ready, role = Role.Button) { startPicked() }.semantics { contentDescription = "Start Chat" },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(20.dp), tint = if (ready) p.accentText else p.secondary) }
+                        Modifier.fillMaxWidth().heightIn(min = UiTokens.hit)
+                            .clickable(remember { MutableInteractionSource() }, null) { focusRequester.requestFocus() }
+                            .padding(start = Space.xs, end = Space.xs, top = Space.xs, bottom = Space.md),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (firstText.isEmpty()) Text("Ask an agent...", style = UiTokens.body, color = p.secondary, maxLines = 1)
+                        androidx.compose.foundation.text.BasicTextField(
+                            firstText, { firstText = it },
+                            Modifier.fillMaxWidth().focusRequester(focusRequester).semantics { contentDescription = "First message" },
+                            textStyle = UiTokens.body.copy(color = p.label), cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent), maxLines = 6,
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+                        UiAttachButton(pick, enabled = starting == null, busy = uploading > 0)
+                        if (supportsMode) {
+                            PERMISSION_MODES.firstOrNull { it.first == mode }?.second?.let { label ->
+                                ComposerButton("Permission mode: $label", { sheet = "model" }) {
+                                    Icon(modeIcon(mode.orEmpty()), null, Modifier.size(UiTokens.compactMark), tint = if (mode == "bypassPermissions") p.accent else p.secondary)
+                                }
+                            }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            ModelAgentPill(harness, modelLabel ?: harnessLabel(harness), choice.effort, "Change agent, model or effort", maxWidth = Dp.Infinity) { sheet = "model" }
+                        }
+                        Box(
+                            Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(Corners.pill, accent = true, enabled = ready)
+                                .clickable(enabled = ready, role = Role.Button) { startPicked() }.semantics { contentDescription = "Start Chat" },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(UiTokens.compactMark), tint = if (ready) p.accentText else p.secondary) }
+                    }
                 }
             }
         }
@@ -731,14 +785,14 @@ internal val GREET_RARE = listOf(
     "99 little bugs in the code...",
 )
 
-/** A pill in the message box of the New Chat home: an icon or a brand mark, and the pick. A tap opens its short picker. */
+/** A sleek selector pill above the composer of the New Chat screen: an icon or brand mark and the current pick. */
 @Composable
 private fun HomePill(icon: androidx.compose.ui.graphics.vector.ImageVector?, brand: String?, text: String, picture: String? = null, onClick: () -> Unit) {
     val p = uiPaletteOf()
     UiPickPill(text, trailing = null, leading = {
         if (brand != null && hasBrandIcon(brand)) BrandIcon(brand, p.label, UiTokens.pillIcon)
         else ProjectIcon(picture, UiTokens.pillIcon) { icon?.let { Icon(it, null, Modifier.size(UiTokens.pillIcon), tint = p.secondary) } }
-    }, height = UiTokens.composerButton, onClick = onClick)
+    }, height = UiTokens.chip, onClick = onClick)
 }
 
 /** Ours: the Quick Start chips and the folders of the home screen, and the size of its mark. */

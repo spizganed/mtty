@@ -41,9 +41,11 @@ class PipeAudio(private val fifo: File) {
             if (android.os.Build.VERSION.SDK_INT >= 30) runCatching { Os.fcntlInt(fd, F_SETPIPE_SZ, PIPE_BYTES) }
             val out = newTrack().also { track = it }
             val buf = ByteArray(CHUNK)
+            val poll = arrayOf(StructPollfd().apply { this.fd = fd; events = OsConstants.POLLIN.toShort() })
             var playing = false
             while (running) {
-                if (!hasData(fd, if (playing) SILENCE_MS else IDLE_POLL_MS)) {
+                poll[0].revents = 0
+                if (Os.poll(poll, if (playing) SILENCE_MS else IDLE_POLL_MS) <= 0) {
                     // No data: PulseAudio suspended the sink. The track stops too, so the phone's audio can sleep.
                     if (playing) { out.stop(); playing = false }
                     continue
@@ -59,9 +61,6 @@ class PipeAudio(private val fifo: File) {
             runCatching { Os.close(fd) }
         }
     }
-
-    private fun hasData(fd: FileDescriptor, ms: Int) =
-        Os.poll(arrayOf(StructPollfd().apply { this.fd = fd; events = OsConstants.POLLIN.toShort() }), ms) > 0
 
     private fun newTrack(): AudioTrack {
         val min = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT)

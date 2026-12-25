@@ -112,8 +112,9 @@ internal fun ChatList(
         }
     }
     LazyColumn(
-        modifier.fillMaxWidth(), contentPadding = PaddingValues(start = UiTokens.margin, end = UiTokens.margin, bottom = UiTokens.gap),
-        verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap),
+        modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = UiTokens.margin, end = UiTokens.margin, top = Space.xs, bottom = Space.md),
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         if (q.isEmpty()) item(key = "top") { top() }
         if (pinnedLive.size + pinnedEarlier.size > 0) item(key = "pinned") { ChatsHeader("Pinned") }
@@ -121,9 +122,9 @@ internal fun ChatList(
         items(pinnedEarlier, key = { "pin-${it.harness}:${it.id}" }) { e ->
             PastChatRow(e.harness, e.title, "${historyFolder(e.cwd)} · ${groupTime(e.modified, System.currentTimeMillis())}", uiItem(), pinned = true, onLongClick = { held = e }) { wake(e) }
         }
-        if (shown.isNotEmpty()) item(key = "open") { ChatsHeader("Open", shown.size) }
+        if (shown.isNotEmpty()) item(key = "open") { ChatsHeader("Active", shown.size) }
         items(shown, key = { "live-${it.name}" }) { row(it, false, uiItem()) }
-        if (sessions.isEmpty() && history?.isEmpty() == true && q.isEmpty()) item(key = "none") { UiNote("No chats yet. Start one below.") }
+        if (sessions.isEmpty() && history?.isEmpty() == true && q.isEmpty()) item(key = "none") { UiNote("No chats yet. Tap New above.") }
         historyItems(search, history, cq.text, limit, p, onMore = { limit += HISTORY_PAGE }, onResume = wake, onHold = { held = it }, pinned = pins, openHits = live.isNotEmpty(),
             all = all, onAll = { all = !all })
     }

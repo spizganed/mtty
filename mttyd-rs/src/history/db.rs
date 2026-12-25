@@ -49,6 +49,25 @@ pub fn with_own_db<T>(path: &Path, f: impl FnOnce(&Connection) -> rusqlite::Resu
 }
 
 /// The OpenCode 2.x table of chats is `session_v2`, older versions `session`.
+/// Cached per `(path, inode)` so callers polling every ~700 ms do not query `sqlite_master` repeatedly.
 pub fn oc_session_table(db: &Connection) -> &'static str {
+    static CACHE: Mutex<Option<HashMap<PathBuf, (u64, &'static str)>>> = Mutex::new(None);
+    if let Some(p) = db.path().filter(|s| !s.is_empty()) {
+        let path = PathBuf::from(p);
+        if let Ok(meta) = std::fs::metadata(&path) {
+            let ino = meta.ino();
+            {
+                let g = CACHE.lock_ok();
+                if let Some(&(cached_ino, tbl)) = g.as_ref().and_then(|m| m.get(&path)) {
+                    if cached_ino == ino {
+                        return tbl;
+                    }
+                }
+            }
+            let tbl = if db.query_row("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_v2'", [], |_| Ok(())).is_ok() { "session_v2" } else { "session" };
+            CACHE.lock_ok().get_or_insert_with(HashMap::new).insert(path, (ino, tbl));
+            return tbl;
+        }
+    }
     if db.query_row("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_v2'", [], |_| Ok(())).is_ok() { "session_v2" } else { "session" }
 }

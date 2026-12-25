@@ -13,6 +13,7 @@ import com.spizganed.mtty.platform.*
 import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -40,6 +41,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** [mode] is the permission mode of a chat-only window. [prompt] is its open permission card or question form, if any. */
+@Immutable
 data class Session(
     val name: String,
     val path: String,
@@ -83,6 +85,7 @@ data class Session(
 )
 
 /** The capability booleans of a session or an agent. A key that mttyd leaves out is false. */
+@Immutable
 data class Caps(private val on: Set<String>) {
     fun has(key: String) = key in on
     companion object {
@@ -91,6 +94,7 @@ data class Caps(private val on: Set<String>) {
 }
 
 /** A newer agent: [agent] is the id for agent-install, [have] the installed version. */
+@Immutable
 data class AgentUpdate(val agent: String, val name: String, val version: String, val have: String)
 
 /**
@@ -100,6 +104,7 @@ data class AgentUpdate(val agent: String, val name: String, val version: String,
  * with a summary instead of continuing in place. [coldTokens]: estimated prompt-cache tokens that will be cold at reset.
  * [accounts]: the other Claude Code accounts (empty for other agents).
  */
+@Immutable
 data class UsageLimit(
     val resetsAt: Long?,
     val accounts: List<LimitAccount>,
@@ -111,24 +116,30 @@ data class UsageLimit(
     val coldTokens: Long? = null,
 )
 /** Another Claude Code account: [used] is the last seen use in percent (null: never seen), [resetsAt] is set while it is at a limit. */
+@Immutable
 data class LimitAccount(val harness: String, val name: String, val signedIn: Boolean, val used: Int?, val resetsAt: Long?)
 
 /** [type] is the Notification type of Claude Code ("permission_prompt", "elicitation_dialog") or "dialog". */
+@Immutable
 data class Waiting(val type: String, val message: String)
 
 /** The Claude Code sign-in on the screen: the OAuth [url], and [code] when it waits for the pasted code. */
+@Immutable
 data class Login(
     val url: String?, val code: Boolean, val title: String? = null, val hint: String? = null, val shown: String? = null, val key: Boolean = false,
 )
 
 /** A choice on the agent screen: a permission, the folder trust, a question. [selected] is the highlighted option. */
+@Immutable
 data class Prompt(
     val question: String, val detail: String, val options: List<String>, val selected: Int,
     /** "permission": a tool asks to run (mttyd holds it in a hook). "form": the questions of Claude Code. Empty: a choice read from the screen. */
     val kind: String = "", val form: List<FormQuestion> = emptyList(),
     val id: String? = null, val agent: String? = null, val tool: String? = null, val reason: String? = null, val expiresAt: Long? = null,
 )
+@Immutable
 data class FormOption(val label: String, val description: String)
+@Immutable
 data class FormQuestion(val question: String, val header: String, val multi: Boolean, val options: List<FormOption>)
 
 /** [branch] is null when the folder is not a git repo. */
@@ -136,6 +147,7 @@ data class FormQuestion(val question: String, val header: String, val multi: Boo
  * A project of ~/projects. A group folder of repos (mttyd `repoGroup`) is one project: [path] is its main repo, [dir] the folder,
  * [repos] the other repos in it.
  */
+@Immutable
 data class Project(
     val name: String, val path: String, val branch: String?, val changed: Int, val saved: Boolean = false,
     val dir: String? = null, val repos: List<Project> = emptyList(),
@@ -144,11 +156,14 @@ data class Project(
 )
 
 /** The branches of the workspace at [path]: [current] is checked out, [dirty] means uncommitted changes. */
+@Immutable
 data class BranchInfo(val path: String, val current: String, val list: List<String>, val dirty: Boolean)
 
+@Immutable
 data class Repo(val name: String, val private: Boolean, val description: String)
 
 /** One entry of the chat view, from the Claude Code transcript (the Reader in docs/PLAN.md). */
+@Immutable
 sealed interface ChatItem {
     val id: String
 
@@ -160,18 +175,22 @@ sealed interface ChatItem {
      * [error] says why it failed. A transcript line has none of them.
      */
     /** [images]: the pictures of a message that has no transcript line yet (sent now, or queued). Its bubble shows them. */
+    @Immutable
     data class User(
         override val id: String, val text: String, val ts: Long? = null, override val key: String = id,
         val cid: String? = null, val send: Send? = null, val error: String? = null, val images: List<String> = emptyList(),
     ) : ChatItem
+    @Immutable
     data class Reply(override val id: String, val text: String, val ts: Long? = null, override val key: String = id,
         /** The pictures of [text] as they were when it came: the path in the text to the copy that mttyd keeps. */
         val pics: Map<String, String> = emptyMap()) : ChatItem
 
     /** The thinking of the model. The id "live-think" is the part that streams now; the transcript item replaces it ([mergeThinking]). */
+    @Immutable
     data class Thinking(override val id: String, val text: String, val ts: Long? = null, override val key: String = id) : ChatItem
 
     /** A turn that failed: the error text of the provider, for example a model that is no longer served. */
+    @Immutable
     data class Failure(override val id: String, val text: String, val ts: Long? = null) : ChatItem
 
     /**
@@ -180,15 +199,18 @@ sealed interface ChatItem {
      * [task]: a task notification of the agent (a background task ended, or a monitor saw an [event]); [status] says how a task
      * ended (completed, failed, killed, stopped), null for an event.
      */
+    @Immutable
     data class Notice(
         override val id: String, val text: String, val ts: Long? = null, val tool: String? = null,
         val task: Boolean = false, val event: String? = null, val status: String? = null,
     ) : ChatItem
 
     /** An image the user sent. [src] is an image source for [Mttyd.image]. */
+    @Immutable
     data class Image(override val id: String, val src: String, val ts: Long? = null) : ChatItem
 
     /** [result] is null while the tool runs. [input] holds the tool arguments as text. */
+    @Immutable
     data class Tool(
         override val id: String,
         val name: String,
@@ -215,12 +237,14 @@ sealed interface ChatItem {
 }
 
 /** One cross-harness delegate run of the attached session (mtty-delegate / MCP delegate). */
+@Immutable
 data class DelegateRun(
     val id: String, val harness: String, val role: String, val model: String?, val effort: String?,
     val done: Boolean, val error: String?, val startedAt: Long, val endedAt: Long?,
 )
 
 /** The steps of one subagent: its own chat. [done] is false while it works. [found] is false when mttyd has no steps for it. */
+@Immutable
 data class Subagent(
     val tool: String, val title: String, val found: Boolean, val done: Boolean, val items: List<ChatItem>,
     val stats: SubagentStats? = null, val harness: String? = null, val model: String? = null, val effort: String? = null, val delegateId: String? = null,
@@ -228,6 +252,7 @@ data class Subagent(
 )
 
 /** What mttyd knows of a subagent (null fields: no data). Times are epoch ms. [cacheTtl] is "5m" or "1h". */
+@Immutable
 data class SubagentStats(
     val model: String?, val contextUsed: Long?, val contextWindow: Long?, val cacheTtl: String?, val cacheAt: Long?,
     val turns: Int, val toolCalls: Int, val startedAt: Long?, val endedAt: Long?,
@@ -241,23 +266,29 @@ data class SubagentStats(
 }
 
 /** [percent] is 0 to 100. [resetsAt] is in epoch seconds. */
+@Immutable
 data class Limit(val percent: Float, val resetsAt: Long)
 
 /**
  * The plan limits of one account on the Usage page of all agents: [harness] ("claude", "claude_<id>", "codex"), [agent], its
  * [name], [signedIn], [stale] (the numbers are older than a live answer), [at] (ms of the numbers, 0: unknown) and the limits.
  */
+@Immutable
 data class AccountUsage(val harness: String, val agent: String, val name: String, val signedIn: Boolean, val stale: Boolean, val at: Long, val usage: Usage)
 
 /** A limit with its own window, such as the 30 days of the Codex free plan. */
+@Immutable
 data class Window(val label: String, val limit: Limit)
 
+@Immutable
 data class Context(val percent: Float, val used: Long, val size: Long)
 
 /** The prompt cache of Claude Code: warm until [expiresAt] (s since 1970). [ttl] is "5m" or "1h". [coldTokens] is what a cold cache caches again. */
+@Immutable
 data class Cache(val ttl: String, val expiresAt: Long, val hitRatio: Double?, val coldTokens: Long?)
 
 /** From the Claude Code status line JSON. A field is null when Claude Code does not report it. */
+@Immutable
 data class Usage(
     val fiveHour: Limit?,
     val sevenDay: Limit?,
@@ -277,6 +308,7 @@ data class Usage(
 }
 
 /** [group] and [note] are for the Settings list; an unusable model is on a route the harness cannot use. */
+@Immutable
 data class Model(val id: String, val name: String, val group: String = "", val note: String = "", val usable: Boolean = true, val efforts: List<String> = emptyList(), val hasEfforts: Boolean = false)
 
 
@@ -340,9 +372,11 @@ internal fun HistoryEntry.whenText() = if (external) OUTSIDE_LABEL else if (fail
  * The agent works: the chat shows a spinner. [detail]: why the agent waits, when it does: a request failed and goes again
  * ("Retry 2/10: No connection to the service · next try in 4 s").
  */
+@Immutable
 data class Working(val detail: String? = null)
 
 /** A message that waits for the running turn to end. mttyd sends it when the agent stops. [failed]: why it could not go in; it waits for the user. */
+@Immutable
 data class Queued(val id: String, val text: String, val cid: String? = null, val failed: String? = null, val files: List<String> = emptyList()) {
     /** The pictures that the message attaches: the bubble shows them while it waits. */
     val images: List<String> get() = (IMAGE_TAG.findAll(text).map { it.value.trim().removePrefix("@") } + files.filter { GLASS_IMAGE.containsMatchIn(it) }).distinct().toList()
@@ -383,16 +417,22 @@ private const val SETTLE_MS = 1500L
 internal var liveSeq = 0
 
 /** The models of one harness. [ready] is false while the harness has no login, for example no OpenCode Go key. */
+@Immutable
 data class Models(val list: List<Model>, val efforts: List<String>, val ready: Boolean, val info: String = "")
 
 /** A slash command for the chat box hints. */
+@Immutable
 data class Command(val name: String, val description: String)
 
 /** An image from mttyd: a transcript image ("tx:…") or an image file that a reply names. */
+@Immutable
 sealed interface Pic {
+    @Immutable
     data object Loading : Pic
     /** [full]: decoded for the viewer ([FULL_PX]), or as good as the file gets; else a smaller one for the chat ([PREVIEW_PX]). */
+    @Immutable
     data class Ready(val bitmap: ImageBitmap, val full: Boolean = true) : Pic
+    @Immutable
     data class Failed(val error: String) : Pic
 }
 
@@ -759,10 +799,46 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         closed = true
         shut = true
         main.removeCallbacks(retry)
+        main.removeCallbacks(flushWsChatRunnable)
+        synchronized(wsChatLock) { wsChatQueue.clear(); wsChatFlushPosted = false }
         ws?.close(1000, null)
         ws = null
         connected.value = false
         jobs.coroutineContext.cancelChildren()
+    }
+
+    /** Coalesces rapid streaming "chat" WS deltas over a 16 ms window before posting to the UI. */
+    private class PendingWsChat(val webSocket: WebSocket, val msg: JSONObject, val entries: List<ChatEntry>)
+    private val wsChatLock = Any()
+    private val wsChatQueue = ArrayList<PendingWsChat>()
+    private var wsChatFlushPosted = false
+    private val flushWsChatRunnable = Runnable { flushWsChat() }
+
+    private fun flushWsChat() {
+        val batch: List<PendingWsChat>
+        synchronized(wsChatLock) {
+            wsChatFlushPosted = false
+            if (wsChatQueue.isEmpty()) return
+            batch = ArrayList(wsChatQueue)
+            wsChatQueue.clear()
+        }
+        val entries = ArrayList<ChatEntry>()
+        var available: Boolean? = null
+        for (p in batch) {
+            if (p.webSocket !== ws) continue
+            val m = p.msg
+            if (m.has("session")) {
+                if (m.optString("session") != wanted.value) continue
+            } else if (settling != null) {
+                if (System.currentTimeMillis() < settleUntil) continue
+                settling = null
+            }
+            entries.addAll(p.entries)
+            if (m.has("available")) available = m.getBoolean("available")
+        }
+        if (entries.isEmpty() && available == null) return
+        runCatching { applyChat(entries, reset = false, available = available) }
+            .onFailure { Logs.e("Mttyd", "bad message chat", it) }
     }
 
     private fun connect() {
@@ -801,18 +877,22 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                 if (webSocket !== ws) return
                 // A text that is no JSON object must not end the link (an exception here makes OkHttp close the socket).
                 val m = runCatching { JSONObject(text) }.getOrElse { Logs.e("Mttyd", "bad json from mttyd", it); return }
-                // Decode images here, off the main thread.
+                // Offload Base64 + BitmapFactory decode to Dispatchers.Default so large images never stall OkHttp's reader thread.
                 if (m.optString("t") == "image") {
                     val src = picKey(m.optString("src"), m.text("session"))
                     if (m.optBoolean("unchanged")) return
                     val mtime = if (m.has("mtime") && !m.isNull("mtime")) m.getLong("mtime") else null
-                    val pic = try {
-                        if (m.has("data")) decode(src, m.getString("data")) else Pic.Failed(m.optString("error"))
-                    } catch (e: Exception) { Pic.Failed("not a readable image") } catch (e: OutOfMemoryError) { Pic.Failed("image too large") }
-                    val bytes = (pic as? Pic.Ready)?.bitmap?.asAndroidBitmap()?.allocationByteCount?.toLong() ?: 0L
-                    main.post {
-                        if (webSocket !== ws) return@post
-                        putPic(src, pic, bytes, mtime)
+                    val data = if (m.has("data")) m.getString("data") else null
+                    val err = if (data == null) m.optString("error") else ""
+                    jobs.launch(Dispatchers.Default) {
+                        val pic = try {
+                            if (data != null) decode(src, data) else Pic.Failed(err)
+                        } catch (e: Exception) { Pic.Failed("not a readable image") } catch (e: OutOfMemoryError) { Pic.Failed("image too large") }
+                        val bytes = (pic as? Pic.Ready)?.bitmap?.asAndroidBitmap()?.allocationByteCount?.toLong() ?: 0L
+                        main.post {
+                            if (webSocket !== ws) return@post
+                            putPic(src, pic, bytes, mtime)
+                        }
                     }
                 } else if (m.optString("t") == "run") {
                     // A cancel goes at once: the lane can be full of commands that run for long.
@@ -822,6 +902,21 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                 } else if (m.optString("t") == "svc") {
                     // A services command waits until the service really started or stopped: off the main thread.
                     jobs.launch(svcLane) { svc(m) }
+                } else if (m.optString("t") == "chat" && !m.optBoolean("reset")) {
+                    val entries = runCatching { keepSizes(m); chatEntries(m.getJSONArray("items")) }.getOrNull()
+                    if (entries != null) {
+                        val post = synchronized(wsChatLock) {
+                            wsChatQueue.add(PendingWsChat(webSocket, m, entries))
+                            if (!wsChatFlushPosted) { wsChatFlushPosted = true; true } else false
+                        }
+                        if (post) main.postDelayed(flushWsChatRunnable, 16L)
+                    } else {
+                        main.post {
+                            if (webSocket !== ws) return@post
+                            flushWsChat()
+                            runCatching { handle(m, null) }.onFailure { Logs.e("Mttyd", "bad message chat", it) }
+                        }
+                    }
                 } else {
                     // Heavy JSON payloads (chat items, sessions, projects, history, subagent, usage-history, models, repos) are
                     // decoded here on OkHttp's single WebSocket reader thread, off the main thread. This one thread reads messages
@@ -831,6 +926,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                     // A message with a missing field must not crash the app: log it and go on.
                     main.post {
                         if (webSocket !== ws) return@post
+                        flushWsChat()
                         runCatching { handle(m, decoded) }.onFailure { Logs.e("Mttyd", "bad message ${m.optString("t")}", it) }
                     }
                 }
@@ -1092,20 +1188,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                 // The WebSocket thread decodes the items ([decoded]); a test decodes them here.
                 val list = (decoded as? DecodedPayload.Chat)?.entries ?: chatEntries(m.getJSONArray("items"))
                 val reset = m.optBoolean("reset")
-                // A reset (a new transcript file) keeps the bubbles that the user sent and the transcript has not shown yet.
-                if (reset) wanted.value?.let { Timing.mark("switch:$it", "reset came (${list.size} items)") }
-                val mergeStart = System.nanoTime()
-                // One mutable list for the whole message, published once.
-                val merge = merger(if (reset) chat.value.filter { it is ChatItem.User && it.id.startsWith(PENDING) } else chat.value)
-                for (e in list) merge.merge(e, reset = reset)
-                takenBackText = merge.takenBack
-                val items = merge.items
-                if (BuildConfig.DEBUG && list.size > 20) android.util.Log.d("Perf", "chat merge: ${list.size} items in ${(System.nanoTime() - mergeStart) / 1_000_000} ms")
-                if (reset) resetIds = items.mapTo(HashSet()) { it.id }
-                chat.value = items
-                wanted.value?.let { w -> chatCache[w] = items.filterNot { it is ChatItem.User && it.id.startsWith(PENDING) } }
-                showQueued()
-                if (m.has("available")) chatAvailable.value = m.getBoolean("available")
+                applyChat(list, reset, if (m.has("available")) m.getBoolean("available") else null)
             }
             "wake" -> agentsBusy.value = m.optBoolean("busy", true)
             "taken-back" -> takenBack.value = m.getString("text")
@@ -1188,6 +1271,43 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     /** The row keys of the attached session ([rowKeys]). */
     private fun sessionKeys() = rowKeys.getOrPut(wanted.value.orEmpty()) { HashMap() }
 
+    /** Persistent merger for the attached session so streaming tokens do not rebuild 4 HashMaps across all N items. */
+    private var activeMerger: ChatMerger? = null
+    private var activeMergerSession: String? = null
+
+    private fun setChat(items: List<ChatItem>, keepMerger: Boolean = false) {
+        if (!keepMerger) activeMerger = null
+        chat.value = items
+    }
+
+    private fun applyChat(list: List<ChatEntry>, reset: Boolean, available: Boolean?) {
+        // A reset (a new transcript file) keeps the bubbles that the user sent and the transcript has not shown yet.
+        if (reset) wanted.value?.let { Timing.mark("switch:$it", "reset came (${list.size} items)") }
+        val mergeStart = System.nanoTime()
+        val w = wanted.value
+        val merge = if (!reset && activeMerger != null && activeMergerSession == w) {
+            activeMerger!!.also {
+                it.takenBack = takenBackText
+                it.marksSubagents = marksSubagents
+            }
+        } else {
+            val start = if (reset) chat.value.filter { it is ChatItem.User && it.id.startsWith(PENDING) } else chat.value
+            merger(start).also {
+                activeMerger = it
+                activeMergerSession = w
+            }
+        }
+        for (e in list) merge.merge(e, reset = reset)
+        takenBackText = merge.takenBack
+        val items = merge.items
+        if (BuildConfig.DEBUG && list.size > 20) android.util.Log.d("Perf", "chat merge: ${list.size} items in ${(System.nanoTime() - mergeStart) / 1_000_000} ms")
+        if (reset) resetIds = items.mapTo(HashSet()) { it.id }
+        setChat(items, keepMerger = true)
+        w?.let { chatCache[it] = items.filterNot { x -> x is ChatItem.User && x.id.startsWith(PENDING) } }
+        showQueued()
+        if (available != null) chatAvailable.value = available
+    }
+
     /** A merge of chat items into [start], with the state of this link. Set [takenBackText] from it after the merge. */
     private fun merger(start: List<ChatItem>) = ChatMerger(start, sessionKeys(), takenBackText, marksSubagents, ::queuedOf)
 
@@ -1261,7 +1381,8 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     fun attach(name: String) {
         // The chat and the usage on screen belong to the session before: drop them, so they do not show under the new one.
         if (wanted.value != name) {
-            chat.value = chatCache[name].orEmpty() + outbox.values.filter { it.session == name }.mapNotNull { it.bubble }; queue.value = emptyList(); usage.value = null; working.value = null; delegates.value = emptyList(); subagent.value = null
+            synchronized(wsChatLock) { wsChatQueue.clear() }
+            setChat(chatCache[name].orEmpty() + outbox.values.filter { it.session == name }.mapNotNull { it.bubble }); queue.value = emptyList(); usage.value = null; working.value = null; delegates.value = emptyList(); subagent.value = null
             showFirst(name)
             takenBackText = null // it belonged to the chat before
             settling = name; settleUntil = System.currentTimeMillis() + SETTLE_MS
@@ -1279,7 +1400,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     private fun showFirst(name: String) {
         val f = firstMessage?.takeIf { it.session == name } ?: return
         firstMessage = null
-        chat.value = chat.value + ChatItem.User("${PENDING}first", f.shown, System.currentTimeMillis(), send = Send.Sending, images = f.images)
+        setChat(chat.value + ChatItem.User("${PENDING}first", f.shown, System.currentTimeMillis(), send = Send.Sending, images = f.images))
     }
 
     /**
@@ -1299,7 +1420,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         takenBackText = null
         val cid = java.util.UUID.randomUUID().toString()
         val bubble = if (shown.isBlank() && images.isEmpty()) null else ChatItem.User("$PENDING$cid", shown, System.currentTimeMillis(), cid = cid, send = Send.Sending, images = images)
-        if (bubble != null) chat.value = chat.value + bubble
+        if (bubble != null) setChat(chat.value + bubble)
         pruneOutbox()
         outbox[cid] = Outgoing(text, files, wanted.value, bubble)
         deliver(cid)
@@ -1317,7 +1438,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
 
     /** The bubble of [cid] stays red and says that a tap cannot send it again. */
     private fun expire(cid: String) {
-        chat.value = chat.value.map { if (it is ChatItem.User && it.cid == cid) it.copy(send = Send.Failed, error = EXPIRED_ERROR) else it }
+        setChat(chat.value.map { if (it is ChatItem.User && it.cid == cid) it.copy(send = Send.Failed, error = EXPIRED_ERROR) else it })
     }
 
     /** Sends a failed message again, with its id: mttyd types it only once. */
@@ -1373,7 +1494,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         else outbox[cid]?.let { it.failedAt = if (send == Send.Failed) System.currentTimeMillis() else 0L; it.bubble = it.bubble?.copy(send = send, error = error) }
         var found = false
         val items = chat.value.map { if (it is ChatItem.User && it.cid == cid) { found = true; it.copy(send = send, error = error) } else it }
-        if (found) chat.value = items else if (send == Send.Failed) events.tryEmit(Event.Failed("Not sent: ${error ?: "unknown error"}"))
+        if (found) setChat(items) else if (send == Send.Failed) events.tryEmit(Event.Failed("Not sent: ${error ?: "unknown error"}"))
     }
 
     /** Moves a cancelled prompt out of the chat and back to the chat box: its bubble goes, a late line stays out. */
@@ -1381,7 +1502,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         takenBackText = text
         val list = chat.value.toMutableList()
         val i = list.indexOfLast { it is ChatItem.User && it.text.trim() == text.trim() }
-        if (i >= 0) { list.removeAt(i); chat.value = list }
+        if (i >= 0) { list.removeAt(i); setChat(list) }
     }
 
     /**
@@ -1419,7 +1540,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     private fun tookBack(q: Queued) {
         takenBackText = q.text
         q.cid?.let { outbox.remove(it) }
-        chat.value = chat.value.filterNot { it is ChatItem.User && ((q.cid != null && it.cid == q.cid) || it.id == "$QUEUED${q.id}") }
+        setChat(chat.value.filterNot { it is ChatItem.User && ((q.cid != null && it.cid == q.cid) || it.id == "$QUEUED${q.id}") })
         backToBox.tryEmit(q)
     }
 
@@ -1438,7 +1559,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         val shownQids = users.flatMap { listOf(it.id, it.key) }.filter { it.startsWith(QUEUED) }.map { it.removePrefix(QUEUED) }.toSet()
         val missing = q.filter { (it.cid == null || it.cid !in cids) && it.id !in shownQids }
         items = items + missing.map { ChatItem.User("$QUEUED${it.id}", shownText(it.words), null, images = it.images, send = if (it.failed != null) Send.Failed else null, error = it.failed) }
-        if (items != chat.value) chat.value = items
+        if (items != chat.value) setChat(items)
     }
 
     /** The queued message that the bubble [item] shows, or null. A bubble is the only mark of a queued message. */

@@ -44,11 +44,24 @@ private object Brands {
     /** Set by [App.onCreate]. */
     lateinit var context: Context
 
-    val all: Map<String, Brand> by lazy {
-        val json = JSONObject(context.assets.open("brands.json").bufferedReader().use { it.readText() })
-        val map = HashMap<String, Brand>()
-        for (name in json.keys()) {
-            val o = json.getJSONObject(name)
+    private val raw: JSONObject by lazy {
+        JSONObject(context.assets.open("brands.json").bufferedReader().use { it.readText() })
+    }
+
+    private val parsed = java.util.concurrent.ConcurrentHashMap<String, Brand>()
+
+    fun has(name: String): Boolean = raw.has(name)
+
+    fun color(name: String): Long? {
+        val o = raw.optJSONObject(name) ?: return null
+        return if (o.has("color")) o.getLong("color") else null
+    }
+
+    operator fun get(name: String?): Brand? {
+        if (name == null) return null
+        parsed[name]?.let { return it }
+        val o = raw.optJSONObject(name) ?: return null
+        return parsed.getOrPut(name) {
             val parser = PathParser().parsePathString(o.getString("path"))
             val evenOdd = o.optBoolean("evenOdd")
             // Compose's parser reads the compact arc flags of these paths ("0 00-1.4"); the Android one does not.
@@ -56,18 +69,17 @@ private object Brands {
             val androidPath = runCatching { parser.toPath().asAndroidPath() }.getOrNull()?.also {
                 it.fillType = if (evenOdd) android.graphics.Path.FillType.EVEN_ODD else android.graphics.Path.FillType.WINDING
             }
-            map[name] = Brand(parser.toNodes(), androidPath, if (o.has("color")) o.getLong("color") else null, evenOdd)
+            Brand(parser.toNodes(), androidPath, if (o.has("color")) o.getLong("color") else null, evenOdd)
         }
-        map
     }
 }
 
 /** Loads the marks of the app. Call once from [App]. */
 internal fun initBrands(context: Context) { Brands.context = context.applicationContext }
 
-private val cache = HashMap<String, ImageVector>()
+private val cache = java.util.concurrent.ConcurrentHashMap<String, ImageVector>()
 
-private fun vector(brand: String): ImageVector? = Brands.all[brand]?.let { b ->
+private fun vector(brand: String): ImageVector? = Brands[brand]?.let { b ->
     cache.getOrPut(brand) {
         ImageVector.Builder("brand-$brand", 24.dp, 24.dp, 24f, 24f)
             .addPath(b.nodes, fill = SolidColor(Color.Black), pathFillType = if (b.evenOdd) PathFillType.EvenOdd else PathFillType.NonZero)
@@ -76,7 +88,7 @@ private fun vector(brand: String): ImageVector? = Brands.all[brand]?.let { b ->
 }
 
 /** True when [brand] has a mark to draw. */
-fun hasBrandIcon(brand: String?) = brand != null && (brand in Brands.all || brand == "shell")
+fun hasBrandIcon(brand: String?) = brand != null && (Brands.has(brand) || brand == "shell")
 
 /**
  * The mark of a brand in its own colour. "shell" is the terminal symbol. [tint] is not used.
@@ -86,7 +98,7 @@ fun hasBrandIcon(brand: String?) = brand != null && (brand in Brands.all || bran
 fun BrandIcon(brand: String, tint: Color, size: Dp = 16.dp, useTint: Boolean = false) {
     // The shell and the white marks take the text colour, so they show on a light theme too.
     // [useTint]: the mark takes [tint], as the icons of the app do (links of the About screen).
-    val own = Brands.all[brand]?.color?.let { Color(it) }?.takeIf { it.luminance() < 0.8f }
+    val own = Brands.color(brand)?.let { Color(it) }?.takeIf { it.luminance() < 0.8f }
     val color = if (useTint) tint else own ?: MaterialTheme.colorScheme.onSurface
     val mark: @Composable (Dp) -> Unit = { s ->
         when (brand) {
@@ -151,8 +163,9 @@ fun brandBitmap(brand: String?, size: Int): android.graphics.Bitmap {
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     paint.color = 0xFF111111.toInt()
     canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
-    paint.color = (Brands.all[brand]?.color ?: 0xFFE8E8E8).toInt()
-    val path = Brands.all[brand]?.androidPath
+    val b = Brands[brand]
+    paint.color = (b?.color ?: 0xFFE8E8E8).toInt()
+    val path = b?.androidPath
     if (path != null) {
         canvas.save()
         canvas.translate(size * 0.22f, size * 0.22f)
@@ -210,9 +223,10 @@ fun projectBitmap(brand: String?, folder: String?, size: Int): android.graphics.
     paint.strokeWidth = size * 0.035f
     canvas.drawCircle(c, c, size * 0.31f, paint)
     paint.style = android.graphics.Paint.Style.FILL
-    val path = Brands.all[brand]?.androidPath
+    val b = Brands[brand]
+    val path = b?.androidPath
     if (path != null) {
-        paint.color = (Brands.all[brand]?.color ?: 0xFFE8E8E8).toInt()
+        paint.color = (b.color ?: 0xFFE8E8E8).toInt()
         val mark = size * 0.28f
         canvas.save()
         canvas.translate(c - mark / 2, c - mark / 2)

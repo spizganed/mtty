@@ -57,9 +57,24 @@ fn prune(keep: &str, old: Option<&Path>) {
 
 /// Installs the official node and looks for a newer one each week (`mark` holds the version in place). A failure is only logged; the next start tries again.
 pub fn ensure(mark: &Path) -> Result<Option<String>> {
+    use std::os::unix::fs::MetadataExt;
     // The system node tells whether it lacks the snapshot and runs on a CPU that nodejs.org builds for.
     // Not `node` of PATH: that is our own link, which has the snapshot.
-    if !Path::new(SYSTEM_NODE).exists() {
+    let Ok(sys_meta) = std::fs::metadata(SYSTEM_NODE) else {
+        return Ok(None);
+    };
+    let sys_stamp = format!("{}:{}:{}", sys_meta.mtime(), sys_meta.mtime_nsec(), sys_meta.len());
+    let mark_raw = std::fs::read_to_string(mark).ok();
+    let mut mark_lines = mark_raw.as_deref().map(str::lines);
+    let have = mark_lines
+        .as_mut()
+        .and_then(|it| it.next())
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty() && Path::new(&format!("{LIB}/{PREFIX}{v}")).join("bin/node").exists());
+    let have_stamp = mark_lines.and_then(|mut it| it.next()).map(str::trim);
+    let fresh = mark.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() < 7 * 86400);
+    // Fast path: if mark is fresh, /usr/bin/node (mtime, size) is unchanged, and our fast node exists, skip booting slow /usr/bin/node.
+    if fresh && have.is_some() && have_stamp == Some(sys_stamp.as_str()) {
         return Ok(None);
     }
     let probe = run(SYSTEM_NODE, &["-p", "process.config.variables.node_use_node_snapshot === false && ['arm64', 'x64'].includes(process.arch) ? process.versions.node.split('.')[0] + ' ' + process.arch : ''"])?;
@@ -68,16 +83,16 @@ pub fn ensure(mark: &Path) -> Result<Option<String>> {
         return Ok(None);
     }
     let (major, arch) = probe.split_once(' ').ok_or_else(|| anyhow!("bad node probe"))?;
-    let have = std::fs::read_to_string(mark).ok().map(|v| v.trim().to_string()).filter(|v| Path::new(&format!("{LIB}/{PREFIX}{v}")).join("bin/node").exists());
+    let mark_body = |v: &str| format!("{v}\n{sys_stamp}\n");
     // A system upgrade to another major does not wait for the week.
-    let fresh = mark.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() < 7 * 86400);
     if fresh && have.as_deref().is_some_and(|v| v.starts_with(&format!("v{major}."))) {
+        let _ = std::fs::write(mark, mark_body(have.as_deref().unwrap()));
         return Ok(None);
     }
     let index: Value = serde_json::from_str(&run("curl", &["-fsSL", "https://nodejs.org/dist/index.json"])?)?;
     let version = newest_of(&index, major).ok_or_else(|| anyhow!("no node {major} release on nodejs.org"))?;
     if have.as_deref() == Some(version.as_str()) {
-        std::fs::write(mark, &version)?; // the look counts for a week
+        std::fs::write(mark, mark_body(&version))?; // the look counts for a week
         return Ok(None);
     }
     let file = format!("node-{version}-linux-{arch}.tar.xz");
@@ -116,7 +131,7 @@ pub fn ensure(mark: &Path) -> Result<Option<String>> {
             let _ = std::fs::remove_file(&tmp_link);
             return Err(e.into());
         }
-        std::fs::write(mark, &version)?;
+        std::fs::write(mark, mark_body(&version))?;
         prune(&dir, old.as_deref());
         Ok(version)
     })();

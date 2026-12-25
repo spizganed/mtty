@@ -94,7 +94,9 @@ class FbClient(private val file: File?, private val buffer: android.hardware.Har
     override var shift by mutableStateOf(false)
 
     /** The pixels of the screen in [file], and where they start. */
-    private var pixels: MappedByteBuffer? = null
+    @Volatile private var pixels: MappedByteBuffer? = null
+    private var glView: ByteBuffer? = null
+    val hasPixels get() = pixels != null
     private var offset = 0
     private var stride = 0
     /** The shared screen buffer as a bitmap, when the server draws into [buffer]. Bytes B G R X: draw it with [SWAP]. */
@@ -247,7 +249,7 @@ class FbClient(private val file: File?, private val buffer: android.hardware.Har
 
     /** The mapped pixels from row [y], column [x]; null before the map. The renderer reads it on its own thread. */
     fun pixelsAt(x: Int, y: Int): java.nio.ByteBuffer? {
-        val src = pixels?.duplicate() ?: return null
+        val src = glView ?: pixels?.duplicate()?.also { glView = it } ?: return null
         src.position(offset + y * stride + x * 4)
         return src
     }

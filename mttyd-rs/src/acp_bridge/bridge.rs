@@ -79,31 +79,30 @@ fn err_of(e: impl std::fmt::Display) -> RpcErr {
     RpcErr { message: e.to_string(), code: None }
 }
 
-/// A map that keeps the order of insertion (a JavaScript Map).
-struct OMap<V>(Vec<(String, V)>);
+/// A map that keeps the order of insertion (a JavaScript Map), backed by `IndexMap` for O(1) lookups.
+struct OMap<V>(indexmap::IndexMap<String, V>);
 
 impl<V> Default for OMap<V> {
     fn default() -> Self {
-        OMap(Vec::new())
+        OMap(indexmap::IndexMap::new())
     }
 }
 
 impl<V> OMap<V> {
     fn get(&self, k: &str) -> Option<&V> {
-        self.0.iter().find(|(x, _)| x == k).map(|(_, v)| v)
+        self.0.get(k)
+    }
+    fn get_mut(&mut self, k: &str) -> Option<&mut V> {
+        self.0.get_mut(k)
     }
     fn has(&self, k: &str) -> bool {
-        self.get(k).is_some()
+        self.0.contains_key(k)
     }
     fn insert(&mut self, k: String, v: V) {
-        match self.0.iter_mut().find(|(x, _)| *x == k) {
-            Some(e) => e.1 = v,
-            None => self.0.push((k, v)),
-        }
+        self.0.insert(k, v);
     }
     fn remove(&mut self, k: &str) -> Option<V> {
-        let i = self.0.iter().position(|(x, _)| x == k)?;
-        Some(self.0.remove(i).1)
+        self.0.shift_remove(k)
     }
     fn len(&self) -> usize {
         self.0.len()
@@ -112,7 +111,13 @@ impl<V> OMap<V> {
         self.0.clear();
     }
     fn keys(&self) -> Vec<String> {
-        self.0.iter().map(|(k, _)| k.clone()).collect()
+        self.0.keys().cloned().collect()
+    }
+}
+
+impl<V: Clone> OMap<V> {
+    fn entries(&self) -> Vec<(String, V)> {
+        self.0.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
     }
 }
 
@@ -146,6 +151,7 @@ struct S {
     /// The session has its model, transcript and mode: messages can go to the agent. Until then they wait in the backlog.
     ready: bool,
     transcript: Option<PathBuf>,
+    transcript_file: Option<(PathBuf, std::fs::File)>,
     model: Option<String>,
     models: Vec<Value>,
     bypass: bool,
@@ -172,6 +178,7 @@ struct S {
     plan_id: String,
     plan_shown: HashSet<String>,
     idle_gen: u64,
+    idle_task: Option<JoinHandle<()>>,
     auth_methods: Vec<Value>,
     caps: Caps,
     authing: bool,

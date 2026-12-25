@@ -1,3 +1,4 @@
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -12,6 +13,9 @@ plugins {
 val buildDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 val buildCommit = providers.exec { commandLine("git", "rev-parse", "--short", "HEAD") }
     .standardOutput.asText.get().trim().ifEmpty { "unknown" }
+val mttydTarSha = providers.fileContents(layout.projectDirectory.file("src/main/assets/mttyd.tar")).asBytes.orNull?.let { bytes ->
+    MessageDigest.getInstance("SHA-1").digest(bytes).joinToString("") { "%02x".format(it) }
+}.orEmpty()
 
 // The version: the file VERSION at the root (x.y.z), and the channel (docs/RELEASES.md). A stable build is "x.y.z"; a beta
 // build (-PmttyBeta=N, scripts/beta.sh) is "x.y.z-beta.N". The code always rises:
@@ -53,6 +57,7 @@ android {
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
         buildConfigField("String", "COMMIT", "\"$buildCommit\"")
         buildConfigField("String", "CHANNEL", if (betaNumber != null) "\"beta\"" else "\"stable\"")
+        buildConfigField("String", "MTTYD_TAR_SHA", "\"$mttydTarSha\"")
     }
 
     // One debug key in the repo, so every build installs over the last.

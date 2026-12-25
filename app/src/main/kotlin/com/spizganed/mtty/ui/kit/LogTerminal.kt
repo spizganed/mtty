@@ -47,10 +47,17 @@ internal class LogTerm(context: Context) : TermView.Client {
     fun show(lines: List<String>) {
         val fresh = grownBy(shown, lines)
         shown = lines
-        pending = "\u001bc" + lines.joinToString("\r\n")
-        val t = terminal ?: return
-        if (fresh?.isEmpty() == true) return
-        t.feed((fresh?.joinToString("") { "\r\n$it" } ?: pending).toByteArray())
+        val t = terminal
+        if (t == null || fresh == null) {
+            pending = "\u001bc" + lines.joinToString("\r\n")
+            if (t == null) return
+        }
+        if (fresh != null) {
+            if (fresh.isEmpty()) return
+            t.feed(fresh.joinToString("") { "\r\n$it" }.toByteArray())
+        } else {
+            t.feed(pending.toByteArray())
+        }
         view.onScreenUpdated()
     }
 

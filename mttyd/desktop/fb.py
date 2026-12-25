@@ -74,7 +74,8 @@ def main():
     srv.listen(1)
     print(f'mtty-fb: listening on {PORT}', flush=True)
     conn = None
-    buf = b''
+    buf = bytearray()
+    pos = 0
     pending = {}  # connections that wait for their login: socket -> Login
     box = None  # the union of the changed areas that wait: [x0, y0, x1, y1]
     due = 0.0
@@ -150,13 +151,14 @@ def main():
             conn = p
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             conn.settimeout(10)  # an app that reads nothing must not hold this one thread: send() drops it
-            buf = rest
+            buf = bytearray(rest)
+            pos = 0
             g = root.get_geometry()
             box = [0, 0, g.width, g.height]
             due = time.monotonic()
             send_cursor()
             r = [x for x in r if x is not conn]  # its data was read for the login
-        if conn and (conn in r or buf):  # buf: bytes that came with the secret
+        if conn and (conn in r or pos < len(buf)):  # buf: bytes that came with the secret
             data = None
             if conn in r:
                 try:
@@ -166,22 +168,27 @@ def main():
             if data == b'':
                 conn.close()
                 conn = None
+                buf.clear()
+                pos = 0
             else:
-                buf += data or b''
-                while buf:
-                    t = buf[0:1]
-                    if t == b'M' and len(buf) >= 5:
-                        x, y = struct.unpack_from('<2H', buf, 1); buf = buf[5:]
+                if data:
+                    buf.extend(data)
+                n_buf = len(buf)
+                while pos < n_buf:
+                    avail = n_buf - pos
+                    t = buf[pos]
+                    if t == 77 and avail >= 5:  # 'M'
+                        x, y = struct.unpack_from('<2H', buf, pos + 1); pos += 5
                         xtest.fake_input(d, X.MotionNotify, x=x, y=y)
-                    elif t == b'R' and len(buf) >= 5:
+                    elif t == 82 and avail >= 5:  # 'R'
                         # Relative motion (a game camera): the pointer moves by (dx, dy), not to a place.
-                        dx, dy = struct.unpack_from('<2h', buf, 1); buf = buf[5:]
+                        dx, dy = struct.unpack_from('<2h', buf, pos + 1); pos += 5
                         xtest.fake_input(d, X.MotionNotify, 1, x=dx, y=dy)
-                    elif t == b'B' and len(buf) >= 3:
-                        b, down = buf[1], buf[2]; buf = buf[3:]
+                    elif t == 66 and avail >= 3:  # 'B'
+                        b, down = buf[pos + 1], buf[pos + 2]; pos += 3
                         xtest.fake_input(d, X.ButtonPress if down else X.ButtonRelease, b)
-                    elif t == b'K' and len(buf) >= 6:
-                        sym, = struct.unpack_from('<I', buf, 1); down = buf[5]; buf = buf[6:]
+                    elif t == 75 and avail >= 6:  # 'K'
+                        sym, = struct.unpack_from('<I', buf, pos + 1); down = buf[pos + 5]; pos += 6
                         if down:
                             code, sh = keycode_for(sym)
                             down_with_shift[sym] = (code, sh)
@@ -195,23 +202,32 @@ def main():
                             xtest.fake_input(d, X.KeyRelease, code)
                             if sh:
                                 xtest.fake_input(d, X.KeyRelease, shift)
-                    elif t == b'P' and len(buf) >= 5:
-                        n, = struct.unpack_from('<I', buf, 1)
+                    elif t == 80 and avail >= 5:  # 'P'
+                        n, = struct.unpack_from('<I', buf, pos + 1)
                         if n > CLIP_MAX:  # a text no X program could take: a bad peer, so end the link
                             conn.close()
                             conn = None
-                            buf = b''
+                            buf.clear()
+                            pos = 0
                             break
-                        if len(buf) < 5 + n:
+                        if avail < 5 + n:
                             break
-                        clip = buf[5:5 + n]; buf = buf[5 + n:]
+                        clip = bytes(buf[pos + 5:pos + 5 + n]); pos += 5 + n
                         # PRIMARY too: Shift+Insert and a middle click paste the Android text in terminals.
                         win.set_selection_owner(CLIPBOARD, X.CurrentTime)
                         win.set_selection_owner(PRIMARY, X.CurrentTime)
-                    elif t in (b'M', b'R', b'B', b'K', b'P'):
+                    elif t in (77, 82, 66, 75, 80):
                         break  # wait for the rest of the message
                     else:
-                        buf = b''  # unknown: drop it
+                        buf.clear()  # unknown: drop it
+                        pos = 0
+                        break
+                if pos >= len(buf):
+                    buf.clear()
+                    pos = 0
+                elif pos > 4096:
+                    del buf[:pos]
+                    pos = 0
                 d.flush()
         while d.pending_events():
             e = d.next_event()

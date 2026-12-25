@@ -34,7 +34,7 @@ internal object GhosttyNative {
     /** Rows [first] until first + count of [tag] (0 active screen, 3 history) into a direct buffer. Returns the bytes used, or -1. */
     @JvmStatic external fun nReadRows(handle: Long, tag: Int, first: Int, count: Int, buffer: ByteBuffer): Int
     @JvmStatic external fun nInfo(handle: Long, out: IntArray)
-    @JvmStatic external fun nPalette(handle: Long, out: IntArray)
+    @JvmStatic external fun nPalette(handle: Long, out: IntArray): Boolean
     @JvmStatic external fun nScrolled(handle: Long): Long
     @JvmStatic external fun nTitle(handle: Long): String?
     @JvmStatic external fun nPwd(handle: Long): String?

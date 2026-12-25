@@ -173,9 +173,18 @@ class App : Application() {
         // First: a crash from here on leaves a report (Crashes).
         Crashes.install(this)
         initBrands(this)
-        Logs.init(this)
-        // Android drops the overnight cloud job at a reboot: set it again.
-        runCatching { CloudBackup.schedule(this) }.onFailure { Logs.w("CloudBackup", "schedule", it) }
+        // Move cold-start disk/Binder setup off the main thread.
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            Logs.init(this@App)
+            // Android drops the overnight cloud job at a reboot: set it again.
+            runCatching { CloudBackup.schedule(this@App) }.onFailure { Logs.w("CloudBackup", "schedule", it) }
+            val prefs = getSharedPreferences("mtty", MODE_PRIVATE)
+            if (prefs.getInt("channels.ver", 0) != BuildConfig.VERSION_CODE) {
+                Notify.channels(this@App)
+                prefs.edit().putInt("channels.ver", BuildConfig.VERSION_CODE).apply()
+            }
+            ScriptsWidget.update(this@App)
+        }
         // The Linux system follows the zone of this phone, also when the user changes it or travels.
         registerReceiver(object : android.content.BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) { val id = i.getStringExtra("time-zone"); scope.launch(kotlinx.coroutines.Dispatchers.IO) { userland.syncTimeZoneNow(id) } }
@@ -186,7 +195,6 @@ class App : Application() {
         androidx.compose.ui.contentcapture.ContentCaptureManager.isEnabled = false
         com.spizganed.mtty.term.TermPerf.enabled = BuildConfig.DEBUG
         packageManager.getPackageInfo(packageName, 0).let { seedMode(getSharedPreferences("mtty", MODE_PRIVATE), it.firstInstallTime == it.lastUpdateTime) }
-        Notify.channels(this)
         // The services of services.toml: the file is watched, and the entries that ask for it start now.
         network.install()
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { awake.first { it }; services.watch() }
@@ -200,7 +208,6 @@ class App : Application() {
             }
         }
         mttyd.onServices = { cmd, id, lines, chat -> services.handle(cmd, id, lines, chat) }
-        ScriptsWidget.update(this)
         mttyd.onKill = { Notify.closeBubble(this, it) }
         scope.launch { mttyd.sessions.collect(pins::adopt) }
         mttyd.onApi = { cmd, text, who, session -> ApiCommand.run(this, cmd, text, who, session) }

@@ -8,10 +8,12 @@ import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.ui.layout.onSizeChanged
@@ -225,10 +227,8 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         val density = LocalDensity.current
         var panelPx by remember { mutableStateOf(1f) }
-        val gapPx = with(density) { UiTokens.gap.toPx() }
         val drag = androidx.compose.foundation.gestures.rememberDraggableState { d -> scope.launch { slide.snapTo((slide.value + d / panelPx).coerceIn(-1f, 0f)) } }
         val flingPx = with(density) { DRAWER_FLING_DP.dp.toPx() }
-        val shape = RoundedCornerShape(UiTokens.groupRadius)
         // The screens behind blur with the slide (a blurred snapshot, OverlayHost); the blur goes when the drawer leaves.
         val host = LocalOverlay.current
         androidx.compose.runtime.LaunchedEffect(host) { androidx.compose.runtime.snapshotFlow { 1f + slide.value }.collect { host?.backdrop = (it * BACKDROP_RAMP).coerceIn(0f, 1f) } }
@@ -258,25 +258,50 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
             Column(
                 Modifier.fillMaxHeight().fillMaxWidth(DRAWER_SHARE).widthIn(max = DRAWER_WIDTH)
                     .onSizeChanged { panelPx = it.width.toFloat().coerceAtLeast(1f) }
-                    .graphicsLayer {
-                        translationX = slide.value * (size.width + gapPx)
+                    .graphicsLayer { translationX = slide.value * size.width }
+                    .background(p.content)
+                    .drawBehind {
+                        val w = UiTokens.sheetBorderWidth.toPx()
+                        drawLine(
+                            p.edge,
+                            androidx.compose.ui.geometry.Offset(size.width - w / 2f, 0f),
+                            androidx.compose.ui.geometry.Offset(size.width - w / 2f, size.height),
+                            w,
+                        )
                     }
-                    .statusBarsPadding().navigationBarsPadding().imePadding().padding(start = Space.sm, top = Space.sm, bottom = Space.sm)
-                    .clip(shape).background(p.sheet).border(1.dp, p.edge, shape),
+                    .statusBarsPadding().navigationBarsPadding().imePadding(),
             ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(start = UiTokens.margin, end = UiTokens.margin, top = MENU_TOP - Space.sm, bottom = Space.sm),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = MENU_TOP),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
                 ) {
                     // The room of the menu button, which floats over the panel in the same corner as in every bar.
                     Spacer(Modifier.size(UiTokens.hit))
-                    Text("mtty", Modifier.weight(1f), style = UiTokens.title2, color = p.label)
-                    LogoHead(22, p.label)
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        LogoHead(UiTokens.compactMark.value.toInt(), p.label)
+                        Text("mtty", style = UiTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (nav != null) Row(
+                        Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.composerButton)
+                            .uiButtonSurface(Corners.pill, accent = true)
+                            .clickable(role = Role.Button) { close(); nav.newChat(null) }
+                            .semantics { contentDescription = "New Chat" }
+                            .padding(horizontal = Space.md),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                    ) {
+                        Icon(Icons.Rounded.Add, null, Modifier.size(UiTokens.pillIcon), tint = p.accentText)
+                        Text("New", style = UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.accentText, maxLines = 1)
+                    }
                 }
+                if (nav != null) UiSearchField(
+                    query, { query = it },
+                    Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.sm),
+                    placeholder = "Search chats",
+                )
                 ChatList(mttyd, nav, tabs, current, query, onTab, close, Modifier.weight(1f)) {
                     if (nav != null) DrawerShortcuts(nav, page, desktopRow, prefs, close)
                 }
-                if (nav != null) DrawerFoot(page, nav, query, { query = it }, close)
+                if (nav != null) DrawerFoot(page, nav, close)
             }
             // The same menu button in the same place, over the panel: one spot opens and closes the drawer.
             Box(Modifier.statusBarsPadding().padding(start = UiTokens.margin, top = MENU_TOP)) {
@@ -286,16 +311,15 @@ internal fun SessionsDrawer(tabs: List<Session>, current: String?, onTab: (Sessi
     }
 }
 
-/** One shortcut of the drawer grid. [id] is the key in the pinned list. */
+/** One shortcut of the drawer strip. [id] is the key in the pinned list. */
 private class DrawerTile(val id: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val on: Boolean, val ask: Boolean = false, val go: () -> Unit)
 
 /** The pref of the pinned shortcut ids, comma separated. Unset: the smart defaults. */
 private const val DRAWER_TILES = "drawer_tiles"
 
 /**
- * The shortcut grid of the drawer: 4 columns, an icon above its label. Unset, it pins Terminal, Usage, Servers and Desktop (Scheduled
- * when the Desktop row is off in Settings, Look). "Customize" shows every shortcut: a tap pins or unpins one, saved in the pref.
- * A shortcut whose route the app does not give ([SessionNav.usage], [SessionNav.settings]) is not offered.
+ * Slim horizontal strip of quick shortcuts over the chat list. Unset, it pins Terminal, Usage, Servers and Desktop
+ * (Scheduled when the Desktop row is off in Settings, Look). "Edit" shows every shortcut: a tap pins or unpins one.
  */
 @Composable
 private fun DrawerShortcuts(nav: SessionNav, page: String?, desktopRow: Boolean, prefs: android.content.SharedPreferences, close: () -> Unit) {
@@ -308,7 +332,7 @@ private fun DrawerShortcuts(nav: SessionNav, page: String?, desktopRow: Boolean,
             nav.settings?.let { go -> DrawerTile("scheduled", "Scheduled", UiIcons.Clock, false) { go("Schedules") } },
             DrawerTile("desktop", "Desktop", UiIcons.Desktop, false) { nav.desktop() },
             nav.settings?.let { go -> DrawerTile("tunnel", "Tunnel", UiIcons.Tunnel, false) { go("Tunnel") } },
-            DrawerTile("quit", "Quit mtty", UiIcons.Quit, false, ask = true) {},
+            DrawerTile("quit", "Quit", UiIcons.Quit, false, ask = true) {},
         )
     }
     var pinned by remember { mutableStateOf(prefs.getString(DRAWER_TILES, null)?.split(',')?.filter { it.isNotBlank() }) }
@@ -317,57 +341,59 @@ private fun DrawerShortcuts(nav: SessionNav, page: String?, desktopRow: Boolean,
     var quitAsk by remember { mutableStateOf(false) }
     if (quitAsk) QuitDialog { quitAsk = false }
     val tiles = if (edit) all else all.filter { it.id in shown }
-    val tileEdge = p.edge
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("Shortcuts", Modifier.weight(1f), style = UiTokens.footnote, color = p.secondary)
-        Box(
-            Modifier.heightIn(min = UiTokens.hit).clip(Corners.pill).clickable(role = Role.Button) { edit = !edit }.padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center,
-        ) { Text(if (edit) "Done" else "Customize", style = UiTokens.footnote, color = p.accent) }
-    }
-    Column(Modifier.fillMaxWidth().padding(bottom = Space.sm).animateContentSize(UiMotion.settle()), verticalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) {
-        tiles.chunked(4).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(UiTokens.cardGap)) {
-                row.forEach { t ->
-                    val pin = t.id in shown
-                    val ink = if (t.on || (edit && pin)) p.accent else p.label
-                    val shape = RoundedCornerShape(UiTokens.fieldRadius)
-                    Column(
-                        Modifier.weight(1f).pressScale(UiMotion.PRESS_CARD).heightIn(min = 52.dp).clip(shape).background(p.group)
-                            .border(1.dp, if (edit && pin) p.accent else tileEdge, shape)
-                            .clickable(role = Role.Button) {
-                                if (edit) {
-                                    val next = if (pin) shown - t.id else shown + t.id
-                                    pinned = next; prefs.edit().putString(DRAWER_TILES, next.joinToString(",")).apply()
-                                } else if (t.ask) quitAsk = true else { close(); t.go() }
-                            }
-                            .semantics { contentDescription = if (edit) (if (pin) "Unpin ${t.label}" else "Pin ${t.label}") else t.label }
-                            .padding(vertical = 6.dp, horizontal = 2.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-                    ) {
-                        Icon(t.icon, null, Modifier.size(20.dp), tint = ink)
-                        Text(t.label, style = UiTokens.footnote, color = if (edit && !pin) p.secondary else ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = Space.xs).animateContentSize(UiMotion.settle()),
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tiles.forEach { t ->
+            val pin = t.id in shown
+            val active = t.on || (edit && pin)
+            val ink = if (active) p.accentText else if (edit && !pin) p.secondary else p.label
+            val bg = if (active) p.accent.copy(alpha = UiTokens.TINT) else p.group
+            Row(
+                Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.chip).clip(Corners.pill).background(bg)
+                    .then(if (edit && pin) Modifier.border(UiTokens.sheetBorderWidth, p.accent.copy(alpha = UiTokens.FILL), Corners.pill) else Modifier)
+                    .clickable(role = Role.Button) {
+                        if (edit) {
+                            val next = if (pin) shown - t.id else shown + t.id
+                            pinned = next; prefs.edit().putString(DRAWER_TILES, next.joinToString(",")).apply()
+                        } else if (t.ask) quitAsk = true else { close(); t.go() }
                     }
-                }
-                // A short last row keeps the tile width of the other rows.
-                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    .semantics { contentDescription = if (edit) (if (pin) "Unpin ${t.label}" else "Pin ${t.label}") else t.label }
+                    .padding(horizontal = Space.md),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
+            ) {
+                Icon(t.icon, null, Modifier.size(UiTokens.pillIcon), tint = ink)
+                Text(t.label, style = UiTokens.footnote.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal), color = ink, maxLines = 1)
             }
         }
+        Box(
+            Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.chip).clip(Corners.pill)
+                .clickable(role = Role.Button) { edit = !edit }.padding(horizontal = Space.sm),
+            contentAlignment = Alignment.Center,
+        ) { Text(if (edit) "Done" else "Edit", style = UiTokens.footnote, color = p.secondary) }
     }
 }
 
-/** The foot of the drawer, in reach of the thumb: Settings, the search field and New Chat (the main action, the one filled button). */
+/** The foot of the drawer: borderless 44 dp bar icons matching the top bar aesthetic (no line/fill until touch). */
 @Composable
-private fun DrawerFoot(page: String?, nav: SessionNav, query: String, onQuery: (String) -> Unit, close: () -> Unit) {
+private fun DrawerFoot(page: String?, nav: SessionNav, close: () -> Unit) {
     val p = uiPaletteOf()
-    Row(Modifier.fillMaxWidth().padding(UiTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+    Row(
+        Modifier.fillMaxWidth()
+            .drawBehind {
+                val h = UiTokens.hairline.toPx()
+                drawLine(p.separator, androidx.compose.ui.geometry.Offset(0f, h / 2f), androidx.compose.ui.geometry.Offset(size.width, h / 2f), h)
+            }
+            .padding(horizontal = UiTokens.margin, vertical = Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
         UiIconButton(UiIcons.Settings, "Settings", { close(); if (page != "settings") nav.page("settings") }, tint = if (page == "settings") p.accent else null)
-        UiSearchField(query, onQuery, Modifier.weight(1f), placeholder = "Search chats")
-        Box(
-            Modifier.pressScale().size(UiTokens.hit).uiButtonSurface(RoundedCornerShape(UiTokens.buttonRadius), accent = true)
-                .clickable(role = Role.Button) { close(); nav.newChat(null) }.semantics { contentDescription = "New Chat" },
-            contentAlignment = Alignment.Center,
-        ) { Icon(UiIcons.Pen, null, Modifier.size(20.dp), tint = p.accentText) }
+        UiIconButton(UiIcons.Servers, "Servers", { close(); nav.services() }, tint = if (page == "servers") p.accent else null)
+        UiIconButton(UiIcons.Desktop, "Desktop", { close(); nav.desktop() })
+        UiIconButton(UiIcons.Terminal, "Terminal", { close(); nav.newShell() })
     }
 }
 

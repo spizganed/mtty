@@ -5,7 +5,7 @@
 use crate::util::LockExt;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -124,6 +124,7 @@ pub struct Storage {
     home: PathBuf,
     conf: PathBuf,
     tmp: PathBuf,
+    #[allow(dead_code)]
     use_fast: bool,
     du_file: PathBuf,
     du: StdMutex<HashMap<String, (u64, u64)>>,
@@ -163,29 +164,15 @@ impl Storage {
     }
 
     /// The size of a folder in bytes, from the last scan unless `fresh`.
+    /// Walks the directory tree in-process (same filesystem as `root`, deduplicating hardlinks by `(dev, ino)`).
     pub async fn du_bytes(self: &Arc<Self>, p: &str, fresh: bool) -> u64 {
         let hit = self.du.lock_ok().get(p).copied();
         if let (Some(h), false) = (hit, fresh) {
             return h.1;
         }
-        let mut c;
-        if self.use_fast && Path::new("/usr/local/bin/mtty-fast").exists() {
-            c = Command::new("/usr/local/bin/mtty-fast");
-            c.arg("du");
-        } else {
-            c = Command::new("du");
-        }
-        c.args(["-x", "-s", "-k", p]).kill_on_drop(true);
-        // du exits with 1 when it cannot read a folder, but its total is still right for the rest.
-        let out = tokio::time::timeout(Duration::from_secs(900), c.output()).await;
-        let text = match out {
-            Ok(Ok(o)) => String::from_utf8_lossy(&o.stdout).into_owned(),
-            _ => String::new(),
-        };
-        let first = text.split('\t').next().unwrap_or("").trim();
-        // No size (killed, timeout, no du): do not cache a false 0.
-        let Ok(kb) = first.parse::<u64>() else { return hit.map(|h| h.1).unwrap_or(0) };
-        let bytes = kb * 1024;
+        let root = PathBuf::from(p);
+        let walked = tokio::task::spawn_blocking(move || du_walk(&root)).await.ok().flatten();
+        let Some(bytes) = walked else { return hit.map(|h| h.1).unwrap_or(0) };
         self.du.lock_ok().insert(p.to_string(), (now(), bytes));
         self.save_du();
         bytes
@@ -303,18 +290,36 @@ impl Storage {
         Ok(bytes)
     }
 
-    /// The newest file time in a folder: find prints one file that is newer than a day, else nothing.
+    /// The newest file time in a folder: walks in-process and stops immediately when any entry is newer than a day.
     async fn newest_in(&self, path: &str) -> f64 {
-        let out = tokio::time::timeout(Duration::from_secs(60), Command::new("find").args([path, "-mtime", "-1", "-print", "-quit"]).kill_on_drop(true).output()).await;
-        match out {
-            Ok(Ok(o)) if o.status.success() => {
-                if !String::from_utf8_lossy(&o.stdout).trim().is_empty() {
-                    return now() as f64;
-                }
-                std::fs::metadata(path).map(|m| m.mtime() as f64 * 1000.0 + m.mtime_nsec() as f64 / 1e6).unwrap_or(now() as f64)
+        let root = PathBuf::from(path);
+        let now_f = now() as f64;
+        tokio::task::spawn_blocking(move || {
+            let cutoff = now_f - DAY_MS;
+            let mtime_ms = |m: &std::fs::Metadata| m.mtime() as f64 * 1000.0 + m.mtime_nsec() as f64 / 1e6;
+            let Ok(root_meta) = std::fs::symlink_metadata(&root) else { return now_f };
+            let root_mtime = mtime_ms(&root_meta);
+            if root_mtime > cutoff {
+                return now_f;
             }
-            _ => now() as f64,
-        }
+            let mut stack = vec![root];
+            while let Some(dir) = stack.pop() {
+                let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+                for entry in rd.flatten() {
+                    let p = entry.path();
+                    let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
+                    if mtime_ms(&m) > cutoff {
+                        return now_f;
+                    }
+                    if m.is_dir() {
+                        stack.push(p);
+                    }
+                }
+            }
+            root_mtime
+        })
+        .await
+        .unwrap_or(now_f)
     }
 
     async fn safe_paths(&self, id: &str, open: &OpenChats) -> Vec<String> {
@@ -438,6 +443,40 @@ impl Storage {
     pub async fn path_bytes(self: &Arc<Self>, p: &str, fresh: bool) -> u64 {
         self.du_bytes(p, fresh).await
     }
+}
+
+/// In-process `du -x -s` equivalent: stays on `root`'s device and deduplicates hardlinks by `(dev, ino)`.
+fn du_walk(root: &Path) -> Option<u64> {
+    let root_meta = std::fs::symlink_metadata(root).ok()?;
+    let root_dev = root_meta.dev();
+    let entry_bytes = |m: &std::fs::Metadata| {
+        let b = m.blocks().saturating_mul(512);
+        if b > 0 { b } else { m.len() }
+    };
+    let mut total = entry_bytes(&root_meta);
+    if !root_meta.is_dir() {
+        return Some(total);
+    }
+    let mut seen: HashSet<(u64, u64)> = HashSet::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
+            if m.dev() != root_dev {
+                continue;
+            }
+            if m.nlink() > 1 && !m.is_dir() && !seen.insert((m.dev(), m.ino())) {
+                continue;
+            }
+            total = total.saturating_add(entry_bytes(&m));
+            if m.is_dir() {
+                stack.push(p);
+            }
+        }
+    }
+    Some(total)
 }
 
 /// True when the folder that holds `target`, with its links resolved, is `root` or lies inside it. The last name is not

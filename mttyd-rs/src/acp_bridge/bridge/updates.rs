@@ -84,16 +84,25 @@ impl B {
         // session/prompt stays open after the reply (a later chunk starts a new item). An agent with its own store writes
         // the reply itself, maybe only at the turn end: its live text stays until then.
         if self.st(|s| !s.text.is_empty() || !s.thought.is_empty()) {
-            let gn = self.st(|s| { s.idle_gen += 1; s.idle_gen });
-            let busy = self.st(|s| s.busy);
+            let (gn, busy) = self.st(|s| {
+                s.idle_gen += 1;
+                if let Some(h) = s.idle_task.take() {
+                    h.abort();
+                }
+                (s.idle_gen, s.busy)
+            });
             if kind == "usage_update" && !busy {
                 self.flush();
             } else if !busy || (kind == "usage_update" && !self.notes_only) {
                 let me = Rc::clone(self);
-                spawn_local(async move {
+                let h = spawn_local(async move {
                     tokio::time::sleep(Duration::from_millis(IDLE_FLUSH_MS)).await;
-                    if me.st(|s| s.idle_gen) == gn { me.flush(); }
+                    if me.st(|s| s.idle_gen) == gn {
+                        me.st(|s| { s.idle_task = None; });
+                        me.flush();
+                    }
                 });
+                self.st(|s| s.idle_task = Some(h));
             }
         }
     }

@@ -84,7 +84,7 @@ internal class ChatMerger(
     start: List<ChatItem>,
     private val keys: MutableMap<String, String> = HashMap(),
     var takenBack: String? = null,
-    private val marksSubagents: Boolean = false,
+    internal var marksSubagents: Boolean = false,
     private val queuedOf: (ChatItem) -> Queued? = { null },
 ) {
     private val list = ArrayList<ChatItem>(start.size + 16)
@@ -168,6 +168,12 @@ internal class ChatMerger(
         val staleLive = id == "live" && liveIdx >= 0 && (liveIdx + 1 until list.size).any {
             list[it].let { x -> (x is ChatItem.User && !x.id.startsWith(PENDING)) || x is ChatItem.Tool }
         }
+        // O(1) fast path for streaming live-tail updates: same slot, id, and key, so indices do not change.
+        if (id == "live" && liveIdx >= 0 && !staleLive) {
+            val old = list[liveIdx] as ChatItem.Reply
+            list[liveIdx] = ChatItem.Reply("live", text, ts, old.key, pics)
+            return
+        }
         val live = if (liveIdx >= 0 && !staleLive) list[liveIdx] as ChatItem.Reply else null
         val reply = ChatItem.Reply(id, text, ts, live?.key ?: if (id == "live") "live-${liveSeq++}" else keyOf(id), pics)
         if (live != null && id != "live") keys[id] = live.key
@@ -187,15 +193,21 @@ internal class ChatMerger(
      */
     fun think(think: ChatItem.Thinking) {
         val liveIdx = find(ChatItem.Thinking::class.java, "live-think")
-        val same = find(ChatItem.Thinking::class.java, think.id)
         val staleLive = liveIdx >= 0 && (liveIdx + 1 until list.size).any {
             list[it].let { x -> (x is ChatItem.User && !x.id.startsWith(PENDING)) || x is ChatItem.Tool || x is ChatItem.Reply }
         }
+        // O(1) fast path for streaming live-think updates: same slot, id, and key, so indices do not change.
+        if (think.id == "live-think" && liveIdx >= 0 && !staleLive) {
+            list[liveIdx] = think.copy(key = list[liveIdx].key)
+            return
+        }
+        val same = find(ChatItem.Thinking::class.java, think.id)
         when {
             // A new live part, or a part that streams on: the live row keeps its key unless it belongs to an older step/turn.
-            think.id == "live-think" ->
-                if (liveIdx >= 0 && !staleLive) set(liveIdx, think.copy(key = list[liveIdx].key))
-                else { if (liveIdx >= 0) removeAll(ChatItem.Thinking::class.java, "live-think"); appendBeforePending(think.copy(key = "think-${liveSeq++}")) }
+            think.id == "live-think" -> {
+                if (liveIdx >= 0) removeAll(ChatItem.Thinking::class.java, "live-think")
+                appendBeforePending(think.copy(key = "think-${liveSeq++}"))
+            }
             // mttyd sent a final item again: it replaces itself, and the live row goes.
             same >= 0 -> { set(same, think.copy(key = list[same].key)); removeAll(ChatItem.Thinking::class.java, "live-think") }
             liveIdx >= 0 -> { val k = list[liveIdx].key; keys[think.id] = k; set(liveIdx, think.copy(key = k)) }

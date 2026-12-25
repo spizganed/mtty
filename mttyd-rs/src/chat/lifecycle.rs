@@ -119,12 +119,28 @@ pub async fn decorate(hub: &Arc<Hub>, row: &mut Map<String, Value>, host: &Value
         });
         row.insert("login".into(), login.unwrap_or(Value::Null));
     }
-    // The conversation id: a resume of a chat that is open already opens this session. A Claude Code terminal names it in
-    // its status line.
-    let chat = match &st {
-        Some(st) => st.session_id.clone().or_else(|| read_json(&side(&sf, "headless")).get("sessionId").and_then(Value::as_str).map(str::to_string)),
-        None if claude => read_json(&sf).get("session_id").and_then(Value::as_str).map(str::to_string),
-        None => crate::agents::chat_id(hub, &name),
+    // Offload synchronous file reads (chat id, external check, codex update) off the tokio worker thread.
+    let (chat, ext, codex_upd) = {
+        let h = hub.clone();
+        let sf_c = sf.clone();
+        let name_c = name.clone();
+        let win_c = window.clone();
+        let st_sid = st.as_ref().and_then(|s| s.session_id.clone());
+        let has_st = st.is_some();
+        tokio::task::spawn_blocking(move || {
+            let chat = if has_st {
+                st_sid.or_else(|| read_json(&side(&sf_c, "headless")).get("sessionId").and_then(Value::as_str).map(str::to_string))
+            } else if claude {
+                read_json(&sf_c).get("session_id").and_then(Value::as_str).map(str::to_string)
+            } else {
+                crate::agents::chat_id(&h, &name_c)
+            };
+            let ext = crate::agents::external_of(&h.cfg, &name_c, &win_c);
+            let codex_upd = if win_c == "codex" && has_st { codex_update(&h.cfg.home) } else { None };
+            (chat, ext, codex_upd)
+        })
+        .await
+        .unwrap_or((None, None, None))
     };
     row.insert("chat".into(), json!(chat));
     if let Some(lim) = limit {
@@ -132,10 +148,6 @@ pub async fn decorate(hub: &Arc<Hub>, row: &mut Map<String, Value>, host: &Value
     } else {
         row.remove("limit");
     }
-    // A window that follows a chat that runs outside mtty: the other process while it lives (the same start time, so a
-    // reused pid does not count; a Codex chat with no process counts while its rollout is new). It takes a message only
-    // after that process ended.
-    let ext = crate::agents::external_of(&hub.cfg, &name, &window);
     let mut ready = true;
     if let Some((m, alive)) = &ext {
         ready = !alive;
@@ -145,7 +157,7 @@ pub async fn decorate(hub: &Arc<Hub>, row: &mut Map<String, Value>, host: &Value
     row.insert("caps".into(), crate::agents::caps(&window, chat_mode));
     row.insert("headless".into(), json!(chat_mode));
     if window == "codex" && st.is_some() {
-        row.insert("update".into(), codex_update(&hub.cfg.home).unwrap_or(Value::Null));
+        row.insert("update".into(), codex_upd.unwrap_or(Value::Null));
     }
     row.insert("ready".into(), json!(ready));
     // The app shows the plain title. pi and Oh My Pi put their state in the title: they get none, so the app shows the name.

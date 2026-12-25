@@ -9,7 +9,7 @@ __mt_run="${MTTY_STATUS:-${TMPDIR:-/tmp}/mtty-si.$$}.run"
 __mt_json() {
   local s=${1//\\/\\\\}
   s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}
-  printf '"%s"' "$s"
+  __mt_j="\"$s\""
 }
 
 # PS0 runs this in a subshell just before the command: so it can only print and write files.
@@ -17,7 +17,8 @@ __mt_preexec() {
   printf '\e]133;C\a'
   printf 1 > "$__mt_run"
   if [ -n "$MTTY_STATUS" ]; then
-    local cmd
+    local cmd __mt_j now=${EPOCHSECONDS:-}
+    [ -z "$now" ] && printf -v now '%(%s)T' -1
     cmd=$(HISTTIMEFORMAT='' history 1)
     if [ "$cmd" = "$__mt_hist" ]; then
       # Not in the history: a space in front or HISTIGNORE keeps it out, with "ignoredups" also a repeat. PS0 does not get the
@@ -27,9 +28,12 @@ __mt_preexec() {
         *) cmd="(hidden)" ;;
       esac
     else
-      cmd=$(sed 's/^ *[0-9]* *//' <<< "$cmd")
+      cmd=${cmd#"${cmd%%[! ]*}"}
+      cmd=${cmd#"${cmd%%[!0-9]*}"}
+      cmd=${cmd#"${cmd%%[! ]*}"}
     fi
-    printf '{"start":-1,"cmd":%s,"time":%s}\n' "$(__mt_json "$cmd")" "$(date +%s)" >> "$MTTY_STATUS.cmds"
+    __mt_json "$cmd"
+    printf '{"start":-1,"cmd":%s,"time":%s}\n' "$__mt_j" "$now" >> "$MTTY_STATUS.cmds"
   fi
 }
 
@@ -38,7 +42,11 @@ __mt_precmd() {
   if [ -s "$__mt_run" ]; then
     : > "$__mt_run"
     printf '\e]133;D;%s\a' "$ec"
-    [ -n "$MTTY_STATUS" ] && printf '{"end":-1,"exit":%s,"time":%s}\n' "$ec" "$(date +%s)" >> "$MTTY_STATUS.cmds"
+    if [ -n "$MTTY_STATUS" ]; then
+      local now=${EPOCHSECONDS:-}
+      [ -z "$now" ] && printf -v now '%(%s)T' -1
+      printf '{"end":-1,"exit":%s,"time":%s}\n' "$ec" "$now" >> "$MTTY_STATUS.cmds"
+    fi
   fi
   [ -n "$MTTY_STATUS" ] && __mt_hist=$(HISTTIMEFORMAT='' history 1)
   case "$PS1" in

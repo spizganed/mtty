@@ -125,6 +125,18 @@ impl Reader {
     }
 
     /// After a new attach: the app dropped its chat, so the next read sends everything again.
+    pub fn watch_dirs(&self) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        for t in [&self.tail, &self.notes_tail] {
+            if let Followed::File(p) = &t.file {
+                if let Some(parent) = p.parent() {
+                    out.push(parent.to_path_buf());
+                }
+            }
+        }
+        out
+    }
+
     pub fn forget(&mut self) {
         self.key.clear();
         self.hl_live = None;
@@ -807,6 +819,21 @@ pub fn tick(hub: &Arc<Hub>, session: &str) {
     let plan = Plan { view: crate::history::plan_view(hub, &row.window), version: crate::history::plan_version(hub) };
     let mut images = Images::new();
     let raw = reader.check(hub, &cx, snap, &mut images, plan, session, &row.window, &row.cwd);
+    let mut msgs = {
+        let mut g = lock(hub);
+        let Some(f) = g.feeds.get(session) else {
+            guard.armed = false;
+            return;
+        };
+        if f.reading != read {
+            guard.armed = false;
+            return;
+        }
+        reader.finish(&mut g, raw)
+    };
+    for m in &mut msgs {
+        super::picsize::add(m, &images, &cx.home, Path::new(&row.cwd));
+    }
     let mut g = lock(hub);
     guard.armed = false;
     // The feed went (the last link left) or a new feed took its place: this read is stale.
@@ -815,9 +842,7 @@ pub fn tick(hub: &Arc<Hub>, session: &str) {
         g.feeds.insert(session.to_string(), f);
         return;
     }
-    let msgs = reader.finish(&mut g, raw);
-    for mut m in msgs {
-        super::picsize::add(&mut m, &images, &cx.home, Path::new(&row.cwd));
+    for m in msgs {
         f.links.send(&m);
         f.log.record(&m);
     }
@@ -831,25 +856,46 @@ pub fn tick(hub: &Arc<Hub>, session: &str) {
     g.feeds.insert(session.to_string(), f);
 }
 
-/// The timer of a feed: a feed that a screen shows reads each 200 ms, else each 2 s. It ends when the feed goes.
+/// The timer of a feed: wakes immediately via `inotify` when status/transcript directories change
+/// (coalesced by 25 ms during rapid streaming), with a fallback heartbeat of 2 s when visible or 5 s when hidden.
+/// It ends when the feed goes.
 pub fn spawn_ticker(hub: Arc<Hub>, session: String) {
     tokio::spawn(async move {
-        let mut n: u64 = 0;
+        let mut watcher = super::fsnotify::Watcher::new();
+        watcher.watch(&hub.cfg.status);
         loop {
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            n += 1;
-            let visible = {
+            let (visible, dirs, window) = {
                 let g = lock(&hub);
                 match g.feeds.get(&session) {
-                    Some(f) => f.links.visible(),
+                    Some(f) => {
+                        let win = g.rows.get(&session).map(|r| r.window.clone()).unwrap_or_default();
+                        (f.links.visible(), f.reader.watch_dirs(), win)
+                    }
                     None => break,
                 }
             };
-            if visible || n % 10 == 0 {
-                let h = hub.clone();
-                let s = session.clone();
-                let _ = tokio::task::spawn_blocking(move || tick(&h, &s)).await;
+            watcher.watch(&hub.cfg.status);
+            for d in dirs {
+                watcher.watch(&d);
             }
+            if window == "opencode" {
+                watcher.watch(&hub.cfg.home.join(".local/share/opencode"));
+            } else if window == "hermes" {
+                watcher.watch(&hub.cfg.home.join(".hermes"));
+            }
+            let timeout = Duration::from_secs(if visible { 2 } else { 5 });
+            let woken = watcher.wait(timeout).await;
+            if woken && visible {
+                // Brief coalesce so rapid bursts of writes batch into one tick.
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            let still_exists = lock(&hub).feeds.contains_key(&session);
+            if !still_exists {
+                break;
+            }
+            let h = hub.clone();
+            let s = session.clone();
+            let _ = tokio::task::spawn_blocking(move || tick(&h, &s)).await;
         }
     });
 }

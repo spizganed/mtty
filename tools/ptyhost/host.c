@@ -41,9 +41,17 @@ extern char** environ;
 
 // ---- growable buffer ----
 
-typedef struct { char* p; size_t n, cap; } Buf;
+typedef struct { char* p; size_t head, n, cap; } Buf;
+static inline size_t b_len(const Buf* b) { return b->n - b->head; }
+static inline char* b_data(const Buf* b) { return b->p + b->head; }
 static void b_need(Buf* b, size_t more) {
   if (b->n + more <= b->cap) return;
+  size_t len = b->n - b->head;
+  if (b->head > 0) {
+    if (len) memmove(b->p, b->p + b->head, len);
+    b->n = len; b->head = 0;
+    if (b->n + more <= b->cap) return;
+  }
   size_t c = b->cap ? b->cap : 256;
   while (c < b->n + more) c *= 2;
   char* p = realloc(b->p, c); if (!p) abort();
@@ -55,7 +63,20 @@ static void b_fmt(Buf* b, const char* f, ...) {
   va_list a; va_start(a, f); char t[256]; int n = vsnprintf(t, sizeof t, f, a); va_end(a);
   if (n > 0) b_put(b, t, (size_t)n < sizeof t ? (size_t)n : sizeof t - 1);
 }
-static void b_drop(Buf* b, size_t n) { memmove(b->p, b->p + n, b->n - n); b->n -= n; }
+static void b_drop(Buf* b, size_t n) {
+  b->head += n;
+  if (b->head >= b->n) {
+    b->head = b->n = 0;
+    if (b->cap > 65536) {
+      char* p = realloc(b->p, 65536);
+      if (p) { b->p = p; b->cap = 65536; }
+    }
+  } else if (b->head >= b->cap / 2) {
+    size_t len = b->n - b->head;
+    memmove(b->p, b->p + b->head, len);
+    b->n = len; b->head = 0;
+  }
+}
 // The length of the UTF-8 sequence at s, 0 when it is not valid (also for an overlong form and a surrogate).
 static size_t u8_len(const unsigned char* s, size_t n) {
   unsigned c = s[0], lo = 0x80, hi = 0xbf; size_t len;
@@ -152,16 +173,21 @@ static int j_parse(const char** p, Jv* j, int depth) {
     j->t = c == '{' ? JOBJ : JARR; (*p)++;
     j_ws(p);
     if (**p == (c == '{' ? '}' : ']')) { (*p)++; return 0; }
+    int cap = 0;
     for (;;) {
       char* key = NULL;
       if (j->t == JOBJ) { j_ws(p); if (j_str(p, &key)) return -1; j_ws(p); if (**p != ':') { free(key); return -1; } (*p)++; }
-      Jv* nv = realloc(j->v, sizeof(Jv) * (size_t)(j->len + 1));
-      if (!nv) { free(key); return -1; }
-      j->v = nv;
-      if (j->t == JOBJ) {
-        char** nk = realloc(j->k, sizeof(char*) * (size_t)(j->len + 1));
-        if (!nk) { free(key); return -1; }
-        j->k = nk;
+      if (j->len == cap) {
+        int ncap = cap ? cap * 2 : 8;
+        Jv* nv = realloc(j->v, sizeof(Jv) * (size_t)ncap);
+        if (!nv) { free(key); return -1; }
+        j->v = nv;
+        if (j->t == JOBJ) {
+          char** nk = realloc(j->k, sizeof(char*) * (size_t)ncap);
+          if (!nk) { free(key); return -1; }
+          j->k = nk;
+        }
+        cap = ncap;
       }
       if (j->t == JOBJ) j->k[j->len] = key;
       if (j_parse(p, &j->v[j->len], depth + 1)) { j->len++; return -1; }
@@ -240,25 +266,34 @@ static void drop_client(int c);
 static void send_frame(int c, char type, const void* p, size_t n) {
   Client* k = &clients[c];
   if (k->fd < 0) return;
-  if (k->out.n + n + 5 > MAX_OUT) { drop_client(c); return; }
+  if (b_len(&k->out) + n + 5 > MAX_OUT) { drop_client(c); return; }
   unsigned char h[5] = { (unsigned char)type, (unsigned char)(n >> 24), (unsigned char)(n >> 16), (unsigned char)(n >> 8), (unsigned char)n };
   b_put(&k->out, h, 5); b_put(&k->out, p, n);
 }
-static void send_json(int c, Buf* j) { send_frame(c, 'J', j->p, j->n); }
+static void send_json(int c, Buf* j) { send_frame(c, 'J', b_data(j), b_len(j)); }
 static void send_data(int c, const char* id, const char* d, size_t n) {
+  Client* k = &clients[c];
+  if (k->fd < 0) return;
   size_t idn = strlen(id);
-  Buf b = { 0 };
-  unsigned char l = (unsigned char)idn;
-  b_put(&b, &l, 1); b_put(&b, id, idn); b_put(&b, d, n);
-  send_frame(c, 'D', b.p, b.n);
-  free(b.p);
+  size_t flen = 1 + idn + n;
+  if (b_len(&k->out) + flen + 5 > MAX_OUT) { drop_client(c); return; }
+  unsigned char h[6] = {
+    'D',
+    (unsigned char)(flen >> 24), (unsigned char)(flen >> 16),
+    (unsigned char)(flen >> 8), (unsigned char)flen,
+    (unsigned char)idn
+  };
+  b_need(&k->out, 6 + idn + n);
+  b_put(&k->out, h, 6);
+  b_put(&k->out, id, idn);
+  b_put(&k->out, d, n);
 }
 static void broadcast_json(Buf* j) { for (int c = 0; c < MAX_CLIENTS; c++) if (clients[c].fd >= 0) send_json(c, j); }
 
 static void flush_pending(Session* s) {
-  if (!s->pending.n) return;
-  for (int c = 0; c < MAX_CLIENTS; c++) if (s->attached[c]) send_data(c, s->id, s->pending.p, s->pending.n);
-  s->pending.n = 0;
+  if (!b_len(&s->pending)) return;
+  for (int c = 0; c < MAX_CLIENTS; c++) if (s->attached[c]) send_data(c, s->id, b_data(&s->pending), b_len(&s->pending));
+  b_drop(&s->pending, b_len(&s->pending));
 }
 
 static void exit_event(Session* s, int c) {
@@ -753,13 +788,13 @@ static void session_flush_in(Session* s) {
 // input for a full session queue never stops it: the rest of that frame is dropped, and the client gets an error event for the session.
 static void client_process(int c) {
   Client* k = &clients[c];
-  while (k->in.n >= 5 && clients[c].fd >= 0) {
-    unsigned char* h = (unsigned char*)k->in.p;
+  while (b_len(&k->in) >= 5 && clients[c].fd >= 0) {
+    unsigned char* h = (unsigned char*)b_data(&k->in);
     size_t len = (size_t)h[1] << 24 | (size_t)h[2] << 16 | (size_t)h[3] << 8 | h[4];
     if (len > (64u << 20)) { drop_client(c); return; }
-    if (k->in.n < 5 + len) break;
+    if (b_len(&k->in) < 5 + len) break;
     char type = (char)h[0];
-    char* p = k->in.p + 5;
+    char* p = b_data(&k->in) + 5;
     if (type == 'D' && len >= 1) {
       size_t idn = (unsigned char)p[0];
       if (1 + idn <= len) {
@@ -798,8 +833,8 @@ static void client_input(int c) {
 
 static void client_output(int c) {
   Client* k = &clients[c];
-  while (k->out.n) {
-    ssize_t w = write(k->fd, k->out.p, k->out.n);
+  while (b_len(&k->out)) {
+    ssize_t w = write(k->fd, b_data(&k->out), b_len(&k->out));
     if (w > 0) { b_drop(&k->out, (size_t)w); continue; }
     if (w < 0 && (errno == EAGAIN || errno == EINTR)) return;
     drop_client(c); return;
@@ -849,7 +884,7 @@ int main(int argc, char** argv) {
     }
     int n = 0, timeout = -1; // ms; -1: nothing to do until a client, a program or SIGCHLD
     pf[n].fd = listen_fd; pf[n].events = POLLIN; who[n++] = MAX_CLIENTS;
-    for (int c = 0; c < MAX_CLIENTS; c++) if (clients[c].fd >= 0) { pf[n].fd = clients[c].fd; pf[n].events = POLLIN | (clients[c].out.n ? POLLOUT : 0); who[n++] = c; }
+    for (int c = 0; c < MAX_CLIENTS; c++) if (clients[c].fd >= 0) { pf[n].fd = clients[c].fd; pf[n].events = POLLIN | (b_len(&clients[c].out) ? POLLOUT : 0); who[n++] = c; }
     int64_t t = mono_ms();
     for (int i = 0; i < MAX_SESSIONS; i++) {
       Session* s = sessions[i]; if (!s) continue;
@@ -882,6 +917,6 @@ int main(int argc, char** argv) {
     // Output that waited BATCH_MS goes out now; then each client gets what it can take.
     t = mono_ms();
     for (int i = 0; i < MAX_SESSIONS; i++) if (sessions[i] && sessions[i]->pending.n && t - sessions[i]->pending_since >= BATCH_MS) flush_pending(sessions[i]);
-    for (int c = 0; c < MAX_CLIENTS; c++) if (clients[c].fd >= 0 && clients[c].out.n) client_output(c);
+    for (int c = 0; c < MAX_CLIENTS; c++) if (clients[c].fd >= 0 && b_len(&clients[c].out)) client_output(c);
   }
 }

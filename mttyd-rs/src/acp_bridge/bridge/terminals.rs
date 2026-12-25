@@ -115,7 +115,7 @@ impl B {
 
     pub(super) fn term_tool_for(&self, command: &str, args: &[String]) -> Option<String> {
         let line = std::iter::once(command.to_string()).chain(args.iter().cloned()).collect::<Vec<_>>().join(" ");
-        let open: Vec<(String, Value)> = self.st(|s| s.tools.0.iter().filter(|(_, c)| c["kind"] == "execute" || tool_of(c).name == "Bash").cloned().collect());
+        let open: Vec<(String, Value)> = self.st(|s| s.tools.0.iter().filter(|(_, c)| c["kind"] == "execute" || tool_of(c).name == "Bash").map(|(k, v)| (k.clone(), v.clone())).collect());
         let cmd_of = |c: &Value| -> String {
             let t = tool_of(c);
             let v = [&t.input["command"], &c["_meta"]["x.ai/tool"]["input"]["command"]].into_iter().find(|v| truthy(v)).cloned().unwrap_or(Value::Null);

@@ -69,6 +69,8 @@ struct Inner {
 
 pub struct State {
     inner: StdMutex<Inner>,
+    /// Serializes async disk saves so writes happen outside `inner` without reordering.
+    save_lock: tokio::sync::Mutex<()>,
     /// The open links of PCs: they get the messages for all links, not the ones for the phone (`hub.clients`).
     pub clients: tokio::sync::Mutex<HashMap<u64, Sender>>,
     /// The PC of each open link.
@@ -79,7 +81,7 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        State { inner: Default::default(), clients: Default::default(), links: Default::default(), change: tokio::sync::watch::channel(0).0 }
+        State { inner: Default::default(), save_lock: tokio::sync::Mutex::new(()), clients: Default::default(), links: Default::default(), change: tokio::sync::watch::channel(0).0 }
     }
 }
 
@@ -121,11 +123,19 @@ fn own_origin(h: &HeaderMap) -> bool {
 }
 
 impl State {
-    /// Changes the settings and saves them. The file is written under the lock, so two changes keep each other.
-    fn save<T>(&self, hub: &Hub, f: impl FnOnce(&mut Inner) -> T) -> std::io::Result<T> {
-        let mut g = self.inner.lock_ok();
-        let out = f(&mut g);
-        write_atomic_private(&file(hub), serde_json::to_string_pretty(&g.conf).unwrap_or_default().as_bytes())?;
+    /// Changes the settings and saves them outside `StdMutex` on a blocking thread.
+    async fn save<T>(&self, hub: &Hub, f: impl FnOnce(&mut Inner) -> T) -> std::io::Result<T> {
+        let _guard = self.save_lock.lock().await;
+        let (out, data) = {
+            let mut g = self.inner.lock_ok();
+            let out = f(&mut g);
+            let data = serde_json::to_string_pretty(&g.conf).unwrap_or_default().into_bytes();
+            (out, data)
+        };
+        let path = file(hub);
+        tokio::task::spawn_blocking(move || write_atomic_private(&path, &data))
+            .await
+            .map_err(std::io::Error::other)??;
         Ok(out)
     }
 
@@ -212,7 +222,7 @@ pub async fn handle(hub: &Arc<Hub>, t: &str, m: &Value) -> anyhow::Result<bool> 
                     g.conf.on = on;
                     g.code = None;
                     g.error = None;
-                })?;
+                }).await?;
                 w.changed();
             }
         }
@@ -221,7 +231,7 @@ pub async fn handle(hub: &Arc<Hub>, t: &str, m: &Value) -> anyhow::Result<bool> 
         }
         "web-remove" => {
             let id = m.get("id").and_then(Value::as_str).unwrap_or("");
-            w.save(hub, |g| g.conf.pcs.retain(|p| p.id != id))?;
+            w.save(hub, |g| g.conf.pcs.retain(|p| p.id != id)).await?;
             w.changed();
         }
         _ => return Ok(false),
@@ -247,7 +257,7 @@ pub fn allowed(mut m: Value) -> Option<Value> {
 
 /// Runs the listener while the switch is on.
 pub async fn start(hub: Arc<Hub>) {
-    match std::fs::read(file(&hub)) {
+    match tokio::fs::read(file(&hub)).await {
         Ok(b) => match serde_json::from_slice(&b) {
             Ok(c) => hub.web.inner.lock_ok().conf = c,
             Err(e) => crate::util::log_error(&hub.cfg.conf, "web.json", &e.to_string()),
@@ -355,7 +365,7 @@ async fn pair(hub: &Arc<Hub>, m: &Value) -> Response {
     let (id, key) = (hex(&rand::random::<[u8; 8]>()), hex(&rand::random::<[u8; 32]>()));
     let now = crate::util::now_ms();
     let pc = Pc { id: id.clone(), name: if name.trim().is_empty() { "PC".into() } else { name.trim().into() }, hash: hash(&key), added: now, seen: now };
-    if let Err(e) = hub.web.save(hub, |g| g.conf.pcs.push(pc)) {
+    if let Err(e) = hub.web.save(hub, |g| g.conf.pcs.push(pc)).await {
         return text(StatusCode::INTERNAL_SERVER_ERROR, &format!("The phone could not save this PC: {e}"));
     }
     tell_phone(hub).await;
@@ -403,7 +413,7 @@ impl PcLink {
         hub.web.links.lock_ok().insert(id, pc.clone());
         hub.web.clients.lock().await.insert(id, tx.clone());
         let now = crate::util::now_ms();
-        let _ = hub.web.save(hub, |g| if let Some(p) = g.conf.pcs.iter_mut().find(|p| p.id == pc) { p.seen = now });
+        let _ = hub.web.save(hub, |g| if let Some(p) = g.conf.pcs.iter_mut().find(|p| p.id == pc) { p.seen = now }).await;
         tell_phone(hub).await;
         send_json(tx, json!({ "t": "wake", "busy": hub.busy() }));
         PcLink { hub: hub.clone(), id, pc, change }

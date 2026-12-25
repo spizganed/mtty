@@ -94,26 +94,99 @@ impl Tail {
             self.rest = rest;
             return lines.iter().flat_map(|l| parse(l)).collect();
         }
-        let mut bytes = self.tail_bytes;
+        let mut cursor = size;
+        let mut target_total = self.tail_bytes;
+        let mut total_read: u64 = 0;
+        let mut total_items: usize = 0;
+        let mut groups: Vec<Vec<Value>> = Vec::new();
+        let mut carry: Vec<u8> = Vec::new();
+        let mut final_end = size;
+        let mut final_rest: Vec<u8> = Vec::new();
+        let mut has_final_rest = false;
         loop {
-            let from = size.saturating_sub(bytes);
-            let read = read_range(&file, from, size);
-            if read.is_empty() {
-                return vec![]; // a failed read: the offset stays, the next call tries again
+            let cap_target = target_total.min(self.max_bytes);
+            let step = cap_target.saturating_sub(total_read);
+            if step == 0 {
+                break;
             }
-            let end = from + read.len() as u64;
-            let (mut lines, last) = split_lines(&read);
-            if from > 0 && !lines.is_empty() {
-                lines.remove(0); // the part line at the cut
+            let from = cursor.saturating_sub(step);
+            let mut buf = read_range(&file, from, cursor);
+            if buf.is_empty() {
+                if total_read == 0 {
+                    return vec![]; // a failed read: the offset stays, the next call tries again
+                }
+                break;
             }
-            let items: Vec<Value> = lines.iter().flat_map(|l| parse(l)).collect();
-            if items.len() >= want || from == 0 || bytes >= self.max_bytes {
-                self.offset = end;
-                self.rest = last;
-                return items;
+            let got = buf.len() as u64;
+            if total_read == 0 {
+                final_end = from + got;
             }
-            bytes *= 2;
+            total_read += got;
+            if !carry.is_empty() {
+                buf.extend_from_slice(&carry);
+                carry.clear();
+                if has_final_rest {
+                    buf.push(b'\n');
+                }
+            }
+            // Split raw bytes on '\n' so carry preserves exact bytes across chunk boundaries.
+            if let Some(last_nl) = buf.iter().rposition(|&b| b == b'\n') {
+                if !has_final_rest {
+                    final_rest = buf[last_nl + 1..].to_vec();
+                    has_final_rest = true;
+                }
+                let body = &buf[..last_nl];
+                let parse_slice = if from > 0 {
+                    match body.iter().position(|&b| b == b'\n') {
+                        Some(first_nl) => {
+                            carry = body[..first_nl].to_vec();
+                            &body[first_nl + 1..]
+                        }
+                        None => {
+                            carry = body.to_vec();
+                            &[][..]
+                        }
+                    }
+                } else {
+                    body
+                };
+                if !parse_slice.is_empty() {
+                    let text = String::from_utf8_lossy(parse_slice);
+                    let mut items = Vec::new();
+                    for l in text.split('\n') {
+                        items.extend(parse(l));
+                    }
+                    total_items += items.len();
+                    if !items.is_empty() {
+                        groups.push(items);
+                    }
+                }
+            } else {
+                // No newline in this chunk yet: carry everything to prepend to the next earlier chunk.
+                carry = buf;
+            }
+            cursor = from;
+            if total_items >= want || from == 0 || total_read >= self.max_bytes {
+                if !has_final_rest {
+                    final_rest = carry;
+                }
+                self.offset = final_end;
+                self.rest = final_rest;
+                let mut out = Vec::with_capacity(total_items);
+                for g in groups.into_iter().rev() {
+                    out.extend(g);
+                }
+                return out;
+            }
+            target_total = target_total.saturating_mul(2);
         }
+        self.offset = final_end;
+        self.rest = final_rest;
+        let mut out = Vec::with_capacity(total_items);
+        for g in groups.into_iter().rev() {
+            out.extend(g);
+        }
+        out
     }
 }
 

@@ -65,6 +65,11 @@ internal class DaemonProcess(private val u: Userland) {
     }
     @Volatile private var packedTarSha: ByteArray? = null
 
+    private fun hexToBytes(hex: String): ByteArray? {
+        if (hex.length != 40) return null
+        return runCatching { ByteArray(20) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() } }.getOrNull()
+    }
+
     /** True after mttyd ended by itself (a crash, a kill), until App starts it again. */
     val mttydDied = java.util.concurrent.atomic.AtomicBoolean(false)
     private val ownStops: MutableSet<Process> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
@@ -142,14 +147,13 @@ internal class DaemonProcess(private val u: Userland) {
         // The daemon keeps one version file and one log here. Others are from its older name: they go.
         u.files.listFiles()?.filter { it.isFile && (it.name.endsWith(".version") || it.name.endsWith(".log")) && it.name != "mttyd.version" }?.forEach { it.delete() }
         try {
-            // The packed tar cannot change while the app runs: it is read and hashed once in each process, not at each start
-            // check (the watchdog asks every 10 s while the link is down).
-            val tarSha = packedTarSha ?: u.context.assets.open("mttyd.tar").use { inp ->
+            // Use the build-time SHA-1 of assets/mttyd.tar so normal cold starts do 0 MB of asset hashing.
+            val tarSha = packedTarSha ?: (hexToBytes(BuildConfig.MTTYD_TAR_SHA) ?: u.context.assets.open("mttyd.tar").use { inp ->
                 val md = java.security.MessageDigest.getInstance("SHA-1")
                 val buf = ByteArray(64 * 1024)
                 while (true) { val n = inp.read(buf); if (n < 0) break; md.update(buf, 0, n) }
                 md.digest()
-            }.also { packedTarSha = it }
+            }).also { packedTarSha = it }
             // A folder ~/.config/mtty/mttyd in the userland overrides the packed files, so mttyd changes with no
             // reinstall: edit the files there, then `pkill -f 'mttyd/mttyd$'`; the app starts mttyd again within 10 s.
             // The PTY host sessions keep running.
@@ -180,11 +184,14 @@ internal class DaemonProcess(private val u: Userland) {
                 // Unpack beside the daemon folder, then swap: a full disk leaves the old daemon in place.
                 val fresh = File(dir.parentFile, "mttyd.new").apply { mkdirs() }
                 val old = File(dir.parentFile, "mttyd.old")
-                val tar = File(u.context.cacheDir, "mttyd.tar")
-                u.context.assets.open("mttyd.tar").use { inp -> tar.outputStream().use { inp.copyTo(it) } }
-                val rc = ProcessBuilder("/system/bin/tar", "-xf", tar.path, "-C", fresh.path).redirectErrorStream(true)
-                    .redirectOutput(File("/dev/null")).start().waitFor()
-                tar.delete()
+                val tarProc = ProcessBuilder("/system/bin/tar", "-xf", "-", "-C", fresh.path).redirectErrorStream(true)
+                    .redirectOutput(File("/dev/null")).start()
+                try {
+                    u.context.assets.open("mttyd.tar").use { inp -> tarProc.outputStream.use { inp.copyTo(it) } }
+                } catch (_: java.io.IOException) {
+                    // tar may close stdin early on error; waitFor() below checks the exit code.
+                }
+                val rc = tarProc.waitFor()
                 if (rc != 0) { fresh.deleteRecursively(); error("The unpack of mttyd failed (tar code $rc). Free some space.") }
                 if (dir.exists() && !dir.renameTo(old)) { fresh.deleteRecursively(); error("The old mttyd folder did not move.") }
                 if (!fresh.renameTo(dir)) { old.renameTo(dir); fresh.deleteRecursively(); error("The new mttyd folder did not move.") }
@@ -214,14 +221,17 @@ internal class DaemonProcess(private val u: Userland) {
         // The token file is there before the new daemon listens: the socket is the sign that mttyd is ready.
         val tSpawn = android.os.SystemClock.elapsedRealtime()
         // A start that never listens tests Linux again at the next start (selfTest).
-        // Checked every 100 ms for up to 15 s: a check every 500 ms lost up to half a second of each start.
-        repeat(150) {
+        // Fast backoff (15 -> 25 -> 50 -> 100 ms) up to 15 s so a quick daemon start connects without waiting 100 ms.
+        val deadline = tSpawn + 15_000L
+        val backoff = longArrayOf(15L, 25L, 50L, 100L)
+        var step = 0
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
             if (listens() && tokenFile.exists() && tokenFile.length() > 0) {
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (now - tSpawn > 100) Logs.i("Mttyd", "start: self test ${tTest - t0} ms, unpack and spawn ${tSpawn - tTest} ms, until it listens ${now - tSpawn} ms")
                 return@withContext tokenFile.readText().trim()
             }
-            Thread.sleep(100)
+            Thread.sleep(backoff[minOf(step++, backoff.lastIndex)])
         }
         File(u.files, "selftest.fingerprint").delete(); selfTested = false
         null

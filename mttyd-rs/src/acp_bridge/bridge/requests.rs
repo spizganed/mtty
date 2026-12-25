@@ -8,10 +8,10 @@ impl B {
     /// The questions of the turn that ended go to the app as the form of AskUserQuestion. After the result: a result clears the
     /// open cards of mttyd. The answer comes back as the next message of the user, since agy ended the turn already.
     pub(super) fn ask_open(&self) {
-        let asks: Vec<(String, Ask)> = self.st(|s| s.asks.0.clone());
+        let asks: Vec<(String, Ask)> = self.st(|s| s.asks.entries());
         for (id, a) in asks {
             if a.shown { continue; }
-            self.st(|s| if let Some((_, x)) = s.asks.0.iter_mut().find(|(k, _)| *k == id) { x.shown = true });
+            self.st(|s| if let Some(x) = s.asks.get_mut(&id) { x.shown = true });
             let request = match &a.plan {
                 Some(p) => json!({ "subtype": "can_use_tool", "tool_name": "ExitPlanMode", "input": { "plan": p }, "permission_suggestions": [] }),
                 None => json!({ "subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": { "questions": a.questions }, "permission_suggestions": [] }),
@@ -22,7 +22,7 @@ impl B {
 
     /// The card of a closed question ends too: a tool_use with no result spins for ever.
     pub(super) fn ask_close(&self) {
-        let asks: Vec<(String, Ask)> = self.st(|s| s.asks.0.clone());
+        let asks: Vec<(String, Ask)> = self.st(|s| s.asks.entries());
         if asks.is_empty() { return; }
         for (id, a) in asks {
             self.out(json!({ "type": "control_cancel_request", "request_id": format!("ask-{id}") }));

@@ -1,6 +1,9 @@
 //! mttyd: runs agent and terminal sessions and serves them to the mtty app over a loopback WebSocket.
 //! Text frames are JSON messages. Binary frames are terminal bytes in both directions. docs/PROTOCOL.md.
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 mod acp_bridge;
 mod agents;
 mod chat;
@@ -85,7 +88,7 @@ pub fn strip_env(k: &str) -> bool {
 /// What goes out on one WebSocket link.
 pub enum Out {
     Text(String),
-    Binary(Vec<u8>),
+    Binary(bytes::Bytes),
 }
 
 pub type Sender = mpsc::UnboundedSender<Out>;
@@ -153,7 +156,7 @@ impl Hub {
                 return Ok(c.clone());
             }
         }
-        let had_host = std::os::unix::net::UnixStream::connect(&self.cfg.ptyhost_sock).is_ok();
+        let had_host = tokio::net::UnixStream::connect(&self.cfg.ptyhost_sock).await.is_ok();
         let (tx, mut rx) = mpsc::unbounded_channel();
         let c = ptyhost::ensure_host(&self.cfg.ptyhost_sock, &ptyhost::host_binary(&self.cfg.dir), tx).await?;
         let hub = self.clone();
@@ -205,7 +208,7 @@ impl Hub {
     /// The live host sessions. An ended one is forgotten. No host runs: none. A host that gives no answer (a phone under load): the last
     /// list, for an empty one would end the queues and the saved sessions of chats that still run.
     pub async fn host_sessions(self: &Arc<Self>) -> Vec<Value> {
-        if !self.cfg.ptyhost_sock.exists() {
+        if !tokio::fs::try_exists(&self.cfg.ptyhost_sock).await.unwrap_or(false) {
             self.host_list.lock().await.clear();
             return vec![];
         }
@@ -238,28 +241,35 @@ impl Hub {
     /// The sessions as the app sees them (the `sessions` message).
     pub async fn sessions(self: &Arc<Self>) -> Vec<Value> {
         let list = self.host_sessions().await;
-        let names = harness::list(&self.cfg.conf);
-        let mut rows = Vec::new();
-        for x in &list {
-            let mut row = {
-                let s = |k: &str| x.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-                let name = s("id");
-                let path = Some(s("cwd")).filter(|p| !p.is_empty()).unwrap_or_else(|| self.cfg.home.display().to_string());
-                let win = s("name");
-                let window = if names.contains(&win) { win } else { "shell".into() };
-                let busy = x.get("status").and_then(|st| st.get("state")).and_then(Value::as_str) == Some("working");
-                json!({
-                    "name": name, "path": path, "project": project_of(&self.cfg.home, &path), "window": window,
-                    "chat": null, "limit": null, "external": null, "update": null, "title": s("title"),
-                    "busy": busy, "prompt": null, "mode": null, "shells": 0, "ready": true, "login": null,
-                    "headless": false, "attached": x.get("clients").and_then(Value::as_u64).unwrap_or(0) > 0, "hosted": true,
-                    "caps": agents::caps(&window, false), "guard": delegates::guard_of(&self.cfg, &name, &window).is_some(),
+        let hub = self.clone();
+        let list_for_build = list.clone();
+        let mut rows = tokio::task::spawn_blocking(move || {
+            let names = harness::list(&hub.cfg.conf);
+            list_for_build
+                .iter()
+                .map(|x| {
+                    let s = |k: &str| x.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+                    let name = s("id");
+                    let path = Some(s("cwd")).filter(|p| !p.is_empty()).unwrap_or_else(|| hub.cfg.home.display().to_string());
+                    let win = s("name");
+                    let window = if names.contains(&win) { win } else { "shell".into() };
+                    let busy = x.get("status").and_then(|st| st.get("state")).and_then(Value::as_str) == Some("working");
+                    json!({
+                        "name": name, "path": path, "project": project_of(&hub.cfg.home, &path), "window": window,
+                        "chat": null, "limit": null, "external": null, "update": null, "title": s("title"),
+                        "busy": busy, "prompt": null, "mode": null, "shells": 0, "ready": true, "login": null,
+                        "headless": false, "attached": x.get("clients").and_then(Value::as_u64).unwrap_or(0) > 0, "hosted": true,
+                        "caps": agents::caps(&window, false), "guard": delegates::guard_of(&hub.cfg, &name, &window).is_some(),
+                    })
                 })
-            };
-            if let Value::Object(m) = &mut row {
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        for (row, x) in rows.iter_mut().zip(list.iter()) {
+            if let Value::Object(m) = row {
                 chat::decorate(self, m, x).await;
             }
-            rows.push(row);
         }
         rows
     }
@@ -339,8 +349,8 @@ struct Term {
 /// Passes the output of session `id` from its host connection to a link. `queued` counts the bytes that wait for the app. An app
 /// that is too far behind (a flood of output, a frozen app) loses the session for a while: once it took all that waits, it gets
 /// the snapshot of a new attach, which holds what it missed.
-async fn forward(conn: Arc<Conn>, mut rx: mpsc::UnboundedReceiver<Incoming>, id: String, out: Sender, queued: Arc<AtomicUsize>) {
-    let send = |b: Vec<u8>| {
+async fn forward(conn: Arc<Conn>, mut rx: mpsc::UnboundedReceiver<Incoming>, id: String, out: Sender, queued: Arc<AtomicUsize>, drained: Arc<tokio::sync::Notify>) {
+    let send = |b: bytes::Bytes| {
         queued.fetch_add(b.len(), Ordering::SeqCst);
         out.send(Out::Binary(b)).is_ok()
     };
@@ -361,7 +371,15 @@ async fn forward(conn: Arc<Conn>, mut rx: mpsc::UnboundedReceiver<Incoming>, id:
                     if out.is_closed() || conn.is_closed() {
                         return;
                     }
-                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    let notified = drained.notified();
+                    if queued.load(Ordering::SeqCst) == 0 {
+                        break;
+                    }
+                    tokio::select! {
+                        _ = notified => {}
+                        _ = out.closed() => return,
+                        _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                    }
                 }
                 // What came before the answer of `detach` is in the snapshot too.
                 while let Ok(m) = rx.try_recv() {
@@ -371,7 +389,7 @@ async fn forward(conn: Arc<Conn>, mut rx: mpsc::UnboundedReceiver<Incoming>, id:
                 }
                 match conn.request("attach", json!({ "id": id })).await {
                     // The snapshot waits in `rx`. It draws on an empty terminal.
-                    Ok(_) => drop(send(b"\x1bc".to_vec())),
+                    Ok(_) => drop(send(bytes::Bytes::from_static(b"\x1bc"))),
                     Err(e) if e.to_string() == "no session" => return gone(),
                     Err(_) => return,
                 }
@@ -398,6 +416,7 @@ pub struct Link {
     pub visible: bool,
     /// The bytes of terminal output that wait in `tx`.
     queued: Arc<AtomicUsize>,
+    drained: Arc<tokio::sync::Notify>,
     /// The window and the folder of the followed session, from the last status.
     pub window: Option<String>,
     pub cwd: Option<String>,
@@ -434,7 +453,7 @@ struct ModuleMsg {
 
 /// Runs the messages of one module queue of a link in order, beside the keys, the resize and the attach of the link.
 async fn module_task(hub: Arc<Hub>, tx: Sender, mut rx: mpsc::UnboundedReceiver<ModuleMsg>) {
-    let mut l = Link { hub: hub.clone(), tx, session: None, term: None, last_status: String::new(), visible: true, queued: Default::default(), window: None, cwd: None, modules: HashMap::new() };
+    let mut l = Link { hub: hub.clone(), tx, session: None, term: None, last_status: String::new(), visible: true, queued: Default::default(), drained: Default::default(), window: None, cwd: None, modules: HashMap::new() };
     while let Some(mut x) = rx.recv().await {
         // The app shows only the search for the text that is in the field now.
         if util::s(&x.m, "t") == "history-search" {
@@ -530,7 +549,7 @@ impl Link {
         }
         let (tx, rx) = mpsc::unbounded_channel();
         let conn = Conn::connect(&self.hub.cfg.ptyhost_sock, tx).await?;
-        tokio::spawn(forward(conn.clone(), rx, s.clone(), self.tx.clone(), self.queued.clone()));
+        tokio::spawn(forward(conn.clone(), rx, s.clone(), self.tx.clone(), self.queued.clone(), self.drained.clone()));
         let cols = m.get("cols").and_then(Value::as_u64).unwrap_or(80);
         let rows = m.get("rows").and_then(Value::as_u64).unwrap_or(24);
         conn.request("resize", json!({ "id": s, "cols": cols, "rows": rows })).await?;
@@ -663,24 +682,48 @@ pub async fn link(hub: Arc<Hub>, ws: WebSocket, pc: Option<String>) {
     }
     let of_pc = pc_link.is_some();
     let queued = Arc::new(AtomicUsize::new(0));
+    let drained = Arc::new(tokio::sync::Notify::new());
     let sent = queued.clone();
+    let drained_notify = drained.clone();
     // The writer: the only task that writes to the socket. A link that answers no ping in 60 s goes.
     let writer = tokio::spawn(async move {
         let mut ping = tokio::time::interval(Duration::from_secs(30));
         ping.tick().await;
-        loop {
+        'write: loop {
             tokio::select! {
                 m = rx.recv() => {
-                    let Some(m) = m else { break };
-                    let (msg, n) = match m { Out::Text(t) => (Message::Text(t.into()), 0), Out::Binary(b) => { let n = b.len(); (Message::Binary(b.into()), n) } };
-                    if sink.send(msg).await.is_err() { break; }
-                    sent.fetch_sub(n, Ordering::SeqCst);
+                    let Some(first) = m else { break };
+                    let mut drained_bytes = 0usize;
+                    let mut batch_count = 1usize;
+                    let mut batch_bytes = 0usize;
+                    let (msg, n) = match first {
+                        Out::Text(t) => { batch_bytes += t.len(); (Message::Text(t.into()), 0) }
+                        Out::Binary(b) => { let n = b.len(); batch_bytes += n; (Message::Binary(b), n) }
+                    };
+                    drained_bytes += n;
+                    if sink.feed(msg).await.is_err() { break 'write; }
+                    while batch_count < 64 && batch_bytes < 256 * 1024 {
+                        let Ok(next) = rx.try_recv() else { break };
+                        batch_count += 1;
+                        let (msg, n) = match next {
+                            Out::Text(t) => { batch_bytes += t.len(); (Message::Text(t.into()), 0) }
+                            Out::Binary(b) => { let n = b.len(); batch_bytes += n; (Message::Binary(b), n) }
+                        };
+                        drained_bytes += n;
+                        if sink.feed(msg).await.is_err() { break 'write; }
+                    }
+                    if sink.flush().await.is_err() { break 'write; }
+                    if drained_bytes > 0 {
+                        if sent.fetch_sub(drained_bytes, Ordering::SeqCst) == drained_bytes {
+                            drained_notify.notify_waiters();
+                        }
+                    }
                 }
-                _ = ping.tick() => { if sink.send(Message::Ping(Vec::new().into())).await.is_err() { break; } }
+                _ = ping.tick() => { if sink.send(Message::Ping(bytes::Bytes::new())).await.is_err() { break 'write; } }
             }
         }
     });
-    let mut l = Link { hub: hub.clone(), tx: tx.clone(), session: None, term: None, last_status: String::new(), visible: true, queued, window: None, cwd: None, modules: HashMap::new() };
+    let mut l = Link { hub: hub.clone(), tx: tx.clone(), session: None, term: None, last_status: String::new(), visible: true, queued, drained, window: None, cwd: None, modules: HashMap::new() };
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     let mut skip = 0u64;
     let mut last_tick = tokio::time::Instant::now() - Duration::from_secs(1);
@@ -1076,7 +1119,7 @@ mod tests {
 
     fn test_link(hub: &Arc<Hub>) -> (Link, mpsc::UnboundedReceiver<Out>) {
         let (tx, rx) = mpsc::unbounded_channel();
-        (Link { hub: hub.clone(), tx, session: None, term: None, last_status: String::new(), visible: true, queued: Default::default(), window: None, cwd: None, modules: HashMap::new() }, rx)
+        (Link { hub: hub.clone(), tx, session: None, term: None, last_status: String::new(), visible: true, queued: Default::default(), drained: Default::default(), window: None, cwd: None, modules: HashMap::new() }, rx)
     }
 
     async fn next_json(rx: &mut mpsc::UnboundedReceiver<Out>) -> Value {
@@ -1146,14 +1189,17 @@ mod tests {
         let conn = Conn::connect(&path, htx).await.unwrap();
         let (tx, mut rx) = mpsc::unbounded_channel();
         let queued = Arc::new(AtomicUsize::new(0));
-        tokio::spawn(forward(conn, hrx, "s".into(), tx, queued.clone()));
+        let drained = Arc::new(tokio::sync::Notify::new());
+        tokio::spawn(forward(conn, hrx, "s".into(), tx, queued.clone(), drained.clone()));
         tokio::time::sleep(Duration::from_millis(700)).await;
         assert!(queued.load(Ordering::SeqCst) <= TERM_QUEUE_MAX + (1 << 20));
         let mut got = vec![];
         while !got.ends_with(b"\x1bcshot") {
             let Ok(Some(Out::Binary(b))) = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await else { panic!("no snapshot") };
-            queued.fetch_sub(b.len(), Ordering::SeqCst);
-            got.extend(b);
+            if queued.fetch_sub(b.len(), Ordering::SeqCst) == b.len() {
+                drained.notify_waiters();
+            }
+            got.extend_from_slice(&b);
         }
         let _ = std::fs::remove_dir_all(&d);
     }

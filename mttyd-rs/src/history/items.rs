@@ -320,8 +320,14 @@ pub fn codex_items(line: &str) -> Vec<Value> {
 
 /// The model, effort and context use of a Codex window, from the last lines of its rollout. None when no model is named.
 pub fn codex_usage(file: &std::path::Path) -> Option<Value> {
-    let text = std::fs::read(file).ok()?;
-    let text = String::from_utf8_lossy(&text);
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(file).ok()?;
+    let size = f.metadata().ok()?.len();
+    let from = size.saturating_sub(512 * 1024);
+    f.seek(SeekFrom::Start(from)).ok()?;
+    let mut buf = Vec::new();
+    f.take(512 * 1024).read_to_end(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf);
     let lines: Vec<&str> = text.trim_end().split('\n').collect();
     let (mut model, mut effort, mut window, mut used, mut rate) = (None::<String>, None::<String>, None::<f64>, None::<f64>, Value::Null);
     for l in lines.iter().rev() {
