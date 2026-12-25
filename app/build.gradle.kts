@@ -113,6 +113,7 @@ android {
 
     // fastroot and the X server run from the native lib folder: Android must unpack the libs to files.
     packaging { jniLibs { useLegacyPackaging = true } }
+    androidResources { noCompress += "bin" }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PendingActions
 
@@ -194,6 +195,22 @@ fun UiChat(
     val context = androidx.compose.ui.platform.LocalContext.current
     val dictation = remember { Dictation(context) }
     androidx.compose.runtime.DisposableEffect(dictation) { onDispose { dictation.destroy() } }
+    val voiceMode = remember(mttyd) { VoiceModeController(context, mttyd, dictation) }
+    androidx.compose.runtime.DisposableEffect(voiceMode) { onDispose { voiceMode.destroy() } }
+    val voiceState by voiceMode.state.collectAsState()
+    val voicePartial by voiceMode.partial.collectAsState()
+    val voiceStats by voiceMode.stats.collectAsState()
+    val voiceLevel by voiceMode.player.level.collectAsState()
+    val micLevel by dictation.level.collectAsState()
+    val voicePerm = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted -> if (granted) voiceMode.start() }
+    val toggleVoice = {
+        android.util.Log.i("doosha-voice", "toggleVoice tapped, state=${voiceMode.state.value}")
+        if (voiceMode.state.value != VoiceState.OFF) voiceMode.stop()
+        else if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) voiceMode.start()
+        else voicePerm.launch(android.Manifest.permission.RECORD_AUDIO)
+    }
     // The shells that Claude Code left in the background (the footer count; chat only names them by call id).
     var shellsOpen by remember { mutableStateOf(false) }
     var limitSheetOpen by remember(name) { mutableStateOf(false) }
@@ -390,8 +407,49 @@ fun UiChat(
             val limitPill = Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.chip).clip(pillShape)
                 .background(p.group, pillShape).background(warn.copy(alpha = 0.10f), pillShape)
                 .border(1.dp, warn.copy(alpha = 0.38f), pillShape)
-            UiReveal(shells.isNotEmpty() || showLimit || workingSubagents > 0) {
+            UiReveal(voiceState != VoiceState.OFF) {
+                val lvl = if (voiceState == VoiceState.SPEAKING) voiceLevel else micLevel
+                val orbColor = when (voiceState) {
+                    VoiceState.LISTENING -> p.accent
+                    VoiceState.SPEAKING -> androidx.compose.ui.graphics.Color(0xFFFF6B9D)
+                    else -> p.secondary
+                }
+                val label = when (voiceState) {
+                    VoiceState.LOADING -> "Loading Doosha 48 kHz…"
+                    VoiceState.LISTENING -> if (voicePartial.isNotBlank()) voicePartial else "Listening…"
+                    VoiceState.THINKING -> "Thinking…"
+                    VoiceState.SPEAKING -> "Speaking · 48 kHz (talk to interrupt)"
+                    VoiceState.OFF -> ""
+                }
+                val meta = buildList {
+                    if (voiceStats.llmMs > 0) add("LLM ${voiceStats.llmMs}ms")
+                    if (voiceStats.ttsMs > 0) add("Doosha ${voiceStats.ttsMs}ms")
+                    if (voiceStats.note.isNotBlank()) add(voiceStats.note)
+                }.joinToString(" · ")
+                Row(
+                    Modifier.fillMaxWidth().clip(cardShape).background(p.group, cardShape).border(1.dp, orbColor.copy(alpha = 0.5f), cardShape).padding(horizontal = Space.md, vertical = Space.sm),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
+                ) {
+                    Box(Modifier.size((14 + (lvl * 10f).toInt()).dp).clip(Corners.pill).background(orbColor))
+                    Column(Modifier.weight(1f)) {
+                        Text(label, style = UiTokens.subhead, color = p.label, maxLines = 2)
+                        if (meta.isNotBlank()) Text(meta, style = UiTokens.footnote, color = p.secondary, maxLines = 1)
+                    }
+                    if (voiceState == VoiceState.SPEAKING || voiceState == VoiceState.THINKING) {
+                        UiButton("Interrupt", small = true) { voiceMode.interrupt() }
+                    }
+                    UiButton("End", small = true) { voiceMode.stop() }
+                }
+            }
+            UiReveal(true) {
                 Row(Modifier.horizontalScroll(rememberScrollState()).animateContentSize(UiMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        pill.clickable(role = Role.Button, onClickLabel = "Toggle Doosha voice mode") { toggleVoice() }.padding(horizontal = Space.md),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                    ) {
+                        Icon(Icons.Rounded.GraphicEq, null, Modifier.size(16.dp), tint = if (voiceState != VoiceState.OFF) androidx.compose.ui.graphics.Color(0xFFFF6B9D) else p.label)
+                        Text(if (voiceState != VoiceState.OFF) "Voice On" else "Voice Mode", style = UiTokens.footnote, color = p.label, maxLines = 1)
+                    }
                     if (showLimit) limit?.let { l ->
                         Row(
                             limitPill.clickable(role = Role.Button, onClickLabel = "Usage limit options") { limitSheetOpen = true }.padding(horizontal = Space.md),
