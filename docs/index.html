@@ -21,8 +21,8 @@
   h2 { margin-top: 2.2rem; }
   p.lead { font-size: 1.2rem; color: var(--muted); }
   .btn { display: inline-block; background: var(--accent); color: #000; padding: 14px 22px; border-radius: 999px; font-weight: 600; text-decoration: none; min-height: 24px; }
-  .shots { display: flex; gap: 8px; overflow-x: auto; padding: 16px 0; }
-  .shots img { height: 420px; width: auto; border-radius: 16px; }
+  .shots { display: flex; gap: 10px; overflow-x: auto; padding: 16px 0; align-items: flex-start; }
+  .shots img, .shots video { height: 420px; width: auto; border-radius: 16px; background: #000; flex: 0 0 auto; }
   ul { padding-left: 1.2rem; }
   a { color: var(--accent); }
   footer { color: var(--muted); font-size: .9rem; margin-top: 3rem; }
@@ -32,21 +32,22 @@
 <main>
   <img src="img/icon.png" width="96" height="96" alt="mtty: gunmetal cat-ear terminal with orange prompt on OLED black">
   <h1>A real Linux computer for AI coding agents, on your phone.</h1>
-  <p class="lead">Ask in a chat. The agent reads files, runs commands, installs tools and builds apps in a full Linux system on your Android phone. No PC. No root.</p>
+  <p class="lead">Ask in a chat or talk hands-free. The agent reads files, runs commands, installs tools and builds apps in a full Linux system on your Android phone. No PC. No root.</p>
   <p><a class="btn" href="https://github.com/spizganed/mtty/releases/latest">Download for Android</a></p>
   <div class="shots">
-    <img src="img/chat.png" alt="Real agent chat session running benchmarks and subagents on-device">
-    <img src="img/newchat.png" alt="New Chat: a greeting, Quick Start, and a message box with the folder, the agent and the model">
-    <img src="img/drawer.png" alt="The sessions drawer with shortcuts, active chats, and recent chats">
-    <img src="img/appearance.png" alt="Appearance settings with a live chat preview and animated status marks">
+    <video src="img/demo.mp4" poster="img/chat.png" autoplay loop muted playsinline controls aria-label="Walkthrough demo of mtty running OpenCode, connected side menu, and Look customization"></video>
+    <img src="img/chat.png" alt="Real agent chat session with live Plan card, command and web search steps, and Voice Mode">
+    <img src="img/newchat.png" alt="Unified New Chat screen with glass composer, folder chip, and model picker">
+    <img src="img/drawer.png" alt="Connected OLED side menu with active chats, sleep toggles, and tools">
+    <img src="img/appearance.png" alt="Highly customizable Look settings with live chat preview, themes, accents, corners, and thinking animations">
   </div>
   <h2>What you get</h2>
   <ul>
-    <li>Claude Code, Codex, OpenCode, pi, Hermes, Cursor, Grok, DeepSeek and more, each with its own sign-in.</li>
-    <li>Several chats at once. They keep working with the screen off, and a notification tells you when one is done.</li>
-    <li>A real Ubuntu, Debian, Arch or Fedora with <code>apt</code>, <code>git</code>, <code>node</code> and compilers.</li>
-    <li>A Linux desktop (KDE Plasma) with one tap.</li>
-    <li>Use your own agent subscriptions, API keys, or free models.</li>
+    <li><strong>10+ coding agents:</strong> Claude Code, Antigravity, Codex, OpenCode, pi, Hermes, Cursor, Grok, DeepSeek and more, each with its own sign-in. Message or stop running helpers live.</li>
+    <li><strong>Highly customizable UI:</strong> OLED, Dark, Light or System themes, Soft Black, accent swatches + full color wheel, Sharp/Rounded/Round corners, UI scale (85–115%), Glass Blur, Calm Motion, 7 thinking animations with a live preview card, and 3 chat-switching gestures.</li>
+    <li><strong>On-device voice mode:</strong> Talk, see your words live, and hear 48 kHz spoken replies with barge-in—100% on the phone, downloaded once on demand.</li>
+    <li><strong>Real Linux &amp; desktop:</strong> Ubuntu, Debian, Arch or Fedora via <code>fastroot</code> with <code>apt</code>, <code>git</code>, <code>node</code>, compilers, background servers, Linux sound with built-in loudness limiter, PC browser companion, and a one-tap KDE Plasma desktop.</li>
+    <li><strong>Works in the background:</strong> Several chats at once keep working with the screen off, with notifications and Android Chat Bubbles when one finishes.</li>
   </ul>
   <h2>Private by design</h2>
   <p>No account and no telemetry. Your chats and files stay on the phone. <a href="https://github.com/spizganed/mtty/blob/main/docs/PRIVACY.md">What leaves the phone</a>.</p>

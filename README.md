@@ -9,23 +9,28 @@
 `mtty` runs a real Linux userland on Android (no root required) paired with a fast Rust daemon (`mttyd`) and a native Jetpack Compose OLED interface. Launch, manage, and delegate work across multiple CLI coding agents—Claude Code, Antigravity, Codex, OpenCode, Oh My Pi, pi, Cursor, Grok, Hermes, and DeepSeek—from one place.
 
 <p align="center">
-  <img src="docs/img/chat.png" width="24%" alt="Real agent chat session in mtty">
-  <img src="docs/img/newchat.png" width="24%" alt="New Chat home screen">
-  <img src="docs/img/drawer.png" width="24%" alt="Sessions drawer">
-  <img src="docs/img/appearance.png" width="24%" alt="Appearance screen with live chat preview">
+  <img src="docs/img/chat.png" width="24%" alt="Real agent chat session in mtty with Plan card, tool steps, and Voice Mode">
+  <img src="docs/img/newchat.png" width="24%" alt="Unified New Chat screen with glass composer">
+  <img src="docs/img/drawer.png" width="24%" alt="Connected OLED side menu">
+  <img src="docs/img/appearance.png" width="24%" alt="Highly customizable Look settings with live chat preview">
+</p>
+
+<p align="center">
+  <a href="https://spizganed.github.io/mtty/">Watch the demo video &amp; website</a> ·
+  <a href="../../releases/latest">Download APK</a>
 </p>
 
 ---
 
 ## Key Features
 
-*   **Multi-Agent ACP Harness:** Drive your favorite terminal coding agents natively over ACP/CLI. Spin up cross-harness subagents (e.g., an Antigravity session delegating work to Claude Code or Codex) and track these helpers live in a sheet over the chat.
-*   **Native Linux Userland (`fastroot`):** Run Ubuntu, Debian, Fedora, or Arch Linux directly on your phone with full terminal access, background services, Tailscale/WireGuard tunnels, and optional KDE Plasma desktop support.
-*   **Built for OLED & Speed:** True `#000000` OLED dark UI (`ui/kit`) with frosted floating chrome, responsive swipe drawer (single `≡` button moving with the header), compact task/monitor timer pills (`20/30s`, `1m30s/5m`), and 120 Hz adaptive frame pacing.
-*   **Live Appearance Preview & Custom Marks:** Customize theme, UI scale, effort style, chat font/density, and thinking animations (**Wave** default, plus Sphere, Yarn, Laser, Knot, Cube, and Lattice) with a live chat preview card right in **Settings → Look**, paired with animated tool/status marks (swinging hammer, draw-on checkmark/error X, bobbing download arrow, 2D loading circle).
+*   **Multi-Agent ACP Harness & Live Helpers:** Drive Claude Code, Antigravity, Codex, OpenCode, Oh My Pi, pi, Cursor, Grok, Hermes, and DeepSeek natively over ACP/CLI. Spin up cross-harness helpers, watch their steps live, stop them, or message them while they work.
+*   **Highly Customizable UI:** Tailor almost every part of the interface in **Settings → Look** with a live chat preview card—OLED, Dark, Light, or System themes, Soft Black, accent swatches + full color wheel, Sharp/Rounded/Round corners, UI scale (85–115%), Glass Blur, Calm Motion, 7 thinking animations (**Wave**, Sphere, Yarn, Laser, Knot, Cube, Lattice), Simple/Detailed density, compact/full tool steps, plain-word or tool-name labels, optional bottom bar, and 3 chat-switching styles (hold-and-slide menu, swipe title, or face strip over the composer).
+*   **On-Device Voice Mode & Dictation:** Talk to your agents, watch your words appear live (Moonshine Base), and hear 48 kHz spoken replies (Doosha) with barge-in—running 100% on your phone (models download once on demand).
+*   **Native Linux Userland (`fastroot`):** Run Ubuntu, Debian, Fedora, or Arch Linux directly on your phone with full terminal access, grouped background servers/services, Tailscale tunnels, Linux Sound routing (auto-muted non-agent apps with an inline unmute bar and built-in loudness limiter), and one-tap KDE Plasma desktop.
+*   **Unified Chat, Connected Drawer & PC Companion:** Starting a new chat stays on the same screen when you send, paired with a finger-driven OLED side menu and a matching browser companion on your PC.
 *   **Quota & Cache Awareness:** Track 5-hour/7-day limits, context window usage, device RAM, daily token/cost breakdowns, and prompt-cache warmth—with automatic warnings before you wake a cold, high-context chat.
-*   **Raw CLI Authentication:** Zero custom account wrappers. Sign in to any agent through a temporary raw terminal running the agent's own CLI/TUI.
-*   **Android Native Integration:** Reply from anywhere with Android Chat Bubbles, dictate messages, and build/test Android apps directly on-device with optional JDK/ADB developer modules.
+*   **Raw CLI Auth & Android Integration:** Sign in through each agent's own CLI/TUI (zero account wrappers), reply from anywhere via Android Chat Bubbles, and build/test Android apps on-device with optional JDK/ADB modules.
 
 ---
 
