@@ -87,6 +87,7 @@ Chat:
 - `titles.go`: chat titles by Haiku (`session-titles.json`). `slashprobe.go`: the slash command lists and `claude-commands.json`.
 - `local_commands.go`: slash commands that `claude -p` refuses.
 - `shells.go`: background shells and scheduled jobs of a chat, missed alerts, shell commands of a terminal.
+- `helperasks.go`: says no for a helper that waits too long for an answer.
 - `limits.go`: usage limit cards, the wait and the resend, the move to another agent.
 - `planlimits.go`: the OAuth usage poll of each Claude account.
 - `resume.go`: the last model and effort of a chat from its store.
