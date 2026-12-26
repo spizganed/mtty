@@ -312,7 +312,7 @@ test('an idle watcher still sends the done alert at once when the Stop hook writ
   const cwd = `${a.home}/projects/idle`;
   mkdirSync(cwd, { recursive: true });
   // The stand-in waits until the watcher is in its slow look (30 s with no action), then writes a Stop event as the hook does.
-  writeFileSync(`${bin}/claude`, `#!/bin/sh\nprintf '{}' > "$MTTY_STATUS"\nprintf '❯ \\n'\nsleep 36\necho '{"hook_event_name":"Stop"}' >> "$MTTY_STATUS.events"\ndate +%s%N > "$MTTY_STATUS.stopped"\nsleep 30\n`);
+  writeFileSync(`${bin}/claude`, `#!/bin/sh\nprintf '{}' > "$MTTY_STATUS"\nprintf '❯ \\n'\nsleep 36\ndate +%s%N > "$MTTY_STATUS.stopped"\necho '{"hook_event_name":"Stop"}' >> "$MTTY_STATUS.events"\nsleep 30\n`);
   chmodSync(`${bin}/claude`, 0o755);
   a.send({ t: 'new', name: 'idle1', cwd, harness: 'claude' });
   const done = await a.wait(m => m.t === 'alert' && m.session === 'idle1' && m.kind === 'done', 45000);
