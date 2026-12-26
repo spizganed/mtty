@@ -32,6 +32,20 @@ class VoiceTurnsTest {
         assert(run(0.1f, 10) >= 7)
     }
 
+    @Test fun theVoiceLogTellsWhatCameAfterASend() {
+        val l = com.spizganed.mtty.platform.VoiceLog { null }
+        // Quiet for 2 s, a voice for 2 s, quiet until the send at 14 s, then a voice again.
+        for (t in 8_032L..18_016L step 32) l.frame(if (t in 10_000..12_000 || t > 14_000) 0.05f else 0f, t)
+        l.event("start", 11_000); l.event("line", 12_500, "Fix the build."); l.event("sent", 14_000); l.event("start", 15_600)
+        val o = l.entry(14_000, mapOf("quiet" to 1_300L))!!
+        assertEquals("""[[1500,"start"],[3000,"line","Fix the build."],[4500,"sent"],[6100,"start"]]""", o.getJSONArray("events").toString())
+        assertEquals(4_500L, o.getLong("sent"))
+        val loud = o.getJSONArray("loud")
+        assertEquals(500, loud.getInt(loud.length() - 1)); assertEquals(0, loud.getInt(3_500 / 32))
+        assertEquals(8_516 / 32, loud.length(), 2)
+    }
+    private fun assertEquals(a: Int, b: Int, by: Int) = assert(kotlin.math.abs(a - b) <= by) { "$a $b" }
+
     @Test fun aRepeatOfTheModelShowsOnce() {
         assertEquals("Ask not what your country is.", tidySpeech("Ask not what your country is. Ask not what your country is. Ask not what"))
         assertEquals("Ask nana", tidySpeech("Ask nana ask nana ask n"))

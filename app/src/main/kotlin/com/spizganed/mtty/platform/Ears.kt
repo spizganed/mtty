@@ -95,6 +95,9 @@ class Ears(private val context: Context) {
     @Volatile var guarded = false
     @Volatile var guard = Interrupt.HARD
 
+    /** Gets the loudness of each frame, on the audio thread. */
+    @Volatile var log: VoiceLog? = null
+
     /** When the microphone heard a voice last (elapsedRealtime). */
     @Volatile var voiceAt = 0L
         private set
@@ -191,7 +194,9 @@ class Ears(private val context: Context) {
                     var sq = 0f
                     for (x in frame) sq += x * x
                     val rms = sqrt(sq / frame.size)
-                    if (gate.feed(rms)) voiceAt = android.os.SystemClock.elapsedRealtime()
+                    val at = android.os.SystemClock.elapsedRealtime()
+                    if (gate.feed(rms)) voiceAt = at
+                    log?.frame(rms, at)
                     level.value = min(1f, Math.pow((rms * 12.0).coerceAtLeast(0.0), 0.65).toFloat())
                     if (cut) {
                         cut = false

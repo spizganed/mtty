@@ -362,6 +362,9 @@ class Userland(internal val context: Context) {
         }
 
     /** The lines of `errors.log` of mttyd (a line starts with an ISO time), newest last. */
+    /** The file of [com.spizganed.mtty.platform.VoiceLog] in the Linux system in use. */
+    fun voiceLog(): File? = installed.value?.let { File(root(it), com.spizganed.mtty.platform.VoiceLog.PATH) }
+
     fun errorLines(): List<String> = installed.value?.let { File(root(it), "root/.config/mtty/errors.log") }
         ?.takeIf { it.exists() }?.readLines()?.filter { it.length > 24 && it[4] == '-' }.orEmpty()
 

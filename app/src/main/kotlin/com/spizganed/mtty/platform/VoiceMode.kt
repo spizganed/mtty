@@ -1,5 +1,6 @@
 package com.spizganed.mtty.platform
 
+import com.spizganed.mtty.App
 import android.content.Context
 import android.media.*
 import android.os.Build
@@ -256,6 +257,8 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     private var sendJob: Job? = null
     /** Nothing was spoken since the last message of the user. */
     private var silent = false
+    private var log: VoiceLog? = null
+    private fun note(kind: String, text: String? = null) { log?.event(kind, android.os.SystemClock.elapsedRealtime(), text) }
 
     fun start(session: String) {
         if (state.value != VoiceState.OFF) return
@@ -280,10 +283,14 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         }
         hearing = false; sent = false; silent = false; words.value = ""; held = ""
         ears.muted = micOff.value
+        val app = context.applicationContext as App
+        log = if (VoicePrefs.log(context)) VoiceLog { app.userland.voiceLog() } else null
+        ears.log = log
         ears.start(object : Ears.Listener {
-            override fun onStart() { sendJob?.cancel(); hearing = true; cut = true; words.value = held; error.value = null; voice.bargeIn(); show() }
+            override fun onStart() { note("start"); sendJob?.cancel(); hearing = true; cut = true; words.value = held; error.value = null; voice.bargeIn(); show() }
             override fun onWords(words: String) { this@VoiceMode.words.value = "$held $words".trim() }
             override fun onTurn(words: String) {
+                note("line", words)
                 if (words.any { it.isLetterOrDigit() }) held = "$held $words".trim()
                 this@VoiceMode.words.value = held
                 endTurn(if (held.isEmpty()) 0 else VoicePrefs.quietMs(context, held))
@@ -292,7 +299,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         })
         work?.cancel()
         work = scope.launch {
-            launch { voice.speaking.collect { ears.guard = VoicePrefs.interrupt(context); ears.guarded = it; show() } }
+            launch { voice.speaking.collect { ears.guard = VoicePrefs.interrupt(context); ears.guarded = it; note(if (it) "voice" else "still"); show() } }
             launch { voice.level.collect { if (state.value == VoiceState.SPEAKING) level.value = it } }
             launch { ears.level.collect { if (state.value != VoiceState.SPEAKING) level.value = it } }
             launch { voice.loadError.collect { if (it != null) error.value = "The voice does not load. Replies stay silent." } }
@@ -343,9 +350,18 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
             while (quiet > 0 && now() < minOf(ears.voiceAt + quiet, latest)) delay(30)
             hearing = false
             val text = held; held = ""
-            if (text.isNotEmpty()) say(text)
+            if (text.isNotEmpty()) { say(text); logTurn(quiet) }
             show()
         }
+    }
+
+    private fun logTurn(quiet: Long) {
+        val l = log ?: return
+        val sent = android.os.SystemClock.elapsedRealtime()
+        l.event("sent", sent)
+        val facts = mapOf("at" to System.currentTimeMillis(), "app" to com.spizganed.mtty.BuildConfig.VERSION_NAME, "headphones" to VoicePrefs.headphones(context), "patience" to VoicePrefs.patience(context).name, "quiet" to quiet)
+        // Not in [scope]: the last turn before the end of voice mode counts too.
+        (context.applicationContext as App).scope.launch(Dispatchers.IO) { delay(VoiceLog.AFTER_MS); l.write(sent, facts) }
     }
 
     private fun say(text: String) {

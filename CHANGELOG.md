@@ -8,6 +8,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 New
 - Settings, Voice: a page of its own for voice mode, with volume, how patient it is, and the models.
+- Settings, Voice can keep a voice log on the phone, to tune when mtty sends. Off by default, no sound in it.
 - Voice mode says a short "Let me check" when the agent starts to work without a word.
 
 Changed

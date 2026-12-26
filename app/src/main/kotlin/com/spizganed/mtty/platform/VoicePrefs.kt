@@ -19,11 +19,14 @@ enum class Patience(val label: String, val factor: Float) { FAST("Faster", 0.8f)
 object VoicePrefs {
     const val PATIENCE = "voice_patience"
     const val FILLER = "voice_filler"
+    const val LOG = "voice_log"
 
     private fun prefs(context: Context) = context.getSharedPreferences("mtty", Context.MODE_PRIVATE)
     fun patience(context: Context) = prefs(context).getString(PATIENCE, null).let { n -> Patience.entries.firstOrNull { it.name == n } } ?: Patience.NORMAL
     /** How long the microphone must be quiet after [words] before they go out. */
     fun quietMs(context: Context, words: String) = (turnWaitMs(words) * patience(context).factor).toLong()
+    fun log(context: Context) = prefs(context).getBoolean(LOG, false)
+    fun headphones(context: Context) = interrupt(context) == Interrupt.EASY
     fun filler(context: Context) = prefs(context).getBoolean(FILLER, true)
 
     private val HEADPHONES = setOf(

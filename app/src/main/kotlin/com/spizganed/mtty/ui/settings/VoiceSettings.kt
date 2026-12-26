@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -33,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -94,6 +96,16 @@ internal fun VoiceSettings() {
         }
     }
     ModelRows(app, model)
+    var logSize by remember { mutableLongStateOf(app.userland.voiceLog()?.length() ?: 0L) }
+    UiGroup(header = "Voice log", footer = "Helps to tune when mtty sends. It holds your words, their times and how loud the microphone was, no sound. It stays on this phone, in ~/.config/mtty/voice-log.jsonl.") {
+        row {
+            var log by remember { mutableStateOf(VoicePrefs.log(context)) }
+            UiToggleRow("Keep a voice log", "From the next voice chat on.", log, icon = Icons.Rounded.History) { log = it; prefs.edit().putBoolean(VoicePrefs.LOG, it).apply() }
+        }
+        if (logSize > 0) row {
+            UiActionRow("Delete the Log (${(logSize + 999) / 1000} KB)", icon = Icons.Rounded.Delete, destructive = true) { app.userland.voiceLog()?.delete(); logSize = 0 }
+        }
+    }
     UiGroup(header = "About Doosha") {
         row { UiRow("GitHub", "spizganed/doosha", icon = Icons.Rounded.Code, chevron = true, copy = false) { openLink(context, "https://github.com/spizganed/doosha") } }
         row { UiRow("Hugging Face", "spizganed/doosha", icon = Icons.Rounded.Public, chevron = true, copy = false) { openLink(context, "https://huggingface.co/spizganed/doosha") } }
