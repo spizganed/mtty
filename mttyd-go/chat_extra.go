@@ -42,7 +42,6 @@ var (
 	ceSubagentTimeoutMins atomic.Uint64
 	cePrefsMu             sync.Mutex
 	ceHideMu              sync.Mutex
-	ceDurableMu           sync.Mutex
 	ceQueueMu             sync.Mutex
 	ceToolIDRe            = regexp.MustCompile(`^[0-9A-Za-z_-]{1,100}$`)
 )
@@ -56,7 +55,7 @@ func (h *Hub) handleChatExtraMsg(c *Client, t string, m Msg) bool {
 	case "image":
 		h.ceHandleImage(c, m)
 	case "limit-wait":
-		h.ceHandleLimitWait(m)
+		h.chat.handleLimitWait(m)
 	case "set-subagent-timeout":
 		if mins, ok := ceAsUint64(m["minutes"]); ok {
 			ceSubagentTimeoutMins.Store(mins)
@@ -608,69 +607,6 @@ func (h *Hub) ceHandleUpload(c *Client, m Msg) {
 		"path": dest,
 		"to":   m["to"],
 	})
-}
-
-// ---- limit-wait ----
-
-func ceDurableBucket(d map[string]any, bucket string) map[string]any {
-	b, ok := d[bucket].(map[string]any)
-	if !ok || b == nil {
-		b = map[string]any{}
-		d[bucket] = b
-	}
-	return b
-}
-
-func (h *Hub) ceHandleLimitWait(m Msg) {
-	target := m.Str("session")
-	if target == "" {
-		return
-	}
-	ceDurableMu.Lock()
-	defer ceDurableMu.Unlock()
-
-	path := filepath.Join(h.configDir, "durable.json")
-	d := ceReadJSONMap(path)
-
-	if mode := m.Str("mode"); mode == "auto" || mode == "same" || mode == "new" {
-		ceDurableBucket(d, "limitModes")[target] = mode
-	}
-	if on, hasOn := m["on"].(bool); hasOn {
-		if on {
-			resetsAt, ok := ceAsFloat(m["resetsAt"])
-			if ok && resetsAt > 0 {
-				ceDurableBucket(d, "limitWaits")[target] = resetsAt
-				delete(ceDurableBucket(d, "limitWaitUnknown"), target)
-			} else {
-				at := float64(time.Now().Unix() + 15*60)
-				ceDurableBucket(d, "limitWaits")[target] = at
-				ceDurableBucket(d, "limitWaitUnknown")[target] = true
-			}
-			delete(ceDurableBucket(d, "limitDeclined"), target)
-			delete(ceDurableBucket(d, "limitRetries"), target)
-		} else {
-			delete(ceDurableBucket(d, "limitWaits"), target)
-			delete(ceDurableBucket(d, "limitWaitUnknown"), target)
-			ceDurableBucket(d, "limitDeclined")[target] = true
-		}
-	}
-	if isTruthy(m["dismiss"]) {
-		key := "err:"
-		if r, ok := ceAsFloat(m["resetsAt"]); ok && r > 0 {
-			key = fmt.Sprintf("at:%d", int64(math.Round(r)))
-		}
-		ceDurableBucket(d, "limitDismissed")[target] = key
-		delete(ceDurableBucket(d, "limitWaits"), target)
-		delete(ceDurableBucket(d, "limitWaitUnknown"), target)
-	}
-	if isTruthy(m["retryNow"]) {
-		delete(ceDurableBucket(d, "limitWaits"), target)
-		delete(ceDurableBucket(d, "limitWaitUnknown"), target)
-		delete(ceDurableBucket(d, "limitDeclined"), target)
-		delete(ceDurableBucket(d, "limitRetries"), target)
-		delete(ceDurableBucket(d, "limitDismissed"), target)
-	}
-	_ = ceWriteJSONAtomic(path, d)
 }
 
 // ---- unqueue ----

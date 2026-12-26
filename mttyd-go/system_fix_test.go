@@ -259,11 +259,9 @@ func TestSystemDelegatePromptIsNoFlag(t *testing.T) {
 		o := parseDlgArgs(delegateArgv(Msg{"harness": "codex", "model": "m", "prompt": prompt}, "/w")[1:])
 		same(t, prompt, []any{o.help, o.bg, o.harness, o.model, o.role, o.cwd}, []any{false, true, "codex", "m", "", "/w"})
 		// The copy that --bg starts parses the prompt again (dlgBackground).
-		again := parseDlgArgs([]string{o.harness, "--cwd", o.cwd, "--model", o.model, o.prompt})
+		again := parseDlgArgs([]string{o.harness, "--cwd", o.cwd, "--model", o.model, "--", o.prompt})
 		same(t, prompt+" again", []any{again.help, again.bg, again.model, again.role, again.prompt}, []any{false, false, "m", "", o.prompt})
-		if !strings.HasSuffix(again.prompt, strings.TrimSpace(prompt)) {
-			t.Errorf("%q became %q", prompt, again.prompt)
-		}
+		same(t, "the prompt", again.prompt, strings.TrimSpace(prompt))
 	}
 }
 

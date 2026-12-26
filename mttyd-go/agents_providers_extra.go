@@ -1205,15 +1205,22 @@ func (h *Hub) apAgyUsage(force bool) map[string]any {
 	return map[string]any{"ok": false, "error": errMsg}
 }
 
-// apAgyPlan is the Antigravity row of the Usage page, from the last answer of agy. nil: agy never answered.
+// apAgySignedIn: the login file of agy is there. Nobody reads it.
+func (h *Hub) apAgySignedIn() bool {
+	fi, err := os.Stat(filepath.Join(h.home, ".gemini/antigravity-cli/antigravity-oauth-token"))
+	return err == nil && fi.Size() > 0
+}
+
+// apAgyPlan is the Antigravity row of the Usage page, from the last answer of agy. nil: no login and no answer.
 func (h *Hub) apAgyPlan() Msg {
+	signedIn := h.apAgySignedIn()
 	apAgyMu.Lock()
 	defer apAgyMu.Unlock()
 	if apAgyPoll.data == nil {
 		// The answer of an earlier run of mttyd.
 		kept := apReadJSONSilent(h.apAgyCacheFile())
 		data, _ := kept["data"].(map[string]any)
-		if data == nil {
+		if data == nil && !signedIn {
 			return nil
 		}
 		apAgyPoll.data = data
@@ -1226,7 +1233,7 @@ func (h *Hub) apAgyPlan() Msg {
 		windows = []any{}
 	}
 	return Msg{
-		"harness": "antigravity", "agent": "antigravity", "name": "Antigravity", "signedIn": true, "stale": !apAgyPoll.fresh,
+		"harness": "antigravity", "agent": "antigravity", "name": "Antigravity", "signedIn": signedIn, "stale": !apAgyPoll.fresh || apAgyPoll.data == nil,
 		"fiveHour": apAgyPoll.data["fiveHour"], "sevenDay": apAgyPoll.data["sevenDay"], "windows": windows, "at": apAgyPoll.at,
 	}
 }

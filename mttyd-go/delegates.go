@@ -128,7 +128,7 @@ func (h *Hub) stopDelegate(session, id string) bool {
 	}
 	h.spawn("stop of a helper", func() {
 		dlgStop(root, session, id, delegateStopGrace)
-		h.Broadcast(Msg{"t": "delegates", "session": session, "list": h.delegateRows(session)})
+		h.Broadcast(Msg{"t": "delegates", "session": session, "list": h.chatDelegates(session)})
 	})
 	return true
 }
@@ -275,8 +275,7 @@ func (h *Hub) waitDelegate(ctx context.Context, session, id string, secs int) Ms
 	}
 }
 
-// delegateArgv is the command line of a background helper. A prompt that starts with "-" would be read as an option, there
-// and in the copy that --bg starts: a word goes before it.
+// delegateArgv is the command line of a background helper.
 func delegateArgv(args Msg, cwd string) []string {
 	argv := []string{"delegate", args.Str("harness"), "--bg", "--cwd", cwd}
 	for _, k := range []string{"role", "model", "effort"} {
@@ -284,11 +283,7 @@ func delegateArgv(args Msg, cwd string) []string {
 			argv = append(argv, "--"+k, v)
 		}
 	}
-	prompt := args.Str("prompt")
-	if p := strings.TrimSpace(prompt); strings.HasPrefix(p, "-") {
-		prompt = "Task: " + p
-	}
-	return append(argv, prompt)
+	return append(argv, "--", args.Str("prompt"))
 }
 
 // startBackgroundDelegate starts `mttyd delegate <agent> --bg`. It gives the id and the marker that names the run.
@@ -419,7 +414,7 @@ func (h *Hub) handleDelegatesCheckpointsMsg(c *Client, t string, m Msg) bool {
 		_ = c.SendJSON(r)
 
 	case "delegate-list":
-		_ = c.SendJSON(Msg{"t": "delegates", "session": session, "list": h.delegateRows(session)})
+		_ = c.SendJSON(Msg{"t": "delegates", "session": session, "list": h.chatDelegates(session)})
 
 	case "delegate-start":
 		h.spawn("delegate start", func() {
@@ -429,7 +424,7 @@ func (h *Hub) handleDelegatesCheckpointsMsg(c *Client, t string, m Msg) bool {
 				return
 			}
 			_ = c.SendJSON(Msg{"t": "delegate-started", "session": session, "id": did})
-			_ = c.SendJSON(Msg{"t": "delegates", "session": session, "list": h.delegateRows(session)})
+			_ = c.SendJSON(Msg{"t": "delegates", "session": session, "list": h.chatDelegates(session)})
 		})
 
 	case "delegate-stop", "subagent-stop":
@@ -439,7 +434,7 @@ func (h *Hub) handleDelegatesCheckpointsMsg(c *Client, t string, m Msg) bool {
 				h.writeControlRequest(session, "stop-task-"+id, Msg{"subtype": "stop_task", "task_id": id})
 			}
 		}
-		_ = c.SendJSON(Msg{"t": "delegates", "session": session, "list": h.delegateRows(session)})
+		_ = c.SendJSON(Msg{"t": "delegates", "session": session, "list": h.chatDelegates(session)})
 
 	case "delegate-send", "subagent-send", "subagent-say":
 		if err := h.sendToDelegate(session, id, m.Str("text")); err != nil {

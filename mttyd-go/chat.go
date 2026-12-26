@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"io"
 	"os"
@@ -105,6 +106,8 @@ type sessionTail struct {
 	items     []Msg
 	images    txImages
 	followers map[*Client]bool
+	chat      string // its conversation id
+	root      int    // the first process of its program
 
 	// What the links know of the stream and of the checkpoints. sendMu guards them.
 	sent      map[string]string
@@ -113,7 +116,9 @@ type sessionTail struct {
 }
 
 func newSessionTail(s SessionInfo) *sessionTail {
+	chat, _ := chatIDOf(s.JSONLFile).(string)
 	return &sessionTail{
+		chat:      cmp.Or(chat, s.Resume),
 		name:      s.Name,
 		gen:       s.Gen,
 		headless:  s.Headless,
@@ -166,6 +171,12 @@ type ChatManager struct {
 	watchers map[string]*statusWatcher
 	// answered: the permission requests of each session that got an answer.
 	answered map[string]map[string]bool
+
+	state     *sessionState
+	resending sync.Map // the sessions whose last message goes again now
+	taking    sync.Map // the sessions that take an outside chat over now
+	outside   outsideScan
+	userCids  cidMatcher
 }
 
 func NewChatManager(h *Hub) *ChatManager {
@@ -174,6 +185,7 @@ func NewChatManager(h *Hub) *ChatManager {
 		tails:    make(map[string]*sessionTail),
 		watchers: make(map[string]*statusWatcher),
 		answered: make(map[string]map[string]bool),
+		state:    loadSessionState(filepath.Join(h.configDir, "session-state.json")),
 	}
 }
 
@@ -228,6 +240,9 @@ func (cm *ChatManager) OnSessionCreated(s *SessionInfo) {
 	if info.StatusFile != "" {
 		cm.StartStatusWatcher(s)
 	}
+	if m := cm.h.outsideMark(&info); m != nil {
+		cm.h.spawn("outside chat", func() { cm.watchOutside(st, m) })
+	}
 }
 
 func (cm *ChatManager) OnSessionKilled(name string) {
@@ -250,6 +265,9 @@ func (cm *ChatManager) OnSessionKilled(name string) {
 	delete(cm.answered, name)
 	cm.mu.Unlock()
 	if st != nil {
+		st.mu.Lock()
+		cm.outside.closed(st.chat, st.root)
+		st.mu.Unlock()
 		// A send that is under way ends first: nothing of the old chat goes out after this call.
 		st.sendMu.Lock()
 		st.sendMu.Unlock() //nolint:staticcheck
@@ -327,6 +345,12 @@ func (cm *ChatManager) transcripts(s SessionInfo) []string {
 	if s.JSONLFile == "" {
 		return nil
 	}
+	// A Codex outside mtty has no bridge: its chat is in its own file.
+	if s.Window == "codex" && pathExists(s.StatusFile+".external") {
+		if p := cm.h.codexRollout(chatIDOf(s.JSONLFile).(string)); p != "" {
+			return []string{p}
+		}
+	}
 	return []string{s.JSONLFile}
 }
 
@@ -337,12 +361,16 @@ func (cm *ChatManager) sync(st *sessionTail, sess SessionInfo, joiner *Client) b
 	defer st.sendMu.Unlock()
 
 	st.mu.Lock()
+	if id, _ := chatIDOf(sess.JSONLFile).(string); id != "" {
+		st.chat = id
+	}
 	var fresh []Msg
 	reset := false
 	// A terminal window has no chat: its screen text never becomes chat items. With no link there is nothing to read for.
 	if st.headless && !st.dead() && (joiner != nil || len(st.followers) > 0) {
 		reset = st.setFiles(cm.transcripts(sess))
 		items, replaced := readNewChatItems(st)
+		cm.userCids.mark(st.name, items)
 		fresh, reset = items, reset || replaced
 	}
 	others := make([]*Client, 0, len(st.followers))
@@ -417,6 +445,13 @@ func (cm *ChatManager) pollTail(st *sessionTail) bool {
 	if !ok || sess.Gen != st.gen {
 		return false
 	}
+	if st.root == 0 { // only this goroutine writes it
+		if ps := cm.h.pty.get(st.name); ps != nil && ps.gen == st.gen {
+			st.mu.Lock()
+			st.root = ps.cmd.Process.Pid
+			st.mu.Unlock()
+		}
+	}
 	return cm.sync(st, sess, nil)
 }
 
@@ -438,11 +473,14 @@ func (cm *ChatManager) Image(session, id string) (txImage, bool) {
 // grace time. False: the program takes no input any more.
 func (cm *ChatManager) StopTurn(name string) bool {
 	ps := cm.h.pty.get(name)
-	if ps == nil {
-		return false
-	}
+	return ps != nil && cm.stopTurn(ps, "stop-")
+}
+
+// stopTurn is StopTurn with the start of the request id, which says who stops.
+func (cm *ChatManager) stopTurn(ps *ptySession, id string) bool {
+	name := ps.name
 	turn := ps.stream.busyTurn() // before the interrupt: an idle program has no turn to wait for
-	sent := cm.h.writeControlRequest(name, "stop-"+strconv.FormatInt(time.Now().UnixMilli(), 10), Msg{"subtype": "interrupt"})
+	sent := cm.h.writeControlRequest(name, id+strconv.FormatInt(time.Now().UnixMilli(), 10), Msg{"subtype": "interrupt"})
 	if turn > 0 {
 		grace := stopGraceBridge
 		if sess, _ := cm.sessionCopy(name); cm.h.isClaude(sess.Window) {
@@ -636,7 +674,15 @@ func readNewChatItems(st *sessionTail) (fresh []Msg, reset bool) {
 }
 
 func (f *tailFile) parse(b []byte, images *txImages) (out []Msg) {
+	codex := reRollout.MatchString(filepath.Base(f.path))
 	f.rest = eachCompleteLine(b, func(line []byte) {
+		if codex {
+			var e map[string]any
+			if json.Unmarshal(line, &e) == nil {
+				out = append(out, codexItems(e)...)
+			}
+			return
+		}
 		out = append(out, parseChatLine(line, images, false)...)
 	})
 	return out

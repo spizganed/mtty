@@ -20,7 +20,7 @@ import (
 
 var (
 	slashRe    = regexp.MustCompile(`^/([\pL\pN_:-]+)(?:\s+([\s\S]*))?$`)
-	resumeIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,100}$`)
+	resumeIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,100}(\.jsonl)?$`) // pi names a chat by its file
 	slugRe     = regexp.MustCompile(`[^a-z0-9]+`)
 	nameBadRe  = regexp.MustCompile(`[^0-9A-Za-z_-]`)
 	modelRe    = regexp.MustCompile(`^[0-9A-Za-z_./:-]{1,120}(\[1m\])?$`)
@@ -99,6 +99,12 @@ func (h *Hub) SessionsPayload() Msg {
 		if ps := h.pty.get(s.Name); s.Headless && ps != nil && ps.gen == s.Gen && s.Window != "shell" {
 			ps.stream.row(row, acpPresetFor(kind).Name)
 			row["helpers"] = h.runningDelegates(s.Name)
+			if l := h.chat.limitCard(ps, time.Now()); l != nil {
+				row["limit"], row["failed"] = l, false // the limit has a card of its own
+			}
+			if m := h.outsideMark(&s); m != nil && m.runs(h) {
+				row["ready"], row["external"] = false, outsideInfo(m.PID, m.Since)
+			}
 		}
 		rows = append(rows, row)
 	}
@@ -257,11 +263,15 @@ func (h *Hub) handleSend(c *Client, m Msg) {
 	}
 	reply := Msg{"session": name}
 	text := ""
+	send := func() string {
+		h.chat.userSends(name)
+		return h.sendMessage(name, m)
+	}
 	if cid := m["cid"]; isTruthy(cid) {
 		reply["cid"] = cid
-		text = h.cids.once(jstr(cid), func() string { return h.sendMessage(name, m) })
+		text = h.cids.once(jstr(cid), send)
 	} else {
-		text = h.sendMessage(name, m)
+		text = send()
 	}
 	if text == "" {
 		reply["t"], reply["queued"] = "sent", false
@@ -278,9 +288,15 @@ func (h *Hub) handleSend(c *Client, m Msg) {
 
 // sendMessage gives a message of the app to the session name. It returns the error for the user, or "".
 func (h *Hub) sendMessage(name string, m Msg) string {
+	if h.sessionByName(name) == nil {
+		return "can't find session: " + name
+	}
+	if why := h.takeOver(name); why != "" {
+		return why
+	}
 	s := h.sessionByName(name)
 	if s == nil {
-		return "can't find session: " + name
+		return "The chat is closed."
 	}
 	text, noted := m.Str("text"), func() {}
 	files, _ := m["files"].([]any)
@@ -292,9 +308,12 @@ func (h *Hub) sendMessage(name string, m Msg) string {
 			return ""
 		}
 		defer h.checkpointBefore(s, "", text)()
+		h.chat.noteSent(s, text, m["files"]) // before the write: a turn can fail at once
+		h.chat.userCids.sent(name, jstr(m["cid"]), text, time.Now().UnixMilli())
 		text, noted = h.withRewindNote(name, text)
 	}
 	if !h.sendText(s, text, m["files"]) {
+		h.chat.userCids.cancel(name, jstr(m["cid"]))
 		return "The program in this window does not read its input."
 	}
 	noted()
@@ -306,7 +325,7 @@ func (h *Hub) sendMessage(name string, m Msg) string {
 func (h *Hub) sendText(s *SessionInfo, text string, files any) bool {
 	ps := h.pty.get(s.Name)
 	switch {
-	case ps == nil:
+	case ps == nil || h.outsideMark(s) != nil: // nobody reads there
 		return false
 	case s.Window == "shell":
 		return h.pty.WriteSession(s.Name, sessionInput(s, text, files))
@@ -467,6 +486,17 @@ func (h *Hub) handleNewSession(c *Client, m Msg) {
 	h.BroadcastSessions()
 }
 
+// permissionMode is a mode in the words of the app: the agents say "default" for manual.
+func permissionMode(mode string) string {
+	switch mode {
+	case "default":
+		return "manual"
+	case "bypass":
+		return "bypassPermissions"
+	}
+	return mode
+}
+
 // newSession starts the session that a `new` message asks for and returns its name. The caller tells the links.
 func (h *Hub) newSession(m Msg) (string, error) { return h.startSession(m, "") }
 
@@ -506,6 +536,20 @@ func (h *Hub) startSession(m Msg, replaces string) (string, error) {
 			o.headless = false
 		}
 		h.claudeOnboard(harness, cwd)
+	} else if harness != "shell" {
+		h.writeAgentNotes() // a module or a tool that came since
+	}
+	var outside *outsideFile
+	if o.resume != "" && o.login == "" {
+		if x := h.outsideOf(harness, cwd, o.resume); x != nil { // a second program on the chat would break it: only follow it
+			outside = &outsideFile{x.pid, x.since, x.start, o.resume, harness, cwd, map[string]any{"headless": o.headless}}
+			for _, k := range []string{"mode", "bypass", "shell", "model", "effort", "guard"} {
+				if v, ok := m[k]; ok {
+					outside.Wanted[k] = v
+				}
+			}
+			o.headless = true
+		}
 	}
 	if o.headless {
 		if o.sessionID = o.resume; o.sessionID == "" {
@@ -527,7 +571,18 @@ func (h *Hub) startSession(m Msg, replaces string) (string, error) {
 		o.mode = h.keptChatMode(o.resume)
 		o.bypass = o.bypass || o.mode == "bypassPermissions"
 	}
-	command, err := h.harnessCommand(harness, o)
+	o.mode = permissionMode(o.mode)
+	if o.model == "" && o.effort == "" && o.login == "" && outside == nil {
+		if o.resume != "" {
+			o.model, o.effort = h.resumeSettings(harness, cwd, o.resume, o.headless)
+		} else if harness == "hermes" {
+			o.model = h.hermesModel()
+		}
+	}
+	command, err := outsideProgram, error(nil)
+	if outside == nil {
+		command, err = h.harnessCommand(harness, o)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -548,8 +603,15 @@ func (h *Hub) startSession(m Msg, replaces string) (string, error) {
 		}
 		return info.Name, nil
 	}
+	if replaces == "" {
+		h.chat.forgetOther(info.Name, o.resume)
+	}
+	was := h.outsideMark(old)
 	fail := func(err error) (string, error) {
 		if old != nil {
+			if was != nil { // it still only follows the chat
+				_ = ceWriteJSONAtomic(old.StatusFile+".external", was)
+			}
 			h.updateSession(info.Name, info.Gen, func(s *SessionInfo) bool { *s = *old; return true })
 			h.chat.OnSessionCreated(old)
 			if h.pty.get(old.Name) == nil { // it ended meanwhile
@@ -561,8 +623,21 @@ func (h *Hub) startSession(m Msg, replaces string) (string, error) {
 		h.chat.OnSessionKilled(info.Name)
 		return "", err
 	}
+	if harness == "pi" || harness == "pimono" {
+		if err := h.freshPi(harness, info.StatusFile, o.resume); err != nil {
+			return fail(err)
+		}
+	}
 	if err := freshStatus(info.StatusFile); err != nil {
 		return fail(err)
+	}
+	if outside != nil {
+		if strings.TrimSpace(text) != "" || len(files) > 0 {
+			return fail(errors.New(outside.refusal()))
+		}
+		if err := ceWriteJSONAtomic(info.StatusFile+".external", outside); err != nil {
+			return fail(err)
+		}
 	}
 	if o.guard != "" { // a helper of this chat gets the same guard (startBackgroundDelegate)
 		if err := writeAtomicFile(info.StatusFile+".guard", []byte(o.guard), 0o600); err != nil {
@@ -596,6 +671,7 @@ func (h *Hub) startSession(m Msg, replaces string) (string, error) {
 				chat = o.sessionID
 			}
 			defer h.checkpointBefore(info, chat, m.Str("text"))()
+			h.chat.noteSent(info, m.Str("text"), m["files"])
 		}
 		err = h.pty.StartHeadless(info, cmd, text)
 	} else {
@@ -846,6 +922,9 @@ func (h *Hub) claudeCommand(harness, own, exe string, o newOpts) (string, error)
 		return "", err
 	}
 	cmd := base + " --settings " + shellQuote(settings)
+	if notes := h.claudeNotes(o.headless); notes != "" {
+		cmd += " --append-system-prompt-file " + shellQuote(notes)
+	}
 	if mcp := h.claudeMCP(); mcp != "" {
 		cmd += " --mcp-config " + shellQuote(mcp)
 	}
@@ -1002,12 +1081,21 @@ func (h *Hub) terminalCommand(harness string, o newOpts) (string, error) {
 		if o.resume != "" {
 			cmd = "MTTY_AGY_TRUST=1 " + cmd
 		}
+	case "hermes":
+		if o.resume != "" { // it keeps the model of the chat, and refuses -m
+			return cmd + " chat -r " + o.resume, nil
+		}
+		// The ACP list names a model "<provider>:<model>".
+		if provider, model, ok := strings.Cut(o.model, ":"); ok && provider != "" {
+			cmd += " chat"
+			add("-m", model)
+			add("--provider", provider)
+		} else {
+			add("-m", o.model)
+		}
 	default:
 		if o.resume != "" {
 			return "", errors.New("This agent resumes a chat only in chat only mode")
-		}
-		if harness == "hermes" {
-			add("-m", o.model)
 		}
 	}
 	return cmd, nil
@@ -1047,7 +1135,13 @@ func (h *Hub) killSession(name string) {
 	if name == "" {
 		return
 	}
+	h.forgetOpen(name)
+	if ps := h.pty.get(name); ps != nil {
+		h.chat.outside.closed("", ps.cmd.Process.Pid)
+	}
 	h.pty.Kill(name)
+	_ = h.chat.keep(func(st *stateMaps) { st.dropSessions(func(s string) bool { return s == name }) })
+	h.chat.userCids.forget(name)
 	h.mu.Lock()
 	delete(h.sessions, name)
 	h.mu.Unlock()

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -48,13 +49,27 @@ type streamState struct {
 	errAt               int64
 	retry               string
 	retryUntil          time.Time
+	errShown            bool            // the text of the chat has err already
 	running             map[string]bool // the tool calls with no result yet
 	lastAt              time.Time
 
 	lastUsage, windows, limits map[string]any
 	lastUsageAt                int64 // s
 	cacheTTL                   string
+	jobs                       streamJobs
+	limitsAt                   int64 // ms
 	cost                       any
+
+	// The step limit (chat-prefs.json): the tool calls of the agent itself in this turn, and the turn that got the Stop for them.
+	steps      map[string]bool
+	stepped    bool // a new one came since the last look
+	pauseAsked int
+	stopTaken  bool // the program answered a Stop: a turn that starts now is another one
+	pausing    int  // it answered the Stop of the step limit, after this many steps, and the turn still ends
+	paused     int  // the step limit ended the last turn
+	pauseTold  bool
+
+	replays atomic.Bool // the output of an earlier mttyd comes in: it says nothing of now yet
 }
 
 // openAsk is a permission request, question or plan that waits for the user.
@@ -68,6 +83,72 @@ func (s *streamState) dropAsks(gone func(openAsk) bool) bool {
 	n := len(s.asks)
 	s.asks = slices.DeleteFunc(s.asks, gone)
 	return len(s.asks) != n
+}
+
+// stopSteps starts the id of the Stop of the step limit: "stop-steps-<steps>-<time>". The output keeps it, so the next mttyd
+// knows why the turn ended.
+const stopSteps = "stop-steps-"
+
+func stepsOfStop(id string) int {
+	rest, _ := strings.CutPrefix(id, stopSteps)
+	steps, _, ok := strings.Cut(rest, "-")
+	if n, err := strconv.Atoi(steps); ok && rest != id && err == nil {
+		return n
+	}
+	return 0
+}
+
+// toolBegan notes a tool call. own: of the agent itself, not of a helper.
+func (s *streamState) toolBegan(id string, own bool) {
+	s.running[id] = true
+	if own && id != "" && !s.steps[id] {
+		s.steps[id], s.stepped = true, true
+	}
+}
+
+// pauseDue is true once for each turn that reached the step limit. limit is asked only after a new tool call.
+func (s *streamState) pauseDue(limit func() int) (steps int, due bool) {
+	s.mu.Lock()
+	stepped := s.stepped
+	s.stepped = false
+	s.mu.Unlock()
+	if !stepped {
+		return 0, false
+	}
+	n := limit() // a file: not under the lock
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n <= 0 || !s.busy || len(s.steps) < n || s.pausing > 0 || s.pauseAsked == s.turn {
+		return 0, false
+	}
+	s.pauseAsked = s.turn
+	return n, true
+}
+
+// tellPause gives the steps of a turn that the step limit ended, once. s.mu is held.
+func (s *streamState) tellPause() int {
+	if s.busy || s.paused == 0 || s.pauseTold {
+		return 0
+	}
+	s.pauseTold = true
+	return s.paused
+}
+
+// lookAtSteps stops a turn that reached the step limit, as the Stop button does.
+func (pm *PTYManager) lookAtSteps(ps *ptySession) {
+	h := pm.h
+	n, due := ps.stream.pauseDue(func() int { n, _ := ceAsUint64(h.chatPrefs()["stepLimit"]); return int(min(n, math.MaxInt32)) })
+	if !due {
+		return
+	}
+	h.spawn("step limit", func() {
+		if !h.chat.stopTurn(ps, fmt.Sprintf("%s%d-", stopSteps, n)) {
+			h.logError("step limit", "the stop did not go in")
+			ps.stream.mu.Lock()
+			ps.stream.pauseAsked = 0
+			ps.stream.mu.Unlock()
+		}
+	})
 }
 
 func (s *streamState) begin() {
@@ -100,8 +181,10 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 	defer s.mu.Unlock()
 	s.lastAt = at
 	if s.running == nil {
-		s.running = map[string]bool{}
+		s.running, s.steps = map[string]bool{}, map[string]bool{}
 	}
+	jobs := s.jobs.feed(e)
+	defer func() { row = row || jobs }()
 	msg := mapOf(e["message"])
 	switch typ := jstr(e["type"]); typ {
 	case "system":
@@ -122,6 +205,10 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 			s.begin()
 			s.turnSeen = true
 			s.reply, s.live, s.think = "", nil, nil
+			if s.stopTaken {
+				s.stopTaken, s.pausing = false, 0
+			}
+			s.paused, s.pauseTold = 0, false
 		case "content_block_start":
 			s.live, s.think = nil, nil
 		case "content_block_delta":
@@ -157,7 +244,7 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 		for _, x := range listOf(msg["content"]) {
 			switch b := mapOf(x); b["type"] {
 			case "tool_use":
-				s.running[jstr(b["id"])] = true
+				s.toolBegan(jstr(b["id"]), own)
 			case "tool_result":
 				id := jstr(b["tool_use_id"])
 				delete(s.running, id)
@@ -184,8 +271,14 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 		s.dropAsks(func(a openAsk) bool { return a.agent == "" })
 		end = &streamEnd{failed: isTruthy(e["is_error"]), stopped: !s.busy || e["stop_reason"] == "cancelled"}
 		s.reply = cmp.Or(s.reply, strings.TrimSpace(string(s.live)))
-		s.err = ""
-		if end.failed {
+		if s.busy || s.pausing > 0 {
+			s.paused, s.pausing = s.pausing, 0
+		}
+		s.err, s.errShown = "", false
+		if _, limit := limitInfo(s.reply, at); !end.failed && limit && strings.HasPrefix(s.reply, "⚠") && len(s.reply) < 300 {
+			// Antigravity says a limit as its reply, and calls the turn good.
+			s.err, s.errShown, s.errAt, end.failed = s.reply, true, at.UnixMilli(), true
+		} else if end.failed {
 			s.err = cmp.Or(jstr(e["result"]), "The turn failed")
 			s.errs++
 			s.errAt = at.UnixMilli()
@@ -196,6 +289,7 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 		s.busy, s.turnSeen = false, false
 		s.live, s.think, s.toolID, s.toolText, s.retry = nil, nil, "", "", ""
 		clear(s.running)
+		clear(s.steps)
 		if v := e["total_cost_usd"]; v != nil {
 			s.cost = v
 		}
@@ -205,7 +299,7 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 		return true, end
 
 	case "rate_limit_event":
-		s.limits = streamLimits(mapOf(mapOf(e["rate_limit_info"])["unifiedWindows"]))
+		s.limits, s.limitsAt = streamLimits(mapOf(mapOf(e["rate_limit_info"])["unifiedWindows"])), at.UnixMilli()
 
 	case "control_response":
 		r := mapOf(e["response"])
@@ -221,8 +315,18 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 			s.model = m
 		}
 		// The answer to a Stop before any reply: no result line comes.
-		if strings.HasPrefix(id, "stop-") && !s.turnSeen {
-			s.busy = false
+		if strings.HasPrefix(id, "stop-") {
+			s.stopTaken = true
+			if n := stepsOfStop(id); n > 0 && s.busy {
+				s.pausing, s.paused = n, n
+			}
+			if !s.turnSeen && s.busy {
+				s.busy = false
+				clear(s.steps)
+				if s.paused > 0 {
+					return true, &streamEnd{stopped: true}
+				}
+			}
 		}
 	}
 	return false, nil
@@ -253,7 +357,7 @@ func (s *streamState) feedSystem(e map[string]any, at time.Time) (row bool) {
 			s.windows = map[string]any{m: map[string]any{"contextWindow": e["size"]}}
 		}
 	case "tool_started":
-		s.running[jstr(e["tool_use_id"])] = true
+		s.toolBegan(jstr(e["tool_use_id"]), true)
 	case "tool_ended":
 		delete(s.running, jstr(e["tool_use_id"]))
 	case "api_retry":
@@ -319,7 +423,12 @@ func (s *streamState) row(m Msg, agent string) {
 	if mode := s.appMode(); mode != "" {
 		m["mode"] = mode
 	}
-	m["failed"] = !s.busy && s.err != ""
+	m["paused"] = nil
+	if !s.busy && s.paused > 0 {
+		m["paused"] = s.paused
+	}
+	s.jobs.row(m)
+	m["failed"] = !s.busy && s.err != "" && s.paused == 0
 	if s.replyAt > 0 && s.reply != "" {
 		m["reply"], m["replyAt"] = ssHead(s.reply, 400), s.replyAt
 	}
@@ -339,17 +448,12 @@ func (s *streamState) usage() any {
 	}
 	var context, cache any
 	n := func(k string) float64 { v, _ := ceAsFloat(s.lastUsage[k]); return v }
-	cached := n("cache_read_input_tokens") + n("cache_creation_input_tokens")
-	used := n("input_tokens") + cached
+	used := n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens")
 	if size := s.contextWindow(); size > 0 && s.lastUsage != nil {
 		context = Msg{"used_percentage": math.Min(used/size*100, 100), "total_input_tokens": used, "context_window_size": size}
 	}
-	if cached > 0 {
-		ttl, life := cmp.Or(s.cacheTTL, "5m"), int64(300)
-		if ttl == "1h" {
-			life = 3600
-		}
-		cache = Msg{"ttl": ttl, "expiresAt": s.lastUsageAt + life, "hitRatio": nil, "coldTokens": used}
+	if cold, until := s.cached(); cold > 0 {
+		cache = Msg{"ttl": cmp.Or(s.cacheTTL, "5m"), "expiresAt": until, "hitRatio": nil, "coldTokens": cold}
 	}
 	u := Msg{"fiveHour": s.limits["fiveHour"], "sevenDay": s.limits["sevenDay"], "windows": []Msg{}, "context": context, "cache": cache,
 		"model": prettyModel(s.model), "modelId": s.model, "effort": nil}
@@ -550,7 +654,7 @@ func (cm *ChatManager) streamMsgs(ps *ptySession, sess SessionInfo, items []Msg)
 	}
 	add := func(key, sig string, item Msg) { out = append(out, streamMsg{key, sig, chat(item)}) }
 	// Claude Code and Codex write a failed turn into their transcript.
-	if s.err != "" && (len(items) == 0 || (!claude && sess.Window != "codex")) {
+	if s.err != "" && !s.errShown && (len(items) == 0 || (!claude && sess.Window != "codex")) {
 		add("error", itoa(s.errs), Msg{"id": "turn-error-" + itoa(s.errs), "kind": "error", "text": plainError(s.err), "ts": s.errAt})
 	}
 	if len(s.think) > 0 && !stored("thinking", s.think) {
@@ -607,6 +711,22 @@ func (pm *PTYManager) streamEnded(ps *ptySession, end *streamEnd) {
 			h.nameChat(ps)
 		}
 	})
+	s := h.sessionByName(ps.name)
+	if s == nil || s.Gen != ps.gen {
+		return
+	}
+	h.chat.noteTurnEnd(s, end.failed)
+	ps.stream.mu.Lock()
+	reply, paused, limits, limitsAt := ps.stream.reply, ps.stream.tellPause(), ps.stream.limits, ps.stream.limitsAt
+	ps.stream.mu.Unlock()
+	if limits != nil && h.isClaude(ps.window) {
+		h.spawn("plan limits", func() { h.keepLimits(ps.window, limits, limitsAt) })
+	}
+	h.BroadcastSessions() // the limit and its wait changed
+	if paused > 0 {
+		h.Broadcast(Msg{"t": "alert", "session": ps.name, "kind": "waiting", "title": fmt.Sprintf("Paused after %d steps", paused), "text": ps.window + " waits in " + filepath.Base(ps.path)})
+		return
+	}
 	if end.stopped || h.isClaude(ps.window) {
 		return
 	}
@@ -614,13 +734,6 @@ func (pm *PTYManager) streamEnded(ps *ptySession, end *streamEnd) {
 	if end.failed {
 		kind, word = "failed", "failed"
 	}
-	s := h.sessionByName(ps.name)
-	if s == nil || s.Gen != ps.gen {
-		return
-	}
-	ps.stream.mu.Lock()
-	reply := ps.stream.reply
-	ps.stream.mu.Unlock()
 	h.Broadcast(Msg{"t": "alert", "session": ps.name, "kind": kind, "title": s.Title, "reply": ssHead(reply, 400), "text": ps.window + " " + word + " in " + filepath.Base(ps.path)})
 }
 

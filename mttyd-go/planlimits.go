@@ -41,7 +41,8 @@ type planState struct {
 }
 
 type planPolls struct {
-	mu       sync.Mutex // also over each write of limits.json
+	fileMu   sync.Mutex // over each change of limits.json
+	mu       sync.Mutex
 	accounts map[string]*planState
 }
 
@@ -161,12 +162,13 @@ func (h *Hub) askPlan(a claudeAccount, force bool) <-chan struct{} {
 	h.spawn("plan limits", func() {
 		status, data := 0, Msg(nil)
 		defer func() { // also after a panic: the account must not wait for ever
+			now := time.Now()
+			if status == http.StatusOK && data != nil {
+				h.keepLimits(a.Harness, data, now.UnixMilli())
+			}
 			p.mu.Lock()
 			defer p.mu.Unlock()
-			s.step(status, data, time.Now())
-			if status == http.StatusOK && data != nil {
-				h.keepLimits(a.Harness, data, s.at)
-			}
+			s.step(status, data, now)
 			s.busy = nil
 			close(done)
 		}()
@@ -175,8 +177,13 @@ func (h *Hub) askPlan(a claudeAccount, force bool) <-chan struct{} {
 	return done
 }
 
-// keepLimits writes the limits of an account to limits.json, for the time after a restart. plans.mu is held.
+// keepLimits writes the limits of an account to limits.json, for the time after a restart.
 func (h *Hub) keepLimits(harness string, data Msg, at int64) {
+	if data["fiveHour"] == nil && data["sevenDay"] == nil {
+		return
+	}
+	h.plans.fileMu.Lock()
+	defer h.plans.fileMu.Unlock()
 	file := filepath.Join(h.cacheDir, "limits.json")
 	all := map[string]any{}
 	if ceReadJSON(file, &all); all == nil {
@@ -202,6 +209,7 @@ func (h *Hub) keepLimits(harness string, data Msg, at int64) {
 
 // pollPlans asks for the limits of each signed-in account while an app is connected.
 func (h *Hub) pollPlans(ctx context.Context) {
+	h.spawn("limit waits", func() { h.chat.limitLoop(ctx) })
 	tick := time.NewTicker(planTick)
 	defer tick.Stop()
 	for {
@@ -230,7 +238,15 @@ func (h *Hub) askPlans(force bool) (running []<-chan struct{}) {
 // refreshPlans asks for the limits of all accounts now and waits for the answers, 8 s at most.
 func (h *Hub) refreshPlans() {
 	end := time.After(planWait)
-	for _, done := range h.askPlans(true) {
+	running := h.askPlans(true)
+	if h.apAgySignedIn() { // a kept answer shows at once
+		done := make(chan struct{})
+		h.spawn("Antigravity usage", func() { defer close(done); h.apAgyUsage(false) })
+		if row := h.apAgyPlan(); row == nil || row["at"] == int64(0) {
+			running = append(running, done)
+		}
+	}
+	for _, done := range running {
 		select {
 		case <-done:
 		case <-end:

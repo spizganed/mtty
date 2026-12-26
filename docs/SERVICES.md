@@ -67,11 +67,11 @@ Exit code 0 on success, 1 when the app says no, 3 when mttyd does not answer. It
 
 ## systemctl
 
-`systemctl` and `journalctl` in the Linux system are mtty commands (`mttyd-rs/src/cli/systemctl.rs`; `docs/ARCHITECTURE.md`, "systemctl with no systemd"). `systemctl start <unit>` adds the unit as a service with the id of the unit name (`postgresql@18-main` gives `postgresql-18-main`) and starts it. `enable` sets `autostart = true`; `--now` also starts it. `journalctl -u <unit> [-n N] [-f]` shows its log.
+`systemctl` and `journalctl` in the Linux system are mtty commands (`mttyd-go/cli_extra.go`, `svc.go`; `docs/ARCHITECTURE.md`, "systemctl with no systemd"). `systemctl start <unit>` adds the unit as a service with the id of the unit name (`postgresql@18-main` gives `postgresql-18-main`) and starts it. `enable` sets `autostart = true`; `--now` also starts it. `journalctl -u <unit> [-n N] [-f]` shows its log.
 
 ## Sound
 
-Programs in the terminal and your agents play sound on this phone. The sound is a part of mttyd (`mttyd-rs/src/settings/sound.rs`), not an entry of `services.toml`.
+Programs in the terminal and your agents play sound on this phone. The sound is a part of mttyd (`mttyd-go/settings.go`), not an entry of `services.toml`.
 - The app sends `sound-enable` with the state of its switch (`PROTOCOL.md`). On: mttyd runs PulseAudio as its child and starts it again when it dies. Off, or the end of mttyd, ends it.
 - When `pulseaudio` or `pactl` is missing, or `services.toml` still has `[service.sound]`, mttyd runs `mttyd/modules/sound.sh` first (also `mtty-module install sound`). The script installs the packages and removes that block. On Debian and Ubuntu it installs the ALSA plugin and writes `/etc/asound.conf` (only when there is none), so ALSA programs play too.
 - Programs reach PulseAudio through `/etc/pulse/client.conf.d/mtty.conf` (the Unix socket `/tmp/mtty-pulse`, no login: other Android apps cannot open it). mttyd writes this file and `/etc/pulse/mtty.pa`.

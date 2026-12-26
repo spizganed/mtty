@@ -8,10 +8,10 @@ The folder is outside the Linux system, so the logs stay when the system is brok
 | File | Who writes it | What it holds |
 |---|---|---|
 | `app.log` | the app (`Logs.kt`: `Logs.e`, `Logs.w`, `Logs.i`) | errors of the app, uncaught exceptions (with `Crashes.kt`), mttyd start and end |
-| `mttyd.log` | mttyd (its stdout and stderr; the app appends them, `DaemonProcess.startMttydOnce`) | everything mttyd prints: the start line, `fastnode:` lines and errors (`eprintln!`), as plain lines with no time or level |
+| `mttyd.log` | mttyd (its stdout and stderr; the app appends them, `DaemonProcess.startMttydOnce`) | everything mttyd prints: the start line and errors (also those of the faster node, `fast node: ...`), as plain lines with no level |
 | `fastroot.log` | fastroot (`FR_LOG`, `fr_log` in `packages/fastroot/translate.c`) | each call that the app filter blocked (ENOSYS), each failed launch |
 
-Settings, Advanced, Errors and logs also reads `~/.config/mtty/errors.log` of the Linux system when the file exists. mttyd writes to it what a user must be able to report: a panic, a settings file that does not parse, a failed start (`util::log_error`).
+Settings, Advanced, Errors and logs also reads `~/.config/mtty/errors.log` of the Linux system when the file exists. mttyd writes to it what a user must be able to report: a panic, a settings file that does not parse, a failed start (`logError` in `mttyd-go/hub.go`).
 
 ## New errors at session start
 
@@ -36,7 +36,7 @@ Settings, Advanced, Errors and logs also reads `~/.config/mtty/errors.log` of th
 ```
 
 - `E` is an error, `W` a warning, `I` a fact. A stack follows its line, each frame indented by 4 spaces.
-- `mttyd.log` has no time or level: mttyd prints plain lines (`println!`, `eprintln!`, for example `mttyd: npm move failed: ...`). Only `app.log` and `fastroot.log` have the line format above.
+- `mttyd.log` has no level. An error line starts with the date and time of the Go `log` package (for example `2026/12/01 10:15:02 npm move: ...`). Only `app.log` and `fastroot.log` have the line format above.
 - fastroot adds the program name and the process id. It writes at most 20 lines for each process, so a program in a loop cannot fill the disk.
 
 ## Size

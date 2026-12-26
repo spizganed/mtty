@@ -1,7 +1,7 @@
 # mttyd protocol: chat
 
 This file is the reference for the chat part of `PROTOCOL.md`: the items of a `chat` message and the rules for images that the user sends.
-The `caps` of each agent are in `PROTOCOL.md` (`sessions`) and come from `mttyd-rs/src/agents/table.rs`. The `subagent` request and its reply are in `PROTOCOL.md` too.
+The `caps` of each agent are in `PROTOCOL.md` (`sessions`) and come from `apCapsFor` (`mttyd-go/agents_providers_extra.go`). The `subagent` request and its reply are in `PROTOCOL.md` too.
 
 ## Chat items
 
@@ -23,8 +23,8 @@ A `chat` message carries items. An item is one of:
 An image is part of its message, for every agent. mttyd keeps a copy in `~/.local/share/mtty/sent/images` and records the message (`sent/sent.json`, the last 500).
 The chat then gets `image` items (`src`: the path of the copy) before the matching `user` item, when the agent's own store has no picture there. A message with no words gets them before the first item after it.
 
-A `text` item can have `pics` (`{ "shot.png": "<copy>" }`): the pictures that the reply names, as they were when it came (`chat/pins.rs`, copies in `~/.local/share/mtty/pins`, the newest 300 replies). The app shows the copy, so an old message keeps its picture when the agent writes the same file again.
-A `chat` message can have `sizes` (`{ "<src>": [width, height] }`): the size of each picture that its items name (`chat/picsize.rs`, read from the file header). The app draws the loading box in that shape.
+A `text` item can have `pics` (`{ "shot.png": "<copy>" }`): the pictures that the reply names, as they were when it came (copies in `~/.local/share/mtty/pins`, the newest 300 replies). The app shows the copy, so an old message keeps its picture when the agent writes the same file again.
+A `chat` message can have `sizes` (`{ "<src>": [width, height] }`): the size of each picture that its items name (read from the file header). The app draws the loading box in that shape.
 A queued message keeps its files. The agent gets its own input (the `attach` part of its adapter):
 - Terminal: Claude Code gets the image path pasted alone (it shows `[Image #n]`). The other agents get an `@path` word.
 - Chat only: `claude -p` gets an image block with the bytes. An ACP agent (Codex and OpenCode too) gets an image block when its `promptCapabilities.image` is true, else a `resource_link`. pi and Oh My Pi get base64 images in the RPC `prompt`.
@@ -33,7 +33,7 @@ A queued message keeps its files. The agent gets its own input (the `attach` par
 
 ## File checkpoints
 
-Before a message of the user goes to an idle chat-only agent, mttyd keeps the files of the project (`checkpoints.rs`). The project is a folder in a git repo of the user.
+Before a message of the user goes to an idle chat-only agent, mttyd keeps the files of the project (`checkpoints.go`). The project is a folder in a git repo of the user.
 
 - mttyd sends `checkpoints` `{ session, items: { "<user item id>": "<checkpoint id>" } }`: the messages of the chat on screen that have one. It comes again on each change and replaces the one before.
 - `rewind-look` `{ session, id }` replies `rewind-look` `{ session, id, now, back, change, gone }`: what a rewind to that checkpoint does. Each of the three is `{ count, names }` with at most 200 names. `now` names the files as they are.

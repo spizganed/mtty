@@ -326,8 +326,19 @@ func (h *Hub) selfCheck(c *Client) {
 		_ = c.SendJSON(m)
 	}
 	send("engine", Msg{"ok": true})
-	send("host", Msg{"ok": true, "version": nil, "old": false}) // mttyd holds the terminals itself
 	var wg sync.WaitGroup
+	wg.Go(func() {
+		m := Msg{"ok": false, "version": nil, "old": false}
+		h.pty.hostMu.Lock()
+		conn, err := h.pty.connectHost(true)
+		h.pty.hostMu.Unlock()
+		if err == nil {
+			if r, err := conn.request("hello", nil); err == nil {
+				m["ok"], m["version"], m["old"] = true, r.Version, r.Version < hostVersion
+			}
+		}
+		send("host", m)
+	})
 	wg.Go(func() {
 		_, err := runCmdTimeout(8*time.Second, "curl", "-sS", "-o", "/dev/null", "--max-time", "6", "https://github.com")
 		send("network", Msg{"ok": err == nil})

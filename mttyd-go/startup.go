@@ -45,6 +45,8 @@ func (h *Hub) setupSystem(ctx context.Context) {
 	test := os.Getenv("MTTY_LINK_DIR")
 	dir, installed := commandDir(exe, test)
 	h.writeAgentScripts(installed)
+	h.setupPiFolders()
+	h.writeAgentNotes()
 	if dir != "" {
 		h.installCommands(exe, dir, installed)
 	}
@@ -62,6 +64,16 @@ func (h *Hub) setupSystem(ctx context.Context) {
 		ensureGitDefaults(ctx)
 		h.ensureNpmPrefix(ctx)
 		h.ensureTools(ctx)
+	})
+	h.spawn("fast node", func() {
+		select { // the download must not slow the first screens
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Minute):
+		}
+		if err := h.ensureFastNode(ctx); err != nil && ctx.Err() == nil {
+			h.logError("fast node", err.Error())
+		}
 	})
 }
 

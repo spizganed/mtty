@@ -58,7 +58,7 @@ A session runs one harness. New session picks it, and the model picks the real c
 
 ## Subagents across harnesses
 
-An agent hands work to an agent of another harness with `mtty-delegate` (or the MCP tool `delegate`). The run uses `delegates/engine.rs`, and the chat shows it as a helper: `HandOverCard`, `TeamPill` and `SubagentsDialog` show it, and a running one can be stopped. `docs/ARCHITECTURE.md` has the details. Open: the child limit on a low-memory phone, cost warnings for paid models.
+An agent hands work to an agent of another harness with `mtty-delegate` (or the MCP tool `delegate`). The run uses `mttyd-go/cli_extra.go`, and the chat shows it as a helper: `HandOverCard`, `TeamPill` and `SubagentsDialog` show it, and a running one can be stopped. `docs/ARCHITECTURE.md` has the details. Open: the child limit on a low-memory phone, cost warnings for paid models.
 
 ## Logo and icons
 

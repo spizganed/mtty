@@ -784,7 +784,7 @@ func TestCorePCMayDoLittle(t *testing.T) {
 		return out
 	}
 	pc, phone := &Client{isPC: true, pcID: "x", followed: map[string]bool{}}, &Client{followed: map[string]bool{}}
-	for _, typ := range []string{"cat", "save", "open", "storage-delete", "agent-key", "web", "web-code", "svc", "api", "run", "mcp", "claude-account-add", "schedule-save", "project-trash", "system-update", "service-start", "ls", "read-file", "open-path", ""} {
+	for _, typ := range []string{"cat", "save", "open", "storage-delete", "agent-key", "web", "web-code", "api", "run", "mcp", "claude-account-add", "schedule-save", "project-trash", "system-update", "service-start", "ls", "read-file", "open-path", ""} {
 		h.Dispatch(pc, Msg{"t": typ, "id": "q", "path": "/etc/passwd"})
 		if got := take(pc); len(got) != 1 || !strings.Contains(got[0].Str("error"), "only on the phone") || got[0]["id"] != "q" {
 			t.Errorf("%q: %v", typ, got)

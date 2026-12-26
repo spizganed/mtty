@@ -47,6 +47,9 @@ func (h *Hub) sessionByName(name string) *SessionInfo {
 }
 
 func (h *Hub) writeControlRequest(name, reqID string, req Msg) bool {
+	if h.outsideMark(h.sessionByName(name)) != nil {
+		return false // the agent runs outside mtty
+	}
 	payload, err := json.Marshal(Msg{
 		"type":       "control_request",
 		"request_id": reqID,
@@ -126,7 +129,7 @@ func (h *Hub) keptChatMode(chat string) string {
 	modes, _ := h.chatModes()
 	for _, m := range modes {
 		if m[0] == chat {
-			return m[1]
+			return permissionMode(m[1]) // an earlier version kept "default"
 		}
 	}
 	return ""
@@ -134,6 +137,7 @@ func (h *Hub) keptChatMode(chat string) string {
 
 // keepChatMode remembers the mode of a chat: a resume starts with it.
 func (h *Hub) keepChatMode(chat, mode string) {
+	mode = permissionMode(mode)
 	if chat == "" || mode == "" {
 		return
 	}
@@ -213,6 +217,12 @@ func (h *Hub) switchAccount(name, to string) error {
 	}
 	if !s.Headless {
 		return errors.New("Only a chat-only window can switch its account")
+	}
+	if m := h.outsideMark(&s); m != nil {
+		if m.runs(h) {
+			return errors.New(m.refusal())
+		}
+		return errors.New("Send a message first: it takes the chat over from the program that ended")
 	}
 	if s.Busy {
 		return errors.New("Wait until the agent has finished its answer")
@@ -361,7 +371,7 @@ func (h *Hub) handleBridgesAgentsMsg(c *Client, t string, m Msg) bool {
 		return true
 
 	case "mode":
-		mode := strings.TrimSpace(m.Str("mode"))
+		mode := permissionMode(strings.TrimSpace(m.Str("mode")))
 		if !validPermMode[mode] {
 			c.SendError("unknown mode: " + mode)
 			return true
@@ -397,11 +407,23 @@ func (h *Hub) handleBridgesAgentsMsg(c *Client, t string, m Msg) bool {
 			c.SendError("missing account")
 			return true
 		}
+		var last Msg // the limit card: the message that hit the limit goes again
+		if m["retry"] == true {
+			h.chat.state.read(func(st *stateMaps) {
+				last = Msg{"text": jstr(st.get("lastSent", target)), "files": slices.Clone(listOf(st.get("lastFiles", target)))}
+			})
+		}
 		if err := h.switchAccount(target, to); err != nil {
 			c.SendError(err.Error())
 			return true
 		}
+		_ = h.chat.keep(func(st *stateMaps) { st.del(target, limitStateNames...) })
 		_ = c.SendJSON(Msg{"t": "interface", "session": target, "to": to})
+		if last != nil {
+			if why := h.sendMessage(target, last); why != "" {
+				c.SendError(why)
+			}
+		}
 		h.BroadcastSessions()
 		return true
 
@@ -416,7 +438,20 @@ func (h *Hub) handleBridgesAgentsMsg(c *Client, t string, m Msg) bool {
 		return true
 
 	case "shell-commands":
-		_ = c.SendJSON(Msg{"t": "shell-commands", "session": target, "list": []Msg{}})
+		count, outputs := 20, 1
+		if m["count"] != nil {
+			count = m.Int("count")
+		}
+		if m["outputs"] != nil {
+			outputs = m.Int("outputs")
+		}
+		reply := Msg{"t": "shell-commands", "session": target}
+		if list, err := h.shellCommands(target, count, outputs); err != nil {
+			reply["error"] = err.Error()
+		} else {
+			reply["list"] = list
+		}
+		_ = c.SendJSON(reply)
 		return true
 
 	case "pins":

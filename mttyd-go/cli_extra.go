@@ -2013,7 +2013,7 @@ type dlgArgs struct {
 	bg, help                                  bool
 }
 
-// parseDlgArgs: a flag with no value stays in the prompt.
+// parseDlgArgs: a flag with no value stays in the prompt. After "--" all is the prompt.
 func parseDlgArgs(argv []string) dlgArgs {
 	var o dlgArgs
 	cwd := "."
@@ -2024,6 +2024,9 @@ func parseDlgArgs(argv []string) dlgArgs {
 		name, val, eq := strings.Cut(a, "=")
 		flag := flags[name]
 		switch {
+		case a == "--" && o.harness != "":
+			rest = append(rest, argv[i+1:]...)
+			i = len(argv)
 		case a == "-h" || a == "--help":
 			return dlgArgs{help: true}
 		case a == "--bg":
@@ -2222,7 +2225,7 @@ func dlgBackground(o dlgArgs, session string) int {
 		}
 	}
 	id := newDelegateID()
-	c := exec.Command(exe, append(args, o.prompt)...)
+	c := exec.Command(exe, append(args, "--", o.prompt)...)
 	c.Dir = o.cwd
 	c.Env = append(os.Environ(), "MTTY_DELEGATE_ID="+id, "MTTY_SESSION="+session, "MTTY_DELEGATE_BG=1")
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}

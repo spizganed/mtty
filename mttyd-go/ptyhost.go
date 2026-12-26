@@ -58,6 +58,10 @@ type hostSession struct {
 	Name   string          `json:"name"`
 	Exit   json.RawMessage `json:"exit"`
 	Status *hostStatus     `json:"status"`
+	// A mark of a command (`commands`): its rows, and if it still runs.
+	Start   *int `json:"start"`
+	End     *int `json:"end"`
+	Running bool `json:"running"`
 }
 
 func (s hostSession) ended() bool { return len(s.Exit) > 0 && string(s.Exit) != "null" }
@@ -80,6 +84,7 @@ type hostMsg struct {
 	History   int             `json:"history"`
 	Alternate bool            `json:"alternate"`
 	Title     string          `json:"title"`
+	Body      string          `json:"body"`
 }
 
 func hostFrame(kind byte, parts ...[]byte) []byte {
@@ -369,9 +374,15 @@ func (pm *PTYManager) hostRequest(op string, fields Msg) (*hostMsg, error) {
 	return c.request(op, fields)
 }
 
-// hostEvent takes the OSC 7501 state of a program: the busy mark of a terminal.
+// hostEvent takes the OSC 7501 state of a program, the busy mark of a terminal, and its desktop notifications.
 func (pm *PTYManager) hostEvent(m *hostMsg) {
-	if m.Op != "status" || m.Status == nil || pm.closing.Load() {
+	if pm.closing.Load() {
+		return
+	}
+	if m.Op == "notify" {
+		pm.h.hostNotify(m)
+	}
+	if m.Op != "status" || m.Status == nil {
 		return
 	}
 	if ps := pm.get(m.ID); ps != nil && ps.hosted && !ps.headless {
@@ -393,6 +404,15 @@ func newHostedSession(info *SessionInfo, pid int) *ptySession {
 	ps := newPTYSession(info, &exec.Cmd{Process: &os.Process{Pid: pid}})
 	ps.hosted = true
 	return ps
+}
+
+// hostDied is true when no host answers any more. It ends by itself only when it is told to.
+func (pm *PTYManager) hostDied() bool {
+	c, err := net.DialTimeout("unix", pm.h.hostSocket(), time.Second)
+	if err == nil {
+		_ = c.Close()
+	}
+	return hostGone(err) && pm.h.hostBinary() != ""
 }
 
 // addHosted makes the watcher look for the end of the program. hostMu is held.
@@ -438,6 +458,12 @@ func (pm *PTYManager) lookAtHost() bool {
 		}
 	} else if !hostGone(err) {
 		return true
+	} else {
+		lost := map[string]int{}
+		for ps := range pm.hosted {
+			lost[ps.name] = ps.gen
+		}
+		pm.h.hostLost(lost)
 	}
 	for ps := range pm.hosted {
 		s := live[ps.name]
@@ -680,6 +706,7 @@ func (pm *PTYManager) readOldHead(ps *ptySession, f *os.File) {
 		return
 	}
 	ps.oldBytes, ps.oldAt = fi.Size()-from, fi.ModTime()
+	ps.stream.replays.Store(ps.oldBytes > 0)
 	head, err := os.Open(f.Name())
 	if err != nil {
 		return
@@ -698,7 +725,7 @@ func (pm *PTYManager) readOldHead(ps *ptySession, f *os.File) {
 		switch {
 		case typ == "stream_event" || (typ == "assistant" && !bytes.Contains(line, []byte(`"parent_tool_use_id":"`))):
 			works = true
-		case typ == "result" || strings.HasPrefix(typ, "control_") || typ == "system" || (typ == "user" && len(ps.stream.asks) > 0):
+		case typ == "result" || strings.HasPrefix(typ, "control_") || typ == "system" || (typ == "user" && len(ps.stream.asks) > 0) || namesJob(line):
 			works = works && typ != "result"
 			pm.noteStream(ps, line, true)
 		}
@@ -707,6 +734,11 @@ func (pm *PTYManager) readOldHead(ps *ptySession, f *os.File) {
 		pm.noteStream(ps, started, true)
 	}
 	pm.publishBusy(ps)
+}
+
+// namesJob is true for a line that starts or ends a scheduled job.
+func namesJob(line []byte) bool {
+	return bytes.Contains(line, []byte(`"humanSchedule"`)) || bytes.Contains(line, []byte(`"CronDelete"`)) || bytes.Contains(line, []byte(`"KillShell"`))
 }
 
 // seekToEnd goes to the first whole line of the last ptyBufCap bytes, or to the end.

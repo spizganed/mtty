@@ -566,7 +566,7 @@ func (h *Hub) buildHistory(limit int) []Msg {
 			entries = append(entries, e)
 		}
 	}
-	for _, e := range append(h.scanOpenCodeHistory(), h.hermesChats()...) {
+	for _, e := range slices.Concat(h.scanOpenCodeHistory(), h.hermesChats(), h.agyChats()) {
 		if !hidden[e.id] {
 			entries = append(entries, e)
 		}
@@ -576,12 +576,18 @@ func (h *Hub) buildHistory(limit int) []Msg {
 
 	titles := h.savedTitles()
 	projects := h.projectFinder()
+	outside := h.outsideNow()
 	out := make([]Msg, 0, len(entries))
 	for _, e := range entries {
 		if t, _ := titles[e.id].(string); t != "" {
 			e.title = t
 		}
 		m := e.toMsg()
+		if x, ok := outside[e.id]; ok {
+			m["external"] = outsideInfo(x.pid, x.since)
+		} else if e.harness == "codex" && float64(time.Now().Add(-outsideFresh).UnixMilli()) < e.modified && !h.codexHere(e.cwd) && !h.chat.outside.justClosed(e.id) {
+			m["external"] = outsideInfo(0, int64(e.modified))
+		}
 		if p := projects(e.cwd); p != "" {
 			m["project"] = p
 		}
@@ -957,6 +963,74 @@ var usageFiles = map[string]*usageFile{}
 
 const kindAgy = "agy"
 
+// agyFolders: the folder of each Antigravity conversation. scanMu guards it.
+var agyFolders map[string]string
+
+func (h *Hub) agyFolders() map[string]string {
+	out := map[string]string{}
+	db, err := readOnlyDB(filepath.Join(h.home, ".gemini", "antigravity-cli", "conversation_summaries.db"))
+	if err != nil {
+		return out
+	}
+	rows, err := db.Query("SELECT conversation_id, workspace_uris FROM conversation_summaries")
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var uris sql.NullString
+		if rows.Scan(&id, &uris) == nil {
+			out[id] = agyFolder(uris.String)
+		}
+	}
+	return out
+}
+
+// agyFolder is the first folder of a list of workspace URIs, or "".
+func agyFolder(uris string) string {
+	var list []string
+	if json.Unmarshal([]byte(uris), &list) != nil {
+		return ""
+	}
+	for _, l := range list {
+		if u, err := url.Parse(l); err == nil && u.Scheme == "file" && u.Path != "" {
+			return filepath.Clean(u.Path)
+		}
+	}
+	return ""
+}
+
+// agyChats are the Antigravity chats of the terminal, from the index of agy. A chat with a transcript of the bridge is in
+// chatFiles.
+func (h *Hub) agyChats() (out []historyEntry) {
+	db, err := readOnlyDB(filepath.Join(h.home, ".gemini", "antigravity-cli", "conversation_summaries.db"))
+	if err != nil {
+		return nil
+	}
+	rows, err := db.Query(`SELECT conversation_id, title, preview, workspace_uris, last_modified_time FROM conversation_summaries
+		WHERE nesting_depth = 0 AND step_count > 0 ORDER BY last_modified_time DESC LIMIT 200`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var title, preview, uris, at sql.NullString
+		if rows.Scan(&id, &title, &preview, &uris, &at) != nil || !ceToolIDRe.MatchString(id) || pathExists(h.transcriptPath("antigravity", "", id)) {
+			continue
+		}
+		e := historyEntry{id: id, harness: "antigravity", cwd: agyFolder(uris.String), title: oneLine(cmp.Or(title.String, preview.String), 120)}
+		if e.title == "" || e.cwd == "" {
+			continue
+		}
+		ms, _ := parseISOMs(at.String)
+		e.modified = float64(ms)
+		out = append(out, e)
+	}
+	return out
+}
+
 // buildUsageHistory adds up the tokens of the last numDays local days.
 func (h *Hub) buildUsageHistory(numDays int) Msg {
 	scanMu.Lock()
@@ -987,6 +1061,7 @@ func (h *Hub) buildUsageHistory(numDays int) Msg {
 			read(f.path, kindPi, f.harness, fi)
 		}
 	}
+	agyFolders = h.agyFolders()
 	brains, _ := filepath.Glob(filepath.Join(globEscape(h.home), ".gemini", "antigravity-cli", "brain", "*", ".system_generated", "logs", "transcript.jsonl"))
 	for _, p := range brains {
 		if fi, err := os.Stat(p); err == nil {
@@ -1037,6 +1112,9 @@ func readUsageFile(path, kind, agent string, fi os.FileInfo) usageDays {
 	}
 	if fi.Size() == u.offset {
 		return u.days
+	}
+	if kind == kindAgy && u.cwd == "" { // brain/<id>/.system_generated/logs/transcript.jsonl
+		u.cwd = agyFolders[filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(path))))]
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -1172,7 +1250,7 @@ func (u *usageFile) feed(line []byte) {
 			return
 		}
 		model, _ := e["model"].(string)
-		u.days.add(at, u.agent, model, "", usageTotals{
+		u.days.add(at, u.agent, model, u.cwd, usageTotals{
 			Input:     jsonInt64(e["input_tokens"]),
 			Output:    jsonInt64(e["output_tokens"]),
 			CacheRead: jsonInt64(e["cache_read_tokens"]),

@@ -4,7 +4,7 @@ What mtty does for each Claude Code feature. Chat only runs the real `claude -p`
 
 ## Chat only
 
-Command: `claude -p --input-format stream-json --output-format stream-json --include-partial-messages --permission-prompt-tool stdio` (`mttyd-rs/src/chat/headless.rs`, flow in `docs/ARCHITECTURE.md`).
+Command: `claude -p --input-format stream-json --output-format stream-json --include-partial-messages --permission-prompt-tool stdio` (`mttyd-go/sessions.go`, `stream.go`, flow in `docs/ARCHITECTURE.md`).
 
 | Feature | Source of the data | Notes |
 |---|---|---|
@@ -14,13 +14,13 @@ Command: `claude -p --input-format stream-json --output-format stream-json --inc
 | Plan (`ExitPlanMode`) | `can_use_tool` | "Start with this plan?" card with the start of the plan (`permission_card`) |
 | Slash command hints | init message of `claude -p`, cached 12 h | Names come from skill files and command files |
 | Model, effort, permission mode | control requests (`set_model`, `set_permission_mode`) and `/effort` | |
-| Usage screen and cache bar | `rate_limits`, `context_window`, `prompt_cache` of the status line JSON, and the OAuth usage poll (`history/planusage.rs`) | |
+| Usage screen and cache bar | `rate_limits`, `context_window`, `prompt_cache` of the status line JSON, and the OAuth usage poll (`planlimits.go`) | |
 | Queue and stop | `queue`, `interrupt`, `cancel_async_message` | A message during a turn goes in at once |
 | Done alert | `Stop` hook marker | |
 | Sign-in | `/login` or Sign In opens `claude auth login` in a terminal window | `claude -p` has no sign-in |
 | Chat list and wake | chat files, titles as in `/resume` | |
 
-Slash commands: `claude -p` runs some itself (`/context`, `/cost`, `/usage`, `/model`, `/config`, `/mcp`, `/agents`, `/output-style`, `/effort`). `chat/local_commands.rs` answers the rest it can (for example `/status`, `/memory`, `/permissions`, `/hooks`, `/skills`, `/diff`, `/export`, `/doctor`) and names the terminal for the others (`/rewind`). A local answer is not in the transcript: a reload drops it.
+Slash commands: `claude -p` runs some itself (`/context`, `/cost`, `/usage`, `/model`, `/config`, `/mcp`, `/agents`, `/output-style`, `/effort`). `local_commands.go` answers the rest it can (for example `/status`, `/memory`, `/permissions`, `/hooks`, `/skills`, `/diff`, `/export`, `/doctor`) and names the terminal for the others (`/rewind`). A local answer is not in the transcript: a reload drops it.
 
 ## Terminal mode
 

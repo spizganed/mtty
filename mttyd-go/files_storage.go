@@ -759,7 +759,6 @@ func (h *Hub) handleStorage(c *Client, m Msg) {
 const (
 	tmpAgeIdle   = 6 * time.Hour
 	tmpAgeClosed = time.Hour
-	tmpAgeStatus = 7 * 24 * time.Hour
 	// A folder with more entries is not walked to its end: it counts as in use.
 	tmpWalkMax = 20000
 )
@@ -843,10 +842,8 @@ func (h *Hub) cleanLeftovers(age time.Duration, why string) bool {
 	now := time.Now()
 	chats := h.openChatIDs()
 	count, freed := cleanDir(os.TempDir(), now.Add(-age), func(name string) bool { return tmpKeeps(name) || chats[name] })
-	open := h.ssOpenSessionNames()
-	n, b := cleanDir(filepath.Join(h.cacheDir, "status"), now.Add(-tmpAgeStatus), func(name string) bool {
-		return slices.ContainsFunc(open, func(s string) bool { return strings.HasPrefix(name, s+".") })
-	})
+	n, b := h.cleanSpots(now, os.TempDir(), "/", chats, h.ssOpenSessionNames())
+	pruneDelegates(h.delegatesRoot(), now)
 	tmpCleanRunning.Store(false)
 	h.saveTmpClean("last", Msg{"count": count + n, "bytes": freed + b, "at": now.UnixMilli(), "why": why})
 	return true

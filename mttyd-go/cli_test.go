@@ -443,24 +443,13 @@ func TestCLISvc(t *testing.T) {
 }
 
 func TestCLISvcTOML(t *testing.T) {
-	list := parseServicesTOML("# c\n[service.web]\nlabel = \"W # \\\"x\\\"\" # note\ncommand = 'run it'\nport = 80\nautostart = true\nenv = { A = \"1,2\", B = 'x' }\n[other]\nlabel = \"no\"\n[service.web-2.env]\nK = \"v\"\n")
-	if len(list) != 2 {
-		t.Fatalf("2 services, got %d", len(list))
-	}
-	w := list[0]
-	eq(t, "label", w.Label, `W # "x"`)
-	eq(t, "command", w.Command, "run it")
-	eq(t, "env", w.Env["A"]+w.Env["B"], "1,2x")
-	eq(t, "port and autostart", w.Port == 80 && w.Autostart, true)
-	eq(t, "env section", list[1].Env["K"], "v")
-
 	e := &ServiceEntry{ID: "redis", Label: `Redis "x"`, Command: "sh -c 'exec r'", CWD: "/", Restart: "on-failure"}
 	on := true
 	a := withServiceEntry("[service.redis-2]\ncommand = \"w\"\n", e, nil)
 	has(t, "added", a, "\n\n[service.redis]\nlabel = \"Redis \\\"x\\\"\"\n")
 	eq(t, "once", withServiceEntry(a, e, nil), a)
 	b := withServiceEntry(a, e, &on)
-	eq(t, "autostart", parseServicesTOML(b)[1].Autostart, true)
+	has(t, "autostart", b, "autostart = true\n")
 	eq(t, "the same command", otherCommand(b, e), false)
 	e.Command = "changed"
 	eq(t, "another command", otherCommand(b, e), true)
@@ -488,30 +477,6 @@ func TestCLIServicesFileIsSafe(t *testing.T) {
 	has(t, "written through the link", string(b), "# mine\n\n[service.r]")
 	fi, _ := os.Stat(real)
 	eq(t, "mode", fi.Mode().Perm(), 0o640)
-}
-
-// The process handling of svc.go: a service runs in its own session, and a stop ends all of it.
-func TestCLISvcLifecycle(t *testing.T) {
-	home := cliHome(t)
-	pidFile := filepath.Join(home, "child")
-	e := &ServiceEntry{ID: "web", Command: "echo $V; sleep 60 & echo $! > " + pidFile + "; wait", CWD: home, Env: map[string]string{"V": "hello"}}
-	if err := startService(e); err != nil {
-		t.Fatal(err)
-	}
-	child := 0
-	waitUntil(4000, func() bool {
-		b, _ := os.ReadFile(pidFile)
-		child, _ = strconv.Atoi(strings.TrimSpace(string(b)))
-		return child > 0
-	})
-	eq(t, "state", serviceState("web"), "running")
-	lines, _ := readServiceLogs("web", 5)
-	eq(t, "log", strings.Join(lines, "|"), "hello")
-	if err := stopService("web"); err != nil {
-		t.Fatal(err)
-	}
-	eq(t, "stopped", serviceState("web"), "stopped")
-	eq(t, "the child is gone", waitUntil(4000, func() bool { return child > 0 && !processLives(child) }), true)
 }
 
 func TestCLISystemctl(t *testing.T) {

@@ -387,6 +387,10 @@ type Hub struct {
 	token     string
 
 	cids      sentCids
+	missed    missedAlerts
+	open      openState
+	dlgScans  sync.Map   // session -> *delegateScan
+	notesMu   sync.Mutex // one writer of the agent notes
 	rewoundMu sync.Mutex
 	rewound   map[string]string // session -> the checkpoint of the files that its agent knows (noteRewind)
 
@@ -554,6 +558,10 @@ func (h *Hub) phoneClients(except *Client) []*Client {
 func (h *Hub) Broadcast(v any) {
 	pc := false
 	if m, ok := v.(Msg); ok {
+		if m["t"] == "alert" {
+			h.alert(m)
+			return
+		}
 		pc = pcGets(m.Str("t"))
 	}
 	list := h.clientList(func(c *Client) bool { return pc || !c.isPC })
@@ -765,6 +773,7 @@ func (h *Hub) serveWS(w http.ResponseWriter, r *http.Request) {
 	c := newClient(conn, false, "")
 	h.registerClient(c)
 	defer h.unregisterClient(c)
+	h.replayAlerts(c)
 	h.readLoop(c)
 }
 
@@ -897,6 +906,11 @@ func (h *Hub) serveTCP(ctx context.Context, srv *http.Server) {
 func (h *Hub) start(ctx context.Context) {
 	h.setupSystem(ctx)
 	h.web.Start(ctx)
+	h.spawn("helpers", func() { h.watchDelegates(ctx) })
+	h.spawn("old checkpoints", func() { h.sweepCheckpoints(ctx) })
+	h.spawn("processes", func() { h.watchProcs(ctx) })
+	h.spawn("projects", func() { h.watchProjects(ctx) })
+	h.spawn("open sessions", func() { h.runOpen(ctx) })
 	h.spawn("plan limits", func() { h.pollPlans(ctx) })
 	h.spawn("schedules", func() { h.ssRunTicker(ctx) })
 	h.spawn("tmp clean", func() { h.runTmpCleaner(ctx) })

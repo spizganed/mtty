@@ -6,7 +6,7 @@
 
 **A Linux computer in your pocket, with a native Android interface for AI coding agents.**
 
-`mtty` runs a real Linux userland on Android (no root required) paired with a fast Rust daemon (`mttyd`) and a native Jetpack Compose OLED interface. Launch, manage, and delegate work across multiple CLI coding agents—Claude Code, Antigravity, Codex, OpenCode, Oh My Pi, pi, Cursor, Grok, Hermes, and DeepSeek—from one place.
+`mtty` runs a real Linux userland on Android (no root required) paired with a fast Go daemon (`mttyd`) and a native Jetpack Compose OLED interface. Launch, manage, and delegate work across multiple CLI coding agents—Claude Code, Antigravity, Codex, OpenCode, Oh My Pi, pi, Cursor, Grok, Hermes, and DeepSeek—from one place.
 
 <p align="center">
   <img src="docs/img/chat.png" width="24%" alt="Real agent chat session in mtty with Plan card, tool steps, and Voice Mode">
@@ -50,7 +50,7 @@
 | Layer | Tech | Responsibility |
 | :--- | :--- | :--- |
 | **Android App** | Kotlin, Jetpack Compose, Haze (`ui/kit`) | OLED UI, Chat, home composer, live Look preview, Usage analytics, Chat Bubbles |
-| **Daemon (`mttyd`)** | Rust (`mttyd-rs/`) | Agent process lifecycle, ACP bridge, cross-harness delegation, usage/cache tracking, background services |
+| **Daemon (`mttyd`)** | Go (`mttyd-go/`) | Agent process lifecycle, ACP bridge, cross-harness delegation, usage/cache tracking, background services |
 | **Linux Userland** | `fastroot` | Isolated ARM64 Linux environment hosting agent CLIs, Git, compilers, and dev servers |
 
 ---
@@ -65,7 +65,7 @@ bash tools/libghostty/build.sh android      # the terminal core (libmtty-vt.so)
 make -C packages/fastroot install-app       # fastroot libraries
 sh tools/fetch-speech.sh                    # the speech engine of voice mode
 sh tools/fetch-xvfb.sh                      # the X server of the desktop
-sh setup/pack-mttyd.sh                      # builds mttyd (Rust, static) and packs it
+sh setup/pack-mttyd.sh                      # builds mttyd (Go, static) and packs it
 sh gradlew assembleDebug                    # app/build/outputs/apk/debug/mtty-debug.apk
 ```
 

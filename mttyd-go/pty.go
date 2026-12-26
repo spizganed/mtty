@@ -555,6 +555,7 @@ func (pm *PTYManager) readHeadless(ps *ptySession, r io.Reader, stdout bool) {
 			fresh = !cut
 			if seen += int64(len(part)); old && seen >= ps.oldBytes {
 				old = false
+				ps.stream.replays.Store(false)
 				pm.h.BroadcastSessions()
 			}
 		}
@@ -573,7 +574,12 @@ func (pm *PTYManager) noteStream(ps *ptySession, line []byte, old bool) (row boo
 	if old {
 		at = ps.oldAt
 	}
-	return ps.stream.feed(line, at)
+	ps.stream.replays.Store(old)
+	row, end = ps.stream.feed(line, at)
+	if !old {
+		pm.lookAtSteps(ps)
+	}
+	return row, end
 }
 
 // lineType is the type at the start of a line of stream-json.
@@ -601,6 +607,7 @@ func (pm *PTYManager) markSent(ps *ptySession) (undo func()) {
 	was := s.busy
 	err, at := s.err, s.lastAt
 	s.busy, s.err, s.lastAt = true, "", time.Now()
+	s.paused, s.pausing, s.pauseTold = 0, 0, false
 	s.turn++
 	turn := s.turn
 	s.mu.Unlock()
