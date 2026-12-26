@@ -3,6 +3,7 @@ import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from
 import { createStore } from "solid-js/store"
 import { MODES } from "./gen"
 import { FolderPill, keep, newAgent, newAgents, newMode, newModel, pick, startNew } from "./home"
+import { look } from "./look"
 import { current, data, needModels, say, send, session, upload } from "./state"
 import { Button, Icon, Mark, MenuItem, Popup, Swap, enter } from "./ui"
 import { agentName, modelName } from "./words"
@@ -140,7 +141,7 @@ export function ModePill(p: { mode: string; agent: string; onPick: (id: string) 
 const BARS = ["minimal", "low", "medium", "high", "xhigh", "max"]
 function Effort(p: { level: string }) {
   const n = () => Math.min(5, BARS.indexOf(p.level) + (p.level === "max" ? 0 : 1))
-  return <Show when={n() > 0}><svg class="effort" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><For each={[1, 2, 3, 4, 5]}>{i => <rect x={(i - 1) * 3.2} y={16 - i * 3.2} width="2.2" height={i * 3.2} rx="1" classList={{ on: i <= n(), top: p.level === "max" }} />}</For></svg></Show>
+  return <Show when={n() > 0 && look.effort !== "Hidden"}><Show when={look.effort === "Bars"} fallback={<small class="tag">{p.level}</small>}><svg class="effort" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><For each={[1, 2, 3, 4, 5]}>{i => <rect x={(i - 1) * 3.2} y={16 - i * 3.2} width="2.2" height={i * 3.2} rx="1" classList={{ on: i <= n(), top: p.level === "max" }} />}</For></svg></Show></Show>
 }
 
 export function ModelPill(p: { agent: string; model: string | null; name: string; effort: string | null; onModel: (id: string) => void; onEffort: (level: string) => void; agents?: string[]; onAgent?: (h: string) => void }) {

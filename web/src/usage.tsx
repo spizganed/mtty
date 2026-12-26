@@ -1,0 +1,113 @@
+// The usage of every account, then the tokens of all chats (UsageAll.kt and UsageStats in UiUsage.kt are the model).
+import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js"
+import { Choice } from "./look"
+import { Page } from "./page"
+import { type Account, type Limit, type Totals, data, send } from "./state"
+import { Button, Mark } from "./ui"
+import { ago, agentName, limitWords, modelName, tokens } from "./words"
+
+const POLL_MS = 60_000, DAYS = 56, CHART_DAYS = 14, TOP = 5
+const FIVE_HOURS = 5 * 3600, SEVEN_DAYS = 7 * 86400
+const fresh = (t: Totals) => t.input + t.output + t.cacheWrite
+const sum = (l: Totals[]): Totals => l.reduce((a, t) => ({ input: a.input + t.input, output: a.output + t.output, cacheRead: a.cacheRead + t.cacheRead, cacheWrite: a.cacheWrite + t.cacheWrite, cost: a.cost + (t.cost || 0), turns: a.turns + t.turns }), { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, turns: 0 })
+
+export default function UsagePage(p: { menu: () => void }) {
+  const [now, setNow] = createSignal(Date.now() / 1000)
+  const ask = () => { if (!document.hidden) send("usage-all") }
+  onMount(() => {
+    ask()
+    send("usage-history", { days: DAYS })
+    const poll = setInterval(ask, POLL_MS), tick = setInterval(() => setNow(Date.now() / 1000), 15_000)
+    onCleanup(() => { clearInterval(poll); clearInterval(tick) })
+  })
+  return (
+    <Page title="Usage" detail="Every account and agent" menu={p.menu}>
+      <Show when={data.accounts} fallback={<p class="note"><span class="spin" /> Asking each account…</p>}>
+        <div class="accounts"><For each={data.accounts!} fallback={<p class="note">No account reports limits. Claude Code, Antigravity and Codex do, after you sign in on the phone.</p>}>{a => <AccountCard a={a} now={now()} />}</For></div>
+      </Show>
+      <Show when={data.usageHistory}><Stats /></Show>
+      <Show when={(data.accounts ?? []).filter(a => a.agent === "claude").length > 1}><p class="note">Your Claude Code accounts share their chats, so the tokens of all of them count for the first one.</p></Show>
+    </Page>
+  )
+}
+
+function AccountCard(p: { a: Account; now: number }) {
+  const all = () => [...(p.a.fiveHour ? [{ ...p.a.fiveHour, label: "5 hours", length: FIVE_HOURS }] : []), ...(p.a.sevenDay ? [{ ...p.a.sevenDay, label: "7 days", length: SEVEN_DAYS }] : []), ...p.a.windows.map(w => ({ ...w, length: undefined }))]
+  // A kept limit whose window ended since says nothing now.
+  const live = () => all().filter(l => !l.resets_at || l.resets_at > p.now)
+  const name = () => { const agent = agentName(p.a.agent); return !p.a.name || p.a.name.toLowerCase() === agent.toLowerCase() ? agent : p.a.name }
+  const foot = () => !p.a.signedIn ? "Not signed in. Sign in on the phone."
+    : !p.a.at ? "No numbers yet: a first chat on this account gives them."
+    : p.a.agent === "codex" ? `From the newest Codex chat, ${ago(p.a.at)}.`
+    : p.a.stale ? `Kept numbers from ${ago(p.a.at)}: the usage service did not answer now.` : `Updated ${ago(p.a.at)}.`
+  return (
+    <div class="card account">
+      <p class="account-head"><Mark agent={p.a.agent} size={22} /><b class="grow">{name()}</b><Show when={name() !== agentName(p.a.agent)}><small>{agentName(p.a.agent)}</small></Show></p>
+      <For each={live()} fallback={<p class="account-none">{all().length ? "Reset since the last numbers" : "No limits reported"}</p>}>{l => <LimitRow l={l} now={p.now} />}</For>
+      <small>{foot()}</small>
+    </div>
+  )
+}
+
+function LimitRow(p: { l: Limit & { label: string; length?: number }; now: number }) {
+  const pace = () => (p.l.length && p.l.resets_at ? Math.min(100, Math.max(0, (100 * (p.l.length - (p.l.resets_at - p.now))) / p.l.length)) : null)
+  return (
+    <div class="limit"><p><b>{p.l.label}</b><span classList={{ bad: p.l.used_percentage >= 90 }}>{Math.floor(p.l.used_percentage)} %</span></p>
+      <div class="meter"><i style={{ width: `${Math.min(100, p.l.used_percentage)}%` }} classList={{ high: p.l.used_percentage >= 90 }} /><Show when={pace() !== null}><em style={{ left: `${pace()}%` }} title="An even rate would be here" /></Show></div>
+      <small>{limitWords(p.l, p.now, p.l.length)}</small></div>
+  )
+}
+
+const EFFORT = /^(.+?)(?:-|\s*\()(none|minimal|low|medium|high|xhigh|max)\)?$/i
+function Stats() {
+  const h = () => data.usageHistory!
+  const [chart, setChart] = createSignal("Days")
+  const [by, setBy] = createSignal("Agents")
+  const [all, setAll] = createSignal(false)
+  const day = (d: string) => new Date(`${d}T12:00`).toLocaleDateString("en", { weekday: "short", day: "numeric" })
+  const total = (d: { agents: Record<string, Totals> }) => sum(Object.values(d.agents))
+  const bars = createMemo(() => {
+    if (chart() === "Hours") return Array.from({ length: 24 }, (_, i) => { const t = h().hours[i], n = t?.turns ?? 0; return { label: `${String(i).padStart(2, "0")}:00`, value: n, title: `${String(i).padStart(2, "0")}:00: ${n} replies`, detail: `${tokens(t ? fresh(t) : 0)} new tokens` } })
+    const row = (label: string, t: Totals) => ({ label, value: fresh(t), title: `${label}: ${tokens(fresh(t))}`, detail: `${t.turns} replies${t.cost ? ` · $${t.cost.toFixed(2)}` : ""}` })
+    if (chart() === "Days") return h().days.slice(-CHART_DAYS).map(d => row(day(d.day), total(d)))
+    const out = []
+    for (let end = h().days.length; end > 0; end -= 7) { const w = h().days.slice(Math.max(0, end - 7), end); out.unshift(row(`From ${day(w[0].day)}`, sum(w.map(total)))) }
+    return out
+  })
+  const rows = createMemo(() => {
+    const groups = new Map<string, { agent?: string; list: Totals[] }>()
+    const put = (key: string, t: Totals, agent?: string) => { const g = groups.get(key) ?? { agent, list: [] }; g.list.push(t); groups.set(key, g) }
+    if (by() === "Agents") for (const d of h().days) for (const [k, t] of Object.entries(d.agents)) put(agentName(k), t, k)
+    if (by() === "Models") for (const [k, t] of Object.entries(h().models)) put(modelName(k.match(EFFORT)?.[1] ?? k), t)
+    if (by() === "Folders") for (const [k, t] of Object.entries(h().projects)) put(k, t)
+    return [...groups].map(([key, g]) => ({ key, agent: g.agent, t: sum(g.list) })).sort((a, b) => fresh(b.t) - fresh(a.t))
+  })
+  const cached = () => { const t = sum(h().days.map(total)), read = t.input + t.cacheRead + t.cacheWrite; return read ? Math.floor((100 * t.cacheRead) / read) : 0 }
+  return (
+    <Show when={h().days.some(d => fresh(total(d)) > 0)}>
+      <h2>New tokens, all chats</h2>
+      <div class="group">
+        <Choice title="Show" list={["Days", "Weeks", "Hours"]} now={chart()} onPick={setChart} />
+        <Show when={bars()} keyed>{b => <Bars list={b} first={chart() === "Hours" ? b.reduce((m, x, i) => (x.value > b[m].value ? i : m), 0) : b.length - 1} />}</Show>
+        <div class="set-row"><span class="grow"><b>From the cache</b><small>Cheap and fast input, last {h().days.length} days</small></span><span>{cached()} %</span></div>
+      </div>
+      <h2>Where they went</h2>
+      <div class="group">
+        <Choice title="By" list={["Agents", "Models", "Folders"]} now={by()} onPick={v => { setBy(v); setAll(false) }} />
+        <For each={all() ? rows() : rows().slice(0, TOP)}>{r => <div class="set-row"><Show when={r.agent}><Mark agent={r.agent!} size={20} /></Show><span class="grow"><b title={r.key}>{by() === "Folders" ? r.key.replace(/\/+$/, "").split("/").pop() || r.key : r.key}</b><small>{r.t.turns} replies{r.t.cost ? ` · $${r.t.cost.toFixed(2)}` : ""}</small></span><span>{tokens(fresh(r.t))}</span></div>}</For>
+        <Show when={rows().length > TOP}><Button kind="row" onClick={() => setAll(!all())}>{all() ? "Show Fewer" : `Show All ${rows().length}`}</Button></Show>
+      </div>
+    </Show>
+  )
+}
+
+function Bars(p: { list: { label: string; value: number; title: string; detail: string }[]; first: number }) {
+  const [at, setAt] = createSignal(p.first)
+  const top = Math.max(1, ...p.list.map(b => b.value))
+  return (
+    <div class="chart"><b>{p.list[at()]?.title}</b><small>{p.list[at()]?.detail}</small>
+      <div class="bars"><For each={p.list}>{(b, i) => <button type="button" aria-label={b.title} aria-pressed={i() === at()} onPointerEnter={() => setAt(i())} onFocus={() => setAt(i())} onClick={() => setAt(i())}><i style={{ height: `${Math.max(2, (100 * b.value) / top)}%` }} /></button>}</For></div>
+      <p><small>{p.list[0]?.label}</small><small>{p.list.at(-1)?.label}</small></p>
+    </div>
+  )
+}

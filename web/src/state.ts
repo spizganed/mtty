@@ -31,7 +31,13 @@ export interface Past { id: string; harness: string; cwd: string; title: string;
 export interface Project { name: string; path: string }
 export interface Model { id: string; name: string; group?: string; note?: string; usable: boolean }
 export interface Models { list: Model[]; efforts: string[]; ready: boolean }
-interface Limit { used_percentage: number; resets_at: number }
+export interface Limit { used_percentage: number; resets_at: number }
+export interface Account { harness: string; agent: string; name: string; signedIn: boolean; stale: boolean; fiveHour: Limit | null; sevenDay: Limit | null; windows: (Limit & { label: string })[]; at: number }
+export interface Totals { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number; turns: number }
+type ByKey = Record<string, Totals>
+export interface History { days: { day: string; agents: ByKey }[]; models: ByKey; projects: ByKey; hours: ByKey }
+export interface Service { id: string; label: string; state: string; port: number | null; error: string | null }
+interface SvcAnswer { ok: boolean; error?: string; services?: Service[]; lines?: string[]; state?: string }
 export interface Usage { model: string | null; modelId: string | null; effort: string | null; context: { used_percentage: number; total_input_tokens: number; context_window_size: number } | null; fiveHour: Limit | null; sevenDay: Limit | null; cost?: number | null }
 export interface Look { id: string; now?: string; back?: Part; change?: Part; gone?: Part; error?: string }
 interface Part { count: number; names: string[] }
@@ -40,6 +46,10 @@ interface Item { id: string; kind: string; [k: string]: any }
 
 const [link, setLink] = createSignal<Link>("checking")
 const [current, setCurrent] = createSignal<string | null>(null)
+const PAGES = ["usage", "servers", "look"] as const
+export type PageName = (typeof PAGES)[number]
+/** A page that is no chat. Its address has a slash, which no name of a session has. */
+const [page, setPage] = createSignal<PageName | null>(null)
 const [starting, setStarting] = createSignal<string | null>(null)
 const [toast, setToast] = createSignal<{ text: string; error?: boolean; action?: string; run?: () => void } | null>(null)
 const [look, setLook] = createSignal<Look | null>(null)
@@ -63,8 +73,11 @@ const [data, set] = createStore({
   delegates: {} as Record<string, DelegateRun[]>,
   unread: {} as Record<string, boolean>,
   images: {} as Record<string, string>,
+  accounts: null as Account[] | null,
+  usageHistory: null as History | null,
+  services: null as Service[] | null,
 })
-export { current, data, found, link, look, setFound, setLook, setToast, starting, toast }
+export { page, current, data, found, link, look, setFound, setLook, setToast, starting, toast }
 
 export const session = () => data.sessions.find(s => s.name === current())
 export const terminal = () => data.terminals.find(s => s.name === current())
@@ -176,6 +189,9 @@ function handle(m: any) {
     case "rewind": case "rewound":
       setToast(m.error ? { text: m.error, error: true } : { text: `${m.count === 1 ? "1 file" : `${m.count} files`} set back`, action: "Undo", run: () => send("rewind", { session: s, id: m.undo }) })
       break
+    case "usage-all": set("accounts", reconcile(m.list, { key: "harness" })); break
+    case "usage-history": set("usageHistory", { days: m.days, models: m.models ?? {}, projects: m.projects ?? {}, hours: m.hours ?? {} }); break
+    case "svc-res": answered?.(m); break
     case "error": setStarting(null); shell = false; setToast({ text: m.error, error: true }); break
   }
 }
@@ -327,16 +343,27 @@ const follow = (name: string) => { send("follow", { session: name }); send("comm
 
 /** Shows a chat, or the home (null). The address keeps it, so Back and a reload work. */
 export function go(name: string | null, push = true) {
-  if (name === current()) return
+  if (name === current() && !page()) return
   if (push) history.pushState(null, "", name ? `#${encodeURIComponent(name)}` : "#")
-  batch(() => { setCurrent(name); if (name) set("unread", name, false) })
+  batch(() => { setPage(null); setCurrent(name); if (name) set("unread", name, false) })
   if (name && !terminal()) follow(name)
   else send("follow", { session: null })
 }
+/** The chat that a page covers: closing the page goes back to it. */
+let under: string | null = null
+export function show(name: PageName, push = true) {
+  if (name === page()) return
+  if (!page()) under = current()
+  if (push) history.pushState(null, "", `#/${name}`)
+  batch(() => { setCurrent(null); setPage(name) })
+  send("follow", { session: null })
+}
+export const leave = () => go(under && [...data.sessions, ...data.terminals].some(s => s.name === under) ? under : null)
 const open = (name: string) => go(name)
 const fromAddress = () => decodeURIComponent(location.hash.slice(1)) || null
-addEventListener("popstate", () => go(fromAddress(), false))
-setCurrent(fromAddress())
+const pageOf = (address: string | null) => PAGES.find(p => address === `/${p}`)
+addEventListener("popstate", () => { const a = fromAddress(), p = pageOf(a); if (p) show(p, false); else go(a, false) })
+{ const a = fromAddress(), p = pageOf(a); if (p) setPage(p); else setCurrent(a) }
 
 document.addEventListener("visibilitychange", () => {
   send("visible", { on: !document.hidden })
@@ -373,6 +400,29 @@ export function start(fields: Record<string, unknown>, title = "Starting") {
 /** True while a new terminal starts: its name is a terminal before the list says so. */
 let shell = false
 export function newTerminal(cwd: string) { shell = true; start({ cwd, harness: "shell", headless: false }, "Terminal") }
+
+// ---- the services of the phone
+
+let answered: ((m: SvcAnswer) => void) | undefined
+let lane: Promise<unknown> = Promise.resolve()
+/** One command at a time: an answer does not say what it is for. mttyd always answers, after 20 s at most. */
+export function svc(cmd: string, id?: string, lines?: number): Promise<SvcAnswer> {
+  const ask = () => new Promise<SvcAnswer>(done => {
+    const end = (m: SvcAnswer) => { clearTimeout(late); answered = undefined; done(m) }
+    const late = setTimeout(() => end({ ok: false, error: "The phone did not answer." }), 25_000)
+    answered = end
+    if (!send("svc", { cmd, id, lines })) end({ ok: false, error: "The phone is not connected." })
+  })
+  const mine = lane.then(ask)
+  lane = mine
+  return mine
+}
+/** Reads the list again. Gives what went wrong, or null. */
+export async function listServices(): Promise<string | null> {
+  const r = await svc("list")
+  if (r.ok) set("services", reconcile(r.services ?? [], { key: "id" }))
+  return r.ok ? null : r.error ?? "The phone did not answer."
+}
 
 let sized: ((m: { id: string; tokens: number | null }) => void) | undefined
 const BIG = 100_000, CACHE_MS = 300_000

@@ -33,12 +33,14 @@ const (
 	webCookieAge = 400 * 86400
 )
 
-// pcMay is what a paired PC may ask for. All else (keys, accounts, installs, files, services, pairing) stays on the phone.
+// pcMay is what a paired PC may ask for. All else (keys, accounts, installs, files, pairing) stays on the phone. A PC has the
+// terminal, where mtty-svc runs, so the services are no new right.
 var pcMay = func() map[string]bool {
 	m := make(map[string]bool)
 	for _, t := range []string{
 		"list", "visible", "new", "follow", "kill", "send", "unqueue", "stop", "answer", "mode", "model", "effort", "commands", "image", "upload", "history",
 		"history-search", "history-peek", "chat-size", "projects", "models", "agents", "subagent", "subagent-stop", "subagent-say", "rewind-look", "rewind", "usage-refresh",
+		"usage-all", "usage-history", "svc",
 		"attach", "resize", "scroll-end",
 	} {
 		m[t] = true

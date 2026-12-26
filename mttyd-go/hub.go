@@ -721,6 +721,7 @@ func (h *Hub) Dispatch(c *Client, m Msg) {
 			delete(m, "login")
 			delete(m, "guard")
 		}
+		delete(m, "req") // with it a message is the answer of the phone to a request (svc, run, api)
 	}
 	for _, handle := range []func(*Client, string, Msg) bool{
 		h.handleSessionMsg,

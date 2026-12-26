@@ -22,6 +22,7 @@ function palette(name, dark) {
   const body = find(ui, new RegExp(`val ${name} = Palette\\(([\\s\\S]*?)\\n    \\)`), `the palette ${name}`)[1]
   const p = Object.fromEntries([...body.matchAll(/(\w+) = (Color\(0x[0-9A-F]{8}\)|dark\.\w+)/g)].map(([, k, v]) => [k, css(v, dark)]))
   p.accentText ??= p.accent
+  p.amber = p.accent // the page can set another accent; the first dot of the choice shows this one
   return p
 }
 const dark = palette("dark")
@@ -93,9 +94,12 @@ if (ansi.length !== 16) throw new Error("gen.mjs: the terminal has not 16 colors
 const names = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"]
 const TERM = { foreground: find(style, /c\[FOREGROUND\] = 0x(\w{6})/, "the text of the terminal")[1].replace(/^/, "#"), cursor: find(style, /c\[CURSOR\] = 0x(\w{6})/, "the cursor")[1].replace(/^/, "#"), background: "#000000", selectionBackground: `${dark.accent}59`,
   ...Object.fromEntries(ansi.map((c, i) => [i < 8 ? names[i] : `bright${names[i - 8][0].toUpperCase()}${names[i - 8].slice(1)}`, c])) }
-const out = { TERM, ICONS: paths, MARKS: marks, MODES: modes, GREETINGS: { morning: list("GREET_MORNING"), afternoon: list("GREET_AFTERNOON"), evening: list("GREET_EVENING"), night: list("GREET_NIGHT"), rare: list("GREET_RARE") },
+const accents = [["Amber", ""], ...[...find(theme, /val ACCENTS = listOf\(([\s\S]*?)\n\)/, "ACCENTS")[1].matchAll(/"(\w+)" to 0xFF([0-9A-F]{6})/g)].map(([, n, c]) => [n, `#${c}`])]
+const chatText = [...find(theme, /enum class ChatText\(.*?\) \{(.*?)\}/, "ChatText")[1].matchAll(/\("(\w+)", ([\d.]+)f\)/g)].map(([, n, s]) => [n, Number(s)])
+if (accents.length < 5 || chatText.length < 3) throw new Error("gen.mjs: the accents or the chat text sizes are not where they were")
+const out = { ACCENTS: accents, CHAT_TEXT: chatText, GROUNDS: Object.fromEntries(Object.entries(themes).map(([k, t]) => [k, t.content])), TERM, ICONS: paths, MARKS: marks, MODES: modes, GREETINGS: { morning: list("GREET_MORNING"), afternoon: list("GREET_AFTERNOON"), evening: list("GREET_EVENING"), night: list("GREET_NIGHT"), rare: list("GREET_RARE") },
   SPRING: Object.fromEntries(Object.entries(springs).map(([k, s]) => [k === "drawer-close" ? "drawerClose" : k, { duration: s.ms, easing: s.curve }])),
   REVEAL: { cps: ms("REVEAL_CPS"), lag: ms("REVEAL_LAG") } }
 writeFileSync(new URL("src/gen.ts", import.meta.url), `// Made by gen.mjs from the Kotlin files of the app. Do not edit.
-${Object.entries(out).map(([k, v]) => `export const ${k} = ${JSON.stringify(v, null, 1)}${k === "ICONS" ? " satisfies Record<string, string[]>" : ""}`).join("\n")}
+${Object.entries(out).map(([k, v]) => `export const ${k} = ${JSON.stringify(v, null, 1)}${{ ICONS: " satisfies Record<string, string[]>", ACCENTS: " as [string, string][]", CHAT_TEXT: " as [string, number][]" }[k] ?? ""}`).join("\n")}
 `)

@@ -4,11 +4,22 @@ import { type Token, type Tokens, lexer } from "marked"
 import { CopyButton } from "./ui"
 
 type List = Token[] | undefined
+/** marked reads these texts as a whole: a link by name can be far from its address, and it drops carriage returns. */
+const WHOLE = /\r|^ {0,3}\[[^\]]+\]:/m
 const safe = (href: string) => (/^(https?:|mailto:)/i.test(href) ? href : undefined)
 
 /** `Index` keeps the element of each block while its text grows, so a streaming reply changes only its last words. */
 export function Markdown(p: { text: string; picture?: (href: string) => JSX.Element }) {
-  const tokens = createMemo(() => lexer(p.text).filter(t => t.type !== "space" && t.type !== "def"))
+  const all = createMemo<{ text: string; list: Token[] }>(old => {
+    const text = p.text
+    // A text that grows keeps the blocks before its last one: each frame of a stream would else make every block again.
+    if (old.text && text.startsWith(old.text) && !WHOLE.test(text)) {
+      const last = old.list.findLastIndex(t => t.type !== "space"), keep = old.list.slice(0, Math.max(0, last))
+      return { text, list: [...keep, ...lexer(text.slice(keep.reduce((n, t) => n + t.raw.length, 0)))] }
+    }
+    return { text, list: lexer(text) }
+  }, { text: "", list: [] })
+  const tokens = createMemo(() => all().list.filter(t => t.type !== "space" && t.type !== "def"))
   return <div class="md"><Index each={tokens()}>{t => <Block t={t()} picture={p.picture} />}</Index></div>
 }
 
@@ -35,10 +46,13 @@ function Items(p: { t: Tokens.List; picture?: P["picture"] }) {
 }
 
 export function Code(p: { text: string; lang?: string }) {
+  const plain = () => p.text.length >= 60_000 || PLAIN.test(p.lang ?? "text")
+  // The same part stays the same object: only the end of a growing block changes on screen.
+  const parts = createMemo<[string, string][]>(old => (plain() ? [] : paint(p.text).map((t, i) => (old[i]?.[0] === t[0] && old[i][1] === t[1] ? old[i] : t))), [])
   return (
     <figure class="code">
       <figcaption><span>{p.lang || "text"}</span><CopyButton text={() => p.text} label="Copy the code" /></figcaption>
-      <pre tabindex="0"><code><Show when={p.text.length < 60_000 && !PLAIN.test(p.lang ?? "text")} fallback={p.text}><Index each={paint(p.text)}>{t => <span class={t()[0]}>{t()[1]}</span>}</Index></Show></code></pre>
+      <pre tabindex="0"><code><Show when={!plain()} fallback={p.text}><Index each={parts()}>{t => <span class={t()[0]}>{t()[1]}</span>}</Index></Show></code></pre>
     </figure>
   )
 }

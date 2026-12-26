@@ -96,9 +96,11 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 
 ## The page for the browser of a PC
 - It is the app in a browser (`web/`): the same colors, corners, icons, springs and words, made from the Kotlin files (`web/gen.mjs`). Write no color, size or curve of its own there.
-- From 900 px the drawer stays beside the chat. Below that it is the panel of the app. A chat is at most 800 px wide.
+- From 900 px the drawer stays beside the chat. Below that it is the panel of the app. A chat is at most 800 px wide (1200 px with Chat width, Wide).
 - Enter sends, Shift+Enter is a new line, Ctrl+K searches the chats, Alt+N is New Chat. In the terminal Ctrl+C copies while text is selected. Files come by drop, paste or +.
-- What needs the phone (sign-in, keys, installs) says so.
+- What needs the phone (sign-in, keys, installs, a new server) says so.
+- Usage, Servers and Look are pages beside the drawer. The choices of Look stay in the browser.
+- Motion moves only `transform` and `opacity`, except for a fold. Never animate a width of the frame, and put no mask or filter on the rows. A long chat opens with its last 40 rows.
 
 ## Words
 - Say what the user gets, then stop. A button is a verb. No path, program name or log line outside details.
