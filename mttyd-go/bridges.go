@@ -76,7 +76,7 @@ var acpPresets = []acpPreset{
 		Name:     "Cursor",
 		Slug:     "cursor",
 		Program:  "cursor-agent",
-		Args:     []string{"acp"},
+		Args:     []string{"--trust", "acp"}, // it refuses a folder that it does not know; the user picked this one
 		EnvFiles: []string{"omp", "opencode"},
 		Store:    "bridge",
 		List:     true,
