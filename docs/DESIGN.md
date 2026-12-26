@@ -47,6 +47,8 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - The bottom bar (`UiBottomBar`) is off by default (Settings, Look). The keyboard, Settings, sheets and full screens hide it (`CoversBottomBar`).
 - The end of the bar of a chat: the usage button, then More (three dots). More is a small menu that grows out of its corner: Pin, Rename, Servers, Terminal Here, Summarize into New Chat, Agent and Account, Put to Sleep. A green dot on it says that a server of the chat runs. A helper has a round button of its own under More, with its mark and its status ring.
 - The top of a chat (`UiSessionTop`): menu, title with agent and folder, then usage and More.
+- The end of the bar of a terminal: smaller text, larger text, New terminal. The strip of tabs (`TabPill`, each with an x) shows only from two terminals on; with one, Show Chat is in the title menu.
+- The keys under a terminal take two rows at most (`KeysTray`): the first line stays, the other keys are a strip over it that scrolls sideways. A key in the strip acts when the finger lifts. The End pill floats over the terminal only while it is scrolled up.
 - Open chats change in more ways, each with a switch (Settings, Look, Change chats): hold the menu button and slide to a chat (`QuickList`), swipe the title, and a row of faces over the message box (`ChatStrip`, off by default).
 - Voice mode takes the place of the message box, not of the chat. The words of the user show as their bubble while they talk. One wave, one word for the state, three buttons.
 - A program that plays sound asks with a bar (`SoundBar`), muted. Only the program of the agent itself plays at once.

@@ -36,37 +36,64 @@ var acpModelInfo = map[string]string{
 	"grok":        "The models of your last Grok chat. Grok needs a sign-in: Settings, Agents, Grok, Sign In.",
 }
 
-// modelCache keeps the lists that cost a process or a download. modelsMu also lets one run serve all who ask meanwhile.
+// modelCache keeps the lists that cost a process or a download.
 type modelCache struct {
 	at   time.Time
 	list []Msg
 }
 
+// modelLoad is one load that runs. All who ask meanwhile wait for it.
+type modelLoad struct {
+	done chan struct{}
+	list []Msg
+}
+
 var (
-	modelsMu    sync.Mutex
+	modelsMu    sync.Mutex // never held during a load
 	modelCaches = map[string]modelCache{}
+	modelLoads  = map[string]*modelLoad{}
 )
 
-// clearModelCache: a new key can add models.
+// clearModelCache: a new key can add models. A load that runs now has the old keys: its list is not kept.
 func clearModelCache() {
 	modelsMu.Lock()
 	defer modelsMu.Unlock()
 	clear(modelCaches)
+	clear(modelLoads)
 }
 
 func cachedModels(key string, ttl time.Duration, load func() []Msg) []Msg {
 	modelsMu.Lock()
-	defer modelsMu.Unlock()
 	c := modelCaches[key]
 	if len(c.list) > 0 && time.Since(c.at) < ttl {
+		modelsMu.Unlock()
 		return c.list
 	}
-	// A failed read keeps the old list.
-	if list := load(); len(list) > 0 {
-		c = modelCache{time.Now(), list}
-		modelCaches[key] = c
+	if l := modelLoads[key]; l != nil {
+		modelsMu.Unlock()
+		<-l.done
+		return l.list
 	}
-	return c.list
+	l := &modelLoad{done: make(chan struct{}), list: c.list} // a failed read keeps the old list
+	modelLoads[key] = l
+	modelsMu.Unlock()
+	defer func() { // also after a panic: the others wait
+		modelsMu.Lock()
+		if modelLoads[key] == l {
+			delete(modelLoads, key)
+		}
+		modelsMu.Unlock()
+		close(l.done)
+	}()
+	if list := load(); len(list) > 0 {
+		l.list = list
+		modelsMu.Lock()
+		if modelLoads[key] == l {
+			modelCaches[key] = modelCache{time.Now(), list}
+		}
+		modelsMu.Unlock()
+	}
+	return l.list
 }
 
 func (h *Hub) modelsForHarness(harness string) Msg {

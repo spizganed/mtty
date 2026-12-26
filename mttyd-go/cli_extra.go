@@ -2004,7 +2004,7 @@ func (r *dlgRun) finish(ps *os.ProcessState) {
 // ---- mtty-delegate: the command
 
 func dlgUsage(code int) int {
-	fmt.Fprintf(os.Stderr, "Usage:\n  mtty-delegate <harness> [--role \"Title\"] [--model M] [--effort E] [--cwd DIR] [--bg] <prompt>\n  mtty-delegate list [--all]\n  mtty-delegate status <id>\n  mtty-delegate result <id>\n  mtty-delegate wait <id> [--timeout S]\n  mtty-delegate stop <id>\nHarnesses: %s\n", strings.Join(dlgHarnesses, ", "))
+	fmt.Fprintf(os.Stderr, "Usage:\n  mtty-delegate <harness> [--role \"Title\"] [--model M] [--effort E] [--cwd DIR] [--bg] <prompt>\n  mtty-delegate list [--all]\n  mtty-delegate status <id>\n  mtty-delegate result <id>\n  mtty-delegate wait <id> [--timeout S]\n  mtty-delegate send <id> <message>\n  mtty-delegate stop <id>\nHarnesses: %s\n", strings.Join(dlgHarnesses, ", "))
 	return code
 }
 
@@ -2166,6 +2166,44 @@ func dlgNotify(msg Msg) {
 	}
 }
 
+// dlgSend gives a running helper one more message, through mttyd. The words after the id are the message, also when they look like flags.
+func dlgSend(args []string, session string) int {
+	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
+		return dlgUsage(0)
+	}
+	if len(args) < 2 || strings.TrimSpace(strings.Join(args[1:], " ")) == "" {
+		return dlgUsage(2)
+	}
+	id := args[0]
+	conn, code := dialLocalMttyd("mtty-delegate")
+	if conn == nil {
+		return code
+	}
+	defer closeLink(conn)
+	_ = conn.WriteJSON(Msg{"t": "delegate-send", "session": session, "id": id, "text": strings.Join(args[1:], " ")})
+	_ = conn.SetReadDeadline(time.Now().Add(20 * time.Second))
+	for {
+		_, data, err := conn.ReadMessage()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "mtty-delegate: no answer from mttyd")
+			return 3
+		}
+		// mttyd also broadcasts errors of other chats: only an answer with this id counts.
+		var m Msg
+		if json.Unmarshal(data, &m) != nil || m.Str("id") != id {
+			continue
+		}
+		switch m.Str("t") {
+		case "delegate-sent":
+			fmt.Printf("Sent to %s\n", id)
+			return 0
+		case "error":
+			fmt.Fprintf(os.Stderr, "mtty-delegate: %s\n", m.Str("error"))
+			return 1
+		}
+	}
+}
+
 // dlgBackground starts a detached copy of this command and prints the marker as soon as its meta is there: a `wait <id>`
 // right after must find the run.
 func dlgBackground(o dlgArgs, session string) int {
@@ -2214,6 +2252,9 @@ func dlgBackground(o dlgArgs, session string) int {
 
 func runDelegate(args []string) int {
 	root, chat := delegatesDir(), os.Getenv("MTTY_SESSION")
+	if len(args) > 0 && args[0] == "send" {
+		return dlgSend(args[1:], chat)
+	}
 	if len(args) > 0 && slices.Contains([]string{"list", "status", "result", "wait", "stop"}, args[0]) {
 		return dlgSubcommand(args[0], args[1:], chat, root)
 	}

@@ -1,0 +1,252 @@
+package main
+
+// The live plan limits of the Claude Code accounts, from the OAuth usage API: the port of history/planusage.rs. The user
+// allowed mttyd to read the access token of each account for this one purpose. The token stays in fetchPlanUsage: it is
+// never logged, stored or sent anywhere else, and the login file is never written or refreshed.
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"path/filepath"
+	"reflect"
+	"sync"
+	"time"
+)
+
+const (
+	planTick = 5 * time.Second
+	planPoll = 30 * time.Second // the interval while an app is connected
+	planSlow = time.Minute      // after a 401, and from the first 429 on
+	planMax  = 5 * time.Minute  // the longest wait after 429s in a row
+	planWait = 8 * time.Second  // the Usage page waits this long for an answer
+)
+
+var (
+	planUsageURL = "https://api.anthropic.com/api/oauth/usage"
+	// A redirect would take the token to another address.
+	planHTTP = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+)
+
+// planState is the poll of one account.
+type planState struct {
+	data  Msg // the last answer: fiveHour, sevenDay, windows
+	at    int64
+	stale bool // the token is old
+	slow  bool
+	fails int // 429s in a row
+	next  time.Time
+	busy  chan struct{} // a request runs: closed at its end
+}
+
+type planPolls struct {
+	mu       sync.Mutex // also over each write of limits.json
+	accounts map[string]*planState
+}
+
+func planWindow(v any) Msg {
+	w := mapOf(v)
+	used, ok := w["utilization"].(float64)
+	if !ok {
+		return nil
+	}
+	var at any
+	if ms, ok := parseISOMs(jstr(w["resets_at"])); ok && ms/1000 != 0 {
+		at = ms / 1000
+	}
+	return Msg{"used_percentage": used, "resets_at": at}
+}
+
+// parsePlanUsage gives the answer of the API in the shape of the status line, or nil when it has no window.
+func parsePlanUsage(j map[string]any) Msg {
+	out := Msg{"fiveHour": nil, "sevenDay": nil}
+	for k, from := range map[string]string{"fiveHour": "five_hour", "sevenDay": "seven_day"} {
+		if w := planWindow(j[from]); w != nil {
+			out[k] = w
+		}
+	}
+	if out["fiveHour"] == nil && out["sevenDay"] == nil {
+		return nil
+	}
+	windows, have := []any{}, map[string]bool{}
+	add := func(name string, w Msg) {
+		if label := name + " (7 days)"; w != nil && !have[label] {
+			have[label], w["label"] = true, label
+			windows = append(windows, w)
+		}
+	}
+	add("Opus", planWindow(j["seven_day_opus"]))
+	add("Sonnet", planWindow(j["seven_day_sonnet"]))
+	// The weekly limit of one model (Fable) comes only as a row of `limits`.
+	for _, v := range listOf(j["limits"]) {
+		l := mapOf(v)
+		if name := jstr(mapOf(mapOf(l["scope"])["model"])["display_name"]); l["kind"] == "weekly_scoped" && name != "" {
+			add(name, planWindow(map[string]any{"utilization": l["percent"], "resets_at": l["resets_at"]}))
+		}
+	}
+	out["windows"] = windows
+	return out
+}
+
+// step takes the answer of a request. status 0: no login or no network.
+func (s *planState) step(status int, data Msg, now time.Time) {
+	wait := planPoll
+	if status == http.StatusOK && data != nil {
+		s.data, s.at, s.stale, s.fails = data, now.UnixMilli(), false, 0
+	} else if status == http.StatusTooManyRequests {
+		s.slow = true // the API limits its callers: this account stays at one request a minute
+		s.next = now.Add(min(planSlow<<min(s.fails, 4), planMax))
+		s.fails++
+		return
+	} else {
+		s.fails = 0
+		if status == http.StatusUnauthorized { // Claude Code refreshes the token at its next run
+			s.stale, wait = true, planSlow
+		}
+	}
+	if s.slow {
+		wait = planSlow
+	}
+	s.next = now.Add(wait)
+}
+
+// fetchPlanUsage asks the API with the login of the config folder dir.
+func fetchPlanUsage(dir string) (int, Msg) {
+	var login struct {
+		ClaudeAiOauth struct{ AccessToken string }
+	}
+	if !ceReadJSON(filepath.Join(dir, ".credentials.json"), &login) || login.ClaudeAiOauth.AccessToken == "" {
+		return 0, nil
+	}
+	req, err := http.NewRequest(http.MethodGet, planUsageURL, nil)
+	if err != nil {
+		return 0, nil
+	}
+	req.Header.Set("Authorization", "Bearer "+login.ClaudeAiOauth.AccessToken)
+	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
+	res, err := planHTTP.Do(req)
+	if err != nil {
+		return 0, nil
+	}
+	defer res.Body.Close()
+	var body map[string]any
+	if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&body) != nil {
+		return res.StatusCode, nil
+	}
+	return res.StatusCode, parsePlanUsage(body)
+}
+
+// askPlan starts a request for an account when it is due or force is set. The channel closes at its end; nil: not due.
+func (h *Hub) askPlan(a claudeAccount, force bool) <-chan struct{} {
+	p := &h.plans
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s := p.accounts[a.Harness]
+	if s == nil {
+		s = &planState{}
+		if p.accounts == nil {
+			p.accounts = map[string]*planState{}
+		}
+		p.accounts[a.Harness] = s
+	}
+	if s.busy != nil {
+		return s.busy
+	}
+	if !force && time.Now().Before(s.next) {
+		return nil
+	}
+	done := make(chan struct{})
+	s.busy = done
+	h.spawn("plan limits", func() {
+		status, data := 0, Msg(nil)
+		defer func() { // also after a panic: the account must not wait for ever
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			s.step(status, data, time.Now())
+			if status == http.StatusOK && data != nil {
+				h.keepLimits(a.Harness, data, s.at)
+			}
+			s.busy = nil
+			close(done)
+		}()
+		status, data = fetchPlanUsage(a.Dir)
+	})
+	return done
+}
+
+// keepLimits writes the limits of an account to limits.json, for the time after a restart. plans.mu is held.
+func (h *Hub) keepLimits(harness string, data Msg, at int64) {
+	file := filepath.Join(h.cacheDir, "limits.json")
+	all := map[string]any{}
+	if ceReadJSON(file, &all); all == nil {
+		all = map[string]any{}
+	}
+	old := mapOf(all[harness])
+	if was, _ := ceAsFloat(old["at"]); int64(was) >= at {
+		return
+	}
+	row := map[string]any{"fiveHour": data["fiveHour"], "sevenDay": data["sevenDay"], "at": at}
+	var next map[string]any
+	if b, err := json.Marshal(row); err != nil || json.Unmarshal(b, &next) != nil {
+		return
+	}
+	if reflect.DeepEqual(old["fiveHour"], next["fiveHour"]) && reflect.DeepEqual(old["sevenDay"], next["sevenDay"]) {
+		return // planRow has the newer time: no write every 30 s
+	}
+	all[harness] = row
+	if err := ceWriteJSONAtomic(file, all); err != nil {
+		h.logError("limits.json", err.Error())
+	}
+}
+
+// pollPlans asks for the limits of each signed-in account while an app is connected.
+func (h *Hub) pollPlans(ctx context.Context) {
+	tick := time.NewTicker(planTick)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if len(h.clientList(func(*Client) bool { return true })) > 0 {
+				h.askPlans(false)
+			}
+		}
+	}
+}
+
+func (h *Hub) askPlans(force bool) (running []<-chan struct{}) {
+	for _, a := range h.loadClaudeAccounts() {
+		if a.SignedIn {
+			if done := h.askPlan(a, force); done != nil {
+				running = append(running, done)
+			}
+		}
+	}
+	return running
+}
+
+// refreshPlans asks for the limits of all accounts now and waits for the answers, 8 s at most.
+func (h *Hub) refreshPlans() {
+	end := time.After(planWait)
+	for _, done := range h.askPlans(true) {
+		select {
+		case <-done:
+		case <-end:
+			return
+		}
+	}
+}
+
+// planRow puts the live limits of its account into a row of the Usage page. With no answer yet the kept ones stay.
+func (h *Hub) planRow(row Msg) {
+	h.plans.mu.Lock()
+	defer h.plans.mu.Unlock()
+	if s := h.plans.accounts[row.Str("harness")]; s != nil && s.data != nil {
+		for k, v := range s.data {
+			row[k] = v
+		}
+		row["at"], row["stale"] = s.at, s.stale
+	}
+}

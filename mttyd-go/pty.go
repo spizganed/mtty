@@ -27,8 +27,7 @@ const (
 	// How long the output of an ended program may still come (a child of it can hold the terminal open).
 	ptyDrainWait = 500 * time.Millisecond
 	ptyKillWait  = 2 * time.Second
-	// A longer JSON line is not read.
-	initLineMax = 1 << 20
+	pasteRest    = 60 * time.Millisecond // between a paste and its Return
 )
 
 var (
@@ -105,7 +104,6 @@ type ptySession struct {
 	cmd      *exec.Cmd // hosted: only the Process with its pid
 	started  time.Time
 	busy     atomic.Bool  // the busy mark that the links know
-	asks     atomic.Bool  // a permission request came in this turn
 	calls    atomic.Int64 // the output with a tool call so far
 	stream   streamState  // chat only: what its output says
 	// The bytes of the output that an mttyd before this one had, and when they were written. Set before the read.
@@ -123,6 +121,8 @@ type ptySession struct {
 	views      map[*Client]*hostView
 	size       map[*Client][2]int
 	statusFile string
+
+	pasteMu sync.Mutex // a paste and its Return are two writes
 
 	inMu   sync.Mutex
 	in     [][]byte
@@ -396,14 +396,43 @@ func (pm *PTYManager) typeFirst(ps *ptySession, text string) {
 		}
 	}
 	time.Sleep(350 * time.Millisecond)
-	pm.write(ps, []byte(text+"\r"), true)
+	if ps.window == "shell" {
+		pm.write(ps, []byte(text+"\r"), true)
+	} else {
+		pm.paste(ps, text)
+	}
+}
+
+// paste types a message into an agent in a terminal as one bracketed paste: its line breaks do not send it. The Return must
+// come in a later read: OpenCode took one in the same read as a part of the paste.
+func (pm *PTYManager) paste(ps *ptySession, text string) bool {
+	ps.pasteMu.Lock()
+	defer ps.pasteMu.Unlock()
+	if text = strings.ReplaceAll(text, "\x1b[201~", ""); text != "" { // the text cannot end the paste itself
+		if !pm.write(ps, []byte("\x1b[200~"+text+"\x1b[201~"), true) {
+			return false
+		}
+		time.Sleep(pasteRest)
+	}
+	return pm.write(ps, []byte("\r"), true)
+}
+
+// firstInput gives a chat-only program its first message.
+func (pm *PTYManager) firstInput(ps *ptySession, input string) {
+	if input == "" {
+		return
+	}
+	if ps.window != "shell" {
+		pm.markSent(ps)
+	}
+	ps.enqueueInput([]byte(input))
 }
 
 // StartHeadless runs a program on pipes. initialInput goes to it as it is: the pipe holds it until the program reads.
 func (pm *PTYManager) StartHeadless(info *SessionInfo, cmd *exec.Cmd, initialInput string) error {
 	if ps, ok, err := pm.startHosted(info, cmd, 80, 24); ok {
-		if err == nil && initialInput != "" {
-			ps.enqueueInput([]byte(initialInput))
+		if err == nil {
+			pm.firstInput(ps, initialInput)
 		}
 		return err
 	}
@@ -466,9 +495,7 @@ func (pm *PTYManager) StartHeadless(info *SessionInfo, cmd *exec.Cmd, initialInp
 	go ps.writeInput(inW)
 	go pm.waitProcess(ps)
 
-	if initialInput != "" {
-		ps.enqueueInput([]byte(initialInput))
-	}
+	pm.firstInput(ps, initialInput)
 	return nil
 }
 
@@ -490,21 +517,17 @@ func (pm *PTYManager) readHeadless(ps *ptySession, r io.Reader, stdout bool) {
 	br := bufio.NewReaderSize(r, 64*1024)
 	var long []byte // the start of a line that is longer than the buffer
 	fresh, inited := true, false
-	kind := ""
 	var seen int64
 	old := stdout && ps.oldBytes > 0
 	for {
 		part, err := br.ReadSlice('\n')
 		cut := err == bufio.ErrBufferFull
 		if len(part) > 0 {
-			if stdout && fresh && cut {
-				kind = pm.noteBusy(ps, part)
-			}
 			if stdout && bytes.Contains(part, toolCallMark) {
 				ps.calls.Add(1)
 			}
 			if stdout {
-				if (cut || !fresh) && len(long) < initLineMax {
+				if cut || !fresh {
 					long = append(long, part...)
 				}
 				if !cut {
@@ -514,9 +537,7 @@ func (pm *PTYManager) readHeadless(ps *ptySession, r io.Reader, stdout bool) {
 					}
 					inited = inited || pm.noteInit(ps, line)
 					row, end := pm.noteStream(ps, line, old)
-					if fresh {
-						kind = pm.noteBusy(ps, part)
-					}
+					pm.publishBusy(ps)
 					if row && !old {
 						pm.h.keepMode(ps)
 						pm.h.BroadcastSessions()
@@ -524,18 +545,14 @@ func (pm *PTYManager) readHeadless(ps *ptySession, r io.Reader, stdout bool) {
 					if end != nil && !old {
 						pm.streamEnded(ps, end)
 					}
+					if row && !old && lineType(line) == "control_request" {
+						pm.streamAsks(ps)
+					}
 					long = nil
 				}
 			}
 			pm.handleOutput(ps, part, stdout)
 			fresh = !cut
-			if stdout && fresh && strings.HasPrefix(kind, "control_") && kind != "control_response" {
-				ps.asks.Store(true) // after the output: the card is read from it
-				pm.h.BroadcastSessions()
-				if kind == "control_request" && !old {
-					pm.streamAsks(ps)
-				}
-			}
 			if seen += int64(len(part)); old && seen >= ps.oldBytes {
 				old = false
 				pm.h.BroadcastSessions()
@@ -559,22 +576,43 @@ func (pm *PTYManager) noteStream(ps *ptySession, line []byte, old bool) (row boo
 	return ps.stream.feed(line, at)
 }
 
-// noteBusy follows the turn of a stream-json program by the type at the start of its lines, and returns it.
-func (pm *PTYManager) noteBusy(ps *ptySession, line []byte) string {
+// lineType is the type at the start of a line of stream-json.
+func lineType(line []byte) string {
 	rest, ok := bytes.CutPrefix(line, []byte(`{"type":"`))
 	if !ok {
 		return ""
 	}
 	kind, _, _ := bytes.Cut(rest[:min(len(rest), 32)], []byte(`"`))
-	switch string(kind) {
-	case "assistant", "stream_event":
-		pm.setBusy(ps, true)
-	case "result": // nothing waits for an answer any more
-		if asked := ps.asks.Swap(false); !pm.setBusy(ps, false) && asked {
-			pm.h.BroadcastSessions()
-		}
-	}
 	return string(kind)
+}
+
+// publishBusy tells the links the busy mark of the stream of a chat.
+func (pm *PTYManager) publishBusy(ps *ptySession) {
+	if ps.window != "shell" {
+		pm.setBusy(ps, ps.stream.busyTurn() > 0)
+	}
+}
+
+// markSent notes that a message of the user goes in: the chat works from now on, not from the first token. The result takes
+// it back when the message did not go in.
+func (pm *PTYManager) markSent(ps *ptySession) (undo func()) {
+	s := &ps.stream
+	s.mu.Lock()
+	was := s.busy
+	err, at := s.err, s.lastAt
+	s.busy, s.err, s.lastAt = true, "", time.Now()
+	s.turn++
+	turn := s.turn
+	s.mu.Unlock()
+	pm.publishBusy(ps)
+	return func() {
+		s.mu.Lock()
+		if s.turn == turn {
+			s.busy, s.err, s.lastAt = was, err, at
+		}
+		s.mu.Unlock()
+		pm.publishBusy(ps)
+	}
 }
 
 // setBusy is true when the mark changed: the links have the sessions then.
@@ -583,7 +621,7 @@ func (pm *PTYManager) setBusy(ps *ptySession, busy bool) bool {
 		return false
 	}
 	pm.h.updateSession(ps.name, ps.gen, func(s *SessionInfo) bool {
-		s.Busy = busy
+		s.Busy = ps.busy.Load() // two changes can come here in the other order
 		return true
 	})
 	pm.h.BroadcastSessions()
@@ -592,9 +630,6 @@ func (pm *PTYManager) setBusy(ps *ptySession, busy bool) bool {
 
 // openRequest is the card of the permission request that waits in a session, or nil.
 func (pm *PTYManager) openRequest(name string) any {
-	if ps := pm.get(name); ps == nil || !ps.asks.Load() {
-		return nil // the output of each idle chat is not searched for each list
-	}
 	if card := pm.h.permissionPrompt(name); card != nil {
 		return card
 	}
@@ -967,7 +1002,7 @@ func (pm *PTYManager) WriteSession(name string, data []byte) bool {
 	if ps == nil || !pm.write(ps, data, true) {
 		return false
 	}
-	if ps.asks.Load() && bytes.Contains(data, []byte(`"type":"control_response"`)) { // the card goes
+	if ps.headless && bytes.Contains(data, []byte(`"type":"control_response"`)) { // the card goes
 		ps.keepAnswered(data)
 		pm.h.spawn("sessions", pm.h.BroadcastSessions)
 	}

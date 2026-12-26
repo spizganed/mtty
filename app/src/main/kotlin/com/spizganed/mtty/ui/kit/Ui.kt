@@ -213,6 +213,8 @@ object UiTokens {
     val detailIcon: Dp = 14.dp
     /** The width of a glass edge on a small part (a key of the keys row). */
     val hairline: Dp = 0.5.dp
+    /** The room at the sides of the terminal text. */
+    val termPad: Dp = 10.dp
     /** Ours: the border of the bubble window, drawn over its content along the rounded corners of the screen. */
     val windowBorder: Dp = 1.dp
     val groupRadius: Dp get() = 20.dp * AppTheme.corners.scale

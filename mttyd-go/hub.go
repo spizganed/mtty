@@ -375,6 +375,7 @@ type SessionInfo struct {
 	StatusFile string `json:"-"`
 	JSONLFile  string `json:"-"`
 	Gen        int    `json:"-"`
+	Resume     string `json:"-"` // the chat that a terminal window resumed
 }
 
 type Hub struct {
@@ -385,6 +386,7 @@ type Hub struct {
 	port      int
 	token     string
 
+	cids      sentCids
 	rewoundMu sync.Mutex
 	rewound   map[string]string // session -> the checkpoint of the files that its agent knows (noteRewind)
 
@@ -407,6 +409,7 @@ type Hub struct {
 	web  *WebServer
 
 	sound soundState
+	plans planPolls
 }
 
 func hubDirs() (home, conf string, err error) {
@@ -476,6 +479,7 @@ func NewHub() (*Hub, error) {
 		sessGen:   make(map[string]int),
 		idle:      make(chan struct{}, 1),
 	}
+	h.cids.load(cfgDir)
 	h.pty = NewPTYManager(h)
 	h.chat = NewChatManager(h)
 	h.web = NewWebServer(h)
@@ -890,7 +894,9 @@ func (h *Hub) serveTCP(ctx context.Context, srv *http.Server) {
 
 // start runs the background work of the daemon until ctx ends.
 func (h *Hub) start(ctx context.Context) {
+	h.setupSystem(ctx)
 	h.web.Start(ctx)
+	h.spawn("plan limits", func() { h.pollPlans(ctx) })
 	h.spawn("schedules", func() { h.ssRunTicker(ctx) })
 	h.spawn("tmp clean", func() { h.runTmpCleaner(ctx) })
 }

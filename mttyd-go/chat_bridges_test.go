@@ -861,7 +861,7 @@ func TestChatStopEndsAWedgedProgram(t *testing.T) {
 	// It ignores the interrupt and SIGTERM: only SIGKILL ends it.
 	ps := chatProgram(t, h, "wedged", `trap '' TERM INT; echo '{"type":"assistant"}'; while :; do sleep 0.1; done`)
 	start := time.Now()
-	h.chat.confirmStop(ps, 300*time.Millisecond)
+	h.chat.confirmStop(ps, ps.stream.busyTurn(), 300*time.Millisecond)
 	if took := time.Since(start); took < 300*time.Millisecond+stopTermWait {
 		t.Errorf("SIGKILL came after %v: no time for the interrupt or for SIGTERM", took)
 	}
@@ -881,7 +881,7 @@ func TestChatStopLetsAGoodProgramLive(t *testing.T) {
 	if !h.chat.StopTurn("good") {
 		t.Fatal("no interrupt went out")
 	}
-	h.chat.confirmStop(ps, 5*time.Second) // returns at the end of the turn
+	h.chat.confirmStop(ps, ps.stream.busyTurn(), 5*time.Second) // returns at the end of the turn
 	select {
 	case <-ps.exited:
 		t.Error("the program is gone")

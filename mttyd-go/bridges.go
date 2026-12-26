@@ -1397,6 +1397,19 @@ type acpAsk struct {
 	shown     bool   // the app has the card
 }
 
+// bridgeOp is one step of the ordered queue: a setter or a slash command (run), or a message of the user. The next one starts
+// when it is done, so a message goes to the agent after every setter before it. A Stop and an answer never wait in it.
+type bridgeOp struct {
+	message map[string]any
+	run     func() // without mu
+}
+
+// acpLateLoad is a session/load with no answer yet: the chat is open, but its replay can still go on.
+type acpLateLoad struct {
+	id int64
+	ch chan bridgeRPCResult
+}
+
 type bridgeRPCResult struct {
 	result any
 	err    string
@@ -1442,8 +1455,12 @@ type acpBridge struct {
 	ctxUsed, ctxSize                  float64
 	loading                           bool
 	replay                            []map[string]any
-	keepReplay                        bool
+	keepReplay, mergeReplay           bool
 	lastReplay                        time.Time
+	late                              *acpLateLoad
+
+	ops        []bridgeOp
+	opsRunning bool
 
 	busy        bool
 	inFlight    int
@@ -1739,14 +1756,15 @@ func (b *acpBridge) onUpdateLocked(u map[string]any) {
 		b.idleTimer.Stop()
 		b.idleTimer = nil
 	}
-	if !b.busy || (kind == "usage_update" && !b.notesOnly) {
+	if kind == "usage_update" && !b.busy {
+		b.flushLocked()
+	} else if !b.busy || (kind == "usage_update" && !b.notesOnly) {
 		var timer *time.Timer
 		timer = time.AfterFunc(acpIdleFlush, func() {
 			b.mu.Lock()
 			defer b.mu.Unlock()
-			if b.idleTimer == timer {
+			if b.idleTimer == timer { // no result: no turn ended, and it would drop the open cards
 				b.flushLocked()
-				b.noTurnLocked()
 			}
 		})
 		b.idleTimer = timer
@@ -1879,16 +1897,8 @@ func (b *acpBridge) answerAskLocked(id string, response map[string]any) {
 		if !allow { // it keeps planning: the user says in a message what to change
 			return
 		}
-		go func() { // the agent leaves plan mode first
-			err := b.setMode("manual")
-			b.mu.Lock()
-			defer b.mu.Unlock()
-			if err != "" {
-				_, _ = fmt.Fprintf(b.errw, "set_mode: %s\n", err)
-			}
-			b.statusLocked()
-			b.handleLocked(map[string]any{"type": "user", "message": say("I approve the plan. Go ahead.")})
-		}()
+		b.setLocked("set_mode", "manual", b.setMode) // the agent leaves plan mode first
+		b.enqueueLocked(bridgeOp{message: say("I approve the plan. Go ahead.")})
 		return
 	}
 	answers := mapOf(mapOf(response["updatedInput"])["answers"])
@@ -1898,7 +1908,7 @@ func (b *acpBridge) answerAskLocked(id string, response map[string]any) {
 	}
 	text := answerText(a.questions, answers)
 	b.endAskLocked(id, text, false)
-	b.sendLocked(say(text))
+	b.enqueueLocked(bridgeOp{message: say(text)})
 }
 
 // ---- requests of the agent ----
@@ -2083,7 +2093,7 @@ func (b *acpBridge) authOpener() string {
 // said gives the answer of the bridge to the command that asked for it (nil: none): it stands before those messages.
 func (b *acpBridge) startSession(resume string, said func(bridgeRPCResult)) bridgeRPCResult {
 	b.mu.Lock()
-	b.ready = false
+	b.ready, b.late = false, nil
 	b.mu.Unlock()
 	var r bridgeRPCResult
 	if resume != "" {
@@ -2093,9 +2103,13 @@ func (b *acpBridge) startSession(resume string, said func(bridgeRPCResult)) brid
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.loading, b.renewing = false, false
+	b.loading, b.renewing = b.late != nil, false
 	if said != nil {
 		said(r)
+	}
+	if late := b.late; late != nil { // before everything that waits
+		b.ops = append([]bridgeOp{{run: func() { b.finishLoad(late) }}}, b.ops...)
+		b.enqueueLocked()
 	}
 	if b.ready = b.session != ""; b.ready {
 		held := b.backlog
@@ -2151,13 +2165,16 @@ func (b *acpBridge) transcriptPath(id string) string {
 }
 
 // loadSession continues an earlier chat. The agent replays the old messages first. A transcript that has the chat skips them;
-// a missing or empty one gets them (a chat begun in another client).
+// a missing or empty one gets them (a chat begun in another client). An agent with its own store (Codex, OpenCode, Hermes) has
+// the turns of the terminal too: the ones that the transcript misses go to its end.
 func (b *acpBridge) loadSession(id string) bridgeRPCResult {
 	path := b.transcriptPath(id)
 	fi, err := os.Stat(path)
 	b.mu.Lock()
 	replace := b.env["MTTY_AGY_REPLAY"] == "1" && b.session == ""
-	b.keepReplay = path != "" && !b.notesOnly && (err != nil || fi.Size() == 0 || replace)
+	had := err == nil && fi.Size() > 0
+	b.mergeReplay = had && b.preset.Store != "bridge" && b.session == ""
+	b.keepReplay = path != "" && !b.notesOnly && (!had || replace || b.mergeReplay)
 	b.loading, b.replay, b.lastReplay, b.sent = true, nil, time.Time{}, true
 	params := b.sessionParamsLocked(id)
 	// session/resume (DeepSeek Harness) does not replay the chat.
@@ -2175,49 +2192,141 @@ func (b *acpBridge) loadSession(id string) bridgeRPCResult {
 	}
 	b.mu.Lock()
 	b.session = id
-	b.loading = false
-	replay := b.replay
-	b.replay = nil
+	b.loading = b.late != nil
+	merge := b.mergeReplay
+	var replay []map[string]any
+	if !b.loading || !merge { // a merge needs the whole replay
+		replay, b.replay = b.replay, nil
+	}
 	b.mu.Unlock()
-	if len(replay) > 0 && path != "" {
+	if len(replay) > 0 && !merge {
 		_ = os.MkdirAll(b.dir, 0o700)
 		_ = os.WriteFile(path, nil, 0o600)
 	}
 	b.openSession(mapOf(r.result), true)
 	b.mu.Lock()
-	acpReplay(replay, b.lineLocked)
+	b.writeReplayLocked(replay)
 	b.mu.Unlock()
 	return r
 }
 
-// loadCall sends session/load. An agent that replays the chat and then never answers still opens it: after a quiet time. A
-// replay that runs has no other limit: a long chat takes its time.
+func (b *acpBridge) writeReplayLocked(replay []map[string]any) {
+	if !b.mergeReplay {
+		acpReplay(replay, b.lineLocked)
+		return
+	}
+	type line struct {
+		typ     string
+		content any
+	}
+	var lines []line
+	acpReplay(replay, func(typ string, content any) { lines = append(lines, line{typ, content}) })
+	plain := func(s string) string { return strings.Join(strings.Fields(s), "") }
+	var said []string // the messages of the user in the replay, and the line of each
+	var at []int
+	for i, l := range lines {
+		if text, ok := l.content.(string); ok && l.typ == "user" {
+			said, at = append(said, plain(text)), append(at, i)
+		}
+	}
+	var have []string // the ones of the transcript
+	if f, err := os.Open(b.transcriptPath(b.session)); err == nil {
+		eachLine(f, func(data []byte) bool {
+			var l map[string]any
+			if json.Unmarshal(data, &l) == nil && l["type"] == "user" {
+				if text, ok := mapOf(l["message"])["content"].(string); ok {
+					if name, _ := acpSlashOf(text); name == "" {
+						have = append(have, plain(text))
+					}
+				}
+			}
+			return true
+		})
+		_ = f.Close()
+	}
+	for _, l := range lines[missingFrom(have, said, append(at, len(lines))):] {
+		b.lineLocked(l.typ, l.content)
+	}
+}
+
+// missingFrom gives the start of what comes after the last message that both have. at holds the start of each message of said,
+// and the end. The same text can come twice: the place with the most equal messages before it is the right one. A message of
+// have that the agent never took is not in said.
+func missingFrom(have, said []string, at []int) int {
+	for ; len(have) > 0; have = have[:len(have)-1] {
+		best, from := 0, 0
+		for i := range said {
+			n := 0
+			for n <= i && n < len(have) && said[i-n] == have[len(have)-1-n] {
+				n++
+			}
+			if n > best {
+				best, from = n, at[i+1]
+			}
+		}
+		if best > 0 {
+			return from
+		}
+	}
+	return 0
+}
+
+// loadCall sends session/load. An agent that replays the chat and then never answers still opens it: after a quiet time. The
+// answer stays awaited then (finishLoad). A replay that runs has no other limit: a long chat takes its time.
 func (b *acpBridge) loadCall(params map[string]any) bridgeRPCResult {
 	limit := envDuration(b.env, "MTTY_ACP_RPC_TIMEOUT_MS", acpSessionTimeout)
 	idle := envDuration(b.env, "MTTY_ACP_LOAD_IDLE_MS", acpLoadIdle)
 	b.mu.Lock()
 	id, ch := b.requestLocked("session/load", params)
 	b.mu.Unlock()
+	if r, ok := b.awaitLoad(ch, limit, idle); ok {
+		return r
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.lastReplay.IsZero() {
+		delete(b.pending, id)
+		return bridgeRPCResult{err: fmt.Sprintf("session/load timed out after %dms", limit.Milliseconds())}
+	}
+	b.late = &acpLateLoad{id, ch}
+	return bridgeRPCResult{result: map[string]any{}}
+}
+
+// awaitLoad waits for the answer of session/load. False: no replay came in the limit, or none any more for the idle time.
+func (b *acpBridge) awaitLoad(ch chan bridgeRPCResult, limit, idle time.Duration) (bridgeRPCResult, bool) {
 	start := time.Now()
 	tick := time.NewTicker(min(idle/4+time.Millisecond, time.Second))
 	defer tick.Stop()
 	for {
 		select {
 		case r := <-ch:
-			return r
+			return r, true
 		case <-tick.C:
 			b.mu.Lock()
 			last := b.lastReplay
 			b.mu.Unlock()
-			if !last.IsZero() && time.Since(last) > idle {
-				b.forget(id)
-				return bridgeRPCResult{result: map[string]any{}}
-			}
-			if last.IsZero() && time.Since(start) > limit {
-				b.forget(id)
-				return bridgeRPCResult{err: fmt.Sprintf("session/load timed out after %dms", limit.Milliseconds())}
+			if (last.IsZero() && time.Since(start) > limit) || (!last.IsZero() && time.Since(last) > idle) {
+				return bridgeRPCResult{}, false
 			}
 		}
+	}
+}
+
+// finishLoad waits for a late answer of session/load. Until then every update is replay, and the messages wait: nothing else
+// tells old text from a reply. An agent that stays quiet for the whole limit never answers.
+func (b *acpBridge) finishLoad(late *acpLateLoad) {
+	limit := envDuration(b.env, "MTTY_ACP_RPC_TIMEOUT_MS", acpSessionTimeout)
+	r, ok := b.awaitLoad(late.ch, limit, limit)
+	b.mu.Lock()
+	delete(b.pending, late.id)
+	b.late, b.loading = nil, false
+	b.writeReplayLocked(b.replay)
+	b.replay = nil
+	b.mu.Unlock()
+	if r.err != "" {
+		_, _ = fmt.Fprintf(b.errw, "session/load: %s\n", r.err)
+	} else if ok {
+		b.openSession(mapOf(r.result), true) // the modes, the models and the levels come only with the answer
 	}
 }
 
@@ -2261,7 +2370,11 @@ func (b *acpBridge) openSession(r map[string]any, resumed bool) {
 		warn("set_model", b.setModel(want))
 	}
 	if mode != "" {
-		warn("set_mode", b.setMode(mode))
+		if err := b.setMode(mode); err != "" {
+			b.mu.Lock()
+			b.modeFailedLocked(mode, err)
+			b.mu.Unlock()
+		}
 	}
 	if effort != "" {
 		warn("set_effort", b.setEffort(effort))
@@ -2452,28 +2565,27 @@ func (b *acpBridge) setMode(mode string) string {
 		}
 		mode = "default" // the agent leaves plan mode too
 	}
-	plan := b.planOpt
-	b.mu.Unlock()
-	if plan != nil { // plan mode as a switch of its own (Codex)
+	if plan := b.planOpt; plan != nil { // plan mode as a switch of its own (Codex)
 		value := "default"
 		if mode == "plan" {
 			value, mode = "plan", "default"
 		}
 		if i := plan.index(value); i >= 0 && plan.current != value {
+			b.mu.Unlock()
 			if err := b.setOption(plan.config, plan.values[i]); err != "" {
 				return err
 			}
 			b.mu.Lock()
-			b.planOpt.current = value
-			b.mu.Unlock()
+			if b.planOpt != nil {
+				b.planOpt.current = value
+			}
 		}
 	}
 	if alias := b.preset.ModeAlias[mode]; alias != "" {
 		mode = alias
 	}
-	b.mu.Lock()
 	id, session := b.modes.modeID(mode), b.session
-	if id == "" || b.modes.current == id {
+	if id == "" || b.modes == nil || b.modes.current == id {
 		b.mu.Unlock()
 		return ""
 	}
@@ -2493,6 +2605,12 @@ func (b *acpBridge) setMode(mode string) string {
 		b.mu.Unlock()
 	}
 	return err
+}
+
+// modeFailedLocked tells the user that the mode did not change: the next message runs in the old one.
+func (b *acpBridge) modeFailedLocked(mode, err string) {
+	_, _ = fmt.Fprintf(b.errw, "set_mode: %s\n", err)
+	b.lineLocked("assistant", []any{map[string]any{"type": "text", "text": fmt.Sprintf("The agent did not change to the mode %s: %s. The mode is still %s.", mode, err, b.shownModeLocked())}})
 }
 
 func (b *acpBridge) setEffort(level string) string {
@@ -2516,16 +2634,65 @@ func (b *acpBridge) setEffort(level string) string {
 	return err
 }
 
+// ---- the ordered queue ----
+
+func (b *acpBridge) enqueueLocked(ops ...bridgeOp) {
+	b.ops = append(b.ops, ops...)
+	if !b.opsRunning && len(b.ops) > 0 {
+		b.opsRunning = true
+		go b.runOps()
+	}
+}
+
+func (b *acpBridge) runOps() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for len(b.ops) > 0 {
+		op := b.ops[0]
+		b.ops = b.ops[1:]
+		if op.run == nil { // with mu held: a Stop finds the message in the queue or in a turn
+			b.sendLocked(op.message)
+			continue
+		}
+		b.mu.Unlock()
+		op.run()
+		b.mu.Lock()
+	}
+	b.opsRunning = false
+}
+
+// dropMessagesLocked: a Stop with no turn takes back the messages that wait for a setter.
+func (b *acpBridge) dropMessagesLocked() {
+	var held []map[string]any
+	b.ops = slices.DeleteFunc(b.ops, func(op bridgeOp) bool {
+		if op.message != nil {
+			held = append(held, op.message)
+		}
+		return op.message != nil
+	})
+	for _, m := range held {
+		b.sayLocked(extractUserText(m["content"]), bridgeDropped)
+	}
+	if len(held) > 0 {
+		b.noTurnLocked()
+	}
+}
+
+const bridgeDropped = "Stopped before the message was sent."
+
 // ---- a turn ----
+
+// acpSlashOf gives the command of the bridge in a message, or "".
+func acpSlashOf(text string) (name, rest string) {
+	m := reSlashCmd.FindStringSubmatch(strings.TrimSpace(text))
+	if m == nil || !slices.ContainsFunc(acpSlashCmds, func(c [2]string) bool { return c[0] == m[1] }) {
+		return "", ""
+	}
+	return m[1], strings.TrimSpace(m[2])
+}
 
 func (b *acpBridge) sendLocked(message map[string]any) {
 	content := message["content"]
-	if m := reSlashCmd.FindStringSubmatch(strings.TrimSpace(extractUserText(content))); m != nil {
-		if slices.ContainsFunc(acpSlashCmds, func(c [2]string) bool { return c[0] == m[1] }) {
-			b.startSlashLocked(m[1], strings.TrimSpace(m[2]))
-			return
-		}
-	}
 	// A message during a turn goes in at once only when the agent can steer. After a Stop it waits for the end of the stopped
 	// turn: as a part of it, it would be cancelled too.
 	if b.busy && (b.cancelTimer != nil || !b.preset.Steer) {
@@ -2623,7 +2790,12 @@ func (b *acpBridge) endPromptLocked(gen int, r bridgeRPCResult) {
 	if len(b.queue) > 0 {
 		next := b.queue[0]
 		b.queue = b.queue[1:]
-		b.handleLocked(map[string]any{"type": "user", "message": next})
+		if b.ready { // at once: a newer message in the ordered queue must not pass it
+			b.closeAsksLocked()
+			b.sendLocked(next)
+		} else {
+			b.handleLocked(map[string]any{"type": "user", "message": next})
+		}
 	}
 }
 
@@ -2661,7 +2833,11 @@ func (b *acpBridge) emitTurnLocked(res map[string]any, reason string) {
 
 // stopLocked cancels the turn. An agent that does not end it in time is ended, else the chat works for ever.
 func (b *acpBridge) stopLocked() {
-	if !b.busy || b.cancelTimer != nil {
+	if !b.busy {
+		b.dropMessagesLocked()
+		return
+	}
+	if b.cancelTimer != nil {
 		return
 	}
 	b.proc.send(map[string]any{"jsonrpc": "2.0", "method": "session/cancel", "params": map[string]any{"sessionId": b.session}})
@@ -2684,14 +2860,14 @@ func (b *acpBridge) stopLocked() {
 }
 
 func (b *acpBridge) startSlashLocked(name, rest string) {
-	if name == "new" { // at once: a message right after it belongs to the new chat
-		b.closeAsksLocked()
-		b.flushLocked()
-		b.ready, b.renewing = false, true
-	}
-	go func() {
-		echo := strings.TrimSpace("/" + name + " " + rest)
+	echo := strings.TrimSpace("/" + name + " " + rest)
+	b.enqueueLocked(bridgeOp{run: func() {
 		if name == "new" {
+			b.mu.Lock()
+			b.closeAsksLocked()
+			b.flushLocked()
+			b.ready, b.renewing = false, true
+			b.mu.Unlock()
 			b.startSession("", func(r bridgeRPCResult) {
 				text := "A new conversation started."
 				if r.err != "" {
@@ -2707,7 +2883,7 @@ func (b *acpBridge) startSlashLocked(name, rest string) {
 		defer b.mu.Unlock()
 		b.sayLocked(echo, text)
 		b.noTurnLocked()
-	}()
+	}})
 }
 
 func (b *acpBridge) slash(name, rest string) string {
@@ -2803,31 +2979,39 @@ func controlDone(m map[string]any) map[string]any {
 	return map[string]any{"type": "control_response", "response": resp}
 }
 
+// setLocked puts a setter into the ordered queue: it waits for the agent, and the messages after it wait for it.
+func (b *acpBridge) setLocked(what, value string, fn func(string) string) {
+	if value == "" {
+		return
+	}
+	b.enqueueLocked(bridgeOp{run: func() {
+		err := fn(value)
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if err != "" && what == "set_mode" {
+			b.modeFailedLocked(value, err)
+		} else if err != "" {
+			_, _ = fmt.Fprintf(b.errw, "%s: %s\n", what, err)
+		}
+		b.statusLocked() // what holds now, also after a refusal
+	}})
+}
+
 func (b *acpBridge) controlLocked(m map[string]any) {
 	req := mapOf(m["request"])
-	// Each setter waits for the agent: it runs beside the input.
-	set := func(what, value string, fn func(string) string) {
-		if value == "" {
-			return
-		}
-		go func() {
-			if err := fn(value); err != "" {
-				_, _ = fmt.Fprintf(b.errw, "%s: %s\n", what, err)
-			}
-			b.mu.Lock()
-			b.statusLocked() // what holds now, also after a refusal
-			b.mu.Unlock()
-		}()
-	}
 	switch sub := jstr(req["subtype"]); sub {
 	case "interrupt":
 		b.stopLocked()
 	case "set_model":
-		set(sub, jstr(req["model"]), b.setModel)
+		b.setLocked(sub, jstr(req["model"]), b.setModel)
 	case "set_effort":
-		set(sub, jstr(req["effort"]), b.setEffort)
+		b.setLocked(sub, jstr(req["effort"]), b.setEffort)
 	case "set_mode", "set_permission_mode":
-		set(sub, jstr(req["mode"]), b.setMode)
+		mode := jstr(req["mode"])
+		if mode != "" && mode != "bypass" && mode != "bypassPermissions" {
+			b.bypass = false // at once, also for the turn that runs
+		}
+		b.setLocked("set_mode", mode, b.setMode)
 	case "slash":
 		if cmd := jstr(req["command"]); cmd != "" {
 			b.startSlashLocked(cmd, strings.TrimSpace(jstr(req["args"])))
@@ -2854,7 +3038,12 @@ func (b *acpBridge) handleLocked(m map[string]any) {
 	switch m["type"] {
 	case "user":
 		b.closeAsksLocked()
-		b.sendLocked(mapOf(m["message"]))
+		msg := mapOf(m["message"])
+		if name, rest := acpSlashOf(extractUserText(msg["content"])); name != "" {
+			b.startSlashLocked(name, rest)
+		} else {
+			b.enqueueLocked(bridgeOp{message: msg})
+		}
 	case "control_request":
 		b.controlLocked(m)
 	case "control_response":
@@ -3056,7 +3245,7 @@ func (b *acpBridge) noOutputNow() bool {
 func (b *acpBridge) busyNow() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.busy
+	return b.busy || b.opsRunning
 }
 
 // acpStartError: the Sign In button of the app shows under the text about a missing login.
@@ -3084,9 +3273,10 @@ type piBridge struct {
 	out, errw io.Writer
 	outMu     sync.Mutex
 	proc      *bridgeProc
-	users     *fifo[map[string]any]
+	ops       *fifo[func()] // messages, setters and slash commands, one at a time
 
 	mu            sync.Mutex
+	got, dropped  int64 // the messages so far, and the last one that a Stop took back
 	seq           int64
 	pending       map[string]chan bridgeRPCResult
 	dialogs       map[string]map[string]any
@@ -3117,22 +3307,40 @@ func (p *piBridge) emitDone() {
 }
 
 func (p *piBridge) call(typ string, fields map[string]any) bridgeRPCResult {
+	return <-p.request(typ, fields)
+}
+
+// set waits for a setter, but not for ever: the messages after it wait too.
+func (p *piBridge) set(typ string, fields map[string]any, done func(result any)) {
+	r := bridgeRPCResult{err: "timed out"}
+	select {
+	case r = <-p.request(typ, fields):
+	case <-time.After(acpRPCTimeout):
+	}
+	if r.err != "" {
+		fmt.Fprintf(p.errw, "%s: %s\n", typ, r.err)
+		return
+	}
+	done(r.result)
+}
+
+func (p *piBridge) request(typ string, fields map[string]any) chan bridgeRPCResult {
 	p.mu.Lock()
+	defer p.mu.Unlock()
+	ch := make(chan bridgeRPCResult, 1)
 	if p.noOutput {
-		p.mu.Unlock()
-		return bridgeRPCResult{err: "pi closed"}
+		ch <- bridgeRPCResult{err: "pi closed"}
+		return ch
 	}
 	p.seq++
 	id := fmt.Sprintf("b%d", p.seq)
-	ch := make(chan bridgeRPCResult, 1)
 	p.pending[id] = ch
 	msg := map[string]any{"id": id, "type": typ}
 	for k, v := range fields {
 		msg[k] = v
 	}
 	p.proc.send(msg)
-	p.mu.Unlock()
-	return <-ch
+	return ch
 }
 
 // onClosed: the output of pi ended. Every caller that waits gets an error now.
@@ -3460,6 +3668,9 @@ func (p *piBridge) stop() {
 		delete(p.dialogs, id)
 	}
 	turn := p.settled
+	if !p.busy && !p.started { // no turn: the messages that wait do not start one
+		p.dropped = p.got
+	}
 	p.proc.send(map[string]any{"id": fmt.Sprintf("abort-%d", time.Now().UnixMilli()), "type": "abort"})
 	p.mu.Unlock()
 	time.AfterFunc(p.stopLimit, func() {
@@ -3490,37 +3701,31 @@ func (p *piBridge) handleControl(m map[string]any) {
 		p.stop()
 	case "set_model":
 		if prov, id, ok := splitModelRef(jstr(req["model"])); ok {
-			go func() {
-				res := p.call("set_model", map[string]any{"provider": prov, "modelId": id})
-				if res.err == "" {
-					p.learn(map[string]any{"model": res.result})
+			p.ops.push(func() {
+				p.set("set_model", map[string]any{"provider": prov, "modelId": id}, func(result any) {
+					p.learn(map[string]any{"model": result})
 					p.mu.Lock()
 					cur := p.model
 					p.mu.Unlock()
 					p.emit(map[string]any{"type": "system", "subtype": "status", "model": cur})
-				} else {
-					fmt.Fprintf(p.errw, "set_model: %s\n", res.err)
-				}
-			}()
+				})
+			})
 		}
 	case "set_effort":
 		if eff := jstr(req["effort"]); piLevels[eff] {
-			go func() {
-				res := p.call("set_thinking_level", map[string]any{"level": eff})
-				if res.err == "" {
+			p.ops.push(func() {
+				p.set("set_thinking_level", map[string]any{"level": eff}, func(any) {
 					p.mu.Lock()
 					p.level = eff
 					p.mu.Unlock()
 					p.emit(map[string]any{"type": "system", "subtype": "status", "effort": eff})
-				} else {
-					fmt.Fprintf(p.errw, "set_thinking_level: %s\n", res.err)
-				}
-			}()
+				})
+			})
 		}
 	case "slash":
 		if cmd := jstr(req["command"]); cmd != "" {
-			args := jstr(req["args"])
-			go p.slash(cmd, args)
+			args := strings.TrimSpace(jstr(req["args"]))
+			p.ops.push(func() { p.slash(cmd, args) })
 		}
 	}
 	p.emit(controlDone(m))
@@ -3530,7 +3735,20 @@ func (p *piBridge) handleInput(m map[string]any) {
 	switch jstr(m["type"]) {
 	case "user":
 		if msg, ok := m["message"].(map[string]any); ok {
-			p.users.push(msg)
+			p.mu.Lock()
+			p.got++
+			n := p.got
+			p.mu.Unlock()
+			p.ops.push(func() {
+				p.mu.Lock()
+				dropped := n <= p.dropped
+				p.mu.Unlock()
+				if dropped {
+					p.say(extractUserText(msg["content"]), bridgeDropped)
+				} else {
+					p.sendOne(msg)
+				}
+			})
 		}
 	case "control_request":
 		p.handleControl(m)
@@ -3774,7 +3992,7 @@ func piBridgeMain(env map[string]string, in io.Reader, out, errw io.Writer, sig 
 		stopLimit: envDuration(env, "MTTY_PI_STOP_MS", 10*time.Second),
 		pending:   make(map[string]chan bridgeRPCResult),
 		dialogs:   make(map[string]map[string]any),
-		users:     newFifo[map[string]any](),
+		ops:       newFifo[func()](),
 		exitCh:    make(chan int, 1),
 	}
 	if omp {
@@ -3813,10 +4031,10 @@ func piBridgeMain(env map[string]string, in io.Reader, out, errw io.Writer, sig 
 	}
 	defer p.proc.kill()
 
-	defer p.users.close()
-	// One message at a time: the second must know if the first one started a run (then it steers).
-	go p.users.each(func(m map[string]any) bool {
-		p.sendOne(m)
+	defer p.ops.close()
+	// One at a time: a message must know if the one before it started a run (then it steers), and the setters before it hold.
+	go p.ops.each(func(op func()) bool {
+		op()
 		return true
 	})
 	go func() {

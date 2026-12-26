@@ -34,6 +34,8 @@ type streamState struct {
 	mu sync.Mutex
 
 	busy, turnSeen      bool
+	turn                int // counts the starts of turns and the messages sent: it names the turn that runs now
+	asks                []openAsk
 	model, mode, effort string
 	modeAsked, modeWas  string // a mode change with no answer yet: its request id, and the mode before it
 	live, think         []byte
@@ -53,6 +55,36 @@ type streamState struct {
 	lastUsageAt                int64 // s
 	cacheTTL                   string
 	cost                       any
+}
+
+// openAsk is a permission request, question or plan that waits for the user.
+type openAsk struct {
+	id, agent, tool string // agent: the subagent that asks, "": the main turn. tool: the tool call it is about
+	req             map[string]any
+}
+
+// dropAsks forgets the requests that no longer wait. True when there was one.
+func (s *streamState) dropAsks(gone func(openAsk) bool) bool {
+	n := len(s.asks)
+	s.asks = slices.DeleteFunc(s.asks, gone)
+	return len(s.asks) != n
+}
+
+func (s *streamState) begin() {
+	if !s.busy {
+		s.busy = true
+		s.turn++
+	}
+}
+
+// busyTurn is the number of the turn that runs now, or 0.
+func (s *streamState) busyTurn() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.busy {
+		return 0
+	}
+	return s.turn
 }
 
 // streamEnd is a turn that ended: failed, or stopped by the user.
@@ -87,7 +119,8 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 		delta := mapOf(ev["delta"])
 		switch jstr(ev["type"]) {
 		case "message_start":
-			s.busy, s.turnSeen = true, true
+			s.begin()
+			s.turnSeen = true
 			s.reply, s.live, s.think = "", nil, nil
 		case "content_block_start":
 			s.live, s.think = nil, nil
@@ -102,15 +135,17 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 
 	case "assistant", "user":
 		own := !isTruthy(e["parent_tool_use_id"]) // else a line of a subagent
-		if typ == "user" && !isTruthy(e["isReplay"]) {
-			s.busy, s.turnSeen = true, false
-			if own {
-				s.reply = ""
-			}
+		if typ == "user" && own && !isTruthy(e["isReplay"]) {
+			s.begin()
+			s.turnSeen, s.reply = false, ""
 		}
 		if typ == "assistant" {
-			s.busy, s.turnSeen, s.retry = true, true, ""
-			if own {
+			s.retry = ""
+			if own { // a background subagent works on after the turn
+				if l, ok := msg["content"].([]any); !ok || len(l) > 0 { // a bridge ends a text between two turns with an empty one
+					s.begin()
+					s.turnSeen = true
+				}
 				text := strings.TrimSpace(joinContentText(msg["content"]))
 				// A bridge that streams its text sends an assistant line with no text.
 				s.reply = cmp.Or(text, strings.TrimSpace(string(s.live)), s.reply)
@@ -124,12 +159,29 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 			case "tool_use":
 				s.running[jstr(b["id"])] = true
 			case "tool_result":
-				delete(s.running, jstr(b["tool_use_id"]))
+				id := jstr(b["tool_use_id"])
+				delete(s.running, id)
+				row = s.dropAsks(func(a openAsk) bool { return id != "" && a.tool == id }) || row
 			}
 		}
 		s.live, s.think = nil, nil
+		return row, nil
+
+	case "control_request":
+		if r := mapOf(e["request"]); r["subtype"] == "can_use_tool" {
+			id := jstr(e["request_id"])
+			s.dropAsks(func(a openAsk) bool { return a.id == id })
+			s.asks = append(s.asks, openAsk{id, strings.TrimSpace(jstr(r["agent_id"])), jstr(r["tool_use_id"]), r})
+			return true, nil
+		}
+
+	case "control_cancel_request":
+		id := jstr(e["request_id"])
+		return s.dropAsks(func(a openAsk) bool { return a.id == id }), nil
 
 	case "result":
+		// The turn asks nothing more, but a background subagent still waits for its answer.
+		s.dropAsks(func(a openAsk) bool { return a.agent == "" })
 		end = &streamEnd{failed: isTruthy(e["is_error"]), stopped: !s.busy || e["stop_reason"] == "cancelled"}
 		s.reply = cmp.Or(s.reply, strings.TrimSpace(string(s.live)))
 		s.err = ""
@@ -179,6 +231,11 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 func (s *streamState) feedSystem(e map[string]any, at time.Time) (row bool) {
 	mode, auth := s.mode, s.auth
 	switch jstr(e["subtype"]) {
+	case "task_updated", "task_notification": // a subagent that ended asks nothing more
+		st, task := jstr(mapOf(e["patch"])["status"]), jstr(e["task_id"])
+		if e["subtype"] == "task_notification" || (st != "" && st != "running" && st != "pending") {
+			return s.dropAsks(func(a openAsk) bool { return a.agent != "" && a.agent == task })
+		}
 	case "auth": // no link: the sign-in ended
 		s.auth = jstr(e["url"])
 	case "init":
@@ -326,7 +383,7 @@ func (s *streamState) contextWindow() float64 {
 }
 
 // working is the line under a turn that runs. retries: the agent reports its failed requests, so its silence is a long think.
-func (s *streamState) working(now time.Time, retries, asks bool) any {
+func (s *streamState) working(now time.Time, retries bool) any {
 	if !s.busy {
 		return nil
 	}
@@ -336,7 +393,7 @@ func (s *streamState) working(now time.Time, retries, asks bool) any {
 		}
 		return Msg{"detail": s.retry}
 	}
-	if quiet := now.Sub(s.lastAt); !retries && !asks && len(s.running) == 0 && quiet >= stallAfter {
+	if quiet := now.Sub(s.lastAt); !retries && len(s.asks) == 0 && len(s.running) == 0 && quiet >= stallAfter {
 		if quiet < time.Minute {
 			return Msg{"detail": fmt.Sprintf("Thinking for %d s", int(quiet.Seconds()))}
 		}
@@ -486,7 +543,7 @@ func (cm *ChatManager) streamMsgs(ps *ptySession, sess SessionInfo, items []Msg)
 	s := &ps.stream
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	u, w := s.usage(), s.working(time.Now(), retries, ps.asks.Load())
+	u, w := s.usage(), s.working(time.Now(), retries)
 	out := []streamMsg{
 		{"usage", sigOf(u), Msg{"t": "usage", "session": ps.name, "usage": u}},
 		{"working", sigOf(w), Msg{"t": "working", "session": ps.name, "working": w}},

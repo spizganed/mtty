@@ -93,7 +93,11 @@ func coreWait(t *testing.T, what string, ok func() bool) {
 // coreRun starts sh -c script as session name.
 func coreRun(t *testing.T, h *Hub, name, script string, headless bool) *SessionInfo {
 	t.Helper()
-	info := h.reserveSession(SessionInfo{Name: name, Path: h.home, Window: "shell", Headless: headless, Ready: true})
+	window := "shell"
+	if headless { // a shell speaks no stream-json
+		window = "claude"
+	}
+	info := h.reserveSession(SessionInfo{Name: name, Path: h.home, Window: window, Headless: headless, Ready: true})
 	cmd := exec.Command("sh", "-c", script)
 	cmd.Dir = h.home
 	var err error
@@ -609,7 +613,7 @@ func TestCoreHostStopEndsAWedgedChat(t *testing.T) {
 	coreRun(t, h, "wedged", `trap '' TERM INT; echo '{"type":"assistant"}'; while :; do sleep 0.1; done`, true)
 	pid := hostPID(t, h, "wedged")
 	coreWait(t, "busy", func() bool { return h.sessionByName("wedged").Busy })
-	h.chat.confirmStop(h.pty.get("wedged"), 50*time.Millisecond)
+	h.chat.confirmStop(h.pty.get("wedged"), h.pty.get("wedged").stream.busyTurn(), 50*time.Millisecond)
 	coreWait(t, "the end", func() bool { return h.sessionByName("wedged") == nil && syscall.Kill(-pid, 0) != nil })
 }
 

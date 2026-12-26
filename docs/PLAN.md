@@ -43,7 +43,7 @@ A session runs one harness. New session picks it, and the model picks the real c
 
 - **Home:** up to 3 chats that need you, work or are done, a greeting, and the message box with folder and agent pills. One sheet holds every folder choice.
 - **Chat:** top bar (menu, title with agent and folder, usage ring, servers, helpers, More), replies as plain text at full width (a bubble is a choice), your messages as bubbles, live streaming, thinking cards, tool cards, diffs, images, error cards, file links. The message box holds attach, permission mode, model pill (model and effort), mic and Send.
-- **Terminal:** the editable keys row (Esc, Tab, Shift-Tab, Ctrl, Alt, Ctrl-C, arrows, `/ @ | ~ -`; Ctrl and Alt latch for one key) and orange links. Settings, Advanced, Terminal, Keys row adds keys: a label and the text to send (`\e` Escape, `\t` Tab, `^D` Ctrl+D).
+- **Terminal:** the editable keys row (Esc, Tab, Ctrl, Alt, Ctrl-C and the arrows; over them a strip that scrolls: Paste, `/ ~ - _ | &&`, Home, End, PgUp, PgDn, Shift-Tab; Ctrl and Alt latch for one key) and orange links. Settings, Advanced, Terminal, Keys row adds keys: a label and the text to send (`\e` Escape, `\t` Tab, `^D` Ctrl+D).
 - **Others:** image viewer, Files (viewer with find, editor), Settings (8 rows, group pages, a search). Usage, model, servers, helpers and folder are sheets over the chat.
 - **Outside the app:** Share sends text and files into the message box. A home screen widget shows the chats with news, New chat and the servers.
 

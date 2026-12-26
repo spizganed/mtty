@@ -179,47 +179,21 @@ func ceStrVal(m Msg, k string) string {
 
 const ceAgentGone = "The agent is not running. Close the chat and resume it from History."
 
-// pendingRequest finds the open permission request of a chat-only run in its output: the one with this id, or with no id the
-// oldest one. nil: the request is gone, or it left the kept output.
+// pendingRequest finds the open permission request of a chat-only run: the one with this id, or with no id the oldest one.
+// nil: the request is gone.
 func (cm *ChatManager) pendingRequest(session, id string) (string, map[string]any) {
-	out, _ := cm.h.pty.ScreenText(session)
-	type request struct {
-		id  string
-		req map[string]any
+	ps := cm.h.pty.get(session)
+	if ps == nil {
+		return id, nil
 	}
-	var open []request
-	drop := func(id string) {
-		open = slices.DeleteFunc(open, func(r request) bool { return r.id == id })
-	}
-	for _, line := range strings.Split(out, "\n") {
-		if !strings.Contains(line, `"control_`) && !strings.Contains(line, `"result"`) {
-			continue
-		}
-		var v struct {
-			Type      string         `json:"type"`
-			RequestID string         `json:"request_id"`
-			Request   map[string]any `json:"request"`
-		}
-		if json.Unmarshal([]byte(line), &v) != nil {
-			continue
-		}
-		switch v.Type {
-		case "control_request":
-			if v.Request["subtype"] == "can_use_tool" {
-				drop(v.RequestID)
-				open = append(open, request{v.RequestID, v.Request})
-			}
-		case "control_cancel_request":
-			drop(v.RequestID)
-		case "result": // the turn ended: nothing waits any more
-			open = nil
-		}
-	}
+	ps.stream.mu.Lock()
+	open := slices.Clone(ps.stream.asks)
+	ps.stream.mu.Unlock()
 	cm.mu.Lock()
 	defer cm.mu.Unlock()
-	for _, r := range open {
-		if !cm.answered[session][r.id] && (id == "" || r.id == id) {
-			return r.id, r.req
+	for _, a := range open {
+		if !cm.answered[session][a.id] && (id == "" || a.id == id) {
+			return a.id, a.req
 		}
 	}
 	return id, nil
@@ -1820,6 +1794,7 @@ func (h *Hub) ceHermesSubagent(tool string) Msg {
 // ---- usage-all ----
 
 func (h *Hub) ceHandleUsageAll(c *Client) {
+	h.refreshPlans()
 	kept := ceReadJSONMap(filepath.Join(h.cacheDir, "limits.json"))
 	accounts := h.loadClaudeAccounts()
 	list := make([]Msg, 0, len(accounts)+1)
@@ -1839,7 +1814,7 @@ func (h *Hub) ceHandleUsageAll(c *Client) {
 				at = int64(f)
 			}
 		}
-		list = append(list, Msg{
+		row := Msg{
 			"harness":  a.Harness,
 			"agent":    "claude",
 			"name":     a.Name,
@@ -1849,7 +1824,9 @@ func (h *Hub) ceHandleUsageAll(c *Client) {
 			"sevenDay": seven,
 			"windows":  []any{},
 			"at":       at,
-		})
+		}
+		h.planRow(row)
+		list = append(list, row)
 	}
 
 	if row := h.apAgyPlan(); row != nil {

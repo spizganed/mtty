@@ -441,25 +441,25 @@ func (cm *ChatManager) StopTurn(name string) bool {
 	if ps == nil {
 		return false
 	}
-	busy := ps.busy.Load() // before the interrupt: an idle program has no turn to wait for
+	turn := ps.stream.busyTurn() // before the interrupt: an idle program has no turn to wait for
 	sent := cm.h.writeControlRequest(name, "stop-"+strconv.FormatInt(time.Now().UnixMilli(), 10), Msg{"subtype": "interrupt"})
-	if busy {
+	if turn > 0 {
 		grace := stopGraceBridge
 		if sess, _ := cm.sessionCopy(name); cm.h.isClaude(sess.Window) {
 			grace = stopGrace
 		}
-		go cm.confirmStop(ps, grace)
+		go cm.confirmStop(ps, turn, grace)
 	}
 	return sent
 }
 
-// confirmStop waits for the end of the turn. A program that still works after grace gets SIGTERM, then SIGKILL.
-func (cm *ChatManager) confirmStop(ps *ptySession, grace time.Duration) {
+// confirmStop waits for the end of this turn: the next one is not the one that the user stopped. A program that still works after grace gets SIGTERM, then SIGKILL.
+func (cm *ChatManager) confirmStop(ps *ptySession, turn int, grace time.Duration) {
 	defer cm.h.guard("stop")
 	limit := time.After(grace)
 	tick := time.NewTicker(stopPoll)
 	defer tick.Stop()
-	for ps.busy.Load() {
+	for ps.stream.busyTurn() == turn {
 		select {
 		case <-ps.exited:
 			return

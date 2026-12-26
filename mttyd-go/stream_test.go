@@ -46,13 +46,13 @@ func TestStreamFeed(t *testing.T) {
 
 	// The working line: a retry, then a long silence, but not while a tool runs.
 	feedAll(&s, `{"type":"stream_event","event":{"type":"message_start"}}`, `{"type":"system","subtype":"api_retry","attempt":2,"max_retries":10,"error_status":null,"retry_delay_ms":4200}`)
-	same(t, "retry", s.working(time.Unix(1000, 0), false, false), Msg{"detail": "Retry 2/10: No connection to the service · next try in 5 s"})
+	same(t, "retry", s.working(time.Unix(1000, 0), false), Msg{"detail": "Retry 2/10: No connection to the service · next try in 5 s"})
 	s.retry = ""
-	same(t, "silence", s.working(time.Unix(1045, 0), false, false), Msg{"detail": "Thinking for 45 s"})
+	same(t, "silence", s.working(time.Unix(1045, 0), false), Msg{"detail": "Thinking for 45 s"})
 	feedAll(&s, `{"type":"system","subtype":"tool_started","tool_use_id":"t"}`)
-	same(t, "tool", s.working(time.Unix(1045, 0), false, false), Msg{"detail": nil})
+	same(t, "tool", s.working(time.Unix(1045, 0), false), Msg{"detail": nil})
 	end = feedAll(&s, `{"type":"result","is_error":true,"result":"429: {\"error\":{\"message\":\"slow down\"}}"}`)
-	same(t, "failed", []any{end.failed, plainError(s.err), s.working(time.Now(), false, false)}, []any{true, "429: slow down", nil})
+	same(t, "failed", []any{end.failed, plainError(s.err), s.working(time.Now(), false)}, []any{true, "429: slow down", nil})
 }
 
 func TestPrettyModel(t *testing.T) {

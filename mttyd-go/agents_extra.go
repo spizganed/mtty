@@ -1,12 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -25,19 +24,6 @@ var (
 		"auto": true, "bypassPermissions": true, "bypass": true,
 	}
 )
-
-var defaultInstallCmds = map[string]string{
-	"claude":      "npm install -g @anthropic-ai/claude-code",
-	"codex":       "npm install -g @openai/codex",
-	"opencode":    "curl -fsSL https://opencode.ai/install | bash",
-	"pi":          "npm install -g --prefix \"$HOME/.local\" oh-my-pi",
-	"pimono":      "npm install -g --prefix \"$HOME/.local\" @mariozechner/pi-coding-agent",
-	"hermes":      "pip install --user hermes-agent",
-	"cursor":      "curl -fsSL https://cursor.com/install | bash",
-	"grok":        "npm install -g --prefix \"$HOME/.local\" @xai-org/grok-cli",
-	"deepseek":    "npm install -g --prefix \"$HOME/.local\" @deepseek/dsh",
-	"antigravity": "curl -fsSL https://antigravity.google/install | bash",
-}
 
 func (h *Hub) targetSession(c *Client, m Msg) string {
 	if s := strings.TrimSpace(m.Str("session")); s != "" {
@@ -111,6 +97,11 @@ func (h *Hub) savePins(list []string) {
 }
 
 const maxChatModes = 300
+
+// switchWatch is how long a chat on a new account is watched for a refused resume.
+const switchWatch = 8 * time.Second
+
+var resumeRefusedRe = regexp.MustCompile(`(Failed to resume session|No conversation found)[^\r\n]*`)
 
 func (h *Hub) chatModesPath() string {
 	return filepath.Join(h.configDir, "chat-modes.json")
@@ -226,7 +217,22 @@ func (h *Hub) switchAccount(name, to string) error {
 	if s.Busy {
 		return errors.New("Wait until the agent has finished its answer")
 	}
-	m := Msg{"name": name, "cwd": s.Path, "harness": to, "headless": true}
+	m := Msg{"name": name, "cwd": s.Path, "harness": to, "headless": true, "guard": pathExists(s.StatusFile + ".guard")}
+	if ps := h.pty.get(name); ps != nil {
+		ps.stream.mu.Lock()
+		mode, model, effort := ps.stream.appMode(), ps.stream.model, ps.stream.effort
+		ps.stream.mu.Unlock()
+		// The program names them: a value that is no option of the command stays out.
+		if mode != "" {
+			m["mode"], m["bypass"] = mode, mode == "bypassPermissions"
+		}
+		if modelRe.MatchString(model) {
+			m["model"] = model
+		}
+		if slices.Contains(claudeEfforts, effort) {
+			m["effort"] = effort
+		}
+	}
 	if id := strings.TrimSuffix(filepath.Base(s.JSONLFile), ".jsonl"); s.JSONLFile != "" && pathExists(s.JSONLFile) {
 		dest := claudeTranscriptIn(h.claudeDir(to), s.Path, id)
 		if err := copyTranscript(s.JSONLFile, dest); err != nil {
@@ -234,9 +240,42 @@ func (h *Hub) switchAccount(name, to string) error {
 		}
 		m["resume"] = id
 	}
-	h.killSession(name)
-	_, err := h.newSession(m)
-	return err
+	if _, err := h.startSession(m, name); err != nil {
+		return err
+	}
+	if ps := h.pty.get(name); ps != nil {
+		back := maps.Clone(m)
+		back["harness"] = s.Window
+		h.spawn("account switch", func() { h.undoRefusedSwitch(ps, back) })
+	}
+	return nil
+}
+
+// undoRefusedSwitch starts the chat on its old account again when Claude Code refuses to open it on the new one: that
+// comes seconds after the start, when the old program is gone.
+func (h *Hub) undoRefusedSwitch(ps *ptySession, back Msg) {
+	select {
+	case <-ps.exited:
+	case <-time.After(switchWatch):
+		return
+	}
+	for end := time.Now().Add(2 * ptyKillWait); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if s := h.sessionByName(ps.name); s == nil || s.Gen != ps.gen {
+			break
+		}
+	}
+	ps.mu.Lock()
+	why := resumeRefusedRe.Find(ps.buf.Bytes())
+	ps.mu.Unlock()
+	if why == nil || h.sessionByName(ps.name) != nil { // another end: the user closed it, or it has a successor
+		return
+	}
+	text := "Claude Code could not open this chat on the other account: " + string(why)
+	if _, err := h.startSession(back, ""); err != nil {
+		text += ". The old account did not start again: " + err.Error()
+	}
+	h.BroadcastSessions()
+	h.Broadcast(Msg{"t": "error", "session": ps.name, "error": text})
 }
 
 // copyTranscript copies a chat. Linked accounts share the file: then there is nothing to do.
@@ -312,7 +351,7 @@ func (h *Hub) handleBridgesAgentsMsg(c *Client, t string, m Msg) bool {
 		// Claude Code takes the level as a message; the bridges take a control request.
 		sent := false
 		if h.isClaude(s.Window) {
-			sent = h.pty.WriteSession(target, sessionInput(s, "/effort "+level, nil))
+			sent = h.sendText(s, "/effort "+level, nil)
 		} else {
 			sent = h.writeControlRequest(target, fmt.Sprintf("effort-%d", time.Now().UnixMilli()), Msg{"subtype": "set_effort", "effort": level})
 		}
@@ -378,37 +417,6 @@ func (h *Hub) handleBridgesAgentsMsg(c *Client, t string, m Msg) bool {
 
 	case "shell-commands":
 		_ = c.SendJSON(Msg{"t": "shell-commands", "session": target, "list": []Msg{}})
-		return true
-
-	case "install":
-		id := strings.TrimSpace(m.Str("id"))
-		cmdStr, ok := defaultInstallCmds[id]
-		if !ok {
-			c.SendError("unknown agent: " + id)
-			return true
-		}
-		h.Broadcast(Msg{"t": "agent-install", "id": id, "status": "running"})
-		go func() {
-			cmd := exec.Command("sh", "-c", "set -e\nexport PATH=\"$HOME/.local/bin:$PATH\"\n"+cmdStr)
-			var out bytes.Buffer
-			cmd.Stdout, cmd.Stderr = &out, &out
-			err := apRunDone(cmd)
-			status := "done"
-			errStr := ""
-			if err != nil {
-				status = "error"
-				errStr = strings.TrimSpace(ceTail(out.String(), 2000))
-				if errStr == "" {
-					errStr = err.Error()
-				}
-			}
-			h.Broadcast(Msg{
-				"t":      "agent-install",
-				"id":     id,
-				"status": status,
-				"error":  errStr,
-			})
-		}()
 		return true
 
 	case "pins":
@@ -525,7 +533,7 @@ func (h *Hub) handleBridgesAgentsMsg(c *Client, t string, m Msg) bool {
 			return true
 		}
 		if s.Headless {
-			h.pty.WriteSession(target, sessionInput(s, "/compact", nil))
+			h.sendText(s, "/compact", nil)
 		} else {
 			h.pty.WriteSession(target, []byte("/compact\r"))
 		}

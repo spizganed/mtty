@@ -497,7 +497,8 @@ func (pm *PTYManager) startHosted(info *SessionInfo, cmd *exec.Cmd, cols, rows i
 		script := `"$0" "$@" <>` + f + ".in >" + f + ".stream 2>" + f + ".err; exit $?"
 		file, args = "/bin/sh", append([]string{"-c", script, cmd.Path}, args...)
 	}
-	req := Msg{"id": info.Name, "name": info.Window, "file": file, "args": args, "cwd": cmd.Dir, "env": vars, "cols": cols, "rows": rows}
+	req := Msg{"id": info.Name, "name": info.Window, "file": file, "args": args, "cwd": cmd.Dir, "env": vars, "cols": cols, "rows": rows,
+		"replace": pm.get(info.Name) != nil} // another account for a chat: the old program ends when the new one is there
 
 	spawn := func() (*ptySession, error) {
 		pm.hostMu.Lock() // no look at the list between the start and the note of it here
@@ -670,7 +671,8 @@ func (pm *PTYManager) openHostFiles(ps *ptySession, statusFile string, old bool)
 	return nil
 }
 
-// readOldHead notes how much of the output is old. Its end can lack the init event, which names the model and the mode.
+// readOldHead notes how much of the output is old. The part that a session keeps can lack the init event, which names the
+// model and the mode, an open permission request and the start of the turn: they come from the output before it.
 func (pm *PTYManager) readOldHead(ps *ptySession, f *os.File) {
 	from, err := f.Seek(0, io.SeekCurrent)
 	fi, serr := f.Stat()
@@ -678,15 +680,33 @@ func (pm *PTYManager) readOldHead(ps *ptySession, f *os.File) {
 		return
 	}
 	ps.oldBytes, ps.oldAt = fi.Size()-from, fi.ModTime()
-	b, err := readRange(f.Name(), 0, min(from, ptyBufCap))
-	if err != nil || len(b) == 0 {
+	head, err := os.Open(f.Name())
+	if err != nil {
 		return
 	}
-	eachCompleteLine(b, func(line []byte) {
-		if bytes.Contains(line, []byte(`"init"`)) {
+	defer head.Close()
+	started := []byte(`{"type":"assistant"}`)
+	works := false
+	r := bufio.NewReaderSize(io.LimitReader(head, from), 64*1024)
+	for {
+		line, err := r.ReadBytes('\n')
+		if err != nil {
+			break
+		}
+		typ := lineType(line)
+		// Most lines are pieces of a reply: they are not parsed.
+		switch {
+		case typ == "stream_event" || (typ == "assistant" && !bytes.Contains(line, []byte(`"parent_tool_use_id":"`))):
+			works = true
+		case typ == "result" || strings.HasPrefix(typ, "control_") || typ == "system" || (typ == "user" && len(ps.stream.asks) > 0):
+			works = works && typ != "result"
 			pm.noteStream(ps, line, true)
 		}
-	})
+	}
+	if works {
+		pm.noteStream(ps, started, true)
+	}
+	pm.publishBusy(ps)
 }
 
 // seekToEnd goes to the first whole line of the last ptyBufCap bytes, or to the end.

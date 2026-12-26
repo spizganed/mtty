@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -293,11 +294,26 @@ func ssDaysSinceEpoch(y, mo, d int) int64 {
 	return era*146097 + doe - 719468
 }
 
+// ssZoneFile is the time zone of the system. The app points it to another zone when the phone travels.
+var ssZoneFile = "/etc/localtime"
+
+// ssZone is the zone of now: time.Local stays what it was at the start. TZ wins, as everywhere.
+func ssZone() *time.Location {
+	if _, set := os.LookupEnv("TZ"); !set {
+		if b, err := os.ReadFile(ssZoneFile); err == nil {
+			if loc, err := time.LoadLocationFromTZData("Local", b); err == nil {
+				return loc
+			}
+		}
+	}
+	return time.Local
+}
+
 func ssLocalMs(y, mo, d, h, mi, sec int) (int64, bool) {
 	if mo < 1 || mo > 12 {
 		return 0, false
 	}
-	t := time.Date(y, time.Month(mo), d, h, mi, sec, 0, time.Local)
+	t := time.Date(y, time.Month(mo), d, h, mi, sec, 0, ssZone())
 	ms := t.UnixMilli()
 	if ms < 0 {
 		return 0, false
@@ -503,10 +519,11 @@ func ssNextRun(s ssSchedule, now int64) (int64, bool) {
 		if !ok {
 			return 0, false
 		}
-		ft := time.UnixMilli(from).In(time.Local)
-		day := time.Date(ft.Year(), ft.Month(), ft.Day(), 0, 0, 0, 0, time.Local)
+		zone := ssZone()
+		ft := time.UnixMilli(from).In(zone)
+		day := time.Date(ft.Year(), ft.Month(), ft.Day(), 0, 0, 0, 0, zone)
 		for i := 0; i < 400; i++ {
-			cand := time.Date(day.Year(), day.Month(), day.Day(), h, mi, 0, 0, time.Local)
+			cand := time.Date(day.Year(), day.Month(), day.Day(), h, mi, 0, 0, zone)
 			ms := cand.UnixMilli()
 			if ms >= 0 && ms > from {
 				wd := day.Weekday()
@@ -621,7 +638,10 @@ func (h *Hub) ssEditSchedules(fn func(list *[]ssSchedule)) error {
 				if err := json.Unmarshal(data, &doc); err != nil {
 					return err
 				}
-				if v, exists := doc["list"]; exists {
+				if doc == nil { // the file holds `null`
+					doc = map[string]any{}
+				}
+				if v := doc["list"]; v != nil {
 					arr, ok := v.([]any)
 					if !ok {
 						return fmt.Errorf("%s: \"list\" is not a list", p)
@@ -642,7 +662,11 @@ func (h *Hub) ssEditSchedules(fn func(list *[]ssSchedule)) error {
 		}
 	}
 
+	before := slices.Clone(list)
 	fn(&list)
+	if reflect.DeepEqual(before, list) {
+		return nil
+	}
 
 	next := make([]any, 0, len(list)+len(kept))
 	for _, s := range list {
@@ -650,11 +674,6 @@ func (h *Hub) ssEditSchedules(fn func(list *[]ssSchedule)) error {
 	}
 	next = append(next, kept...)
 
-	oldJSON, _ := json.Marshal(raw)
-	newJSON, _ := json.Marshal(next)
-	if string(oldJSON) == string(newJSON) {
-		return nil
-	}
 	doc["list"] = next
 	out, err := json.MarshalIndent(doc, "", " ")
 	if err != nil {
@@ -1882,7 +1901,7 @@ func (h *Hub) ssHandleToolsInfo(c *Client, m Msg) {
 
 func (h *Hub) ssSendNoteToSession(target, note string) bool {
 	s := h.sessionByName(target)
-	return s != nil && h.pty.WriteSession(target, sessionInput(s, note, nil))
+	return s != nil && h.sendText(s, note, nil)
 }
 
 // ssHandleDelegateNotify brings the state of a background helper into the chat that started it.

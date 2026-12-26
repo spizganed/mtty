@@ -275,6 +275,22 @@ func (h *Hub) waitDelegate(ctx context.Context, session, id string, secs int) Ms
 	}
 }
 
+// delegateArgv is the command line of a background helper. A prompt that starts with "-" would be read as an option, there
+// and in the copy that --bg starts: a word goes before it.
+func delegateArgv(args Msg, cwd string) []string {
+	argv := []string{"delegate", args.Str("harness"), "--bg", "--cwd", cwd}
+	for _, k := range []string{"role", "model", "effort"} {
+		if v := args.Str(k); v != "" {
+			argv = append(argv, "--"+k, v)
+		}
+	}
+	prompt := args.Str("prompt")
+	if p := strings.TrimSpace(prompt); strings.HasPrefix(p, "-") {
+		prompt = "Task: " + p
+	}
+	return append(argv, prompt)
+}
+
 // startBackgroundDelegate starts `mttyd delegate <agent> --bg`. It gives the id and the marker that names the run.
 func (h *Hub) startBackgroundDelegate(ctx context.Context, session string, args Msg) (id, marker string, err error) {
 	exe, err := os.Executable()
@@ -282,13 +298,7 @@ func (h *Hub) startBackgroundDelegate(ctx context.Context, session string, args 
 		return "", "", err
 	}
 	cwd := h.sessionCwd(session, args.Str("cwd"))
-	argv := []string{"delegate", args.Str("harness"), "--bg", "--cwd", cwd}
-	for _, k := range []string{"role", "model", "effort"} {
-		if v := args.Str(k); v != "" {
-			argv = append(argv, "--"+k, v)
-		}
-	}
-	argv = append(argv, args.Str("prompt"))
+	argv := delegateArgv(args, cwd)
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, argv...)
@@ -434,6 +444,8 @@ func (h *Hub) handleDelegatesCheckpointsMsg(c *Client, t string, m Msg) bool {
 	case "delegate-send", "subagent-send", "subagent-say":
 		if err := h.sendToDelegate(session, id, m.Str("text")); err != nil {
 			h.sendErrorID(c, m["id"], err.Error())
+		} else if t == "delegate-send" { // mtty-delegate send waits for this
+			_ = c.SendJSON(Msg{"t": "delegate-sent", "session": session, "id": id})
 		}
 
 	case "subagent-steps":

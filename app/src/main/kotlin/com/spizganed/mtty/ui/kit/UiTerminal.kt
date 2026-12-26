@@ -35,6 +35,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.TextDecrease
+import androidx.compose.material.icons.rounded.TextIncrease
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -250,6 +252,7 @@ internal const val SESSION_TAB_MAX = 24
 internal fun UiTerminalBar(
     session: Session?, sessions: List<Session>, connected: Boolean, usage: Usage?, headless: Boolean,
     onUsage: () -> Unit, onClose: () -> Unit, onSearch: (() -> Unit)?, onTab: (Session) -> Unit,
+    onCloseTab: (String) -> Unit, onZoom: (Int) -> Unit,
     onNewTab: (() -> Unit)? = null,
     onOpenApp: (() -> Unit)? = null,
 ) {
@@ -266,69 +269,63 @@ internal fun UiTerminalBar(
         // The same words as the chat: a switch changes nothing in the bar. The agent's own screen shows its model.
         else chatSubtitle(folderName(session?.path), session?.let { statusWords(it, status) })
     }
+    // The other terminals of the chat or the folder of this shell, and the chat it belongs to.
+    val base = session?.name?.substringBefore("-shell")
+    val shell = session != null && harness == null
+    val parentChat = if (shell) sessions.firstOrNull { it.name == base && it.window != "shell" } else null
+    val shellTabs = if (shell) sessions.filter {
+        it.window == "shell" && (it.name == "$base-shell" || it.name.startsWith("$base-shell-") || it.path == session?.path)
+    } else emptyList()
     Column(Modifier.fillMaxWidth()) {
         UiSessionTop(
             title = if (harness != null) chatTitle(session?.title) else session?.title?.ifBlank { null } ?: session?.name ?: "mtty",
             sub = sub, subColor = if (!connected) MaterialTheme.colorScheme.error else statusColor(status),
             brand = harness?.let(::brandOfHarness), titleLabel = "Chat options", onTitle = { menu = true },
             tabs = sessions, current = session?.name, onTab = onTab,
-            menu = { SessionMenu(menu, { menu = false }, if (harness != null) "Put to Sleep" else "Close Shell", onClose, onSearch) },
+            menu = { SessionMenu(menu, { menu = false }, if (harness != null) "Put to Sleep" else "Close Shell", onClose, onSearch, parentChat?.let { { onTab(it) } }) },
         ) {
+            UiIconButton(Icons.Rounded.TextDecrease, "Smaller text", { onZoom(-1) })
+            UiIconButton(Icons.Rounded.TextIncrease, "Larger text", { onZoom(1) })
+            if (onNewTab != null) UiIconButton(Icons.Rounded.Add, "New terminal", onNewTab)
             // A bubble: the cat opens the app on this session (as in the bubble chat), before the usage ring.
             if (onOpenApp != null) UiOpenAppButton(onOpenApp)
             // A shell window has no chat and no usage: no usage button.
             if (harness != null && (headless || usage != null)) UiUsageButton(usage, onUsage)
         }
-        // Glass pill tab strip for shell terminals: quick jump back to parent chat + switch/add terminal tabs.
-        if (harness == null && session != null && sessions.isNotEmpty()) {
-            val base = session.name.substringBefore("-shell")
-            val parentChat = sessions.firstOrNull { it.name == base && it.window != "shell" }
-            val shellTabs = sessions.filter {
-                it.window == "shell" && (it.name == "$base-shell" || it.name.startsWith("$base-shell-") || it.path == session.path)
-            }
-            if (parentChat != null || shellTabs.size > 1 || onNewTab != null) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                        .padding(horizontal = UiTokens.margin, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (parentChat != null) {
-                        Box(
-                            Modifier.pressScale().clip(RoundedCornerShape(50)).background(p.control)
-                                .clickable(role = Role.Button) { onTab(parentChat) }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                        ) {
-                            Text("← Chat", style = UiTokens.caption1, color = p.label, maxLines = 1)
-                        }
-                    }
-                    shellTabs.forEachIndexed { idx, tab ->
-                        val active = tab.name == session.name
-                        Box(
-                            Modifier.pressScale().clip(RoundedCornerShape(50))
-                                .background(if (active) p.accent.copy(alpha = 0.20f) else p.control)
-                                .clickable(role = Role.Button) { if (!active) onTab(tab) }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                        ) {
-                            Text(
-                                if (shellTabs.size == 1) "Terminal" else "Tab ${idx + 1}",
-                                style = UiTokens.caption1,
-                                color = if (active) p.accentText else p.secondary,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                    if (onNewTab != null) {
-                        Box(
-                            Modifier.pressScale().clip(RoundedCornerShape(50)).background(p.control)
-                                .clickable(role = Role.Button, onClick = onNewTab)
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                        ) {
-                            Text("+", style = UiTokens.caption1, color = p.label, maxLines = 1)
-                        }
-                    }
+        // One terminal needs no strip: its chat is in the title menu.
+        if (shellTabs.size > 1) Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = Space.xs),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (parentChat != null) TabPill("← Chat", false, { onTab(parentChat) })
+            shellTabs.forEachIndexed { i, tab ->
+                val active = tab.name == session?.name
+                TabPill("Tab ${i + 1}", active, { if (!active) onTab(tab) }) {
+                    // The tab in front closes: its neighbour shows first, so the terminal screen stays.
+                    if (active) onTab(shellTabs.getOrNull(i + 1) ?: shellTabs[i - 1])
+                    onCloseTab(tab.name)
                 }
             }
         }
+        Box(Modifier.fillMaxWidth().height(UiTokens.hairline).background(p.separator))
+    }
+}
+
+/** A tab of the terminal strip. [onClose]: the small x at its end. */
+@Composable
+private fun TabPill(label: String, active: Boolean, onClick: () -> Unit, onClose: (() -> Unit)? = null) {
+    val p = uiPaletteOf()
+    val ink = if (active) p.accentText else p.secondary
+    Row(
+        Modifier.pressScale().height(UiTokens.chip).clip(Corners.pill).background(if (active) p.accent.copy(alpha = UiTokens.BUTTON_ACCENT) else p.control)
+            .clickable(role = Role.Button, onClick = onClick).padding(start = Space.md, end = if (onClose == null) Space.md else 0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = UiTokens.footnote, color = ink, maxLines = 1)
+        if (onClose != null) Box(
+            Modifier.size(UiTokens.chip).clip(Corners.pill).clickable(role = Role.Button, onClick = onClose).semantics { contentDescription = "Close $label" },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.Close, null, Modifier.size(UiTokens.pillIcon), tint = ink) }
     }
 }

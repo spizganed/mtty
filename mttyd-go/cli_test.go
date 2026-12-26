@@ -804,6 +804,35 @@ cat > /dev/null`)
 	has(t, "message", string(got), "also this")
 }
 
+func TestCLIDelegateSend(t *testing.T) {
+	home := cliHome(t)
+	for args, want := range map[string]int{"send": 2, "send del-1": 2, "send -h": 0} {
+		code, _, errOut := cli(t, append([]string{"delegate"}, strings.Fields(args)...)...)
+		eq(t, args, code, want)
+		has(t, args, errOut, "mtty-delegate send <id> <message>")
+	}
+	code, _, _ := cli(t, "delegate", "send", "del-1", "hi")
+	eq(t, "mttyd does not run", code, 3)
+
+	t.Setenv("MTTY_SESSION", "s1")
+	got := fakeMttyd(t, home, func(m Msg) []string {
+		// The error of another chat comes first: it is not the answer.
+		other := `{"t":"error","session":"s2","error":"other"}`
+		if m.Str("id") == "del-old" {
+			return []string{other, `{"t":"error","id":"del-old","error":"This helper has ended"}`}
+		}
+		return []string{other, `{"t":"delegate-sent","session":"s1","id":"del-1"}`}
+	})
+	code, out, _ := cli(t, "delegate", "send", "del-1", "also", "--help", "the tests")
+	eq(t, "send", code, 0)
+	eq(t, "send", out, "Sent to del-1\n")
+	m := got()[0]
+	eq(t, "message", m.Str("t")+"|"+m.Str("session")+"|"+m.Str("id")+"|"+m.Str("text"), "delegate-send|s1|del-1|also --help the tests")
+	code, _, errOut := cli(t, "delegate", "send", "del-old", "hi")
+	eq(t, "ended", code, 1)
+	has(t, "ended", errOut, "This helper has ended")
+}
+
 func TestCLIDelegateStopEndsTheGroup(t *testing.T) {
 	home := cliHome(t)
 	fakeClaude(t, home, `trap "" TERM; sleep 60 & echo $! > $HOME/child.tmp; mv $HOME/child.tmp $HOME/child; wait; wait`)

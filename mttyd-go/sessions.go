@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -14,9 +15,11 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 var (
+	slashRe    = regexp.MustCompile(`^/([\pL\pN_:-]+)(?:\s+([\s\S]*))?$`)
 	resumeIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,100}$`)
 	slugRe     = regexp.MustCompile(`[^a-z0-9]+`)
 	nameBadRe  = regexp.MustCompile(`[^0-9A-Za-z_-]`)
@@ -253,26 +256,17 @@ func (h *Hub) handleSend(c *Client, m Msg) {
 		c.mu.Unlock()
 	}
 	reply := Msg{"session": name}
-	if cid, ok := m["cid"]; ok {
+	text := ""
+	if cid := m["cid"]; isTruthy(cid) {
 		reply["cid"] = cid
+		text = h.cids.once(jstr(cid), func() string { return h.sendMessage(name, m) })
+	} else {
+		text = h.sendMessage(name, m)
 	}
-	s := h.sessionByName(name)
-	if s != nil && s.Headless && s.Window != "shell" {
-		defer h.checkpointBefore(s, "", m.Str("text"))()
-	}
-	text, noted := m.Str("text"), func() {}
-	if s != nil && s.Headless && s.Window != "shell" {
-		text, noted = h.withRewindNote(name, text)
-	}
-	if s != nil && h.pty.WriteSession(name, sessionInput(s, text, m["files"])) {
-		noted()
+	if text == "" {
 		reply["t"], reply["queued"] = "sent", false
 		_ = c.SendJSON(reply)
 		return
-	}
-	text = "can't find session: " + name
-	if s != nil {
-		text = "The program in this window does not read its input."
 	}
 	if reply["cid"] == nil {
 		h.sendErrorID(c, m["id"], text)
@@ -282,16 +276,93 @@ func (h *Hub) handleSend(c *Client, m Msg) {
 	_ = c.SendJSON(reply)
 }
 
+// sendMessage gives a message of the app to the session name. It returns the error for the user, or "".
+func (h *Hub) sendMessage(name string, m Msg) string {
+	s := h.sessionByName(name)
+	if s == nil {
+		return "can't find session: " + name
+	}
+	text, noted := m.Str("text"), func() {}
+	files, _ := m["files"].([]any)
+	if s.Headless && s.Window != "shell" {
+		if strings.TrimSpace(text) == "" && len(files) == 0 {
+			return ""
+		}
+		if len(files) == 0 && h.trySlash(s, text) {
+			return ""
+		}
+		defer h.checkpointBefore(s, "", text)()
+		text, noted = h.withRewindNote(name, text)
+	}
+	if !h.sendText(s, text, m["files"]) {
+		return "The program in this window does not read its input."
+	}
+	noted()
+	return ""
+}
+
+// sendText gives a text to the program of a session: a message to a chat-only agent, a paste and a Return to an agent in a
+// terminal, and the line as typed to a shell.
+func (h *Hub) sendText(s *SessionInfo, text string, files any) bool {
+	ps := h.pty.get(s.Name)
+	switch {
+	case ps == nil:
+		return false
+	case s.Window == "shell":
+		return h.pty.WriteSession(s.Name, sessionInput(s, text, files))
+	case !s.Headless:
+		return h.pty.paste(ps, withFiles(text, files))
+	}
+	undo := h.pty.markSent(ps) // before the write: a fast agent can end its turn at once
+	if !h.pty.WriteSession(s.Name, sessionInput(s, text, files)) {
+		undo()
+		return false
+	}
+	return true
+}
+
+// trySlash runs a slash command that the agent itself does not take as a message. False: it is none.
+func (h *Hub) trySlash(s *SessionInfo, text string) bool {
+	name, args, ok := slashOf(text)
+	if !ok || !s.Headless || s.Window == "shell" {
+		return false
+	}
+	if h.isClaude(s.Window) {
+		return h.localCommand(s, name, text)
+	}
+	own := acpSlashCmds
+	if s.Window == "pi" || s.Window == "pimono" {
+		own = piSlashCmds
+	}
+	if !slices.ContainsFunc(own, func(c [2]string) bool { return c[0] == name }) {
+		return false
+	}
+	return h.writeControlRequest(s.Name, fmt.Sprintf("slash-%d", time.Now().UnixMilli()), Msg{"subtype": "slash", "command": name, "args": args})
+}
+
+// slashOf splits "/name args". The name is in lower case.
+func slashOf(text string) (name, args string, ok bool) {
+	m := slashRe.FindStringSubmatch(strings.TrimSpace(text))
+	if m == nil {
+		return "", "", false
+	}
+	return strings.ToLower(m[1]), strings.TrimSpace(m[2]), true
+}
+
+func withFiles(text string, files any) string {
+	l, _ := files.([]any)
+	for _, f := range l {
+		if p, ok := f.(string); ok {
+			text = strings.TrimSpace(text + " @" + p)
+		}
+	}
+	return text
+}
+
 // sessionInput is a message of the user as the program of the session reads it: keys for a terminal, a line of
 // stream-json for a chat-only agent.
 func sessionInput(s *SessionInfo, text string, files any) []byte {
-	if l, ok := files.([]any); ok {
-		for _, f := range l {
-			if p, ok := f.(string); ok {
-				text = strings.TrimSpace(text + " @" + p)
-			}
-		}
-	}
+	text = withFiles(text, files)
 	if !s.Headless {
 		return []byte(text + "\r")
 	}
@@ -351,10 +422,23 @@ func sessionBaseName(name, dir string) string {
 
 // reserveSession puts a new session on the list under a free name: a second one in a folder gets a number.
 func (h *Hub) reserveSession(info SessionInfo) *SessionInfo {
+	s, _ := h.reserveChat(info, "", "")
+	return s
+}
+
+// reserveChat is reserveSession for the saved chat id ("": a new chat). Two programs on one chat break it: when a session
+// has the chat open, the answer is that session, and open is true. The session replaces gives its name and its chat away.
+func (h *Hub) reserveChat(info SessionInfo, id, replaces string) (s *SessionInfo, open bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	for _, x := range h.sessions {
+		now, _ := chatIDOf(x.JSONLFile).(string)
+		if id != "" && x.Name != replaces && cmp.Or(now, x.Resume) == id {
+			return x, true
+		}
+	}
 	base := info.Name
-	for n := 2; h.sessions[info.Name] != nil; n++ {
+	for n := 2; info.Name != replaces && h.sessions[info.Name] != nil; n++ {
 		info.Name = fmt.Sprintf("%s-%d", base, n)
 	}
 	h.sessGen[info.Name]++
@@ -362,7 +446,7 @@ func (h *Hub) reserveSession(info SessionInfo) *SessionInfo {
 	info.Title = info.Name
 	info.StatusFile = filepath.Join(h.cacheDir, "status", info.Name+"."+info.Window+".json")
 	h.sessions[info.Name] = &info
-	return &info
+	return &info, false
 }
 
 // freshStatus empties the status files of a window: a new session must not read the events or the chat of an old one.
@@ -384,7 +468,11 @@ func (h *Hub) handleNewSession(c *Client, m Msg) {
 }
 
 // newSession starts the session that a `new` message asks for and returns its name. The caller tells the links.
-func (h *Hub) newSession(m Msg) (string, error) {
+func (h *Hub) newSession(m Msg) (string, error) { return h.startSession(m, "") }
+
+// startSession is newSession, or with replaces: another program for that session. The old one ends when the new one is
+// there, and stays when the start fails.
+func (h *Hub) startSession(m Msg, replaces string) (string, error) {
 	o := newOpts{
 		mode: m.Str("mode"), shell: m.Str("shell"), model: m.Str("model"), effort: m.Str("effort"), resume: m.Str("resume"), login: m.Str("login"),
 		bypass: isTruthy(m["bypass"]), headless: isTruthy(m["headless"]),
@@ -444,21 +532,37 @@ func (h *Hub) newSession(m Msg) (string, error) {
 		return "", err
 	}
 
-	info := h.reserveSession(SessionInfo{Name: sessionBaseName(strings.TrimSpace(m.Str("name")), cwd), Path: cwd, Window: harness, Headless: o.headless, Ready: true})
+	text := ssHead(m.Str("text"), 200_000)
+	files, _ := m["files"].([]any)
+	want := SessionInfo{Name: cmp.Or(replaces, sessionBaseName(strings.TrimSpace(m.Str("name")), cwd)), Path: cwd, Window: harness, Headless: o.headless, Ready: true, Resume: o.resume}
+	if o.headless && o.resume != "" { // the chat is there before its program says so: Claude Code tells its id with the first turn
+		want.JSONLFile = h.transcriptPath(harness, cwd, o.resume)
+	}
+	old := h.sessionByName(replaces)
+	info, open := h.reserveChat(want, o.resume, replaces)
+	if open {
+		if strings.TrimSpace(text) != "" || len(files) > 0 {
+			if why := h.sendMessage(info.Name, m); why != "" {
+				return "", errors.New(why)
+			}
+		}
+		return info.Name, nil
+	}
 	fail := func(err error) (string, error) {
+		if old != nil {
+			h.updateSession(info.Name, info.Gen, func(s *SessionInfo) bool { *s = *old; return true })
+			h.chat.OnSessionCreated(old)
+			if h.pty.get(old.Name) == nil { // it ended meanwhile
+				h.killSession(old.Name)
+			}
+			return "", err
+		}
 		h.dropSession(info.Name, info.Gen)
 		h.chat.OnSessionKilled(info.Name)
 		return "", err
 	}
 	if err := freshStatus(info.StatusFile); err != nil {
 		return fail(err)
-	}
-	if o.headless && o.resume != "" { // the chat is there before its program says so: Claude Code tells its id with the first turn
-		h.updateSession(info.Name, info.Gen, func(s *SessionInfo) bool {
-			s.JSONLFile = h.transcriptPath(harness, cwd, o.resume)
-			info = s
-			return true
-		})
 	}
 	if o.guard != "" { // a helper of this chat gets the same guard (startBackgroundDelegate)
 		if err := writeAtomicFile(info.StatusFile+".guard", []byte(o.guard), 0o600); err != nil {
@@ -473,11 +577,17 @@ func (h *Hub) newSession(m Msg) (string, error) {
 	h.chat.OnSessionCreated(info)
 	h.chat.StartStatusWatcher(info)
 
-	text := ssHead(m.Str("text"), 200_000)
-	if files, _ := m["files"].([]any); strings.TrimSpace(text) != "" || len(files) > 0 {
-		text = string(sessionInput(info, text, files))
-	} else {
+	slash := "" // a slash command that is no message
+	if _, _, ok := slashOf(text); ok && o.headless && len(files) == 0 {
+		text, slash = "", text
+	}
+	switch {
+	case strings.TrimSpace(text) == "" && len(files) == 0:
 		text = ""
+	case o.headless:
+		text = string(sessionInput(info, text, files))
+	default:
+		text = withFiles(text, files)
 	}
 	if o.headless {
 		if text != "" && harness != "shell" {
@@ -489,10 +599,15 @@ func (h *Hub) newSession(m Msg) (string, error) {
 		}
 		err = h.pty.StartHeadless(info, cmd, text)
 	} else {
-		err = h.pty.StartPTY(info, cmd, m.Int("cols"), m.Int("rows"), strings.TrimSuffix(text, "\r"))
+		err = h.pty.StartPTY(info, cmd, m.Int("cols"), m.Int("rows"), text)
 	}
 	if err != nil {
 		return fail(err)
+	}
+	if slash != "" {
+		if why := h.sendMessage(info.Name, Msg{"text": slash}); why != "" {
+			h.logError("first message", why)
+		}
 	}
 	if ps := h.pty.get(info.Name); o.resume != "" && ps != nil {
 		h.spawn("chat title", func() { h.nameChat(ps) })
@@ -607,7 +722,7 @@ func (h *Hub) chatDir(harness string) string {
 	if harness == "pi" || harness == "pimono" {
 		return filepath.Join(h.home, ".local/share/mtty/pi-chat")
 	}
-	return filepath.Join(h.home, ".local/share/mtty", harness+"-chat")
+	return filepath.Join(h.home, ".local/share/mtty", cmp.Or(bridgeChatDirs[harness], harness+"-chat"))
 }
 
 // claudeOnboard answers the first-start questions of Claude Code (theme, trust in the folder): a message sent into those

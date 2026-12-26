@@ -168,17 +168,20 @@ fun keyBytes(send: String): ByteArray {
     return out.toByteArray()
 }
 
-/** The keys a phone keyboard lacks: two rows of 8, like a PC keyboard. */
+/** The keys a phone keyboard lacks: the first line stays in reach, the rest scrolls over it ([KeysTray]). */
 val DEFAULT_KEYS = listOf(
-    KeyDef("Esc", "\\e"), KeyDef("Tab", "\\t"), KeyDef("⇧Tab", "\\e[Z"), KeyDef("Ctrl", latch = "ctrl"),
-    KeyDef("Alt", latch = "alt"), KeyDef("^C", "^C"), KeyDef("↑", combo = "up"), KeyDef("⏎", "\\r"),
-    KeyDef("Home", combo = "home"), KeyDef("End", combo = "end"), KeyDef("PgUp", combo = "pgup"), KeyDef("PgDn", combo = "pgdn"),
-    KeyDef("|", "|"), KeyDef("←", combo = "left"), KeyDef("↓", combo = "down"), KeyDef("→", combo = "right"),
+    KeyDef("Esc", "\\e"), KeyDef("Tab", "\\t"), KeyDef("Ctrl", latch = "ctrl"), KeyDef("Alt", latch = "alt"), KeyDef("^C", "^C"),
+    KeyDef("←", combo = "left"), KeyDef("↓", combo = "down"), KeyDef("↑", combo = "up"), KeyDef("→", combo = "right"),
+    KeyDef("/", "/"), KeyDef("~", "~"), KeyDef("-", "-"), KeyDef("_", "_"), KeyDef("|", "|"), KeyDef("&&", "&&"),
+    KeyDef("Home", combo = "home"), KeyDef("End", combo = "end"), KeyDef("PgUp", combo = "pgup"), KeyDef("PgDn", combo = "pgdn"), KeyDef("⇧Tab", "\\e[Z"),
 )
 
 /** An arrow as raw text (a row saved by an older version, or a text key) as its combo: a full screen program reads another sequence than a shell. */
 private val ARROWS = mapOf("\\e[A" to "up", "\\e[B" to "down", "\\e[C" to "right", "\\e[D" to "left")
 internal fun KeyDef.arrowAsCombo() = ARROWS[send]?.let { KeyDef(label, combo = it) } ?: this
+
+/** A row saved by an older version: / ~ - _ && were buttons beside it then, so they join it. */
+internal fun withSymbols(saved: List<KeyDef>) = (saved + DEFAULT_KEYS.filter { it.label in listOf("/", "~", "-", "_", "&&") }).distinct().take(MAX_KEYS)
 
 /** Keys that repeat while held: the arrows, Tab, Shift+Tab, Del and the page keys. Ctrl, Alt, Esc, Enter and symbols do not. */
 fun KeyDef.repeats() = send in REPEAT_SENDS || combo in REPEAT_COMBOS
@@ -187,22 +190,21 @@ private val REPEAT_COMBOS = setOf("up", "down", "left", "right", "pgup", "pgdn",
 const val KEY_REPEAT_DELAY = 400L
 const val KEY_REPEAT_EVERY = 50L
 
-const val KEYS_PER_ROW = 8
+const val KEYS_PER_ROW = 9
 
-/** The size of the keys row, set in the keys editor: the keys in a line (4 to 10) and the height of a key (32 to 56 dp). */
+/** The size of the keys row, set in the keys editor: the keys in the line that stays (4 to 10) and the height of a key (32 to 56 dp). */
 object KeysLayout {
     var perRow by androidx.compose.runtime.mutableIntStateOf(KEYS_PER_ROW)
     var height by androidx.compose.runtime.mutableIntStateOf(40)
 }
-/** At most 3 lines of keys. */
+/** The most keys in the row. */
 const val MAX_KEYS = 24
 
 /** Keys the editor offers to add, beside the defaults: more control keys, navigation and symbols. */
 val EXTRA_KEYS = listOf(
-    KeyDef("Shift", latch = "shift"),
-    KeyDef("Home", combo = "home"), KeyDef("End", combo = "end"), KeyDef("PgUp", combo = "pgup"), KeyDef("PgDn", combo = "pgdn"),
+    KeyDef("Shift", latch = "shift"), KeyDef("⏎", "\\r"),
     KeyDef("Del", combo = "delete"), KeyDef("^D", "^D"), KeyDef("^Z", "^Z"), KeyDef("^L", "^L"), KeyDef("^R", "^R"),
-    KeyDef("^A", "^A"), KeyDef("^E", "^E"), KeyDef("^W", "^W"), KeyDef("\\", "\\\\"), KeyDef("_", "_"), KeyDef("*", "*"),
+    KeyDef("^A", "^A"), KeyDef("^E", "^E"), KeyDef("^W", "^W"), KeyDef("\\", "\\\\"), KeyDef("*", "*"),
     KeyDef("&", "&"), KeyDef(">", ">"), KeyDef("<", "<"), KeyDef("$", "$"), KeyDef("#", "#"), KeyDef("=", "="), KeyDef("'", "'"), KeyDef("\"", "\""),
 )
 
@@ -226,7 +228,7 @@ class KeysPrefs(private val prefs: SharedPreferences) {
         (0 until a.length()).map { i ->
             a.getJSONObject(i).let { o -> KeyDef(o.getString("label"), o.optString("send"), o.optString("latch").ifEmpty { null }, o.optString("combo").ifEmpty { null }) }.arrowAsCombo()
         }
-    }?.distinct()?.takeIf { it.isNotEmpty() } ?: DEFAULT_KEYS
+    }?.distinct()?.takeIf { it.isNotEmpty() }?.let { if (prefs.getBoolean(SYMBOLS, false)) it else withSymbols(it) } ?: DEFAULT_KEYS
 
     fun set(all: List<KeyDef>) {
         // Each key once: the editor grid tells the tiles apart by the key.
@@ -234,7 +236,7 @@ class KeysPrefs(private val prefs: SharedPreferences) {
         keys.value = list
         val a = JSONArray()
         list.forEach { a.put(JSONObject().put("label", it.label).put("send", it.send).put("latch", it.latch ?: "").put("combo", it.combo ?: "")) }
-        prefs.edit().putString(KEYS, a.toString()).apply()
+        prefs.edit().putString(KEYS, a.toString()).putBoolean(SYMBOLS, true).apply()
     }
 
     fun reset() {
@@ -243,7 +245,7 @@ class KeysPrefs(private val prefs: SharedPreferences) {
         prefs.edit().remove(KEYS).remove(PER_ROW).remove(KEY_H).apply()
     }
 
-    private companion object { const val KEYS = "keys.row"; const val PER_ROW = "keys.perRow"; const val KEY_H = "keys.height" }
+    private companion object { const val KEYS = "keys.row"; const val PER_ROW = "keys.perRow"; const val KEY_H = "keys.height"; const val SYMBOLS = "keys.symbols" }
 }
 
 /**
@@ -282,11 +284,11 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
     }
     // Glass: grouped lists; the two sizes are steppers (Apple: a stepper for a small range of values).
     UiPage("Keys row") {
-        UiGroup(footer = "Up to $MAX_KEYS keys, ${KeysLayout.perRow} a line. Drag to move, tap to remove. Ctrl and Alt hold for the next key." + if (!room) " The row is full." else "") {
+        UiGroup(footer = "Up to $MAX_KEYS keys. The first line stays, the rest scrolls over it. Drag to move, tap to remove. Ctrl and Alt hold for the next key." + if (!room) " The row is full." else "") {
             row { Box(Modifier.padding(UiTokens.gap)) { KeyGrid(prefs) } }
         }
         UiGroup(header = "Size") {
-            row { UiRow("Keys in a line", value = "${KeysLayout.perRow}", trailing = { UiStepper(KeysLayout.perRow > 4, KeysLayout.perRow < 10, { prefs.setLayout(KeysLayout.perRow - 1, KeysLayout.height) }, { prefs.setLayout(KeysLayout.perRow + 1, KeysLayout.height) }) }) }
+            row { UiRow("Keys in the first line", value = "${KeysLayout.perRow}", trailing = { UiStepper(KeysLayout.perRow > 4, KeysLayout.perRow < 10, { prefs.setLayout(KeysLayout.perRow - 1, KeysLayout.height) }, { prefs.setLayout(KeysLayout.perRow + 1, KeysLayout.height) }) }) }
             row { UiRow("Key height", value = "${KeysLayout.height} dp", trailing = { UiStepper(KeysLayout.height > 32, KeysLayout.height < 56, { prefs.setLayout(KeysLayout.perRow, KeysLayout.height - 4) }, { prefs.setLayout(KeysLayout.perRow, KeysLayout.height + 4) }) }) }
         }
         val rest = (DEFAULT_KEYS + EXTRA_KEYS).filter { it !in list }

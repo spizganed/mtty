@@ -50,7 +50,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -69,6 +68,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -96,6 +96,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardHide
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -757,8 +758,9 @@ internal fun Modifier.sessionMenu(label: String, onOpen: () -> Unit) = clickable
  * The same action as the long press (or the swipe) in the session list.
  */
 @Composable
-internal fun SessionMenu(open: Boolean, onDismiss: () -> Unit, closeLabel: String, onClose: () -> Unit, onSearch: (() -> Unit)? = null) {
+internal fun SessionMenu(open: Boolean, onDismiss: () -> Unit, closeLabel: String, onClose: () -> Unit, onSearch: (() -> Unit)? = null, onChat: (() -> Unit)? = null) {
     UiDropdownMenu(open, onDismiss) {
+        if (onChat != null) UiMenuItem("Show Chat", UiIcons.Chat) { onDismiss(); onChat() }
         // Only while the terminal shows: the search finds text in its history.
         if (onSearch != null) UiMenuItem("Find", androidx.compose.material.icons.Icons.Rounded.Search) { onDismiss(); onSearch() }
         UiMenuItem(closeLabel, androidx.compose.material.icons.Icons.Rounded.Close, destructive = true) { onDismiss(); onClose() }
@@ -792,97 +794,87 @@ internal fun Chip(label: String, selected: Boolean, brand: String? = null, icon:
 }
 
 /**
- * The keys a phone keyboard lacks, in two rows like a PC keyboard: Esc at the top left, the arrows as an inverted T.
- * No scrolling: every key is always in reach. Ctrl, Alt and Shift latch for the next typed key.
+ * The keys a phone keyboard lacks, in two rows ([KeysTray]): Paste and the button that hides the keyboard join the strip.
+ * Ctrl, Alt and Shift latch for the next typed key.
  */
 @Composable
 internal fun KeysRow(term: Term, keys: List<KeyDef>) {
     val ctrl by term.ctrl.collectAsState()
     val alt by term.alt.collectAsState()
     val shift by term.shift.collectAsState()
-    val context = androidx.compose.ui.platform.LocalContext.current
     val view = LocalView.current
-    val p = uiPaletteOf()
-    val top = RoundedCornerShape(topStart = UiTokens.groupRadius, topEnd = UiTokens.groupRadius)
-    Column(
-        Modifier.fillMaxWidth().clip(top).background(p.group, top).border(UiTokens.sheetBorderWidth, p.edge, top),
-    ) {
-        // Compact phone-ergonomics utility strip: Paste, buried shell symbols, jump-to-bottom, and keyboard hide.
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TermUtilChip("Paste") {
-                val clip = context.getSystemService(android.content.ClipboardManager::class.java)
-                    ?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
-                if (!clip.isNullOrEmpty()) term.type(clip.toByteArray())
-            }
-            listOf("/", "~", "-", "_", "&&").forEach { sym ->
-                TermUtilChip(sym) { term.type(sym.toByteArray()) }
-            }
-            TermUtilChip("↓ End") { term.scrollTo(0) }
-            TermUtilChip("Hide KB") {
-                context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-                    ?.hideSoftInputFromWindow(view.windowToken, 0)
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(0.5.dp).background(p.edge))
-        KeysTray(keys, latched = { k -> (k.latch == "ctrl" && ctrl) || (k.latch == "alt" && alt) || (k.latch == "shift" && shift) }, framed = false) { k ->
-            when (k.latch) {
-                "ctrl" -> term.ctrl.value = !ctrl
-                "alt" -> term.alt.value = !alt
-                "shift" -> term.shift.value = !shift
-                else -> if (k.combo != null) term.combo(k.combo) else term.type(keyBytes(k.send))
-            }
+    KeysTray(
+        keys, latched = { k -> (k.latch == "ctrl" && ctrl) || (k.latch == "alt" && alt) || (k.latch == "shift" && shift) },
+        onPaste = {
+            val context = view.context
+            val clip = context.getSystemService(android.content.ClipboardManager::class.java)
+                ?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+            if (!clip.isNullOrEmpty()) term.type(clip.toByteArray())
+        },
+        onHideKeyboard = {
+            view.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                ?.hideSoftInputFromWindow(view.windowToken, 0)
+        },
+    ) { k ->
+        when (k.latch) {
+            "ctrl" -> term.ctrl.value = !ctrl
+            "alt" -> term.alt.value = !alt
+            "shift" -> term.shift.value = !shift
+            else -> if (k.combo != null) term.combo(k.combo) else term.type(keyBytes(k.send))
         }
     }
 }
 
+/**
+ * The keys in a tray on the OLED card surface, rounded at the top: it reads as one panel under the terminal. Two rows at most: the
+ * first line of [keys] stays in reach at the bottom, the rest is a strip over it that scrolls sideways.
+ */
 @Composable
-private fun TermUtilChip(label: String, onClick: () -> Unit) {
-    val p = uiPaletteOf()
-    Box(
-        Modifier.pressScale().clip(RoundedCornerShape(10.dp)).background(p.control)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, style = UiTokens.caption1, color = p.label, maxLines = 1)
-    }
-}
-
-/** The keys in a tray on the OLED card surface, rounded at the top: it reads as one panel under the terminal. */
-@Composable
-internal fun KeysTray(keys: List<KeyDef>, latched: (KeyDef) -> Boolean = { false }, hold: (KeyDef) -> ((Boolean) -> Unit)? = { null }, framed: Boolean = true, onKey: (KeyDef) -> Unit) {
+internal fun KeysTray(
+    keys: List<KeyDef>, latched: (KeyDef) -> Boolean = { false }, hold: (KeyDef) -> ((Boolean) -> Unit)? = { null },
+    onPaste: (() -> Unit)? = null, onHideKeyboard: (() -> Unit)? = null, onKey: (KeyDef) -> Unit,
+) {
     val p = uiPaletteOf()
     val top = RoundedCornerShape(topStart = UiTokens.groupRadius, topEnd = UiTokens.groupRadius)
+    val rest = keys.drop(KeysLayout.perRow)
     Column(
-        Modifier.fillMaxWidth()
-            .then(if (framed) Modifier.clip(top).background(p.group, top).border(UiTokens.sheetBorderWidth, p.edge, top) else Modifier)
-            .padding(horizontal = 6.dp, vertical = Space.sm),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier.fillMaxWidth().clip(top).background(p.group, top).border(UiTokens.sheetBorderWidth, p.edge, top).padding(vertical = Space.sm),
+        verticalArrangement = Arrangement.spacedBy(KEY_GAP),
     ) {
-        keys.chunked(KeysLayout.perRow).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.forEach { k -> Key(k.label, latched(k), hold(k), k.repeats()) { onKey(k) } }
-                // A short last line keeps the width of its keys.
-                repeat(KeysLayout.perRow - row.size) { Spacer(Modifier.weight(1f)) }
+        if (rest.isNotEmpty() || onPaste != null || onHideKeyboard != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            val scroll = rememberScrollState()
+            Row(
+                Modifier.weight(1f).fadeEdges(scroll, horizontal = true).horizontalScroll(scroll).padding(horizontal = KEY_GAP),
+                horizontalArrangement = Arrangement.spacedBy(KEY_GAP),
+            ) {
+                val chip = Modifier.height(UiTokens.chip).widthIn(min = UiTokens.hit)
+                if (onPaste != null) Key("Paste", chip, inStrip = true, onClick = onPaste)
+                rest.forEach { k -> Key(k.label, chip, latched(k), repeats = k.repeats(), inStrip = true) { onKey(k) } }
             }
+            if (onHideKeyboard != null) Key(HIDE_KEYBOARD, Modifier.padding(end = KEY_GAP).size(UiTokens.hit, UiTokens.chip), onClick = onHideKeyboard)
+        }
+        Row(Modifier.padding(horizontal = KEY_GAP), horizontalArrangement = Arrangement.spacedBy(KEY_GAP)) {
+            keys.take(KeysLayout.perRow).forEach { k -> Key(k.label, Modifier.weight(1f).height(KeysLayout.height.dp), latched(k), hold(k), k.repeats()) { onKey(k) } }
         }
     }
 }
+
+private val KEY_GAP = 6.dp
+private const val HIDE_KEYBOARD = "Hide keyboard"
 
 /** The arrows and Enter as icons: the text arrows of the font are thin and small. */
 internal val KEY_ICONS = mapOf(
     "↑" to Icons.Rounded.KeyboardArrowUp, "↓" to Icons.Rounded.KeyboardArrowDown,
     "←" to Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "→" to Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-    "⏎" to Icons.AutoMirrored.Rounded.KeyboardReturn,
+    "⏎" to Icons.AutoMirrored.Rounded.KeyboardReturn, HIDE_KEYBOARD to Icons.Rounded.KeyboardHide,
 )
 
-/** One key: a cap that sinks under the finger and flashes the accent. A latched key (Ctrl, Alt) is filled with the accent. */
+/**
+ * One key: a cap that sinks under the finger and flashes the accent. A latched key (Ctrl, Alt) is filled with the accent.
+ * [inStrip]: the key is in a row that scrolls, so it acts when the finger lifts: a touch that starts a scroll types nothing.
+ */
 @Composable
-private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolean) -> Unit)? = null, repeats: Boolean = false, onClick: () -> Unit) {
+private fun Key(label: String, modifier: Modifier, latched: Boolean = false, hold: ((Boolean) -> Unit)? = null, repeats: Boolean = false, inStrip: Boolean = false, onClick: () -> Unit) {
     val view = LocalView.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val click by androidx.compose.runtime.rememberUpdatedState(onClick)
@@ -902,7 +894,7 @@ private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolea
     )
     val ink = if (latched) p.accentText else p.label
     Box(
-        Modifier.weight(1f).height(KeysLayout.height.dp).pressScale(UiMotion.PRESS_BUTTON).clip(Corners.medium).background(fill)
+        modifier.pressScale(UiMotion.PRESS_BUTTON).clip(Corners.medium).background(fill)
             .border(UiTokens.sheetBorderWidth, edge, Corners.medium)
             .then(
                 // A hold key (the desktop): the key goes down with the finger and up with it, so a game sees a held key.
@@ -921,16 +913,19 @@ private fun RowScope.Key(label: String, latched: Boolean = false, hold: ((Boolea
                     detectTapGestures(onPress = { at ->
                         val press = androidx.compose.foundation.interaction.PressInteraction.Press(at)
                         source.emit(press)
-                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        click()
-                        val job = scope.launch { kotlinx.coroutines.delay(KEY_REPEAT_DELAY); while (true) { click(); kotlinx.coroutines.delay(KEY_REPEAT_EVERY) } }
-                        try { tryAwaitRelease() } finally { job.cancel(); source.emit(androidx.compose.foundation.interaction.PressInteraction.Release(press)) }
+                        var typed = !inStrip
+                        if (typed) { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); click() }
+                        val job = scope.launch { kotlinx.coroutines.delay(KEY_REPEAT_DELAY); typed = true; while (true) { click(); kotlinx.coroutines.delay(KEY_REPEAT_EVERY) } }
+                        try {
+                            if (tryAwaitRelease() && !typed) { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); click() }
+                        } finally { job.cancel(); source.emit(androidx.compose.foundation.interaction.PressInteraction.Release(press)) }
                     })
                 } else Modifier.clickable(source, null) {
                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     onClick()
                 },
             )
+            .then(if (inStrip) Modifier.padding(horizontal = Space.sm) else Modifier)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
