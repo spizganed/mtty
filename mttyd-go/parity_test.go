@@ -273,3 +273,9 @@ func TestParityAPCRunsServicesButAnswersNone(t *testing.T) {
 		t.Errorf("%d requests wait", len(ssSvcWaiters))
 	}
 }
+
+func TestParityOutputOfALocalCommand(t *testing.T) {
+	line := `{"type":"system","subtype":"local_command","uuid":"u","content":"<local-command-stdout>## Context\n\u001b[1m3%\u001b[0m</local-command-stdout>"}`
+	same(t, "shown as a reply", parseChatLine([]byte(line), nil, false), []Msg{{"id": "u", "kind": "text", "text": "## Context\n3%"}})
+	same(t, "an empty one", len(parseChatLine([]byte(`{"type":"system","subtype":"local_command","uuid":"u","content":"<local-command-stdout></local-command-stdout>"}`), nil, false)), 0)
+}

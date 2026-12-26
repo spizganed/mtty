@@ -871,13 +871,16 @@ func queuedNotice(a map[string]any) Msg {
 	return Msg{"kind": "notice", "text": who + ": " + cutDots(text, 120)}
 }
 
+// ansiRe is a color or another CSI code of a terminal.
+var ansiRe = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]")
+
 // parseChatLine gives the chat items of one transcript line. images keeps its image blocks (nil: they are left out).
 // sidechain: also the lines of a subagent transcript.
 func parseChatLine(line []byte, images *txImages, sidechain bool) []Msg {
 	line = bytes.TrimSpace(line)
 	// Most big lines (file snapshots, progress) hold no message: skip them before the JSON parse.
 	if !bytes.Contains(line, []byte(`"user"`)) && !bytes.Contains(line, []byte(`"assistant"`)) && !bytes.Contains(line, []byte(`"toolResult"`)) &&
-		!bytes.Contains(line, []byte(`"attachment"`)) && !bytes.Contains(line, []byte(`"queue-operation"`)) {
+		!bytes.Contains(line, []byte(`"attachment"`)) && !bytes.Contains(line, []byte(`"queue-operation"`)) && !bytes.Contains(line, []byte(`"local_command"`)) {
 		return nil
 	}
 	var e map[string]any
@@ -940,6 +943,13 @@ func parseChatLine(line []byte, images *txImages, sidechain bool) []Msg {
 	case "message":
 		id, _ := e["id"].(string)
 		return piItems(id, e, images, one)
+	case "system": // what a command of Claude Code itself printed (/context)
+		raw, _ := e["content"].(string)
+		text := cmp.Or(noticeTag(raw, "local-command-stdout"), noticeTag(raw, "local-command-stderr"))
+		if e["subtype"] != "local_command" || text == "" {
+			return nil
+		}
+		return one(uid, Msg{"kind": "text", "text": cutText(ansiRe.ReplaceAllString(text, ""))})
 	case "user", "assistant":
 	default:
 		return nil
