@@ -63,7 +63,7 @@ fn delegate_command_claude_acp_and_pi() {
     for a in ["-p", "stream-json", "--model", "--effort"] {
         assert!(c.args.iter().any(|x| x == a), "{a}");
     }
-    assert_eq!(c.stdin, "hello");
+    assert_eq!(serde_json::from_str::<Value>(&c.stdin).unwrap()["message"]["content"][0]["text"], "hello");
     assert_eq!(c.env["KEEP"], "1");
     assert_eq!(c.env["MTTY_HELPER_DEPTH"], "1", "a helper knows how deep it is");
 
@@ -201,7 +201,7 @@ fn script(dir: &Path, body: &str) -> String {
 #[test]
 fn run_delegate_drives_claude_stream_json() {
     let root = tmp("claude");
-    let prog = script(&root, r#"cat >/dev/null
+    let prog = script(&root, r#"read -r x
 echo '{"type":"system","subtype":"init","model":"m-init"}'
 echo '{"type":"assistant","message":{"role":"assistant","model":"m-a","content":[{"type":"text","text":"All done."}]}}'
 echo '{"type":"result","result":"All done."}'"#);
@@ -226,10 +226,36 @@ echo '{"type":"result","result":"All done."}'"#);
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// The user types while the helper works: the answer to it is the result, not the answer before it.
+#[test]
+fn a_message_of_the_user_reaches_a_running_helper() {
+    let root = tmp("claude-say");
+    let prog = script(&root, r#"read -r x
+sleep 1.2
+echo '{"type":"assistant","message":{"role":"assistant","model":"m","content":[{"type":"text","text":"first"}]}}'
+echo '{"type":"result","result":"first"}'
+read -r y || exit 0
+echo "$y" > "$0.got"
+echo '{"type":"assistant","message":{"role":"assistant","model":"m","content":[{"type":"text","text":"second"}]}}'
+echo '{"type":"result","result":"second"}'
+read -r z; exit 0"#);
+    let mut o = RunOpts::new("s1", "del-say", "claude", "do it", &root.display().to_string());
+    o.root = root.clone();
+    o.program = Some(prog.clone());
+    let run = run_delegate(o).unwrap();
+    say_to_delegate("s1", "del-say", "also this", &root).unwrap();
+    assert_eq!(run.wait().reply, "first\n\nsecond", "the result of the task stays in the answer");
+    assert!(std::fs::read_to_string(format!("{prog}.got")).unwrap().contains("also this"));
+    let log = std::fs::read_to_string(root.join("s1/del-say.jsonl")).unwrap();
+    assert_eq!(log.matches("also this").count(), 1);
+    assert!(say_to_delegate("s1", "del-say", "late", &root).unwrap_err().contains("ended"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
 #[test]
 fn run_delegate_reports_a_failed_claude_exit() {
     let root = tmp("claude-fail");
-    let prog = script(&root, "cat >/dev/null\necho 'boom happened' >&2\nexit 3");
+    let prog = script(&root, "read -r x\necho 'boom happened' >&2\nexit 3");
     let mut o = RunOpts::new("s1", "del-f", "claude", "x", &root.display().to_string());
     o.root = root.clone();
     o.program = Some(prog);
@@ -570,7 +596,7 @@ fn find_delegate_checks_session_scans_all_and_marks_dead() {
 #[test]
 fn run_delegate_tracks_waiting_and_fires_on_waiting_callback() {
     let root = tmp("waiting");
-    let prog = script(&root, r#"cat >/dev/null
+    let prog = script(&root, r#"read -r x
 echo '{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"git push"}}}'
 echo '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"resumed"}]}}'
 echo '{"type":"result","result":"resumed"}'"#);

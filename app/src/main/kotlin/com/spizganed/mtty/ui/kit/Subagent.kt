@@ -57,6 +57,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
@@ -117,7 +121,7 @@ internal fun SubagentMark(harness: String?, tint: androidx.compose.ui.graphics.C
 }
 
 /** One subagent used in this chat, either working or finished. */
-data class SubagentEntry(val tool: ChatItem.Tool, val working: Boolean, val error: Boolean = false)
+data class SubagentEntry(val tool: ChatItem.Tool, val working: Boolean, val error: Boolean = false, val stopped: Boolean = false)
 
 /**
  * All subagents used in this chat (native subagent tool calls plus cross-harness delegates), working first and newest first
@@ -127,6 +131,7 @@ data class SubagentEntry(val tool: ChatItem.Tool, val working: Boolean, val erro
 internal fun sessionSubagents(items: List<ChatItem>, delegates: List<DelegateRun>): List<SubagentEntry> {
     val ended = items.mapNotNullTo(HashSet()) { (it as? ChatItem.Notice)?.tool }
     val delegateById = delegates.associateBy { it.id }
+    val stopped = items.mapNotNullTo(HashSet()) { n -> (n as? ChatItem.Notice)?.takeIf { it.status == "killed" || it.status == "stopped" }?.tool }
     val tools = items.filterIsInstance<ChatItem.Tool>().filter { it.subagent }
     // A delegate call (Bash "mtty-delegate", MCP "delegate") learns its run id only from the result marker, which comes when the
     // run ends. While it runs, the call and its run are one subagent: pair each unlinked call with the oldest run of the same
@@ -147,7 +152,7 @@ internal fun sessionSubagents(items: List<ChatItem>, delegates: List<DelegateRun
         val t = if (d == null) t0 else t0.copy(delegateId = d.id, model = d.model ?: t0.model, effort = d.effort ?: t0.effort)
         val working = if (d != null) !d.done else subagentWorking(t, ended)
         val error = if (d != null) d.done && d.error != null else (!working && t.error)
-        entries += SubagentEntry(t, working, error)
+        entries += SubagentEntry(t, working, error, stopped = if (d != null) d.error == STOPPED_BY_USER else !working && t.id in stopped)
     }
     for (d in delegates) {
         if (d.id in seen) continue
@@ -173,10 +178,13 @@ val LocalHelpers = androidx.compose.runtime.staticCompositionLocalOf { Helpers(n
 /** Opens the page of a helper. The screen holds the page, not the card: a card that scrolls off the list must not close it. */
 internal val LocalOpenHelper = androidx.compose.runtime.staticCompositionLocalOf<(ChatItem.Tool) -> Unit> { {} }
 
-internal fun helperStatus(e: SubagentEntry) = if (e.working) ChatStatus.Working else if (e.error) ChatStatus.Failed else ChatStatus.Done
+/** The error that mttyd writes into a delegate that the user stopped (`stop_delegate`). */
+private const val STOPPED_BY_USER = "Stopped by user"
+
+internal fun helperStatus(e: SubagentEntry) = if (e.stopped) ChatStatus.Idle else if (e.working) ChatStatus.Working else if (e.error) ChatStatus.Failed else ChatStatus.Done
 
 /** The first line of what a helper answered, without the marker line of `mtty-delegate` and markdown signs. */
-internal fun helperAnswer(result: String?): String? = result?.lineSequence()?.map { it.trim().trimStart('#', '*', '-', '>', ' ').replace("**", "").replace("`", "") }
+internal fun helperAnswer(result: String?): String? = result?.takeIf { !it.startsWith("Async agent launched") }?.lineSequence()?.map { it.trim().trimStart('#', '*', '-', '>', ' ').replace("**", "").replace("`", "") }
     ?.firstOrNull { it.isNotEmpty() && !it.startsWith("[mtty-delegate:") }
 
 /**
@@ -206,7 +214,7 @@ internal fun HandOverCard(item: ChatItem.Tool) {
         Column(Modifier.weight(1f)) {
             Text(subagentTitle(t).ifBlank { who }, style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row {
-                UiSwapText(if (status == ChatStatus.Failed) "Failed" else if (status == ChatStatus.Working) "Working" else "Done", UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), statusColor(status))
+                UiSwapText(if (entry.stopped) "Stopped" else if (status == ChatStatus.Failed) "Failed" else if (status == ChatStatus.Working) "Working" else "Done", UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), statusColor(status))
                 Text(" · " + subagentMeta(t.harness, t.model, t.effort).ifEmpty { who }, style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (!entry.working) helperAnswer(t.result)?.let { Text(it, Modifier.padding(top = 2.dp), style = UiTokens.footnote, color = p.label.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
@@ -256,6 +264,7 @@ private fun SubagentStatus(entry: SubagentEntry) {
     Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
         when {
             entry.working -> WorkingMark(20.dp)
+            entry.stopped -> Icon(Icons.Rounded.Stop, "Stopped", Modifier.size(18.dp), tint = p.secondary)
             entry.error -> Icon(Icons.Rounded.Close, "Failed", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
             else -> Icon(Icons.Rounded.Check, "Done", Modifier.size(18.dp), tint = p.green)
         }
@@ -307,6 +316,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
         LaunchedEffect(rows.size) { if (rows.isNotEmpty() && follow) list.animateScrollToItem(rows.size) }
         val density = androidx.compose.ui.platform.LocalDensity.current
         var topBar by remember { mutableStateOf(104.dp) }
+        var foot by remember { mutableStateOf(0.dp) }
         var details by remember { mutableStateOf(false) }
         var shellsOpen by remember { mutableStateOf(false) }
         val subBusy = steps != null && steps.found && !steps.done
@@ -332,7 +342,7 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
         Box(Modifier.fillMaxSize().background(p.content)) {
             LazyColumn(
                 Modifier.fillMaxSize(), list,
-                contentPadding = PaddingValues(start = UiTokens.margin, end = UiTokens.margin, top = topBar + UiTokens.gap, bottom = UiTokens.margin * 2 + if (shells.isNotEmpty()) 52.dp else 0.dp),
+                contentPadding = PaddingValues(start = UiTokens.margin, end = UiTokens.margin, top = topBar + UiTokens.gap, bottom = UiTokens.margin + foot),
                 verticalArrangement = Arrangement.spacedBy(UiTokens.gap),
             ) {
                 item(key = "numbers") { UiReveal(details && steps?.stats != null) { steps?.stats?.let { Box(Modifier.padding(start = UiTokens.margin)) { SubagentStatsLine(it, steps.done, p.secondary) } } } }
@@ -372,7 +382,8 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                     UiIconButton(Icons.Rounded.Stop, "Stop this helper", { mttyd.stopSubagent(stopId) }, tint = MaterialTheme.colorScheme.error)
                 }
             }
-            UiReveal(shells.isNotEmpty(), Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(horizontal = UiTokens.margin, vertical = UiTokens.gap)) {
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().onSizeChanged { foot = with(density) { it.height.toDp() } }.imePadding().navigationBarsPadding().padding(horizontal = UiTokens.margin, vertical = UiTokens.gap), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+            UiReveal(shells.isNotEmpty()) {
                 Row(Modifier.animateContentSize(UiMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (shells.isNotEmpty()) Row(
                         Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.chip).clip(pillShape).background(p.group, pillShape).border(1.dp, pillBorder, pillShape)
@@ -387,9 +398,44 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                     }
                 }
             }
+            // Only who can hear it: a delegate, or a subagent of Claude Code.
+            val to = steps?.delegateId ?: tool.delegateId
+            UiReveal(subBusy && (to != null || harness == null || brandOfHarness(harness) == "claudecode")) {
+                HelperBox { mttyd.sayToHelper(to, subagentTitle(tool).ifBlank { steps?.title.orEmpty() }, it) }
+            }
+            }
             UiSheet(shellsOpen, onDismiss = { shellsOpen = false }) { UiShells(shells) }
         }
         }
+    }
+}
+
+/** Ours: how long the message box of a helper says that a message went. */
+private const val SENT_MS = 12_000L
+
+/** The message box of a helper that works: one line, one button. */
+@Composable
+private fun HelperBox(onSend: (String) -> Unit) {
+    val p = uiPaletteOf()
+    var text by remember { mutableStateOf("") }
+    // It shows in the steps only once the helper reads it: until then this line says that it went.
+    var sent by remember { mutableStateOf(0) }
+    LaunchedEffect(sent) { if (sent > 0) { delay(SENT_MS); sent = 0 } }
+    UiReveal(sent > 0) { Text("Sent. It reads this after the step it is on.", Modifier.padding(horizontal = UiTokens.gap), style = UiTokens.footnote, color = p.secondary) }
+    Row(Modifier.fillMaxWidth().glass(RoundedCornerShape(UiTokens.composerRadius)).padding(COMPOSER_PAD), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+        Box(Modifier.weight(1f).heightIn(min = UiTokens.composerButton).padding(horizontal = Space.xs), contentAlignment = Alignment.CenterStart) {
+            if (text.isEmpty()) Text("Tell this helper...", style = UiTokens.body, color = p.secondary, maxLines = 1)
+            androidx.compose.foundation.text.BasicTextField(
+                text, { text = it }, Modifier.fillMaxWidth().semantics { contentDescription = "Message to the helper" }, maxLines = 5,
+                textStyle = UiTokens.body.copy(color = p.label), cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent),
+            )
+        }
+        val ready = text.isNotBlank()
+        Box(
+            Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(Corners.pill, accent = true, enabled = ready)
+                .clickable(enabled = ready, role = Role.Button) { onSend(text.trim()); text = ""; sent++ }.semantics { contentDescription = "Send" },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(UiTokens.compactMark), tint = if (ready) p.accentText else p.secondary) }
     }
 }
 

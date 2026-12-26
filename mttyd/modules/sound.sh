@@ -1,33 +1,26 @@
 #!/bin/sh
-# Module: Sound. Programs in the terminal and your agents play sound on this phone (PulseAudio as the service "sound").
-# Safe to run again. The app plays the pipe /tmp/mtty-sound while the service runs. The desktop has its own sound.
+# Module: Sound. Programs in the terminal and your agents play sound on this phone (PulseAudio, run by mttyd).
+# Safe to run again. This script only installs packages: mttyd starts PulseAudio and writes its settings.
 set -eu
+# An older mtty ran PulseAudio as the service "sound". That block leaves the file, and every other line stays.
+# This step comes first: it needs no network.
+f="$HOME/.config/mtty/services.toml"
+if grep -q '^[[:space:]]*\[service\.sound\]' "$f" 2>/dev/null; then
+  new=$(awk '
+    /^[[:space:]]*\[/ { skip = /^[[:space:]]*\[service\.sound[].]/; if (!skip) printf "%s", held; held = "" }
+    !skip { print; next }
+    /^[[:space:]]*(#|$)/ { held = held $0 "\n"; next }
+    { held = "" }
+    END { printf "%s", held }
+  ' "$f")
+  printf '%s\n' "$new" > "$f"
+fi
 if command -v apt-get >/dev/null; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update >/dev/null 2>&1 || true
-  apt-get -y install --no-install-recommends pulseaudio pulseaudio-utils
+  apt-get -y install --no-install-recommends pulseaudio pulseaudio-utils libasound2-plugins
+  # Programs that use ALSA only play through PulseAudio too. A file of the user stays.
+  [ -e /etc/asound.conf ] || printf 'pcm.!default {\n  type pulse\n}\nctl.!default {\n  type pulse\n}\n' > /etc/asound.conf
 elif command -v pacman >/dev/null; then pacman -S --noconfirm --needed pulseaudio
 else dnf -y install pulseaudio pulseaudio-utils; fi
-
-# The socket needs no login: only programs of this Linux system can reach it.
-mkdir -p /etc/pulse/client.conf.d "$HOME/.config/mtty"
-cat > /etc/pulse/client.conf.d/mtty.conf <<'E'
-default-server = unix:/tmp/mtty-pulse
-autospawn = no
-E
-f="$HOME/.config/mtty/services.toml"
-grep -q '^\[service\.sound\]' "$f" 2>/dev/null || cat >> "$f" <<'E'
-
-[service.sound]
-label = "Sound"
-command = "exec pulseaudio --daemonize=no --exit-idle-time=-1 -n -F /etc/pulse/mtty.pa --use-pid-file=no"
-autostart = true
-restart = true
-E
-# Last: this file marks the module as installed. An idle sink stops, so silence costs no battery.
-cat > /etc/pulse/mtty.pa <<'E'
-load-module module-native-protocol-unix socket=/tmp/mtty-pulse auth-anonymous=1
-load-module module-pipe-sink file=/tmp/mtty-sound sink_name=phone format=s16le rate=48000 channels=2
-load-module module-suspend-on-idle timeout=1
-E
 echo "Sound is ready"

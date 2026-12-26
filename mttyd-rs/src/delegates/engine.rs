@@ -235,6 +235,11 @@ fn bridge_env(k: &str) -> bool {
         || matches!(k, "MTTY_TRANSCRIPT_DIR" | "CLAUDECODE" | "CLAUDE_CODE_ENTRYPOINT")
 }
 
+/// A message of the user on the input of an agent process (stream-json).
+fn user_line(text: &str) -> String {
+    format!("{}\n", json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "text", "text": text }] } }))
+}
+
 /// Builds the command for delegating to [harness]. Each delegate talks a structured protocol, never the text of a TUI:
 /// - claude: the real `claude -p --output-format stream-json`; its stdout lines are the transcript.
 /// - acp (Antigravity, Hermes, OpenCode, Codex): `mttyd acp-bridge`, the bridge of a chat-only window.
@@ -267,10 +272,10 @@ pub fn delegate_command(harness: &str, o: &CmdOpts, env_in: &[(String, String)])
     let path = env_in.iter().find(|(k, _)| k == "PATH").map(|(_, v)| v.as_str()).unwrap_or("");
     env.insert("PATH".into(), format!("{}:{}:{path}", home.join(".local/bin").display(), home.join(".opencode/bin").display()));
     let level = effort.filter(|e| *e != "default");
-    let user_line = format!("{}\n", json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "text", "text": text }] } }));
+    let user_line = user_line(text);
 
     if h == "claude" {
-        let mut args: Vec<String> = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions"].map(String::from).into();
+        let mut args: Vec<String> = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions"].map(String::from).into();
         if let Some(m) = model {
             args.extend(["--model".into(), m.into()]);
         }
@@ -279,7 +284,7 @@ pub fn delegate_command(harness: &str, o: &CmdOpts, env_in: &[(String, String)])
         }
         env.insert("IS_SANDBOX".into(), "1".into());
         env.insert("DISABLE_AUTOUPDATER".into(), "1".into());
-        return Ok(Cmd { kind: "claude", bin: o.program.clone().unwrap_or_else(|| "claude".into()), args, stdin: text.into(), env, source: None });
+        return Ok(Cmd { kind: "claude", bin: o.program.clone().unwrap_or_else(|| "claude".into()), args, stdin: user_line, env, source: None });
     }
     let work = o.work.clone().ok_or("No work folder for the delegate")?;
 
@@ -622,6 +627,12 @@ struct St {
     stderr: String,
     /// Some(error) once the agent sent its result.
     outcome: Option<Option<String>>,
+    /// The user wrote to it after its last result: the next result is the end, not this one.
+    said: bool,
+    /// The answers before the last one: a message of the user in between must not cost the chat the result of the task.
+    earlier: Vec<String>,
+    /// The lines of the agent so far.
+    seq: u64,
     prompt_seen: bool,
     tail: Tail,
 }
@@ -785,11 +796,27 @@ pub fn run_delegate(o: RunOpts) -> Result<Run, String> {
     if let Some(w) = stdin.lock_ok().as_mut() {
         let _ = w.write_all(cmd.stdin.as_bytes());
     }
-    if cmd.kind == "claude" {
-        stdin.lock_ok().take();
-    }
     let run = Run { pid, stopping: stopping.clone(), grace_ms: o.grace_ms, done: rx };
     let finished = Arc::new(AtomicBool::new(false));
+    // What the user types to it while it works.
+    {
+        let (sh, finished, stdin, id) = (sh.clone(), finished.clone(), stdin.clone(), o.id.clone());
+        std::thread::spawn(move || {
+            while !finished.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(300));
+                for t in take_said(&sh.session, &id, &sh.root) {
+                    sh.st.lock_ok().said = true;
+                    // The bridges write it into their transcript. The stream of Claude Code does not repeat it.
+                    if sh.kind == "claude" {
+                        sh.append(&[mk_line(&sh.cwd, "user", json!({ "role": "user", "content": t }), None)]);
+                    }
+                    if let Some(w) = stdin.lock_ok().as_mut() {
+                        let _ = w.write_all(user_line(&t).as_bytes());
+                    }
+                }
+            }
+        });
+    }
     if sh.source.is_some() {
         let (sh, finished) = (sh.clone(), finished.clone());
         std::thread::spawn(move || {
@@ -854,6 +881,11 @@ pub fn run_delegate(o: RunOpts) -> Result<Run, String> {
         if st.reply.is_empty() {
             st.reply = if !st.live.trim().is_empty() { st.live.trim().to_string() } else { st.live_last.trim().to_string() };
         }
+        let last = st.reply.clone();
+        let mut answers: Vec<String> = std::mem::take(&mut st.earlier);
+        answers.retain(|a| *a != last);
+        answers.push(last);
+        st.reply = answers.join("\n\n").trim().to_string();
         let last_err = || signal.map(|s| format!("Killed ({})", signal_name(s))).unwrap_or_else(|| st.stderr.trim().split('\n').next_back().filter(|l| !l.is_empty()).map(String::from).unwrap_or_else(|| format!("Exit {}", code.map(|c| c.to_string()).unwrap_or("null".into()))));
         let mut error: Option<String> = None;
         if let Some(o) = &st.outcome {
@@ -939,10 +971,69 @@ fn waiting_label(o: &Value) -> String {
     if !sub.is_empty() { sub.to_string() } else { "permission prompt".into() }
 }
 
+/// How long a run waits for a next turn after a message of the user: an agent that took it into the turn that just ended
+/// (Antigravity) starts none.
+const SAID_WAIT: Duration = Duration::from_secs(6);
+
+/// The agent sent the result of a turn. The run ends, unless the user wrote to it in that turn: then the answer can still come.
+fn turn_result(sh: &Arc<Shared>, stdin: &Arc<Mutex<Option<std::process::ChildStdin>>>, stopping: &Arc<AtomicBool>, grace: u64, pid: i32, err: Option<String>) {
+    sh.pull(); // the answer of this turn, from the transcript of the bridge
+    let seq = {
+        let mut st = sh.st.lock_ok();
+        std::mem::take(&mut st.said).then(|| {
+            let answer = if st.reply.is_empty() { st.live.trim().to_string() } else { st.reply.clone() };
+            if !answer.is_empty() {
+                st.earlier.push(answer);
+            }
+            st.seq
+        })
+    };
+    if let Some(seq) = seq {
+        let (sh, stdin, stopping) = (sh.clone(), stdin.clone(), stopping.clone());
+        std::thread::spawn(move || {
+            std::thread::sleep(SAID_WAIT);
+            let quiet = { let st = sh.st.lock_ok(); st.seq == seq && !st.said };
+            if quiet {
+                end_run(&sh, &stdin, &stopping, grace, pid, err);
+            }
+        });
+        return;
+    }
+    end_run(sh, stdin, stopping, grace, pid, err);
+}
+
+fn end_run(sh: &Arc<Shared>, stdin: &Arc<Mutex<Option<std::process::ChildStdin>>>, stopping: &Arc<AtomicBool>, grace: u64, pid: i32, err: Option<String>) {
+    {
+        let mut st = sh.st.lock_ok();
+        if st.outcome.is_some() {
+            return;
+        }
+        // Claude Code says the rest with its exit code.
+        if sh.kind != "claude" || err.is_some() {
+            st.outcome = Some(err);
+        }
+    }
+    if sh.kind == "claude" {
+        stdin.lock_ok().take(); // the end of its input ends it
+        return;
+    }
+    sh.pull();
+    // The bridge and the agent end with their group.
+    if !stopping.swap(true, Ordering::SeqCst) {
+        std::thread::spawn(move || {
+            kill_group(pid as i64, grace);
+        });
+    }
+}
+
 /// One stdout line of the agent.
 fn out_sh_line(sh: &Arc<Shared>, stdin: &Arc<Mutex<Option<std::process::ChildStdin>>>, stopping: &Arc<AtomicBool>, grace: u64, pid: i32, line: &str) {
+    sh.st.lock_ok().seq += 1;
+    let failed = |o: &Value| o.get("is_error").is_some_and(is_truthy).then(|| Some(str_of(o, "result").trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Error".into()));
     if sh.kind == "claude" {
-        if let Ok(o) = serde_json::from_str::<Value>(line.trim()) {
+        let parsed = serde_json::from_str::<Value>(line.trim());
+        let ended = parsed.as_ref().ok().filter(|o| str_of(o, "type") == "result").map(&failed);
+        if let Ok(o) = parsed {
             if str_of(&o, "type") == "control_request" {
                 sh.set_waiting(&waiting_label(&o));
                 return;
@@ -961,6 +1052,9 @@ fn out_sh_line(sh: &Arc<Shared>, stdin: &Arc<Mutex<Option<std::process::ChildStd
         }
         drop(st);
         sh.append(&p.lines);
+        if let Some(err) = ended {
+            turn_result(sh, stdin, stopping, grace, pid, err);
+        }
         return;
     }
     let Ok(o) = serde_json::from_str::<Value>(line) else { return };
@@ -1002,25 +1096,7 @@ fn out_sh_line(sh: &Arc<Shared>, stdin: &Arc<Mutex<Option<std::process::ChildStd
         }
     }
     if typ == "result" {
-        let first = {
-            let mut st = sh.st.lock_ok();
-            if st.outcome.is_none() {
-                let err = if o.get("is_error").is_some_and(is_truthy) { Some(Some(str_of(&o, "result").trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Error".into())) } else { None };
-                st.outcome = Some(err);
-                true
-            } else {
-                false
-            }
-        };
-        if first {
-            sh.pull();
-            // One task, one turn: the bridge and the agent end with their group.
-            if !stopping.swap(true, Ordering::SeqCst) {
-                std::thread::spawn(move || {
-                    kill_group(pid as i64, grace);
-                });
-            }
-        }
+        turn_result(sh, stdin, stopping, grace, pid, failed(&o));
     }
 }
 
@@ -1530,6 +1606,36 @@ fn save_run_meta(session: &str, meta: &mut Value, root: &Path) {
 }
 
 /// Saves initial or updated delegate metadata.
+fn say_file(session: &str, id: &str, root: &Path) -> PathBuf {
+    root.join(session).join(format!("{id}.say"))
+}
+
+/// A message of the user for the running delegate [id]. The process that runs it takes the lines of the file ([take_said]).
+pub fn say_to_delegate(session: &str, id: &str, text: &str, root: &Path) -> Result<(), String> {
+    if !safe_id(session) || !safe_id(id) || text.trim().is_empty() {
+        return Err("Nothing to send".into());
+    }
+    let meta = find_delegate(id, Some(session), root).map(|(_, m)| m).ok_or("This helper is gone")?;
+    if meta.get("done").is_some_and(is_truthy) {
+        return Err("This helper has ended".into());
+    }
+    let _lock = meta_lock(root, session, id);
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(say_file(session, id, root)).map_err(|e| e.to_string())?;
+    writeln!(f, "{}", json!(text.trim())).map_err(|e| e.to_string())
+}
+
+/// The messages that wait for [id]. They are gone after this.
+fn take_said(session: &str, id: &str, root: &Path) -> Vec<String> {
+    let f = say_file(session, id, root);
+    if !f.exists() {
+        return vec![];
+    }
+    let _lock = meta_lock(root, session, id);
+    let text = std::fs::read_to_string(&f).unwrap_or_default();
+    let _ = std::fs::remove_file(&f);
+    text.lines().filter_map(|l| serde_json::from_str::<String>(l).ok()).collect()
+}
+
 /// The chat has the result of [id]: the run stops asking for its note.
 pub fn mark_noted(session: &str, id: &str, root: &Path) {
     if !safe_id(session) || !safe_id(id) {

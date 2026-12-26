@@ -73,7 +73,8 @@ The app connects over the socket `~/.config/mtty/mttyd.sock` with the path `/?to
 | `rewind-look`, `rewind` | `session`, `id`, `now` | File checkpoints: see `PROTOCOL-CHAT.md` |
 | `set-subagent-timeout` | `minutes` (0: never) | How long the permission request of a background helper waits before mttyd denies it. Kept in `~/.config/mtty/subagent-perm-timeout` |
 | `delegate-notify` | `event` (`waiting`, `finished`), `id`, `session`, `waiting` (what it waits for) | From `mtty-delegate --bg`: the helper waits for an answer, or it ended. mttyd tells the chat that started it. The helper tries for 10 min to deliver `finished`, so a restart of mttyd does not lose it |
-| `subagent-stop` | `id`: delegate id; `session` (default: the followed one) | Stops a running cross-harness delegate (`SIGTERM` to its process group, then `SIGKILL` after 2 s) and replies `delegates` |
+| `subagent-stop` | `id`: delegate id, or the tool call of a subagent of Claude Code; `session` (default: the followed one) | Stops a running cross-harness delegate (`SIGTERM` to its process group, then `SIGKILL` after 2 s) or the subagent (`stop_task`) and replies `delegates` |
+| `subagent-say` | `id`: delegate id; `text`; `session` (default: the followed one) | Sends a message of the user to a running delegate. An error when it has ended |
 | `new` with `resume` | `resume`: a Claude Code session id, for pi the name of a kept session file, for Codex a chat UUID, for OpenCode a `ses_` id | Starts the window with that chat: `--resume` (Claude Code), `-c` (pi), `codex resume <id>` or `opencode --session <id>` (or chat-only ACP/RPC). With no `model` and no `effort`, the window gets the last model and effort of the chat from its store (`history/stores.rs`). A chat that runs outside mtty gets a window that follows it read only |
 | `cat` | `path` | Replies `file`: the text of a file, up to 1 MB (the file viewer) |
 | `save` | `path` (a link: the file it names is written, the link stays), `text` (1 MB of UTF-8 or less), `mtime` (of the file as the editor loaded it) | Writes the text through a temp file and keeps the file mode. A file with another `mtime` is refused (an agent changed it): `save-error` with `conflict: true`. The same save with `force: true` overwrites it. Replies `saved` or `save-error` |
@@ -82,6 +83,8 @@ The app connects over the socket `~/.config/mtty/mttyd.sock` with the path `/?to
 | `workspace-find` | none | Finds git repos in `$HOME`, 4 levels deep. Replies `workspace-found` with `list` |
 | `branches` | `path` | Replies `branches`: `current`, `list`, `dirty` |
 | `branch-use` | `path`, `branch`, `mode` | `checkout` switches the folder. `worktree` adds one under `~/.local/share/mtty/worktrees` on a new branch. Replies `branch-ready` with the folder |
+| `sound-enable` | `on` | The sound of Linux programs (`SERVICES.md`, "Sound"). The app sends it on each connect and when its switch changes. On: mttyd installs PulseAudio when it is missing and runs it. Replies `sound` |
+| `sound-set` | `id`, `on` | Unmutes (`true`) or mutes the stream `id`, and every stream of the same program in the same chat, until mttyd ends |
 
 `session` is optional on `window`, `send`, `stop`, `capture` and `upload`. The default is the attached session.
 
@@ -124,6 +127,7 @@ The app connects over the socket `~/.config/mtty/mttyd.sock` with the path `/?to
 | `alert` | `session`, `kind` (`done`, `failed` or `waiting`), `title`, `text`, `helpers` (the subagents that work on after this turn), `reply` (a done alert: the last reply, at most 300 characters; for Claude Code, and for chat only of every agent): to every app |
 | `error` | `error`, `id` |
 | `wake` | `busy`: true while an agent of some session works. Sent on change and to each new client. The app holds its wake lock only while there is work |
+| `sound` | `state` (`off`, `installing`, `on`, `failed`), `error` (text or null), `list`: the sound streams `{ id, name, session (or null), agent, on }` (`on`: it plays on the phone). To every link of the phone on each change, and as the answer to `sound-enable` |
 | `sent` | `session`, `cid`, `queued`: the message with that `cid` is in the window (`queued` false) or in a queue (`queued` true). The app shows "Sent" until the transcript line replaces the bubble |
 | `send-failed` | `session`, `cid`, `error`: the message did not reach the agent (the chat is closed, the paste failed, or a queued message could not go in when the turn ended). The app marks the bubble red; a tap sends the same `cid` again |
 

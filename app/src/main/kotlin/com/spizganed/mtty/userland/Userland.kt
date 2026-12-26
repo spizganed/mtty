@@ -61,11 +61,6 @@ val MODULES = listOf(
         "ADB (Android Debug Bridge) is the tool that lets a program press buttons, read the screen and install apps on an Android phone. agentADB lets your agents test Android apps on this phone, on a second hidden screen, while you keep using it.",
         1, "root/.local/share/agentADB/bin/pp", Distro.entries.toSet(),
     ),
-    ModuleDef(
-        "sound", "Sound",
-        "Programs in the terminal and your agents can play sound on this phone. It runs as a service that sleeps while nothing plays.",
-        20, "etc/pulse/mtty.pa", Distro.entries.toSet(),
-    ),
 )
 
 /** What [Userland.copyHome] copies. */

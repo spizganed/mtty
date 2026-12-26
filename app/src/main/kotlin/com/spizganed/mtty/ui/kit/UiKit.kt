@@ -170,7 +170,7 @@ fun UiFrame(
             if (menu != null) {
                 // A top page of the home: no session is in view, so every session with a new reply counts.
                 val sessions by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).mttyd.sessions.collectAsState()
-                UiMenuIconButton("Open menu", menuNews(sessions, null), menu)
+                UiMenuIconButton("Open menu", menuNews(sessions, null), onClick = menu)
             } else {
                 UiIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack ?: { dispatcher?.onBackPressed(); Unit })
             }

@@ -25,7 +25,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
@@ -33,8 +35,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PlayArrow
 
 /**
- * Dictation for the message box, with no system dialog: the speech service of the phone listens in the background,
- * and the text comes back while the user speaks. It stops after a pause in the speech, or on [stop].
+ * Dictation for the message box, with no system dialog: the speech model of voice mode when it is on the phone ([SpeechModel]), else the
+ * speech service of the phone. The text comes back while the user speaks. It stops after a pause in the speech, or on [stop].
  * Call every function on the main thread.
  */
 class Dictation(private val context: Context) {
@@ -42,12 +44,26 @@ class Dictation(private val context: Context) {
     /** The loudness of the voice, 0 to 1: the mic button pulses with it. */
     val level = MutableStateFlow(0f)
     private var recognizer: SpeechRecognizer? = null
+    private var loud: kotlinx.coroutines.CoroutineScope? = null
 
-    val available get() = SpeechRecognizer.isRecognitionAvailable(context)
+    private var ears: Ears? = null
+
+    val available get() = SpeechModel.look(context) || SpeechRecognizer.isRecognitionAvailable(context)
 
     /** [onText] gets the words so far ([done] false) and then the end result ([done] true). */
     fun start(onText: (text: String, done: Boolean) -> Unit, onError: (String) -> Unit) {
-        stop()
+        destroy()
+        if (SpeechModel.look(context)) {
+            val e = Ears(context); ears = e
+            e.start(object : Ears.Listener {
+                override fun onWords(words: String) = onText(words, false)
+                override fun onTurn(words: String) { if (words.isNotBlank()) onText(words, true); destroy() }
+                override fun onError(why: String) { destroy(); onError(why) }
+            })
+            listening.value = true
+            loud = kotlinx.coroutines.MainScope().also { s -> s.launch { e.level.collect { level.value = it } } }
+            return
+        }
         val r = SpeechRecognizer.createSpeechRecognizer(context)
         recognizer = r
         r.setRecognitionListener(object : RecognitionListener {
@@ -84,10 +100,13 @@ class Dictation(private val context: Context) {
 
     /** Stops listening. The words so far still come as the end result. */
     fun stop() {
+        ears?.finish()
         recognizer?.stopListening()
     }
 
     fun destroy() {
+        loud?.cancel(); loud = null
+        ears?.stop(); ears = null
         recognizer?.destroy()
         recognizer = null
         listening.value = false

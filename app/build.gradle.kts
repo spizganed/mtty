@@ -112,7 +112,7 @@ android {
     }
 
     // fastroot and the X server run from the native lib folder: Android must unpack the libs to files.
-    packaging { jniLibs { useLegacyPackaging = true } }
+    packaging { jniLibs { useLegacyPackaging = true; excludes += listOf("lib/x86/**", "lib/x86_64/**", "lib/armeabi-v7a/**") } }
     androidResources { noCompress += "bin" }
 
     compileOptions {
@@ -143,6 +143,7 @@ dependencies {
     implementation("dev.chrisbanes.haze:haze:1.7.1") // backdrop blur for the Glass style
     implementation(project(":term"))
     implementation("androidx.annotation:annotation:1.11.0")
+    implementation(files("libs/sherpa-onnx.aar")) // speech to text of voice mode (tools/fetch-speech.sh)
     implementation("org.tukaani:xz:1.10") // the Arch rootfs of the LXC image server is .tar.xz (public domain)
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("dev.snipme:highlights:1.2.0") // code colours for about 17 languages (Apache-2.0)

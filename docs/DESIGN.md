@@ -47,6 +47,9 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - The bottom bar (`UiBottomBar`) is off by default (Settings, Look). The keyboard, Settings, sheets and full screens hide it (`CoversBottomBar`).
 - The end of the bar of a chat: the usage button, then More (three dots). More is a small menu that grows out of its corner: Pin, Rename, Servers, Terminal Here, Summarize into New Chat, Agent and Account, Put to Sleep. A green dot on it says that a server of the chat runs. A helper has a round button of its own under More, with its mark and its status ring.
 - The top of a chat (`UiSessionTop`): menu, title with agent and folder, then usage and More.
+- Open chats change in more ways, each with a switch (Settings, Look, Change chats): hold the menu button and slide to a chat (`QuickList`), swipe the title, and a row of faces over the message box (`ChatStrip`, off by default).
+- Voice mode takes the place of the message box, not of the chat. The words of the user show as their bubble while they talk. One wave, one word for the state, three buttons.
+- A program that plays sound asks with a bar (`SoundBar`), muted. Only the program of the agent itself plays at once.
 - One screen where possible: the chat stays, and a quick look (usage, model, servers, helpers, folder) is a sheet over it (`UiSheet`). Only a long page (Settings, the file viewer) is a screen of its own.
 - The message box: the field, then + (`UiAttachButton`), the permission mode as an icon (`UiIcons.Ask`, `Guard`, `Free`: a shield; `Pen`, `Plan`), the model pill, the mic, Send.
 

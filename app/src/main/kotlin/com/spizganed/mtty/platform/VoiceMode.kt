@@ -1,0 +1,350 @@
+package com.spizganed.mtty.platform
+
+import android.content.Context
+import android.media.*
+import android.os.Build
+import android.os.Process
+import android.os.SystemClock
+import com.spizganed.doosha.Engine
+import com.spizganed.mtty.daemon.ChatItem
+import com.spizganed.mtty.daemon.Mttyd
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/** What voice mode does now. [MODEL]: the speech model is not on the phone yet. */
+enum class VoiceState { OFF, MODEL, LOADING, LISTENING, HEARING, THINKING, SPEAKING }
+
+/**
+ * In-process 48 kHz Doosha streaming TTS player with sentence queue and ~15 ms barge-in.
+ * Uses USAGE_VOICE_COMMUNICATION so Android hardware AEC cancels Doosha from the mic.
+ */
+class DooshaStreamPlayer(private val context: Context) {
+    companion object {
+        private const val SR = 48000
+        private const val FRAME = 3840
+        private const val BUFFER = 8 * FRAME
+        private val CODE_BLOCK = Regex("```[\\s\\S]*?```")
+        private val OPEN_CODE = Regex("```[\\s\\S]*$")
+        private val MD_LINK = Regex("\\[([^\\]]+)]\\([^)]+\\)")
+        private val URL = Regex("https?://\\S+|file://\\S+")
+        private val MD_NOISE = Regex("[`*_~#>]")
+        private val SENT_END = Regex("[.!?\\n](?:\\s+|$)")
+    }
+
+    val ready = MutableStateFlow(false)
+    val speaking = MutableStateFlow(false)
+    val level = MutableStateFlow(0f)
+    val loadError = MutableStateFlow<String?>(null)
+
+    private val queue = LinkedBlockingQueue<Pair<Int, String>>()
+    private val gen = AtomicInteger(0)
+    @Volatile private var engine: Engine? = null
+    @Volatile private var activeTrack: AudioTrack? = null
+    @Volatile private var closed = false
+    private var spokenRawLen = 0
+    private var sentAny = false
+
+    private val worker = Thread({
+        Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+        try {
+            android.util.Log.i("doosha-voice", "Loading Doosha 48 kHz engine...")
+            engine = Engine(context.assets)
+            ready.value = true
+            android.util.Log.i("doosha-voice", "Doosha 48 kHz engine loaded OK")
+        } catch (e: Throwable) {
+            android.util.Log.e("doosha-voice", "Failed to load Doosha", e)
+            loadError.value = "${e.javaClass.simpleName}: ${e.message ?: "Failed to load Doosha"}"
+            return@Thread
+        }
+        val pcm = ShortArray(FRAME)
+        val gap = ShortArray(3 * FRAME) // 240 ms inter-sentence pause
+        while (!closed) {
+            val item = try { queue.take() } catch (_: InterruptedException) { break }
+            if (item.first != gen.get()) continue
+            speakChunk(item.first, item.second, pcm, gap)
+            if (queue.isEmpty() && item.first == gen.get()) {
+                speaking.value = false
+                level.value = 0f
+            }
+        }
+        engine?.close()
+        engine = null
+    }, "doosha-voice").apply { isDaemon = true; start() }
+
+    /** The next text is a new reply. What waits to be spoken stays. */
+    fun nextReply() { spokenRawLen = 0; sentAny = false }
+
+    /** Strip code blocks, URLs, and markdown noise for spoken delivery. */
+    private fun cleanForSpeech(raw: String, allowIncompleteCode: Boolean): String {
+        var s = CODE_BLOCK.replace(raw, " ")
+        if (allowIncompleteCode) s = OPEN_CODE.replace(s, " ")
+        s = MD_LINK.replace(s, "$1")
+        s = URL.replace(s, " ")
+        s = MD_NOISE.replace(s, "")
+        return s.replace(Regex("\\s+"), " ").trim()
+    }
+
+    /** Feed cumulative assistant text as Claude streams; queues complete sentences immediately. */
+    fun feedDelta(rawText: String) {
+        if (!ready.value) return
+        // Don't speak inside an unclosed fenced code block
+        val cleaned = cleanForSpeech(rawText, allowIncompleteCode = true)
+        if (cleaned.length <= spokenRawLen) return
+        val tail = cleaned.substring(spokenRawLen)
+        val m = SENT_END.find(tail)
+        if (m != null) {
+            val cut = m.range.last + 1
+            val piece = tail.substring(0, cut).trim()
+            spokenRawLen += cut
+            if (piece.any { it.isLetterOrDigit() }) enqueue(piece)
+        } else if (!sentAny && tail.length >= 65) {
+            // Front-load first clause on comma/colon so first sound fires fast even on long first sentences
+            val comma = tail.indexOf(", ", startIndex = 30)
+            if (comma > 0) {
+                val piece = tail.substring(0, comma + 1).trim()
+                spokenRawLen += comma + 2
+                if (piece.any { it.isLetterOrDigit() }) enqueue(piece)
+            }
+        }
+    }
+
+    /** Flush any remaining tail when the assistant finishes its turn. */
+    fun flush(rawText: String) {
+        if (!ready.value) return
+        val cleaned = cleanForSpeech(rawText, allowIncompleteCode = false)
+        if (cleaned.length > spokenRawLen) {
+            val piece = cleaned.substring(spokenRawLen).trim()
+            spokenRawLen = cleaned.length
+            if (piece.any { it.isLetterOrDigit() }) enqueue(piece)
+        }
+    }
+
+    private fun enqueue(text: String) {
+        sentAny = true
+        speaking.value = true
+        queue.offer(gen.get() to text)
+    }
+
+    /** Stop playback in ~15 ms and drop queued sentences (barge-in). */
+    fun bargeIn() {
+        gen.incrementAndGet()
+        queue.clear()
+        speaking.value = false
+        level.value = 0f
+        activeTrack?.let { tr ->
+            runCatching {
+                tr.setVolume(0f)
+                SystemClock.sleep(15)
+                tr.pause()
+                tr.flush()
+            }
+        }
+    }
+
+    private fun speakChunk(myGen: Int, text: String, pcm: ShortArray, gap: ShortArray) {
+        val eng = engine ?: return
+        val parts = runCatching { eng.sentences(text) }.getOrNull().orEmpty()
+        if (parts.isEmpty()) return
+
+        val attr = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        val fmt = AudioFormat.Builder()
+            .setSampleRate(SR)
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+            .build()
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(attr)
+            .setAudioFormat(fmt)
+            .setBufferSizeInBytes(2 * BUFFER)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+        if (Build.VERSION.SDK_INT >= 31) track.setStartThresholdInFrames(2 * FRAME - 256)
+        activeTrack = track
+
+        var samples = 0L
+        try {
+            Engine.reset(eng.handle)
+            for (i in parts.indices) {
+                if (myGen != gen.get() || closed) break
+                if (i > 0) {
+                    track.write(gap, 0, gap.size)
+                    samples += gap.size
+                }
+                val s = parts[i]
+                val ids = eng.encode(s)
+                if (ids.isEmpty()) continue
+                val tail = if (s.split(' ').size <= 4) 3 else 2
+                if (!Engine.start(eng.handle, ids, tail, SystemClock.elapsedRealtimeNanos())) break
+                while (myGen == gen.get() && !closed) {
+                    val n = Engine.next(eng.handle, pcm)
+                    if (n <= 0) break
+                    if (track.write(pcm, 0, n) < 0) break
+                    // Compute RMS for UI orb pulse
+                    var sq = 0.0
+                    var k = 0
+                    while (k < n) { val v = pcm[k] / 32768.0; sq += v * v; k += 16 }
+                    level.value = min(1f, (sqrt(sq / (n / 16).coerceAtLeast(1)) * 3.5).toFloat())
+                    samples += n
+                    if (samples >= 2 * FRAME - 256 && track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
+                }
+            }
+            if (myGen == gen.get() && !closed && samples > 0) {
+                if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
+                track.stop()
+                val end = SystemClock.elapsedRealtime() + 1200
+                while (myGen == gen.get() && !closed &&
+                    (track.playbackHeadPosition.toLong() and 0xffffffffL) < samples &&
+                    SystemClock.elapsedRealtime() < end
+                ) {
+                    SystemClock.sleep(15)
+                }
+            }
+        } finally {
+            activeTrack = null
+            runCatching {
+                if (myGen != gen.get()) { track.setVolume(0f); SystemClock.sleep(15) }
+                track.pause(); track.flush(); track.release()
+            }
+        }
+    }
+
+    fun close() {
+        closed = true
+        bargeIn()
+        worker.interrupt()
+    }
+}
+
+/**
+ * Voice mode of one chat: the user talks ([Ears], Moonshine on the phone), the words go to the agent as a message, and the reply is spoken
+ * while it streams (Doosha). The microphone stays open the whole time: talking over the voice stops it. [state] follows from what the
+ * ears, the agent and the voice do. Works for every agent: it only sends messages and reads the chat.
+ */
+class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
+    val state = MutableStateFlow(VoiceState.OFF)
+    /** The words of the user so far in this turn. */
+    val words = MutableStateFlow("")
+    val error = MutableStateFlow<String?>(null)
+    val micOff = MutableStateFlow(false)
+    /** The replies are not spoken. */
+    val quiet = MutableStateFlow(false)
+    val ears = Ears(context)
+    private var player: DooshaStreamPlayer? = null
+    /** The loudness of who talks now. */
+    val level get() = if (state.value == VoiceState.SPEAKING) player?.level ?: ears.level else ears.level
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var work: Job? = null
+    private var session: String? = null
+    private var hearing = false
+    /** A turn of the user is out and the agent did not start to work on it yet. */
+    private var sent = false
+    /** The user talked over the reply that comes now: the rest of it stays silent. */
+    private var cut = false
+
+    fun start(session: String) {
+        if (state.value != VoiceState.OFF) return
+        this.session = session
+        error.value = null
+        if (!SpeechModel.look(context)) {
+            state.value = VoiceState.MODEL
+            work = scope.launch { SpeechModel.state.first { it is SpeechModel.State.Ready }; begin(session) }
+        } else begin(session)
+    }
+
+    private fun begin(session: String) {
+        state.value = VoiceState.LOADING
+        val voice = player ?: DooshaStreamPlayer(context).also { player = it }
+        hearing = false; sent = false; words.value = ""
+        ears.muted = micOff.value
+        ears.start(object : Ears.Listener {
+            override fun onStart() { hearing = true; cut = true; words.value = ""; error.value = null; voice.bargeIn(); show() }
+            override fun onWords(words: String) { this@VoiceMode.words.value = words }
+            override fun onTurn(words: String) {
+                hearing = false
+                this@VoiceMode.words.value = words
+                if (words.any { it.isLetterOrDigit() }) say(words) else this@VoiceMode.words.value = ""
+                show()
+            }
+            override fun onError(why: String) { error.value = why; hearing = false; show() }
+        })
+        work?.cancel()
+        work = scope.launch {
+            launch { voice.speaking.collect { ears.guarded = it; show() } }
+            launch { voice.loadError.collect { if (it != null) error.value = "The voice does not load. Replies stay silent." } }
+            launch { mttyd.working.collect { if (it != null) sent = false; show() } }
+            follow(voice)
+        }
+        show()
+    }
+
+    /** Speaks each reply of the agent that comes from now on, also those between its steps. */
+    private suspend fun follow(voice: DooshaStreamPlayer) {
+        fun replies(items: List<ChatItem>) = items.filterIsInstance<ChatItem.Reply>()
+        val old = replies(mttyd.chat.value).filter { it.id != LIVE }.mapTo(HashSet()) { it.id }
+        var streaming = false
+        mttyd.chat.collect { items ->
+            if (mttyd.wanted.value != session) return@collect
+            val all = replies(items)
+            for (r in all) {
+                if (r.id == LIVE || !old.add(r.id)) continue
+                // The whole reply. What was spoken of it while it came stays spoken.
+                if (!streaming) { cut = hearing; voice.nextReply() }
+                if (!quiet.value && !cut) voice.flush(r.text)
+                streaming = false
+            }
+            all.lastOrNull { it.id == LIVE }?.let { live ->
+                if (!streaming) { streaming = true; cut = hearing; voice.nextReply() }
+                if (!quiet.value && !cut) voice.feedDelta(live.text)
+            }
+            show()
+        }
+    }
+
+    private fun say(text: String) {
+        // The words belong to the chat that voice mode started in, never to another one.
+        if (mttyd.wanted.value != session) { stop(); return }
+        sent = true
+        mttyd.sendMessage(HOW + text, emptyList(), text)
+    }
+
+    private fun show() {
+        if (state.value == VoiceState.OFF || state.value == VoiceState.MODEL) return
+        state.value = when {
+            hearing -> VoiceState.HEARING
+            player?.speaking?.value == true -> VoiceState.SPEAKING
+            sent || mttyd.working.value != null -> VoiceState.THINKING
+            else -> VoiceState.LISTENING
+        }
+        if (state.value == VoiceState.THINKING || state.value == VoiceState.SPEAKING) words.value = if (sent) words.value else ""
+    }
+
+    fun setMic(off: Boolean) { micOff.value = off; ears.muted = off }
+    fun setQuiet(on: Boolean) { quiet.value = on; if (on) player?.bargeIn() }
+
+    fun stop() {
+        work?.cancel(); work = null
+        ears.stop()
+        player?.bargeIn()
+        words.value = ""; error.value = null
+        state.value = VoiceState.OFF
+    }
+
+    fun destroy() { stop(); scope.cancel(); player?.close(); player = null }
+
+    private companion object {
+        const val LIVE = "live"
+        /** Goes with each spoken message; the chat shows only the words. */
+        const val HOW = com.spizganed.mtty.ui.kit.VOICE_NOTE + "reply in 1-3 short, natural spoken sentences. Start with a short one. " +
+            "Put code, diffs, paths and links in the chat, and say in words what they are. " +
+            "The words come from speech to text: read over small mistakes.]\n"
+    }
+}

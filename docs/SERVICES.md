@@ -6,7 +6,13 @@ Quick start: add an entry to `services.toml`, then run `mtty-svc status <id>`. T
 
 ## The screen
 
-Settings, Servers and remote access, Servers, or the Servers shortcut of the menu drawer (title "Servers"). A header line says how many run. One row for each entry: its mark (the tunnel, a server with a port, a script) with a dot for its state (green runs, accent starts, red failed), the name, one line (the uptime, the port and the chat that started it; a problem in red; or "Off"), and a switch. Tailscale shows as "Tunnel": its id stays `tailscale`.
+Settings, Servers and remote access, Servers, or the Servers shortcut of the menu drawer (title "Servers"). The entries are in three groups, and a group shows only when it has rows. Each row has its mark (the tunnel, a server with a port, a script) with a dot for its state (green runs, accent starts, red failed), the name and a switch.
+
+- **Needs a look**: a failed service or an entry with an error. The reason shows in red, 2 lines.
+- **Running**: the header has the count, the footer the RAM use. One line says the port and the uptime ("Port 8080 · up 3 h 5 min"), "Starting", or why it starts again. A service with a port has an Open button before the switch.
+- **Off**: the name and the switch. The tunnel also says what it does.
+
+Tailscale shows as "Tunnel": its id stays `tailscale`.
 
 A tap opens the page of the service (`ServiceDetail` in `ServicesScreen.kt`):
 - the state card: the state and the uptime (`Services.since`), Start or Stop and Restart, and Open in Browser for a service with a port that runs;
@@ -23,8 +29,8 @@ One notification shows while services run: "N services running". A tap opens thi
 ## In a chat
 
 - A step of an agent that starts, stops or restarts a service is a row of its own ("Restarted report"; `serviceStep` in `ToolWords.kt`). The newest such step of each service has buttons under it: Open, Log, and Stop or Start (`ServiceStepActions`).
-- The Servers button of the chat bar lists the ports that the chat names. A server that is no service has **Keep It Running**: it sends the agent the request to make a service of it (`keepRequest`).
-- `mtty-svc` sends `$MTTY_SESSION`: the row and the page of the service name the chat that started it (`Services.startedBy`, in memory only).
+- **Servers** in the menu of a chat lists the ports that the chat names and the services with a port, running first. A tap opens a running server in the browser and starts a stopped service. **More** has Copy Address, and Restart and Stop or Start for a service. A server that is no service has **Keep It Running**: it sends the agent the request to make a service of it (`keepRequest`). **Stop All** shows when 2 or more services run.
+- `mtty-svc` sends `$MTTY_SESSION`: the page of the service names the chat that started it (`Services.startedBy`, in memory only).
 - A service that failed for good posts an alert. "Ask an agent to fix it" (also on its page) opens Home with the request in the message box (`fixRequest`); the user sends it.
 
 ## The file
@@ -65,10 +71,13 @@ Exit code 0 on success, 1 when the app says no, 3 when mttyd does not answer. It
 
 ## Sound
 
-The module Sound (Settings, Advanced, Developer tools, or `mtty-module install sound`) lets programs outside the desktop play sound. The script `mttyd/modules/sound.sh` installs PulseAudio and adds `[service.sound]` to `services.toml`.
-- Programs reach it through `/etc/pulse/client.conf.d/mtty.conf` (the Unix socket `/tmp/mtty-pulse`, no login: other Android apps cannot open it). A program that uses ALSA only is not covered.
-- PulseAudio (`/etc/pulse/mtty.pa`) writes raw PCM into the FIFO `/tmp/mtty-sound`. While the service runs, the app plays that FIFO (`PipeAudio.kt`, started in `App.kt`). An idle sink stops after 1 s, and the audio track of the app stops too.
-- It is a service because libpulse does not start PulseAudio by itself for root.
+Programs in the terminal and your agents play sound on this phone. The sound is a part of mttyd (`mttyd-rs/src/settings/sound.rs`), not an entry of `services.toml`.
+- The app sends `sound-enable` with the state of its switch (`PROTOCOL.md`). On: mttyd runs PulseAudio as its child and starts it again when it dies. Off, or the end of mttyd, ends it.
+- When `pulseaudio` or `pactl` is missing, or `services.toml` still has `[service.sound]`, mttyd runs `mttyd/modules/sound.sh` first (also `mtty-module install sound`). The script installs the packages and removes that block. On Debian and Ubuntu it installs the ALSA plugin and writes `/etc/asound.conf` (only when there is none), so ALSA programs play too.
+- Programs reach PulseAudio through `/etc/pulse/client.conf.d/mtty.conf` (the Unix socket `/tmp/mtty-pulse`, no login: other Android apps cannot open it). mttyd writes this file and `/etc/pulse/mtty.pa`.
+- Two sinks: `held`, a null sink and the default, and `phone`, a pipe sink that writes raw PCM into the FIFO `/tmp/mtty-sound`. The app plays that FIFO (`PipeAudio.kt`). So each new stream is silent from its first sample. An idle sink stops after 1 s.
+- A stream of an agent program itself (`claude`, `agy`, `codex`, `opencode`, `pi`, `omp`, `hermes`, `cursor-agent`, `grok`, `dsh`) moves to `phone` at once. Every other stream, also of a program that an agent started, stays muted until the user unmutes it.
+- The choice of the user holds for that program name in that chat (`MTTY_SESSION`) until mttyd ends.
 - The desktop has its own PulseAudio (`docs/DESKTOP.md`, "Sound"); the two do not share a socket or a FIFO.
 
 ## Logs

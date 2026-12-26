@@ -437,6 +437,7 @@ fn queue_of(t: &str) -> &'static str {
         "workspace-find" => "find",
         "storage-clean" | "storage-delete" => "storage",
         "open" | "cat" | "save" => "files",
+        "sound-enable" | "sound-set" => "sound",
         "rewind-look" | "rewind" => "rewind",
         _ => "chat",
     }

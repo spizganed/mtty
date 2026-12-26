@@ -28,9 +28,9 @@ const CODE_TRIES: u32 = 5;
 const COOKIE_AGE: u64 = 400 * 86400;
 
 /// What a paired PC may ask for. Everything else (keys, accounts, installs, files, services, pairing) stays on the phone.
-const ASKS: [&str; 30] = [
+const ASKS: [&str; 31] = [
     "list", "visible", "new", "follow", "kill", "send", "unqueue", "stop", "answer", "mode", "model", "effort", "commands", "image", "upload", "history",
-    "history-search", "history-peek", "chat-size", "projects", "models", "agents", "subagent", "subagent-stop", "rewind-look", "rewind", "usage-refresh",
+    "history-search", "history-peek", "chat-size", "projects", "models", "agents", "subagent", "subagent-stop", "subagent-say", "rewind-look", "rewind", "usage-refresh",
     "attach", "resize", "scroll-end",
 ];
 

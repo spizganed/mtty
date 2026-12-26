@@ -58,6 +58,7 @@ The build runs on arm64 Linux. `docs/BUILD.md` has the full guide. The short seq
 git clone https://github.com/spizganed/mtty && cd mtty
 bash tools/libghostty/build.sh android      # the terminal core (libmtty-vt.so)
 make -C packages/fastroot install-app       # fastroot libraries
+sh tools/fetch-speech.sh                    # the speech engine of voice mode
 sh tools/fetch-xvfb.sh                      # the X server of the desktop
 sh setup/pack-mttyd.sh                      # builds mttyd (Rust, static) and packs it
 sh gradlew assembleDebug                    # app/build/outputs/apk/debug/mtty-debug.apk

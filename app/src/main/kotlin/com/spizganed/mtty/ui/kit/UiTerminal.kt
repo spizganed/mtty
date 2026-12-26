@@ -105,7 +105,9 @@ internal fun UiSessionTop(
     val p = uiPaletteOf()
     val here = tabs.indexOfFirst { it.name == current }
     fun by(step: Int) { tabs.getOrNull(here + step)?.let { onTab?.invoke(it) } }
-    val switches = onTab != null && tabs.size > 1
+    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
+    val holds = rememberPref(prefs, SwitchWays.HOLD) { SwitchWays.on(it, SwitchWays.HOLD) }
+    val switches = onTab != null && tabs.size > 1 && rememberPref(prefs, SwitchWays.TITLE) { SwitchWays.on(it, SwitchWays.TITLE) }
     val sideMenu = LocalSideMenu.current
     // Ours: the bottom edge of this bar, so the switch reveal leaves it in place (SwitchMemory.keepTop). Only the bar in front writes it.
     val memory = LocalSwitchMemory.current
@@ -115,7 +117,7 @@ internal fun UiSessionTop(
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
     ) {
         val swipe = with(LocalDensity.current) { UiTokens.hit.toPx() }
-        if (sideMenu != null) UiMenuIconButton("Open menu", menuNews(tabs, current), sideMenu::open)
+        if (sideMenu != null) Box(if (holds) Modifier.quickHold(sideMenu) else Modifier) { UiMenuIconButton("Open menu", menuNews(tabs, current), onHold = if (holds) ({ sideMenu.quick = true }) else null, onClick = sideMenu::open) }
         leading()
         Row(
             Modifier.weight(1f).pressScale(UiMotion.PRESS_CARD).heightIn(min = UiTokens.hit).clip(RoundedCornerShape(UiTokens.buttonRadius))

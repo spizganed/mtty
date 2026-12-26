@@ -888,7 +888,6 @@ private fun holdKeysym(k: KeyDef): Int? {
 /** The icon of a module row ([MODULES]). */
 internal fun moduleIcon(m: ModuleDef) = when (m.id) {
     "android-builds" -> androidx.compose.material.icons.Icons.Rounded.Android
-    "sound" -> androidx.compose.material.icons.Icons.Rounded.GraphicEq
     else -> androidx.compose.material.icons.Icons.Rounded.TouchApp
 }
 

@@ -83,10 +83,12 @@ pub fn headless_usage(st: &StreamState) -> Value {
 
 /// A turn with no line from the agent for this long counts as silent.
 pub const STALL_MS: u64 = 20_000;
+/// The same for a message that an agent with no retry reports did not take yet: it can think on before it reads it.
+const UNTAKEN_QUIET_MS: u64 = 120_000;
 
 /// The working row of a chat-only session and a signature that changes when it changes. `retries`: the agent reports its
-/// own failed requests (Claude Code and pi send api_retry); its silence is a long think, so "No answer from the service" is
-/// only for the agents that report none.
+/// own failed requests (Claude Code and pi send api_retry); its silence is a long think. The others (Antigravity) report none, and they think in silence too: the row says how long,
+/// never that a connection is lost. mttyd cannot know that.
 pub fn headless_working(st: &StreamState, now: u64, retries: bool) -> (Value, String) {
     let count = st.retry.as_ref().map(|r| format!("Retry {}{}", r.attempt, r.max.map(|m| format!("/{m}")).unwrap_or_default()));
     let wait = st.retry.as_ref().and_then(|r| r.until).map(|u| ((u as f64 - now as f64) / 1000.0).ceil() as i64).unwrap_or(0);
@@ -96,9 +98,9 @@ pub fn headless_working(st: &StreamState, now: u64, retries: bool) -> (Value, St
     let detail: Option<String> = if st.retry.is_some() {
         Some(if why.is_empty() { count.unwrap_or_default() } else { format!("{}: {why}", count.unwrap_or_default()) })
     } else if untaken > 0 {
-        (untaken >= STALL_MS).then(|| format!("No answer since your message for {} s. If it stays, close the chat and resume it from History", untaken / 1000))
+        (untaken >= if retries { STALL_MS } else { UNTAKEN_QUIET_MS }).then(|| format!("No answer since your message for {} s. If it stays, close the chat and resume it from History", untaken / 1000))
     } else if quiet >= STALL_MS && !retries {
-        Some(format!("No answer from the service for {} s", quiet / 1000))
+        Some(if quiet < 60_000 { format!("Thinking for {} s", quiet / 1000) } else { format!("Thinking for {} min", quiet / 60_000) })
     } else {
         None
     };
@@ -159,11 +161,13 @@ mod tests {
         let now = 5_000_000;
         let base = StreamState { busy: true, since: now - 60_000, ..Default::default() };
         let st = StreamState { last_at: now - STALL_MS - 25_000, ..base.clone() };
-        assert_eq!(headless_working(&st, now, false).0["detail"], "No answer from the service for 45 s");
+        assert_eq!(headless_working(&st, now, false).0["detail"], "Thinking for 45 s");
+        assert_eq!(headless_working(&StreamState { last_at: now - 130_000, ..base.clone() }, now, false).0["detail"], "Thinking for 2 min");
         let st = StreamState { last_at: now - 5_000, ..base.clone() };
         assert_eq!(headless_working(&st, now, false).0["detail"], Value::Null);
         let untaken = StreamState { last_at: now - 600_000, sent_at: now - STALL_MS - 5_000, ..base.clone() };
-        assert!(headless_working(&untaken, now, false).0["detail"].as_str().unwrap().starts_with("No answer since your message for 25 s"));
+        assert!(headless_working(&untaken, now, true).0["detail"].as_str().unwrap().starts_with("No answer since your message for 25 s"));
+        assert_eq!(headless_working(&untaken, now, false).0["detail"], Value::Null, "a silent agent can think on before it reads a message");
         let st = StreamState { sent_at: now - 5_000, ..untaken };
         assert_eq!(headless_working(&st, now, false).0["detail"], Value::Null);
         let mut st = StreamState { last_at: now - 60_000, ..base.clone() };

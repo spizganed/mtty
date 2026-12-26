@@ -53,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -161,47 +162,64 @@ internal fun ServicesScreen(
 /** What a page of the services screen shows: its depth (list 0, a service 1, its setup, edit and log 2), its id and its entry. */
 private data class SvcPage(val depth: Int, val id: String, val entry: SvcEntry?)
 
-/** The list of services, or a note and an Add button while it is empty. */
+/** The list of services in groups by state, or a note and an Add button while it is empty. */
 @Composable
 private fun ServiceList(
     services: Services, list: List<SvcEntry>, states: Map<String, SvcState>, reasons: Map<String, String>, ups: Map<String, String>, tsIp: String?,
     onAdd: () -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit,
     onMenu: (() -> Unit)? = null, bottomBarHeight: Dp = 0.dp,
 ) {
-    val startedBy by services.startedBy.collectAsState()
+    val context = LocalContext.current
     ScreenFrame("Servers", onBack, action = { UiButton("Add", icon = Icons.Rounded.Add, small = true, onClick = onAdd) }, icon = UiIcons.Servers, menu = onMenu) {
-        val running = list.count { (states[it.id] ?: SvcState.Stopped).let { st -> st == SvcState.Running || st == SvcState.Starting } }
+        fun stateOf(s: SvcEntry) = states[s.id] ?: SvcState.Stopped
+        fun isOn(s: SvcEntry) = stateOf(s).let { it == SvcState.Running || it == SvcState.Starting }
+        val broken = list.filter { it.error != null || stateOf(it) == SvcState.Failed }
+        val running = (list - broken.toSet()).filter { isOn(it) }
+        val off = list - broken.toSet() - running.toSet()
+        // The RAM counts every process that runs, also one with an entry error.
+        val live = list.count { isOn(it) }
         var memory by remember { mutableStateOf(0L) }
-        PollWhileResumed(running, everyMs = 5000) { memory = if (running == 0) 0 else withContext(Dispatchers.IO) { services.memoryBytes() } }
+        PollWhileResumed(live, everyMs = 5000) { memory = if (live == 0) 0 else withContext(Dispatchers.IO) { services.memoryBytes() } }
+        // One row of any group. The key keeps the state of a switch with its service when rows move.
+        fun UiGroupScope.service(sv: SvcEntry, detail: String?, red: Boolean = false, lines: Int = 1, open: Boolean = false) = row {
+            key(sv.id) {
+                UiRow(
+                    sv.label, detail, copy = false, detailLines = lines,
+                    detailColor = if (red) MaterialTheme.colorScheme.error else null,
+                    leading = { ServiceMark(sv, stateOf(sv)) },
+                    trailing = {
+                        if (open && sv.port != null) UiIconButton(Icons.Rounded.OpenInBrowser, "Open ${sv.label}", { openLink(context, "http://127.0.0.1:${sv.port}/") })
+                        Box(Modifier.semantics { contentDescription = sv.label }) { UiSwitch(isOn(sv), enabled = sv.error == null) { if (it) services.start(sv.id) else services.stop(sv.id) } }
+                    },
+                ) { onOpen(sv.id) }
+            }
+        }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = uiFoot() + bottomBarHeight)) {
             androidx.compose.animation.Crossfade(list.isEmpty(), animationSpec = UiMotion.fade(), label = "services-empty") { empty ->
             if (empty) Column {
                 UiNote("Nothing here yet. A server is a program that keeps running: a website, a bot, a sync tool. It runs while the app runs, also with the screen off. You can ask an agent to set one up.")
                 UiGroup { row { UiActionRow("Add a Server", icon = Icons.Rounded.Add, onClick = onAdd) } }
-            } else UiGroup(
-                header = "$running of ${list.size} running",
-                footer = (if (memory > 0) "They use about ${bytesText(memory)} of RAM. " else "") + "Tap one for its log, address and settings.",
-            ) {
-                list.forEach { sv ->
-                    row {
-                        val st = states[sv.id] ?: SvcState.Stopped
-                        val on = st == SvcState.Running || st == SvcState.Starting
-                        val problem = sv.error ?: reasons[sv.id] ?: if (st == SvcState.Failed) "It stopped with an error. Tap for the log." else null
-                        // One line under the name: a problem, what runs, or what the service is for.
-                        val detail = problem ?: when {
-                            st == SvcState.Starting -> "Starting"
-                            on -> listOfNotNull(
-                                ups[sv.id]?.let { "Up $it" }, sv.port?.let { "Port $it" }, if (sv.id == "tailscale") tsIp else null, startedBy[sv.id]?.let { "by \u201c$it\u201d" },
-                            ).joinToString(" · ").ifEmpty { "Running" }
-                            sv.id == "tailscale" -> TUNNEL_WHAT
-                            else -> "Off"
-                        }
-                        UiRow(
-                            sv.label, detail, copy = false, detailLines = if (problem != null) 2 else 1,
-                            detailColor = if (st == SvcState.Failed || sv.error != null) MaterialTheme.colorScheme.error else null,
-                            leading = { ServiceMark(sv, st) },
-                            trailing = { Box(Modifier.semantics { contentDescription = sv.label }) { UiSwitch(on, enabled = sv.error == null) { if (it) services.start(sv.id) else services.stop(sv.id) } } },
-                        ) { onOpen(sv.id) }
+            } else Column {
+                if (broken.isNotEmpty()) UiGroup(header = "Needs a look") {
+                    broken.forEach { sv -> service(sv, sv.error ?: reasons[sv.id] ?: "It stopped with an error. Tap for the log.", red = true, lines = 2) }
+                }
+                if (running.isNotEmpty()) UiGroup(
+                    header = "Running · ${running.size}",
+                    footer = (if (memory > 0) "They use about ${bytesText(memory)} of RAM. " else "") + "Tap one for its log, address and settings.",
+                ) {
+                    running.forEach { sv ->
+                        // A reason here says why it starts again.
+                        val reason = reasons[sv.id]
+                        val facts = if (stateOf(sv) == SvcState.Starting) "Starting" else listOfNotNull(
+                            sv.port?.let { "Port $it" }, ups[sv.id]?.let { "up $it" }, if (sv.id == "tailscale") tsIp else null,
+                        ).joinToString(" · ").replaceFirstChar { it.uppercaseChar() }.ifEmpty { "Running" }
+                        service(sv, reason ?: facts, lines = if (reason != null) 2 else 1, open = true)
+                    }
+                }
+                if (off.isNotEmpty()) UiGroup(header = "Off") {
+                    off.forEach { sv ->
+                        val reason = reasons[sv.id]
+                        service(sv, reason ?: if (sv.id == "tailscale") TUNNEL_WHAT else null, lines = 2)
                     }
                 }
             }

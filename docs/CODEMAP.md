@@ -60,7 +60,7 @@ Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest live
 - **`backup/`**:
   - `Backup.kt`, `CloudBackup.kt`, `SmallBackup.kt`.
 - **`platform/`**:
-  - `ChildLimit.kt` (phantom process killer), `Crashes.kt`, `FrameRate.kt`, `Links.kt` (`openLink`, `openSystemPage`), `Logs.kt` (writes and rotates `files/logs/*.log`), `LowMemory.kt`, `NetworkState.kt` (online or not), `SerialQueue.kt`, `Owners.kt` (fastroot file owners), `Perf.kt` (redraw counts in Dev build), `PipeAudio.kt` (plays the PulseAudio pipe of the desktop and the module Sound), `Voice.kt` (`Dictation`).
+  - `ChildLimit.kt` (phantom process killer), `Crashes.kt`, `FrameRate.kt`, `Links.kt` (`openLink`, `openSystemPage`), `Logs.kt` (writes and rotates `files/logs/*.log`), `LowMemory.kt`, `NetworkState.kt` (online or not), `SerialQueue.kt`, `Owners.kt` (fastroot file owners), `Perf.kt` (redraw counts in Dev build), `PipeAudio.kt` (plays the PulseAudio pipe of the desktop and of `LinuxSound.kt`, through `Limiter`), `Voice.kt` (`Dictation`), `VoiceMode.kt`, `Ears.kt` (`TurnCutter`, `Moonshine`), `SpeechModel.kt`.
 
 ## mttyd (`mttyd-rs/`, Rust)
 

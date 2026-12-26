@@ -558,6 +558,12 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     fun askSubagent(tool: String, session: String? = wanted.value) = send("subagent", "tool" to tool, "session" to session?.takeIf { it.isNotEmpty() })
     /** Stops a running cross-harness delegate by id. */
     fun stopSubagent(id: String) = send("subagent-stop", "id" to id)
+
+    /** Types to a helper that works. A delegate gets it at once. A subagent of Claude Code itself gets it from the main agent. */
+    fun sayToHelper(delegate: String?, title: String, text: String) {
+        if (delegate != null) send("subagent-say", "id" to delegate, "text" to text)
+        else sendMessage("Pass this on to your running subagent \"$title\" now, with SendMessage, word for word: $text", emptyList(), "To the helper “$title”: $text")
+    }
     /** Sets the auto-deny timeout for waiting subagent permission prompts (0 = off). */
     fun setSubagentTimeout(minutes: Int) { send("set-subagent-timeout", "minutes" to minutes) }
     // Until mttyd sends its list.
@@ -694,6 +700,8 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
 
     /** The calls of `mtty-api` (see [ApiCommand]): the command, its text, who asks and the chat of the caller (blank: none) in, the answer out. Set by the app. */
     var onApi: ((String, String, String, String) -> JSONObject)? = null
+    /** The state of the sound of the Linux system (LinuxSound). */
+    var onSound: ((JSONObject) -> Unit)? = null
 
     /** Answers a call of the CLI (mtty-api). Runs in [apiLane]: the clipboard waits for the main thread. */
     private fun api(m: JSONObject) {
@@ -1130,6 +1138,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                     )
                 }
             }
+            "sound" -> onSound?.invoke(m)
             "history" -> history.value = (decoded as? DecodedPayload.History)?.list ?: decodeHistory(m)
             "schedules" -> Schedules.list.value = Schedule.list(m.getJSONArray("list"))
             "usage-all" -> {

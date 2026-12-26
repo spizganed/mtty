@@ -110,6 +110,13 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
             }
             Ok(true)
         }
+        // The user types to a helper that works.
+        "subagent-say" => {
+            let target = m.get("session").and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from).or_else(|| l.session.clone()).unwrap_or_default();
+            let text = |k: &str| m.get(k).and_then(Value::as_str).unwrap_or("");
+            engine::say_to_delegate(&target, text("id"), text("text"), &engine::delegates_dir()).map_err(|e| anyhow::anyhow!(e))?;
+            Ok(true)
+        }
         "delegate-notify" => {
             let event = m.get("event").and_then(Value::as_str).unwrap_or("").to_string();
             let id = m.get("id").and_then(Value::as_str).unwrap_or("").to_string();

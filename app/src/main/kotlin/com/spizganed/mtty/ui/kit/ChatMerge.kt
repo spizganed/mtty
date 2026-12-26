@@ -35,7 +35,7 @@ private fun JSONObject.ts() = optLong("ts").takeIf { it > 0 }
 
 /** Decodes one item. Null for a kind this app does not know. A missing field throws, as the merge did before. */
 internal fun chatEntry(o: JSONObject): ChatEntry? = when (o.getString("kind")) {
-    "user" -> ChatEntry.User(ChatItem.User(o.getString("id"), o.getString("text"), o.ts()), o.text("cid"))
+    "user" -> helperNote(o.getString("id"), o.getString("text"), o.ts())?.let { ChatEntry.Notice(it) } ?: ChatEntry.User(ChatItem.User(o.getString("id"), withoutVoiceNote(o.getString("text")), o.ts()), o.text("cid"))
     "text" -> ChatEntry.Text(o.getString("id"), o.getString("text"), o.ts(), o.optJSONObject("pics")?.let { p -> p.keys().asSequence().associateWith { p.getString(it) } }.orEmpty())
     "thinking" -> ChatEntry.Think(ChatItem.Thinking(o.getString("id"), o.getString("text"), o.ts()))
     "notice" -> ChatEntry.Notice(ChatItem.Notice(
@@ -112,7 +112,8 @@ internal class ChatMerger(
             is ChatEntry.User -> user(e.item, e.cid, reset)
             is ChatEntry.Text -> text(e.id, e.text, e.ts, e.pics)
             is ChatEntry.Think -> think(e.item)
-            is ChatEntry.Notice -> if (e.item.id !in ids) appendBeforePending(e.item)
+            // Claude Code writes the end of a task twice (in its queue and as a message): one line is enough.
+            is ChatEntry.Notice -> if (e.item.id !in ids && items.takeLast(NOTICE_LOOKBACK).none { it is ChatItem.Notice && e.item.task && it.tool != null && it.tool == e.item.tool && it.text == e.item.text && it.event == e.item.event && e.item.status != null }) appendBeforePending(e.item)
             is ChatEntry.Failure -> {
                 // The same error with new words ("Resets in 31m"): a second row with its id crashes the list.
                 val at = find(ChatItem.Failure::class.java, e.item.id)
@@ -360,4 +361,28 @@ internal class ChatMerger(
             }
         }
     }
+}
+
+/** The rows in which the second copy of a notice comes. */
+private const val NOTICE_LOOKBACK = 6
+
+/** How a message of voice mode starts: a note to the agent on one line, which the chat does not show ([com.spizganed.mtty.platform.VoiceMode]). */
+internal const val VOICE_NOTE = "[Voice mode: "
+internal fun withoutVoiceNote(text: String) = if (text.startsWith(VOICE_NOTE)) text.substringAfter("]\n", text) else text
+
+/** "[mtty-delegate del-1 opencode 'Say hi'] finished: ok after 4s", under a line that says that mttyd wrote it (mttyd, `format_bg_completion_note`). */
+private val HELPER_NOTE = Regex("""^\[Automated event from mtty-delegate[^\n]*\n\[mtty-delegate (\S+) (\S+) '(.*?)'] (finished|waiting)(?:: (\w+))?(?: after (\S+(?: \S+)?))?""")
+
+/** The note of mttyd that a helper ended or waits: a quiet line, not a message of the user. Null: any other text. */
+internal fun helperNote(id: String, text: String, ts: Long?): ChatItem.Notice? {
+    val m = HELPER_NOTE.find(text) ?: return null
+    val (_, agent, role, event, state, time) = m.destructured
+    val who = "${harnessLabel(agent)} helper" + if (role.isBlank()) "" else " “$role”"
+    val words = when {
+        event == "waiting" -> "$who waits for a permission"
+        state == "ok" -> "$who is done" + if (time.isBlank()) "" else " after $time"
+        state == "stopped" -> "$who was stopped"
+        else -> "$who failed"
+    }
+    return ChatItem.Notice(id, words, ts, task = true, status = if (event == "waiting") null else if (state == "ok") "completed" else if (state == "stopped") "stopped" else "failed")
 }

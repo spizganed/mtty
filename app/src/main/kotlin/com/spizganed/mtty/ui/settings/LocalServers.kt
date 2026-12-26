@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.automirrored.rounded.Article
@@ -41,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -186,8 +188,10 @@ fun rememberLocalServers(items: List<ChatItem>): List<LocalServerEntry> {
     }
 }
 
-/** Every local server of the chat: status dot, name, address and the actions. Same glass alert as the subagents list. */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Every local server of the chat, running first: one row each. A tap opens a running server and starts a stopped one.
+ * The More menu has the other actions.
+ */
 @Composable
 fun LocalServersDialog(servers: List<LocalServerEntry>, onKeep: (LocalServerEntry) -> Unit, onClose: () -> Unit) {
     val p = uiPaletteOf()
@@ -199,29 +203,32 @@ fun LocalServersDialog(servers: List<LocalServerEntry>, onKeep: (LocalServerEntr
         onDismiss = onClose, title = { Text(if (servers.size == 1) "1 Local Server" else "${servers.size} Local Servers") },
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
-                servers.forEach { s ->
-                    Column {
+                servers.sortedByDescending { it.running }.forEach { s ->
+                    // The key keeps an open menu with its server when the order changes.
+                    key(s.port) {
+                        var menu by remember { mutableStateOf(false) }
+                        val id = s.serviceId
                         UiRow(
-                            s.label, detail = "127.0.0.1:${s.port}" + if (s.running) "" else " · Stopped", copy = false,
+                            s.label, detail = if (s.running) "127.0.0.1:${s.port}" else "Stopped", copy = false,
                             leading = { Box(Modifier.size(10.dp).background(if (s.running) p.green else p.secondary, CircleShape)) },
-                        )
-                        FlowRow(
-                            Modifier.padding(start = UiTokens.margin), horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
-                        ) {
-                            if (s.running) UiButton("Open", icon = Icons.Rounded.OpenInBrowser, small = true) { openLink(context, s.url) }
-                            UiButton("Copy URL", icon = Icons.Rounded.ContentCopy, small = true) {
-                                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("url", s.url))
-                            }
-                            val id = s.serviceId
-                            // A server that the agent started by hand ends with its command: the agent makes a service of it.
-                            if (id == null) UiButton("Keep It Running", icon = Icons.Rounded.PushPin, small = true) { onKeep(s); onClose() }
-                            else {
-                                if (s.running) {
-                                    UiButton("Restart", icon = Icons.Rounded.Refresh, small = true) { services.restart(id) }
-                                    UiButton("Stop", icon = Icons.Rounded.Stop, small = true, destructive = true) { services.stop(id) }
-                                } else UiButton("Start", icon = Icons.Rounded.PlayArrow, small = true) { services.start(id) }
-                            }
-                        }
+                            trailing = {
+                                Box {
+                                    UiIconButton(Icons.Rounded.MoreVert, "More for ${s.label}", { menu = true })
+                                    UiDropdownMenu(menu, { menu = false }) {
+                                        UiMenuItem("Copy Address", Icons.Rounded.ContentCopy) {
+                                            menu = false
+                                            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("url", s.url))
+                                        }
+                                        // A server that the agent started by hand ends with its command: the agent makes a service of it.
+                                        if (id == null) UiMenuItem("Keep It Running", Icons.Rounded.PushPin) { menu = false; onKeep(s); onClose() }
+                                        else if (s.running) {
+                                            UiMenuItem("Restart", Icons.Rounded.Refresh) { menu = false; services.restart(id) }
+                                            UiMenuItem("Stop", Icons.Rounded.Stop, destructive = true) { menu = false; services.stop(id) }
+                                        } else UiMenuItem("Start", Icons.Rounded.PlayArrow) { menu = false; services.start(id) }
+                                    }
+                                }
+                            },
+                        ) { if (s.running) openLink(context, s.url) else if (id != null) services.start(id) }
                     }
                 }
             }

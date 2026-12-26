@@ -1,7 +1,7 @@
 mtty ships code of these projects. Each block names the projects, then the licence text.
 
 ============================================================
-AndroidX and Jetpack Compose (The Android Open Source Project), Compose Multiplatform, Kotlin and kotlinx (JetBrains), Material Icons (Google), Guava ListenableFuture (Google), Haze (Chris Banes), OkHttp and Okio (Square), Highlights (SnipMeDev), multiplatform-markdown-renderer (Mike Penz), mtty-term and fastroot (spizganed), atomic-waker (Rust), autocfg (Rust), base64 (Rust), bitflags (Rust), block-buffer (Rust), cc (Rust), cfg-if (Rust), cpufeatures (Rust), crypto-common (Rust), digest (Rust), displaydoc (Rust), document-features (Rust), equivalent (Rust), errno (Rust), find-msvc-tools (Rust), flate2 (Rust), form_urlencoded (Rust), hashbrown (Rust), hashlink (Rust), httparse (Rust), httpdate (Rust), idna (Rust), idna_adapter (Rust), indexmap (Rust), log (Rust), mime (Rust), num-traits (Rust), once_cell (Rust), percent-encoding (Rust), pkg-config (Rust), regex (Rust), regex-automata (Rust), regex-syntax (Rust), rustls (Rust), sha1 (Rust), sha2 (Rust), signal-hook-registry (Rust), smallvec (Rust), socket2 (Rust), stable_deref_trait (Rust), tungstenite (Rust), ureq (Rust), ureq-proto (Rust), url (Rust), utf8_iter (Rust), utf_types (Rust), vcpkg (Rust), version_check (Rust), zeroize (Rust)
+AndroidX and Jetpack Compose (The Android Open Source Project), Compose Multiplatform, Kotlin and kotlinx (JetBrains), Material Icons (Google), Guava ListenableFuture (Google), Haze (Chris Banes), OkHttp and Okio (Square), sherpa-onnx (k2-fsa), Highlights (SnipMeDev), multiplatform-markdown-renderer (Mike Penz), mtty-term and fastroot (spizganed), atomic-waker (Rust), autocfg (Rust), base64 (Rust), bitflags (Rust), block-buffer (Rust), cc (Rust), cfg-if (Rust), cpufeatures (Rust), crypto-common (Rust), digest (Rust), displaydoc (Rust), document-features (Rust), equivalent (Rust), errno (Rust), find-msvc-tools (Rust), flate2 (Rust), form_urlencoded (Rust), hashbrown (Rust), hashlink (Rust), httparse (Rust), httpdate (Rust), idna (Rust), idna_adapter (Rust), indexmap (Rust), log (Rust), mime (Rust), num-traits (Rust), once_cell (Rust), percent-encoding (Rust), pkg-config (Rust), regex (Rust), regex-automata (Rust), regex-syntax (Rust), rustls (Rust), sha1 (Rust), sha2 (Rust), signal-hook-registry (Rust), smallvec (Rust), socket2 (Rust), stable_deref_trait (Rust), tungstenite (Rust), ureq (Rust), ureq-proto (Rust), url (Rust), utf8_iter (Rust), utf_types (Rust), vcpkg (Rust), version_check (Rust), zeroize (Rust)
 ============================================================
 
 Apache License
@@ -205,6 +205,34 @@ Apache License
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+============================================================
+ONNX Runtime (Microsoft), Silero VAD (Silero Team), Moonshine (Moonshine AI)
+============================================================
+
+MIT License
+
+Copyright (c) Microsoft Corporation
+Copyright (c) 2020-present Silero Team
+Copyright (c) 2025 Useful Sensors, Inc. (dba Moonshine AI)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ============================================================
 Lobe Icons (LobeHub)

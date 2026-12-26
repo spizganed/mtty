@@ -39,6 +39,7 @@ class App : Application() {
     /** The sessions with a reply not seen yet (the menu button and the menu drawer show them). */
     val unread = Unread()
     /** The pinned chats of the menu drawer. */
+    val sound by lazy { com.spizganed.mtty.platform.LinuxSound(this) }
     val pins by lazy { Pins(getSharedPreferences("mtty", MODE_PRIVATE)) }
 
     /** A link of its own to mttyd. A bubble follows one session; the shared link follows the one in the app. */
@@ -198,15 +199,7 @@ class App : Application() {
         // The services of services.toml: the file is watched, and the entries that ask for it start now.
         network.install()
         scope.launch(kotlinx.coroutines.Dispatchers.IO) { awake.first { it }; services.watch() }
-        // The module Sound: while its service runs, the app plays its pipe.
-        scope.launch {
-            services.states.map { it["sound"] == SvcState.Running }.distinctUntilChanged().collectLatest { on ->
-                if (!on) return@collectLatest
-                val audio = PipeAudio(java.io.File(userland.root(userland.installed.value ?: return@collectLatest), "tmp/mtty-sound"))
-                audio.start()
-                try { kotlinx.coroutines.awaitCancellation() } finally { audio.stop() }
-            }
-        }
+        sound.install()
         mttyd.onServices = { cmd, id, lines, chat -> services.handle(cmd, id, lines, chat) }
         mttyd.onKill = { Notify.closeBubble(this, it) }
         ChatNames.load(getSharedPreferences("mtty", MODE_PRIVATE))

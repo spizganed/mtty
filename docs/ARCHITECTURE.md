@@ -126,9 +126,17 @@ Output and keys travel as binary frames. `Term.kt` feeds the bytes to `TermCore`
 The first limit shows as a big ring with its forecast, the others as small rings (`UsageRings`), or all as a list with bars (`UsageLook.bars`). Edit in the header turns on Customize: the rows jiggle, a drag (or the TalkBack actions Move up and Move down) moves one (`UsageOrder`), the eye hides one, and switches hide the sections of the history (`UsageLook.hidden`, `USAGE_PARTS`). The first limit that is not hidden shows on the usage button (`UiUsageButton`, a ring); "Number in the usage button" (`UsageClockPct`, pref `usage_clock_pct`) puts its percent inside. Over a chat the usage is a sheet (`UiSheet`), so the chat stays under it. The terminal bar and the drawer Usage tile (`SessionNav.usage`, `SessionSheets`) open it as a page (`UsageScreen`).
 Cold prompt cache: a send that re-sends at least `BIG_CHAT_TOKENS` of context to an expired cache asks first (`ColdCacheDialog`, "This chat went idle": Go On Here or Start a New Chat). Two places ask: a wake of a sleeping chat (`chat-size`, the chat last written more than `PROMPT_CACHE_MS` ago, in `UiShell`) and a send in an open chat whose `usage.cache` expired (`coldCacheTokens`, the `beforeSend` hook of `UiComposer`). Go On Here holds for that cache expiry.
 
-### Dictation
+### Voice
 
-`Dictation` in `Voice.kt` uses the speech service of the phone (`SpeechRecognizer`); mttyd has no speech recognizer. The microphone button of the message box starts it (Settings, Look turns the button off).
+All speech stays on the phone. The parts are in `platform/` of the app; mttyd only carries the messages.
+- **Speech model** (`SpeechModel.kt`): Moonshine Base for English, 141 MB, from Hugging Face, each file with its SHA-256. The first use of voice mode asks; Settings, Look removes it. The engine is sherpa-onnx (`app/libs/sherpa-onnx.aar`, `tools/fetch-speech.sh`).
+- **Ears** (`Ears.kt`): one open microphone with the echo canceller of Android, a voice detector (Silero) and the model. `TurnCutter` finds the start and the end of a turn: 0.6 s of silence after a whole sentence, 1.3 s else. The model reads the growing turn again after each 0.4 s, so the words show live; the last read is the message.
+- **Voice mode** (`VoiceMode.kt`, the panel in `VoicePanel.kt`): it takes the place of the message box. A turn goes to the agent as a normal message with a note on its first line (`VOICE_NOTE`; the chat hides it). Each reply is spoken while it streams (`DooshaStreamPlayer`). Talking over the voice stops it. It works for every agent. Another chat on screen ends it.
+- **Dictation** (`Voice.kt`): the microphone button types what the user says, with the speech model when it is there, else with the speech service of the phone (`SpeechRecognizer`).
+
+### Sound of the Linux system
+
+`LinuxSound.kt` holds the switch (Settings, Look) and the streams that mttyd reports (`docs/SERVICES.md`, "Sound"). `SoundBar` asks in the chat for a muted program. Everything that plays, also the desktop, goes through `Limiter` in `PipeAudio.kt`: no sample passes a third of full scale. It is in the app, so no program can turn it off.
 
 ### mtty-api
 

@@ -126,6 +126,7 @@ jobs:
           chmod 755 app/src/main/jniLibs/arm64-v8a/libmtty-vt.so
           chmod 755 _native/mttyd-rs/target/aarch64-unknown-linux-musl/release/mttyd
           sh tools/fetch-xvfb.sh
+          sh tools/fetch-speech.sh
           make -C packages/fastroot install-app
           MTTYD_BIN="$PWD/_native/mttyd-rs/target/aarch64-unknown-linux-musl/release/mttyd" sh setup/pack-mttyd.sh
 

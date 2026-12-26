@@ -56,7 +56,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Swipe
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
@@ -64,6 +68,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -212,6 +217,16 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
             }
         }
     }
+    UiGroup(header = "Change chats", footer = "The side menu always works. Try these and keep what fits you.") {
+        @Composable
+        fun way(key: String, title: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+            var on by remember { mutableStateOf(SwitchWays.on(prefs, key)) }
+            UiToggleRow(title, detail, on, icon = icon) { on = it; prefs.edit().putBoolean(key, it).apply() }
+        }
+        row { way(SwitchWays.HOLD, "Hold the menu button", "Hold it, slide to a chat, let go.", Icons.Rounded.TouchApp) }
+        row { way(SwitchWays.TITLE, "Swipe the title", "Left or right goes to the next chat.", Icons.Rounded.Swipe) }
+        row { way(SwitchWays.STRIP, "Chats over the message box", "A face for each open chat. One tap.", UiIcons.Chats) }
+    }
     UiGroup(header = "Chat", footer = "Compact tool steps show a run of tool calls as one line. A tap opens it.") {
         row { UiChoiceRow("Chat text", Icons.Rounded.FormatSize, ChatText.entries.map { it.label }, AppTheme.chatText.label) { l -> ChatText.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatText) } }
         row { UiChoiceRow("Chat font", Icons.Rounded.FontDownload, ChatStyle.entries.map { it.label }, AppTheme.chatStyle.label) { l -> ChatStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatStyle) } }
@@ -242,7 +257,27 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
         }
         row {
             var mic by remember { mutableStateOf(prefs.getBoolean(LaunchPrefs.VOICE, true)) }
-            UiToggleRow("Microphone button", "Types what you say, with the speech service of the phone.", mic, icon = Icons.Rounded.Mic) { mic = it; prefs.edit().putBoolean(LaunchPrefs.VOICE, it).apply() }
+            UiToggleRow("Voice buttons", "The microphone types what you say. The wave starts voice mode.", mic, icon = Icons.Rounded.Mic) { mic = it; prefs.edit().putBoolean(LaunchPrefs.VOICE, it).apply() }
+        }
+        row {
+            val sound = (context.applicationContext as App).sound
+            val on by sound.enabled.collectAsState()
+            val now by sound.state.collectAsState()
+            UiToggleRow(
+                "Linux sound",
+                when { on && now.state == "installing" -> "Installing the sound system"; on && now.state == "failed" -> now.error ?: "The sound system does not start"; else -> "Your agents can play sound. Other programs start muted, and their chat asks. Loud sound is always turned down." },
+                on, icon = Icons.AutoMirrored.Rounded.VolumeUp,
+            ) { sound.enable(it) }
+        }
+        row {
+            val model by com.spizganed.mtty.platform.SpeechModel.state.collectAsState()
+            LaunchedEffect(Unit) { com.spizganed.mtty.platform.SpeechModel.look(context) }
+            val app = context.applicationContext as App
+            when (val m = model) {
+                is com.spizganed.mtty.platform.SpeechModel.State.Ready -> UiRow("Speech model", "Moonshine, English, on the phone. ${com.spizganed.mtty.platform.SpeechModel.megabytes} MB. Tap to remove it.", icon = Icons.Rounded.GraphicEq, copy = false) { com.spizganed.mtty.platform.SpeechModel.remove(context) }
+                is com.spizganed.mtty.platform.SpeechModel.State.Loading -> UiRow("Speech model", "Downloading, ${(m.part * 100).toInt()} %", icon = Icons.Rounded.GraphicEq, copy = false)
+                else -> UiRow("Download the speech model", "Moonshine, English, on the phone. ${com.spizganed.mtty.platform.SpeechModel.megabytes} MB. Without it the microphone uses the speech service of the phone.", icon = Icons.Rounded.GraphicEq, copy = false) { com.spizganed.mtty.platform.SpeechModel.download(app) }
+            }
         }
         row {
             val userland = (context.applicationContext as App).userland

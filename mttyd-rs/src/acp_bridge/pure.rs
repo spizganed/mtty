@@ -94,6 +94,19 @@ pub fn tool_of(call: &Value) -> ToolUse {
             tu("BashOutput", json!({ "bash_id": if id.is_empty() { "all".to_string() } else { id } }))
         };
     }
+    // Antigravity sends its web search with the kind of a file search.
+    if is_agy_tool(call, "search_web") || (kind == "search" && truthy(&raw["query"]) && title.to_lowercase().contains("web")) {
+        return tu("WebSearch", json!({ "query": raw["query"] }));
+    }
+    if is_agy_tool(call, "send_message") {
+        return tu("SendMessage", json!({ "to": raw["Recipient"], "message": raw["Message"] }));
+    }
+    if is_agy_tool(call, "define_subagent") {
+        return tu("Set up a helper", json!({ "description": raw["Name"], "prompt": raw["Description"] }));
+    }
+    if is_agy_tool(call, "manage_subagents") {
+        return tu("Look at the helpers", json!({ "description": raw["Action"] }));
+    }
     if kind == "execute" {
         let background = bg_task(call).is_some();
         let command = or(or(or(&raw["CommandLine"], &raw["command"]), &call["title"]), &Value::Null);
@@ -194,6 +207,19 @@ pub fn answer_text(questions: &Value, answers: &Value) -> String {
 /// The ACP call is the Antigravity tool `name` (the name of its own transcript, or the title "Run <name>").
 pub fn is_agy_tool(call: &Value, name: &str) -> bool {
     call["name"] == name || starts_word(&title_of(call), &format!("Run {name}"))
+}
+
+/// The checklist of Antigravity (`update_steps`), as the entries of an ACP plan. None: another call, or its input did not come yet.
+pub fn agy_steps(call: &Value) -> Option<Value> {
+    let steps = raw_of(call)["steps"].as_array().filter(|_| is_agy_tool(call, "update_steps"))?;
+    let state = |s: &str| match s {
+        "done" | "complete" | "completed" => "completed",
+        "in_progress" | "running" | "active" => "in_progress",
+        // The card knows no such state: the step is over, and the chat says why.
+        "failed" | "skipped" => "completed",
+        _ => "pending",
+    };
+    Some(steps.iter().map(|s| json!({ "content": jstr0(&s["title"]), "status": state(&jstr0(&s["status"])) })).collect())
 }
 
 /// The ACP tool call starts an Antigravity subagent.

@@ -16,6 +16,7 @@ quiet node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js
 cargo build -q --manifest-path mttyd-rs/Cargo.toml
 quiet env MTTYD_BIN="$PWD/mttyd-rs/target/debug/mttyd" node packages/agentADB/mtty/tests/run.mjs
 sh tools/fetch-xvfb.sh
+sh tools/fetch-speech.sh
 make -C packages/fastroot install-app
 sh setup/pack-mttyd.sh
 sh gradlew -q :app:testDebugUnitTest :term:testDebugUnitTest

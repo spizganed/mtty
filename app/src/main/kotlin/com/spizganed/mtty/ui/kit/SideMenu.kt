@@ -71,9 +71,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import com.spizganed.mtty.App
 import com.spizganed.mtty.LogoHead
+import com.spizganed.mtty.folderName
 import com.spizganed.mtty.daemon.Session
 import com.spizganed.mtty.ui.settings.*
 import kotlinx.coroutines.CoroutineScope
@@ -122,6 +127,13 @@ internal class SideMenu(private val scope: CoroutineScope) {
         move?.cancel()
         move = scope.launch { animate(fraction, if (open) 1f else 0f, velocity, spec) { v, _ -> fraction = v.coerceIn(0f, 1f) } }
     }
+
+    /** The quick list under the menu button (hold it): open or not, and the row under the finger. */
+    var quick by mutableStateOf(false)
+    var under by mutableStateOf<Int?>(null)
+
+    var quickRow: (Float) -> Int? = { null }
+    var onQuickEnd: (Int) -> Unit = {}
 
     fun drag(to: Float) { move?.cancel(); fraction = to.coerceIn(0f, 1f) }
 }
@@ -177,6 +189,7 @@ internal fun SideMenuHost(
             }
             BackHandler(menu.isOpen) { menu.close() }
         }
+        if (menu.quick) QuickList(menu, nav, sessions, current, onTab)
     }
 }
 
@@ -228,6 +241,109 @@ private fun Modifier.menuSwipe(menu: SideMenu, enabled: Boolean): Modifier {
                 val open = if (wasOpen) -dx < panel * MENU_CLOSE_SHARE && v > -fling else dx >= far && v > -fling || dx >= far / 2 && v >= fling
                 menu.go(open, v / panel)
             }
+        }
+    }
+}
+
+/** Ours: the rows of the quick list at the most, without New Chat. */
+private const val QUICK_ROWS = 6
+
+/** The chats of the quick list: the ones that need you first, not the one on screen. */
+@Composable
+private fun quickChats(sessions: List<Session>, current: String?): List<Session> = activeOrder(sessions.filter { it.name != current }, unreadSessions()).take(QUICK_ROWS)
+
+/**
+ * The open chats under the menu button, while it is held: slide to one and let go. Let go on the button, and the list stays for a tap.
+ */
+@Composable
+private fun QuickList(menu: SideMenu, nav: SessionNav, sessions: List<Session>, current: String?, onTab: (Session) -> Unit) {
+    val p = uiPaletteOf()
+    val view = LocalView.current
+    val chats = quickChats(sessions, current)
+    val unread = unreadSessions()
+    fun go(i: Int) { menu.quick = false; menu.under = null; chats.getOrNull(i)?.let(onTab) ?: nav.newChat(null) }
+    val pick by rememberUpdatedState(::go)
+    LaunchedEffect(menu) { menu.onQuickEnd = { i -> pick(i) } }
+    LaunchedEffect(menu.under) { if (menu.under != null) Haptic.threshold(view) }
+    BackHandler { menu.quick = false; menu.under = null }
+    val grow = remember { androidx.compose.animation.core.Animatable(0f) }
+    val spec = UiMotion.drawerClose<Float>()
+    LaunchedEffect(Unit) { grow.animateTo(1f, spec) }
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = grow.value * PAGE_DIM }.background(androidx.compose.ui.graphics.Color.Black)
+        .clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { menu.quick = false; menu.under = null }.semantics { contentDescription = "Close the list" })
+    Column(
+        Modifier.statusBarsPadding().padding(start = UiTokens.margin, top = MENU_TOP + UiTokens.hit).width(QUICK_WIDTH)
+            .graphicsLayer { alpha = grow.value; scaleX = 0.8f + 0.2f * grow.value; scaleY = scaleX; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f) }
+            .clip(RoundedCornerShape(UiTokens.groupRadius)).background(p.menu).border(UiTokens.sheetBorderWidth, p.edge, RoundedCornerShape(UiTokens.groupRadius)),
+    ) {
+        for (i in 0..chats.size) {
+            val s = chats.getOrNull(i)
+            val on = menu.under == i
+            Row(
+                Modifier.fillMaxWidth().height(QUICK_ROW).background(if (on) p.bubble else androidx.compose.ui.graphics.Color.Transparent)
+                    .clickable(role = Role.Button) { go(i) }.padding(horizontal = Space.md),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md),
+            ) {
+                val ink = if (on) p.accentText else p.label
+                if (s != null) {
+                    val status = chatStatus(s, s.name in unread)
+                    ChatFace(s.window, s.path.takeIf { s.window != SHELL }, status, size = UiTokens.composerButton)
+                    Column {
+                        Text(s.title.ifBlank { if (s.window == SHELL) s.name else "New chat" }, style = UiTokens.subhead, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(listOfNotNull(statusWords(s, status), folderName(s.path)).joinToString(" · "), style = UiTokens.caption1, color = if (status == ChatStatus.Idle) p.secondary else statusColor(status), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                } else {
+                    Box(Modifier.size(UiTokens.composerButton), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, null, Modifier.size(UiTokens.barIcon), tint = p.accentText) }
+                    Text("New Chat", style = UiTokens.subhead, color = p.accentText)
+                }
+            }
+        }
+    }
+    val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { QUICK_ROW.toPx() }
+    LaunchedEffect(menu, chats.size, rowPx) { menu.quickRow = { y -> if (y < 0) null else (y / rowPx).toInt().takeIf { it <= chats.size } } }
+}
+
+private val QUICK_ROW = 56.dp
+private val QUICK_WIDTH = 280.dp
+
+/**
+ * The hold on the menu button: it opens the quick list, and the finger goes on into it. The button itself stops at the hold, so this reads
+ * the moves before it.
+ */
+internal fun Modifier.quickHold(menu: SideMenu): Modifier = pointerInput(menu) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        while (true) {
+            val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+            if (menu.quick) { menu.under = menu.quickRow(c.position.y - size.height); if (c.pressed) c.consume() }
+            if (!c.pressed) { if (menu.quick) menu.under?.let { menu.onQuickEnd(it) }; break }
+        }
+    }
+}
+
+/** The ways to change between open chats (Settings, Look). The side menu always works. */
+internal object SwitchWays {
+    const val TITLE = "switch_title"
+    const val HOLD = "switch_hold"
+    const val STRIP = "switch_strip"
+    /** What a way is without a choice of the user. */
+    fun on(p: SharedPreferences, key: String) = p.getBoolean(key, key != STRIP)
+}
+
+/** Every open chat as a face over the message box: one tap changes to it. */
+@Composable
+internal fun ChatStrip(sessions: List<Session>, current: String?, onTab: (Session) -> Unit) {
+    val p = uiPaletteOf()
+    val unread = unreadSessions()
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+        // In the order they opened: a face does not jump when its state changes.
+        sessions.forEach { s ->
+            val here = s.name == current
+            Box(
+                Modifier.pressScale(UiMotion.PRESS_PILL).size(UiTokens.hit).clip(Corners.pill).background(if (here) p.bubble else p.group)
+                    .clickable(role = Role.Tab) { if (!here) onTab(s) }.semantics { contentDescription = s.title.ifBlank { s.name }; selected = here },
+                contentAlignment = Alignment.Center,
+            ) { ChatFace(s.window, s.path.takeIf { s.window != SHELL }, chatStatus(s, s.name in unread && !here), size = UiTokens.composerButton) }
         }
     }
 }

@@ -56,6 +56,8 @@ pub struct ChatFile {
 
 /// A slash command in the transcript looks like `<command-name>/effort</command-name><command-args>low</command-args>`.
 pub fn user_text(text: &str) -> Option<String> {
+    // A message of voice mode starts with a note to the agent on one line (VoiceMode.kt).
+    let text = text.strip_prefix("[Voice mode: ").and_then(|r| r.split_once("]\n")).map_or(text, |(_, words)| words);
     static C: OnceLock<Regex> = OnceLock::new();
     static A: OnceLock<Regex> = OnceLock::new();
     static I: OnceLock<Regex> = OnceLock::new();

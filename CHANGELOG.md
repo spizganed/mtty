@@ -14,11 +14,20 @@ New
 - Stop works for the subagents of Claude Code too.
 - Usage: one chart and one list. The effort levels of a model are one entry.
 - New greetings.
+- Voice mode: talk, see your words as you say them, and hear the answer. It all runs on the phone. Talk over the voice to stop it.
+- The microphone button uses the same speech model once you have it.
+- Your agents can play sound (Settings, Look, Linux sound). Other programs start muted, and their chat asks. Loud sound is always turned down.
+- Type to a helper while it works.
+- Change chats faster: hold the menu button and slide to a chat, or turn on a row of faces over the message box.
+- Servers in groups: what needs a look, what runs, what is off.
+- Antigravity shows its checklist as a card, and its web searches as such.
 
 Fixed
 - Java and other programs with a JIT did not start in about 6 of 100 tries.
 - The answer of a background helper comes again when its chat could not take it. A helper is not stopped after 10 minutes any more.
 - Claude Code cannot start another agent hidden from you.
+- Antigravity showed "No answer from the service" while it only thought. It says "Thinking" now.
+- The note that a helper ended is a quiet line, not a message of yours.
 
 ## 3.4.0
 

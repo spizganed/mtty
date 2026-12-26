@@ -30,16 +30,9 @@ impl B {
                 self.out(json!({ "type": "stream_event", "event": { "type": "content_block_delta", "delta": { "type": "thinking_delta", "thinking": t } } }));
             }
             "tool_call" | "tool_call_update" => self.on_tool(u),
-            // The checklist of the agent (Grok sends it; Antigravity and Cursor do not). The app shows TodoWrite as a checklist
+            // The checklist of the agent (Grok sends it as a plan, Antigravity as the tool `update_steps`, Cursor does not). The app shows TodoWrite as a checklist
             // card: one card for each turn, updated in place by the same id. Its result marks it as no longer pending.
-            "plan" => {
-                self.flush();
-                let id = self.st(|s| s.plan_id.clone());
-                self.assistant(json!([{ "type": "tool_use", "id": id, "name": "TodoWrite", "input": { "todos": plan_todos(&u["entries"]) } }]));
-                if self.st(|s| s.plan_shown.insert(id.clone())) {
-                    self.log("user", json!({ "role": "user", "content": [{ "type": "tool_result", "tool_use_id": id, "content": "Plan updated" }] }));
-                }
-            }
+            "plan" => self.on_plan(&u["entries"]),
             // The slash commands of the agent: the hints of the app (the parser of mttyd keeps them).
             "available_commands_update" => self.out(json!({ "type": "system", "subtype": "commands", "slash_commands": command_hints(&u["availableCommands"]) })),
             // Switching model can change available/active thinking levels (or remove thought_level for Orchestrator).
@@ -107,12 +100,28 @@ impl B {
         }
     }
 
+    /// The checklist card of the turn: a later one updates it in place.
+    fn on_plan(self: &Rc<Self>, entries: &Value) {
+        self.flush();
+        let id = self.st(|s| s.plan_id.clone());
+        self.assistant(json!([{ "type": "tool_use", "id": id, "name": "TodoWrite", "input": { "todos": plan_todos(entries) } }]));
+        if self.st(|s| s.plan_shown.insert(id.clone())) {
+            self.log("user", json!({ "role": "user", "content": [{ "type": "tool_result", "tool_use_id": id, "content": "Plan updated" }] }));
+        }
+    }
+
     pub(super) fn on_tool(self: &Rc<Self>, u: &Value) {
         // An update can bring the input (rawInput, title, locations) after the first tool_call, and a tool_call can come done.
         // The call keeps all fields it got; a changed input writes the tool_use again with the same id (the chat item updates).
         // agy marks an answered question done at the next turn: its card has the answer already.
         let id = jstr0(&u["toolCallId"]);
         if self.st(|s| s.answered.contains(&id) || s.quiet.contains(&id)) { return; }
+        // The checklist of agy is a tool of its own: it shows as the checklist card of every agent.
+        if let Some(steps) = agy_steps(u) {
+            self.st(|s| { s.quiet.insert(id.clone()); s.tools.remove(&id); });
+            self.on_plan(&steps);
+            return;
+        }
         let prev = self.st(|s| s.tools.get(&id).cloned());
         let step = tool_step(prev.as_ref(), u, now_ms());
         if is_plan_toggle(&step.call) {

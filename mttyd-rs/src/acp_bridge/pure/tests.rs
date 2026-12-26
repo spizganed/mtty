@@ -19,6 +19,15 @@ fn tool_of_and_result_text_map_acp_tool_calls() {
 }
 
 #[test]
+fn antigravity_shows_its_checklist_and_its_web_search_as_such() {
+    let c = json!({ "name": "update_steps", "kind": "other", "rawInput": { "steps": [{ "status": "done", "title": "Build" }, { "status": "in_progress", "title": "Test" }, { "status": "x", "title": "Ship" }] } });
+    assert_eq!(json!(plan_todos(&agy_steps(&c).unwrap())), json!([{ "content": "Build", "status": "completed" }, { "content": "Test", "status": "in_progress" }, { "content": "Ship", "status": "pending" }]));
+    assert!(agy_steps(&json!({ "name": "update_steps", "rawInput": {} })).is_none());
+    assert_eq!(tool_of(&json!({ "name": "search_web", "kind": "search", "rawInput": { "query": "cats", "domain": "a.b" } })), t("WebSearch", json!({ "query": "cats" })));
+    assert_eq!(tool_of(&json!({ "kind": "search", "rawInput": { "query": "x" }, "title": "Find x" })).name, "Grep");
+}
+
+#[test]
 fn edit_calls_of_each_agent_become_edit_write_or_multiedit() {
     assert_eq!(tool_of(&json!({ "kind": "edit", "locations": [{ "path": "/a" }], "content": [{ "type": "diff", "path": "/a", "oldText": "a\nb", "newText": "a\nc" }] })),
         t("Edit", json!({ "file_path": "/a", "old_string": "a\nb", "new_string": "a\nc" })));

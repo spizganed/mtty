@@ -22,6 +22,7 @@ mod schedules;
 mod selfcheck;
 #[allow(dead_code)]
 mod skills;
+mod sound;
 mod storage;
 mod sysops;
 mod sysupdate;
@@ -66,6 +67,7 @@ pub struct State {
     tmp_cleaning: AtomicBool,
     procs: StdMutex<Option<sysops::ProcState>>,
     tool_memo: StdMutex<HashMap<String, (u64, Value)>>,
+    sound: sound::State,
 }
 
 impl State {
@@ -215,7 +217,7 @@ fn split_line(p: &str) -> (String, Option<u64>) {
 
 /// Messages: svc, api, run (relays), schedules, schedule-*, skills, skill-*, mcp, agent_config,
 /// projects, project-*, repos, workspace-*, branches, branch-use, storage-*, tmp-clean*, tools-info, cat, save, open,
-/// system, system-update, shells, providers, provider-*, self-check.
+/// system, system-update, shells, providers, provider-*, self-check, sound-enable, sound-set.
 pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
     let hub = l.hub.clone();
     let home = hub.cfg.home.clone();
@@ -254,6 +256,7 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
             });
         }
         "self-check" => selfcheck::run(hub.clone(), l.tx.clone()),
+        "sound-enable" | "sound-set" => sound::handle(l, t, m).await,
         // Skills
         "skills" => l.reply(skills::skills_reply(&home, &jstr(m.get("harness").unwrap_or(&Value::Null)))),
         "skill-text" => {

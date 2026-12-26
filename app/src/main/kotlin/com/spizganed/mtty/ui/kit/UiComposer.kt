@@ -109,6 +109,8 @@ internal fun UiComposer(
     beforeSend: (text: String, files: List<String>, send: () -> Unit) -> Unit = { _, _, send -> send() },
     /** A new chat: Send starts it. Null: the box of an open chat. */
     fresh: ChatStart? = null,
+    /** Starts voice mode. Null: this box has none (a new chat, a shell). */
+    onVoice: (() -> Unit)? = null,
 ) {
     val window = fresh?.harness ?: session?.window
     var draft by state::draft
@@ -229,6 +231,17 @@ internal fun UiComposer(
                 val pulse by androidx.compose.animation.core.animateFloatAsState(if (listening) 0.7f + 0.5f * voiceLevel else 0f, UiMotion.fade(), label = "voice")
                 if (listening) Box(Modifier.size(UiTokens.composerButton).graphicsLayer { scaleX = pulse; scaleY = pulse; alpha = if (pulse > 0f) 1f else 0f }.clip(CircleShape).background(p.accent.copy(alpha = 0.25f)))
                 Icon(Icons.Rounded.Mic, null, Modifier.size(20.dp), tint = if (listening) p.accent else p.secondary)
+            }
+            if (voiceOn && onVoice != null) AnimatedVisibility(
+                !sendShown,
+                enter = scaleIn(UiMotion.settle(), initialScale = 0.6f) + fadeIn(UiMotion.fade()) + androidx.compose.animation.expandHorizontally(UiMotion.settle()),
+                exit = scaleOut(UiMotion.fade(), targetScale = 0.6f) + fadeOut(UiMotion.fade()) + androidx.compose.animation.shrinkHorizontally(UiMotion.settle()),
+            ) {
+                Box(
+                    Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(Corners.pill, accent = true).clickable(role = Role.Button, onClick = onVoice)
+                        .semantics { contentDescription = "Voice mode" },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.GraphicEq, null, Modifier.size(20.dp), tint = p.accentText) }
             }
             AnimatedVisibility(
                 sendShown,

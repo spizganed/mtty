@@ -10,8 +10,8 @@ import java.io.File
 import java.io.FileDescriptor
 
 /**
- * Plays the sound of a PulseAudio in the Linux system: the desktop (docs/DESKTOP.md) or the service "sound"
- * (docs/SERVICES.md, "Sound"). PulseAudio has a pipe sink: it writes raw PCM (16 bit, 48 kHz, stereo) into the FIFO [fifo].
+ * Plays the sound of a PulseAudio in the Linux system: the desktop (docs/DESKTOP.md) or the one that
+ * mttyd runs for every other program ([LinuxSound], docs/SERVICES.md, "Sound"). PulseAudio has a pipe sink: it writes raw PCM (16 bit, 48 kHz, stereo) into the FIFO [fifo].
  * The FIFO can come later, or go and come back with a restart of PulseAudio: the player waits and opens it again.
  */
 class PipeAudio(private val fifo: File) {
@@ -43,17 +43,24 @@ class PipeAudio(private val fifo: File) {
             val buf = ByteArray(CHUNK)
             val poll = arrayOf(StructPollfd().apply { this.fd = fd; events = OsConstants.POLLIN.toShort() })
             var playing = false
+            val limiter = Limiter()
+            // A read can end in the middle of a frame: the rest waits for the next one.
+            var kept = 0
             while (running) {
                 poll[0].revents = 0
                 if (Os.poll(poll, if (playing) SILENCE_MS else IDLE_POLL_MS) <= 0) {
                     // No data: PulseAudio suspended the sink. The track stops too, so the phone's audio can sleep.
-                    if (playing) { out.stop(); playing = false }
+                    if (playing) { out.stop(); playing = false; limiter.rest() }
                     continue
                 }
-                val n = Os.read(fd, buf, 0, buf.size)
-                if (n <= 0) break
+                val got = Os.read(fd, buf, kept, buf.size - kept)
+                if (got <= 0) break
+                val n = (kept + got) / FRAME * FRAME
+                val rest = kept + got - n
                 if (!playing) { out.play(); playing = true }
+                limiter.run(buf, n)
                 out.write(buf, 0, n)
+                buf.copyInto(buf, 0, n, n + rest); kept = rest
             }
             if (playing) out.stop()
         } finally {
@@ -77,6 +84,8 @@ class PipeAudio(private val fifo: File) {
         const val RATE = 48_000
         /** 20 ms of sound. */
         const val CHUNK = 3840
+        /** One sample of both channels. */
+        const val FRAME = 4
         const val PIPE_BYTES = 16384
         const val SILENCE_MS = 500
         const val IDLE_POLL_MS = 5000

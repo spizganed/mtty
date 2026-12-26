@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -173,6 +174,10 @@ object UiTokens {
 
     /** Apple, HIG Accessibility: a hit region is at least 44 x 44 pt. */
     val hit: Dp = 44.dp
+    /** Voice mode: its wave, its buttons, and the words that can still change. */
+    val voiceWave = 56.dp
+    val voiceButton = 84.dp
+    const val LIVE_WORDS = 0.7f
     /** The room of the chat title over the items of its menu. */
     val menuTitle = 240.dp
 
@@ -1280,14 +1285,15 @@ internal val MENU_TOP = 10.dp
  * It sinks back with its page when the menu opens.
  * [news]: the most urgent [ChatStatus] of the chats that are not on screen ([menuNews]), as a dot in its colour. Null: no dot.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun UiMenuIconButton(label: String, news: ChatStatus?, onClick: () -> Unit) {
+fun UiMenuIconButton(label: String, news: ChatStatus?, onHold: (() -> Unit)? = null, onClick: () -> Unit) {
     val p = uiPaletteOf()
     val dot = news?.let { statusColor(it) }
     val words = when (news) { ChatStatus.NeedsYou -> ", a chat needs you"; ChatStatus.Failed -> ", a chat stopped with an error"; ChatStatus.Done -> ", a chat is done"; else -> "" }
     Box(
         Modifier.pressScale().size(UiTokens.hit).clip(RoundedCornerShape(UiTokens.buttonRadius))
-            .clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label + words },
+            .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onHold, onLongClickLabel = onHold?.let { "Change the chat" }).semantics { contentDescription = label + words },
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.foundation.Canvas(Modifier.size(UiTokens.barIcon)) {
