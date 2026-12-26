@@ -55,7 +55,7 @@ internal fun quoted(text: String) = text.trim().lines().joinToString("\n") { if 
 /** The buttons under a message: Copy, and a menu with the rest. [md]: the text is Markdown, so it can go out as plain text too.
  * [id]: the message, null while it is on its way. [rewind]: there is a checkpoint of the files before it. */
 @Composable
-internal fun MessageActions(text: String, md: Boolean, label: String, id: String? = null, rewind: Boolean = false) {
+internal fun MessageActions(text: String, md: Boolean, label: String, id: String? = null, rewind: Boolean = false, afterCopy: @Composable () -> Unit = {}) {
     val chat = LocalChatText.current
     val view = LocalView.current
     val p = uiPaletteOf()
@@ -63,6 +63,7 @@ internal fun MessageActions(text: String, md: Boolean, label: String, id: String
     fun plain() = if (md) plainText(text) else text
     Row(verticalAlignment = Alignment.CenterVertically) {
         CopyButton(text, label)
+        afterCopy()
         if (chat != null) Box {
             Box(
                 Modifier.pressScale().size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "More for this message") { menu = true }

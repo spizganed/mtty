@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # pp: drive an Android phone through adb, with safety checks for a phone that a person also uses.
 #   pp front                 exit 0 when the app is in front
-#   pp open                  bring the app forward
-#   pp texts                 list the visible texts
-#   pp tap "label" [n]       tap a node by its text or description; n picks the n-th node with that label (only when the app is in front)
+#   pp run <<'EOF'           many steps in one call, one command per line without "pp"; stops at the first failure and shows the screen
+#                            more steps for run: expect "text", sleep SECS, try <step> (its failure does not stop the run)
+#   pp open [--restart] [am start arguments]   bring the app forward and wait until it shows
+#   pp texts [pattern]       list the visible texts (only those that match the pattern, any case)
+#   pp tap "label" [n]       wait for a node by its text or description (PP_WAIT, 5 s), then tap it; n picks the n-th node with that label
 #   pp tapxy X Y             tap a position on the screen in use (the second display too)
-#   pp wait "text" [secs]    wait until a text shows (default 20 s)
+#   pp wait "text" [secs]    wait until a text shows (default 20 s); pp wait --gone "text" [secs] waits until it is gone
 #   pp go "label" "text" [s] tap, then wait for a text
 #   pp type "text"           put text into the focused field through the clipboard (no keyboard glitches)
 #   pp key NAME              send a key: enter, back, del, paste
@@ -37,6 +39,8 @@
 # PP_HOME=1 lets input commands act on the home screen too (widgets, and the tiles in the shade over it). Phone screen only.
 PKG=${PP_PKG:?pp: set PP_PKG to the app id, for example PP_PKG=com.example.app}
 HERE=$(dirname "$(readlink -f "$0")")
+# adb shell reads stdin: keep the steps of pp run away from it.
+[ "$1" = run ] && exec 3<&0 </dev/null
 "$HERE/adb-ready" || exit 1
 # One state folder for each session (mtty sets MTTY_SESSION): two agents never share a display or its files.
 TAG=${PP_SESSION:-${MTTY_SESSION:-}}
@@ -220,16 +224,52 @@ guard_rotation() {
 PP_CMD_LINE="$*"
 trap guard_rotation EXIT
 
-cmd=$1; shift
+# Quotes each argument for the shell of the phone.
+shq() { local a; for a in "$@"; do printf " '%s'" "${a//\'/\'\\\'\'}"; done; }
+# After a step that failed: the labels that are close to $1, then what the screen shows.
+show_screen() { dump 2>/dev/null | python3 "$HERE/../lib/find.py" near "$1" >&2; }
+# Sets $xy to the centre of the node $1 (the $2-th). It waits up to PP_WAIT seconds for the label, and until the node stands still.
+# After 2 s it also takes the one label that contains $1, if there is only one.
+locate() {
+  local from=$SECONDS end=$((SECONDS + ${PP_WAIT:-5})) last= t
+  need_front
+  while :; do
+    t=$SECONDS
+    xy=$(dump 2>/dev/null | FIND_PART=$([ $((t - from)) -lt 2 ] || echo 1) find_tap "$1" "${2:-1}")
+    # A slow dump (no dump server) is not read twice.
+    [ -n "$xy" ] && { [ "$xy" = "$last" ] || [ $((SECONDS - t)) -ge 2 ]; } && break
+    last=$xy
+    [ $SECONDS -ge $end ] && break
+    sleep 0.1
+  done
+  [ -n "$xy" ] || { echo "pp: no node: $1${2:+ (number $2)}" >&2; show_screen "$1"; exit 2; }
+  # The person can open another app during the wait.
+  [ $((SECONDS - from)) -lt 1 ] || need_front
+}
+# True when this shell runs inside the app itself (an agent in mtty that drives mtty): its environment names the data folder of the app.
+inside_app() { env | command grep -qE "/data/(data|user/[0-9]+)/${PKG//./\\.}(/|:|$)"; }
+
+pp_cmd() {
+local cmd=$1; shift
 case "$cmd" in
   front) front ;;
   locked) adb shell dumpsys window | command grep -q 'isKeyguardShowing=true' ;;
   open)
-    if [ -n "$DISP" ]; then
-      act=$(adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$PKG" | tail -1 | tr -d '\r')
-      adb shell am start --display "$DISP" -n "$act" >/dev/null
-      sleep 1.5; dismiss_overlay || true
-    else adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; fi ;;
+    if [ "$1" = --restart ]; then
+      shift
+      # It would end the session of the agent that asks.
+      inside_app && { echo "pp: this shell runs inside $PKG: no restart" >&2; exit 1; }
+      adb shell am force-stop "$PKG"
+    fi
+    act=$(adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$PKG" | tail -1 | tr -d '\r')
+    adb shell "am start ${DISP:+--display $DISP} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n '$act'$(shq "$@")" >/dev/null
+    # Ready: in front, and its nodes can be read.
+    end=$((SECONDS + 20))
+    while [ $SECONDS -lt $end ]; do
+      if front; then dump 2>/dev/null | command grep -q "package=\"$PKG\"" && exit 0; else dismiss_overlay; fi
+      sleep 0.3
+    done
+    need_front; echo "pp: $PKG is in front, but shows nothing to read" >&2; exit 3 ;;
   display)
     # overlay, hidden and locked reuse the display that is on: a second start would make a new display with a new id.
     case "$1" in overlay|hidden|locked)
@@ -315,23 +355,17 @@ case "$cmd" in
         adb shell "date +%s > $DL; rm -f $DA; input -d $DISP keyevent KEYCODE_WAKEUP" ;;
       *) echo "pp: display overlay|hidden|locked|sleep|wake|off" >&2; exit 1 ;;
     esac ;;
-  texts) dump | python3 "$HERE/../lib/find.py" texts ;;
+  texts) dump | python3 "$HERE/../lib/find.py" texts "$1" ;;
   tap)
-    need_front
-    xy=$(dump | find_tap "$1" "${2:-1}")
-    [ -n "$xy" ] || { echo "pp: no node: $1${2:+ (number $2)}" >&2; exit 2; }
+    locate "$1" "$2"
     adb shell $INPUT tap $xy ;;
   xy)
     # Prints the centre "x y" of a node by its text or description, for a tapxy that must come with no dump before it.
-    need_front
-    xy=$(dump | find_tap "$1" "${2:-1}")
-    [ -n "$xy" ] || { echo "pp: no node: $1${2:+ (number $2)}" >&2; exit 2; }
+    locate "$1" "$2"
     echo "$xy" ;;
   hold)
     # A long press on a node by its text or description (about 800 ms): a swipe that does not move.
-    need_front
-    xy=$(dump | find_tap "$1" "${2:-1}")
-    [ -n "$xy" ] || { echo "pp: no node: $1${2:+ (number $2)}" >&2; exit 2; }
+    locate "$1" "$2"
     adb shell $INPUT swipe $xy $xy 800 ;;
   tapxy)
     # A tap by position on the screen in use. Use it instead of a raw adb input: the id of the second display changes at each start.
@@ -339,12 +373,17 @@ case "$cmd" in
     [ -n "$2" ] || { echo "pp: tapxy X Y" >&2; exit 1; }
     adb shell $INPUT tap "$1" "$2" ;;
   wait)
+    gone=; [ "$1" = --gone ] && { gone=1; shift; }
     end=$((SECONDS + ${2:-20}))
-    while [ $SECONDS -lt $end ]; do
-      dump | python3 "$HERE/../lib/find.py" has "$1" && exit 0
+    while :; do
+      # A dump that failed says nothing about the text.
+      if xml=$(dump 2>/dev/null); then
+        if printf '%s' "$xml" | python3 "$HERE/../lib/find.py" has "$1"; then [ -n "$gone" ] || exit 0; else [ -z "$gone" ] || exit 0; fi
+      fi
+      [ $SECONDS -lt $end ] || break
       sleep 0.3
     done
-    echo "pp: timed out waiting for: $1" >&2; exit 3 ;;
+    echo "pp: timed out waiting for: $1${gone:+ (to go away)}" >&2; show_screen "$1"; exit 3 ;;
   settle)
     # Waits until the node with the label stops moving: the same centre in two reads in a row (a drawer or a page that
     # slides in). Tap after it, or the tap lands where the node was during the motion.
@@ -356,8 +395,8 @@ case "$cmd" in
     done
     echo "pp: still moving or gone: $1" >&2; exit 3 ;;
   go)
-    bash "$0" tap "$1" || exit $?
-    bash "$0" wait "$2" "${3:-20}" ;;
+    (pp_cmd tap "$1") || exit $?
+    pp_cmd wait "$2" "${3:-20}" ;;
   type)
     need_front
     if command -v termux-clipboard-set >/dev/null; then
@@ -457,5 +496,37 @@ case "$cmd" in
       shots="$shots $OUT/state-$1-$2.png"
     done
     python3 "$HERE/../lib/ui.py" sheet "$f" $shots ;;
-  *) sed -n '2,17p' "$0"; exit 1 ;;
+  *) sed -n '2,20p' "$0"; exit 1 ;;
 esac
+}
+
+# One command per line, with the quotes of a shell and # for a comment. All steps share this process, so each one saves the start checks.
+pp_run() {
+  local i=0 line n code soft mark=$SECONDS steps=0 text list all
+  list=$(mktemp "$OUT/run.XXXXXX") || exit 1
+  python3 "$HERE/../lib/find.py" steps <&3 > "$list" || { rm -f "$list"; exit 1; }
+  mapfile -d '' -t all < "$list"; rm -f "$list"
+  while [ $i -lt ${#all[@]} ]; do
+    line=${all[i]}; n=${all[i + 1]}; text=${all[i + 2]}
+    set -- "${all[@]:i + 3:n}"; i=$((i + 3 + n)); steps=$((steps + 1)); soft=
+    [ "$1" = try ] && { soft=1; shift; }
+    # The watchdog of the display counts from the last use.
+    [ -n "$DISP" ] && [ $((SECONDS - mark)) -ge 20 ] && { adb shell "date +%s > $DL"; mark=$SECONDS; }
+    case "$1" in
+      sleep) sleep "$2"; code=$? ;;
+      expect) (pp_cmd wait "$2" 0); code=$? ;;
+      *) (pp_cmd "$@"); code=$? ;;
+    esac
+    [ $code = 0 ] && continue
+    [ -n "$soft" ] && { echo "pp run: line $line failed, going on: $text" >&2; continue; }
+    echo "pp run: stopped at line $line (exit $code): $text" >&2
+    case "$1" in tap|hold|xy|wait|expect|go) ;; *) show_screen "" ;; esac
+    exit $code
+  done
+  echo "pp run: $steps steps ok"
+}
+
+if [ "$1" = run ]; then
+  [ -z "$2" ] || { [ -r "$2" ] || { echo "pp: no file: $2" >&2; exit 1; }; exec 3< "$2"; }
+  pp_run
+else pp_cmd "$@"; fi

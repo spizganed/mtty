@@ -53,7 +53,6 @@ This logs in to an app and checks the result. Each line is one command.
 ```sh
 pp open                          # bring the app to the front
 pp wait "Sign in" 10             # wait up to 10 s for the login screen
-pp settle "Settings" 5         # wait until a node stops moving (a drawer slides in), then tap it
 pp tap "Email"                   # focus the field
 pp tap "Install" 3               # the third node with that label (a list of rows with one button each)
 pp hold "Message"                # long press (about 800 ms): opens a menu or an action
@@ -66,19 +65,37 @@ pp texts                         # read what the screen shows now
 pp shot                          # take a screenshot; prints the file path
 ```
 
+The same in one call. An agent saves a turn for each step, and `pp` checks the phone once:
+
+```sh
+pp run <<'EOF'
+open
+wait "Sign in" 10
+tap "Email"
+type 'me@example.com'
+try tap "Not now"        # a failure here does not stop the run
+go "Sign in" "Welcome"
+expect "Welcome"         # fails at once when the text is not there
+texts
+EOF
+```
+
+`pp run` reads all lines first, so a typo stops it before the first step. It stops at the first step that fails, names the line and prints the screen. `pp run steps.txt` reads a file. `display`, `states` and `motion` do not work inside a run.
+
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `pp front` | Exit code 0 when the app is in front. Prints nothing. |
-| `pp open` | Bring the app to the front. |
-| `pp texts` | List the visible texts and descriptions, one per line. |
-| `pp tap "label" [n]` | Tap the first node (or the n-th) whose text or description equals the label exactly. Exit 2 if no node matches. |
+| `pp run [file]` | Many steps in one call, one per line without `pp`. Extra steps: `expect "text"`, `sleep SECS`, `try <step>`. The exit code is the one of the step that failed. |
+| `pp open [--restart] [args]` | Bring the app to the front and wait until it shows (20 s). `--restart` ends it first. The rest goes to `am start` (`--es key value`, `-d uri`). |
+| `pp texts [pattern]` | List the visible texts and descriptions, one per line. With a pattern: only those that match, in any case. |
+| `pp tap "label" [n]` | Wait for the node (`PP_WAIT`, 5 s) until it stands still, then tap it, the first or the n-th. Exit 2 if none matches: it prints close labels and the screen. |
 | `pp tapxy X Y` | Tap a position on the screen that `pp` uses (the second display too). |
 | `pp fling up\|down [n]` | n fast flings in one command (default 3). `pp fling up` goes to the top of a list. |
 | `pp xy "label" [n]` | Print the centre `x y` of a node. A later `pp tapxy` taps it with no dump in between (a timing test). |
 | `pp hold "label" [n]` | Long press a node (about 800 ms). |
-| `pp wait "text" [secs]` | Wait until a text that contains this text shows. Default 20 s. Exit 3 on timeout. |
+| `pp wait "text" [secs]` | Wait until a text that contains this text shows. Default 20 s. Exit 3 on timeout, with the screen. `pp wait --gone "text"` waits until it is gone. |
 | `pp go "label" "text" [secs]` | `tap`, then `wait`. The usual way to move between screens. |
 | `pp type "text"` | Type into the focused field: through the clipboard with termux-api, else through the keyboard layer (some characters are lost). |
 | `pp key NAME` | Send a key: `enter`, `back`, `del`, `paste`, or an Android key code number. |
@@ -144,7 +161,7 @@ Take a screenshot before and after a change. `pp compare before.png after.png` p
 
 Run `pp init` in your project folder. It adds a short block to `AGENTS.md` and `CLAUDE.md` that lists the commands. The agent then knows how to test the app and to prefer `pp texts` over a screenshot.
 
-A good loop for an agent: build, install, `pp open`, `pp go ...` through the flow, `pp texts` to check, `pp audit` for accessibility, `pp shot` only when it must see the picture.
+A good loop for an agent: build, install, `pp run` through the flow (no `sleep`: `tap` and `wait` wait), `pp texts` to check, `pp audit` for accessibility, `pp shot` only when it must see the picture.
 
 ## Safety
 
@@ -162,7 +179,7 @@ A good loop for an agent: build, install, `pp open`, `pp go ...` through the flo
 - **A lost display stops pp.** When the second display of a session is gone, every command exits with code 12. pp never falls back to the phone screen of the user then: run `pp display hidden` again, or `pp display off`. The screen dump on the phone goes to `$PP_PHONE_DIR`, by default `/sdcard/Download/ADB`, not to the root of the shared storage.
 - **Speed.** Each `tap`, `texts` and `wait` poll reads the screen from the dump server (`server/PpServe.java`). pp starts it on the phone at the first dump: `app_process` as the shell user, port `PP_SERVE_PORT` (default 9017). It holds one UiAutomation connection, so a dump takes about 50 ms, against about 3 s for a new `uiautomator dump`. A whole pp command takes about 0.5 s. The server stops after 10 min with no request. From a PC, pp adds an `adb forward` to it; on the phone itself it needs none.
 - **The dump server holds UiAutomation.** While it runs, another `uiautomator dump` on the phone fails. `PP_SERVE=0` makes pp use `uiautomator dump` again. Every app on the phone can reach the port, so each start makes a secret in `/data/local/tmp/ppserve.secret` (readable by the shell user only): the server answers only requests with its first word, and pp believes only answers with its second. The server ends by itself after 10 min with no request. After a change to `server/PpServe.java`, run `sh server/build.sh` (needs javac and the Android SDK) and commit `server/ppserve.jar`: pp pushes a changed jar at the next start.
-- **Exact labels.** `tap` needs the full text. Run `pp texts` first to see the exact label.
+- **Labels.** `tap` takes the full text, in any case. When nothing matches after 2 s, it takes the one label that contains your text and says so. With two or more it taps none.
 - **Webviews and games.** Nodes with no text and no description cannot be found by label. Use `pp swipe` and `pp tapxy X Y` there.
 
 ## Files

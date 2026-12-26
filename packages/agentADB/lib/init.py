@@ -6,7 +6,7 @@ BEGIN, END = "<!-- agentADB: begin -->", "<!-- agentADB: end -->"
 BLOCK = f"""{BEGIN}
 ## Android UI checks
 
-To run, tap or check an app on the phone, use `pp`. Run `pp` alone for the commands. Set `PP_PKG` to the app id. Use `pp texts` and `pp audit` before `pp shot`. Run `pp display hidden` first: the user keeps the phone, and it works while the phone is locked. Run `pp display off` when you finish.
+To run, tap or check an app on the phone, use `pp`. Run `pp` alone for the commands. Set `PP_PKG` to the app id. Send known steps in one call with `pp run <<'EOF'`, one step per line (`tap "Settings"`, `wait "Look"`, `texts`): it stops at the first failure and shows the screen. `tap` waits for its label, so put no `sleep` between steps. Use `pp texts` and `pp audit` before `pp shot`. Run `pp display hidden` first: the user keeps the phone, and it works while the phone is locked. Run `pp display off` when you finish.
 {END}
 """
 

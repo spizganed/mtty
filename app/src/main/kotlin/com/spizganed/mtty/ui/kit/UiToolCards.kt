@@ -51,7 +51,6 @@ import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.QuestionAnswer
 import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material3.Icon
@@ -588,7 +587,6 @@ internal fun taskTitle(t: ChatItem.Tool) = when (t.name) {
 
 internal fun taskIcon(t: ChatItem.Tool) = when {
     serviceStep(t) != null -> if (serviceStep(t)?.second == "tailscale") UiIcons.Tunnel else UiIcons.Servers
-    isTests(t) -> Icons.Rounded.Science
     isBuild(t) -> Icons.Rounded.Construction
     isMonitorTool(t) -> Icons.Rounded.HourglassTop // it waits
     else -> toolIcon(t.name)

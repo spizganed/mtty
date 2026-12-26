@@ -95,7 +95,7 @@ func envNotes(f noteFacts, kind, view string) string {
 		add("- adb sees this phone as emulator-5554. It is not an emulator: \"adb install\" installs on this phone and \"adb shell\" runs on it.")
 	}
 	if has("pp") {
-		add("- To test or drive an Android app, use pp (agentADB) without asking the user: PP_PKG=<app id> pp texts reads the screen as text, pp tap \"label\" taps a node, pp shot takes a screenshot, pp audit checks touch targets; pp alone lists the rest. Read pp texts before a screenshot. Run pp display hidden first (a second screen, so the user keeps the phone; it works while the phone is locked) and pp display off when you finish. Never rotate the phone.")
+		add("- To test or drive an Android app, use pp (agentADB) without asking the user: PP_PKG=<app id> pp texts reads the screen as text, pp tap \"label\" waits for a node and taps it, pp wait \"text\" waits for a text, pp shot takes a screenshot; pp alone lists the rest. Send known steps in one call: pp run <<'EOF', then one step per line without pp (tap \"Settings\", wait \"Look\", texts). It stops at the first failure and shows the screen. Never put sleep between steps. Read pp texts before a screenshot. Run pp display hidden first (a second screen, so the user keeps the phone; it works while the phone is locked) and pp display off when you finish. Never rotate the phone.")
 	}
 	add("")
 	add("How the user sees you")

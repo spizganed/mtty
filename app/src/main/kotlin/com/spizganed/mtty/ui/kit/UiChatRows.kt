@@ -426,25 +426,26 @@ internal fun UiChatItem(
                     SelectionContainer { Markdown(part.md, live = live && i == parts.lastIndex, selectable = false, codeColor = p.accentText) }
                 }
             } }
-            // The copy button, Doosha speaker button, and the time, under a finished reply.
+            // Copy, the speaker, More and the time, under a finished reply.
             if (item.id != "live") Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                MessageActions(body, md = true, "Copy the reply", item.id)
-                val speakingId by com.spizganed.mtty.platform.DooshaSpeaker.speakingId.collectAsState()
-                val speakingThis = speakingId == item.id
-                val ctx = androidx.compose.ui.platform.LocalContext.current
-                Box(
-                    Modifier.pressScale().size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (speakingThis) "Stop reading" else "Read reply aloud") {
-                        com.spizganed.mtty.platform.DooshaSpeaker.toggle(ctx, item.id, body)
-                    }.semantics { contentDescription = if (speakingThis) "Stop reading" else "Read reply aloud" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        if (speakingThis) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
-                        null,
-                        Modifier.size(16.dp),
-                        tint = if (speakingThis) p.accent else p.secondary,
-                    )
-                }
+                MessageActions(body, md = true, "Copy the reply", item.id, afterCopy = {
+                    val speakingId by com.spizganed.mtty.platform.DooshaSpeaker.speakingId.collectAsState()
+                    val speakingThis = speakingId == item.id
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    Box(
+                        Modifier.pressScale().size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (speakingThis) "Stop reading" else "Read reply aloud") {
+                            com.spizganed.mtty.platform.DooshaSpeaker.toggle(ctx, item.id, body)
+                        }.semantics { contentDescription = if (speakingThis) "Stop reading" else "Read reply aloud" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (speakingThis) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
+                            null,
+                            Modifier.size(16.dp),
+                            tint = if (speakingThis) p.accent else p.secondary,
+                        )
+                    }
+                })
                 item.ts?.let { Text(formatTime(it), style = UiTokens.caption1, color = p.secondary) }
             }
         }

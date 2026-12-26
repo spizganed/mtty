@@ -14,7 +14,8 @@ Changed
 - Voice mode waits 2 seconds before it sends what you said, and keeps your pauses in one message. You can set 1 to 4 seconds.
 - The voice plays on the media volume of the phone, not on the call volume.
 - The effort of a chat changes only when you tap Apply.
-- The title bar shows the project, with no agent icon. The terminal icon of a command step no longer moves.
+- The title bar shows the project, with no agent icon. The terminal icon of a command step no longer moves, and tests have no lab glass.
+- Under a reply: Copy, the speaker, then More.
 - What runs for long shows at the top left of the chat, with a ring that fills up to its end.
 
 Fixed
