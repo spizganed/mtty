@@ -165,7 +165,8 @@ class Ears(private val context: Context) {
                     val frame = FloatArray(raw.size) { if (muted) 0f else raw[it] / 32768f }
                     var sq = 0f
                     for (x in frame) sq += x * x
-                    level.value = min(1f, sqrt(sq / frame.size) * 6f)
+                    val rms = sqrt(sq / frame.size)
+                    level.value = min(1f, Math.pow((rms * 12.0).coerceAtLeast(0.0), 0.65).toFloat())
                     val was = cutter.talking
                     var event = cutter.feed(vad.compute(frame), guarded, endsSentence(shown))
                     if (cut) { cut = false; if (was) { cutter.reset(); event = TurnCutter.Event.End } else tell { onTurn("") } }

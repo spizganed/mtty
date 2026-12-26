@@ -4,6 +4,12 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
+## 3.5.1
+
+New
+- Voice mode uses the latest compatible Doosha voice automatically (no pinned version), with an update prompt in Settings and in voice mode when a newer voice lands.
+- Voice mode waveform reacts much more vividly to both your voice and Doosha's replies.
+
 ## 3.5.0
 
 New

@@ -271,12 +271,30 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
         }
         row {
             val model by com.spizganed.mtty.platform.SpeechModel.state.collectAsState()
-            LaunchedEffect(Unit) { com.spizganed.mtty.platform.SpeechModel.look(context) }
+            val voiceUpdate by com.spizganed.mtty.platform.SpeechModel.voiceUpdate.collectAsState()
+            val voiceUpdating by com.spizganed.mtty.platform.SpeechModel.voiceUpdating.collectAsState()
+            val voiceVersion by com.spizganed.mtty.platform.SpeechModel.voiceVersion.collectAsState()
             val app = context.applicationContext as App
-            when (val m = model) {
-                is com.spizganed.mtty.platform.SpeechModel.State.Ready -> UiRow("Speech & voice models", "Moonshine + Doosha, English, on the phone. ${com.spizganed.mtty.platform.SpeechModel.megabytes} MB. Tap to remove.", icon = Icons.Rounded.GraphicEq, copy = false) { com.spizganed.mtty.platform.SpeechModel.remove(context) }
-                is com.spizganed.mtty.platform.SpeechModel.State.Loading -> UiRow("Speech model", "Downloading, ${(m.part * 100).toInt()} %", icon = Icons.Rounded.GraphicEq, copy = false)
-                else -> UiRow("Download speech & voice models", "Moonshine + Doosha, English, on the phone. ${com.spizganed.mtty.platform.SpeechModel.megabytes} MB. Without them the microphone uses the phone's speech service.", icon = Icons.Rounded.GraphicEq, copy = false) { com.spizganed.mtty.platform.SpeechModel.download(app) }
+            LaunchedEffect(Unit) {
+                com.spizganed.mtty.platform.SpeechModel.look(context)
+                com.spizganed.mtty.platform.SpeechModel.checkVoiceUpdate(app)
+            }
+            Column {
+                when (val m = model) {
+                    is com.spizganed.mtty.platform.SpeechModel.State.Ready -> {
+                        val ver = voiceVersion?.let { " v$it" } ?: ""
+                        UiRow("Speech & voice models", "Moonshine + Doosha$ver, English, on the phone. Tap to remove.", icon = Icons.Rounded.GraphicEq, copy = false) { com.spizganed.mtty.platform.SpeechModel.remove(context) }
+                    }
+                    is com.spizganed.mtty.platform.SpeechModel.State.Loading -> UiRow("Speech model", "Downloading, ${(m.part * 100).toInt()} %", icon = Icons.Rounded.GraphicEq, copy = false)
+                    else -> UiRow("Download speech & voice models", "Moonshine + Doosha, English, on the phone. ${com.spizganed.mtty.platform.SpeechModel.megabytes} MB. Without them the microphone uses the phone's speech service.", icon = Icons.Rounded.GraphicEq, copy = false) { com.spizganed.mtty.platform.SpeechModel.download(app) }
+                }
+                val prog = voiceUpdating
+                val upd = voiceUpdate
+                if (prog != null) {
+                    UiRow("Updating Doosha voice", "Downloading, ${(prog * 100).toInt()} %", icon = Icons.Rounded.GraphicEq, copy = false)
+                } else if (upd != null && model is com.spizganed.mtty.platform.SpeechModel.State.Ready) {
+                    UiRow("Update voice to v${upd.version}", "${upd.notes.ifBlank { "Newer Doosha voice available." }} (${upd.bytes / 1_000_000} MB). Tap to update.", icon = Icons.Rounded.GraphicEq, copy = false) { com.spizganed.mtty.platform.SpeechModel.updateVoice(app) }
+                }
             }
         }
         row {

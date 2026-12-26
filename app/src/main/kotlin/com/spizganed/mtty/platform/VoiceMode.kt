@@ -187,11 +187,12 @@ class DooshaStreamPlayer(private val context: Context) {
                     val n = Engine.next(eng.handle, pcm)
                     if (n <= 0) break
                     if (track.write(pcm, 0, n) < 0) break
-                    // Compute RMS for UI orb pulse
+                    // Compute high-reactivity RMS for UI waveform
                     var sq = 0.0
                     var k = 0
                     while (k < n) { val v = pcm[k] / 32768.0; sq += v * v; k += 16 }
-                    level.value = min(1f, (sqrt(sq / (n / 16).coerceAtLeast(1)) * 3.5).toFloat())
+                    val rms = sqrt(sq / (n / 16).coerceAtLeast(1))
+                    level.value = min(1f, Math.pow((rms * 9.5).coerceAtLeast(0.0), 0.58).toFloat())
                     samples += n
                     if (samples >= 2 * FRAME - 256 && track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
                 }
@@ -238,8 +239,8 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     val quiet = MutableStateFlow(false)
     val ears = Ears(context)
     private var player: DooshaStreamPlayer? = null
-    /** The loudness of who talks now. */
-    val level get() = if (state.value == VoiceState.SPEAKING) player?.level ?: ears.level else ears.level
+    /** Unified loudness of whoever talks now (mic or Doosha), never swaps StateFlow mid-composition. */
+    val level = MutableStateFlow(0f)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var work: Job? = null
@@ -266,6 +267,12 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         state.value = VoiceState.LOADING
         val voice = player ?: DooshaStreamPlayer(context).also { player = it }
         idleRelease = { releasePlayerIfIdle() }
+        voiceReload = {
+            if (state.value == VoiceState.OFF) releasePlayerIfIdle()
+            else if (state.value != VoiceState.SPEAKING) {
+                player?.close(); player = DooshaStreamPlayer(context)
+            }
+        }
         hearing = false; sent = false; words.value = ""
         ears.muted = micOff.value
         ears.start(object : Ears.Listener {
@@ -282,6 +289,8 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         work?.cancel()
         work = scope.launch {
             launch { voice.speaking.collect { ears.guarded = it; show() } }
+            launch { voice.level.collect { if (state.value == VoiceState.SPEAKING) level.value = it } }
+            launch { ears.level.collect { if (state.value != VoiceState.SPEAKING) level.value = it } }
             launch { voice.loadError.collect { if (it != null) error.value = "The voice does not load. Replies stay silent." } }
             launch { mttyd.working.collect { if (it != null) sent = false; show() } }
             follow(voice)
@@ -343,7 +352,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         work?.cancel(); work = null
         ears.stop()
         player?.bargeIn()
-        words.value = ""; error.value = null
+        words.value = ""; error.value = null; level.value = 0f
         state.value = VoiceState.OFF
         releaseJob?.cancel()
         releaseJob = scope.launch { delay(KEEP_MS); releasePlayerIfIdle() }
@@ -355,15 +364,20 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         scope.cancel()
         player?.close(); player = null
         idleRelease = null
+        voiceReload = null
     }
 
     companion object {
         private const val LIVE = "live"
         private const val KEEP_MS = 120_000L
         @Volatile private var idleRelease: (() -> Unit)? = null
+        @Volatile private var voiceReload: (() -> Unit)? = null
 
         /** Releases the native Doosha TTS engine immediately if voice mode is off. */
         fun releaseIfIdle() { idleRelease?.invoke() }
+
+        /** Reloads the Doosha engine after a voice model update. */
+        fun reloadVoice() { voiceReload?.invoke() }
 
         /** Goes with each spoken message; the chat shows only the words. */
         private const val HOW = com.spizganed.mtty.ui.kit.VOICE_NOTE + "reply in 1-3 short, natural spoken sentences. Start with a short one. " +
