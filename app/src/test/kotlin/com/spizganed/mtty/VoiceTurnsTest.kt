@@ -1,7 +1,7 @@
 package com.spizganed.mtty
 
-import com.spizganed.mtty.platform.TurnCutter
 import com.spizganed.mtty.platform.tidySpeech
+import com.spizganed.mtty.platform.turnWaitMs
 import com.spizganed.mtty.ui.kit.helperNote
 import com.spizganed.mtty.ui.kit.withoutVoiceNote
 import org.junit.Assert.assertEquals
@@ -9,23 +9,14 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class VoiceTurnsTest {
-    private fun TurnCutter.run(chance: Float, frames: Int, guarded: Boolean = false, ended: Boolean = false) = (1..frames).map { feed(chance, guarded, ended) }.filter { it != TurnCutter.Event.None }
-
-    @Test fun aTurnStartsWithSpeechAndEndsWithAPause() {
-        val c = TurnCutter()
-        assertEquals(emptyList<TurnCutter.Event>(), c.run(0.9f, 2) + c.run(0f, 5)) // a click
-        assertEquals(listOf(TurnCutter.Event.Start), c.run(0.9f, 20))
-        // A stop to think in the middle of a sentence goes on; the same pause after a whole sentence ends the turn.
-        assertEquals(emptyList<TurnCutter.Event>(), c.run(0f, TurnCutter.PAUSE_ENDED + 2))
-        c.run(0.9f, 5)
-        assertEquals(listOf(TurnCutter.Event.End), c.run(0f, TurnCutter.PAUSE_ENDED, ended = true))
-        assertEquals(listOf(TurnCutter.Event.Start, TurnCutter.Event.End), c.run(0.9f, 5) + c.run(0f, TurnCutter.PAUSE_OPEN))
-    }
-
-    @Test fun anEchoDoesNotInterruptTheVoice() {
-        val c = TurnCutter()
-        assertEquals(emptyList<TurnCutter.Event>(), c.run(0.7f, 50, guarded = true) + c.run(0.95f, 5, guarded = true) + c.run(0f, 1, guarded = true))
-        assertEquals(listOf(TurnCutter.Event.Start), c.run(0.95f, 8, guarded = true))
+    /** Real sentences of a voice chat: what the user cut off to think, and what was done. */
+    @Test fun anUnfinishedSentenceWaitsLonger() {
+        val open = listOf("And probably instead of having a", "I want this to basically have like its own settings page to the model that like", "Check the build and.", "So, um")
+        val done = listOf("Well, it's too sensitive about stopping my speech. It sends the message way too fast.", "I'm just checking the voice mode.", "Can you fix that?", "Yes.")
+        val unsure = listOf("Because i didn't try it yet", "Two buttons right well there is like the voice mode button right")
+        assertEquals(setOf(3_500L), open.map(::turnWaitMs).toSet())
+        assertEquals(setOf(1_000L), done.map(::turnWaitMs).toSet())
+        assertEquals(setOf(2_200L), unsure.map(::turnWaitMs).toSet())
     }
 
     @Test fun aRepeatOfTheModelShowsOnce() {

@@ -18,45 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/**
- * Finds where the user starts and ends to talk, from the chance of speech in each frame. Plain logic, no Android.
- * Kept for unit test parity and guarded echo-gate helpers.
- */
-internal class TurnCutter {
-    enum class Event { None, Start, End }
-    var talking = false
-        private set
-    private var hits = 0
-    private var quiet = 0
-
-    /** [ended]: the words so far end a sentence, so a short pause is enough. */
-    fun feed(chance: Float, guarded: Boolean = false, ended: Boolean = false): Event {
-        if (!talking) {
-            hits = if (chance >= (if (guarded) GUARDED else OPEN)) hits + 1 else 0
-            if (hits < (if (guarded) GUARDED_FRAMES else OPEN_FRAMES)) return Event.None
-            talking = true; hits = 0; quiet = 0
-            return Event.Start
-        }
-        quiet = if (chance < SHUT) quiet + 1 else 0
-        if (quiet < (if (ended) PAUSE_ENDED else PAUSE_OPEN)) return Event.None
-        talking = false; quiet = 0
-        return Event.End
-    }
-
-    fun reset() { talking = false; hits = 0; quiet = 0 }
-
-    companion object {
-        /** One frame of audio: 512 samples at 16 kHz, 32 ms. */
-        const val FRAME = 512
-        private const val OPEN = 0.5f
-        private const val SHUT = 0.35f
-        private const val GUARDED = 0.8f
-        private const val OPEN_FRAMES = 3
-        private const val GUARDED_FRAMES = 8
-        const val PAUSE_ENDED = 19
-        const val PAUSE_OPEN = 40
-    }
-}
+/** One frame of audio: 512 samples at 16 kHz, 32 ms. */
+private const val FRAME = 512
 
 /** What the model wrote, as words to show. It repeats itself on less than a second of sound: the first time counts. */
 internal fun tidySpeech(text: String): String {
@@ -69,7 +32,18 @@ internal fun tidySpeech(text: String): String {
     return words.joinToString(" ")
 }
 
-internal fun endsSentence(words: String) = words.trimEnd().lastOrNull() in setOf('.', '!', '?')
+/** Nobody ends a turn with one of these. */
+private val OPEN_WORDS = ("a an the and or but because so if then than to of in on at for with from by into about as like um uh hmm er my your our their his her " +
+    "i we they is are was were be i'm it's that's there's want wanna gonna maybe also just which where when while").split(' ').toSet()
+
+/**
+ * The quiet time in ms after [words] that ends the turn: short after a whole sentence, long when the last word asks for more. The
+ * recognizer writes a full stop after most finished sentences, and none where the user only stops to think.
+ */
+internal fun turnWaitMs(words: String): Long {
+    val last = words.trim().substringAfterLast(' ').lowercase().trim { !it.isLetterOrDigit() }
+    return if (last in OPEN_WORDS) 3_500L else if (words.trimEnd().lastOrNull() in setOf('.', '!', '?')) 1_000L else 2_200L
+}
 
 /**
  * The ears of voice mode and of the microphone button: one open microphone with Android hardware AEC,
@@ -92,7 +66,7 @@ class Ears(private val context: Context) {
     @Volatile var muted = false
     /** The phone speaks now: only clear speech interrupts it. */
     @Volatile var guarded = false
-    @Volatile var guard = Interrupt.NORMAL
+    @Volatile var guard = Interrupt.HARD
 
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var run: Run? = null
@@ -139,8 +113,8 @@ class Ears(private val context: Context) {
             }
             val echo = runCatching { AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull()
             val noise = runCatching { NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull()
-            val raw = ShortArray(TurnCutter.FRAME)
-            val silence = FloatArray(TurnCutter.FRAME)
+            val raw = ShortArray(FRAME)
+            val silence = FloatArray(FRAME)
             val stream = try { engine.openStream() } catch (e: Throwable) {
                 rec.release(); echo?.release(); noise?.release(); Moonshine.giveBack()
                 return fail("Voice does not work on this phone.", e)

@@ -7,11 +7,12 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 ## 3.6.1
 
 New
-- Settings, Voice: a page of its own for voice mode, with volume, how long it waits before it sends, how loud you must talk to interrupt it, and the models.
+- Settings, Voice: a page of its own for voice mode, with volume, how patient it is, and the models.
 - Voice mode says a short "Let me check" when the agent starts to work without a word.
 
 Changed
-- Voice mode waits 2 seconds before it sends what you said, and keeps your pauses in one message. You can set 1 to 4 seconds.
+- Voice mode sends fast after a whole sentence, and waits when you stop in the middle of one. Your pauses stay in one message.
+- With headphones, talking stops the voice easily. On the loudspeaker, only clear speech does.
 - The voice plays on the media volume of the phone, not on the call volume.
 - The effort of a chat changes only when you tap Apply.
 - The title bar shows the project, with no agent icon. The terminal icon of a command step no longer moves, and tests have no lab glass.

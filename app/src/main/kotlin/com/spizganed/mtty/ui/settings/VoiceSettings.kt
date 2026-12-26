@@ -32,29 +32,26 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.spizganed.mtty.App
 import com.spizganed.mtty.R
-import com.spizganed.mtty.platform.Interrupt
+import com.spizganed.mtty.platform.Patience
 import com.spizganed.mtty.platform.SpeechModel
 import com.spizganed.mtty.platform.VoicePrefs
 import com.spizganed.mtty.platform.openLink
 import com.spizganed.mtty.ui.kit.*
-import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Settings, Voice: the voice (Doosha), its volume, when speech is sent and what interrupts it, and the models on the phone. */
+/** Settings, Voice: the voice (Doosha), its volume, how long it waits for you, and the models on the phone. */
 @Composable
 internal fun VoiceSettings() {
     val p = uiPaletteOf()
@@ -87,19 +84,12 @@ internal fun VoiceSettings() {
             UiToggleRow("Say when it works", "\"Let me check\" when the agent starts to work without a word.", filler, icon = Icons.Rounded.RecordVoiceOver) { filler = it; prefs.edit().putBoolean(VoicePrefs.FILLER, it).apply() }
         }
     }
-    UiGroup(header = "Listening") {
+    UiGroup(header = "Listening", footer = "mtty waits longer when your sentence is not finished.") {
         row {
-            var wait by remember { mutableFloatStateOf(prefs.getFloat(VoicePrefs.WAIT, VoicePrefs.WAIT_DEFAULT)) }
-            SliderRow("Wait before sending", UiIcons.Clock, String.format(Locale.US, "%.1f s", wait), "How long you can pause while you talk.", wait, 1f..4f, steps = 5) {
-                wait = (it * 2).roundToInt() / 2f
-                prefs.edit().putFloat(VoicePrefs.WAIT, wait).apply()
-            }
-        }
-        row {
-            var how by remember { mutableStateOf(VoicePrefs.interrupt(context)) }
-            UiChoiceRow("Interrupt the voice", Icons.Rounded.GraphicEq, Interrupt.entries.map { it.label }, how.label, detail = "How loud you must talk to stop it.") { l ->
-                how = Interrupt.entries.first { it.label == l }
-                prefs.edit().putString(VoicePrefs.INTERRUPT, how.name).apply()
+            var wait by remember { mutableStateOf(VoicePrefs.patience(context)) }
+            UiChoiceRow("Wait before sending", UiIcons.Clock, Patience.entries.map { it.label }, wait.label) { l ->
+                wait = Patience.entries.first { it.label == l }
+                prefs.edit().putString(VoicePrefs.PATIENCE, wait.name).apply()
             }
         }
     }
@@ -142,25 +132,17 @@ private fun MediaVolumeRow() {
         context.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, seen)
         onDispose { context.contentResolver.unregisterContentObserver(seen) }
     }
-    SliderRow("Volume", Icons.AutoMirrored.Rounded.VolumeUp, "${volume * 100 / max} %", null, volume.toFloat(), 0f..max.toFloat()) {
-        val next = it.roundToInt()
-        if (next != volume) { volume = next; audio.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0) }
-    }
-}
-
-@Composable
-private fun SliderRow(title: String, icon: ImageVector, value: String, detail: String?, at: Float, range: ClosedFloatingPointRange<Float>, steps: Int = 0, onChange: (Float) -> Unit) {
     val p = uiPaletteOf()
     Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(UiTokens.rowIcon), tint = p.secondary)
+            Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(UiTokens.rowIcon), tint = p.secondary)
             Spacer(Modifier.width(UiTokens.gap))
-            Column(Modifier.weight(1f)) {
-                Text(uiTitle(title), style = UiTokens.body, color = p.label)
-                detail?.let { Text(it, style = UiTokens.footnote, color = p.secondary) }
-            }
-            Text(value, style = UiTokens.subhead, color = p.secondary)
+            Text("Volume", Modifier.weight(1f), style = UiTokens.body, color = p.label)
+            Text("${volume * 100 / max} %", style = UiTokens.subhead, color = p.secondary)
         }
-        Slider(at, onChange, Modifier.fillMaxWidth().semantics { contentDescription = title }, valueRange = range, steps = steps)
+        Slider(volume.toFloat(), {
+            val next = it.roundToInt()
+            if (next != volume) { volume = next; audio.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0) }
+        }, Modifier.fillMaxWidth().semantics { contentDescription = "Volume" }, valueRange = 0f..max.toFloat())
     }
 }

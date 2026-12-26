@@ -286,7 +286,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
             override fun onTurn(words: String) {
                 if (words.any { it.isLetterOrDigit() }) held = "$held $words".trim()
                 this@VoiceMode.words.value = held
-                endTurn(if (held.isEmpty()) 0 else VoicePrefs.holdMs(context))
+                endTurn(if (held.isEmpty()) 0 else VoicePrefs.holdMs(context, held))
             }
             override fun onError(why: String) { error.value = why; endTurn(0) }
         })
