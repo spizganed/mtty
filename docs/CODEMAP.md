@@ -18,13 +18,15 @@ Where things are in the big files. `ARCHITECTURE.md` says how the parts connect 
 
 ## App (`app/src/main/kotlin/com/spizganed/mtty/`)
 
-Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest lives in 9 subpackages (`ui/kit`, `ui/viewer`, `ui/desktop`, `ui/settings`, `daemon`, `userland`, `backup`, `sync`, `platform`).
+Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest lives in 8 subpackages (`ui/kit`, `ui/viewer`, `ui/desktop`, `ui/settings`, `daemon`, `userland`, `backup`, `platform`).
 
 - **Root entrypoints**:
   - `App.kt`, `LinkService.kt`, `BubbleActivity.kt`, `NotifyReceiver.kt`: process owner, foreground service, bubble, alert buttons. `LinkService.kt` checks every 30 min if the nightly small backup is due.
   - `MainActivity.kt`: `Main` (holds all screens; `Screen.Main` is the terminal screen), `Motion`, keys.
   - `MttyDocumentsProvider.kt`: the files of the app in the system Files app, and `openSystemFiles`.
   - `ShareActivity.kt`: the target of Share in other apps.
+  - `OpenChat.kt`: the tap on a chat notification (opens its bubble or the app).
+  - `XBuffer.kt`: sends the screen buffer to the native X server.
   - `ScheduleAlarm.kt`: the alarm that starts the app for a scheduled chat.
   - `ScriptsWidget.kt`, `ServicesWidget.kt`: home screen widgets (`~/.shortcuts`, `services.toml`).
   - `AppUpdate.kt`: the updater (GitHub releases).
@@ -34,22 +36,24 @@ Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest live
   - `Ui.kt` (tokens, `GLASS_TABS`, `UiShell`, `UiFailedRun`), `UiNav.kt` (home places and back stack), `UiSheet.kt`, `MessageActions.kt` (Copy and the menu under a message, the Select Text sheet), `Rewind.kt` (the question before a rewind, `chatUpTo`), `UiKit.kt` (page kit; `UiInfoRow`, `UiPill`, `RowAction`, `UiSkeletonRows`: the shared row of Servers and the first-start guide; `ModelAgentPill`, `effortTag`, `EffortBars`: the icon-first model pill of New Chat and the message box). UI scale and effort style: `AppTheme` in `Theme.kt` (the scale is a `LocalDensity` factor in `MeowTheme`; `windowHeightDp` gives the scaled window height). Models page: `ModelsGroup` in `Screens.kt`.
   - `UiChats.kt` (`ChatList`: the chats of the side menu, `ChatPreview`, `ContinueIn`), `UiIcons.kt` (our own icons), `Pins.kt` (pinned chats, `ChatNames`: names given by the user), `UiNewChat.kt` (`FolderRow`, `AgentChoice`, `HomePill`, `sortByLastChat`), `NewSessionRules.kt`, `UiHistory.kt` (sleeping chats by project, search by day), `ChatStatus.kt` (`ChatStatus`, `OpenChatCard`, `PastChatRow`), `ToolWords.kt` (tool calls and asks in plain words), `UiUsage.kt`, `UiTerminal.kt` (`UiSessionTop`, `UiTerminalBar`; the title opens `SessionMenu` in `MainActivity.kt`).
   - `SessionScreen.kt` (shared app/bubble session screen; `KeepDraft`: the unsent text and files of each message box, in the prefs file `drafts`), `Term.kt`, `TermSlider.kt`, `TermFind.kt`, `LogTerminal.kt` (read-only job output terminal), `Keys.kt` (the keys row).
-  - `Theme.kt`, `Fonts.kt`, `Brands.kt` (brand marks in `assets/brands.json`, `projectBitmap` for bubbles), `WorkingMark.kt` (`ShimmerText`), `Unread.kt` (in-memory unread replies), `Picker.kt`, `AttachImage.kt`, `SignInSheet.kt`, `Subagent.kt` (`SubagentsDialog`, `SubagentScreen`), `TaskClock.kt`. The app icon comes from `art/icon.py`.
+  - `Theme.kt`, `Fonts.kt`, `Brands.kt` (brand marks in `assets/brands.json`, `projectBitmap` for bubbles), `WorkingMark.kt` (`ShimmerText`), `Unread.kt` (in-memory unread replies), `Picker.kt`, `AttachImage.kt`, `SignInSheet.kt`, `Subagent.kt` (`SubagentsDialog`, `SubagentScreen`), `TaskClock.kt`, `VoicePanel.kt` (voice mode in place of the message box), `SoundBar.kt` (the ask of a muted program). The app icon comes from `art/icon.py`.
 - **`ui/viewer/`**:
   - `FileViewer.kt`: the file viewer (pinch zoom, fast scroll thumb, find, line ranges) and the small editor.
   - `DiffText.kt`: word marks, line diff, find, JSON pretty (pure, unit tested). `Highlight.kt`: code colors (`lineSpans`). `ViewerClient.kt`: `cat` and `save` answers.
 - **`ui/desktop/`**:
-  - `Desktop.kt`, `DesktopFb.kt`, `DesktopGl.kt`: the desktop (`docs/DESKTOP.md`). `XBuffer.kt`: terminal/X buffer.
+  - `Desktop.kt`, `DesktopFb.kt`, `DesktopGl.kt`: the desktop (`docs/DESKTOP.md`).
 - **`ui/settings/`**:
   - `Screens.kt`: screens above Main (`Screen` enum, `ScreenFrame`, `SettingsScreen`, `AboutScreen`, settings pages).
-  - `Agents.kt` (install and remove agents), `ClaudeAccounts.kt` (Claude Code accounts), `OpenCodeAuth.kt` (OpenCode accounts), `Appearance.kt` (Look), `Guides.kt` (`AskAgentRows`), `Skills.kt` (Skills row, list and page of an agent), `McpSettings.kt` (MCP and agent settings pages), `Schedules.kt` (Settings, Chats and alerts, Scheduled chats), `UsageAll.kt` (`UsageAllPage`), `AdbSetup.kt` (always-on ADB).
+  - `Agents.kt` (install and remove agents), `ClaudeAccounts.kt` (Claude Code accounts), `OpenCodeAuth.kt` (OpenCode accounts), `Appearance.kt` (Look), `VoiceSettings.kt` (Voice), `Guides.kt` (`AskAgentRows`), `Skills.kt` (Skills row, list and page of an agent), `McpSettings.kt` (MCP and agent settings pages), `Schedules.kt` (Settings, Chats and alerts, Scheduled chats), `UsageAll.kt` (`UsageAllPage`), `AdbSetup.kt` (always-on ADB).
   - `Services.kt`, `ServicesScreen.kt`, `LocalServers.kt` (Servers button and dialog of the chat).
   - `BrowserSettings.kt` (mtty on your PC), `BackupScreen.kt`, `LogsScreen.kt` (logs viewer and Share Logs), `Setup.kt` (first setup: the distro install, `KeepAliveItems`), `FirstStartGuide.kt` (the 4-page setup guide, `FirstStartGuideAuto`), `SelfCheck.kt` ("Check mtty"), `OwnProviders.kt` (own OpenAI-compatible providers; `ProviderClient.kt`, `agents_providers_extra.go`).
+  - `FormGuard.kt` (Back asks before it drops typed text).
   - `Storage.kt` (Free up space, `StorageSpace`: free space, Clean Up with Clean All, Auto Clean).
 - **`daemon/`**:
   - `Mttyd.kt`: the WebSocket client, shared protocol data classes and state flows.
   - Feature clients (`Mttyd.handle` offers messages to each): `StorageClient.kt`, `OpenCodeAuthClient.kt`, `AgentSetupClient.kt`, `AccountSetupClient.kt`, `RewindClient.kt` (file checkpoints, chat settings).
   - `Session.kt`, `ModelName.kt`, `Handoff.kt` (first message of a chat moved to another agent), `ApiCommand.kt` (`mtty-api`), `RunCommand.kt` (`mtty-run`).
+  - `UnixSocket.kt` (the socket of mttyd for OkHttp), `WebClient.kt` (paired PCs), `SelfCheckClient.kt`, `ProviderClient.kt`.
 - **`userland/`**:
   - `Userland.kt`: facade, install state, command runner and `/proc` binds (`fakeProc`).
   - `DistroInstaller.kt`: download, verify and unpack Linux distros.
@@ -60,7 +64,7 @@ Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest live
 - **`backup/`**:
   - `Backup.kt`, `CloudBackup.kt`, `SmallBackup.kt`.
 - **`platform/`**:
-  - `ChildLimit.kt` (phantom process killer), `Crashes.kt`, `FrameRate.kt`, `Links.kt` (`openLink`, `openSystemPage`), `Logs.kt` (writes and rotates `files/logs/*.log`), `LowMemory.kt`, `NetworkState.kt` (online or not), `SerialQueue.kt`, `Owners.kt` (fastroot file owners), `Perf.kt` (redraw counts in Dev build), `PipeAudio.kt` (plays the PulseAudio pipe of the desktop and of `LinuxSound.kt`, through `Limiter`), `Voice.kt` (`Dictation`), `VoiceMode.kt`, `Ears.kt` (`TurnCutter`, `Moonshine`), `SpeechModel.kt`.
+  - `ChildLimit.kt` (phantom process killer), `Crashes.kt`, `FrameRate.kt`, `Links.kt` (`openLink`, `openSystemPage`), `Logs.kt` (writes and rotates `files/logs/*.log`), `LowMemory.kt`, `NetworkState.kt` (online or not), `SerialQueue.kt`, `Owners.kt` (fastroot file owners), `Perf.kt` (redraw counts in Dev build), `PipeAudio.kt` (plays the PulseAudio pipe of the desktop and of `LinuxSound.kt`, through `Limiter`), `LinuxSound.kt` (sound of the Linux system), `Voice.kt` (`Dictation`), `VoiceMode.kt`, `VoicePrefs.kt` (what Settings, Voice sets), `Ears.kt` (`TurnCutter`, `Moonshine`), `SpeechModel.kt`.
 
 ## mttyd (`mttyd-go/`, Go)
 
@@ -91,7 +95,8 @@ Chat:
 - `limits.go`: usage limit cards, the wait and the resend, the move to another agent.
 - `planlimits.go`: the OAuth usage poll of each Claude account.
 - `resume.go`: the last model and effort of a chat from its store.
-- `sessionstate.go`: `session-state.json`. `sentcids.go`: each `cid` goes in once.
+- `sessionstate.go`: `session-state.json`. `sentcids.go`: each `cid` goes in once. `usercids.go`: ties a transcript line to the `cid` of its message.
+- `pictures.go`: the kept copies of the pictures of chats.
 - `external.go`: chats that run outside mtty, and the take over.
 - `checkpoints.go`: file checkpoints and the rewind, `writeAtomicFile`.
 - `bridges.go`: `mttyd acp-bridge` (`acpPresets`) and `mttyd pi-bridge`.
@@ -110,6 +115,7 @@ Agents, history, settings:
 - `files_storage.go`: list, read, save and open files, project icons, workspaces, the `/tmp` clean.
 - `schedules_storage_extra.go`: scheduled chats, storage scan and cleans, tool info, the `svc` and `run` relays.
 - `projects_git.go`: projects, repos, branches.
+- `leftovers.go`: cleans the folders beside `/tmp`, old delegate runs and unused checkpoints.
 - `procs.go`: the process rules (build daemons, low memory) and the fake `/proc` files.
 - `fastnode.go`: the faster node of the Linux system.
 

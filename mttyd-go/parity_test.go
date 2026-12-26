@@ -321,3 +321,24 @@ func TestParityAQueuedMessageOfAnEndedClaude(t *testing.T) {
 	same(t, "lost with its program", []bool{over(item("new", true)), lost(item("new", true))}, []bool{false, true})
 	same(t, "a stop dropped it", []bool{over(item("new", false)), lost(item("new", false))}, []bool{true, false})
 }
+
+func TestParityHelpersOfTheAgentCount(t *testing.T) {
+	var s streamState
+	feedAll(&s, `{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"t1","task_type":"local_agent"}`,
+		`{"type":"system","subtype":"task_started","task_id":"a2","tool_use_id":"t2","task_type":"local_agent"}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1"}]},"tool_use_result":{"status":"async_launched"}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2"}]},"tool_use_result":{"status":"completed"}}`)
+	count := func() int { return len(s.jobs.agents) }
+	same(t, "the background one works, the other answered", count(), 1)
+	feedAll(&s, `{"type":"system","subtype":"task_notification","task_id":"a1"}`)
+	same(t, "ended", count(), 0)
+}
+
+func TestParityARewindWaitsForHelpers(t *testing.T) {
+	h := coreHub(t)
+	fixAgent(t, h, "w", "claude", `echo '{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"t1","task_type":"local_agent"}'; exec sleep 60`, true)
+	s := h.sessionByName("w")
+	coreWait(t, "the helper", func() bool { return h.helpersOf(h.pty.get("w")) == 1 })
+	same(t, "a helper works", h.worksIn(pgRealPath(s.Path), "w"), true)
+	same(t, "another folder", h.worksIn("/no/such", ""), false)
+}

@@ -256,14 +256,6 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
             UiToggleRow("Quick reactions", "A message that needs no full answer gets an emoji or one short line. About 80 tokens more for each new chat.", react, icon = Icons.Rounded.EmojiEmotions) { react = it; userland.quickReactions = it }
         }
         row {
-            var mic by remember { mutableStateOf(prefs.getBoolean(LaunchPrefs.VOICE, true)) }
-            UiToggleRow("Microphone button", "Dictate into the message box using the on-device speech model.", mic, icon = Icons.Rounded.Mic) { mic = it; prefs.edit().putBoolean(LaunchPrefs.VOICE, it).apply() }
-        }
-        row {
-            var vm by remember { mutableStateOf(prefs.getBoolean(LaunchPrefs.VOICE_MODE, true)) }
-            UiToggleRow("Voice mode button", "Hands-free spoken conversation with Doosha.", vm, icon = Icons.Rounded.GraphicEq) { vm = it; prefs.edit().putBoolean(LaunchPrefs.VOICE_MODE, it).apply() }
-        }
-        row {
             val sound = (context.applicationContext as App).sound
             val on by sound.enabled.collectAsState()
             val now by sound.state.collectAsState()
@@ -272,34 +264,6 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
                 when { on && now.state == "installing" -> "Installing the sound system"; on && now.state == "failed" -> now.error ?: "The sound system does not start"; else -> "Your agents can play sound. Other programs start muted, and their chat asks. Loud sound is always turned down." },
                 on, icon = Icons.AutoMirrored.Rounded.VolumeUp,
             ) { sound.enable(it) }
-        }
-        row {
-            val model by com.spizganed.mtty.platform.SpeechModel.state.collectAsState()
-            val voiceUpdate by com.spizganed.mtty.platform.SpeechModel.voiceUpdate.collectAsState()
-            val voiceUpdating by com.spizganed.mtty.platform.SpeechModel.voiceUpdating.collectAsState()
-            val voiceVersion by com.spizganed.mtty.platform.SpeechModel.voiceVersion.collectAsState()
-            val app = context.applicationContext as App
-            LaunchedEffect(Unit) {
-                com.spizganed.mtty.platform.SpeechModel.look(context)
-                com.spizganed.mtty.platform.SpeechModel.checkVoiceUpdate(app)
-            }
-            Column {
-                when (val m = model) {
-                    is com.spizganed.mtty.platform.SpeechModel.State.Ready -> {
-                        val ver = voiceVersion?.let { " v$it" } ?: ""
-                        UiRow("Speech & voice models", "Moonshine + Doosha$ver, English, on the phone. Tap to remove.", icon = Icons.Rounded.GraphicEq, copy = false) { com.spizganed.mtty.platform.SpeechModel.remove(context) }
-                    }
-                    is com.spizganed.mtty.platform.SpeechModel.State.Loading -> UiRow("Speech model", "Downloading, ${(m.part * 100).toInt()} %", icon = Icons.Rounded.GraphicEq, copy = false)
-                    else -> UiRow("Download speech & voice models", "Moonshine + Doosha, English, on the phone. ${com.spizganed.mtty.platform.SpeechModel.megabytes} MB. Without them the microphone uses the phone's speech service.", icon = Icons.Rounded.GraphicEq, copy = false) { com.spizganed.mtty.platform.SpeechModel.download(app) }
-                }
-                val prog = voiceUpdating
-                val upd = voiceUpdate
-                if (prog != null) {
-                    UiRow("Updating Doosha voice", "Downloading, ${(prog * 100).toInt()} %", icon = Icons.Rounded.GraphicEq, copy = false)
-                } else if (upd != null && model is com.spizganed.mtty.platform.SpeechModel.State.Ready) {
-                    UiRow("Update voice to v${upd.version}", "${upd.notes.ifBlank { "Newer Doosha voice available." }} (${upd.bytes / 1_000_000} MB). Tap to update.", icon = Icons.Rounded.GraphicEq, copy = false) { com.spizganed.mtty.platform.SpeechModel.updateVoice(app) }
-                }
-            }
         }
         row {
             val userland = (context.applicationContext as App).userland

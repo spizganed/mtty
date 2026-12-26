@@ -95,7 +95,7 @@ import androidx.compose.ui.graphics.Color
  */
 @Composable
 internal fun UiSessionTop(
-    title: String, sub: String, subColor: androidx.compose.ui.graphics.Color, brand: String?,
+    title: String, sub: String, subColor: androidx.compose.ui.graphics.Color,
     titleLabel: String, onTitle: () -> Unit,
     tabs: List<Session>, current: String?, onTab: ((Session) -> Unit)?,
     modifier: Modifier = Modifier,
@@ -133,21 +133,15 @@ internal fun UiSessionTop(
                     )
                 } else Modifier)
                 .sessionMenu(titleLabel, onTitle)
-                // A title and a detail line fill the hit height cleanly, with the agent badge on the left.
+                // A title and a detail line fill the hit height.
                 .padding(horizontal = Space.xs, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            brand?.takeIf { hasBrandIcon(it) }?.let {
-                Box(
-                    Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(p.label.copy(alpha = 0.08f)),
-                    contentAlignment = Alignment.Center,
-                ) { BrandIcon(it, p.label, 16.dp) }
-            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 menu()
                 FadeText(title, "title", active, Modifier) { Text(it, style = UiTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 if (sub.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    if (brand != null) ProjectIconAt(tabs.firstOrNull { it.name == current }?.path, UiTokens.detailIcon)
+                    ProjectIconAt(tabs.firstOrNull { it.name == current }?.path, UiTokens.detailIcon)
                     val ink by androidx.compose.animation.animateColorAsState(subColor, UiMotion.fade(), label = "subInk")
                     FadeText(sub, "sub", active, Modifier.weight(1f, fill = false)) { Text(it, style = UiTokens.caption1, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
@@ -280,7 +274,7 @@ internal fun UiTerminalBar(
         UiSessionTop(
             title = if (harness != null) chatTitle(session?.title) else session?.title?.ifBlank { null } ?: session?.name ?: "mtty",
             sub = sub, subColor = if (!connected) MaterialTheme.colorScheme.error else statusColor(status),
-            brand = harness?.let(::brandOfHarness), titleLabel = "Chat options", onTitle = { menu = true },
+            titleLabel = "Chat options", onTitle = { menu = true },
             tabs = sessions, current = session?.name, onTab = onTab,
             menu = { SessionMenu(menu, { menu = false }, if (harness != null) "Close Chat" else "Close Shell", onClose, onSearch, parentChat?.let { { onTab(it) } }) },
         ) {

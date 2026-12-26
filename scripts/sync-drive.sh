@@ -64,8 +64,8 @@ def walk_ext(sub_dir, exts, exact_names=()):
 # 1. android.txt
 write_bundle("android.txt", walk_ext("app/src/main", (".kt",)))
 
-# 2. rust.txt
-write_bundle("rust.txt", walk_ext("mttyd-rs", (".rs",), exact_names=("Cargo.toml",)))
+# 2. go.txt
+write_bundle("go.txt", walk_ext("mttyd-go", (".go",), exact_names=("go.mod",)))
 
 # 3. build-docs.txt
 build_docs = []

@@ -4,6 +4,26 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
+## 3.6.1
+
+New
+- Settings, Voice: a page of its own for voice mode, with volume, how long it waits before it sends, how loud you must talk to interrupt it, and the models.
+- Voice mode says a short "Let me check" when the agent starts to work without a word.
+
+Changed
+- Voice mode waits 2 seconds before it sends what you said, and keeps your pauses in one message. You can set 1 to 4 seconds.
+- The voice plays on the media volume of the phone, not on the call volume.
+- The effort of a chat changes only when you tap Apply.
+- The title bar shows the project, with no agent icon. A command step has no terminal icon.
+- What runs for long shows at the top left of the chat, with a ring that fills up to its end.
+
+Fixed
+- Every open chat floats as a bubble while mtty is not on screen, also one that starts later. In the app, no bubble shows.
+- A command that runs for minutes no longer disappears from the chat when you send a message.
+- Helpers that still work in the background no longer show as failed, and "done" comes only after the last one.
+- Rewind waits while a helper still changes files.
+- Search in the chats is more than twice as fast.
+
 ## 3.6.0
 
 New

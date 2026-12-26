@@ -177,6 +177,7 @@ object UiTokens {
     /** Voice mode: its wave, its buttons, and the words that can still change. */
     val voiceWave = 56.dp
     val voiceButton = 84.dp
+    val voiceLogo = 72.dp
     const val LIVE_WORDS = 0.7f
     /** The room of the chat title over the items of its menu. */
     val menuTitle = 240.dp

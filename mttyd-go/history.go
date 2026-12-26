@@ -634,6 +634,7 @@ func (h *Hub) projectFinder() func(cwd string) string {
 const (
 	searchBudget  = 6 * time.Second
 	searchFileMax = 32 * 1024 * 1024
+	searchAtOnce  = 4 // files read at the same time
 )
 
 // searchHistory finds the chats whose messages hold q (any case), newest first. more: it stopped early.
@@ -657,27 +658,40 @@ func (h *Hub) searchHistory(q string) ([]Msg, bool) {
 	more := false
 	start := time.Now()
 	match := lineMatcher(q)
-	for _, f := range h.chatFiles() {
+	files := slices.DeleteFunc(slices.Clone(h.chatFiles()), func(f chatFile) bool { return hidden[f.id] })
+	for part := range slices.Chunk(files, searchAtOnce) {
 		if len(hits) >= searchMax || time.Since(start) > searchBudget {
 			more = true
 			break
 		}
-		if hidden[f.id] {
-			continue
+		var found [searchAtOnce]struct {
+			e     historyEntry
+			snip  string
+			count int
 		}
-		e, ok := chatHead(f)
-		if !ok {
-			continue
+		var wg sync.WaitGroup
+		for i, f := range part {
+			wg.Go(func() {
+				defer h.guard("search")
+				e, ok := chatHead(f)
+				if !ok {
+					return
+				}
+				snip, count := searchJSONLFile(f, q, match)
+				if count == 0 {
+					if snip = makeSnippet(e.title, q, 90); snip != "" {
+						count = 1
+					}
+				}
+				found[i].e, found[i].snip, found[i].count = e, snip, count
+			})
 		}
-		snip, count := searchJSONLFile(f, q, match)
-		more = more || f.size > searchFileMax
-		if count == 0 {
-			if snip = makeSnippet(e.title, q, 90); snip != "" {
-				count = 1
+		wg.Wait()
+		for i, f := range part {
+			more = more || (f.size > searchFileMax && found[i].e.id != "")
+			if found[i].count > 0 {
+				add(found[i].e, found[i].snip, found[i].count)
 			}
-		}
-		if count > 0 {
-			add(e, snip, count)
 		}
 	}
 	h.searchHermes(q, add)
@@ -812,14 +826,14 @@ func searchJSONLFile(f chatFile, q string, match func([]byte) bool) (first strin
 			return "", 0
 		}
 	}
+	low := strings.ToLower(q)
 	eachLine(fh, func(line []byte) bool {
 		if !match(line) {
 			return true
 		}
-		if _, text, ok := ceLineMessage(string(line)); ok {
-			if s := makeSnippet(text, q, 90); s != "" {
-				first = cmp.Or(first, s)
-				count++
+		if _, text, ok := ceLineMessage(string(line)); ok && strings.Contains(strings.ToLower(text), low) {
+			if count++; count == 1 {
+				first = makeSnippet(text, q, 90)
 			}
 		}
 		return true
@@ -851,8 +865,10 @@ func joinContentText(content any) string {
 }
 
 func cleanSearchText(t string) string {
-	t = reSysReminder.ReplaceAllString(t, "")
-	t = reReqTags.ReplaceAllString(t, "")
+	if strings.Contains(t, "<") { // most messages have no tag: no regexp for them
+		t = reSysReminder.ReplaceAllString(t, "")
+		t = reReqTags.ReplaceAllString(t, "")
+	}
 	return strings.TrimSpace(t)
 }
 

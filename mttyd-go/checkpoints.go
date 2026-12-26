@@ -467,17 +467,26 @@ func (p *cpProject) look(ctx context.Context, id string) (now string, left []str
 	return now, left, plan, err
 }
 
-// worksIn is true while an agent works in the project: a rewind under it would mix its files. own: a session that does not
-// count.
+// worksIn is true while an agent works in the project, in a turn or with helpers after it: a rewind under it would mix its
+// files. own: a session whose turn does not count.
 func (h *Hub) worksIn(top, own string) bool {
+	var idle []string
 	h.mu.RLock()
-	defer h.mu.RUnlock()
 	for _, s := range h.sessions {
-		if p := pgRealPath(s.Path); s.Busy && s.Name != own && (p == top || strings.HasPrefix(p, top+"/") || strings.HasPrefix(top, p+"/")) {
+		if p := pgRealPath(s.Path); p != top && !strings.HasPrefix(p, top+"/") && !strings.HasPrefix(top, p+"/") {
+			continue
+		}
+		if s.Busy && s.Name != own {
+			h.mu.RUnlock()
 			return true
 		}
+		idle = append(idle, s.Name)
 	}
-	return false
+	h.mu.RUnlock()
+	return slices.ContainsFunc(idle, func(name string) bool {
+		ps := h.pty.get(name)
+		return ps != nil && h.helpersOf(ps) > 0
+	})
 }
 
 // checkpointBefore saves the files as they are before a message of the user goes to a chat-only agent. Call the answer when

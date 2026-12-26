@@ -531,12 +531,14 @@ internal fun UiModels(
             }
             if (hasEffort) {
                 val effortTitle = if (pi) "Thinking" else if (window == "opencode" || window == "codex") "Reasoning" else "Effort"
-                val idx = levels.indexOf(effort).let { if (it < 0) 0 else it }
+                // The pick waits for Apply: a change makes the agent read the whole chat again, so no step on the way goes out.
+                var pick by remember(effort) { mutableStateOf(effort) }
+                val idx = levels.indexOf(pick).let { if (it < 0) 0 else it }
                 fun step(delta: Int) {
                     val next = (idx + delta).coerceIn(0, levels.lastIndex)
-                    if (next != idx) mttyd.send("effort", "level" to levels[next])
+                    if (next != idx) pick = levels[next]
                 }
-                UiGroup {
+                UiGroup(footer = "The next message reads the whole chat again at the new level. That uses more of your limit.".takeIf { claude && pick != effort }) {
                     row {
                         Row(
                             Modifier.fillMaxWidth()
@@ -553,10 +555,11 @@ internal fun UiModels(
                         ) {
                             Text(effortTitle, Modifier.weight(1f), style = UiTokens.body, color = p.label)
                             UiIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Lower $effortTitle", { step(-1) }, tint = if (idx > 0) p.label else p.secondary.copy(alpha = 0.35f))
-                            Text(effort.replaceFirstChar { it.uppercase() }, style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.accentText, maxLines = 1)
+                            Text(pick.replaceFirstChar { it.uppercase() }, style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.accentText, maxLines = 1)
                             UiIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Higher $effortTitle", { step(1) }, tint = if (idx < levels.lastIndex) p.label else p.secondary.copy(alpha = 0.35f))
                         }
                     }
+                    if (pick != effort) row { UiActionRow("Apply", icon = Icons.Rounded.Check) { mttyd.send("effort", "level" to pick); onDone() } }
                 }
             }
             return@Column

@@ -21,7 +21,7 @@ enum class VoiceState { OFF, MODEL, LOADING, LISTENING, HEARING, THINKING, SPEAK
 
 /**
  * In-process 48 kHz Doosha streaming TTS player with sentence queue and ~15 ms barge-in.
- * Uses USAGE_VOICE_COMMUNICATION so Android hardware AEC cancels Doosha from the mic.
+ * Plays on the media volume (user). The echo canceler of the mic and the guard in [Ears] keep Doosha out of the words.
  */
 class DooshaStreamPlayer(private val context: Context) {
     companion object {
@@ -152,7 +152,7 @@ class DooshaStreamPlayer(private val context: Context) {
         if (parts.isEmpty()) return
 
         val attr = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
         val fmt = AudioFormat.Builder()
@@ -251,6 +251,11 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     private var sent = false
     /** The user talked over the reply that comes now: the rest of it stays silent. */
     private var cut = false
+    /** The lines of this turn so far. They go out as one message after [VoicePrefs.holdMs] with no speech. */
+    private var held = ""
+    private var sendJob: Job? = null
+    /** Nothing was spoken since the last message of the user. */
+    private var silent = false
 
     fun start(session: String) {
         if (state.value != VoiceState.OFF) return
@@ -273,22 +278,21 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
                 player?.close(); player = DooshaStreamPlayer(context)
             }
         }
-        hearing = false; sent = false; words.value = ""
+        hearing = false; sent = false; silent = false; words.value = ""; held = ""
         ears.muted = micOff.value
         ears.start(object : Ears.Listener {
-            override fun onStart() { hearing = true; cut = true; words.value = ""; error.value = null; voice.bargeIn(); show() }
-            override fun onWords(words: String) { this@VoiceMode.words.value = words }
+            override fun onStart() { sendJob?.cancel(); hearing = true; cut = true; words.value = held; error.value = null; voice.bargeIn(); show() }
+            override fun onWords(words: String) { this@VoiceMode.words.value = "$held $words".trim() }
             override fun onTurn(words: String) {
-                hearing = false
-                this@VoiceMode.words.value = words
-                if (words.any { it.isLetterOrDigit() }) say(words) else this@VoiceMode.words.value = ""
-                show()
+                if (words.any { it.isLetterOrDigit() }) held = "$held $words".trim()
+                this@VoiceMode.words.value = held
+                endTurn(if (held.isEmpty()) 0 else VoicePrefs.holdMs(context))
             }
-            override fun onError(why: String) { error.value = why; hearing = false; show() }
+            override fun onError(why: String) { error.value = why; endTurn(0) }
         })
         work?.cancel()
         work = scope.launch {
-            launch { voice.speaking.collect { ears.guarded = it; show() } }
+            launch { voice.speaking.collect { ears.guard = VoicePrefs.interrupt(context); ears.guarded = it; show() } }
             launch { voice.level.collect { if (state.value == VoiceState.SPEAKING) level.value = it } }
             launch { ears.level.collect { if (state.value != VoiceState.SPEAKING) level.value = it } }
             launch { voice.loadError.collect { if (it != null) error.value = "The voice does not load. Replies stay silent." } }
@@ -311,12 +315,30 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
                 // The whole reply. What was spoken of it while it came stays spoken.
                 if (!streaming) { cut = hearing; voice.nextReply() }
                 if (!quiet.value && !cut) voice.flush(r.text)
-                streaming = false
+                streaming = false; silent = false
             }
             all.lastOrNull { it.id == LIVE }?.let { live ->
                 if (!streaming) { streaming = true; cut = hearing; voice.nextReply() }
                 if (!quiet.value && !cut) voice.feedDelta(live.text)
+                silent = false
             }
+            // The agent went to its tools without a word.
+            if (silent && !hearing && !quiet.value && VoicePrefs.filler(context) && items.takeLastWhile { it !is ChatItem.User }.any { it is ChatItem.Tool }) {
+                silent = false
+                voice.nextReply(); voice.flush(FILLERS.random())
+            }
+            show()
+        }
+    }
+
+    /** Sends the held lines after [wait]; new speech before that goes on with the same turn. */
+    private fun endTurn(wait: Long) {
+        sendJob?.cancel()
+        sendJob = scope.launch {
+            delay(wait)
+            hearing = false
+            val text = held; held = ""
+            if (text.isNotEmpty()) say(text)
             show()
         }
     }
@@ -324,7 +346,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     private fun say(text: String) {
         // The words belong to the chat that voice mode started in, never to another one.
         if (mttyd.wanted.value != session) { stop(); return }
-        sent = true
+        sent = true; silent = true
         mttyd.sendMessage(HOW + text, emptyList(), text)
     }
 
@@ -350,6 +372,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
 
     fun stop() {
         work?.cancel(); work = null
+        sendJob?.cancel(); held = ""
         ears.stop()
         player?.bargeIn()
         words.value = ""; error.value = null; level.value = 0f
@@ -370,6 +393,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     companion object {
         private const val LIVE = "live"
         private const val KEEP_MS = 120_000L
+        private val FILLERS = listOf("Let me check.", "One moment.", "Let me look.")
         @Volatile private var idleRelease: (() -> Unit)? = null
         @Volatile private var voiceReload: (() -> Unit)? = null
 
@@ -381,6 +405,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
 
         /** Goes with each spoken message; the chat shows only the words. */
         private const val HOW = com.spizganed.mtty.ui.kit.VOICE_NOTE + "reply in 1-3 short, natural spoken sentences. Start with a short one. " +
+            "Before you use tools, say in one short sentence what you will do. " +
             "Put code, diffs, paths and links in the chat, and say in words what they are. " +
             "The words come from speech to text: read over small mistakes.]\n"
     }
@@ -397,7 +422,7 @@ object DooshaSpeaker {
     fun toggle(context: Context, id: String, text: String) {
         if (speakingId.value == id) { stop(); return }
         if (!SpeechModel.look(context)) {
-            android.widget.Toast.makeText(context, "Download voice model in Settings → Look", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context, "Download the voice in Settings, Voice", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
         idleJob?.cancel(); idleJob = null

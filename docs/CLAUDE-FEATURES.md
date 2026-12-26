@@ -14,7 +14,7 @@ Command: `claude -p --input-format stream-json --output-format stream-json --inc
 | Plan (`ExitPlanMode`) | `can_use_tool` | "Start with this plan?" card with the start of the plan (`permission_card`) |
 | Slash command hints | init message of `claude -p`, cached 12 h | Names come from skill files and command files |
 | Model, effort, permission mode | control requests (`set_model`, `set_permission_mode`) and `/effort` | |
-| Usage screen and cache bar | `rate_limits`, `context_window`, `prompt_cache` of the status line JSON, and the OAuth usage poll (`planlimits.go`) | |
+| Usage screen and cache bar | rate limits, context and cache from the stream, and the OAuth usage poll (`planlimits.go`) | |
 | Queue and stop | `queue`, `interrupt`, `cancel_async_message` | A message during a turn goes in at once |
 | Done alert | `Stop` hook marker | |
 | Sign-in | `/login` or Sign In opens `claude auth login` in a terminal window | `claude -p` has no sign-in |
@@ -24,7 +24,7 @@ Slash commands: `claude -p` runs some itself (`/context`, `/cost`, `/usage`, `/m
 
 ## Terminal mode
 
-A plain terminal in a PTY host session. Permissions, questions, the plan, MCP dialogs, `/config`, `/agents`, `/rewind`, Vim mode, `Ctrl+R`, voice input, `@` mentions and `!` shell mode all run in Claude Code itself. mtty adds only the `SessionStart` and `Stop` hooks, the status line file (`$MTTY_STATUS`, which feeds usage), and an OSC 7501 busy state (`Hub::host_sessions`).
+A plain terminal in a PTY host session. Permissions, questions, the plan, MCP dialogs, `/config`, `/agents`, `/rewind`, Vim mode, `Ctrl+R`, voice input, `@` mentions and `!` shell mode all run in Claude Code itself. mtty adds the `SessionStart`, `PreToolUse` (Bash, `helper-guard`) and `Stop` hooks, the status line file (`$MTTY_STATUS`, which feeds usage), its notes and the MCP server `phone`. The busy state comes from OSC 7501 (`hostEvent`).
 
 ## Not supported
 

@@ -75,7 +75,7 @@ func TestQueueWaitsForTheTurn(t *testing.T) {
 		l.send(Msg{"t": "unqueue", "session": "s", "id": pic["id"]})
 		same(t, "taken back", l.wait("unqueued", is("unqueued"))["ok"], true)
 		same(t, "one left", queueTexts(listOf(l.wait("queue", is("queue"))["list"])), "b")
-		same(t, "not in", got(), "u:a")
+		coreWait(t, "only the first is in", func() bool { return got() == "u:a" })
 		end(turnOK)
 		coreWait(t, "the next message", func() bool { return got() == "u:a u:b" })
 		l.wait("an empty queue", func(m Msg) bool {

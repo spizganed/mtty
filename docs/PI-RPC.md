@@ -10,7 +10,7 @@ How mtty runs pi (`pimono`) and Oh My Pi (`omp`) with no terminal screen. Source
 
 ## The stream
 
-pi writes JSON records, one for each line. Only LF ends a record: JSON allows U+2028 and U+2029 in a string, so the bridge splits on LF bytes only (`LfRecords`).
+pi writes JSON records, one for each line. Only LF ends a record: JSON allows U+2028 and U+2029 in a string, so the bridge splits on LF bytes only (`lfSplitter`).
 
 | pi event | Claude stream |
 | --- | --- |

@@ -8,6 +8,7 @@ import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Home
@@ -222,7 +223,7 @@ private fun ChatSafetyRows(mttyd: Mttyd) {
 
 /** The pages of Settings. The first screen lists them; a row opens one. */
 private enum class SettingsPage(val title: String, val icon: ImageVector) {
-    Appearance("Look", UiIcons.Look), Agents("Agents and accounts", UiIcons.Helper), 
+    Appearance("Look", UiIcons.Look), Voice("Voice", Icons.Rounded.GraphicEq), Agents("Agents and accounts", UiIcons.Helper),
     Claude("Claude Code accounts", Icons.Rounded.Key), OpenCode("OpenCode accounts", Icons.Rounded.Key), Windows("Terminal", UiIcons.Terminal),
     Notifications("Alerts and bubbles", Icons.Rounded.Notifications), Models("Models", Icons.Rounded.AutoAwesome),
     Backup("Backup and restore", Icons.Rounded.Save),
@@ -335,6 +336,7 @@ fun SettingsScreen(
         SettingsEntry(group, title, detail, to.icon, words, value) { if (page == group) openFrom(group, to) else { forward = true; page = to } }
     val entries = buildList {
         add(entry(SettingsPage.Appearance, SettingsPage.Appearance, "Look", "Theme, colours, text size, how much to show", "appearance theme dark oled black light accent corners font blur motion simple detailed bottom bar effort bubbles"))
+        add(entry(SettingsPage.Voice, SettingsPage.Voice, "Voice", "Talk with your agents", "doosha moonshine speech microphone dictate speak volume pause interrupt sensitivity model"))
         add(entry(SettingsPage.Agents, SettingsPage.Agents, "Agents and accounts", "Install, sign in, models, tools", "claude codex opencode pi hermes antigravity cursor grok deepseek account key login model skills mcp helper"))
         add(entry(SettingsPage.ChatsHub, SettingsPage.Notifications, "Alerts and bubbles", "When mtty calls you, and chats that float", "notification sound bubble"))
         add(entry(SettingsPage.ChatsHub, SettingsPage.Schedules, "Scheduled chats", "Chats that start by themselves", "cron daily timer repeat"))
@@ -404,6 +406,7 @@ fun SettingsScreen(
                         fun group(p: SettingsPage) = entries.filter { it.group == p }.joinToString(", ") { it.title }
                         UiGroup {
                             row { UiRow("Look", "Theme, colours, text size, how much to show", icon = UiIcons.Look, value = AppTheme.mode.label, chevron = true, detailLines = 1) { page = SettingsPage.Appearance } }
+                            row { UiRow("Voice", "Talk with your agents", icon = Icons.Rounded.GraphicEq, chevron = true, detailLines = 1) { page = SettingsPage.Voice } }
                             row { UiRow("Agents and accounts", "Install, sign in, models, tools", icon = UiIcons.Helper, value = agents.count { it.installed }.takeIf { it > 0 }?.toString(), chevron = true, detailLines = 1) { page = SettingsPage.Agents } }
                             row { UiRow("Chats and alerts", group(SettingsPage.ChatsHub), icon = UiIcons.Chats, chevron = true, detailLines = 1) { page = SettingsPage.ChatsHub } }
                         }
@@ -439,6 +442,7 @@ fun SettingsScreen(
                 SettingsPage.Appearance -> {
                     AppearancePanel()
                 }
+                SettingsPage.Voice -> VoiceSettings()
                 SettingsPage.AllAccounts -> {
                     // Every login in one place. A section shows only when its tool is installed.
                     val installedAgents = agents.filter { it.installed }.map { it.id }.toSet()

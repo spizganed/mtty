@@ -99,7 +99,7 @@ func (h *Hub) SessionsPayload() Msg {
 		}
 		if ps := h.pty.get(s.Name); s.Headless && ps != nil && ps.gen == s.Gen && s.Window != "shell" {
 			ps.stream.row(row, acpPresetFor(kind).Name)
-			row["helpers"] = h.runningDelegates(s.Name)
+			row["helpers"] = h.helpersOf(ps)
 			if l := h.chat.limitCard(ps, time.Now()); l != nil {
 				row["limit"], row["failed"] = l, false // the limit has a card of its own
 			}

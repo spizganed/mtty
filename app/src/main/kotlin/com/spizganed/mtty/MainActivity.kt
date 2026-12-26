@@ -384,7 +384,6 @@ class MainActivity : ComponentActivity() {
         Motion.refreshReduced(this)
         app.foreground = true
         Notify.clearAlerts(this)
-        Notify.hideBackgroundBubbles(this)
         // Android stopped mttyd while the child process limit is on: show the fix once for each kill.
         if (ChildLimit.takeUnseen(this)) wantSettings = ChildLimit.PAGE
     }
@@ -392,15 +391,14 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         mttyd.visible = true
+        Notify.appOnScreen(this, true)
     }
 
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) mttyd.visible = false
         // The app left the screen (Home, another app), not a rotation: the open sessions float as bubbles.
-        if (!isChangingConfigurations && !isFinishing && Build.VERSION.SDK_INT >= 30 &&
-            getSharedPreferences("mtty", MODE_PRIVATE).getBoolean(Notify.BUBBLES, Notify.BUBBLES_DEFAULT)
-        ) Notify.showBackgroundBubbles(this, mttyd.sessions.value)
+        if (!isChangingConfigurations) Notify.appOnScreen(this, false)
     }
 
     override fun onPause() {

@@ -7,9 +7,9 @@ mtty has no telemetry. It has no account, no analytics and no ads. The app sends
 - **mtty on your PC** (off by default). The phone serves a page to the PCs that you pair, on your own network or over Tailscale. Tailscale encrypts it. On plain Wi-Fi it is not encrypted. No server of ours is between them.
 - **Agents.** Claude Code, Codex and the other agents talk to their own services with your own logins. That traffic is between you and the maker of the agent.
 - **Updates.** "Check for Updates on Start" asks GitHub for the release list at most every 6 hours. It sends no other data. You can turn it off in Settings, About mtty. The Beta update channel reads the same list.
-- **Downloads.** Installing a Linux system, an agent or a tool downloads files from their public servers (for example GitHub, the Ubuntu mirrors, npm).
+- **Downloads.** Installing a Linux system, an agent, a tool or the speech models downloads files from their public servers (for example GitHub, the Ubuntu mirrors, npm, Moonshine, Hugging Face). Settings, Voice and voice mode ask Hugging Face for a newer voice.
 - **Tailscale.** When you turn it on, it talks to the Tailscale servers with your account.
-- **Voice input.** Dictation uses the speech service of Android. It turns your voice into text and can send the audio to its maker.
+- **Voice.** With the speech models on the phone, dictation and voice mode work on the phone: your voice is not sent anywhere. Without them, dictation uses the speech service of Android, which can send the audio to its maker.
 
 ## What stays on the phone
 

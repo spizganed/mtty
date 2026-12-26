@@ -622,7 +622,11 @@ func (cm *ChatManager) pollStatus(sw *statusWatcher) {
 			return
 		}
 		sess, _ := cm.sessionCopy(sw.name)
-		cm.h.Broadcast(Msg{"t": "alert", "session": sw.name, "kind": "done", "title": sess.Title})
+		m := Msg{"t": "alert", "session": sw.name, "kind": "done", "title": sess.Title}
+		if ps := cm.h.pty.get(sw.name); ps != nil {
+			m["helpers"] = cm.h.helpersOf(ps)
+		}
+		cm.h.Broadcast(m)
 	})
 }
 

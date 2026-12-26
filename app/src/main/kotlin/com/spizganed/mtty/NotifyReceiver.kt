@@ -36,6 +36,7 @@ class NotifyReceiver : BroadcastReceiver() {
             return
         }
         val session = intent.getStringExtra(Notify.EXTRA_SESSION) ?: return
+        if (intent.action == Notify.ACTION_DISMISSED) { Notify.dismissed(session); return }
         val app = context.applicationContext as App
         val mttyd = app.mttyd
         val text = if (intent.action == Notify.ACTION_REPLY)

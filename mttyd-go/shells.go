@@ -22,6 +22,7 @@ type streamJobs struct {
 	bash   map[string]string // task -> tool call of every shell task: one can go to the background later
 	crons  []cronJob
 	agents map[string]string // task -> what a running subagent does
+	calls  map[string]string // the tool call of a subagent -> its task
 }
 
 type bgShell struct{ task, tool string }
@@ -63,7 +64,7 @@ func (j *streamJobs) endCron(id string) {
 
 // feed takes one line of the output. True: the marks of the session changed.
 func (j *streamJobs) feed(e map[string]any) bool {
-	shells, crons := len(j.shells), len(j.crons)
+	shells, crons, agents := len(j.shells), len(j.crons), len(j.agents)
 	switch typ := jstr(e["type"]); typ {
 	case "system":
 		task, tool := jstr(e["task_id"]), jstr(e["tool_use_id"])
@@ -78,8 +79,9 @@ func (j *streamJobs) feed(e map[string]any) bool {
 			}
 		case sub == "task_started" && task != "" && e["task_type"] == "local_agent":
 			if j.agents == nil {
-				j.agents = map[string]string{}
+				j.agents, j.calls = map[string]string{}, map[string]string{}
 			}
+			j.calls[tool] = task
 			j.agents[task] = cmp.Or(strings.TrimSpace(jstr(e["description"])), strings.TrimSpace(jstr(e["subagent_type"])), "subagent")
 		case sub == "task_notification":
 			delete(j.agents, task)
@@ -111,14 +113,19 @@ func (j *streamJobs) feed(e map[string]any) bool {
 			case typ == "assistant" && b["type"] == "tool_use" && b["name"] == "KillShell":
 				j.endCron(jstr(in["shell_id"]))
 			case typ == "user" && b["type"] == "tool_result":
-				if r := mapOf(e["tool_use_result"]); isTruthy(r["id"]) && isTruthy(r["humanSchedule"]) {
+				r := mapOf(e["tool_use_result"])
+				// The answer of a subagent ends it. One in the background only says that it started.
+				if task, ok := j.calls[jstr(b["tool_use_id"])]; ok && r["status"] != "async_launched" {
+					delete(j.agents, task)
+				}
+				if isTruthy(r["id"]) && isTruthy(r["humanSchedule"]) {
 					next, _ := ceAsFloat(r["nextFireAt"])
 					j.addCron(cronJob{jstr(r["id"]), jstr(b["tool_use_id"]), "", r["recurring"] == false, next})
 				}
 			}
 		}
 	}
-	return len(j.shells) != shells || len(j.crons) != crons
+	return len(j.shells) != shells || len(j.crons) != crons || len(j.agents) != agents
 }
 
 // row puts the marks into the session row of the app. A job that fires once is gone after it did.

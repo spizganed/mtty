@@ -147,9 +147,11 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
 /**
  * The icon of a tool call (the tool kind, not its state). It moves only while the step runs ([running]): the hourglass turns over
  * and rests, every other icon breathes. The motion lives in the draw layer, so it composes nothing.
+ * A plain command has no icon (the user asked).
  */
 @Composable
 private fun ToolBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, p: UiTokens.Palette, running: Boolean = false) {
+    if (icon == UiIcons.Terminal) return
     val turns = icon == Icons.Rounded.HourglassTop
     val clock = if (running && !Motion.reduced()) rememberMarkClock(true, if (turns) 2200 else 1100) else null
     val tint by androidx.compose.animation.animateColorAsState(if (running) p.accent else p.label, UiMotion.fade(), label = "toolBadgeTint")
@@ -538,11 +540,13 @@ internal fun backgroundTasks(items: List<ChatItem>, session: Session?, now: Long
     if (session == null) return emptyList()
     val ids = session.shellTools.toSet() + session.cronTools
     val lastTurnIdx = items.indexOfLast { it is ChatItem.User || (it is ChatItem.Reply && it.text.isNotBlank()) }
+    // A message that still waits does not end a call that runs.
+    val lastCallIdx = items.indexOfLast { (it is ChatItem.User && !it.id.startsWith(PENDING)) || (it is ChatItem.Reply && it.text.isNotBlank()) }
     return items.withIndex().mapNotNull { (idx, item) ->
         val t = item as? ChatItem.Tool ?: return@mapNotNull null
         val fg = session.busy && session.prompt == null && !t.subagent && toolRunning(t) && t.input["run_in_background"] != "true"
         val fgMonitor = fg && isMonitorTool(t)
-        val fgLong = fg && idx > lastTurnIdx && t.ts != null && now - t.ts >= LONG_TOOL_MS
+        val fgLong = fg && idx > lastCallIdx && t.ts != null && now - t.ts >= LONG_TOOL_MS
         val activeWakeup = t.name == "ScheduleWakeup" && idx > lastTurnIdx && (taskExpiryMs(t, now)?.let { it > now } == true)
         if (t.id in ids || fgMonitor || fgLong || activeWakeup) t else null
     }
@@ -553,11 +557,13 @@ internal fun nextLongToolAt(items: List<ChatItem>, session: Session?, now: Long 
     if (session == null) return null
     val ids = session.shellTools.toSet() + session.cronTools
     val lastTurnIdx = items.indexOfLast { it is ChatItem.User || (it is ChatItem.Reply && it.text.isNotBlank()) }
+    // A message that still waits does not end a call that runs.
+    val lastCallIdx = items.indexOfLast { (it is ChatItem.User && !it.id.startsWith(PENDING)) || (it is ChatItem.Reply && it.text.isNotBlank()) }
     return items.withIndex().mapNotNull { (idx, item) ->
         val t = item as? ChatItem.Tool ?: return@mapNotNull null
         when {
             t.name == "ScheduleWakeup" && idx > lastTurnIdx -> taskExpiryMs(t, now)?.takeIf { it > now }
-            session.busy && idx > lastTurnIdx && !t.subagent && toolRunning(t) && t.input["run_in_background"] != "true" && t.id !in ids && !isMonitorTool(t) && t.ts != null && now - t.ts < LONG_TOOL_MS ->
+            session.busy && idx > lastCallIdx && !t.subagent && toolRunning(t) && t.input["run_in_background"] != "true" && t.id !in ids && !isMonitorTool(t) && t.ts != null && now - t.ts < LONG_TOOL_MS ->
                 t.ts + LONG_TOOL_MS
             else -> null
         }
@@ -591,6 +597,42 @@ internal fun taskIcon(t: ChatItem.Tool) = when {
 
 /** The icon of a run of steps: the step that its words name first ([runPhrase]). */
 internal fun runIcon(tools: List<ChatItem.Tool>) = taskIcon(leadStep(tools))
+
+/**
+ * What runs for long ([backgroundTasks]), under the title bar at the start, across from the helpers button: a ring, the name and
+ * the time. The ring fills when the end is known, else it turns. A tap opens the sheet with all of them.
+ */
+@Composable
+internal fun RunningPill(tasks: List<ChatItem.Tool>, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val p = uiPaletteOf()
+    // The last tasks stay drawn while the pill leaves.
+    var shown by remember { mutableStateOf(tasks) }
+    if (tasks.isNotEmpty()) shown = tasks
+    androidx.compose.animation.AnimatedVisibility(
+        tasks.isNotEmpty(), modifier,
+        enter = androidx.compose.animation.fadeIn(UiMotion.fade()) + androidx.compose.animation.scaleIn(UiMotion.settle(), 0.8f),
+        exit = androidx.compose.animation.fadeOut(UiMotion.fade()) + androidx.compose.animation.scaleOut(UiMotion.fade(), 0.8f),
+    ) {
+        val first = shown.firstOrNull() ?: return@AnimatedVisibility
+        val now by rememberNow(true)
+        Row(
+            Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.hit).clip(Corners.pill).background(p.menu).border(1.dp, p.edge, Corners.pill)
+                .clickable(role = Role.Button, onClickLabel = "Show what runs", onClick = onClick).padding(start = Space.md, end = UiTokens.margin)
+                .animateContentSize(UiMotion.settle()),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
+        ) {
+            val end = if (shown.size == 1 && first.name != "CronCreate") taskExpiryMs(first, now * 1000) else null
+            val from = first.ts
+            if (end != null && from != null && end > from) androidx.compose.material3.CircularProgressIndicator(
+                { ((now * 1000 - from).toFloat() / (end - from)).coerceIn(0f, 1f) }, Modifier.size(UiTokens.compactMark),
+                color = p.accent, trackColor = p.label.copy(alpha = 0.12f), strokeWidth = 2.5.dp,
+            ) else UiSpinner(UiTokens.compactMark)
+            val label = if (shown.size == 1) taskTitle(first) else if (shown.all(::isMonitorTool)) "${shown.size} monitors" else "${shown.size} tasks"
+            Text(label, Modifier.widthIn(max = UiTokens.menuTitle), style = UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            UiTaskClock(shown.filter { it.ts != null }.minByOrNull { it.ts!! } ?: first, p)
+        }
+    }
+}
 
 /**
  * The background tasks, in a sheet, each on its own card. Each one: its icon badge, name, what it is, its timer ([taskClock]), a

@@ -334,8 +334,6 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
             longTick++
         }
         val shells = remember(all, subSession, longTick) { backgroundTasks(all, subSession) }
-        val pillShape = Corners.pill
-        val pillBorder = p.separator
         // A helper of this helper opens over this page.
         var child by remember { mutableStateOf<ChatItem.Tool?>(null) }
         val openChild = remember { { t: ChatItem.Tool -> child = t } }
@@ -368,12 +366,11 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
             // The scroll edge effect under the bar, as in the chat.
             Box(Modifier.fillMaxWidth().height(topBar + UiTokens.gap).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0.92f), p.content.copy(alpha = 0f)))))
             // The top bar of the chat that started it: the same capsule (UiSessionTop), back on the leading side.
-            // Shows one agent CLI brand mark, then model and effort, in the subtitle. Tap capsule for full numbers.
+            // Agent, model and effort in the subtitle. Tap capsule for full numbers.
             UiSessionTop(
                 title = steps?.title?.takeIf { steps.found } ?: summary(tool, null).ifBlank { "Helper" },
                 sub = listOfNotNull(meta.ifEmpty { null }, state).joinToString(" · "),
                 subColor = p.secondary,
-                brand = harness?.let(::brandOfHarness),
                 titleLabel = "Numbers of this helper", onTitle = { details = !details },
                 tabs = emptyList(), current = null, onTab = null,
                 modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
@@ -384,22 +381,8 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                     UiIconButton(Icons.Rounded.Stop, "Stop this helper", { mttyd.stopSubagent(stopId) }, tint = MaterialTheme.colorScheme.error)
                 }
             }
+            RunningPill(shells, { shellsOpen = true }, Modifier.align(Alignment.TopStart).padding(top = topBar, start = UiTokens.margin))
             Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().onSizeChanged { foot = with(density) { it.height.toDp() } }.imePadding().navigationBarsPadding().padding(horizontal = UiTokens.margin, vertical = UiTokens.gap), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
-            UiReveal(shells.isNotEmpty()) {
-                Row(Modifier.animateContentSize(UiMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (shells.isNotEmpty()) Row(
-                        Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.chip).clip(pillShape).background(p.group, pillShape).border(1.dp, pillBorder, pillShape)
-                            .clickable(role = Role.Button, onClickLabel = "Show the background tasks") { shellsOpen = true }.padding(horizontal = Space.md),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
-                    ) {
-                        val kinds = shells.map { taskIcon(it) }.distinct()
-                        Icon(kinds.singleOrNull() ?: Icons.Rounded.PendingActions, null, Modifier.size(16.dp), tint = p.label)
-                        val countLabel = if (shells.all { isMonitorTool(it) }) "${shells.size} monitors" else "${shells.size} tasks"
-                        Text(if (shells.size == 1) taskTitle(shells.first()).take(SESSION_TAB_MAX) else countLabel, style = UiTokens.footnote, color = p.label, maxLines = 1)
-                        if (shells.size == 1) UiTaskClock(shells.first(), p)
-                    }
-                }
-            }
             // Only who can hear it: a delegate, or a subagent of Claude Code.
             val to = steps?.delegateId ?: tool.delegateId
             UiReveal(subBusy && (to != null || harness == null || brandOfHarness(harness) == "claudecode")) {

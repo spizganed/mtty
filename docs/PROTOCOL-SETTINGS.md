@@ -1,6 +1,6 @@
 # Protocol: Settings and storage messages
 
-This file adds to `PROTOCOL.md`. It lists the messages of the Settings screens. Facts come from the `handle...` functions in `mttyd-go` (`settings.go`, `agents_providers_extra.go`, `history.go`) and the
+This file adds to `PROTOCOL.md`. It lists the messages of the Settings screens. Facts come from the `handle...` functions in `mttyd-go` (`settings.go`, `agents_providers_extra.go`, `schedules_storage_extra.go`, `files_storage.go`) and the
 decoders in `Mttyd.kt` and `StorageClient.kt`.
 
 ## App to mttyd
@@ -11,7 +11,7 @@ decoders in `Mttyd.kt` and `StorageClient.kt`.
 | `agent-install`, `agent-remove` | `id` | Installs or removes one agent. Progress comes as `agents`. |
 | `agent-login-start` | `id`, `target`, `action` | Starts the sign-in of an agent (`apAgentLogin` in `agents_providers_extra.go`: Codex, Grok, Cursor, Antigravity, Hermes, Oh My Pi `pi`, pi `pimono`, OpenCode) or of a Claude Code account (`claude`, `claude_<id>`) in a terminal window, then sends `created` and `agent-login`. OpenCode takes the service as `target` and `login` or `logout` as `action`. |
 | `oc-auth-list` | | Lists the OpenCode accounts: `ocauth-list`. |
-| `agy-usage` | | Runs `agy -p "/usage" --output-format json` and answers `agy-usage`. Also cached for `usage-all` and live chat usage. |
+| `agy-usage` | | Runs `agy usage --json` and answers `agy-usage`. Also cached for `usage-all`. |
 | `agy-orchestrator` | | Reads Antigravity Orchestrator `planner` and `executor` from `~/.gemini/antigravity-cli/settings.json` and answers `agy-orchestrator`. |
 | `agy-orchestrator-set` | `planner`, `executor` (optional strings) | Saves Orchestrator `planner` and/or `executor` into `~/.gemini/antigravity-cli/settings.json` and answers `agy-orchestrator`. |
 | `storage-caches` | `fresh` | Lists build caches: `storage-caches`, growing until `done`. |
@@ -42,7 +42,3 @@ decoders in `Mttyd.kt` and `StorageClient.kt`.
 | `storage-deleted` | `path`, `freed` (bytes) |
 | `tmp-clean` | `off`, `running`, `last`: `{ count, bytes, at, why }` (`why`: `hourly`, `closed`, `manual`), or null before the first clean |
 | `schedules` | `list`: the schedules of `schedule-save`, each with `last` (ms of the last run, 0: none), `since` (ms of the save that set its time or switched it on) and `next` (ms of the next run, null: none) |
-
-## Other
-
-`thinking` is a request from mttyd to the pi extension of a window (`{ t: 'thinking', level }`), not a message to the app.

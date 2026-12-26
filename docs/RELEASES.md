@@ -46,7 +46,7 @@ Examples: 1.0.10 = 100,109,999. 1.0.11-beta.1 = 100,110,001. 1.0.11 = 100,119,99
 
 `gh workflow run release.yml --ref beta -f publish=true` (or Actions -> `release` -> Run workflow).
 
-Builds static `mttyd` (aarch64 musl) and `libmtty-vt.so` (cached) on `ubuntu-24.04-arm`, then builds `fastroot`, fetches `xvfb`, signs `assembleRelease` with the repository Actions secrets (`MTTY_KEYSTORE_B64`, `MTTY_STORE_PASSWORD`, `MTTY_KEY_ALIAS`, `MTTY_KEY_PASSWORD`), fast-forwards `main` (when `publish=true`), and publishes `v<VERSION>` with the APK and `.dm` files.
+Runs only on `beta`, and only when `check.yml` passed for the commit. Builds static `mttyd` (Go, linux arm64) and `libmtty-vt.so` (cached) on `ubuntu-24.04-arm`. Then on `ubuntu-latest` it fetches `xvfb` and the speech engine, builds `fastroot`, signs `assembleRelease` with the repository Actions secrets (`MTTY_KEYSTORE_B64`, `MTTY_STORE_PASSWORD`, `MTTY_KEY_ALIAS`, `MTTY_KEY_PASSWORD`), fast-forwards `main` (when `publish=true`), and publishes `v<VERSION>` with the APK and `.dm` files.
 
 The Actions token cannot push a commit that changes a file in `.github/workflows`: GitHub refuses it without the `workflows` permission. When the release moves `main` over such a change, the publish step fails. Run `sh scripts/release.sh --publish` locally then; the `gh` login has the `workflow` scope.
 
@@ -54,7 +54,7 @@ The Actions token cannot push a commit that changes a file in `.github/workflows
 
 `sh scripts/release.sh [--publish]`
 
-Local fallback on `beta`. Takes the version from `VERSION` and the notes from its section in `CHANGELOG.md`. Refuses a dirty work tree, a version that has a release, a HEAD that is not on `origin/beta`, and a `main` that is not behind HEAD. Runs `scripts/check.sh` first: the lint, all tests, and the binaries that git does not hold (it stops when `libmtty-vt.so` is missing or older than its source). Builds the release APK, pushes HEAD to `main` (with `--publish`), pushes the mirrors, and creates the release at HEAD (a draft without `--publish`).
+Local fallback on `beta`. Takes the version from `VERSION` and the notes from its section in `CHANGELOG.md`. Refuses a dirty work tree, a version that has a release, a HEAD that is not on `origin/beta`, and a `main` that is not behind HEAD. Runs `scripts/check.sh` first: the lint, all tests, and the binaries that git does not hold (it stops when `libmtty-vt.so` is missing or older than its source). Then lints for calls that Android 9 does not have (`lintDebug -PmttyNewApi`). Builds the release APK, pushes HEAD to `main` (with `--publish`), pushes the mirrors, and creates the release at HEAD (a draft without `--publish`).
 
 ## Mirrors
 
@@ -66,8 +66,8 @@ Local fallback on `beta`. Takes the version from `VERSION` and the notes from it
 
 1. Refuses a dirty work tree and a branch other than `beta`. For a real run, HEAD must be on `origin/beta` (GitHub makes the tag at that commit).
 2. Stops when there is no commit since the newest release.
-3. Runs the docs lint, the mttyd tests and the app unit tests, then builds the release APK with `-PmttyBeta=<N>` and checks its version code.
-4. Publishes the pre-release with the APK and `<apk>.sha256`, then deletes the betas after the newest 5 (`MTTY_BETA_KEEP`), with their tags.
+3. Runs `scripts/check.sh`, then builds the release APK with `-PmttyBeta=<N>` and checks its version code.
+4. Publishes the pre-release with the APK, `<apk>.sha256` and the `.dm` files, then deletes the betas after the newest 5 (`MTTY_BETA_KEEP`), with their tags.
 
 `--dry-run` does steps 1 to 3 and prints the tag, the notes and the betas it would delete. It makes no release.
 

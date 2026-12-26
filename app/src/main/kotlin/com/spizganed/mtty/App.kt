@@ -125,8 +125,9 @@ class App : Application() {
     /** True from the tap on Install until the install ends: `userland.running` turns true only later, in the IO thread. */
     private var installing = false
 
-    /** Counts the unlocks of the phone. */
-    private val unlocks = kotlinx.coroutines.flow.MutableStateFlow(0)
+    /** Runs [Notify.sync] again with the chats as they are: after an unlock, or when the app leaves the screen. */
+    fun syncOutside() { syncs.value++ }
+    private val syncs = kotlinx.coroutines.flow.MutableStateFlow(0)
 
     /** The started activities of the app: more than none means a window is on the screen. */
     @Volatile
@@ -200,8 +201,7 @@ class App : Application() {
         // The quiet bubbles wait for the unlock (Notify.locked).
         registerReceiver(object : android.content.BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
-                unlocks.value++
-                if (Build.VERSION.SDK_INT >= 30 && Notify.waitsForUnlock && onScreen == 0) Notify.showBackgroundBubbles(this@App, mttyd.sessions.value)
+                syncOutside()
             }
         }, android.content.IntentFilter(Intent.ACTION_USER_PRESENT))
         // No content capture: Compose then sends no screen text (chats, the terminal) to the system capture service, and a
@@ -258,7 +258,7 @@ class App : Application() {
         scope.launch {
             val states = kotlinx.coroutines.flow.combine(mttyd.sessions, unread.sessions, mttyd.connected) { l, u, up -> if (up) l.map { it to chatStatus(it, it.name in u) } else null }
                 .distinctUntilChanged { a, b -> a?.map { (s, st) -> listOf(s.name, st, s.prompt?.id, s.title) } == b?.map { (s, st) -> listOf(s.name, st, s.prompt?.id, s.title) } }
-            kotlinx.coroutines.flow.combine(states, unlocks) { l, _ -> l }
+            kotlinx.coroutines.flow.combine(states, syncs) { l, _ -> l }
                 .collect { l -> if (l != null) { Notify.sync(this@App, l); ServicesWidget.update(this@App) } }
         }
     }
@@ -478,36 +478,54 @@ object Notify {
 
     /**
      * The lock screen can hide silent entries, and Android removes a bubble whose entry changes while it is hidden
-     * ("no longer a bubble"). So no quiet bubble is posted then: [App] does it after the unlock.
+     * ("no longer a bubble"). So no quiet bubble is posted then: the next [sync] is after the unlock.
      */
     private fun locked(context: Context) = context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
-
-    /** The app went to the background with the phone locked: its bubbles still have to come. */
-    @Volatile
-    var waitsForUnlock = false
-        private set
 
     /** The extra of a notification that names the [ChatStatus] it shows. */
     private const val STATE = "mtty.state"
     const val BACKGROUND = "bg"
 
+    /** MainActivity is on screen: no chat floats. */
+    @Volatile
+    var appShows = false
+        private set
+
+    /** Since the app left the screen: the bubbles that the user dragged away, and how often each chat got its bubble. */
+    private val dismissed = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val posts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private const val POSTS_MAX = 3
+    private const val BUBBLE_CHECK_MS = 3_000L
+
+    /** The user dragged the bubble of [session] away: it stays away until the app was open again, or the chat has news. */
+    fun dismissed(session: String) { dismissed += session }
+
+    fun appOnScreen(context: Context, on: Boolean) {
+        appShows = on
+        dismissed.clear(); posts.clear()
+        if (on) hideBubbles(context) else (context.applicationContext as App).syncOutside()
+    }
+
     /**
-     * The app went to the background: each open agent session floats as a bubble, folded, with no entry in the shade.
-     * [hideBackgroundBubbles] removes them when the app is in front again.
+     * Each open chat floats as a folded bubble while the app is not on screen, with no entry in the shade: also a chat that starts
+     * later, and one whose bubble Android took away. A look after [BUBBLE_CHECK_MS] finds those; [POSTS_MAX] ends a loop.
      */
     @androidx.annotation.RequiresApi(30)
-    fun showBackgroundBubbles(context: Context, sessions: List<Session>) {
-        if (!notifyAllowed(context)) return
-        waitsForUnlock = locked(context)
-        if (waitsForUnlock) return
-        val nm = context.getSystemService(NotificationManager::class.java)
-        val unread = (context.applicationContext as App).unread.sessions.value
-        sessions.filter { it.window != "shell" }.forEach { s ->
-            // A session that has its own bubble already (a new one, or an alert) keeps it.
-            if (nm.activeNotifications.any { it.id == s.name.hashCode() && it.tag == null }) return@forEach
-            runCatching { nm.notify(BACKGROUND, s.name.hashCode(), quietBubble(context, s, chatStatus(s, s.name in unread))) }
-                .onFailure { Logs.e("Notify", "background bubble failed", it) }
+    private fun keepBubbles(context: Context, nm: NotificationManager, states: List<Pair<Session, ChatStatus>>) {
+        if (appShows || locked(context) || !bubblesOn(context)) return
+        var posted = false
+        states.forEach { (s, status) ->
+            if (s.window == "shell" || s.name in dismissed || (posts[s.name] ?: 0) >= POSTS_MAX) return@forEach
+            val now = bubbleOf(nm, s.name)
+            // An alert stays as it is. A quiet entry without the flag is a bubble that Android took away.
+            if (now != null && (now.notification.channelId != OPENED || now.notification.flags and Notification.FLAG_BUBBLE != 0)) return@forEach
+            if (now != null) nm.cancel(now.tag, now.id)
+            posts.merge(s.name, 1, Int::plus)
+            runCatching { nm.notify(BACKGROUND, s.name.hashCode(), quietBubble(context, s, status)) }
+                .onSuccess { posted = true }.onFailure { Logs.e("Notify", "background bubble failed", it) }
         }
+        val app = context.applicationContext as App
+        if (posted) app.scope.launch { kotlinx.coroutines.delay(BUBBLE_CHECK_MS); app.syncOutside() }
     }
 
     /**
@@ -518,7 +536,6 @@ object Notify {
     fun sync(context: Context, states: List<Pair<Session, ChatStatus>>) {
         val nm = context.getSystemService(NotificationManager::class.java)
         val on = nm.activeNotifications.filter { it.tag == null || it.tag == BACKGROUND }
-        if (on.isEmpty()) return
         // A chat that ended leaves no alert and no bubble with a dead Reply button.
         val open = states.mapTo(HashSet()) { it.first.name.hashCode() }
         if (open.isNotEmpty()) on.filter { it.id !in open && it.notification.extras.getString(STATE) != null }.forEach { nm.cancel(it.tag, it.id) }
@@ -532,6 +549,7 @@ object Notify {
                 if (!locked(context)) runCatching { nm.notify(n.tag, n.id, quietBubble(context, s, status)) }.onFailure { Logs.e("Notify", "bubble update failed", it) }
             } else nm.cancel(n.tag, n.id)
         }
+        if (Build.VERSION.SDK_INT >= 30) keepBubbles(context, nm, states)
     }
 
     private fun isBubble(n: Notification) = Build.VERSION.SDK_INT >= 29 && n.bubbleMetadata != null
@@ -554,15 +572,13 @@ object Notify {
         }.forEach { nm.cancel(it.tag, it.id) }
     }
 
-    fun hideBackgroundBubbles(context: Context) {
-        waitsForUnlock = false
+    private fun hideBubbles(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.activeNotifications.filter { it.tag == BACKGROUND }.forEach { nm.cancel(BACKGROUND, it.id) }
+        nm.activeNotifications.filter { (it.tag == null || it.tag == BACKGROUND) && isBubble(it.notification) }.forEach { nm.cancel(it.tag, it.id) }
     }
 
     /**
-     * The user is back in the app: the alerts are old news. A bubble stays: it is the open conversation of a session,
-     * and the user comes back to it from the floating button.
+     * The user is back in the app: the alerts are old news. [appOnScreen] takes the bubbles away.
      */
     fun clearAlerts(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -573,6 +589,8 @@ object Notify {
 
     const val ACTION_REPLY = "com.spizganed.mtty.REPLY"
     const val ACTION_ANSWER = "com.spizganed.mtty.ANSWER"
+    const val ACTION_DISMISSED = "com.spizganed.mtty.DISMISSED"
+    private const val DISMISS_CODE = 30
     const val ACTION_DIALOG = "com.spizganed.mtty.DIALOG"
     /** The reply of the pairing code notification (AdbSetup). */
     const val ACTION_ADB_CODE = "com.spizganed.mtty.ADB_CODE"
@@ -640,6 +658,7 @@ object Notify {
         }
         // The app was in the background: the session floats already as a background bubble. Update that one in place.
         // A second notification (another tag) for the same conversation shows a second bubble.
+        dismissed -= a.session
         val nm = context.getSystemService(NotificationManager::class.java)
         val floating = nm.activeNotifications.any { it.tag == BACKGROUND && it.id == a.session.hashCode() }
         if (floating) nm.notify(BACKGROUND, a.session.hashCode(), b.build()) else nm.notify(a.session.hashCode(), b.build())
@@ -676,6 +695,7 @@ object Notify {
         // A conversation with one person has no title of its own: the person names it.
         b.setStyle(Notification.MessagingStyle(person).addMessage(text, System.currentTimeMillis(), person))
         b.setLargeIcon(icon).setShortcutId(session).setLocusId(android.content.LocusId(session))
+        b.setDeleteIntent(receiver(context, session, ACTION_DISMISSED, DISMISS_CODE))
         // The tallest bubble that fits: the whole screen with the keyboard down. With the keyboard up, Android shrinks it.
         b.setBubbleMetadata(
             Notification.BubbleMetadata.Builder(intent, android.graphics.drawable.Icon.createWithAdaptiveBitmap(statusFace(face, status)))

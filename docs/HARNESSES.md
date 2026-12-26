@@ -35,7 +35,7 @@ The `caps` behind the cells are in `apCapsFor`.
 | Question form | Chat only | Chat only | Chat only | Chat only (extension dialogs) | No | Chat only | No | No |
 | Live chat title | Own (transcript) | Made (Haiku) | Own (database) | Made (Haiku) | Own (database) | Own (`session_info_update`) | Own (`session_info_update`) or made | Made (Haiku) |
 | Retry beside working spinner | Chat only | No | No | Chat only | No | No | No | No |
-| Done alert and unread mark | Chat only (`Stop` hook), terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only |
+| Done alert and unread mark | `Stop` hook (chat only and terminal) | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only |
 | Preview and Continue with another agent | Yes | Yes | Yes (database) | Yes | Yes (database) | Yes (transcript) | Yes (ACP list / transcript) | Yes (ACP list / transcript) |
 | Show Steps (subagents) | Yes (`subagents/`) | Yes (`spawn_agent` rollout) | Yes (child chat) | Yes (`<chat>/<agent>.jsonl`) | Yes (`state.db`) | Yes (`brain/`) | No | No |
 | Cross-harness delegates | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | No | No |
@@ -51,7 +51,7 @@ The `caps` behind the cells are in `apCapsFor`.
 | Step limit (own calls; helpers do not count) | Chat only (`tool_use`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) |
 | Usage history (60 days) | Yes | Yes | Yes | Yes | Yes | Yes | No | No |
 
-Images: see Attachments in `docs/PROTOCOL-CHAT.md`. A done alert comes from the `Stop` hook (Claude Code) or from the turn count of the chat-only stream (`chat.go`, `stream.go`).
+Images: see Attachments in `docs/PROTOCOL-CHAT.md`. A done alert comes from the `Stop` hook (Claude Code), the turn end of the chat-only stream (`chat.go`, `stream.go`), or an OSC notification in a terminal.
 
 ## Notes per agent
 

@@ -304,14 +304,14 @@ internal fun UiChat(
         val serversContext = androidx.compose.ui.platform.LocalContext.current
         // The top: the sessions button, the title in a glass capsule, the buttons. The terminal draws the same bar (UiSessionTop).
         run {
-            // The title of the chat, then the agent mark and the folder. The model and the effort are in the chip over the message
+            // The title of the chat, then the icon of the project and the folder. The agent, the model and the effort are in the chip over the message
             // box, where they change. The state of the chat comes before the folder, in its colour.
             val status = session?.let { chatStatus(it, false) } ?: ChatStatus.Idle
             traceBegin("UiChat:top")
             UiSessionTop(
                 title = if (fresh != null) "New Chat" else chatTitle(session?.title),
                 sub = fresh?.folder ?: chatSubtitle(folderName(session?.path), session?.let { statusWords(it, status) }),
-                subColor = statusColor(status), brand = if (fresh != null) fresh.brand else brandOfHarness(session?.window ?: ""),
+                subColor = statusColor(status),
                 titleLabel = if (fresh != null) "Change folder" else "Chat options", onTitle = fresh?.onFolder ?: { modelFocus = null; modelOpen = true },
                 tabs = sessions, current = name, onTab = if (onSwitch != null) ::switchTo else null, active = fresh != null || attached == name,
                 // A bubble window floats under the system's own frame: no status bar inset there (onSwitch is null in a bubble).
@@ -343,6 +343,7 @@ internal fun UiChat(
             }
             traceEnd()
         }
+        if (fresh == null) RunningPill(shells, { shellsOpen = true }, Modifier.align(Alignment.TopStart).padding(top = topBar, start = UiTokens.margin))
         AnimatedVisibility(
             subagents.isNotEmpty(), Modifier.align(Alignment.TopEnd).padding(top = topBar, end = UiTokens.margin),
             enter = fadeIn(UiMotion.fade()) + androidx.compose.animation.scaleIn(UiMotion.settle(), 0.6f), exit = fadeOut(UiMotion.fade()) + androidx.compose.animation.scaleOut(UiMotion.fade(), 0.6f),
@@ -419,16 +420,15 @@ internal fun UiChat(
                 enter = slideInVertically(UiMotion.settle()) { it / 2 } + fadeIn(UiMotion.fade()),
                 exit = slideOutVertically(UiMotion.fade(Motion.SCREEN)) { it / 2 } + fadeOut(UiMotion.fade()),
             ) { lastPrompt?.let { PermissionCard(it, mttyd, agentLabel(session?.window.orEmpty()), onTerminal) } }
-            // The status pills (usage limit, background shells) sit above the composer in a flat strip matching the banners.
+            // The pill of the usage limit sits above the composer, flat as the banners.
             val limit = session?.limit
             val showLimit = limit != null && session.busy != true
             val pillShape = Corners.pill
-            val pill = Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.chip).clip(pillShape).background(p.group, pillShape).border(1.dp, cardBorder, pillShape)
             val warn = p.accent
             val limitPill = Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.chip).clip(pillShape)
                 .background(p.group, pillShape).background(warn.copy(alpha = 0.10f), pillShape)
                 .border(1.dp, warn.copy(alpha = 0.38f), pillShape)
-            if (fresh != null) fresh.pills() else UiReveal(shells.isNotEmpty() || showLimit) {
+            if (fresh != null) fresh.pills() else UiReveal(showLimit) {
                 Row(Modifier.horizontalScroll(rememberScrollState()).animateContentSize(UiMotion.settle()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (showLimit) limit?.let { l ->
                         Row(
@@ -439,18 +439,6 @@ internal fun UiChat(
                             UiLimitPillText(l, p)
                             Icon(Icons.Rounded.ExpandMore, null, Modifier.size(16.dp), tint = p.secondary)
                         }
-                    }
-                    if (shells.isNotEmpty()) Row(
-                        pill.clickable(role = Role.Button, onClickLabel = "Show the background tasks") { shellsOpen = true }.padding(horizontal = Space.md),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
-                    ) {
-                        val kinds = shells.map { taskIcon(it) }.distinct()
-                        Icon(kinds.singleOrNull() ?: Icons.Rounded.PendingActions, null, Modifier.size(16.dp), tint = p.label)
-                        val countLabel = if (shells.all { isMonitorTool(it) }) "${shells.size} monitors" else "${shells.size} tasks"
-                        Text(if (shells.size == 1) taskTitle(shells.first()).take(SESSION_TAB_MAX) else countLabel, style = UiTokens.footnote, color = p.label, maxLines = 1)
-                        // One task: its timer next to its name (how long it runs, or when a scheduled job runs next). With more,
-                        // the count alone keeps the pill short; the sheet has the timer of each.
-                        if (shells.size == 1) UiTaskClock(shells.first(), p)
                     }
                 }
             }

@@ -83,6 +83,8 @@ class TaskClockTest {
         val fastBuild = ChatItem.Tool("4", "Bash", mapOf("command" to "cargo build"), ts = now - 4_000)
         val slowBuild = ChatItem.Tool("5", "Bash", mapOf("command" to "cargo test"), ts = now - 12_000)
         val active = backgroundTasks(listOf(sleepTool, doneSleep, wakeup, fastBuild, slowBuild), busySession, now)
+        // A message that waits for the turn does not hide the call that runs.
+        assertEquals(listOf(slowBuild), backgroundTasks(listOf(slowBuild, ChatItem.User(PENDING + "1", "hi")), busySession, now))
         assertEquals(listOf("1", "3", "5"), active.map { it.id })
         assertEquals(now - 4_000 + LONG_TOOL_MS, nextLongToolAt(listOf(fastBuild), busySession, now))
         assertEquals(now - 5_000 + 60_000, nextLongToolAt(listOf(wakeup), idleSession, now))

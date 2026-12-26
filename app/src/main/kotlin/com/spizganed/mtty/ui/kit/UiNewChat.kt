@@ -78,7 +78,7 @@ import androidx.compose.ui.unit.dp
 
 /** What [UiChat] shows while its chat has no session: the words of the bar, the message box, and the parts of its own. */
 internal class NewChat(
-    val folder: String, val brand: String?, val onFolder: () -> Unit, val onModel: () -> Unit, val box: ChatStart,
+    val folder: String, val onFolder: () -> Unit, val onModel: () -> Unit, val box: ChatStart,
     /** In the place of the messages: the greeting, then the first message while the agent starts. */
     val body: @Composable (top: Dp, bottom: Dp) -> Unit,
     /** The folder and the branch, over the message box. */
@@ -503,7 +503,7 @@ internal fun newChat(
     if (cloning) RepoSheet(mttyd, projects.map { it.name }.toSet()) { cloning = false }
     }
     return NewChat(
-        folderLabel + branchSuffix, brand, onFolder = { sheet = "folder" }, onModel = { sheet = "model" },
+        folderLabel + branchSuffix, onFolder = { sheet = "folder" }, onModel = { sheet = "model" },
         box = ChatStart(harness, modelLabel ?: harnessLabel(harness), choice.effort, mode.takeIf { supportsMode }, ready, ::startPicked),
         body = body, pills = pills, sheets = sheets,
     )

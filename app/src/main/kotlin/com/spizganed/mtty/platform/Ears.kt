@@ -92,6 +92,7 @@ class Ears(private val context: Context) {
     @Volatile var muted = false
     /** The phone speaks now: only clear speech interrupts it. */
     @Volatile var guarded = false
+    @Volatile var guard = Interrupt.NORMAL
 
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var run: Run? = null
@@ -199,8 +200,8 @@ class Ears(private val context: Context) {
                     }
                     // While Doosha speaks (guarded), require clear speech above echo floor before feeding the stream.
                     val pass = if (guarded && !startedLine) {
-                        if (rms >= GUARD_RMS) guardHits++ else guardHits = 0
-                        guardHits >= GUARD_FRAMES
+                        if (rms >= guard.rms) guardHits++ else guardHits = 0
+                        guardHits >= guard.frames
                     } else {
                         guardHits = 0; true
                     }
@@ -218,9 +219,6 @@ class Ears(private val context: Context) {
 
     private companion object {
         const val RATE = 16_000
-        /** While Doosha speaks, require ~128 ms of clear speech above echo floor to barge in. */
-        const val GUARD_RMS = 0.055f
-        const val GUARD_FRAMES = 4
     }
 }
 

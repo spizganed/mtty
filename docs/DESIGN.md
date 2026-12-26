@@ -45,15 +45,17 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - New Chat stays with the work: it takes the folder of the chat on screen, and New Chat Here in the menu of a chat takes the folder of that chat. The home shows the chats of the picked folder.
 - A closed chat that opens again opens over the place on screen. The place never changes first.
 - The bottom bar (`UiBottomBar`) is off by default (Settings, Look). The keyboard, Settings, sheets and full screens hide it (`CoversBottomBar`).
-- The end of the bar of a chat: the usage button, then More (three dots). More is a small menu that grows out of its corner: Pin, Rename, Servers, Terminal Here, Summarize into New Chat, Agent and Account, Close Chat. A green dot on it says that a server of the chat runs. A helper has a round button of its own under More, with its mark and its status ring.
-- The top of a chat (`UiSessionTop`): menu, title with agent and folder, then usage and More.
+- The end of the bar of a chat: the usage button, then More (three dots). More is a small menu that grows out of its corner: Pin, Rename, Servers, Terminal Here, Summarize into New Chat, Close Chat. A green dot on it says that a server of the chat runs. A helper has a round button of its own under More, with its mark and its status ring.
+- The top of a chat (`UiSessionTop`): menu, title with the project icon and folder (no agent mark), then usage and More.
 - The end of the bar of a terminal: smaller text, larger text, New terminal. The strip of tabs (`TabPill`, each with an x) shows only from two terminals on; with one, Show Chat is in the title menu.
 - The keys under a terminal take two rows at most (`KeysTray`): the first line stays, the other keys are a strip over it that scrolls sideways. A key in the strip acts when the finger lifts. The End pill floats over the terminal only while it is scrolled up.
 - Open chats change in more ways, each with a switch (Settings, Look, Change chats): hold the menu button and slide to a chat (`QuickList`), swipe the title, and a row of faces over the message box (`ChatStrip`, off by default).
-- Voice mode takes the place of the message box, not of the chat. The words of the user show as their bubble while they talk. One wave, one word for the state, three buttons.
+- Voice mode takes the place of the message box, not of the chat. The words of the user show as their bubble while they talk. One wave, one word for the state, three buttons. Its settings are a page of their own (Settings, Voice).
 - A program that plays sound asks with a bar (`SoundBar`), muted. Only the program of the agent itself plays at once.
 - One screen where possible: the chat stays, and a quick look (usage, model, servers, helpers, folder) is a sheet over it (`UiSheet`). Only a long page (Settings, the file viewer) is a screen of its own.
-- The message box: the field, then + (`UiAttachButton`), the permission mode as an icon (`UiIcons.Ask`, `Guard`, `Free`: a shield; `Pen`, `Plan`), the model pill, the mic, Send.
+- The message box: the field, then + (`UiAttachButton`), the permission mode as an icon (`UiIcons.Ask`, `Guard`, `Free`: a shield; `Pen`, `Plan`), the model pill, the mic, the voice mode button (while the field is empty), Send. The effort in the model sheet waits for Apply: a change makes the agent read the whole chat again.
+- The icon of a tool call moves while the call runs. A plain command has no icon: no terminal mark in a step.
+- What runs for more than 10 s, a monitor or a scheduled job shows in `RunningPill`, under the title bar at the start, across from the helpers button: a ring (it fills when the end is known), the name, the time. The space over the message box is for the faces of the open chats and the usage limit.
 
 ## Settings
 - 8 rows on the first page, then group pages. A new setting is a `SettingsEntry`, so the search finds it. Never cut a look option.

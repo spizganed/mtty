@@ -757,7 +757,7 @@ func (pm *PTYManager) streamEnded(ps *ptySession, end *streamEnd) {
 	if end.failed {
 		kind, word = "failed", "failed"
 	}
-	h.Broadcast(Msg{"t": "alert", "session": ps.name, "kind": kind, "title": s.Title, "reply": ssHead(reply, 400), "text": ps.window + " " + word + " in " + filepath.Base(ps.path)})
+	h.Broadcast(Msg{"t": "alert", "session": ps.name, "kind": kind, "title": s.Title, "helpers": h.helpersOf(ps), "reply": ssHead(reply, 400), "text": ps.window + " " + word + " in " + filepath.Base(ps.path)})
 }
 
 // usageOf is the usage of a chat-only session, or nil.
@@ -779,6 +779,14 @@ func (h *Hub) runningDelegates(session string) (n int) {
 		}
 	}
 	return n
+}
+
+// helpersOf counts all helpers of a chat that still work: the subagents of the agent and the delegates.
+func (h *Hub) helpersOf(ps *ptySession) int {
+	ps.stream.mu.Lock()
+	n := len(ps.stream.jobs.agents)
+	ps.stream.mu.Unlock()
+	return n + h.runningDelegates(ps.name)
 }
 
 // streamAsks tells the links that a permission request waits.

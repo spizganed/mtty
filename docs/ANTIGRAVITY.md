@@ -33,7 +33,7 @@ mttyd writes `agy.sh` (`agyScript` in `startup.go`): it runs `agy` with the Goog
 - After each change the bridge sends `{ type: 'system', subtype: 'status', permissionMode, model, effort }` and writes `mtty-meta` to the bridge transcript so `resumeSettings` (`resume.go`) restores model and effort.
 - One store: an ACP session id is a conversation id of the terminal (`agy --conversation <id>`). agy indexes all conversations in `~/.gemini/antigravity-cli/conversation_summaries.db` (folders as `workspace_uris`, times, title).
 - Wake: the chat list shows the `agy-chat` transcripts and, from the index, the other conversations (harness `antigravity`). In chat only a resume starts the bridge with `MTTY_AGY_RESUME`: `session/load`. A transcript that has the chat skips the replay of old messages; a missing or empty one gets it, and one that is older than the transcript of agy (terminal turns) gets the turns it misses (`writeReplayLocked` in `bridges.go`). In the terminal a resume runs `agy --conversation <id>` with the mode (`--mode`, `--dangerously-skip-permissions`) and the effort (`terminalCommand` in `sessions.go`).
-- Subagent transcripts: agy writes each conversation to `brain/<id>/.system_generated/logs/transcript.jsonl`. mttyd reads it: USER_INPUT (`<USER_REQUEST>`), PLANNER_RESPONSE (thinking, text, tool calls), and GENERIC (results). Show Steps uses it . Terminal mode runs `agy` as a plain terminal.
+- Subagent transcripts: agy writes each conversation to `brain/<id>/.system_generated/logs/transcript.jsonl`. mttyd reads it: USER_INPUT (`<USER_REQUEST>`), PLANNER_RESPONSE (thinking, text, tool calls), and GENERIC (results). Show Steps uses it. Terminal mode runs `agy` as a plain terminal.
 - Model list: at each start the bridge writes `availableModels` to `~/.cache/mtty/agy-models.json`; the `models` message (`models.go`) reads it (empty until the first chat-only start).
 - The bridge writes your messages and the folder (`cwd`) into the transcript: the chat keeps them after a reload, and the chat list takes the title from them.
 - Images: the bridge sends them, not seen.
@@ -43,4 +43,4 @@ mttyd writes `agy.sh` (`agyScript` in `startup.go`): it runs `agy` with the Goog
 
 ## Usage
 
-`agy -p "/usage" --output-format json` returns structured 5h and weekly remaining quotas for both `Gemini Models` and `Claude and GPT models` with 0 turns and 0 tokens. mttyd refreshes it event-driven (after each Antigravity turn finishes, every 60 s only while an Antigravity turn runs, and on demand in Usage, All Usage and Settings -> Agents -> Antigravity) with zero idle polling. Sign in opens a terminal chat.
+`agy usage --json` returns structured 5h and weekly remaining quotas for both `Gemini Models` and `Claude and GPT models`. mttyd runs it on demand only: for `agy-usage` (Settings -> Agents -> Antigravity), and for the Usage page, which reuses an answer for 60 s. Sign in opens a terminal chat.

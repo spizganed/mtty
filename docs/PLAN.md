@@ -18,7 +18,7 @@ The product decisions of mtty: shape, first start, network, screens, plans. Code
 The setup guide has 4 pages: the Linux system installs while the user picks an agent and lets mtty run in the background, then the agent installs and one button signs in (`docs/ARCHITECTURE.md`). The install shows its steps with progress bars. The foreground service continues when the user leaves. The app downloads the distro, unpacks it, sets up the package manager, runs a full upgrade and installs bash, tmux, node, git, curl, gh, glab, fastfetch, python3 and agent tools. Then mttyd starts. Nothing else is installed.
 A new install asks when a step is risky (permission mode `auto`).
 
-Downloads and images (`Userland.kt`, `Pgp.kt`, `TarExtract.kt`):
+Downloads and images (`DistroInstaller.kt`, `Pgp.kt`, `TarExtract.kt`):
 - A download goes to `name.part`. A restart sends `Range: bytes=N-` and appends on a 206 answer.
 - `Pgp.kt` checks a detached OpenPGP v4 RSA signature with `java.security` (no gpg). The signing keys are in assets.
 - Android's toybox `sha256sum -c` returns 0 for a wrong hash, so the app compares the hash in Kotlin.
@@ -28,12 +28,12 @@ Built: the phantom process killer (Android 12 and later). The app reads the sett
 
 ## Network
 
-- Tailscale: `tailscaled` runs in userspace mode inside the userland. SSH comes from Tailscale SSH (Servers, Tailscale, Set up). No sshd.
+- Tailscale: `tailscaled` runs in userspace mode inside the userland. SSH comes from Tailscale SSH (Servers, Tunnel). No sshd.
   - Outgoing connections to tailnet peers go through the SOCKS5 proxy of tailscaled (port 1055 in the release app).
   - With the Tailscale app and tailscaled both on, the phone shows twice in the tailnet.
 - No port below 1024 (Android gives no app that right). Dev servers use 8080 and up; `tailscale serve` can map 443. All apps share one network, so a port another app uses is not free.
-- LAN access is a separate switch. The default is key login only.
-- No `ping` (no raw sockets), no `systemd` (mttyd starts the services), no Docker. Every distro package is arm64: x86-only programs do not run (for example Google's `aapt2`; Android builds need the arm64 one).
+- On Android 17 and later, LAN access needs the Local network permission (Settings, Phone access).
+- No `systemd` (mttyd starts the services), no Docker. Every distro package is arm64: x86-only programs do not run (for example Google's `aapt2`; Android builds need the arm64 one).
 
 ## Harnesses
 
@@ -42,7 +42,7 @@ A session runs one harness. New session picks it, and the model picks the real c
 ## Screens
 
 - **Home:** up to 3 chats that need you, work or are done, a greeting, and the message box with folder and agent pills. One sheet holds every folder choice.
-- **Chat:** top bar (menu, title with agent and folder, usage ring, servers, helpers, More), replies as plain text at full width (a bubble is a choice), your messages as bubbles, live streaming, thinking cards, tool cards, diffs, images, error cards, file links. The message box holds attach, permission mode, model pill (model and effort), mic and Send.
+- **Chat:** top bar (menu, title with project icon and folder, usage ring, More with Servers in it, a helpers button under More), replies as plain text at full width (a bubble is a choice), your messages as bubbles, live streaming, thinking cards, tool cards, diffs, images, error cards, file links. The message box holds attach, permission mode, model pill (model and effort), mic, voice mode and Send.
 - **Terminal:** the editable keys row (Esc, Tab, Ctrl, Alt, Ctrl-C and the arrows; over them a strip that scrolls: Paste, `/ ~ - _ | &&`, Home, End, PgUp, PgDn, Shift-Tab; Ctrl and Alt latch for one key) and orange links. Settings, Advanced, Terminal, Keys row adds keys: a label and the text to send (`\e` Escape, `\t` Tab, `^D` Ctrl+D).
 - **Others:** image viewer, Files (viewer with find, editor), Settings (8 rows, group pages, a search). Usage, model, servers, helpers and folder are sheets over the chat.
 - **Outside the app:** Share sends text and files into the message box. A home screen widget shows the chats with news, New chat and the servers.
@@ -52,13 +52,13 @@ A session runs one harness. New session picks it, and the model picks the real c
 - Every project lives in `~/projects`. mttyd watches the folder, so a new folder shows in the app at once, with the git branch and the count of changed files.
 - "+" makes a folder with `git init -b main`, or clones a repo with `gh repo clone`. Trash moves a folder to `~/.local/share/mtty/trash`. Nothing is deleted.
 - A session is one project folder and one harness. Many run at once and keep running when the app closes. The app attaches again when it opens, and a notification comes when an agent finishes or waits.
-- The menu drawer has the one list of chats: open ones (title, agent, folder, state; the x closes one: its agent ends) and closed ones, newest first. A tap opens a closed chat again. New Chat, Settings and Search are at the foot of the menu drawer; Terminal is a shortcut in its grid.
+- The menu drawer has the one list of chats: open ones (title, agent, folder, state; the x closes one: its agent ends) and closed ones, newest first. A tap opens a closed chat again. New and Search are at the top of the menu drawer. Settings, the pinned tools (Terminal is one) and More are at its foot.
 - Planned: a PC on Tailscale as a remote host (an SSH tunnel to its `mttyd`, same protocol). Claude Remote Control in the official app is a separate path; mtty does not use its private protocol.
 - `LinkService` is a foreground service of type `specialUse`: it keeps the link and alerts alive, holds a partial wakelock while there is work and has the action "Quit".
 
 ## Subagents across harnesses
 
-An agent hands work to an agent of another harness with `mtty-delegate` (or the MCP tool `delegate`). The run uses `mttyd-go/cli_extra.go`, and the chat shows it as a helper: `HandOverCard`, `TeamPill` and `SubagentsDialog` show it, and a running one can be stopped. `docs/ARCHITECTURE.md` has the details. Open: the child limit on a low-memory phone, cost warnings for paid models.
+An agent hands work to an agent of another harness with `mtty-delegate` (or the MCP tool `delegate`). The run uses `mttyd-go/cli_extra.go`, and the chat shows it as a helper: `HandOverCard` and `SubagentsDialog` show it, and a running one can be stopped. `docs/ARCHITECTURE.md` has the details. Open: the child limit on a low-memory phone, cost warnings for paid models.
 
 ## Logo and icons
 
