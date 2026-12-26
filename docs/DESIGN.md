@@ -19,8 +19,8 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 | `content` | the ground of every screen | `#000000` (`#0A0A0A` with Soft black) |
 | `group` | card, list block, message box | `#121212` |
 | `control` | small control on a card | `#1B1B1D` |
-| `sheet` | sheet, alert, drawer | `#1B1B1D` |
-| `menu` | popup menu | `#2A2A2D` |
+| `sheet` | sheet, alert, drawer: the ground with a line round it | `#000000` (`#0A0A0A` with Soft black) |
+| `menu` | popup menu | `#1B1B1D` |
 | `edge` | the 1 dp line of a card, a sheet, a menu | `#2A2A2D` |
 | `label`, `secondary` | text | `#DEDEDE`, `#A8A8A8` |
 | `accent`, `accentText` | act now, you, links | `#F0B454` |
@@ -43,9 +43,9 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - The menu button (`UiMenuIconButton`) is two lines in the top start corner of every bar. It opens the side menu, and it always looks the same: no X. A dot shows the most urgent news of the other chats (`menuNews`), in its status colour.
 - The side menu (`SideMenu.kt`) is one surface with the page: both follow one value, from the finger, the button, Back or a pick. The menu slides over the page, and the page sinks back (7 % smaller, half as bright, round corners), as in the Claude app. It is the one list of chats (`ChatList`): search and New on top, pinned and open chats, then the earlier ones with one "Show all". The foot (`MenuTools`) is the one place of the tools: the pinned ones, Settings and More. A tool that the bottom bar shows is not there a second time. There is no Chats page.
 - New Chat stays with the work: it takes the folder of the chat on screen, and New Chat Here in the menu of a chat takes the folder of that chat. The home shows the chats of the picked folder.
-- A chat that wakes opens over the place on screen. The place never changes first.
+- A closed chat that opens again opens over the place on screen. The place never changes first.
 - The bottom bar (`UiBottomBar`) is off by default (Settings, Look). The keyboard, Settings, sheets and full screens hide it (`CoversBottomBar`).
-- The end of the bar of a chat: the usage button, then More (three dots). More is a small menu that grows out of its corner: Pin, Rename, Servers, Terminal Here, Summarize into New Chat, Agent and Account, Put to Sleep. A green dot on it says that a server of the chat runs. A helper has a round button of its own under More, with its mark and its status ring.
+- The end of the bar of a chat: the usage button, then More (three dots). More is a small menu that grows out of its corner: Pin, Rename, Servers, Terminal Here, Summarize into New Chat, Agent and Account, Close Chat. A green dot on it says that a server of the chat runs. A helper has a round button of its own under More, with its mark and its status ring.
 - The top of a chat (`UiSessionTop`): menu, title with agent and folder, then usage and More.
 - The end of the bar of a terminal: smaller text, larger text, New terminal. The strip of tabs (`TabPill`, each with an x) shows only from two terminals on; with one, Show Chat is in the title menu.
 - The keys under a terminal take two rows at most (`KeysTray`): the first line stays, the other keys are a strip over it that scrolls sideways. A key in the strip acts when the finger lifts. The End pill floats over the terminal only while it is scrolled up.
@@ -84,7 +84,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - One status for each open chat (`ChatStatus`): Needs you, Working, Failed, Done (not seen), At the limit, Idle. The side menu, a new chat, the bar of the chat, a bubble and an alert all take it from there. Never word a state in a screen.
 - The row that shows the rest of a list is as quiet as the chats over it: a small arrow and words, no box.
 - An open chat is a card (`OpenChatCard`) with a round face and a status ring. A past chat is one quiet line (`PastChatRow`). They never look alike.
-- There is one list of chats, and a tap on any of them opens it. A chat that is not in use sleeps: say "Put to sleep", "sleeps", "Wake", never "close", "history" or "resume". Only a shell closes.
+- There is one list of chats, and a tap on any of them opens it. "Close Chat" ends its agent, and the chat stays in the list. Say "close" and "open", never "sleep", "wake", "history" or "resume": the process does not wait in memory.
 - A bubble is a main way to use the app: its icon carries the same status ring, its words are the state now.
 - An alert comes when no window in front shows the chat. It goes when it is not true any more, and with each `mtty-api notify` of a chat once the end of that chat was on screen (`Notify.seen`). A turn that leaves helpers at work, or a queued message next, is not done.
 - The tool call that an approval holds back says "Waits for you", never "Running".

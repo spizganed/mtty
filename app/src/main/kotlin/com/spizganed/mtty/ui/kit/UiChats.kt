@@ -49,10 +49,10 @@ import androidx.compose.ui.unit.dp
 private val CONTINUE_AGENTS = listOf("claude", "opencode", "pi", "pimono", "codex", "hermes", "antigravity", "cursor", "grok", "deepseek")
 
 /**
- * The one list of chats, in the side menu ([SideMenu]): the pinned chats, the open chats, then the chats that sleep,
+ * The one list of chats, in the side menu ([SideMenu]): the pinned chats, the open chats, then the closed chats,
  * newest first. A chat that is open shows only once. [query] filters all of them by title, folder and agent; "codex: text" keeps one
  * agent; 2 or more letters also ask mttyd for chats whose messages hold the text.
- * A tap opens or wakes a chat ([close] closes the drawer first). A hold opens its menu.
+ * A tap opens a chat, also a closed one ([close] closes the drawer first). A hold opens its menu.
  * No row swipes: a drag across moves the menu.
  */
 @Composable
@@ -68,7 +68,7 @@ internal fun ChatList(
     LaunchedEffect(Unit) { mttyd.send("history") }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var menuOf by remember { mutableStateOf<String?>(null) }
-    // The open chat whose sleep button waits for the second tap.
+    // The open chat whose close button waits for the second tap.
     var armed by remember { mutableStateOf<String?>(null) }
     var held by remember { mutableStateOf<HistoryEntry?>(null) }
     var preview by remember { mutableStateOf<HistoryEntry?>(null) }
@@ -89,8 +89,8 @@ internal fun ChatList(
     val search = rememberHistorySearch(mttyd, history, cq, open = openChats)
     val pinnedEarlier = remember(search.matches, pins) { search.matches.filter { it.id in pins } }
     val installed = remember(agents) { CONTINUE_AGENTS.filter { a -> agents.isEmpty() || agents.firstOrNull { it.id == a }?.installed == true } }
-    val wake: (HistoryEntry) -> Unit = { e -> close(); nav?.resume?.invoke(e) }
-    val sleep: (Session) -> Unit = { s -> nav?.close?.invoke(s); if (s.name == current) close() }
+    val reopen: (HistoryEntry) -> Unit = { e -> close(); nav?.resume?.invoke(e) }
+    val shut: (Session) -> Unit = { s -> nav?.close?.invoke(s); if (s.name == current) close() }
     val row: @Composable (Session, Boolean, Modifier) -> Unit = { s, pinned, m ->
         val new = s.name in unread && s.name != current
         val shell = s.window == SHELL
@@ -98,7 +98,7 @@ internal fun ChatList(
             OpenChatCard(
                 s, chatStatus(s, new), current = s.name == current, pinned = pinned,
                 trailing = if (nav == null) null else ({
-                    DrawerClose(s.title.ifBlank { s.name }, armed == s.name, shell) { if (armed == s.name) { armed = null; sleep(s) } else armed = s.name }
+                    DrawerClose(s.title.ifBlank { s.name }, armed == s.name) { if (armed == s.name) { armed = null; shut(s) } else armed = s.name }
                 }),
                 onLongClick = { menuOf = s.name },
             ) { close(); if (s.name != current) onOpen(s) }
@@ -107,7 +107,7 @@ internal fun ChatList(
                 if (new) UiMenuItem("Mark as Read", Icons.Rounded.DoneAll) { menuOf = null; app.unread.read(s.name) }
                 if (nav != null) UiMenuItem("New Chat Here", Icons.Rounded.Add) { menuOf = null; close(); nav.newChat(s.path) }
                 UiMenuItem("Copy Path", Icons.Rounded.ContentCopy) { menuOf = null; clipboard.setText(androidx.compose.ui.text.AnnotatedString(s.path)) }
-                if (nav != null) UiMenuItem(if (shell) "Close Shell" else "Put to Sleep", if (shell) Icons.Rounded.Close else UiIcons.Sleep, destructive = shell) { menuOf = null; sleep(s) }
+                if (nav != null) UiMenuItem(if (shell) "Close Shell" else "Close Chat", Icons.Rounded.Close, destructive = shell) { menuOf = null; shut(s) }
             }
         }
     }
@@ -119,12 +119,12 @@ internal fun ChatList(
         if (pinnedLive.size + pinnedEarlier.size > 0) item(key = "pinned") { ChatsHeader("Pinned") }
         items(pinnedLive, key = { "pin-${it.name}" }) { row(it, true, uiItem()) }
         items(pinnedEarlier, key = { "pin-${it.harness}:${it.id}" }) { e ->
-            PastChatRow(e.harness, e.title, "${historyFolder(e.cwd)} · ${groupTime(e.modified, System.currentTimeMillis())}", uiItem(), pinned = true, onLongClick = { held = e }) { wake(e) }
+            PastChatRow(e.harness, e.title, "${historyFolder(e.cwd)} · ${groupTime(e.modified, System.currentTimeMillis())}", uiItem(), pinned = true, onLongClick = { held = e }) { reopen(e) }
         }
         if (shown.isNotEmpty()) item(key = "open") { ChatsHeader("Active", shown.size) }
         items(shown, key = { "live-${it.name}" }) { row(it, false, uiItem()) }
         if (sessions.isEmpty() && history?.isEmpty() == true && q.isEmpty()) item(key = "none") { UiNote("No chats yet. Tap New above.") }
-        historyItems(search, history, cq.text, limit, p, onMore = { limit += HISTORY_PAGE }, onResume = wake, onHold = { held = it }, pinned = pins, openHits = live.isNotEmpty(),
+        historyItems(search, history, cq.text, limit, p, onMore = { limit += HISTORY_PAGE }, onResume = reopen, onHold = { held = it }, pinned = pins, openHits = live.isNotEmpty(),
             all = all, onAll = { all = !all })
     }
     // The actions of an earlier chat (a hold on its row).
@@ -134,7 +134,7 @@ internal fun ChatList(
             text = {
                 Column {
                     UiRow("Preview", icon = Icons.Rounded.Visibility, copy = false) { held = null; preview = e }
-                    UiRow("Open", icon = Icons.Rounded.PlayArrow, copy = false) { held = null; wake(e) }
+                    UiRow("Open", icon = Icons.Rounded.PlayArrow, copy = false) { held = null; reopen(e) }
                     UiRow(if (e.id in pins) "Unpin" else "Pin", icon = Icons.Rounded.PushPin, copy = false) { held = null; app.pins.toggle(e.id) }
                     if (installed.any { it != e.harness }) UiRow("Continue with another agent", icon = Icons.AutoMirrored.Rounded.ArrowForward, copy = false) { held = null; continueOf = e }
                     if (nav != null) UiRow("New Chat Here", icon = Icons.Rounded.Add, copy = false) { held = null; close(); nav.newChat(e.cwd) }
@@ -147,7 +147,7 @@ internal fun ChatList(
     }
     preview?.let { e ->
         ChatPreview(mttyd, e, canContinue = installed.any { it != e.harness }, onClose = { preview = null },
-            onResume = { preview = null; wake(e) }, onContinue = { preview = null; continueOf = e })
+            onResume = { preview = null; reopen(e) }, onContinue = { preview = null; continueOf = e })
     }
     continueOf?.let { e ->
         ContinueIn(mttyd, e, installed.filter { it != e.harness }, onDone = { started -> continueOf = null; if (started) { close(); nav?.openNew?.invoke {} } })

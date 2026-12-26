@@ -184,17 +184,17 @@ internal val LocalSessionNav = androidx.compose.runtime.staticCompositionLocalOf
 internal fun activeOrder(sessions: List<Session>, unread: Set<String>): List<Session> = sessions.sortedBy { s -> chatStatus(s, s.name in unread) }
 
 /**
- * The button of a drawer row that puts the chat to sleep (a shell closes). The first tap arms it, the second does it, so
+ * The button of a drawer row that closes the chat: its agent ends, and the chat stays in the list. The first tap arms it, the second does it, so
  * a stray tap does not end a working agent.
  */
 @Composable
-internal fun DrawerClose(title: String, armed: Boolean, shell: Boolean, onClick: () -> Unit) {
+internal fun DrawerClose(title: String, armed: Boolean, onClick: () -> Unit) {
     val p = uiPaletteOf()
     val ink by androidx.compose.animation.animateColorAsState(if (armed) MaterialTheme.colorScheme.error else p.secondary, UiMotion.fade(), label = "closeInk")
     Box(
         Modifier.pressScale().heightIn(min = UiTokens.hit).widthIn(min = UiTokens.hit).clip(Corners.pill)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = if (shell) (if (armed) "Tap again to close $title" else "Close $title") else if (armed) "Tap again to put $title to sleep" else "Put $title to sleep" },
+            .semantics { contentDescription = if (armed) "Tap again to close $title" else "Close $title" },
         contentAlignment = Alignment.Center,
     ) {
         val inSpec = UiMotion.fade<Float>()
@@ -202,8 +202,8 @@ internal fun DrawerClose(title: String, armed: Boolean, shell: Boolean, onClick:
         androidx.compose.animation.AnimatedContent(armed, label = "closeArm", transitionSpec = {
             androidx.compose.animation.fadeIn(inSpec) togetherWith androidx.compose.animation.fadeOut(outSpec) using androidx.compose.animation.SizeTransform(clip = false)
         }) { on ->
-            if (on) Text(if (shell) "Close" else "Sleep", Modifier.padding(horizontal = 8.dp), style = UiTokens.footnote, color = ink)
-            else Icon(if (shell) Icons.Rounded.Close else UiIcons.Sleep, null, Modifier.size(20.dp), tint = ink)
+            if (on) Text("Close", Modifier.padding(horizontal = 8.dp), style = UiTokens.footnote, color = ink)
+            else Icon(Icons.Rounded.Close, null, Modifier.size(20.dp), tint = ink)
         }
     }
 }
@@ -282,7 +282,7 @@ internal fun UiTerminalBar(
             sub = sub, subColor = if (!connected) MaterialTheme.colorScheme.error else statusColor(status),
             brand = harness?.let(::brandOfHarness), titleLabel = "Chat options", onTitle = { menu = true },
             tabs = sessions, current = session?.name, onTab = onTab,
-            menu = { SessionMenu(menu, { menu = false }, if (harness != null) "Put to Sleep" else "Close Shell", onClose, onSearch, parentChat?.let { { onTab(it) } }) },
+            menu = { SessionMenu(menu, { menu = false }, if (harness != null) "Close Chat" else "Close Shell", onClose, onSearch, parentChat?.let { { onTab(it) } }) },
         ) {
             UiIconButton(Icons.Rounded.TextDecrease, "Smaller text", { onZoom(-1) })
             UiIconButton(Icons.Rounded.TextIncrease, "Larger text", { onZoom(1) })

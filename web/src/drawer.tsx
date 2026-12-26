@@ -49,7 +49,7 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
         <Button kind="main" class="square" label="New chat" onClick={() => { go(null); p.onDone() }}><Icon name="Pen" size={20} /></Button>
       </footer>
       <Show when={big()}>{b => (
-        <Dialog title="Wake this big chat?" onClose={() => setBig(null)} buttons={<><Button onClick={() => setBig(null)}>Cancel</Button><Button kind="main" onClick={() => { wake(b().chat, () => {}, true); setBig(null) }}>Wake It</Button></>}>
+        <Dialog title="Open this big chat?" onClose={() => setBig(null)} buttons={<><Button onClick={() => setBig(null)}>Cancel</Button><Button kind="main" onClick={() => { wake(b().chat, () => {}, true); setBig(null) }}>Open It</Button></>}>
           <p>It has about {Math.round(b().tokens / 1000)}K tokens. Your first message sends all of them again at the full price.</p>
         </Dialog>
       )}</Show>
@@ -65,7 +65,7 @@ function OpenCard(p: { s: Session; onPick: () => void }) {
         <span class={`face st-${status()}`} classList={{ on: status() === "working" }}><Mark agent={p.s.window} size={22} /></span>
         <span class="grow"><b><Swap text={p.s.title || p.s.name} /></b><small><Swap class={`st st-${status()}`} text={statusWords(p.s, status())} /> · {p.s.project ?? p.s.path}</small></span>
       </button>
-      <Button kind="bar" class="small" label="Put to sleep" onClick={() => send("kill", { session: p.s.name })}><Icon name="Sleep" size={18} /></Button>
+      <Button kind="bar" class="small" label="Close the chat" onClick={() => send("kill", { session: p.s.name })}><Icon name="Close" size={16} /></Button>
     </div>
   )
 }

@@ -210,7 +210,7 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
     var typing by remember(prompt) { mutableStateOf<Int?>(null) }
     var text by remember(prompt) { mutableStateOf("") }
     val shape = RoundedCornerShape(UiTokens.groupRadius)
-    val cardBg = p.sheet
+    val cardBg = p.group
     val cardBorder = p.edge
     val insetBg = p.content.copy(alpha = if (p.isDark) 0.45f else 0.7f)
     val chipShape = Corners.pill

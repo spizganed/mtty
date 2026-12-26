@@ -321,15 +321,15 @@ internal fun schemeFor(style: Style, accentArgb: Int): ColorScheme {
             val primary = readable(accent, bg)
             darkColorScheme(
                 background = bg, onBackground = Color(0xFFE8E4DE),
-                // OLED: each surface is one clear step above black, so cards, bars and panels do not run into the ground.
-                surface = if (oled) Color(0xFF171919) else Color(0xFF222526),
-                surfaceVariant = if (oled) Color(0xFF272A2B) else Color(0xFF2F3334),
-                surfaceContainerLow = if (oled) Color(0xFF171919) else Color(0xFF222526),
-                surfaceContainer = if (oled) Color(0xFF1F2122) else Color(0xFF282B2C),
-                surfaceContainerHigh = if (oled) Color(0xFF272A2B) else Color(0xFF2F3334),
+                // OLED: the steps of UiTokens. A sheet is black with a line round it, a card is one step above.
+                surface = if (oled) UiTokens.dark.group else Color(0xFF222526),
+                surfaceVariant = if (oled) UiTokens.dark.control else Color(0xFF2F3334),
+                surfaceContainerLow = if (oled) bg else Color(0xFF222526),
+                surfaceContainer = if (oled) UiTokens.dark.group else Color(0xFF282B2C),
+                surfaceContainerHigh = if (oled) UiTokens.dark.control else Color(0xFF2F3334),
                 primary = primary, onPrimary = onColor(primary),
                 onSurface = Color(0xFFE8E4DE), onSurfaceVariant = Color(0xFF9A9C9E),
-                outline = Color(0xFF585C5F), outlineVariant = if (oled) Color(0xFF2E3234) else Color(0xFF34383A),
+                outline = Color(0xFF585C5F), outlineVariant = if (oled) UiTokens.dark.edge else Color(0xFF34383A),
                 error = if (oled) Color(0xFFFF8A80) else Color(0xFFFF6B6B), onError = Color.Black,
             )
         }

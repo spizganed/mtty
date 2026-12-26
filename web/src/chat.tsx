@@ -76,7 +76,7 @@ function SessionMenu() {
     <>
       <Button ref={at} kind="bar" label="More" onClick={() => setOpen(true)}><Icon name="More" /></Button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Chat" width={220}>
-        <MenuItem icon="Sleep" text="Put to Sleep" detail="It stays in the list" onPick={() => { setOpen(false); send("kill", { session: current() }) }} />
+        <MenuItem icon="Close" text="Close Chat" detail="It stays in the list" onPick={() => { setOpen(false); send("kill", { session: current() }) }} />
       </Popup>
     </>
   )

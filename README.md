@@ -29,7 +29,7 @@
 *   **On-Device Voice Mode & Dictation:** Talk to your agents, watch your words appear live (Moonshine Base), and hear 48 kHz spoken replies (Doosha, ~79 MB—under 100 MB) with barge-in—running 100% on your phone. Ships with one English voice today, with unpinned in-app voice updates so newer models/voices swap right in from Settings.
 *   **Native Linux Userland (`fastroot`):** Run Ubuntu, Debian, Fedora, or Arch Linux directly on your phone with full terminal access, grouped background servers/services, Tailscale tunnels, Linux Sound routing (auto-muted non-agent apps with an inline unmute bar and built-in loudness limiter), and one-tap KDE Plasma desktop.
 *   **Unified Chat, Connected Drawer & PC Companion:** Starting a new chat stays on the same screen when you send, paired with a finger-driven OLED side menu and a matching browser companion on your PC.
-*   **Quota & Cache Awareness:** Track 5-hour/7-day limits, context window usage, device RAM, daily token/cost breakdowns, and prompt-cache warmth—with automatic warnings before you wake a cold, high-context chat.
+*   **Quota & Cache Awareness:** Track 5-hour/7-day limits, context window usage, device RAM, daily token/cost breakdowns, and prompt-cache warmth—with automatic warnings before you reopen a cold, high-context chat.
 *   **Raw CLI Auth & Android Integration:** Sign in through each agent's own CLI/TUI (zero account wrappers), reply from anywhere via Android Chat Bubbles, and build/test Android apps on-device with optional JDK/ADB modules.
 
 ---

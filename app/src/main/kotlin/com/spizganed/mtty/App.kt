@@ -125,6 +125,9 @@ class App : Application() {
     /** True from the tap on Install until the install ends: `userland.running` turns true only later, in the IO thread. */
     private var installing = false
 
+    /** Counts the unlocks of the phone. */
+    private val unlocks = kotlinx.coroutines.flow.MutableStateFlow(0)
+
     /** The started activities of the app: more than none means a window is on the screen. */
     @Volatile
     var onScreen = 0
@@ -194,6 +197,13 @@ class App : Application() {
         registerReceiver(object : android.content.BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) { val id = i.getStringExtra("time-zone"); scope.launch(kotlinx.coroutines.Dispatchers.IO) { userland.syncTimeZoneNow(id) } }
         }, android.content.IntentFilter(Intent.ACTION_TIMEZONE_CHANGED))
+        // The quiet bubbles wait for the unlock (Notify.locked).
+        registerReceiver(object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                unlocks.value++
+                if (Build.VERSION.SDK_INT >= 30 && Notify.waitsForUnlock && onScreen == 0) Notify.showBackgroundBubbles(this@App, mttyd.sessions.value)
+            }
+        }, android.content.IntentFilter(Intent.ACTION_USER_PRESENT))
         // No content capture: Compose then sends no screen text (chats, the terminal) to the system capture service, and a
         // screen change does not walk the semantics tree on the main thread (about 18 ms for each chat switch, Dev build).
         @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
@@ -246,8 +256,9 @@ class App : Application() {
         }
         // What is on the phone outside the app follows the chats: a bubble shows its state, an answered question goes away.
         scope.launch {
-            kotlinx.coroutines.flow.combine(mttyd.sessions, unread.sessions, mttyd.connected) { l, u, up -> if (up) l.map { it to chatStatus(it, it.name in u) } else null }
+            val states = kotlinx.coroutines.flow.combine(mttyd.sessions, unread.sessions, mttyd.connected) { l, u, up -> if (up) l.map { it to chatStatus(it, it.name in u) } else null }
                 .distinctUntilChanged { a, b -> a?.map { (s, st) -> listOf(s.name, st, s.prompt?.id, s.title) } == b?.map { (s, st) -> listOf(s.name, st, s.prompt?.id, s.title) } }
+            kotlinx.coroutines.flow.combine(states, unlocks) { l, _ -> l }
                 .collect { l -> if (l != null) { Notify.sync(this@App, l); ServicesWidget.update(this@App) } }
         }
     }
@@ -465,6 +476,17 @@ object Notify {
         return b.build()
     }
 
+    /**
+     * The lock screen can hide silent entries, and Android removes a bubble whose entry changes while it is hidden
+     * ("no longer a bubble"). So no quiet bubble is posted then: [App] does it after the unlock.
+     */
+    private fun locked(context: Context) = context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+
+    /** The app went to the background with the phone locked: its bubbles still have to come. */
+    @Volatile
+    var waitsForUnlock = false
+        private set
+
     /** The extra of a notification that names the [ChatStatus] it shows. */
     private const val STATE = "mtty.state"
     const val BACKGROUND = "bg"
@@ -476,6 +498,8 @@ object Notify {
     @androidx.annotation.RequiresApi(30)
     fun showBackgroundBubbles(context: Context, sessions: List<Session>) {
         if (!notifyAllowed(context)) return
+        waitsForUnlock = locked(context)
+        if (waitsForUnlock) return
         val nm = context.getSystemService(NotificationManager::class.java)
         val unread = (context.applicationContext as App).unread.sessions.value
         sessions.filter { it.window != "shell" }.forEach { s ->
@@ -504,9 +528,9 @@ object Notify {
             if (shown == status.name + s.prompt?.id.orEmpty() || shown == status.name) return@forEach
             // The alert itself comes with its own event: only the way back to quiet is done here.
             if (status == ChatStatus.NeedsYou) return@forEach
-            if (Build.VERSION.SDK_INT >= 30 && n.notification.bubbleMetadata != null)
-                runCatching { nm.notify(n.tag, n.id, quietBubble(context, s, status)) }.onFailure { Logs.e("Notify", "bubble update failed", it) }
-            else nm.cancel(n.tag, n.id)
+            if (Build.VERSION.SDK_INT >= 30 && n.notification.bubbleMetadata != null) {
+                if (!locked(context)) runCatching { nm.notify(n.tag, n.id, quietBubble(context, s, status)) }.onFailure { Logs.e("Notify", "bubble update failed", it) }
+            } else nm.cancel(n.tag, n.id)
         }
     }
 
@@ -531,6 +555,7 @@ object Notify {
     }
 
     fun hideBackgroundBubbles(context: Context) {
+        waitsForUnlock = false
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.activeNotifications.filter { it.tag == BACKGROUND }.forEach { nm.cancel(BACKGROUND, it.id) }
     }
