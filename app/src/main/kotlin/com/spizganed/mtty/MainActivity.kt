@@ -608,7 +608,7 @@ private fun Main(
     // The side menu holds every screen: the page on screen moves aside with it (SideMenuHost).
     val onMain = screen == Screen.Main
     SideMenuHost(
-        rememberSideMenu(), swipe = screen == Screen.Glass, sessionNav, sessions, current = if (onMain) wanted else uiChat,
+        rememberSideMenu(), swipe = screen == Screen.Glass || screen == Screen.Main, sessionNav, sessions, current = if (onMain) wanted else uiChat,
         page = if (onMain || uiChat != null || uiNewChat.value) null else GLASS_TABS[uiTab].id,
         onTab = { s -> if (onMain) onTerminalTab(s) else openChat(s.name) },
     ) {
@@ -651,10 +651,13 @@ private fun Main(
         openChat(wantChat!!)
         chatOpened()
     }
-    // A bubble asked for the terminal of its chat: the shell window of that chat opens here.
+    // A bubble asked for the terminal of its chat: reuse existing shell tab if present, else open one.
     LaunchedEffect(wantShell, sessions) {
         val s = sessions.firstOrNull { it.name == wantShell } ?: return@LaunchedEffect
-        shellOpened(); sessionNav.openNew { openShellOf(mttyd, s) }
+        shellOpened()
+        val existing = findShellOf(sessions, s)
+        if (existing != null) { mttyd.attach(existing.name); terminalWanted = true; screen = Screen.Main }
+        else sessionNav.openNew { openShellOf(mttyd, s) }
     }
     AccessReminder { host.openSettings("Permissions") }
     val order = mttyd.harness.collectAsState().value
@@ -717,11 +720,13 @@ private fun Main(
             Screen.Glass -> uiState.SaveableStateProvider("glass") { UiShell(
                 mttyd, launch, uiTab, chat = uiChat, onChat = { uiChat = it }, nav = nav,
                 onTerminal = { name ->
-                    // A chat-only window has no terminal: a new shell window in its folder opens (openShellOf), and the chat
-                    // stays. A terminal window shows its own terminal.
+                    // Reuse an existing shell tab for this chat if one is open; otherwise open a fresh shell tab.
                     val s = sessions.firstOrNull { it.name == name }
-                    if (s?.headless == true) sessionNav.openNew { openShellOf(mttyd, s) }
-                    else { mttyd.attach(name); terminalWanted = true; screen = Screen.Main }
+                    if (s?.headless == true) {
+                        val existing = findShellOf(sessions, s)
+                        if (existing != null) { mttyd.attach(existing.name); terminalWanted = true; screen = Screen.Main }
+                        else sessionNav.openNew { openShellOf(mttyd, s) }
+                    } else { mttyd.attach(name); terminalWanted = true; screen = Screen.Main }
                 },
                 onSettings = showSettings,
                 window = window, snackbar = snackbar, newChatState = uiNewChat, opening = uiOpening, onStarted = onStarted, resuming = uiResume, newChatFolder = newChatFolder,
@@ -795,25 +800,66 @@ internal fun KeysRow(term: Term, keys: List<KeyDef>) {
     val ctrl by term.ctrl.collectAsState()
     val alt by term.alt.collectAsState()
     val shift by term.shift.collectAsState()
-    KeysTray(keys, latched = { k -> (k.latch == "ctrl" && ctrl) || (k.latch == "alt" && alt) || (k.latch == "shift" && shift) }) { k ->
-        when (k.latch) {
-            "ctrl" -> term.ctrl.value = !ctrl
-            "alt" -> term.alt.value = !alt
-            "shift" -> term.shift.value = !shift
-            else -> if (k.combo != null) term.combo(k.combo) else term.type(keyBytes(k.send))
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val view = LocalView.current
+    val p = uiPaletteOf()
+    val top = RoundedCornerShape(topStart = UiTokens.groupRadius, topEnd = UiTokens.groupRadius)
+    Column(
+        Modifier.fillMaxWidth().clip(top).background(p.group, top).border(UiTokens.sheetBorderWidth, p.edge, top),
+    ) {
+        // Compact phone-ergonomics utility strip: Paste, buried shell symbols, jump-to-bottom, and keyboard hide.
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TermUtilChip("Paste") {
+                val clip = context.getSystemService(android.content.ClipboardManager::class.java)
+                    ?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+                if (!clip.isNullOrEmpty()) term.type(clip.toByteArray())
+            }
+            listOf("/", "~", "-", "_", "&&").forEach { sym ->
+                TermUtilChip(sym) { term.type(sym.toByteArray()) }
+            }
+            TermUtilChip("↓ End") { term.scrollTo(0) }
+            TermUtilChip("Hide KB") {
+                context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                    ?.hideSoftInputFromWindow(view.windowToken, 0)
+            }
         }
+        Box(Modifier.fillMaxWidth().height(0.5.dp).background(p.edge))
+        KeysTray(keys, latched = { k -> (k.latch == "ctrl" && ctrl) || (k.latch == "alt" && alt) || (k.latch == "shift" && shift) }, framed = false) { k ->
+            when (k.latch) {
+                "ctrl" -> term.ctrl.value = !ctrl
+                "alt" -> term.alt.value = !alt
+                "shift" -> term.shift.value = !shift
+                else -> if (k.combo != null) term.combo(k.combo) else term.type(keyBytes(k.send))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TermUtilChip(label: String, onClick: () -> Unit) {
+    val p = uiPaletteOf()
+    Box(
+        Modifier.pressScale().clip(RoundedCornerShape(10.dp)).background(p.control)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = UiTokens.caption1, color = p.label, maxLines = 1)
     }
 }
 
 /** The keys in a tray on the OLED card surface, rounded at the top: it reads as one panel under the terminal. */
 @Composable
-internal fun KeysTray(keys: List<KeyDef>, latched: (KeyDef) -> Boolean = { false }, hold: (KeyDef) -> ((Boolean) -> Unit)? = { null }, onKey: (KeyDef) -> Unit) {
+internal fun KeysTray(keys: List<KeyDef>, latched: (KeyDef) -> Boolean = { false }, hold: (KeyDef) -> ((Boolean) -> Unit)? = { null }, framed: Boolean = true, onKey: (KeyDef) -> Unit) {
     val p = uiPaletteOf()
     val top = RoundedCornerShape(topStart = UiTokens.groupRadius, topEnd = UiTokens.groupRadius)
-    val trayBg = p.group
-    val trayEdge = p.edge
     Column(
-        Modifier.fillMaxWidth().clip(top).background(trayBg, top).border(UiTokens.sheetBorderWidth, trayEdge, top)
+        Modifier.fillMaxWidth()
+            .then(if (framed) Modifier.clip(top).background(p.group, top).border(UiTokens.sheetBorderWidth, p.edge, top) else Modifier)
             .padding(horizontal = 6.dp, vertical = Space.sm),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {

@@ -334,7 +334,6 @@ internal fun UiChat(
                         if (localServers.isNotEmpty()) UiMenuItem("Servers", UiIcons.Servers, trailing = { Text("${liveServers.size}", style = UiTokens.subhead, color = if (liveServers.isEmpty()) p.secondary else p.green) }, onClick = pick { serversOpen = true })
                         if (session != null && canOpenTerminal(session)) UiMenuItem("Terminal Here", UiIcons.Terminal, onClick = pick(onTerminal))
                         summarize?.let { UiMenuItem("Summarize into New Chat", Icons.Rounded.AutoAwesome, onClick = pick(it)) }
-                        UiMenuItem("Agent and Account", UiIcons.Helper, onClick = pick { modelFocus = null; modelOpen = true })
                         Box(Modifier.fillMaxWidth().padding(horizontal = UiTokens.chatMargin, vertical = Space.xs).height(UiTokens.hairline).background(p.separator))
                         UiMenuItem("Put to Sleep", UiIcons.Sleep, onClick = pick { mttyd.kill(name); onClosed() })
                     }

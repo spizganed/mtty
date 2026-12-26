@@ -131,17 +131,20 @@ internal fun UiSessionTop(
                     )
                 } else Modifier)
                 .sessionMenu(titleLabel, onTitle)
-                // A title and a detail line fill the hit height exactly, so the bar is as high as the menu button.
+                // A title and a detail line fill the hit height cleanly, with the agent badge on the left.
                 .padding(horizontal = Space.xs, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // The words take the whole pill and end in "…" when long. No chevron (the user asked: more room for the title).
-            Column(Modifier.weight(1f)) {
+            brand?.takeIf { hasBrandIcon(it) }?.let {
+                Box(
+                    Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(p.label.copy(alpha = 0.08f)),
+                    contentAlignment = Alignment.Center,
+                ) { BrandIcon(it, p.label, 16.dp) }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 menu()
                 FadeText(title, "title", active, Modifier) { Text(it, style = UiTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                if (sub.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    brand?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.secondary, 14.dp) }
-                    // The project icon of the chat before its folder (a shell has no brand, so no icon here).
+                if (sub.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     if (brand != null) ProjectIconAt(tabs.firstOrNull { it.name == current }?.path, UiTokens.detailIcon)
                     val ink by androidx.compose.animation.animateColorAsState(subColor, UiMotion.fade(), label = "subInk")
                     FadeText(sub, "sub", active, Modifier.weight(1f, fill = false)) { Text(it, style = UiTokens.caption1, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -247,6 +250,7 @@ internal const val SESSION_TAB_MAX = 24
 internal fun UiTerminalBar(
     session: Session?, sessions: List<Session>, connected: Boolean, usage: Usage?, headless: Boolean,
     onUsage: () -> Unit, onClose: () -> Unit, onSearch: (() -> Unit)?, onTab: (Session) -> Unit,
+    onNewTab: (() -> Unit)? = null,
     onOpenApp: (() -> Unit)? = null,
 ) {
     val p = uiPaletteOf()
@@ -262,16 +266,69 @@ internal fun UiTerminalBar(
         // The same words as the chat: a switch changes nothing in the bar. The agent's own screen shows its model.
         else chatSubtitle(folderName(session?.path), session?.let { statusWords(it, status) })
     }
-    UiSessionTop(
-        title = if (harness != null) chatTitle(session?.title) else session?.title?.ifBlank { null } ?: session?.name ?: "mtty",
-        sub = sub, subColor = if (!connected) MaterialTheme.colorScheme.error else statusColor(status),
-        brand = harness?.let(::brandOfHarness), titleLabel = "Chat options", onTitle = { menu = true },
-        tabs = sessions, current = session?.name, onTab = onTab,
-        menu = { SessionMenu(menu, { menu = false }, if (harness != null) "Put to Sleep" else "Close Shell", onClose, onSearch) },
-    ) {
-        // A bubble: the cat opens the app on this session (as in the bubble chat), before the usage ring.
-        if (onOpenApp != null) UiOpenAppButton(onOpenApp)
-        // A shell window has no chat and no usage: no usage button.
-        if (harness != null && (headless || usage != null)) UiUsageButton(usage, onUsage)
+    Column(Modifier.fillMaxWidth()) {
+        UiSessionTop(
+            title = if (harness != null) chatTitle(session?.title) else session?.title?.ifBlank { null } ?: session?.name ?: "mtty",
+            sub = sub, subColor = if (!connected) MaterialTheme.colorScheme.error else statusColor(status),
+            brand = harness?.let(::brandOfHarness), titleLabel = "Chat options", onTitle = { menu = true },
+            tabs = sessions, current = session?.name, onTab = onTab,
+            menu = { SessionMenu(menu, { menu = false }, if (harness != null) "Put to Sleep" else "Close Shell", onClose, onSearch) },
+        ) {
+            // A bubble: the cat opens the app on this session (as in the bubble chat), before the usage ring.
+            if (onOpenApp != null) UiOpenAppButton(onOpenApp)
+            // A shell window has no chat and no usage: no usage button.
+            if (harness != null && (headless || usage != null)) UiUsageButton(usage, onUsage)
+        }
+        // Glass pill tab strip for shell terminals: quick jump back to parent chat + switch/add terminal tabs.
+        if (harness == null && session != null && sessions.isNotEmpty()) {
+            val base = session.name.substringBefore("-shell")
+            val parentChat = sessions.firstOrNull { it.name == base && it.window != "shell" }
+            val shellTabs = sessions.filter {
+                it.window == "shell" && (it.name == "$base-shell" || it.name.startsWith("$base-shell-") || it.path == session.path)
+            }
+            if (parentChat != null || shellTabs.size > 1 || onNewTab != null) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        .padding(horizontal = UiTokens.margin, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (parentChat != null) {
+                        Box(
+                            Modifier.pressScale().clip(RoundedCornerShape(50)).background(p.control)
+                                .clickable(role = Role.Button) { onTab(parentChat) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            Text("← Chat", style = UiTokens.caption1, color = p.label, maxLines = 1)
+                        }
+                    }
+                    shellTabs.forEachIndexed { idx, tab ->
+                        val active = tab.name == session.name
+                        Box(
+                            Modifier.pressScale().clip(RoundedCornerShape(50))
+                                .background(if (active) p.accent.copy(alpha = 0.20f) else p.control)
+                                .clickable(role = Role.Button) { if (!active) onTab(tab) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            Text(
+                                if (shellTabs.size == 1) "Terminal" else "Tab ${idx + 1}",
+                                style = UiTokens.caption1,
+                                color = if (active) p.accentText else p.secondary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (onNewTab != null) {
+                        Box(
+                            Modifier.pressScale().clip(RoundedCornerShape(50)).background(p.control)
+                                .clickable(role = Role.Button, onClick = onNewTab)
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            Text("+", style = UiTokens.caption1, color = p.label, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
     }
 }

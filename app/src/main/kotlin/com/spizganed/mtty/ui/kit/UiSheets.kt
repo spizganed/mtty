@@ -487,7 +487,6 @@ internal fun UiModels(
         val claude = window == "claude" || window.startsWith("claude_")
         if (claude) LaunchedEffect(Unit) { mttyd.accountSetup.refreshClaude() }
         val showAccount = claude && accounts.size > 1 && !quick
-        val showMode = mode != null && quick
         if (quick) {
             if (onMove != null && others.isNotEmpty()) {
                 Text(uiTitle("Agent"), Modifier.padding(start = UiTokens.margin, top = UiTokens.gap, bottom = 8.dp), style = UiTokens.footnote, color = p.secondary)
@@ -529,19 +528,6 @@ internal fun UiModels(
                 )
                 UiSegmented(levels, effort, copy = false) { mttyd.send("effort", "level" to it) }
                 Spacer(Modifier.height(UiTokens.margin))
-            }
-            if (showMode) {
-                UiGroup(footer = "Bypass is off for this chat. Pick Bypass in New chat to use it in the next one.".takeIf { part == "mode" && !bypassAllowed }) {
-                    row {
-                        UiExpandRow("Permission mode", PERMISSION_MODES.firstOrNull { it.first == mode }?.second ?: mode, part == "mode", { toggle("mode") }, Icons.Rounded.Shield) {
-                            PERMISSION_MODES.filter { (it.first != "bypassPermissions" || bypassAllowed || mode == it.first) && (window != "antigravity" || it.first != "auto") }.forEach { (id, name) ->
-                                UiRow(name, detail = PERMISSION_HELP[id], trailing = { if (id == mode) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
-                                    if (id != mode) { mttyd.send("mode", "mode" to id); onDone() }
-                                }
-                            }
-                        }
-                    }
-                }
             }
             return@Column
         }

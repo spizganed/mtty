@@ -75,6 +75,8 @@ data class LocalServerEntry(
 
 private val LOCAL_URL = Regex("""https?://(?:localhost|127\.0\.0\.1):(\d+)(/[^\s)\]>"]*)?""")
 private val LOCAL_BARE = Regex("""(?<![\w.:/@-])(?:localhost|127\.0\.0\.1):(\d+)(?![\w])""")
+/** System / non-HTTP infra ports (ADB, SSH) that should never show up as unmanaged web servers from chat text. */
+private val IGNORED_CHAT_PORTS = setOf(2222, 5037, 5555, 8022)
 
 /** Ports (with the first full URL seen for each) that [texts] name, as localhost or 127.0.0.1. */
 internal fun localUrlsIn(texts: Sequence<String>): Map<Int, String> {
@@ -82,11 +84,11 @@ internal fun localUrlsIn(texts: Sequence<String>): Map<Int, String> {
     for (t in texts) {
         if ("localhost" !in t && "127.0.0.1" !in t) continue
         for (m in LOCAL_URL.findAll(t)) {
-            val port = m.groupValues[1].toIntOrNull()?.takeIf { it in 1..65535 } ?: continue
+            val port = m.groupValues[1].toIntOrNull()?.takeIf { it in 1024..65535 && it !in IGNORED_CHAT_PORTS } ?: continue
             out.putIfAbsent(port, "http://127.0.0.1:$port${m.groupValues[2]}")
         }
         for (m in LOCAL_BARE.findAll(t)) {
-            val port = m.groupValues[1].toIntOrNull()?.takeIf { it in 1..65535 } ?: continue
+            val port = m.groupValues[1].toIntOrNull()?.takeIf { it in 1024..65535 && it !in IGNORED_CHAT_PORTS } ?: continue
             out.putIfAbsent(port, "http://127.0.0.1:$port")
         }
     }
@@ -206,25 +208,21 @@ fun LocalServersDialog(servers: List<LocalServerEntry>, onKeep: (LocalServerEntr
                 servers.sortedByDescending { it.running }.forEach { s ->
                     // The key keeps an open menu with its server when the order changes.
                     key(s.port) {
-                        var menu by remember { mutableStateOf(false) }
                         val id = s.serviceId
                         UiRow(
                             s.label, detail = if (s.running) "127.0.0.1:${s.port}" else "Stopped", copy = false,
                             leading = { Box(Modifier.size(10.dp).background(if (s.running) p.green else p.secondary, CircleShape)) },
                             trailing = {
-                                Box {
-                                    UiIconButton(Icons.Rounded.MoreVert, "More for ${s.label}", { menu = true })
-                                    UiDropdownMenu(menu, { menu = false }) {
-                                        UiMenuItem("Copy Address", Icons.Rounded.ContentCopy) {
-                                            menu = false
-                                            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("url", s.url))
-                                        }
-                                        // A server that the agent started by hand ends with its command: the agent makes a service of it.
-                                        if (id == null) UiMenuItem("Keep It Running", Icons.Rounded.PushPin) { menu = false; onKeep(s); onClose() }
-                                        else if (s.running) {
-                                            UiMenuItem("Restart", Icons.Rounded.Refresh) { menu = false; services.restart(id) }
-                                            UiMenuItem("Stop", Icons.Rounded.Stop, destructive = true) { menu = false; services.stop(id) }
-                                        } else UiMenuItem("Start", Icons.Rounded.PlayArrow) { menu = false; services.start(id) }
+                                androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (s.running) UiIconButton(Icons.Rounded.OpenInBrowser, "Open ${s.label}", { openLink(context, s.url) })
+                                    if (id != null) {
+                                        UiIconButton(
+                                            if (s.running) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                            if (s.running) "Stop ${s.label}" else "Start ${s.label}",
+                                            { if (s.running) services.stop(id) else services.start(id) },
+                                        )
+                                    } else {
+                                        UiIconButton(Icons.Rounded.PushPin, "Keep ${s.label} running", { onKeep(s); onClose() })
                                     }
                                 }
                             },

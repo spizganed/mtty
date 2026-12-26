@@ -4,6 +4,26 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
+## 3.5.2
+
+New
+- Speaker button under every agent reply to read it aloud on-device with Doosha (tap again to stop).
+- Chat terminals stay as reusable tabs with a glass tab strip (`← Chat`, terminal tabs, and `+` for extra tabs).
+- Phone-friendly terminal utility strip above the key tray: Paste, quick `/ ~ - _ &&` symbols, jump-to-bottom, and 1-tap keyboard hide.
+
+Fixed
+- Edit diff viewer shows only changed hunks with 3 lines of context instead of dumping the whole file from line 1.
+- Expanded tool calls keep a full-width title bar cleanly on top of their details.
+- Restored clearly visible animated icons and accent pulse on running tool calls.
+- Composer shield button now opens permission modes directly instead of duplicating them inside the model/agent sheet.
+- Local server detection ignores system/infra ports (ADB 5555/5037, SSH 2222/8022, and ports below 1024).
+- Non-hidden thinking now stays expanded in compact tool runs and subagent chats too.
+- Cleaner chat title bar with a dedicated agent badge on the left and clearer Appearance preview caption.
+- Removed duplicate Agent and Account item from the 3-dot chat menu; Voice Mode button stays visible while agents work.
+- Enabled left-edge swipe to open the side menu from Terminal.
+- Local Servers rows now show direct Open and single Start/Stop icon buttons instead of a Copy Address menu.
+- Slash command hints now appear as a clean vertical glass list instead of cramped horizontal pills.
+
 ## 3.5.1
 
 New

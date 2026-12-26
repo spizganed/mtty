@@ -140,18 +140,35 @@ internal fun UiComposer(
     Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
         // Attachments: one chip each; the cross removes it.
         UiReveal(attachments.isNotEmpty()) { UiAttachmentChips(attachments.toList(), mttyd, onOpenImage) { attachments.remove(it) } }
-        // Slash commands: the list narrows as you type.
+        // Slash commands: vertical glass list that narrows as you type.
         val matching = if (draft.startsWith("/") && ' ' !in draft) commands.filter { it.name.startsWith(draft.drop(1), true) } else emptyList()
         AnimatedVisibility(matching.isNotEmpty(), enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade())) {
-            // Lazy and whole: the commands of the user come after the built-ins, so a cut hid them.
-            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            androidx.compose.foundation.lazy.LazyColumn(
+                Modifier.fillMaxWidth().heightIn(max = 210.dp).glass(RoundedCornerShape(UiTokens.groupRadius)),
+            ) {
                 items(matching.size) { i ->
                     val c = matching[i]
-                    Column(
-                        Modifier.pressScale(UiMotion.PRESS_PILL).clip(Corners.pill).background(p.label.copy(alpha = 0.12f)).clickable { draft = "/${c.name} " }.padding(horizontal = UiTokens.gap, vertical = 6.dp),
+                    if (i > 0) Box(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).height(UiTokens.hairline).background(p.separator))
+                    Row(
+                        Modifier.fillMaxWidth().clickable(role = Role.Button) { draft = "/${c.name} " }
+                            .padding(horizontal = UiTokens.margin, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text("/${c.name}", style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
-                        if (c.description.isNotBlank()) Text(c.description, style = UiTokens.caption1, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
+                        Text(
+                            "/${c.name}",
+                            style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                            color = p.accentText,
+                            maxLines = 1,
+                        )
+                        if (c.description.isNotBlank()) Text(
+                            c.description,
+                            Modifier.weight(1f),
+                            style = UiTokens.caption1,
+                            color = p.secondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -202,9 +219,25 @@ internal fun UiComposer(
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
             UiAttachButton(pick, busy = state.uploading > 0) { if (commands.isNotEmpty()) UiMenuItem("Commands", Icons.Rounded.Code) { it(); draft = "/"; focusRequester.requestFocus() } }
-            // The permission mode of the chat: one round icon, so the model pill has the room. The sheet of the pill changes it.
+            // The permission mode of the chat: direct menu right on the shield button (no duplicate inside the model sheet).
             (if (fresh != null) fresh.mode else session?.mode)?.let { m -> PERMISSION_MODES.firstOrNull { it.first == m }?.second?.let { label ->
-                ComposerButton("Permission mode: $label", onOpenModel) { Icon(modeIcon(m), null, Modifier.size(20.dp), tint = if (m == "bypassPermissions") p.accent else p.secondary) }
+                var modeMenu by remember { mutableStateOf(false) }
+                Box {
+                    ComposerButton("Permission mode: $label", { if (fresh != null) onOpenModel() else modeMenu = true }) {
+                        Icon(modeIcon(m), null, Modifier.size(20.dp), tint = if (m == "bypassPermissions") p.accent else p.secondary)
+                    }
+                    if (fresh == null) {
+                        val bypassAllowed by remember { LaunchPrefs(context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)) }.bypass.collectAsState()
+                        UiDropdownMenu(modeMenu, { modeMenu = false }) {
+                            PERMISSION_MODES.filter { (it.first != "bypassPermissions" || bypassAllowed || m == it.first) && (window != "antigravity" || it.first != "auto") }.forEach { (id, name) ->
+                                UiMenuItem(if (id == m) "✓ $name" else name, modeIcon(id)) {
+                                    modeMenu = false
+                                    if (id != m) mttyd.send("mode", "mode" to id)
+                                }
+                            }
+                        }
+                    }
+                }
             } }
             // The model pill sits at the start of the free room, so a long model name ends in "…" only when the row is full.
             Box(Modifier.weight(1f)) { androidx.compose.animation.AnimatedVisibility(
@@ -233,7 +266,7 @@ internal fun UiComposer(
                 Icon(Icons.Rounded.Mic, null, Modifier.size(20.dp), tint = if (listening) p.accent else p.secondary)
             }
             if (voiceOn && onVoice != null) AnimatedVisibility(
-                !sendShown,
+                draft.isBlank() && attachments.isEmpty(),
                 enter = scaleIn(UiMotion.settle(), initialScale = 0.6f) + fadeIn(UiMotion.fade()) + androidx.compose.animation.expandHorizontally(UiMotion.settle()),
                 exit = scaleOut(UiMotion.fade(), targetScale = 0.6f) + fadeOut(UiMotion.fade()) + androidx.compose.animation.shrinkHorizontally(UiMotion.settle()),
             ) {

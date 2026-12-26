@@ -97,7 +97,8 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
     ) {
         // Only the header row folds the capsule: the open content below takes a long press to select its text.
         Row(
-            Modifier.foldTap(if (open) "Close the tool call" else "Open the tool call") { open = !open }.heightIn(min = UiTokens.capsuleMin).padding(vertical = Space.sm),
+            Modifier.then(if (open || flat) Modifier.fillMaxWidth() else Modifier)
+                .foldTap(if (open) "Close the tool call" else "Open the tool call") { open = !open }.heightIn(min = UiTokens.capsuleMin).padding(vertical = Space.sm),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ToolBadge(taskIcon(item), p, !held && toolRunning(item))
@@ -105,7 +106,8 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
             val title = if (plain || serviceStep(item) != null) (if (held) "Waits for you" else toolPhrase(item)) else item.name
             val collapsed = if (plain) plainDetail(item) else summary(item, null)
             // The words may be long ("Reading a_long_name.kt"): they give way before the state mark.
-            UiSwapText(title, UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), p.label, if (collapsed.isEmpty() || open) Modifier.weight(1f, fill = false) else Modifier)
+            // When open, the title spans the full header bar on top of the expanded tool details.
+            UiSwapText(title, UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), p.label, if (open) Modifier.weight(1f) else if (collapsed.isEmpty()) Modifier.weight(1f, fill = false) else Modifier)
             if (!open && collapsed.isNotEmpty()) Text(collapsed, Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!open && pic != null) ToolThumb(pic, p)
             if (!open) editTexts(item)?.let { (a, b) ->
@@ -134,7 +136,11 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
             if (!held && toolRunning(item) && (monitorOrCron || longRunning)) UiTaskClock(item, p)
             ToolState(toolRunning(item), item.error, open, p, held)
         }
-        if (open) ToolDetails(item, pic, p)
+        if (open) {
+            Box(Modifier.fillMaxWidth().height(0.5.dp).background(p.label.copy(alpha = 0.08f)))
+            Box(Modifier.height(Space.xs))
+            ToolDetails(item, pic, p)
+        }
     }
 }
 
@@ -145,16 +151,25 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
 @Composable
 private fun ToolBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, p: UiTokens.Palette, running: Boolean = false) {
     val turns = icon == Icons.Rounded.HourglassTop
-    val clock = if (running && !Motion.reduced()) rememberMarkClock(true, Motion.PULSE * if (turns) 4 else 2) else null
+    val clock = if (running && !Motion.reduced()) rememberMarkClock(true, if (turns) 2200 else 1100) else null
+    val tint by androidx.compose.animation.animateColorAsState(if (running) p.accent else p.label, UiMotion.fade(), label = "toolBadgeTint")
     Box(
         Modifier.size(UiTokens.toolBadge).graphicsLayer {
             val t = clock?.value ?: return@graphicsLayer
-            // The hourglass: rest, half a turn, rest, half a turn. The others: up and back.
-            val v = if (turns) { val q = t * 4; when { q < 1 -> 0f; q < 2 -> 180f * (q - 1); q < 3 -> 180f; else -> 180f * (q - 2) } } else 0.5f - 0.5f * kotlin.math.cos(t * 2 * Math.PI.toFloat())
-            if (turns) rotationZ = v else { alpha = 1f - 0.5f * v; scaleX = 1f - 0.12f * v; scaleY = scaleX }
+            if (turns) {
+                val q = t * 4
+                rotationZ = when { q < 1 -> 0f; q < 2 -> 180f * (q - 1); q < 3 -> 180f; else -> 180f * (q - 2) }
+            } else {
+                val wave = kotlin.math.sin(t * 2f * Math.PI.toFloat())
+                val pulse = 0.5f - 0.5f * kotlin.math.cos(t * 2f * Math.PI.toFloat())
+                alpha = 0.65f + 0.35f * (1f - pulse)
+                scaleX = 0.88f + 0.24f * pulse
+                scaleY = scaleX
+                rotationZ = wave * 11f
+            }
         }, contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.animation.Crossfade(icon, animationSpec = UiMotion.fade(), label = "toolIcon") { Icon(it, null, Modifier.size(UiTokens.toolGlyph), tint = p.label) }
+        androidx.compose.animation.Crossfade(icon, animationSpec = UiMotion.fade(), label = "toolIcon") { Icon(it, null, Modifier.size(UiTokens.toolGlyph), tint = tint) }
     }
 }
 
@@ -393,13 +408,38 @@ private fun EditDiff(old: String, new: String, file: String) {
     val prepared by androidx.compose.runtime.produceState<PreparedDiff?>(null, old, new, ext, colors, p.green, errorColor) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             val all = DiffText.lineDiff(if (old.isEmpty()) emptyList() else DiffText.lines(old), DiffText.lines(new))
-            val shown = all.take(EDIT_LINES)
             val marks = DiffText.hunkMarks(all)
+            // Keep only changed lines plus 3 lines of context on each side; collapse unchanged runs into a separator.
+            val ctx = 3
+            val keep = BooleanArray(all.size)
+            var anyChange = false
+            for (i in all.indices) {
+                if (all[i].k != ' ') {
+                    anyChange = true
+                    for (j in maxOf(0, i - ctx)..minOf(all.lastIndex, i + ctx)) keep[j] = true
+                }
+            }
+            val filtered = ArrayList<Pair<Int, DiffLine>>()
+            if (!anyChange) {
+                all.forEachIndexed { idx, l -> filtered.add(idx to l) }
+            } else {
+                var skipping = false
+                for (i in all.indices) {
+                    if (keep[i]) {
+                        if (skipping) { filtered.add(-1 to DiffLine('~', "⋯", 0, 0)); skipping = false }
+                        filtered.add(i to all[i])
+                    } else {
+                        skipping = true
+                    }
+                }
+            }
+            val shown = filtered.take(EDIT_LINES)
             val addMark = p.green.copy(alpha = 0.35f)
             val remMark = errorColor.copy(alpha = 0.35f)
-            val styled = shown.mapIndexed { i, l ->
+            val styled = shown.map { (origIdx, l) ->
+                if (l.k == '~') return@map androidx.compose.ui.text.AnnotatedString("⋯")
                 val base = highlight(l.t, ext, colors)
-                val ms = marks[i]
+                val ms = marks[origIdx]
                 if (ms.isNullOrEmpty()) base
                 else androidx.compose.ui.text.buildAnnotatedString {
                     append(base)
@@ -407,13 +447,19 @@ private fun EditDiff(old: String, new: String, file: String) {
                     ms.forEach { r -> addStyle(androidx.compose.ui.text.SpanStyle(background = bg), r.first, minOf(r.last + 1, l.t.length)) }
                 }
             }
-            PreparedDiff(shown, styled, all.size)
+            PreparedDiff(shown.map { it.second }, styled, filtered.size)
         }
     }
     val diff = prepared ?: return
     val style = CodeStyle
     Column(Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(UiTokens.fieldRadius))) {
         diff.lines.forEachIndexed { i, l ->
+            if (l.k == '~') {
+                Row(Modifier.fillMaxWidth().background(p.label.copy(alpha = 0.04f)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                    Text("⋯", style = UiTokens.caption1, color = p.secondary)
+                }
+                return@forEachIndexed
+            }
             val ground = when (l.k) { '+' -> app.diffAdd; '-' -> app.diffRemove; else -> Color.Transparent }
             val text = diff.styled[i]
             Row(Modifier.fillMaxWidth().background(ground).padding(horizontal = 6.dp)) {
@@ -445,12 +491,13 @@ internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette, held: Boolean =
             .clip(if (open) RoundedCornerShape(UiTokens.groupRadius) else Corners.pill).background(p.label.copy(alpha = 0.08f)).padding(horizontal = UiTokens.margin),
     ) {
         Row(
-            Modifier.foldTap(if (open) "Close the tool calls" else "Open the tool calls") { open = !open }.heightIn(min = UiTokens.capsuleMin).padding(vertical = Space.sm),
+            Modifier.then(if (open) Modifier.fillMaxWidth() else Modifier)
+                .foldTap(if (open) "Close the tool calls" else "Open the tool calls") { open = !open }.heightIn(min = UiTokens.capsuleMin).padding(vertical = Space.sm),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ToolBadge(runIcon(tools), p, !held && tools.any(::toolRunning))
-            UiSwapText(title, UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), p.label, if (more.isEmpty()) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = RUN_TITLE_MAX))
-            if (more.isNotEmpty()) Text(more, Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            UiSwapText(title, UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), p.label, if (open && more.isEmpty()) Modifier.weight(1f) else if (more.isEmpty()) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = RUN_TITLE_MAX))
+            if (more.isNotEmpty()) Text(more, if (open) Modifier.weight(1f) else Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // The pictures that the steps read, as thumbnails: they show without a tap.
             if (!open) tools.mapNotNull(::pictureOf).take(RUN_THUMBS).forEach { ToolThumb(it, p) }
             ToolState(tools.any(::toolRunning), tools.any { it.error }, open, p, held)
@@ -716,13 +763,13 @@ internal fun UiPlanCard(steps: List<PlanStep>, p: UiTokens.Palette) {
  * tool call), keyed by its first item. The chat and subagent steps show a run as one capsule ([UiToolRun]).
  * Standalone thinking blocks, checklists (TodoWrite), and other items stay outside a run.
  */
-internal fun toolRuns(items: List<ChatItem>, compact: Boolean): Map<String, List<ChatItem>> {
+internal fun toolRuns(items: List<ChatItem>, compact: Boolean, collapseThinking: Boolean = true): Map<String, List<ChatItem>> {
     val out = mutableMapOf<String, List<ChatItem>>()
     if (!compact) return out
     var run = mutableListOf<ChatItem>()
     fun close() { if (run.size >= 2 && run.any { it is ChatItem.Tool }) out[run.first().key] = run; run = mutableListOf() }
     for (item in items) {
-        if ((item is ChatItem.Tool && !item.subagent && planSteps(item) == null && serviceStep(item) == null) || item is ChatItem.Thinking) run += item
+        if ((item is ChatItem.Tool && !item.subagent && planSteps(item) == null && serviceStep(item) == null) || (collapseThinking && item is ChatItem.Thinking)) run += item
         else close()
     }
     close()

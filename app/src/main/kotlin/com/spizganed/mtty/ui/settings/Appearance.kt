@@ -365,7 +365,10 @@ private fun AppearancePreview(collapseThinking: Boolean, spinner: SpinnerStyle) 
         else androidx.compose.ui.text.font.FontFamily.Default
     val textScale = AppTheme.chatText.scale
     var replay by remember { mutableStateOf(0) }
-    UiGroup(header = "Preview") {
+    UiGroup(
+        header = "Preview",
+        footer = "Live sample of your theme, corners, text size, reply style, thinking visibility, and tool steps.",
+    ) {
         row {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.gap),

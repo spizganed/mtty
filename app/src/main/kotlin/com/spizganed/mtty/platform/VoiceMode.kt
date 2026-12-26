@@ -374,14 +374,70 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         @Volatile private var voiceReload: (() -> Unit)? = null
 
         /** Releases the native Doosha TTS engine immediately if voice mode is off. */
-        fun releaseIfIdle() { idleRelease?.invoke() }
+        fun releaseIfIdle() { idleRelease?.invoke(); DooshaSpeaker.releaseIfIdle() }
 
         /** Reloads the Doosha engine after a voice model update. */
-        fun reloadVoice() { voiceReload?.invoke() }
+        fun reloadVoice() { voiceReload?.invoke(); DooshaSpeaker.reload() }
 
         /** Goes with each spoken message; the chat shows only the words. */
         private const val HOW = com.spizganed.mtty.ui.kit.VOICE_NOTE + "reply in 1-3 short, natural spoken sentences. Start with a short one. " +
             "Put code, diffs, paths and links in the chat, and say in words what they are. " +
             "The words come from speech to text: read over small mistakes.]\n"
+    }
+}
+
+/** Standalone on-demand Doosha reader for per-message speaker buttons in chat. */
+object DooshaSpeaker {
+    val speakingId = MutableStateFlow<String?>(null)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var player: DooshaStreamPlayer? = null
+    private var watchJob: Job? = null
+    private var idleJob: Job? = null
+
+    fun toggle(context: Context, id: String, text: String) {
+        if (speakingId.value == id) { stop(); return }
+        if (!SpeechModel.look(context)) {
+            android.widget.Toast.makeText(context, "Download voice model in Settings → Look", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        idleJob?.cancel(); idleJob = null
+        val p = player ?: DooshaStreamPlayer(context.applicationContext).also { player = it }
+        p.bargeIn()
+        speakingId.value = id
+        watchJob?.cancel()
+        watchJob = scope.launch {
+            p.ready.first { it }
+            p.nextReply()
+            p.flush(text)
+            // Wait until playback starts then finishes.
+            withTimeoutOrNull(3_000L) { p.speaking.first { it } }
+            p.speaking.first { !it }
+            if (speakingId.value == id) speakingId.value = null
+            scheduleIdleRelease()
+        }
+    }
+
+    fun stop() {
+        watchJob?.cancel(); watchJob = null
+        player?.bargeIn()
+        speakingId.value = null
+        scheduleIdleRelease()
+    }
+
+    private fun scheduleIdleRelease() {
+        idleJob?.cancel()
+        idleJob = scope.launch { delay(60_000L); releaseIfIdle() }
+    }
+
+    fun releaseIfIdle() {
+        if (speakingId.value != null) return
+        idleJob?.cancel(); idleJob = null
+        player?.close(); player = null
+    }
+
+    fun reload() {
+        stop()
+        idleJob?.cancel(); idleJob = null
+        player?.close(); player = null
     }
 }

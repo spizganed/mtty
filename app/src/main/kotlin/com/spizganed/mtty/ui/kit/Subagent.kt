@@ -307,7 +307,9 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
         val meta = subagentModelLine(model, effort)
         // Compact tool steps group the calls of the subagent as in the chat.
         val all = steps?.items.orEmpty()
-        val runs = remember(all, AppTheme.toolSteps) { toolRuns(all, AppTheme.toolSteps == ToolSteps.Compact) }
+        val subPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
+        val subCollapseThinking = rememberPref(subPrefs, COLLAPSE_THINKING) { it.getBoolean(COLLAPSE_THINKING, false) }
+        val runs = remember(all, AppTheme.toolSteps, subCollapseThinking) { toolRuns(all, AppTheme.toolSteps == ToolSteps.Compact, subCollapseThinking) }
         val rows = remember(all, runs) { withoutRunMembers(all, runs) }
         val list = rememberLazyListState()
         // New rows pull the list down only for a reader who is at its end.
