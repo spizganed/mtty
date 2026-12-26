@@ -1345,7 +1345,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
             )
         },
         o.optJSONObject("login")?.let {
-            Login(it.optString("url").ifBlank { null }, it.optBoolean("code"), it.optString("title").ifBlank { null }, it.optString("shown").ifBlank { null })
+            Login(it.optString("url").ifBlank { null }, it.optBoolean("code"), it.optString("title").ifBlank { null }, shown = it.optString("shown").ifBlank { null })
         },
         o.optInt("shells"),
         o.optBoolean("headless"),

@@ -105,6 +105,11 @@ type sessionTail struct {
 	items     []Msg
 	images    txImages
 	followers map[*Client]bool
+
+	// What the links know of the stream and of the checkpoints. sendMu guards them.
+	sent      map[string]string
+	marks     map[string]string
+	marksSeen string
 }
 
 func newSessionTail(s SessionInfo) *sessionTail {
@@ -226,6 +231,9 @@ func (cm *ChatManager) OnSessionCreated(s *SessionInfo) {
 }
 
 func (cm *ChatManager) OnSessionKilled(name string) {
+	cm.h.rewoundMu.Lock()
+	delete(cm.h.rewound, name)
+	cm.h.rewoundMu.Unlock()
 	cm.mu.Lock()
 	st := cm.tails[name]
 	if st != nil {
@@ -351,6 +359,7 @@ func (cm *ChatManager) sync(st *sessionTail, sess SessionInfo, joiner *Client) b
 		all = slices.Clone(st.items)
 	}
 	dead := st.dead()
+	now := st.items[:len(st.items):len(st.items)]
 	st.mu.Unlock()
 
 	send := func(c *Client, m Msg) {
@@ -376,7 +385,11 @@ func (cm *ChatManager) sync(st *sessionTail, sess SessionInfo, joiner *Client) b
 			send(c, m)
 		}
 	}
-	return reset || len(fresh) > 0
+	news := false
+	if st.headless && !dead && (joiner != nil || len(others) > 0) {
+		news = cm.sendStream(st, sess, joiner, others, now, reset, send)
+	}
+	return news || reset || len(fresh) > 0
 }
 
 func (cm *ChatManager) runTail(st *sessionTail) {
@@ -608,6 +621,11 @@ func readNewChatItems(st *sessionTail) (fresh []Msg, reset bool) {
 			fresh = mergeByTime(fresh, f.readEnd(sizes[i], &st.images))
 		default:
 			fresh = mergeByTime(fresh, f.readOn(sizes[i], &st.images))
+		}
+	}
+	for _, it := range fresh { // the note of a rewind is for the agent
+		if text, _ := it["text"].(string); it["kind"] == "user" && strings.Contains(text, rewoundNote) {
+			it["text"] = strings.TrimSpace(strings.ReplaceAll(text, rewoundNote, ""))
 		}
 	}
 	st.items = append(st.items, fresh...)

@@ -342,6 +342,7 @@ func (p *cpProject) keep(ctx context.Context, tree string, left []string, at int
 	if err := p.save(list); err != nil {
 		return nil, err
 	}
+	cpVersion.Add(1)
 	p.prune(ctx, gone, now)
 	return &rec, nil
 }
@@ -521,7 +522,7 @@ func (h *Hub) autoCheckpoint(p *cpProject, s *SessionInfo, chat, words string, l
 	if id, _ := chatIDOf(s.JSONLFile).(string); id != "" {
 		chat = id
 	} else if chat == "" {
-		chat = fmt.Sprintf("%s.%s.%d", s.Name, s.Window, at)
+		chat = checkpointKey(*s)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()

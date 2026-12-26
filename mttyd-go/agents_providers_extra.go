@@ -1447,6 +1447,7 @@ func (h *Hub) apEnvKey(name string) string {
 }
 
 func (h *Hub) apSetEnvKey(name string, key *string) error {
+	defer clearModelCache()
 	path := filepath.Join(h.configDir, "opencode.env")
 	oldBytes, err := os.ReadFile(path)
 	if err != nil {
@@ -1570,6 +1571,7 @@ func apPiEntry(id, url string, models []string, hasKey, omp bool) map[string]any
 }
 
 func (h *Hub) apWritePi(id string, url string, models []string, hasKey bool, remove bool) []string {
+	defer clearModelCache()
 	done := []string{}
 	piFile := filepath.Join(h.apPiDir(), "models.json")
 	if obj, err := apReadObject(piFile); err == nil {

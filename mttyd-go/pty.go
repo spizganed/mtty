@@ -27,7 +27,7 @@ const (
 	// How long the output of an ended program may still come (a child of it can hold the terminal open).
 	ptyDrainWait = 500 * time.Millisecond
 	ptyKillWait  = 2 * time.Second
-	// The most of a JSON line that is kept to look for the init event.
+	// A longer JSON line is not read.
 	initLineMax = 1 << 20
 )
 
@@ -99,6 +99,7 @@ type ptySession struct {
 	name     string
 	path     string
 	gen      int
+	window   string
 	headless bool
 	hosted   bool      // the program runs in the PTY host
 	cmd      *exec.Cmd // hosted: only the Process with its pid
@@ -106,6 +107,10 @@ type ptySession struct {
 	busy     atomic.Bool  // the busy mark that the links know
 	asks     atomic.Bool  // a permission request came in this turn
 	calls    atomic.Int64 // the output with a tool call so far
+	stream   streamState  // chat only: what its output says
+	// The bytes of the output that an mttyd before this one had, and when they were written. Set before the read.
+	oldBytes int64
+	oldAt    time.Time
 
 	mu       sync.Mutex
 	ptmx     *os.File // nil for headless, and after the end
@@ -133,7 +138,7 @@ type ptySession struct {
 
 func newPTYSession(info *SessionInfo, cmd *exec.Cmd) *ptySession {
 	return &ptySession{
-		name: info.Name, path: info.Path, gen: info.Gen, headless: info.Headless, cmd: cmd, started: time.Now(),
+		name: info.Name, path: info.Path, window: info.Window, gen: info.Gen, headless: info.Headless, cmd: cmd, started: time.Now(),
 		attached: make(map[*Client]bool),
 		views:    make(map[*Client]*hostView),
 		size:     make(map[*Client][2]int),
@@ -483,29 +488,42 @@ func (pm *PTYManager) readPTY(ps *ptySession, ptmx *os.File) {
 // readHeadless reads lines of any length: a reader that stops at a long line would block the program for ever.
 func (pm *PTYManager) readHeadless(ps *ptySession, r io.Reader, stdout bool) {
 	br := bufio.NewReaderSize(r, 64*1024)
-	var long []byte // the start of a line that is longer than the buffer, until the init event is there
+	var long []byte // the start of a line that is longer than the buffer
 	fresh, inited := true, false
 	kind := ""
+	var seen int64
+	old := stdout && ps.oldBytes > 0
 	for {
 		part, err := br.ReadSlice('\n')
 		cut := err == bufio.ErrBufferFull
 		if len(part) > 0 {
-			if stdout && fresh {
+			if stdout && fresh && cut {
 				kind = pm.noteBusy(ps, part)
 			}
 			if stdout && bytes.Contains(part, toolCallMark) {
 				ps.calls.Add(1)
 			}
-			if stdout && !inited {
-				if (cut || len(long) > 0) && len(long) < initLineMax {
+			if stdout {
+				if (cut || !fresh) && len(long) < initLineMax {
 					long = append(long, part...)
 				}
 				if !cut {
 					line := part
-					if len(long) > 0 {
+					if !fresh {
 						line = long
 					}
-					inited = pm.noteInit(ps, line)
+					inited = inited || pm.noteInit(ps, line)
+					row, end := pm.noteStream(ps, line, old)
+					if fresh {
+						kind = pm.noteBusy(ps, part)
+					}
+					if row && !old {
+						pm.h.keepMode(ps)
+						pm.h.BroadcastSessions()
+					}
+					if end != nil && !old {
+						pm.streamEnded(ps, end)
+					}
 					long = nil
 				}
 			}
@@ -514,12 +532,31 @@ func (pm *PTYManager) readHeadless(ps *ptySession, r io.Reader, stdout bool) {
 			if stdout && fresh && strings.HasPrefix(kind, "control_") && kind != "control_response" {
 				ps.asks.Store(true) // after the output: the card is read from it
 				pm.h.BroadcastSessions()
+				if kind == "control_request" && !old {
+					pm.streamAsks(ps)
+				}
+			}
+			if seen += int64(len(part)); old && seen >= ps.oldBytes {
+				old = false
+				pm.h.BroadcastSessions()
 			}
 		}
 		if err != nil && !cut {
 			return
 		}
 	}
+}
+
+// noteStream reads a line of the output into the state of the chat. old: an mttyd before this one had it.
+func (pm *PTYManager) noteStream(ps *ptySession, line []byte, old bool) (row bool, end *streamEnd) {
+	if ps.window == "shell" {
+		return false, nil
+	}
+	at := time.Now()
+	if old {
+		at = ps.oldAt
+	}
+	return ps.stream.feed(line, at)
 }
 
 // noteBusy follows the turn of a stream-json program by the type at the start of its lines, and returns it.

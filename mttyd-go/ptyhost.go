@@ -487,6 +487,11 @@ func (pm *PTYManager) startHosted(info *SessionInfo, cmd *exec.Cmd, cols, rows i
 		if err := hostFiles(info.StatusFile); err != nil {
 			return nil, true, err
 		}
+		if id, _ := chatIDOf(info.JSONLFile).(string); id != "" { // a resumed chat, for the next mttyd
+			if err := writeMarker(info.StatusFile, id); err != nil {
+				return nil, true, err
+			}
+		}
 		f := shellQuote(info.StatusFile)
 		// The shell stays: it holds the terminal, and a terminal that nobody holds is a hangup.
 		script := `"$0" "$@" <>` + f + ".in >" + f + ".stream 2>" + f + ".err; exit $?"
@@ -584,6 +589,7 @@ func (pm *PTYManager) adoptHosted() {
 			}
 		}
 		pm.addHosted(ps)
+		h.spawn("chat title", func() { h.nameChat(ps) })
 	}
 }
 
@@ -636,6 +642,9 @@ func (pm *PTYManager) openHostFiles(ps *ptySession, statusFile string, old bool)
 		if err == nil && old {
 			err = seekToEnd(f, x == ".stream")
 		}
+		if err == nil && old && x == ".stream" {
+			pm.readOldHead(ps, f)
+		}
 		if err != nil {
 			_ = in.Close()
 			for _, f := range files {
@@ -659,6 +668,25 @@ func (pm *PTYManager) openHostFiles(ps *ptySession, statusFile string, old bool)
 	}
 	go ps.writeInput(in)
 	return nil
+}
+
+// readOldHead notes how much of the output is old. Its end can lack the init event, which names the model and the mode.
+func (pm *PTYManager) readOldHead(ps *ptySession, f *os.File) {
+	from, err := f.Seek(0, io.SeekCurrent)
+	fi, serr := f.Stat()
+	if err != nil || serr != nil {
+		return
+	}
+	ps.oldBytes, ps.oldAt = fi.Size()-from, fi.ModTime()
+	b, err := readRange(f.Name(), 0, min(from, ptyBufCap))
+	if err != nil || len(b) == 0 {
+		return
+	}
+	eachCompleteLine(b, func(line []byte) {
+		if bytes.Contains(line, []byte(`"init"`)) {
+			pm.noteStream(ps, line, true)
+		}
+	})
 }
 
 // seekToEnd goes to the first whole line of the last ptyBufCap bytes, or to the end.

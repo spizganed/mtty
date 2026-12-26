@@ -21,13 +21,13 @@ bash tools/libghostty/build.sh android   # the terminal core: app/src/main/jniLi
 make -C packages/fastroot CC=gcc install-app # fastroot: libfastroot.so and the launcher
 sh tools/fetch-speech.sh                  # the speech engine of voice mode (checks SHA256SUMS)
 sh tools/fetch-xvfb.sh                    # the X server of the desktop (checks SHA256SUMS)
-sh setup/pack-mttyd.sh                    # builds mttyd (Rust, static) and packs it into the app assets
+sh setup/pack-mttyd.sh                    # builds mttyd (Go, static) and packs it into the app assets
 sh gradlew assembleDebug                  # app/build/outputs/apk/debug/mtty-debug.apk
 ```
 
 With the cross compiler (`aarch64-linux-gnu-gcc`, the Makefile default), leave out `CC=gcc`.
 
-Run `sh setup/pack-mttyd.sh` again after each change in `mttyd-rs/`, `mttyd/` or `web/`. `MTTYD_BIN=<file>` packs a binary built elsewhere (it must be static). Run the fastroot step again after a change in `packages/fastroot`.
+Run `sh setup/pack-mttyd.sh` again after each change in `mttyd-go/`, `mttyd/` or `web/`. `MTTYD_BIN=<file>` packs a binary built elsewhere (it must be static). Run the fastroot step again after a change in `packages/fastroot`.
 
 ## Install
 

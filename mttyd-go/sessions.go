@@ -86,13 +86,18 @@ func (h *Hub) SessionsPayload() Msg {
 		} else if kind == "pimono" {
 			kind = "pi"
 		}
-		rows = append(rows, Msg{
+		row := Msg{
 			"name": s.Name, "path": s.Path, "project": h.projectOf(s.Path), "window": s.Window, "title": s.Title,
 			"busy": s.Busy, "headless": s.Headless, "ready": s.Ready, "attached": h.pty.attachedTo(s.Name), "hosted": true,
 			"caps":  apCapsFor(kind),
 			"guard": s.StatusFile != "" && pathExists(s.StatusFile+".guard"),
 			"chat":  chatIDOf(s.JSONLFile), "limit": nil, "external": nil, "update": nil, "prompt": h.pty.openRequest(s.Name), "mode": nil, "shells": 0, "login": nil,
-		})
+		}
+		if ps := h.pty.get(s.Name); s.Headless && ps != nil && ps.gen == s.Gen && s.Window != "shell" {
+			ps.stream.row(row, acpPresetFor(kind).Name)
+			row["helpers"] = h.runningDelegates(s.Name)
+		}
+		rows = append(rows, row)
 	}
 	return Msg{"t": "sessions", "list": rows, "harness": h.harnessNames()}
 }
@@ -255,12 +260,17 @@ func (h *Hub) handleSend(c *Client, m Msg) {
 	if s != nil && s.Headless && s.Window != "shell" {
 		defer h.checkpointBefore(s, "", m.Str("text"))()
 	}
-	if s != nil && h.pty.WriteSession(name, sessionInput(s, m.Str("text"), m["files"])) {
+	text, noted := m.Str("text"), func() {}
+	if s != nil && s.Headless && s.Window != "shell" {
+		text, noted = h.withRewindNote(name, text)
+	}
+	if s != nil && h.pty.WriteSession(name, sessionInput(s, text, m["files"])) {
+		noted()
 		reply["t"], reply["queued"] = "sent", false
 		_ = c.SendJSON(reply)
 		return
 	}
-	text := "can't find session: " + name
+	text = "can't find session: " + name
 	if s != nil {
 		text = "The program in this window does not read its input."
 	}
@@ -425,6 +435,10 @@ func (h *Hub) newSession(m Msg) (string, error) {
 			return "", err
 		}
 	}
+	if o.headless && o.resume != "" && o.mode == "" { // the app names none: the mode of the chat stays
+		o.mode = h.keptChatMode(o.resume)
+		o.bypass = o.bypass || o.mode == "bypassPermissions"
+	}
 	command, err := h.harnessCommand(harness, o)
 	if err != nil {
 		return "", err
@@ -438,6 +452,13 @@ func (h *Hub) newSession(m Msg) (string, error) {
 	}
 	if err := freshStatus(info.StatusFile); err != nil {
 		return fail(err)
+	}
+	if o.headless && o.resume != "" { // the chat is there before its program says so: Claude Code tells its id with the first turn
+		h.updateSession(info.Name, info.Gen, func(s *SessionInfo) bool {
+			s.JSONLFile = h.transcriptPath(harness, cwd, o.resume)
+			info = s
+			return true
+		})
 	}
 	if o.guard != "" { // a helper of this chat gets the same guard (startBackgroundDelegate)
 		if err := writeAtomicFile(info.StatusFile+".guard", []byte(o.guard), 0o600); err != nil {
@@ -472,6 +493,9 @@ func (h *Hub) newSession(m Msg) (string, error) {
 	}
 	if err != nil {
 		return fail(err)
+	}
+	if ps := h.pty.get(info.Name); o.resume != "" && ps != nil {
+		h.spawn("chat title", func() { h.nameChat(ps) })
 	}
 	return info.Name, nil
 }
@@ -898,7 +922,7 @@ func (h *Hub) bridgeCommand(harness, exe string, o newOpts) string {
 	case "manual":
 		mode = ""
 	}
-	return cmd + env("MTTY_ACP_AGENT", harness) + env("MTTY_AGY_MODELS", filepath.Join(h.cacheDir, harness+"-models.json")) +
+	return cmd + env("MTTY_ACP_AGENT", harness) + env("MTTY_AGY_MODELS", filepath.Join(h.cacheDir, acpPresetFor(harness).Slug+"-models.json")) +
 		env("MTTY_AGY_MODEL", o.model) + env("MTTY_AGY_MODE", mode) + env("MTTY_AGY_EFFORT", o.effort) + env("MTTY_AGY_RESUME", o.resume) +
 		env("MTTY_AGY_MCP", h.writeMCP("tools-mcp.json", h.mcpServers())) + shellQuote(exe) + " acp-bridge"
 }

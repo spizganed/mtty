@@ -1005,6 +1005,7 @@ func (h *Hub) handleAgentKey(c *Client, m Msg) {
 }
 
 func (h *Hub) saveAgentKey(id, key string) error {
+	defer clearModelCache()
 	name, file, ok := apAgentKeyInfo(id)
 	if !ok {
 		return errors.New("This agent takes no key here")

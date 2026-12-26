@@ -399,6 +399,7 @@ func (h *Hub) handleDelegatesCheckpointsMsg(c *Client, t string, m Msg) bool {
 			var undo string
 			var count int
 			if undo, count, err = h.checkpointRewind(session, id, m.Str("now")); err == nil {
+				h.noteRewind(session, id, undo)
 				r = Msg{"t": "rewound", "session": session, "undo": undo, "count": count}
 			}
 		}

@@ -385,6 +385,9 @@ type Hub struct {
 	port      int
 	token     string
 
+	rewoundMu sync.Mutex
+	rewound   map[string]string // session -> the checkpoint of the files that its agent knows (noteRewind)
+
 	mu       sync.RWMutex
 	clients  map[*Client]bool
 	sessions map[string]*SessionInfo

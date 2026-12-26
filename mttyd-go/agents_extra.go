@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -109,98 +110,59 @@ func (h *Hub) savePins(list []string) {
 	_ = ceWriteJSONAtomic(h.pinsPath(), list)
 }
 
+const maxChatModes = 300
+
 func (h *Hub) chatModesPath() string {
 	return filepath.Join(h.configDir, "chat-modes.json")
 }
 
-func (h *Hub) saveChatMode(session, mode string) {
+// chatModes is the permission mode of each chat, newest last: pairs of the conversation id and the mode, as the Rust mttyd
+// writes them. An error is a file that must not be overwritten.
+func (h *Hub) chatModes() (modes [][2]string, err error) {
+	b, err := os.ReadFile(h.chatModesPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(b, &modes)
+	}
+	return modes, err
+}
+
+func (h *Hub) keptChatMode(chat string) string {
 	cePrefsMu.Lock()
 	defer cePrefsMu.Unlock()
-	modes := ceReadJSONMap(h.chatModesPath())
-	modes[session] = mode
-	_ = ceWriteJSONAtomic(h.chatModesPath(), modes)
+	modes, _ := h.chatModes()
+	for _, m := range modes {
+		if m[0] == chat {
+			return m[1]
+		}
+	}
+	return ""
+}
+
+// keepChatMode remembers the mode of a chat: a resume starts with it.
+func (h *Hub) keepChatMode(chat, mode string) {
+	if chat == "" || mode == "" {
+		return
+	}
+	cePrefsMu.Lock()
+	defer cePrefsMu.Unlock()
+	modes, err := h.chatModes()
+	if err == nil {
+		if slices.Contains(modes, [2]string{chat, mode}) {
+			return
+		}
+		modes = append(slices.DeleteFunc(modes, func(m [2]string) bool { return m[0] == chat }), [2]string{chat, mode})
+		err = ceWriteJSONAtomic(h.chatModesPath(), modes[max(0, len(modes)-maxChatModes):])
+	}
+	if err != nil {
+		h.logError("chat modes", err.Error())
+	}
 }
 
 func (h *Hub) agentNotesPath() string {
 	return filepath.Join(h.configDir, "agent-notes.md")
-}
-
-func (h *Hub) modelsForHarness(harness string) Msg {
-	kind := harness
-	if strings.HasPrefix(kind, "claude_") {
-		kind = "claude"
-	}
-	var list []Msg
-	efforts := []string{}
-	ready := true
-
-	switch kind {
-	case "claude":
-		efforts = []string{"low", "medium", "high", "xhigh", "max"}
-		list = []Msg{
-			{"id": "claude-opus-5-5", "name": "Opus 5.5", "group": "Anthropic", "usable": true},
-			{"id": "claude-sonnet-5-5", "name": "Sonnet 5.5", "group": "Anthropic", "usable": true},
-			{"id": "claude-haiku-5-5", "name": "Haiku 5.5", "group": "Anthropic", "usable": true},
-			{"id": "claude-fable-5-2", "name": "Fable 5.2", "group": "Anthropic", "usable": true},
-		}
-	case "codex":
-		efforts = []string{"low", "medium", "high", "xhigh"}
-		list = []Msg{
-			{"id": "o3", "name": "o3", "group": "OpenAI", "usable": true},
-			{"id": "o4-mini", "name": "o4-mini", "group": "OpenAI", "usable": true},
-			{"id": "gpt-5", "name": "GPT-5", "group": "OpenAI", "usable": true},
-		}
-	case "opencode":
-		efforts = []string{"none", "low", "medium", "high", "xhigh", "max"}
-		list = readModelFile(filepath.Join(h.cacheDir, "go-models.json"))
-		if len(list) == 0 {
-			list = []Msg{
-				{"id": "qwen3.8-max", "name": "Qwen3.8 Max", "group": "Go plan", "usable": true},
-				{"id": "qwen3.8-flash", "name": "Qwen3.8 Flash", "group": "Go plan", "usable": true},
-				{"id": "minimax-m3", "name": "MiniMax-M3", "group": "Go plan", "usable": true},
-				{"id": "claude-haiku-5-5", "name": "Claude Haiku 5.5", "group": "Go plan", "usable": true},
-			}
-		}
-	case "pi", "pimono":
-		efforts = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
-		list = []Msg{}
-	case "antigravity", "hermes", "cursor", "grok", "deepseek":
-		// The ACP bridge writes the list of the agent there at each start.
-		list = readModelFile(filepath.Join(h.cacheDir, kind+"-models.json"))
-	default:
-		list = []Msg{}
-	}
-	return Msg{
-		"harness": harness,
-		"list":    list,
-		"efforts": efforts,
-		"ready":   ready,
-	}
-}
-
-// readModelFile reads a kept model list. The app needs an id and a name in each row: a row without an id is left out.
-func readModelFile(path string) []Msg {
-	out := []Msg{}
-	var rows []Msg
-	data, err := os.ReadFile(path)
-	if err != nil || json.Unmarshal(data, &rows) != nil {
-		return out
-	}
-	for _, r := range rows {
-		id := r.Str("id")
-		if id == "" {
-			id = r.Str("modelId")
-		}
-		if id == "" {
-			continue
-		}
-		r["id"] = id
-		if r.Str("name") == "" {
-			r["name"] = id
-		}
-		out = append(out, r)
-	}
-	return out
 }
 
 func (h *Hub) commandsForHarness(harness string) []Msg {
@@ -376,12 +338,17 @@ func (h *Hub) handleBridgesAgentsMsg(c *Client, t string, m Msg) bool {
 				sdk = "default"
 			}
 			reqID := fmt.Sprintf("mode-%d", time.Now().UnixMilli())
+			if ps := h.pty.get(target); ps != nil {
+				ps.stream.askMode(reqID, sdk)
+				defer h.BroadcastSessions()
+			}
 			if !h.writeControlRequest(target, reqID, Msg{"subtype": "set_permission_mode", "mode": sdk}) {
 				c.SendError(ceAgentGone)
 				return true
 			}
 		}
-		h.saveChatMode(target, mode)
+		id, _ := chatIDOf(s.JSONLFile).(string)
+		h.keepChatMode(id, mode)
 		_ = c.SendJSON(Msg{"t": "mode", "session": target, "mode": mode})
 		return true
 
@@ -573,7 +540,7 @@ func (h *Hub) handleBridgesAgentsMsg(c *Client, t string, m Msg) bool {
 		_ = c.SendJSON(Msg{
 			"t":       "usage",
 			"session": target,
-			"usage":   nil,
+			"usage":   h.usageOf(target),
 		})
 		return true
 
