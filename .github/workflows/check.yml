@@ -56,5 +56,7 @@ jobs:
           path: ~/.gradle/caches
           key: gradle-check-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
           restore-keys: gradle-check-
+      - name: Fetch speech engines
+        run: sh tools/fetch-speech.sh
       - name: Kotlin unit tests
         run: sh gradlew :app:testDebugUnitTest :term:testDebugUnitTest
