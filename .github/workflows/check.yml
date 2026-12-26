@@ -1,5 +1,4 @@
-# Fast checks on each push: the Rust mttyd tests, the pi bridge test (the one part of mttyd that stays in Node) and the
-# docs lint. The job kotlin runs the Kotlin unit tests of :app and :term on x64 (the terminal tests that need the arm64
+# Fast checks on each push: the mttyd tests, the protocol tests, the node tests and the docs lint. The job kotlin runs the Kotlin unit tests of :app and :term on x64 (the terminal tests that need the arm64
 # host library skip). A new push cancels the old run.
 name: check
 on:
@@ -8,6 +7,8 @@ on:
   pull_request:
 permissions:
   contents: read
+env:
+  CGO_ENABLED: 0 # as setup/pack-mttyd.sh builds it. go.mod picks the version of Go.
 concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
@@ -21,20 +22,16 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            ~/.cargo/registry
-            mttyd-rs/target
-          key: cargo-${{ hashFiles('mttyd-rs/Cargo.lock') }}
       # Some bridge tests run the fake agents in mttyd/fixtures with node.
       - name: mttyd tests
-        run: cargo test --manifest-path mttyd-rs/Cargo.toml
+        run: |
+          go vet -C mttyd-go ./...
+          go test -C mttyd-go -count=1 ./...
       - name: protocol tests
         run: |
-          cargo build --manifest-path mttyd-rs/Cargo.toml
+          go build -C mttyd-go -ldflags="-X main.buildVersion=$(cat VERSION)" -o "$RUNNER_TEMP/mttyd" .
           npm ci --prefix packages/agentADB/mtty
-          MTTYD_BIN=$PWD/mttyd-rs/target/debug/mttyd node packages/agentADB/mtty/tests/run.mjs
+          MTTYD_BIN=$RUNNER_TEMP/mttyd node packages/agentADB/mtty/tests/run.mjs
       - name: node tests
         run: node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js
       - name: docs lint

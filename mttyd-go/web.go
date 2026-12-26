@@ -1,0 +1,623 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"math/big"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/gorilla/websocket"
+)
+
+const (
+	webCodeLife  = 180 * time.Second
+	webCodeTries = 5
+	webCookieAge = 400 * 86400
+)
+
+// pcMay is what a paired PC may ask for. All else (keys, accounts, installs, files, pairing) stays on the phone. A PC has the
+// terminal, where mtty-svc runs, so the services are no new right.
+var pcMay = func() map[string]bool {
+	m := make(map[string]bool)
+	for _, t := range []string{
+		"list", "visible", "new", "follow", "kill", "send", "unqueue", "stop", "answer", "mode", "model", "effort", "commands", "image", "upload", "history",
+		"history-search", "history-peek", "chat-size", "projects", "models", "agents", "subagent", "subagent-stop", "subagent-say", "rewind-look", "rewind", "usage-refresh",
+		"usage-all", "usage-history", "svc",
+		"attach", "resize", "scroll-end",
+	} {
+		m[t] = true
+	}
+	return m
+}()
+
+type webPC struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Hash  string `json:"hash"`
+	Added int64  `json:"added"`
+	Seen  int64  `json:"seen"`
+}
+
+type webConf struct {
+	On  bool    `json:"on"`
+	PCs []webPC `json:"pcs"`
+}
+
+type webCode struct {
+	text  string
+	until time.Time
+	tries int
+}
+
+type WebServer struct {
+	h *Hub
+
+	mu       sync.Mutex
+	conf     webConf
+	code     *webCode
+	lastErr  string
+	srv      *http.Server
+	ln       net.Listener
+	saveMu   sync.Mutex
+	upgrader websocket.Upgrader
+}
+
+func NewWebServer(h *Hub) *WebServer {
+	w := &WebServer{
+		h: h,
+		upgrader: websocket.Upgrader{
+			ReadBufferSize:  4096,
+			WriteBufferSize: 4096,
+			CheckOrigin:     webOwnOrigin,
+		},
+	}
+	if b, err := os.ReadFile(w.confPath()); err == nil {
+		var c webConf
+		if err := json.Unmarshal(b, &c); err != nil {
+			h.logError("web.json", err.Error())
+		} else {
+			w.conf = c
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		h.logError("web.json", err.Error())
+	}
+	return w
+}
+
+// Start opens the listener when the switch is on. It tries a taken port again every 5 s.
+func (w *WebServer) Start(ctx context.Context) {
+	w.h.spawn("web", func() {
+		tick := time.NewTicker(5 * time.Second)
+		defer tick.Stop()
+		for ctx.Err() == nil {
+			if w.startListener() {
+				w.tellPhone()
+			}
+			select {
+			case <-ctx.Done():
+			case <-tick.C:
+			}
+		}
+	})
+}
+
+func (w *WebServer) confPath() string {
+	return filepath.Join(w.h.configDir, "web.json")
+}
+
+func (w *WebServer) port() int {
+	return (w.h.port + 1) & 0xffff
+}
+
+func (w *WebServer) cookieName() string {
+	return fmt.Sprintf("mtty_pc_%d", w.port())
+}
+
+func webHash(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])
+}
+
+func webSame(a, b string) bool {
+	return len(a) == len(b) && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
+
+func webRandHex(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func webNear(addrStr string) bool {
+	ap, err := netip.ParseAddrPort(addrStr)
+	if err != nil {
+		ip := net.ParseIP(addrStr)
+		if ip == nil {
+			return false
+		}
+		addr, ok := netip.AddrFromSlice(ip)
+		if !ok {
+			return false
+		}
+		ap = netip.AddrPortFrom(addr, 0)
+	}
+	addr := ap.Addr().Unmap()
+	if addr.Is4() {
+		a := addr.As4()
+		return addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || (a[0] == 100 && a[1] >= 64 && a[1] < 128)
+	}
+	return addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast()
+}
+
+func webOwnOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	host := r.Host
+	if origin == "" || host == "" {
+		return false
+	}
+	_, rest, ok := strings.Cut(origin, "://")
+	return ok && rest == host
+}
+
+func (w *WebServer) save(fn func(c *webConf)) error {
+	w.saveMu.Lock()
+	defer w.saveMu.Unlock()
+
+	w.mu.Lock()
+	fn(&w.conf)
+	data, err := json.MarshalIndent(w.conf, "", "  ")
+	w.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return writeAtomicFile(w.confPath(), data, 0o600)
+}
+
+func (w *WebServer) newCode() string {
+	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	if err != nil {
+		w.h.logError("web code", err.Error())
+		return ""
+	}
+	text := fmt.Sprintf("%06d", n)
+	w.mu.Lock()
+	w.code = &webCode{text: text, until: time.Now().Add(webCodeLife), tries: 0}
+	w.mu.Unlock()
+	return text
+}
+
+func (w *WebServer) takeCode(given string) string {
+	const msgNone = "Get a new code on your phone."
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.code == nil || !time.Now().Before(w.code.until) {
+		w.code = nil
+		return msgNone
+	}
+	if webSame(w.code.text, given) {
+		w.code = nil
+		return ""
+	}
+	w.code.tries++
+	if w.code.tries >= webCodeTries {
+		w.code = nil
+		return msgNone
+	}
+	return "Wrong code."
+}
+
+func (w *WebServer) pcOf(r *http.Request) string {
+	name := w.cookieName()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.conf.On {
+		return ""
+	}
+	for _, ck := range r.Cookies() {
+		if ck.Name != name {
+			continue
+		}
+		id, key, ok := strings.Cut(ck.Value, ".")
+		if !ok {
+			continue
+		}
+		kh := webHash(key)
+		for _, pc := range w.conf.PCs {
+			if pc.ID == id {
+				if webSame(pc.Hash, kh) {
+					return pc.ID
+				}
+				return ""
+			}
+		}
+	}
+	return ""
+}
+
+func (w *WebServer) stillPaired(id string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.conf.On && slices.ContainsFunc(w.conf.PCs, func(p webPC) bool { return p.ID == id })
+}
+
+func (w *WebServer) openPCIDs() map[string]bool {
+	open := make(map[string]bool)
+	if w == nil || w.h == nil {
+		return open
+	}
+	w.h.mu.RLock()
+	for c := range w.h.clients {
+		if c.isPC && c.pcID != "" {
+			open[c.pcID] = true
+		}
+	}
+	w.h.mu.RUnlock()
+	return open
+}
+
+func (w *WebServer) view() Msg {
+	open := w.openPCIDs()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	pcs := make([]Msg, 0, len(w.conf.PCs))
+	for _, p := range w.conf.PCs {
+		pcs = append(pcs, Msg{
+			"id":    p.ID,
+			"name":  p.Name,
+			"added": p.Added,
+			"seen":  p.Seen,
+			"open":  open[p.ID],
+		})
+	}
+	var errVal any
+	if w.lastErr != "" {
+		errVal = w.lastErr
+	}
+	out := Msg{
+		"t":     "web",
+		"on":    w.conf.On,
+		"port":  w.port(),
+		"error": errVal,
+		"pcs":   pcs,
+
+		"code": nil, "seconds": nil,
+	}
+	if w.code != nil {
+		if left := time.Until(w.code.until); left > 0 {
+			out["code"] = w.code.text
+			out["seconds"] = int64(left / time.Second)
+		}
+	}
+	return out
+}
+
+func (w *WebServer) tellPhone() {
+	msg := w.view()
+	for _, c := range w.h.phoneClients(nil) {
+		_ = c.SendJSON(msg)
+	}
+}
+
+// closePCClients ends the links of a PC, or of every PC with "".
+func (w *WebServer) closePCClients(pcID string) {
+	for _, c := range w.h.clientList(func(c *Client) bool { return c.isPC && (pcID == "" || c.pcID == pcID) }) {
+		c.Close()
+	}
+}
+
+// startListener listens when the switch is on and nothing listens yet. True: the state that the phone shows changed.
+func (w *WebServer) startListener() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.ln != nil || !w.conf.On {
+		return false
+	}
+	old := w.lastErr
+	ln, err := net.Listen("tcp4", fmt.Sprintf("0.0.0.0:%d", w.port()))
+	if err != nil {
+		w.lastErr = err.Error()
+		return w.lastErr != old
+	}
+	srv := newHTTPServer(http.HandlerFunc(w.serve))
+	w.ln, w.srv, w.lastErr = ln, srv, ""
+	go func() { _ = srv.Serve(ln) }()
+	return old != ""
+}
+
+func (w *WebServer) stopListener() {
+	w.mu.Lock()
+	srv := w.srv
+	ln := w.ln
+	w.srv = nil
+	w.ln = nil
+	w.mu.Unlock()
+	if srv != nil {
+		_ = srv.Close()
+	} else if ln != nil {
+		_ = ln.Close()
+	}
+}
+
+func (h *Hub) handleWebMsg(c *Client, t string, m Msg) bool {
+	switch t {
+	case "web", "web-code", "web-remove":
+		if h.web == nil {
+			c.SendError("web server unavailable")
+			return true
+		}
+	default:
+		return false
+	}
+	w := h.web
+	switch t {
+	case "web":
+		if on, ok := m.Bool("on"); ok {
+			if err := w.save(func(cfg *webConf) { cfg.On = on }); err != nil {
+				h.sendErrorID(c, m["id"], err.Error())
+			}
+			w.mu.Lock()
+			w.code = nil
+			w.lastErr = ""
+			w.mu.Unlock()
+			if on {
+				w.startListener()
+			} else {
+				w.stopListener()
+				w.closePCClients("")
+			}
+		}
+	case "web-code":
+		w.newCode()
+	case "web-remove":
+		id := m.Str("id")
+		err := w.save(func(cfg *webConf) {
+			cfg.PCs = slices.DeleteFunc(cfg.PCs, func(p webPC) bool { return p.ID == id })
+		})
+		if err != nil { // gone now, but back after a restart: the user must know
+			h.sendErrorID(c, m["id"], err.Error())
+		}
+		w.closePCClients(id)
+	default:
+		return false
+	}
+	w.tellPhone()
+	return true
+}
+
+func (w *WebServer) serve(rw http.ResponseWriter, r *http.Request) {
+	w.mu.Lock()
+	on := w.conf.On
+	w.mu.Unlock()
+	if !on || !webNear(r.RemoteAddr) {
+		rw.WriteHeader(http.StatusForbidden)
+		return
+	}
+	hdr := rw.Header()
+	hdr.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	hdr.Set("X-Content-Type-Options", "nosniff")
+	hdr.Set("Referrer-Policy", "no-referrer")
+
+	path := r.URL.Path
+	isRead := r.Method == http.MethodGet || r.Method == http.MethodHead
+
+	switch {
+	case path == "/ws":
+		pcID := w.pcOf(r)
+		if pcID == "" || !webOwnOrigin(r) {
+			rw.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		conn, err := w.upgrader.Upgrade(rw, r, nil)
+		if err != nil {
+			return
+		}
+		conn.SetReadLimit(16 << 20)
+		c := newClient(conn, true, pcID)
+		w.h.registerClient(c)
+		// A removal between the look at the cookie and now did not see this link.
+		if !w.stillPaired(pcID) {
+			w.h.unregisterClient(c)
+			return
+		}
+		now := time.Now().UnixMilli()
+		_ = w.save(func(cfg *webConf) {
+			for i := range cfg.PCs {
+				if cfg.PCs[i].ID == pcID {
+					cfg.PCs[i].Seen = now
+					break
+				}
+			}
+		})
+		w.tellPhone()
+		defer func() {
+			w.h.unregisterClient(c)
+			w.tellPhone()
+		}()
+		w.h.readLoop(c)
+
+	case path == "/me" && isRead:
+		if w.pcOf(r) == "" {
+			rw.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		rw.WriteHeader(http.StatusNoContent)
+
+	case path == "/pair" && r.Method == http.MethodPost:
+		if !webOwnOrigin(r) {
+			rw.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_ = http.NewResponseController(rw).SetReadDeadline(time.Now().Add(10 * time.Second))
+		body, err := io.ReadAll(io.LimitReader(r.Body, 4097))
+		if err != nil || len(body) > 4096 {
+			rw.WriteHeader(http.StatusRequestEntityTooLarge)
+			return
+		}
+		var m Msg
+		_ = json.Unmarshal(body, &m)
+		w.handlePair(rw, m)
+
+	case path == "/upload" && r.Method == http.MethodPost:
+		if !webOwnOrigin(r) || w.pcOf(r) == "" {
+			rw.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.h.receiveUpload(rw, r)
+
+	case isRead:
+		w.servePage(rw, r)
+
+	default:
+		rw.WriteHeader(http.StatusMethodNotAllowed)
+	}
+}
+
+func (w *WebServer) handlePair(rw http.ResponseWriter, m Msg) {
+	if msg := w.takeCode(strings.TrimSpace(m.Str("code"))); msg != "" {
+		w.tellPhone()
+		rw.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(rw, msg)
+		return
+	}
+	name := webSanitizeName(m.Str("name"))
+	id := webRandHex(8)
+	key := webRandHex(32)
+	now := time.Now().UnixMilli()
+	pc := webPC{ID: id, Name: name, Hash: webHash(key), Added: now, Seen: now}
+	if err := w.save(func(cfg *webConf) {
+		cfg.PCs = append(cfg.PCs, pc)
+	}); err != nil {
+		rw.WriteHeader(http.StatusInternalServerError)
+		_, _ = fmt.Fprintf(rw, "The phone could not save this PC: %v", err)
+		return
+	}
+	w.tellPhone()
+	cookie := fmt.Sprintf("%s=%s.%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d", w.cookieName(), id, key, webCookieAge)
+	rw.Header().Set("Set-Cookie", cookie)
+	rw.WriteHeader(http.StatusNoContent)
+}
+
+func webSanitizeName(s string) string {
+	var b strings.Builder
+	count := 0
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			continue
+		}
+		if count >= 40 {
+			break
+		}
+		b.WriteRune(r)
+		count++
+	}
+	out := strings.TrimSpace(b.String())
+	if out == "" {
+		return "PC"
+	}
+	if !utf8.ValidString(out) {
+		return "PC"
+	}
+	return out
+}
+
+func webMime(name string) string {
+	i := strings.LastIndexByte(name, '.')
+	if i < 0 {
+		return "application/octet-stream"
+	}
+	switch name[i+1:] {
+	case "html":
+		return "text/html; charset=utf-8"
+	case "js":
+		return "text/javascript"
+	case "css":
+		return "text/css"
+	case "svg":
+		return "image/svg+xml"
+	case "png":
+		return "image/png"
+	case "woff2":
+		return "font/woff2"
+	case "json", "webmanifest":
+		return "application/json"
+	default:
+		return "application/octet-stream"
+	}
+}
+
+func (w *WebServer) servePage(rw http.ResponseWriter, r *http.Request) {
+	path := r.URL.Path
+	rawPath := r.URL.EscapedPath()
+	var name, cache string
+	switch {
+	case path == "/":
+		name = "index.html"
+		cache = "no-store"
+	case strings.HasPrefix(rawPath, "/assets/"):
+		asset := strings.TrimPrefix(rawPath, "/assets/")
+		if !webValidAsset(asset) {
+			rw.WriteHeader(http.StatusNotFound)
+			return
+		}
+		name = filepath.Join("assets", asset)
+		cache = "public, max-age=31536000, immutable"
+	default:
+		rw.WriteHeader(http.StatusNotFound)
+		return
+	}
+	data, err := os.ReadFile(filepath.Join(w.h.mttydDir, "web", name))
+	if err != nil {
+		rw.WriteHeader(http.StatusNotFound)
+		return
+	}
+	rw.Header().Set("Content-Type", webMime(name))
+	rw.Header().Set("Cache-Control", cache)
+	rw.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodGet {
+		_, _ = rw.Write(data)
+	}
+}
+
+func webValidAsset(n string) bool {
+	if n == "" || strings.HasPrefix(n, ".") || strings.Contains(n, "..") {
+		return false
+	}
+	for i := 0; i < len(n); i++ {
+		c := n[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func (h *Hub) anyBusy() bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, s := range h.sessions {
+		if s.Busy {
+			return true
+		}
+	}
+	return false
+}

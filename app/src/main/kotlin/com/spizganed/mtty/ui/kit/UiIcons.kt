@@ -22,8 +22,6 @@ internal object UiIcons {
     val Settings: ImageVector by lazy { lines("Settings", "M4 8h8M17 8h3M4 16h3M12 16h8", "M12 8a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0z", "M7 16a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0z") }
     /** New chat, edit. */
     val Pen: ImageVector by lazy { lines("Pen", "M5 19l1-4.5L16 4.5l3.5 3.5L9.5 18z", "M13.5 7l3.5 3.5") }
-    /** A chat that sleeps. */
-    val Sleep: ImageVector by lazy { lines("Sleep", "M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z") }
     /** One chat. */
     val Chat: ImageVector by lazy { lines("Chat", "M6 5h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-6.5L7 19.5V16H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z") }
     /** The list of chats. */

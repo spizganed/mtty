@@ -1,14 +1,16 @@
 import { Match, Show, Suspense, Switch, createEffect, createSignal, lazy, on } from "solid-js"
-import { render } from "solid-js/web"
+import { Dynamic, render } from "solid-js/web"
 import { Chat } from "./chat"
 import { Drawer } from "./drawer"
-import { connect, current, data, go, link, listed, look, pair, send, setLook, setToast, starting, terminal, toast } from "./state"
+import LookPage from "./look"
+import { connect, current, data, go, link, listed, look, page, pair, send, setLook, setToast, starting, terminal, toast } from "./state"
 import { Button, Dialog, Icon, Wave, move, enter } from "./ui"
 import "./gen.css"
 import "./style.css"
 
 /** The terminal library is as large as the rest of the page: it loads with the first terminal. */
 const Terminal = lazy(() => import("./term"))
+const PAGES = { usage: lazy(() => import("./usage")), servers: lazy(() => import("./servers")), look: LookPage }
 
 function Pair() {
   const [error, setError] = createSignal<string | null>(null)
@@ -37,27 +39,30 @@ function Pair() {
   )
 }
 
-const WIDE = matchMedia("(min-width: 900px)")
+const WIDE = matchMedia("(min-width: 900px)"), DRAWER = 332
 function App() {
   const [wide, setWide] = createSignal(WIDE.matches)
   const [shown, setShown] = createSignal(WIDE.matches && localStorage.getItem("mtty.drawer") !== "0")
   WIDE.addEventListener("change", e => { setWide(e.matches); setShown(e.matches) })
-  const show = (on: boolean) => { setShown(on); if (wide()) localStorage.setItem("mtty.drawer", on ? "1" : "0") }
+  // The chat takes its new width once, then it slides to its place: a width that moves would lay out the whole chat for each frame.
+  const show = (on: boolean) => { if (wide() && on !== shown()) move(page_, [{ transform: `translateX(${on ? -DRAWER / 2 : DRAWER / 2}px)` }, { transform: "none" }], on ? "push" : "drawerClose"); setShown(on); if (wide()) localStorage.setItem("mtty.drawer", on ? "1" : "0") }
   document.addEventListener("keydown", e => {
     if ((e.ctrlKey || e.metaKey) && e.key === "k") { e.preventDefault(); show(true); document.querySelector<HTMLInputElement>(".drawer .search input")?.focus() }
     else if (e.altKey && e.key === "n") { e.preventDefault(); go(null) }
     else if (e.key === "Escape" && !e.defaultPrevented && !wide() && shown()) show(false)
   })
-  let page!: HTMLDivElement
+  let page_!: HTMLDivElement
   // One page turns into the next in place, on the push spring.
-  createEffect(on(current, () => move(page, [{ opacity: 0.3 }, { opacity: 1 }], "push"), { defer: true }))
+  createEffect(on([current, page], () => move(page_, [{ opacity: 0.3 }, { opacity: 1 }], "push"), { defer: true }))
   return (
     <div class="app" classList={{ open: shown() }}>
       <Show when={!wide() && shown()}><div class="scrim" ref={el => enter(el, [{ opacity: 0 }, { opacity: 1 }], 140)} onPointerDown={() => show(false)} /></Show>
       <aside inert={!shown()}><Drawer close={() => show(false)} onDone={() => { if (!wide()) show(false) }} /></aside>
-      <main ref={page} class="page">
-        <Show when={listed() && terminal()?.name} keyed fallback={<Show when={!current() || listed()}><Chat menu={() => show(!shown())} /></Show>}>
-          {name => <Suspense><Terminal name={name} menu={() => show(!shown())} /></Suspense>}
+      <main ref={page_} class="page">
+        <Show when={!page()} fallback={<Suspense><Dynamic component={PAGES[page()!]} menu={() => show(!shown())} /></Suspense>}>
+          <Show when={listed() && terminal()?.name} keyed fallback={<Show when={!current() || listed()}><Chat menu={() => show(!shown())} /></Show>}>
+            {name => <Suspense><Terminal name={name} menu={() => show(!shown())} /></Suspense>}
+          </Show>
         </Show>
         <Show when={link() !== "open"}><div class="offline" role="status"><span class="spin" />Looking for your phone…</div></Show>
       </main>

@@ -213,6 +213,8 @@ object UiTokens {
     val detailIcon: Dp = 14.dp
     /** The width of a glass edge on a small part (a key of the keys row). */
     val hairline: Dp = 0.5.dp
+    /** The room at the sides of the terminal text. */
+    val termPad: Dp = 10.dp
     /** Ours: the border of the bubble window, drawn over its content along the rounded corners of the screen. */
     val windowBorder: Dp = 1.dp
     val groupRadius: Dp get() = 20.dp * AppTheme.corners.scale
@@ -247,13 +249,13 @@ object UiTokens {
      * fills in clear steps (group, control, sheet, menu) and few lines.
      */
     val dark = Palette(
-        content = Color(0xFF000000), group = Color(0xFF121212), control = Color(0xFF1B1B1D), sheet = Color(0xFF1B1B1D), menu = Color(0xFF2A2A2D),
+        content = Color(0xFF000000), group = Color(0xFF121212), control = Color(0xFF1B1B1D), sheet = Color(0xFF000000), menu = Color(0xFF1B1B1D),
         edge = Color(0xFF2A2A2D), label = Color(0xFFDEDEDE), secondary = Color(0xFFA8A8A8), separator = Color(0x28FFFFFF),
         accent = Color(0xFFF0B454), onAccent = Color(0xFF000000), green = Color(0xFF6FCF8A),
     )
     /** OLED with [AppTheme.softBlack]. */
     val soft = Palette(
-        content = Color(0xFF0A0A0A), group = Color(0xFF171717), control = Color(0xFF1F1F21), sheet = Color(0xFF1F1F21), menu = Color(0xFF2C2C2F),
+        content = Color(0xFF0A0A0A), group = Color(0xFF171717), control = Color(0xFF1F1F21), sheet = Color(0xFF0A0A0A), menu = Color(0xFF1F1F21),
         edge = dark.edge, label = dark.label, secondary = dark.secondary, separator = dark.separator,
         accent = dark.accent, onAccent = dark.onAccent, green = dark.green,
     )

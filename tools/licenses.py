@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """Writes app/src/main/assets/licenses.txt: the licence texts of all code of others that the APK ships.
-Run it (python3 -I tools/licenses.py) after a change of a crate, a Gradle library, libghostty-vt or the X server.
-Sources: cargo metadata and the crates on the disk, the X.Org archives that packages/xvfb/build-android.sh pins, the list below.
-Needs cargo and the network."""
-import collections, glob, hashlib, io, json, os, re, subprocess, tarfile, tempfile, urllib.request
+Run it (python3 -I tools/licenses.py) after a change of a Go module, a Gradle library, libghostty-vt or the X server.
+Sources: the Go modules on the disk, the X.Org archives that packages/xvfb/build-android.sh pins, the list below.
+Needs go and the network."""
+import collections, glob, hashlib, io, os, re, subprocess, tarfile, tempfile, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = f"{ROOT}/app/src/main/assets/licenses.txt"
-CARGO = os.path.expanduser("~/.cargo/bin/cargo")
 texts = collections.OrderedDict()  # text -> names
 seen = {}
 
@@ -35,6 +34,7 @@ for n in ("AndroidX and Jetpack Compose (The Android Open Source Project)", "Com
     add(n, APACHE)
 raw = "https://raw.githubusercontent.com"
 add("Lobe Icons (LobeHub)", get(f"{raw}/lobehub/lobe-icons/master/LICENSE").decode())
+add("Moonshine (Moonshine AI)", get(f"{raw}/moonshine-ai/moonshine/main/LICENSE").decode())
 add("libghostty-vt (Ghostty)", get(f"{raw}/ghostty-org/ghostty/main/LICENSE").decode())
 add("musl libc", get("https://raw.githubusercontent.com/kraj/musl/master/COPYRIGHT").decode())
 add("mtty-xvfb (spizganed)", open(f"{ROOT}/packages/xvfb/LICENSE").read())
@@ -62,29 +62,21 @@ for name, url, sha in re.findall(r"^fetch (\S+) (\S+) ([0-9a-f]{64})", build, re
             print("no licence file:", name)
 
 
-
-def crates(manifest, root):
-    """Every crate that the phone binary of the package `root` is built from."""
-    meta = json.loads(subprocess.run([CARGO, "metadata", "--format-version", "1", "--filter-platform", "aarch64-unknown-linux-musl",
-                                      "--manifest-path", manifest], check=True, capture_output=True).stdout)
-    packages = {p["id"]: p for p in meta["packages"]}
-    deps = {n["id"]: n["dependencies"] for n in meta["resolve"]["nodes"]}
-    todo, done = [i for i, p in packages.items() if p["name"] == root], set()
-    assert todo, root
-    while todo:
-        i = todo.pop()
-        if i not in done:
-            done.add(i)
-            todo += deps[i]
-    for p in sorted((packages[i] for i in done if packages[i]["source"]), key=lambda p: p["name"]):
-        files = [f for f in sorted(glob.glob(os.path.dirname(p["manifest_path"]) + "/*")) if os.path.isfile(f) and re.match(r"(LICEN[SC]E|COPYING|NOTICE|UNLICENSE)", os.path.basename(f), re.I)]
+def go_modules(folder):
+    """Go itself, and every module that the phone binary of `folder` is built from."""
+    env = {**os.environ, "CGO_ENABLED": "0", "GOOS": "linux", "GOARCH": "arm64"}
+    out = subprocess.run(["go", "list", "-C", folder, "-deps", "-f", "{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}", "."], check=True, capture_output=True, text=True, env=env).stdout
+    add("Go (The Go Authors)", get(f"{raw}/golang/go/master/LICENSE").decode())
+    for line in sorted(set(filter(None, out.splitlines()))):
+        name, where = line.split(" ", 1)
+        files = [f for f in sorted(glob.glob(where + "/*")) if os.path.isfile(f) and re.match(r"(LICEN[SC]E|COPYING|NOTICE)", os.path.basename(f), re.I)]
         for f in files:
-            add(f"{p['name']} (Rust)", open(f, errors="replace").read())
+            add(f"{name} (Go)", open(f, errors="replace").read())
         if not files:
-            print("no licence file:", p["name"], p["license"])
+            print("no licence file:", name)
 
 
-crates(f"{ROOT}/mttyd-rs/Cargo.toml", "mttyd")
+go_modules(f"{ROOT}/mttyd-go")
 with open(OUT, "w") as f:
     f.write("mtty ships code of these projects. Each block names the projects, then the licence text.\n")
     for text, names in texts.items():

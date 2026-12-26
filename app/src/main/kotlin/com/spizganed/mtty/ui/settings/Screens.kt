@@ -566,16 +566,17 @@ fun AboutScreen(onBack: () -> Unit) {
     ScreenFrame("About", onBack, icon = UiIcons.Info) {
         Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(Space.lg))
-            // The mark of the app as on the launcher: the black head on an orange disc. It pops in once when the screen opens.
+            // The mark of the app as on the launcher, with a glow of the accent behind it. It pops in once when the screen opens.
             val reduced = Motion.reduced()
             val pop = remember { androidx.compose.animation.core.Animatable(if (reduced) 1f else 0.6f) }
             val settle = UiMotion.settle<Float>()
             LaunchedEffect(Unit) { pop.animateTo(1f, settle) }
             Box(
-                Modifier.size(120.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }.clip(androidx.compose.foundation.shape.CircleShape).background(androidx.compose.ui.res.colorResource(R.color.cat_orange)),
+                Modifier.size(200.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+                    .background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(p.accent.copy(alpha = 0.28f), androidx.compose.ui.graphics.Color.Transparent))),
                 contentAlignment = Alignment.Center,
-            ) { LogoHead(58, androidx.compose.ui.res.colorResource(R.color.cat_black)) }
-            Text("mtty", Modifier.padding(top = Space.md), style = UiTokens.title2, color = p.label)
+            ) { androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.splash_head), null, Modifier.fillMaxSize()) }
+            Text("mtty", style = UiTokens.title2, color = p.label)
             Text("Version ${build.version} (${build.code})", color = muted)
             // A beta says so, with its commit: a bug report then names the exact code.
             if (BuildConfig.CHANNEL == "beta") Text("Beta build of commit ${build.commit}", color = muted)

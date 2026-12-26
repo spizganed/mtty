@@ -11,10 +11,14 @@ fi
 DOCS_LINT_NO_PATHS=1 sh scripts/docs-lint.sh
 # Quiet while it works; a failure shows its whole output, with the name of the test.
 quiet() { L=$(mktemp); if "$@" > "$L" 2>&1; then rm -f "$L"; else cat "$L"; rm -f "$L"; echo "check: failed: $*" >&2; exit 1; fi; }
-quiet cargo test -q --manifest-path mttyd-rs/Cargo.toml
+export CGO_ENABLED=0
+quiet go vet -C mttyd-go ./...
+quiet go test -C mttyd-go -count=1 ./...
 quiet node --test mttyd/desktop-audio.test.js mttyd/desktop/fbauth.test.js
-cargo build -q --manifest-path mttyd-rs/Cargo.toml
-quiet env MTTYD_BIN="$PWD/mttyd-rs/target/debug/mttyd" node packages/agentADB/mtty/tests/run.mjs
+BIN=$(mktemp -d)
+go build -C mttyd-go -ldflags="-X main.buildVersion=$(cat VERSION)" -o "$BIN/mttyd" .
+quiet env MTTYD_BIN="$BIN/mttyd" node packages/agentADB/mtty/tests/run.mjs
+rm -rf "$BIN"
 sh tools/fetch-xvfb.sh
 sh tools/fetch-speech.sh
 make -C packages/fastroot install-app

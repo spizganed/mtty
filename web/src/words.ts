@@ -189,3 +189,27 @@ export function when(ms: number): string {
   return d.toLocaleDateString("en", { month: "short", day: "numeric" })
 }
 export const clock = (ms: number) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+
+/** "3 min ago", "2 h ago", else the day. */
+export function ago(ms: number): string {
+  const min = Math.floor((Date.now() - ms) / 60_000)
+  return min < 1 ? "just now" : min < 60 ? `${min} min ago` : min < 1440 ? `${Math.floor(min / 60)} h ago` : when(ms)
+}
+export const tokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.floor(n / 1000)}k` : String(n))
+const left = (s: number) => { const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min` }
+const resetClock = (at: number, now: number) => (at - now < 86400 ? `at ${clock(at * 1000)}` : `${new Date(at * 1000).toLocaleDateString("en", { weekday: "short" })} ${clock(at * 1000)}`)
+/** When a limit starts again, and when it runs out at the rate so far (runsOutAt in Chat.kt). All in seconds. */
+export function limitWords(l: { used_percentage: number; resets_at: number }, now: number, length?: number): string {
+  if (!l.resets_at) return "Quota available"
+  const words = `resets in ${left(Math.max(0, l.resets_at - now))} · ${resetClock(l.resets_at, now)}`, over = length ? length - (l.resets_at - now) : 0
+  if (over < 600 || l.used_percentage <= 0) return words
+  const out = l.used_percentage >= 100 ? now : now + ((100 - l.used_percentage) * over) / l.used_percentage
+  return out < l.resets_at ? `${words} · runs out ${resetClock(out, now)}` : words
+}
+/** A run of steps by its tools: "3 steps", "Edit ×2 · Bash". */
+export function runTools(tools: Tool[]): [string, string] {
+  const n = new Map<string, number>()
+  for (const t of tools) { const name = t.name?.startsWith("mcp__") ? mcp(t.name) : t.name ?? "Step"; n.set(name, (n.get(name) ?? 0) + 1) }
+  const names = [...n].map(([k, c]) => (c > 1 ? `${k} ×${c}` : k)).join(" · ")
+  return tools.length === 1 ? [names, ""] : [`${tools.length} steps`, names]
+}

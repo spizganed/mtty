@@ -39,6 +39,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudOff
@@ -335,7 +336,7 @@ internal fun UiChat(
                         if (session != null && canOpenTerminal(session)) UiMenuItem("Terminal Here", UiIcons.Terminal, onClick = pick(onTerminal))
                         summarize?.let { UiMenuItem("Summarize into New Chat", Icons.Rounded.AutoAwesome, onClick = pick(it)) }
                         Box(Modifier.fillMaxWidth().padding(horizontal = UiTokens.chatMargin, vertical = Space.xs).height(UiTokens.hairline).background(p.separator))
-                        UiMenuItem("Put to Sleep", UiIcons.Sleep, onClick = pick { mttyd.kill(name); onClosed() })
+                        UiMenuItem("Close Chat", Icons.Rounded.Close, onClick = pick { mttyd.kill(name); onClosed() })
                     }
                 }
                 else LocalSessionNav.current?.let { nav -> UiIconButton(UiIcons.Terminal, "New terminal", { nav.newShell() }) }

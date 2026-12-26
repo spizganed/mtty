@@ -43,6 +43,8 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -78,13 +80,14 @@ internal fun ColumnScope.SessionPane(mttyd: Mttyd, term: Term, launch: LaunchPre
                 { term.hostView() },
                 update = { it.visibility = if (shown) View.VISIBLE else View.INVISIBLE },
                 // The terminal keeps a dark ground in every theme: its default text is white.
-                modifier = if (terminal) Modifier.fillMaxSize().background(LocalAppColors.current.terminal).padding(horizontal = Space.sm, vertical = Space.xs)
+                modifier = if (terminal) Modifier.fillMaxSize().background(LocalAppColors.current.terminal).padding(horizontal = UiTokens.termPad, vertical = Space.xs)
                 else Modifier.align(Alignment.TopStart).fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
-                    .requiredHeight(underHeight).padding(horizontal = Space.sm, vertical = Space.xs),
+                    .requiredHeight(underHeight).padding(horizontal = UiTokens.termPad, vertical = Space.xs),
             )
             // A tab switch in Glass: the picture of the old terminal slides out, the live terminal slides in (SwitchMemory.shot).
-            TermSwitchSlide(term, Modifier.fillMaxSize().padding(horizontal = Space.sm, vertical = Space.xs))
+            TermSwitchSlide(term, Modifier.fillMaxSize().padding(horizontal = UiTokens.termPad, vertical = Space.xs))
             if (terminal) TermSlider(term, Modifier.align(Alignment.CenterEnd))
+            if (terminal) ToEnd(term, Modifier.align(Alignment.BottomCenter))
             if (terminal) ZoomLock(term, Modifier.align(Alignment.TopEnd))
             if (terminal) TermFindBar(term, Modifier.align(Alignment.TopCenter))
             // The search belongs to the terminal on screen: a switch to the chat or another session ends it.
@@ -120,6 +123,15 @@ internal fun ColumnScope.SessionPane(mttyd: Mttyd, term: Term, launch: LaunchPre
     // Only a fade: a height animation would resize the terminal on each frame, and tmux would redraw each time.
     AnimatedVisibility(terminal && wanted != null, enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade(Motion.PRESS))) {
         KeysRow(term, launch.keys.keys.collectAsState().value)
+    }
+}
+
+/** Scrolled up in the history: a pill that goes back to the live end. */
+@Composable
+private fun ToEnd(term: Term, modifier: Modifier) {
+    val scroll by term.localScroll.collectAsState()
+    androidx.compose.animation.AnimatedVisibility(scroll.first > 0, modifier.padding(Space.md), enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade())) {
+        UiButton("End", Modifier.glass(Corners.pill), icon = Icons.Rounded.KeyboardArrowDown) { term.scrollTo(0) }
     }
 }
 

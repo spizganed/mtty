@@ -93,11 +93,14 @@ android {
             buildConfigField("String", "TS_HOSTNAME", "\"mtty-dev\"")
         }
         release {
-            buildConfigField("int", "DESKTOP_SLOT", "0")
-            resValue("string", "app_name", "mtty")
-            buildConfigField("int", "MTTYD_PORT", "8767")
-            buildConfigField("int", "TS_SOCKS_PORT", "1055")
-            buildConfigField("String", "TS_HOSTNAME", "\"mtty\"")
+            // -PmttySmoke: the release build with an id of its own. It installs beside the real app, to see that R8 broke no start (docs/RELEASES.md).
+            val smoke = providers.gradleProperty("mttySmoke").isPresent
+            if (smoke) applicationIdSuffix = ".smoke"
+            buildConfigField("int", "DESKTOP_SLOT", if (smoke) "20" else "0")
+            resValue("string", "app_name", if (smoke) "mtty smoke" else "mtty")
+            buildConfigField("int", "MTTYD_PORT", if (smoke) "28767" else "8767")
+            buildConfigField("int", "TS_SOCKS_PORT", if (smoke) "21055" else "1055")
+            buildConfigField("String", "TS_HOSTNAME", if (smoke) "\"mtty-smoke\"" else "\"mtty\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

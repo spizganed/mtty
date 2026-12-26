@@ -423,6 +423,8 @@ internal fun ColumnScope.SessionColumnContent(
         onSearch = if (terminalOnScreen) ({ term.finding.value = true }) else null,
         onTab = onTab,
         onNewTab = if (host.tabs && current?.window == "shell") ({ current?.let { openExtraShell(link, it, sessions) } }) else null,
+        onCloseTab = link::kill,
+        onZoom = term::zoomBy,
         onOpenApp = host.onOpenApp,
     )
     SessionPane(link, term, launch, name, terminal, snackbar, covered)

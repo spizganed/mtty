@@ -1,5 +1,5 @@
 // The shared parts: icons, marks, buttons, popups, folds, text that changes. Look and motion: docs/DESIGN.md and gen.css.
-import { For, Index, type JSX, Show, createEffect, createSignal, on, onCleanup, onMount, splitProps } from "solid-js"
+import { For, type JSX, Show, createEffect, createSignal, on, onCleanup, onMount, splitProps } from "solid-js"
 import { Portal } from "solid-js/web"
 import { ICONS, MARKS, SPRING } from "./gen"
 
@@ -41,7 +41,7 @@ export function Button(props: ButtonProps) {
   return <button type="button" class={`b b-${p.kind ?? "plain"} ${p.class ?? ""}`} aria-label={p.label} title={p.label} {...rest} />
 }
 
-export const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches
+export const reduced = () => "calm" in document.documentElement.dataset || matchMedia("(prefers-reduced-motion: reduce)").matches
 type Spring = keyof typeof SPRING
 /** Moves an element with a spring of the app. */
 export const move = (el: Element, frames: Keyframe[], spring: Spring | number, fill: FillMode = "none") =>
@@ -83,26 +83,17 @@ export function Swap(p: { text: string; class?: string }) {
   return <span ref={box} class={`swap ${p.class ?? ""}`}><span ref={now}>{p.text}</span></span>
 }
 
-/** The working mark of the app: five bars that move as a wave (drawTokenWave in WorkingMark.kt). */
+/** The working mark of the app: five bars that move as a wave (drawTokenWave in WorkingMark.kt). The browser moves them beside the main thread, so they stay smooth while it works. */
+const WAVE_MS = 2400, WAVE_STEPS = 48
+const wave = (i: number, turn: number) => {
+  const energy = Math.min(1, Math.max(0, (0.55 * Math.sin(6.2832 * (turn * 2 - i * 0.19)) + 0.45 * Math.sin(6.2832 * (turn + i * 0.31))) * 0.5 + 0.5)) * (1 - 0.18 * Math.abs(i - 2))
+  return { transform: `scaleY(${((2.4 + 7 * energy) / 9.4).toFixed(3)})`, opacity: 0.4 + 0.6 * Math.min(1, energy * 1.25) }
+}
+const WAVES = [0, 1, 2, 3, 4].map(i => Array.from({ length: WAVE_STEPS + 1 }, (_, k) => wave(i, k / WAVE_STEPS)))
 export function Wave(p: { size?: number }) {
-  let svg!: SVGSVGElement
-  onMount(() => {
-    const bars = [...svg.querySelectorAll("line")]
-    const draw = (t: number) => bars.forEach((b, i) => {
-      const energy = Math.min(1, Math.max(0, (0.55 * Math.sin(6.2832 * (t * 10 - i * 0.19)) + 0.45 * Math.sin(6.2832 * (t * 5 + i * 0.31))) * 0.5 + 0.5)) * (1 - 0.18 * Math.abs(i - 2))
-      const h = 2.4 + 7 * energy
-      b.setAttribute("y1", String(12 - h))
-      b.setAttribute("y2", String(12 + h))
-      b.style.opacity = String(0.4 + 0.6 * Math.min(1, energy * 1.25))
-    })
-    if (reduced()) return draw(0.35)
-    let id = 0, last = 0
-    // 30 frames a second is enough, as in the app. A hidden page gets none.
-    const frame = (now: number) => { if (now - last > 32) { last = now; draw((now % 12_000) / 12_000) } id = requestAnimationFrame(frame) }
-    id = requestAnimationFrame(frame)
-    onCleanup(() => cancelAnimationFrame(id))
-  })
-  return <svg ref={svg} class="wave" width={p.size ?? 20} height={p.size ?? 20} viewBox="0 0 24 24" aria-hidden="true"><Index each={[0, 1, 2, 3, 4]}>{i => <line x1={4 + i() * 4} x2={4 + i() * 4} y1="10" y2="14" />}</Index></svg>
+  let box!: HTMLSpanElement
+  onMount(() => [...box.children].forEach((b, i) => { if (reduced()) Object.assign((b as HTMLElement).style, wave(i, 0.35)); else b.animate(WAVES[i], { duration: WAVE_MS, iterations: Infinity }) }))
+  return <span ref={box} class="wave" style={{ width: `${p.size ?? 20}px`, height: `${p.size ?? 20}px` }} aria-hidden="true"><i /><i /><i /><i /><i /></span>
 }
 
 /** A part over the page beside `at`. It grows out of the corner that touches the button, and shrinks back into it. */

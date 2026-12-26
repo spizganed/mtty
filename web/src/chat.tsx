@@ -4,10 +4,11 @@ import { createStore } from "solid-js/store"
 import { Composer } from "./composer"
 import { REVEAL } from "./gen"
 import { Hello } from "./home"
+import { look } from "./look"
 import { Code, Diff, Markdown } from "./md"
-import { type FormQuestion, type Prompt, type Row, current, data, forget, image, quiet, say, send, session, setLook, startHere } from "./state"
+import { type FormQuestion, type Prompt, type Row, current, data, forget, image, quiet, say, send, session, setLook, show, startHere } from "./state"
 import { Button, CopyButton, Fold, Icon, Mark, MenuItem, Popup, Swap, Wave, move, reduced, rise, enter } from "./ui"
-import { agentName, askLabel, askPhrase, chatStatus, clock, command, filePath, isEdit, isHelper, isService, leadStep, runPhrase, running, statusWords, toolIcon, toolPhrase } from "./words"
+import { agentName, askLabel, askPhrase, chatStatus, clock, command, filePath, isEdit, isHelper, isService, leadStep, runPhrase, runTools, running, statusWords, toolIcon, toolPhrase } from "./words"
 
 export function Chat(p: { menu: () => void }) {
   const rows = () => (current() ? data.rows[current()!] ?? [] : [])
@@ -61,6 +62,7 @@ function UsageRing() {
               <Show when={l.until}><small>Starts again {new Date(l.until! * 1000).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</small></Show></div>
           )}</For>
           <Show when={u()?.cost}><p><b>Cost</b><span>${u()!.cost!.toFixed(2)}</span></p></Show>
+          <Button onClick={() => { setOpen(false); show("usage") }}>All Agents and Accounts</Button>
         </div>
       </Popup>
     </Show>
@@ -74,7 +76,7 @@ function SessionMenu() {
     <>
       <Button ref={at} kind="bar" label="More" onClick={() => setOpen(true)}><Icon name="More" /></Button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Chat" width={220}>
-        <MenuItem icon="Sleep" text="Put to Sleep" detail="It stays in the list" onPick={() => { setOpen(false); send("kill", { session: current() }) }} />
+        <MenuItem icon="Close" text="Close Chat" detail="It stays in the list" onPick={() => { setOpen(false); send("kill", { session: current() }) }} />
       </Popup>
     </>
   )
@@ -86,6 +88,8 @@ function SessionMenu() {
 type Block = { key: string; rows: Row[]; run: boolean }
 const alone = (r: Row) => isHelper(r) || isService(r) || r.name === "TodoWrite"
 
+/** How many rows a chat opens with, and how many more each time. */
+const ROWS = 40
 function Rows(p: { name: string; rows: Row[] }) {
   let box!: HTMLDivElement, inner!: HTMLDivElement
   const [away, setAway] = createSignal(false)
@@ -94,13 +98,30 @@ function Rows(p: { name: string; rows: Row[] }) {
     let run: Block | undefined
     for (const r of p.rows) {
       const step = r.kind === "tool" && !alone(r)
-      if (step && run) run.rows.push(r)
+      if (step && run && look.steps === "Compact") run.rows.push(r)
       else { const b = { key: r.key, rows: [r], run: step }; out.set(r.key, b); run = step ? b : undefined }
     }
     return out
   })
   // Strings keep the element of a row when the list is made again.
-  const keys = createMemo(() => [...blocks().keys()])
+  // A long chat opens with its end: all rows at once would hold the page for a second. The older ones come while the user scrolls up.
+  let first: string | undefined
+  const [older, more] = createSignal(0)
+  const keys = createMemo(() => {
+    older()
+    const all = [...blocks().keys()], at = first === undefined ? -1 : all.indexOf(first), end = Math.max(0, all.length - ROWS)
+    const from = at < 0 ? end : Math.min(at, end)
+    first = all[from]
+    return from ? all.slice(from) : all
+  })
+  const loadOlder = () => {
+    const all = [...blocks().keys()], at = all.indexOf(first!)
+    if (at <= 0) return
+    first = all[Math.max(0, at - ROWS)]
+    const below = box.scrollHeight - box.scrollTop
+    more(n => n + 1)
+    box.scrollTop = before = box.scrollHeight - below
+  }
   const busy = () => { const s = session(); return !!s?.busy && !s.prompt }
   const last = () => p.rows[p.rows.length - 1]
   const silent = () => busy() && !(last()?.id === "live") && !(last()?.kind === "tool" && running(last()!) && !last()!.subagent)
@@ -123,6 +144,7 @@ function Rows(p: { name: string; rows: Row[] }) {
     if (box.scrollTop < before - 1 && gap > 60) setAway(true)
     else if (gap < 40) setAway(false)
     before = box.scrollTop
+    if (box.scrollTop < box.clientHeight) loadOlder()
   }
   return (
     <div class="rows-wrap">
@@ -177,7 +199,7 @@ function Mine(p: { r: Row }) {
   const said = createMemo(() => split(p.r.text ?? ""))
   /** The agent may think or work first: the reaction is the first reply before the next message. */
   const reaction = () => {
-    const rows = data.rows[current()!] ?? [], from = rows.findIndex(r => r.key === p.r.key) + 1
+    const rows = data.rows[current()!] ?? [], from = rows.findLastIndex(r => r.key === p.r.key) + 1
     for (let i = from; from > 0 && i < rows.length && rows[i].kind !== "user"; i++) if (rows[i].kind === "reply") return rows[i].text?.match(REACTION)?.[1].trim()
   }
   const names = () => (said().files.length ? said().files : (p.r.sent ? p.r.files ?? [] : []).map(f => f.split("/").pop()!.replace(/^[0-9a-f]{6}-/, "")))
@@ -251,7 +273,7 @@ function Reply(p: { r: Row }) {
 }
 
 function Thinking(p: { r: Row }) {
-  const [open, setOpen] = createSignal(false)
+  const [open, setOpen] = createSignal(look.thinking === "Full")
   const live = () => p.r.id === "live-think"
   const lines = createMemo(() => (p.r.text ?? "").trim().split("\n").filter(l => l.trim()))
   return (
@@ -281,7 +303,7 @@ const held = (t: Row) => running(t) && session()?.prompt?.kind === "permission" 
 
 function Run(p: { tools: Row[] }) {
   const [open, setOpen] = createSignal(false)
-  const words = createMemo(() => runPhrase(p.tools))
+  const words = createMemo(() => (look.words === "Tool names" ? runTools : runPhrase)(p.tools))
   const on = () => p.tools.some(running)
   const waits = () => p.tools.some(held)
   return (

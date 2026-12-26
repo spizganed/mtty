@@ -3,12 +3,14 @@ import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from
 import { createStore } from "solid-js/store"
 import { MODES } from "./gen"
 import { FolderPill, keep, newAgent, newAgents, newMode, newModel, pick, startNew } from "./home"
+import { look } from "./look"
 import { current, data, needModels, say, send, session, upload } from "./state"
 import { Button, Icon, Mark, MenuItem, Popup, Swap, enter } from "./ui"
 import { agentName, modelName } from "./words"
 
 const MODE_ICON: Record<string, string> = { manual: "Ask", auto: "Guard", acceptEdits: "Pen", plan: "Plan", bypassPermissions: "Free" }
-export interface Attached { name: string; path?: string }
+export interface Attached { id: number; name: string; path?: string }
+let attached = 0
 
 /** The field, the files and Send. `left`: the pills of the caller. It takes files that are dropped anywhere on the page or pasted. */
 export function Box(p: { draft: string; onDraft: (t: string) => void; files: Attached[]; onFiles: (f: (now: Attached[]) => Attached[]) => void; placeholder: string; left: any; onSend: () => void; stop?: boolean; onStop?: () => void; canSendEmpty?: boolean; commands?: { name: string; description: string }[] }) {
@@ -25,9 +27,10 @@ export function Box(p: { draft: string; onDraft: (t: string) => void; files: Att
   createEffect(on(() => p.draft, d => { setAt(0); if (!d.startsWith("/")) setHidden(false); field.style.height = "0"; field.style.height = `${Math.min(field.scrollHeight, 220)}px` }))
   const add = (list: Iterable<File>) => {
     for (const f of list) {
-      const item: Attached = { name: f.name || "file" }
+      // By id: the store gives a proxy back, which is never the object that went in.
+      const item: Attached = { id: ++attached, name: f.name || "file" }
       p.onFiles(now => [...now, item])
-      void upload(f).then(path => p.onFiles(now => (path ? now.map(x => (x === item ? { ...item, path } : x)) : now.filter(x => x !== item))))
+      void upload(f).then(path => p.onFiles(now => (path ? now.map(x => (x.id === item.id ? { ...item, path } : x)) : now.filter(x => x.id !== item.id))))
     }
   }
   const go = () => { if (ready()) { p.onSend(); field.focus() } }
@@ -50,7 +53,7 @@ export function Box(p: { draft: string; onDraft: (t: string) => void; files: Att
         <div class="hints" role="listbox" aria-label="Commands"><For each={hints()}>{(c, i) => <button type="button" role="option" aria-selected={i() === at()} onPointerDown={e => { e.preventDefault(); use(c.name) }}><b>/{c.name}</b><span>{c.description}</span></button>}</For></div>
       </Show>
       <Show when={p.files.length}>
-        <div class="files"><For each={p.files}>{f => <span class="chip" ref={el => enter(el, [{ opacity: 0, scale: 0.8 }, { opacity: 1, scale: 1 }], "settle")}><Show when={f.path} fallback={<span class="spin" />}><Icon name="File" size={16} /></Show>{f.name}<button type="button" aria-label={`Remove ${f.name}`} onClick={() => p.onFiles(now => now.filter(x => x !== f))}><Icon name="Close" size={14} /></button></span>}</For></div>
+        <div class="files"><For each={p.files}>{f => <span class="chip" ref={el => enter(el, [{ opacity: 0, scale: 0.8 }, { opacity: 1, scale: 1 }], "settle")}><Show when={f.path} fallback={<span class="spin" />}><Icon name="File" size={16} /></Show>{f.name}<button type="button" aria-label={`Remove ${f.name}`} onClick={() => p.onFiles(now => now.filter(x => x.id !== f.id))}><Icon name="Close" size={14} /></button></span>}</For></div>
       </Show>
       <textarea ref={field} rows="1" value={p.draft} placeholder={over() ? "Drop the files here" : p.placeholder} aria-label="Message" autofocus onInput={e => p.onDraft(e.currentTarget.value)} onKeyDown={key}
         onPaste={e => { const f = e.clipboardData?.files; if (f?.length) { e.preventDefault(); add(f) } }} />
@@ -140,7 +143,7 @@ export function ModePill(p: { mode: string; agent: string; onPick: (id: string) 
 const BARS = ["minimal", "low", "medium", "high", "xhigh", "max"]
 function Effort(p: { level: string }) {
   const n = () => Math.min(5, BARS.indexOf(p.level) + (p.level === "max" ? 0 : 1))
-  return <Show when={n() > 0}><svg class="effort" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><For each={[1, 2, 3, 4, 5]}>{i => <rect x={(i - 1) * 3.2} y={16 - i * 3.2} width="2.2" height={i * 3.2} rx="1" classList={{ on: i <= n(), top: p.level === "max" }} />}</For></svg></Show>
+  return <Show when={n() > 0 && look.effort !== "Hidden"}><Show when={look.effort === "Bars"} fallback={<small class="tag">{p.level}</small>}><svg class="effort" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><For each={[1, 2, 3, 4, 5]}>{i => <rect x={(i - 1) * 3.2} y={16 - i * 3.2} width="2.2" height={i * 3.2} rx="1" classList={{ on: i <= n(), top: p.level === "max" }} />}</For></svg></Show></Show>
 }
 
 export function ModelPill(p: { agent: string; model: string | null; name: string; effort: string | null; onModel: (id: string) => void; onEffort: (level: string) => void; agents?: string[]; onAgent?: (h: string) => void }) {

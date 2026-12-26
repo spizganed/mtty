@@ -102,7 +102,7 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
     private val minSize = sp(context, 8f)
     private val maxSize = sp(context, 28f)
     /** The last zoom stays for every session and every start of the app, until the user pinches again. */
-    private var textSize = prefs.getInt("term_text_size", sp(context, 13f)).coerceIn(minSize, maxSize)
+    private var textSize = prefs.getInt("term_text_size", sp(context, 15f)).coerceIn(minSize, maxSize)
 
     /** True when a pinch must not change the zoom. The chip in the terminal sets it ([zoomStamp] shows the chip). */
     val zoomLocked = MutableStateFlow(prefs.getBoolean("term_zoom_locked", false))
@@ -231,7 +231,13 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
     }
 
     override fun zoomTo(px: Int) {
-        if (zoomLocked.value) return
+        if (!zoomLocked.value) setSize(px)
+    }
+
+    /** The A- and A+ buttons: [step] is -1 or 1, for 2 sp. The lock only stops a pinch. */
+    fun zoomBy(step: Int) = setSize(textSize + sp(context, 2f) * step)
+
+    private fun setSize(px: Int) {
         textSize = px.coerceIn(minSize, maxSize)
         view.setTextSize(textSize)
         prefs.edit().putInt("term_text_size", textSize).apply()

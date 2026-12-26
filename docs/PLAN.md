@@ -43,7 +43,7 @@ A session runs one harness. New session picks it, and the model picks the real c
 
 - **Home:** up to 3 chats that need you, work or are done, a greeting, and the message box with folder and agent pills. One sheet holds every folder choice.
 - **Chat:** top bar (menu, title with agent and folder, usage ring, servers, helpers, More), replies as plain text at full width (a bubble is a choice), your messages as bubbles, live streaming, thinking cards, tool cards, diffs, images, error cards, file links. The message box holds attach, permission mode, model pill (model and effort), mic and Send.
-- **Terminal:** the editable keys row (Esc, Tab, Shift-Tab, Ctrl, Alt, Ctrl-C, arrows, `/ @ | ~ -`; Ctrl and Alt latch for one key) and orange links. Settings, Advanced, Terminal, Keys row adds keys: a label and the text to send (`\e` Escape, `\t` Tab, `^D` Ctrl+D).
+- **Terminal:** the editable keys row (Esc, Tab, Ctrl, Alt, Ctrl-C and the arrows; over them a strip that scrolls: Paste, `/ ~ - _ | &&`, Home, End, PgUp, PgDn, Shift-Tab; Ctrl and Alt latch for one key) and orange links. Settings, Advanced, Terminal, Keys row adds keys: a label and the text to send (`\e` Escape, `\t` Tab, `^D` Ctrl+D).
 - **Others:** image viewer, Files (viewer with find, editor), Settings (8 rows, group pages, a search). Usage, model, servers, helpers and folder are sheets over the chat.
 - **Outside the app:** Share sends text and files into the message box. A home screen widget shows the chats with news, New chat and the servers.
 
@@ -52,13 +52,13 @@ A session runs one harness. New session picks it, and the model picks the real c
 - Every project lives in `~/projects`. mttyd watches the folder, so a new folder shows in the app at once, with the git branch and the count of changed files.
 - "+" makes a folder with `git init -b main`, or clones a repo with `gh repo clone`. Trash moves a folder to `~/.local/share/mtty/trash`. Nothing is deleted.
 - A session is one project folder and one harness. Many run at once and keep running when the app closes. The app attaches again when it opens, and a notification comes when an agent finishes or waits.
-- The menu drawer has the one list of chats: open ones (title, agent, folder, state; the moon button puts one to sleep) and sleeping ones, newest first. A tap wakes a sleeping chat. New Chat, Settings and Search are at the foot of the menu drawer; Terminal is a shortcut in its grid.
+- The menu drawer has the one list of chats: open ones (title, agent, folder, state; the x closes one: its agent ends) and closed ones, newest first. A tap opens a closed chat again. New Chat, Settings and Search are at the foot of the menu drawer; Terminal is a shortcut in its grid.
 - Planned: a PC on Tailscale as a remote host (an SSH tunnel to its `mttyd`, same protocol). Claude Remote Control in the official app is a separate path; mtty does not use its private protocol.
 - `LinkService` is a foreground service of type `specialUse`: it keeps the link and alerts alive, holds a partial wakelock while there is work and has the action "Quit".
 
 ## Subagents across harnesses
 
-An agent hands work to an agent of another harness with `mtty-delegate` (or the MCP tool `delegate`). The run uses `delegates/engine.rs`, and the chat shows it as a helper: `HandOverCard`, `TeamPill` and `SubagentsDialog` show it, and a running one can be stopped. `docs/ARCHITECTURE.md` has the details. Open: the child limit on a low-memory phone, cost warnings for paid models.
+An agent hands work to an agent of another harness with `mtty-delegate` (or the MCP tool `delegate`). The run uses `mttyd-go/cli_extra.go`, and the chat shows it as a helper: `HandOverCard`, `TeamPill` and `SubagentsDialog` show it, and a running one can be stopped. `docs/ARCHITECTURE.md` has the details. Open: the child limit on a low-memory phone, cost warnings for paid models.
 
 ## Logo and icons
 

@@ -54,6 +54,11 @@ class ComboTest {
         assertEquals(KeyDef("Esc", "\\e"), KeyDef("Esc", "\\e").arrowAsCombo())
     }
 
+    @Test fun anOldSavedRowGetsTheSymbols() {
+        assertEquals(listOf("Esc", "~", "/", "-", "_", "&&"), withSymbols(listOf(KeyDef("Esc", "\\e"), KeyDef("~", "~"))).map { it.label })
+        assertEquals(DEFAULT_KEYS, withSymbols(DEFAULT_KEYS))
+    }
+
     @Test fun labels() {
         assertEquals("^⇧T", Combo.shortLabel("ctrl+shift+t"))
         assertEquals("Ctrl+Shift+T", Combo.pretty("ctrl+shift+t"))
