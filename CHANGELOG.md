@@ -4,7 +4,7 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
-## 3.6.1
+## 3.7.0
 
 New
 - Settings, Voice: a page of its own for voice mode, with volume, how patient it is, and the models.
