@@ -22,12 +22,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Key
@@ -36,6 +40,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -500,34 +505,59 @@ internal fun UiModels(
             if (models == null) {
                 UiNote("Loading")
             } else if (choices.isNotEmpty()) {
-                val claudeFooter = "Claude Code also saves the model as the default for new chats.".takeIf { claude }
-                if (choices.size > 10) {
-                    Text(uiTitle("Model"), Modifier.padding(start = UiTokens.margin, top = UiTokens.gap, bottom = 8.dp), style = UiTokens.footnote, color = p.secondary)
-                    UiTheme {
-                        UiField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search models") }, singleLine = true)
-                    }
-                    Spacer(Modifier.height(UiTokens.gap))
-                }
-                UiGroup(header = if (choices.size > 10) null else "Model", footer = claudeFooter) {
-                    val short = if (allModels || query.isNotBlank() || shown.size <= MODELS_SHORT + 1) shown else shown.filterIndexed { i, m -> i < MODELS_SHORT || selected(m, usage?.modelId) }
-                    if (short.size < shown.size) row { UiActionRow("Show All ${shown.size} Models", icon = Icons.Rounded.ExpandMore) { allModels = true } }
-                    short.forEach { m ->
-                        val on = selected(m, usage?.modelId)
-                        row {
-                            UiRow(modelName(m.name), detail = m.note.ifBlank { null }, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
-                                if (!on) { mttyd.send("model", "model" to m.id); onDone() }
+                val claudeFooter = "Claude Code also saves the model as the default for new chats.".takeIf { claude && part == "model" }
+                val currentModel = choices.firstOrNull { selected(it, usage?.modelId) }?.let { modelName(it.name) } ?: usage?.model?.let(::modelName) ?: "Default"
+                UiGroup(footer = claudeFooter) {
+                    row {
+                        UiExpandRow("Model", currentModel, part == "model", { toggle("model") }, Icons.Rounded.AutoAwesome) {
+                            if (choices.size > 10) {
+                                Box(Modifier.padding(horizontal = UiTokens.margin, vertical = Space.xs)) {
+                                    UiTheme {
+                                        UiField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search models") }, singleLine = true)
+                                    }
+                                }
+                            }
+                            val short = if (allModels || query.isNotBlank() || shown.size <= MODELS_SHORT + 1) shown else shown.filterIndexed { i, m -> i < MODELS_SHORT || selected(m, usage?.modelId) }
+                            if (short.size < shown.size) UiActionRow("Show All ${shown.size} Models", icon = Icons.Rounded.ExpandMore) { allModels = true }
+                            short.forEach { m ->
+                                val on = selected(m, usage?.modelId)
+                                UiRow(modelName(m.name), detail = m.note.ifBlank { null }, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
+                                    if (!on) { mttyd.send("model", "model" to m.id); onDone() }
+                                }
                             }
                         }
                     }
                 }
             }
             if (hasEffort) {
-                Text(
-                    uiTitle(if (pi) "Thinking" else if (window == "opencode" || window == "codex") "Reasoning" else "Effort"),
-                    Modifier.padding(start = UiTokens.margin, top = UiTokens.gap, bottom = 8.dp), style = UiTokens.footnote, color = p.secondary,
-                )
-                UiSegmented(levels, effort, copy = false) { mttyd.send("effort", "level" to it) }
-                Spacer(Modifier.height(UiTokens.margin))
+                val effortTitle = if (pi) "Thinking" else if (window == "opencode" || window == "codex") "Reasoning" else "Effort"
+                val idx = levels.indexOf(effort).let { if (it < 0) 0 else it }
+                fun step(delta: Int) {
+                    val next = (idx + delta).coerceIn(0, levels.lastIndex)
+                    if (next != idx) mttyd.send("effort", "level" to levels[next])
+                }
+                UiGroup {
+                    row {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .pointerInput(levels, idx) {
+                                    var dx = 0f
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { dx = 0f },
+                                        onDragEnd = { if (dx > 36f) step(1) else if (dx < -36f) step(-1) },
+                                    ) { c, d -> c.consume(); dx += d }
+                                }
+                                .padding(horizontal = UiTokens.margin, vertical = Space.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(effortTitle, Modifier.weight(1f), style = UiTokens.body, color = p.label)
+                            UiIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Lower $effortTitle", { step(-1) }, enabled = idx > 0)
+                            Text(effort.replaceFirstChar { it.uppercase() }, style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.accentText, maxLines = 1)
+                            UiIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Higher $effortTitle", { step(1) }, enabled = idx < levels.lastIndex)
+                        }
+                    }
+                }
             }
             return@Column
         }

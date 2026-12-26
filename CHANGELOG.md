@@ -23,6 +23,7 @@ Fixed
 - Enabled left-edge swipe to open the side menu from Terminal.
 - Local Servers rows now show direct Open and single Start/Stop icon buttons instead of a Copy Address menu.
 - Slash command hints now appear as a clean vertical glass list instead of cramped horizontal pills.
+- Compact Agent/Model sheet: model list starts collapsed, effort is a single swipeable `< level >` stepper row, and the permission shield sits on the right side of the agent/model pill.
 
 ## 3.5.1
 

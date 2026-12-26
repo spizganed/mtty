@@ -219,7 +219,17 @@ internal fun UiComposer(
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
             UiAttachButton(pick, busy = state.uploading > 0) { if (commands.isNotEmpty()) UiMenuItem("Commands", Icons.Rounded.Code) { it(); draft = "/"; focusRequester.requestFocus() } }
-            // The permission mode of the chat: direct menu right on the shield button (no duplicate inside the model sheet).
+            // The model pill sits at the start of the free room, so a long model name ends in "…" only when the row is full.
+            Box(Modifier.weight(1f)) { androidx.compose.animation.AnimatedVisibility(
+                modelLabel != null,
+                enter = fadeIn(UiMotion.fade()) + scaleIn(UiMotion.settle(), initialScale = 0.9f), exit = fadeOut(UiMotion.fade()),
+            ) {
+                ModelAgentPill(
+                    harness = window, name = modelLabel.orEmpty(), effort = if (fresh != null) fresh.effort else usage?.effort,
+                    label = "Change agent, model or effort", maxWidth = Dp.Infinity, onClick = onOpenModel,
+                )
+            } }
+            // The permission mode shield sits on the right side of the agent/model pill and opens permissions directly.
             (if (fresh != null) fresh.mode else session?.mode)?.let { m -> PERMISSION_MODES.firstOrNull { it.first == m }?.second?.let { label ->
                 var modeMenu by remember { mutableStateOf(false) }
                 Box {
@@ -238,16 +248,6 @@ internal fun UiComposer(
                         }
                     }
                 }
-            } }
-            // The model pill sits at the start of the free room, so a long model name ends in "…" only when the row is full.
-            Box(Modifier.weight(1f)) { androidx.compose.animation.AnimatedVisibility(
-                modelLabel != null,
-                enter = fadeIn(UiMotion.fade()) + scaleIn(UiMotion.settle(), initialScale = 0.9f), exit = fadeOut(UiMotion.fade()),
-            ) {
-                ModelAgentPill(
-                    harness = window, name = modelLabel.orEmpty(), effort = if (fresh != null) fresh.effort else usage?.effort,
-                    label = "Change agent, model or effort", maxWidth = Dp.Infinity, onClick = onOpenModel,
-                )
             } }
             if (voiceOn) Box(
                 Modifier.pressScale().size(UiTokens.composerButton).clip(Corners.pill).clickable(role = Role.Button, enabled = fresh != null || session?.ready == true) {
