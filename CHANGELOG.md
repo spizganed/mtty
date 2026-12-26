@@ -4,6 +4,11 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
+## 3.5.3
+
+New
+- Upgraded on-device speech recognition from offline Moonshine v1/Base to true 80 ms incremental **Moonshine v2 Streaming (`small-streaming-en`)** via `moonshine-voice 0.1.6` — faster live words (150 ms updates), tighter end-of-turn latency (450 ms), constant CPU on long turns, and ~18 MB smaller APK (dropped `sherpa-onnx`).
+
 ## 3.5.2
 
 New

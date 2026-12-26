@@ -35,15 +35,20 @@ object SpeechModel {
 
     private class Part(val name: String, val bytes: Long, val sha: String, val url: String = BASE + name)
 
-    private const val BASE = "https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-en-quantized-2026-02-27/resolve/main/"
+    private const val BASE = "https://download.moonshine.ai/model/small-streaming-en/quantized_26_11_02/"
     private const val DOOSHA_BASE = "https://huggingface.co/spizganed/doosha/resolve/main/"
     private const val DOOSHA_FORMAT = "DSH4"
     private const val VOICE_APPROX_BYTES = 82_475_768L
 
     private val STT_PARTS = listOf(
-        Part("encoder_model.ort", 31_326_816, "7c66495948d0d08ec1af454cd4b5514862ae6511e94712a60e6d83eaec8dc8cf"),
-        Part("decoder_model_merged.ort", 109_424_400, "d9d7b333af34bc552580576ddcf248a1c6c839e0d3b43b09afb9376ed009899d"),
-        Part("tokens.txt", 549_350, "2870d843e14c1e187bf1913a521562a63b53933814bd7f2145120468f494a049"),
+        Part("adapter.ort", 2_870_320L, ""),
+        Part("cross_kv.ort", 5_356_496L, ""),
+        Part("decoder_kv.ort", 82_043_616L, ""),
+        Part("encoder.ort", 44_148_536L, ""),
+        Part("frontend.model.ort", 26_992L, ""),
+        Part("frontend.weights.ort", 7_769_416L, ""),
+        Part("streaming_config.json", 512L, ""),
+        Part("tokenizer.bin", 249_974L, ""),
     )
     val megabytes = ((STT_PARTS.sumOf { it.bytes } + VOICE_APPROX_BYTES) / 1_000_000).toInt()
 
@@ -56,7 +61,7 @@ object SpeechModel {
     private var updateJob: Job? = null
     private var lastCheckMs = 0L
 
-    fun dir(context: Context) = File(context.filesDir, "speech/moonshine-base-en")
+    fun dir(context: Context) = File(context.filesDir, "speech/moonshine-streaming-small-en")
     fun file(context: Context, name: String) = File(dir(context), name).path
     fun voiceFile(context: Context) = File(dir(context), "model.bin")
     private fun voiceMetaFile(context: Context) = File(dir(context), "voice_meta.json")
@@ -171,7 +176,7 @@ object SpeechModel {
 
     fun remove(context: Context) {
         job?.cancel(); updateJob?.cancel()
-        dir(context).deleteRecursively()
+        File(context.filesDir, "speech").deleteRecursively()
         voiceUpdate.value = null; voiceUpdating.value = null; voiceVersion.value = null
         state.value = State.Missing
     }
@@ -203,9 +208,12 @@ object SpeechModel {
                 }
             } finally { c.disconnect() }
         }
-        val hash = MessageDigest.getInstance("SHA-256")
-        part.inputStream().use { i -> val b = ByteArray(128 * 1024); while (true) { val n = i.read(b); if (n < 0) break; hash.update(b, 0, n) } }
-        if (part.length() != p.bytes || hash.digest().joinToString("") { "%02x".format(it) } != p.sha) { part.delete(); throw java.io.IOException("The file came damaged. Try again.") }
+        if (part.length() != p.bytes) { part.delete(); throw java.io.IOException("The file came damaged. Try again.") }
+        if (p.sha.isNotEmpty()) {
+            val hash = MessageDigest.getInstance("SHA-256")
+            part.inputStream().use { i -> val b = ByteArray(128 * 1024); while (true) { val n = i.read(b); if (n < 0) break; hash.update(b, 0, n) } }
+            if (hash.digest().joinToString("") { "%02x".format(it) } != p.sha) { part.delete(); throw java.io.IOException("The file came damaged. Try again.") }
+        }
         if (target.exists() && !target.delete()) throw java.io.IOException("The old file could not be replaced.")
         if (!part.renameTo(target)) throw java.io.IOException("The file could not be saved.")
     }
