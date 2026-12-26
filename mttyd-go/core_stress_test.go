@@ -1029,7 +1029,7 @@ func TestCoreGuard(t *testing.T) {
 			}
 		}
 	}
-	guarded := start(Msg{"guard": true})
+	guarded := start(Msg{"guard": true, "shell": "bash"}) // fish can drop what is typed while it starts
 	check(guarded, repo)
 	h.pty.WriteSession(guarded.Name, []byte("echo \"after=[$FR_GUARD]\"\r"))
 	coreWait(t, "the shell after it has no guard", func() bool { out, _ := h.pty.ScreenText(guarded.Name); return strings.Contains(out, "after=[]") })
