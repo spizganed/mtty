@@ -147,13 +147,12 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
 /**
  * The icon of a tool call (the tool kind, not its state). It moves only while the step runs ([running]): the hourglass turns over
  * and rests, every other icon breathes. The motion lives in the draw layer, so it composes nothing.
- * A plain command has no icon (the user asked).
+ * The terminal icon of a plain command stays still: the hammer at the end moves already (the user asked).
  */
 @Composable
 private fun ToolBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, p: UiTokens.Palette, running: Boolean = false) {
-    if (icon == UiIcons.Terminal) return
     val turns = icon == Icons.Rounded.HourglassTop
-    val clock = if (running && !Motion.reduced()) rememberMarkClock(true, if (turns) 2200 else 1100) else null
+    val clock = if (running && icon != UiIcons.Terminal && !Motion.reduced()) rememberMarkClock(true, if (turns) 2200 else 1100) else null
     val tint by androidx.compose.animation.animateColorAsState(if (running) p.accent else p.label, UiMotion.fade(), label = "toolBadgeTint")
     Box(
         Modifier.size(UiTokens.toolBadge).graphicsLayer {
