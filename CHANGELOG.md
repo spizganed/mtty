@@ -24,6 +24,10 @@ Fixed
 - Local Servers rows now show direct Open and single Start/Stop icon buttons instead of a Copy Address menu.
 - Slash command hints now appear as a clean vertical glass list instead of cramped horizontal pills.
 - Compact Agent/Model sheet: model list starts collapsed, effort is a single swipeable `< level >` stepper row, and the permission shield sits on the right side of the agent/model pill.
+- Accent colors now apply across the whole app (switches, Material primary controls, active bottom-bar tabs, and sidebar).
+- Bottom bar stays visible as a tab switcher across tabs and mirrors cleanly in the menu sidebar.
+- Separate Settings toggles for the Microphone dictation button and the Voice Mode button.
+- Waiting on background monitors/timers now shows "Waiting" with an hourglass instead of "Thinking" with the wave spinner, and transient mttyd reconnect hiccups wait longer before forcing a daemon restart.
 
 ## 3.5.1
 

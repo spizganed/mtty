@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
@@ -295,17 +296,23 @@ internal fun UiWorkingRow(
                     .semantics(mergeDescendants = true) {}, // TalkBack reads the words of the row: the retry reason too
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                WorkingMark(22.dp)
-                // Why the agent waits: a failed request that goes again, with its cause and the time to the next try. An agent
-                // that reports no retries (Antigravity, Cursor, Hermes, DeepSeek) still gets a cause while the phone is offline.
                 val online by (androidx.compose.ui.platform.LocalContext.current.applicationContext as App).network.online.collectAsState()
                 val why = working?.detail ?: if (!online) "No internet. The agent waits for the network." else null
+                val waiting = why == null && !showSubagents && items.asReversed()
+                    .takeWhile { it !is ChatItem.User || it.id.startsWith(PENDING) }
+                    .any { it is ChatItem.Tool && isMonitorTool(it) }
+                if (waiting) {
+                    Icon(Icons.Rounded.HourglassTop, "Waiting", Modifier.size(20.dp), tint = p.accent)
+                } else {
+                    WorkingMark(22.dp)
+                }
                 val statusKey = when {
                     why != null -> "why:$why"
                     showSubagents -> "sub:$workingSubagents"
+                    waiting -> "waiting"
                     else -> "thinking"
                 }
-                val now by rememberNow(statusKey == "thinking")
+                val now by rememberNow(statusKey == "thinking" || statusKey == "waiting")
                 val quiet = now - sign
                 androidx.compose.animation.Crossfade(statusKey, Modifier.weight(1f), animationSpec = UiMotion.fade(), label = "workingWhy") { key ->
                     when {
@@ -315,6 +322,7 @@ internal fun UiWorkingRow(
                             val label = if (n == 1) "1 helper works" else "$n helpers work"
                             ShimmerText(label, style = UiTokens.subhead, color = p.accent)
                         }
+                        key == "waiting" -> ShimmerText("Waiting", style = UiTokens.subhead, color = p.secondary)
                         quiet >= QUIET_S -> ShimmerText("Still working, last sign ${quiet / 60} min ago", style = UiTokens.subhead, color = p.secondary)
                         else -> ShimmerText("Thinking", style = UiTokens.subhead, color = p.secondary)
                     }

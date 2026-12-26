@@ -585,7 +585,7 @@ internal fun taskIcon(t: ChatItem.Tool) = when {
     serviceStep(t) != null -> if (serviceStep(t)?.second == "tailscale") UiIcons.Tunnel else UiIcons.Servers
     isTests(t) -> Icons.Rounded.Science
     isBuild(t) -> Icons.Rounded.Construction
-    t.name != "Monitor" && isMonitorTool(t) -> Icons.Rounded.HourglassTop // it waits
+    isMonitorTool(t) -> Icons.Rounded.HourglassTop // it waits
     else -> toolIcon(t.name)
 }
 

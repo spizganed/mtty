@@ -426,7 +426,7 @@ fun UiTheme(keepAccent: Boolean = false, content: @Composable () -> Unit) {
         surfaceContainerHigh = p.group, surfaceContainerHighest = p.group,
         // Apple keeps the accent for the one prominent action: the shared controls (switches, sliders, filled buttons) are neutral.
         // [keepAccent]: the terminal screen keeps the accent on its buttons, links and ring.
-        primary = if (keepAccent) p.accent else p.label, onPrimary = if (keepAccent) Color.Black else p.content, secondaryContainer = p.label.copy(alpha = 0.16f), onSecondaryContainer = p.label,
+        primary = p.accent, onPrimary = if (p.light) Color.White else Color.Black, secondaryContainer = p.accent.copy(alpha = 0.18f), onSecondaryContainer = p.accentText,
         outline = p.separator, outlineVariant = p.separator,
     ) }
     val t = MaterialTheme.typography
@@ -843,7 +843,7 @@ internal fun UiShell(
             var serversSubpage by remember { mutableStateOf(false) }
             LaunchedEffect(tab) { if (GLASS_TABS[tab].id != "servers") serversSubpage = false }
             val showBottomBar = AppTheme.bottomBar.value && !imeOpen && sessionNav != null &&
-                (shown == NEW_CHAT || isChat(shown) || (shown == null && tab != GLASS_SETTINGS_TAB && !(GLASS_TABS[tab].id == "servers" && serversSubpage)))
+                (shown == NEW_CHAT || isChat(shown) || shown == null)
             val bottomBarPad = if (showBottomBar) UI_BOTTOM_BAR_HEIGHT else 0.dp
             androidx.compose.animation.AnimatedContent(
                 shown, Modifier.fillMaxSize(),
@@ -943,14 +943,14 @@ internal fun UiBottomBar(active: String?, nav: SessionNav, onChats: () -> Unit, 
                 if (selected) UiTokens.SELECTED else 0f, UiMotion.fade(), label = "tabPill",
             )
             val tint by androidx.compose.animation.animateColorAsState(
-                if (selected) p.label else p.secondary, UiMotion.fade(), label = "tabTint",
+                if (selected) p.accentText else p.secondary, UiMotion.fade(), label = "tabTint",
             )
             Box(
                 Modifier
                     .size(UiTokens.tabPill, UiTokens.hit)
                     .pressScale(UiMotion.PRESS_PILL)
                     .clip(Corners.pill)
-                    .background(p.label.copy(alpha = pillAlpha))
+                    .background(p.accent.copy(alpha = pillAlpha))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,

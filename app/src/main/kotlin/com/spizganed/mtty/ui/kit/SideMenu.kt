@@ -455,7 +455,7 @@ private fun MenuTools(nav: SessionNav, page: String?, close: () -> Unit) {
             all.filter { it.id in pins }.forEach { t ->
                 UiIconButton(t.icon, t.label, { close(); t.go() }, tint = if (page == t.id) p.accent else null)
             }
-            if (!bar) UiIconButton(UiIcons.Settings, "Settings", { close(); if (page != "settings") nav.page("settings") }, tint = if (page == "settings") p.accent else null)
+            UiIconButton(UiIcons.Settings, "Settings", { close(); if (page != "settings") nav.page("settings") }, tint = if (page == "settings") p.accent else null)
             Box {
                 UiIconButton(Icons.Rounded.MoreHoriz, "More tools", { more = true })
                 UiDropdownMenu(more, { more = false }) {

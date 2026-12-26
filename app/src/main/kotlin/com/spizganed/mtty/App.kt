@@ -232,7 +232,7 @@ class App : Application() {
                     if (!died && waited % (if (waited < 300_000L) 10_000L else 60_000L) != 0L) continue
                     // A closed link (Exit in the notification) stays closed.
                     if (!mttyd.linkWanted || userland.installed.value == null || userland.running.value) continue
-                    if (waited >= 30_000 && waited % 30_000 == 0L) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { userland.stopMttyd() }
+                    if (waited >= 90_000 && waited % 90_000 == 0L) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { userland.stopMttyd() }
                     userland.startMttyd()?.let { mttyd.open(it) }
                 }
             }

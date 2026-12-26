@@ -257,7 +257,11 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
         }
         row {
             var mic by remember { mutableStateOf(prefs.getBoolean(LaunchPrefs.VOICE, true)) }
-            UiToggleRow("Voice buttons", "The microphone types what you say. The wave starts voice mode.", mic, icon = Icons.Rounded.Mic) { mic = it; prefs.edit().putBoolean(LaunchPrefs.VOICE, it).apply() }
+            UiToggleRow("Microphone button", "Dictate into the message box using the on-device speech model.", mic, icon = Icons.Rounded.Mic) { mic = it; prefs.edit().putBoolean(LaunchPrefs.VOICE, it).apply() }
+        }
+        row {
+            var vm by remember { mutableStateOf(prefs.getBoolean(LaunchPrefs.VOICE_MODE, true)) }
+            UiToggleRow("Voice mode button", "Hands-free spoken conversation with Doosha.", vm, icon = Icons.Rounded.GraphicEq) { vm = it; prefs.edit().putBoolean(LaunchPrefs.VOICE_MODE, it).apply() }
         }
         row {
             val sound = (context.applicationContext as App).sound

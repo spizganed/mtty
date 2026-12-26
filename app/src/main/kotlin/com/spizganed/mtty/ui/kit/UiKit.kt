@@ -401,7 +401,7 @@ fun UiSwitch(checked: Boolean, enabled: Boolean = true, interaction: MutableInte
     val pressed by src.collectIsPressedAsState()
     val at by animateFloatAsState(if (checked) 1f else 0f, UiMotion.settle(), label = "switch")
     val wide by animateFloatAsState(if (pressed) 1f else 0f, UiMotion.press(), label = "knob")
-    val track = androidx.compose.ui.graphics.lerp(p.label.copy(alpha = 0.16f), p.green, at)
+    val track = androidx.compose.ui.graphics.lerp(p.label.copy(alpha = 0.16f), p.accent, at)
     Box(
         Modifier.size(UiTokens.switchWidth, UiTokens.switchHeight).alpha(if (enabled) 1f else 0.4f).clip(CircleShape).background(track)
             .let { m -> if (onChange != null) m.toggleable(checked, src, null, enabled, Role.Switch) { onChange(it) } else m },

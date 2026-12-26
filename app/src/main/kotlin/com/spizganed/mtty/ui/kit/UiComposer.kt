@@ -122,7 +122,9 @@ internal fun UiComposer(
     val pick = rememberAttachPicker(mttyd, uploadTo(state.name)) { state.uploading = maxOf(0, state.uploading + it) }
     // Voice input (Settings, Look): a microphone button in the box. Dictation with no dialog: the words go into the box while
     // the user speaks, after the text already there.
-    val voiceOn = rememberPref(remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, LaunchPrefs.VOICE) { it.getBoolean(LaunchPrefs.VOICE, true) }
+    val composerPrefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
+    val micOn = rememberPref(composerPrefs, LaunchPrefs.VOICE) { it.getBoolean(LaunchPrefs.VOICE, true) }
+    val voiceModeOn = rememberPref(composerPrefs, LaunchPrefs.VOICE_MODE) { it.getBoolean(LaunchPrefs.VOICE_MODE, true) }
     val listening by dictation.listening.collectAsState()
     val voiceLevel by dictation.level.collectAsState()
     fun listen() {
@@ -249,7 +251,7 @@ internal fun UiComposer(
                     }
                 }
             } }
-            if (voiceOn) Box(
+            if (micOn) Box(
                 Modifier.pressScale().size(UiTokens.composerButton).clip(Corners.pill).clickable(role = Role.Button, enabled = fresh != null || session?.ready == true) {
                     when {
                         listening -> dictation.stop()
@@ -265,7 +267,7 @@ internal fun UiComposer(
                 if (listening) Box(Modifier.size(UiTokens.composerButton).graphicsLayer { scaleX = pulse; scaleY = pulse; alpha = if (pulse > 0f) 1f else 0f }.clip(CircleShape).background(p.accent.copy(alpha = 0.25f)))
                 Icon(Icons.Rounded.Mic, null, Modifier.size(20.dp), tint = if (listening) p.accent else p.secondary)
             }
-            if (voiceOn && onVoice != null) AnimatedVisibility(
+            if (voiceModeOn && onVoice != null) AnimatedVisibility(
                 draft.isBlank() && attachments.isEmpty(),
                 enter = scaleIn(UiMotion.settle(), initialScale = 0.6f) + fadeIn(UiMotion.fade()) + androidx.compose.animation.expandHorizontally(UiMotion.settle()),
                 exit = scaleOut(UiMotion.fade(), targetScale = 0.6f) + fadeOut(UiMotion.fade()) + androidx.compose.animation.shrinkHorizontally(UiMotion.settle()),

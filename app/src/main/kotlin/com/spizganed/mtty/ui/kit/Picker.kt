@@ -189,6 +189,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         private const val SHELL = "launch.shell"
         /** The microphone button of the message box (Settings, Appearance; on by default). The Glass chat reads it from the prefs. */
         const val VOICE = "voice"
+        const val VOICE_MODE = "voice_mode"
         private const val LAST_PROJECT = "last.project"
         private const val LAST_HARNESS = "last.harness"
         private const val LAST_MODEL = "last.model"
