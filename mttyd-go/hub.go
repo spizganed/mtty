@@ -387,6 +387,9 @@ type Hub struct {
 	token     string
 
 	cids      sentCids
+	queue     msgQueue
+	titles    titleMaker
+	slash     slashProbe
 	missed    missedAlerts
 	open      openState
 	dlgScans  sync.Map   // session -> *delegateScan
@@ -484,12 +487,12 @@ func NewHub() (*Hub, error) {
 		idle:      make(chan struct{}, 1),
 	}
 	h.cids.load(cfgDir)
+	h.queue.load(h)
 	h.pty = NewPTYManager(h)
 	h.chat = NewChatManager(h)
 	h.web = NewWebServer(h)
 	h.pty.adoptHosted()
 	h.BroadcastSessions() // the busy state for the first link
-	h.pruneQueueOnStartup()
 	return h, nil
 }
 
@@ -580,6 +583,7 @@ func (h *Hub) Broadcast(v any) {
 
 // BroadcastSessions tells every link the sessions, the `wake` mark when it changed, and each link the state of its session.
 func (h *Hub) BroadcastSessions() {
+	defer h.queue.kick() // a queued message can go in now
 	h.tellMu.Lock()
 	defer h.tellMu.Unlock()
 	p := h.SessionsPayload()
@@ -837,6 +841,9 @@ func (h *Hub) readLoop(c *Client) {
 		h.Dispatch(c, m)
 		if s := m.Str("session"); t == "follow" || t == "attach" {
 			h.setSession(c, s)
+			if s != "" {
+				h.queue.tell(s, c)
+			}
 		}
 	}
 }
@@ -911,6 +918,7 @@ func (h *Hub) start(ctx context.Context) {
 	h.spawn("processes", func() { h.watchProcs(ctx) })
 	h.spawn("projects", func() { h.watchProjects(ctx) })
 	h.spawn("open sessions", func() { h.runOpen(ctx) })
+	h.spawn("queue", func() { h.queue.loop(ctx) })
 	h.spawn("plan limits", func() { h.pollPlans(ctx) })
 	h.spawn("schedules", func() { h.ssRunTicker(ctx) })
 	h.spawn("tmp clean", func() { h.runTmpCleaner(ctx) })

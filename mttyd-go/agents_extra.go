@@ -160,38 +160,6 @@ func (h *Hub) agentNotesPath() string {
 	return filepath.Join(h.configDir, "agent-notes.md")
 }
 
-func (h *Hub) commandsForHarness(harness string) []Msg {
-	kind := harness
-	if strings.HasPrefix(kind, "claude_") {
-		kind = "claude"
-	}
-	switch kind {
-	case "claude":
-		return []Msg{
-			{"name": "help", "description": "Show available commands"},
-			{"name": "clear", "description": "Start a new conversation"},
-			{"name": "compact", "description": "Summarize conversation to free context"},
-			{"name": "model", "description": "Show or change the model"},
-			{"name": "effort", "description": "Set thinking effort level"},
-			{"name": "status", "description": "Show session status"},
-		}
-	case "pi", "pimono":
-		out := make([]Msg, 0, len(piSlashCmds))
-		for _, c := range piSlashCmds {
-			out = append(out, Msg{"name": c[0], "description": c[1]})
-		}
-		return out
-	case "antigravity", "hermes", "cursor", "grok", "deepseek", "opencode", "codex":
-		out := make([]Msg, 0, len(acpSlashCmds))
-		for _, c := range acpSlashCmds {
-			out = append(out, Msg{"name": c[0], "description": c[1]})
-		}
-		return out
-	default:
-		return []Msg{}
-	}
-}
-
 // switchAccount runs the same chat on another Claude Code account: its transcript goes to that account, and the session
 // starts again there.
 func (h *Hub) switchAccount(name, to string) error {
@@ -428,13 +396,7 @@ func (h *Hub) handleBridgesAgentsMsg(c *Client, t string, m Msg) bool {
 		return true
 
 	case "commands":
-		harness := strings.TrimSpace(m.Str("harness"))
-		if harness == "" {
-			if s := h.sessionByName(target); s != nil {
-				harness = s.Window
-			}
-		}
-		_ = c.SendJSON(Msg{"t": "commands", "list": h.commandsForHarness(harness)})
+		_ = c.SendJSON(Msg{"t": "commands", "list": h.slashCommands(strings.TrimSpace(m.Str("harness")), target)})
 		return true
 
 	case "shell-commands":

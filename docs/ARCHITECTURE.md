@@ -78,7 +78,7 @@ The app shows the bubble at once and sends `send` with a `cid` (`Mttyd.sendMessa
 - **The answer:** mttyd answers `sent` (the message is in the window or a queue) or `send-failed` with the cause. The app also fails a message when the link is down or no answer comes in 20 s. A failed bubble is red with the cause, and a tap sends the same `cid` again: mttyd types a `cid` only once. The transcript line replaces the bubble.
 - **The queue and the bubbles:** a queue item keeps the `cid` of its message, so the app ties a bubble to its queue item by id, never by text. A queued message of another window (no bubble here) gets its own bubble until it leaves the queue.
 - **Claude Code, busy:** in chat only, the text goes in at once (`claude -p`). Terminal windows are plain terminals: keys go directly to the PTY.
-- **Other chat-only harnesses:** the bridge takes the message. pi and Oh My Pi steer a running turn with it. The ACP bridge holds it until the turn ends, except for Antigravity, which steers mid-turn (`Steer` in `acpPresets`). After a Stop it waits for the end of the stopped turn.
+- **Other chat-only harnesses:** Antigravity takes a message into its turn (`Steer` in `acpPresets`). For the rest `queue.go` holds it (`queue.json`) until the turn ends and no permission card, sign-in or usage limit is open. After a limit the queue goes on behind the message that goes again, or with the next message of the user. A message that was in the write when mttyd stopped comes back as failed: only the user sends it again. After a Stop it waits for the end of the stopped turn.
 
 ### The chat
 
@@ -207,7 +207,7 @@ No terminal screen, only a chat. Each agent runs `claude -p` or a protocol bridg
 - Bridges for agents with their own store write only notes to `~/.local/share/mtty/<agent>-chat/<id>.jsonl`: replies to bridge slash commands and alias lines for Claude skills. The reader merges them by time (`mergeByTime`).
 - The stream gives the live state: busy, live text, permission requests, and usage.
 - ACP agents without a store (`cursor`, `grok`, `deepseek`) keep the bridge transcript. A resume with no transcript writes the `session/load` replay into it (`writeReplayLocked`).
-- Antigravity keeps the bridge transcript in chat-only mode; the chat list also reads `conversation_summaries.db`. A resume from a terminal session replays the conversation into the bridge transcript (`MTTY_AGY_REPLAY`).
+- Antigravity keeps the bridge transcript in chat-only mode; the chat list also reads `conversation_summaries.db`. A chat only resume after the terminal worked on the chat (the transcript of agy is newer) adds the turns that the bridge transcript misses, from the `session/load` replay (`agyWentOn` in `acp_agy.go`).
 
 **Claude Code.** `new` with `headless: true` starts `claude -p --input-format stream-json --output-format stream-json --include-partial-messages --permission-prompt-tool stdio` in a window with no screen.
 - The shell makes a pipe `<status file>.in` (opened with `<>`, so Claude Code starts with the chat) and redirects stdout to `<status file>.stream`. A new run keeps the previous stream and stderr as `.stream.prev` and `.err.prev`. mttyd writes the pipe write-only, keeping writes in order without blocking.

@@ -21,11 +21,14 @@ import (
 // writes a message to the files of the chat (<brain>/<chat>/.system_generated), so the bridge looks there while one is open.
 // It starts no turn for that: a turn of its own would spend quota.
 
-const agyPoll = 3 * time.Second
+const (
+	agyPoll = 3 * time.Second
+	agyLag  = 10 * time.Second // agy writes the end of a turn a moment after the bridge does
+)
 
 var (
 	reAgyID    = regexp.MustCompile(`^[0-9A-Za-z_-]{1,100}$`)
-	reBgTask   = regexp.MustCompile(`running as a background task with task id: (\S+)`)
+	reBgTask   = regexp.MustCompile(`(?m)^Tool is running as a background task with task id: (\S+)`)
 	reBgLog    = regexp.MustCompile(`Task logs are available at: file://(\S+)`)
 	reAgyIdle  = regexp.MustCompile(`^Subagent ([A-Za-z0-9_-]+) has gone idle\.(?: This was the subagent's most recent response: ((?s:.*)))?`)
 	reAgyEnd   = regexp.MustCompile(`^Task id "([^"]+)" (finished|was canceled) with result:\n?(?:Command exited with code ([0-9]+)\.)?`)
@@ -341,6 +344,15 @@ func (b *acpBridge) reopenAgy() {
 		}
 	}
 	b.watchAgyLocked()
+}
+
+// agyWentOn: the terminal of agy worked on the chat after our transcript of it, at the time of its last change.
+func (b *acpBridge) agyWentOn(chat string, at time.Time) bool {
+	if b.preset.Key != "antigravity" || !reAgyID.MatchString(chat) {
+		return false
+	}
+	fi, err := os.Stat(agyLog(b.home, chat))
+	return err == nil && fi.ModTime().Sub(at) > agyLag
 }
 
 // ---- the files of agy ----

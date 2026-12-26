@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -134,34 +135,6 @@ func (h *Hub) projectOf(dir string) any {
 	return nil
 }
 
-func (h *Hub) pruneQueueOnStartup() {
-	qPath := filepath.Join(h.configDir, "queue.json")
-	data, err := os.ReadFile(qPath)
-	if err != nil {
-		return
-	}
-	var q map[string]json.RawMessage
-	if err := json.Unmarshal(data, &q); err != nil || len(q) == 0 {
-		return
-	}
-	h.mu.RLock()
-	changed := false
-	for name := range q {
-		if _, ok := h.sessions[name]; !ok {
-			delete(q, name)
-			changed = true
-		}
-	}
-	h.mu.RUnlock()
-	if !changed {
-		return
-	}
-	out, err := json.Marshal(q)
-	if err == nil {
-		_ = writeAtomicFile(qPath, out, 0o600)
-	}
-}
-
 func (h *Hub) handleSessionMsg(c *Client, t string, m Msg) bool {
 	switch t {
 	case "list":
@@ -262,19 +235,23 @@ func (h *Hub) handleSend(c *Client, m Msg) {
 		c.mu.Unlock()
 	}
 	reply := Msg{"session": name}
-	text := ""
-	send := func() string {
+	text, queued := "", false
+	send := func() (why string) {
 		h.chat.userSends(name)
-		return h.sendMessage(name, m)
+		queued, why = h.userMessage(name, m)
+		return why
 	}
 	if cid := m["cid"]; isTruthy(cid) {
 		reply["cid"] = cid
-		text = h.cids.once(jstr(cid), send)
+		id := jstr(cid)
+		h.cids.again(id, func() bool { return h.queue.has(name, id, true) })
+		text = h.cids.once(id, send)
+		queued = queued || h.queue.has(name, id, false) // a repeated one
 	} else {
 		text = send()
 	}
 	if text == "" {
-		reply["t"], reply["queued"] = "sent", false
+		reply["t"], reply["queued"] = "sent", queued
 		_ = c.SendJSON(reply)
 		return
 	}
@@ -286,8 +263,11 @@ func (h *Hub) handleSend(c *Client, m Msg) {
 	_ = c.SendJSON(reply)
 }
 
-// sendMessage gives a message of the app to the session name. It returns the error for the user, or "".
-func (h *Hub) sendMessage(name string, m Msg) string {
+// sendMessage gives a message to the session name now, also when its agent works. It returns the error for the user, or "".
+func (h *Hub) sendMessage(name string, m Msg) string { return h.sendAs(name, m, "") }
+
+// sendAs is sendMessage with a uuid for Claude Code, which names the message in its queue.
+func (h *Hub) sendAs(name string, m Msg, uuid string) string {
 	if h.sessionByName(name) == nil {
 		return "can't find session: " + name
 	}
@@ -300,6 +280,9 @@ func (h *Hub) sendMessage(name string, m Msg) string {
 	}
 	text, noted := m.Str("text"), func() {}
 	files, _ := m["files"].([]any)
+	if why := goneFile(files); why != "" {
+		return why
+	}
 	if s.Headless && s.Window != "shell" {
 		if strings.TrimSpace(text) == "" && len(files) == 0 {
 			return ""
@@ -312,7 +295,7 @@ func (h *Hub) sendMessage(name string, m Msg) string {
 		h.chat.userCids.sent(name, jstr(m["cid"]), text, time.Now().UnixMilli())
 		text, noted = h.withRewindNote(name, text)
 	}
-	if !h.sendText(s, text, m["files"]) {
+	if !h.sendTextAs(s, text, m["files"], uuid) {
 		h.chat.userCids.cancel(name, jstr(m["cid"]))
 		return "The program in this window does not read its input."
 	}
@@ -323,6 +306,10 @@ func (h *Hub) sendMessage(name string, m Msg) string {
 // sendText gives a text to the program of a session: a message to a chat-only agent, a paste and a Return to an agent in a
 // terminal, and the line as typed to a shell.
 func (h *Hub) sendText(s *SessionInfo, text string, files any) bool {
+	return h.sendTextAs(s, text, files, "")
+}
+
+func (h *Hub) sendTextAs(s *SessionInfo, text string, files any, uuid string) bool {
 	ps := h.pty.get(s.Name)
 	switch {
 	case ps == nil || h.outsideMark(s) != nil: // nobody reads there
@@ -332,9 +319,14 @@ func (h *Hub) sendText(s *SessionInfo, text string, files any) bool {
 	case !s.Headless:
 		return h.pty.paste(ps, withFiles(text, files))
 	}
+	line, forget := h.agentInput(s, text, files)
+	if uuid != "" {
+		line = append([]byte(`{"uuid":"`+uuid+`",`), line[1:]...)
+	}
 	undo := h.pty.markSent(ps) // before the write: a fast agent can end its turn at once
-	if !h.pty.WriteSession(s.Name, sessionInput(s, text, files)) {
+	if !h.pty.WriteSession(s.Name, line) {
 		undo()
+		forget()
 		return false
 	}
 	return true
@@ -390,6 +382,39 @@ func sessionInput(s *SessionInfo, text string, files any) []byte {
 	}
 	b, _ := encodeJSON(Msg{"type": "user", "message": Msg{"role": "user", "content": text}})
 	return append(b, '\n')
+}
+
+// picInline is the most bytes of pictures in one message to Claude Code. In base64 they must fit into the input queue
+// (ptyInputMax) with the text. Claude Code reads a picture over it from its file.
+const picInline = 5 << 19
+
+// agentInput is sessionInput for a chat-only program, with the pictures as image blocks: the bytes for Claude Code, the path of
+// the kept copy for the bridges. forget: the message did not go in.
+func (h *Hub) agentInput(s *SessionInfo, text string, files any) (line []byte, forget func()) {
+	pics, rest, forget := h.keepPictures(s, text, files)
+	content, room, claude := []any{}, picInline, h.isClaude(s.Window)
+	for _, p := range pics {
+		mime, _ := ceImageMime(filepath.Ext(p.copy))
+		source := Msg{"type": "path", "path": p.copy, "media_type": mime}
+		if claude {
+			b, _, err := readPicture(p.copy, 0)
+			if err != nil || len(b) > room || mime == "image/bmp" { // the API refuses a BMP, and each later turn with it
+				rest = append(rest, p.file)
+				continue
+			}
+			room -= len(b)
+			source = Msg{"type": "base64", "media_type": mime, "data": base64.StdEncoding.EncodeToString(b)}
+		}
+		content = append(content, Msg{"type": "image", "source": source})
+	}
+	if text = withFiles(text, rest); len(content) == 0 {
+		return sessionInput(s, text, nil), forget
+	}
+	if strings.TrimSpace(text) != "" {
+		content = append(content, Msg{"type": "text", "text": text})
+	}
+	b, _ := encodeJSON(Msg{"type": "user", "message": Msg{"role": "user", "content": content}})
+	return append(b, '\n'), forget
 }
 
 type newOpts struct {
@@ -589,6 +614,9 @@ func (h *Hub) startSession(m Msg, replaces string) (string, error) {
 
 	text := ssHead(m.Str("text"), 200_000)
 	files, _ := m["files"].([]any)
+	if why := goneFile(files); why != "" {
+		return "", errors.New(why)
+	}
 	want := SessionInfo{Name: cmp.Or(replaces, sessionBaseName(strings.TrimSpace(m.Str("name")), cwd)), Path: cwd, Window: harness, Headless: o.headless, Ready: true, Resume: o.resume}
 	if o.headless && o.resume != "" { // the chat is there before its program says so: Claude Code tells its id with the first turn
 		want.JSONLFile = h.transcriptPath(harness, cwd, o.resume)
@@ -597,7 +625,7 @@ func (h *Hub) startSession(m Msg, replaces string) (string, error) {
 	info, open := h.reserveChat(want, o.resume, replaces)
 	if open {
 		if strings.TrimSpace(text) != "" || len(files) > 0 {
-			if why := h.sendMessage(info.Name, m); why != "" {
+			if _, why := h.userMessage(info.Name, m); why != "" {
 				return "", errors.New(why)
 			}
 		}
@@ -656,11 +684,14 @@ func (h *Hub) startSession(m Msg, replaces string) (string, error) {
 	if _, _, ok := slashOf(text); ok && o.headless && len(files) == 0 {
 		text, slash = "", text
 	}
+	forget := func() {}
 	switch {
 	case strings.TrimSpace(text) == "" && len(files) == 0:
 		text = ""
 	case o.headless:
-		text = string(sessionInput(info, text, files))
+		var line []byte
+		line, forget = h.agentInput(info, text, files)
+		text = string(line)
 	default:
 		text = withFiles(text, files)
 	}
@@ -678,6 +709,7 @@ func (h *Hub) startSession(m Msg, replaces string) (string, error) {
 		err = h.pty.StartPTY(info, cmd, m.Int("cols"), m.Int("rows"), text)
 	}
 	if err != nil {
+		forget()
 		return fail(err)
 	}
 	if slash != "" {
@@ -1140,6 +1172,7 @@ func (h *Hub) killSession(name string) {
 		h.chat.outside.closed("", ps.cmd.Process.Pid)
 	}
 	h.pty.Kill(name)
+	h.queue.drop(name)
 	_ = h.chat.keep(func(st *stateMaps) { st.dropSessions(func(s string) bool { return s == name }) })
 	h.chat.userCids.forget(name)
 	h.mu.Lock()

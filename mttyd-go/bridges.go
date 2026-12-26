@@ -45,6 +45,8 @@ type acpPreset struct {
 	// PlanOption: the category of the config option that holds plan mode.
 	PlanOption string
 	SignIn     string
+	// List: History asks the agent for its chats (acp_lists.go).
+	List bool
 }
 
 var acpPresets = []acpPreset{
@@ -77,6 +79,7 @@ var acpPresets = []acpPreset{
 		Args:     []string{"acp"},
 		EnvFiles: []string{"omp", "opencode"},
 		Store:    "bridge",
+		List:     true,
 	},
 	{
 		Key:      "grok",
@@ -86,6 +89,7 @@ var acpPresets = []acpPreset{
 		Args:     []string{"agent", "stdio"},
 		EnvFiles: []string{"omp", "opencode"},
 		Store:    "bridge",
+		List:     true,
 	},
 	{
 		Key:      "deepseek",
@@ -96,6 +100,7 @@ var acpPresets = []acpPreset{
 		EnvFiles: []string{"omp", "opencode"},
 		Env:      [][2]string{{"DSH_PERMISSION_MODE", "danger-full-access"}},
 		Store:    "bridge",
+		List:     true,
 		SignIn:   "DeepSeek Harness has no key. Put DEEPSEEK_API_KEY in ~/.dsh/.env, or a provider in ~/.dsh/cordis.patch.yml.",
 	},
 	{
@@ -835,6 +840,9 @@ func acpToolOf(call map[string]any) acpTool {
 	case isAgyTool(call, "search_web"), kind == "search" && jstr(raw["query"]) != "" && strings.Contains(strings.ToLower(title), "web"):
 		return acpTool{"WebSearch", map[string]any{"query": raw["query"]}}
 	}
+	if t, ok := agyTool(call, raw); ok {
+		return t
+	}
 	// DeepSeek Harness sends the kind "other" and the tool name as the title.
 	if name := acpTitleTools[strings.ToLower(title)]; name != "" && (kind == "" || kind == "other") {
 		in := maps.Clone(raw)
@@ -860,6 +868,12 @@ func acpToolOf(call map[string]any) acpTool {
 		in := map[string]any{"command": command}
 		if s := jstr(raw["toolSummary"]); s != "" {
 			in["description"] = s
+		}
+		if agyBackground(call) != "" {
+			in["run_in_background"] = true
+		}
+		if s, _ := ceAsFloat(raw["NotificationTimeoutSeconds"]); s > 0 {
+			in["timeout"] = int64(s * 1000)
 		}
 		return acpTool{"Bash", in}
 	case kind == "edit" || hasDiff:
@@ -940,20 +954,16 @@ func isPlanToggle(call map[string]any) bool {
 }
 
 func acpResultText(call map[string]any) string {
+	if s := agyResult(call); s != "" {
+		return s
+	}
 	if s, ok := mapOf(call["rawOutput"])["output"].(string); ok {
 		return strings.TrimSpace(reExitFrame.ReplaceAllString(s, ""))
 	}
-	var text strings.Builder
-	for _, x := range listOf(call["content"]) {
-		c := mapOf(x)
-		if c["type"] == "diff" {
-			return "Applied"
-		}
-		if inner := mapOf(c["content"]); c["type"] == "content" && inner["type"] == "text" {
-			text.WriteString(jstr(inner["text"]))
-		}
+	if slices.ContainsFunc(listOf(call["content"]), func(x any) bool { return mapOf(x)["type"] == "diff" }) {
+		return "Applied"
 	}
-	if s := strings.TrimSpace(text.String()); s != "" {
+	if s := strings.TrimSpace(acpOutput(call)); s != "" {
 		return s
 	}
 	if call["status"] == "failed" {
@@ -1234,7 +1244,7 @@ func (s *acpSelect) effortIndex(level string) int {
 		return i
 	}
 	switch level {
-	case "xhigh", "max":
+	case "xhigh", "max", "ultra":
 		return len(s.ids) - 1
 	case "off", "minimal":
 		return 0
@@ -1250,6 +1260,45 @@ func splitModelEffort(id string, models *acpSelect) (string, string) {
 		}
 	}
 	return id, ""
+}
+
+// modelEfforts gives the levels of each model of models, from a flat list (r.models) that names a model once for each of its
+// levels. A model with no such name has no level (Orchestrator). nil: the list does not tell.
+func modelEfforts(r map[string]any, models *acpSelect) map[string][]string {
+	flat := map[string]bool{}
+	for _, x := range listOf(mapOf(r["models"])["availableModels"]) {
+		flat[jstr(mapOf(x)["modelId"])] = true
+	}
+	out, found := map[string][]string{}, false
+	for _, id := range models.ids {
+		out[id] = []string{}
+		for _, level := range []string{"low", "medium", "high", "xhigh", "max"} {
+			if models.config != "" && flat[id+"-"+level] {
+				out[id], found = append(out[id], level), true
+			}
+		}
+	}
+	if !found {
+		return nil
+	}
+	return out
+}
+
+// httpPhone gives the phone tools over HTTP to an agent that takes it: that needs no process, and Android allows few.
+func httpPhone(servers []any, env map[string]string, home string) []any {
+	token, _ := os.ReadFile(filepath.Join(home, ".config", "mtty", "token"))
+	session := env["MTTY_SESSION"]
+	if len(bytes.TrimSpace(token)) == 0 || session == "" {
+		return servers
+	}
+	out := slices.Clone(servers)
+	for i, s := range out {
+		if mapOf(s)["name"] == "phone" {
+			out[i] = map[string]any{"type": "http", "name": "phone", "url": "http://127.0.0.1:" + cmp.Or(env["MTTY_PORT"], "8767") + "/mcp", "headers": []any{
+				map[string]any{"name": "X-Mtty-Token", "value": string(bytes.TrimSpace(token))}, map[string]any{"name": "X-Mtty-Session", "value": session}}}
+		}
+	}
+	return out
 }
 
 const acpEmbedMax = 256 * 1024
@@ -1277,21 +1326,14 @@ func acpPromptOf(content any, caps map[string]any) []any {
 			if err != nil || !fi.Mode().IsRegular() {
 				continue
 			}
-			if mime, ok := ceImageMime(filepath.Ext(m[1])); ok {
-				if data, err := os.ReadFile(m[1]); err == nil && isTruthy(caps["image"]) && len(data) <= ceMaxImage {
-					out = append(out, map[string]any{"type": "image", "mimeType": mime, "data": base64.StdEncoding.EncodeToString(data)})
-				} else {
-					link(m[1], mime)
-				}
-				continue
-			}
-			if isTruthy(caps["embeddedContext"]) && fi.Size() <= acpEmbedMax {
+			mime, pic := ceImageMime(filepath.Ext(m[1])) // one that the user attached is an image block
+			if !pic && isTruthy(caps["embeddedContext"]) && fi.Size() <= acpEmbedMax {
 				if data, err := os.ReadFile(m[1]); err == nil && bytes.IndexByte(data, 0) < 0 {
 					out = append(out, map[string]any{"type": "resource", "resource": map[string]any{"uri": fileURI(m[1]), "mimeType": "text/plain", "text": strings.ToValidUTF8(string(data), "\uFFFD")}})
 					continue
 				}
 			}
-			link(m[1], "")
+			link(m[1], mime)
 		}
 	}
 	if s, ok := content.(string); ok {
@@ -1308,10 +1350,8 @@ func acpPromptOf(content any, caps map[string]any) []any {
 		}
 		src := mapOf(b["source"])
 		mime := cmp.Or(jstr(src["media_type"]), "image/png")
-		if isTruthy(caps["image"]) {
-			for _, img := range extractImages([]any{b}) {
-				out = append(out, img)
-			}
+		if img := extractImages([]any{b}); len(img) > 0 && isTruthy(caps["image"]) {
+			out = append(out, img[0])
 		} else if p := jstr(src["path"]); src["type"] == "path" && p != "" {
 			link(p, mime)
 		}
@@ -1476,6 +1516,23 @@ type acpBridge struct {
 	quiet       map[string]bool
 	planID      string
 	idleTimer   *time.Timer
+	lastAt      float64             // the time of the newest call (ms)
+	efforts     map[string][]string // the levels of each model; nil: those of effortOpt
+
+	termEnv    map[string]string // for the commands of the agent
+	terms      []*acpTerm
+	termSeq    int
+	termStarts sync.WaitGroup
+	termGroups map[int]bool // the process groups that live. true: the command ended, and left something in the background
+	liveTools  map[string]bool
+	stops      int
+
+	tasks    []agyTask       // open background tasks and timers of Antigravity
+	subs     map[string]bool // the calls whose subagent works on
+	watching bool
+
+	done  chan struct{} // closed at the end of the bridge
+	ended bool
 }
 
 func (b *acpBridge) emit(v map[string]any) { _, _ = b.out.Write(streamLine(v)) }
@@ -1704,16 +1761,8 @@ func (b *acpBridge) onUpdateLocked(u map[string]any) {
 		b.emitEvent(map[string]any{"type": "content_block_delta", "delta": map[string]any{"type": "thinking_delta", "thinking": text}})
 	case "tool_call", "tool_call_update":
 		b.onToolLocked(u)
-	case "plan": // one checklist card for each turn: a later one updates it in place
-		b.flushLocked()
-		first := b.planID == ""
-		if first {
-			b.planID = "plan-" + bridgeUUID()
-		}
-		b.assistantLocked(map[string]any{"type": "tool_use", "id": b.planID, "name": "TodoWrite", "input": map[string]any{"todos": planTodos(u["entries"])}})
-		if first {
-			b.toolResultLocked(b.planID, "Plan updated", false)
-		}
+	case "plan":
+		b.planLocked(u["entries"])
 	case "available_commands_update":
 		hints := []any{}
 		for _, x := range listOf(u["availableCommands"]) {
@@ -1771,6 +1820,19 @@ func (b *acpBridge) onUpdateLocked(u map[string]any) {
 	}
 }
 
+// planLocked shows the checklist: one card for each turn, and a later one updates it in place.
+func (b *acpBridge) planLocked(entries any) {
+	b.flushLocked()
+	first := b.planID == ""
+	if first {
+		b.planID = "plan-" + bridgeUUID()
+	}
+	b.assistantLocked(map[string]any{"type": "tool_use", "id": b.planID, "name": "TodoWrite", "input": map[string]any{"todos": planTodos(entries)}})
+	if first {
+		b.toolResultLocked(b.planID, "Plan updated", false)
+	}
+}
+
 func (b *acpBridge) onToolLocked(u map[string]any) {
 	id := jstr(u["toolCallId"])
 	if id == "" || b.quiet[id] {
@@ -1778,6 +1840,20 @@ func (b *acpBridge) onToolLocked(u map[string]any) {
 	}
 	prev := b.tools[id]
 	call := acpMerge(prev, u)
+	if prev["at"] == nil { // a timer counts from the first event, and it is the order of the calls
+		b.lastAt = max(float64(time.Now().UnixMilli()), b.lastAt+1)
+		call["at"] = b.lastAt
+	}
+	if steps := agySteps(call); steps != nil {
+		b.quiet[id] = true
+		if prev != nil { // it came first without its steps
+			b.endToolLocked(id)
+			b.toolResultLocked(id, "", false)
+			delete(b.tools, id)
+		}
+		b.planLocked(steps)
+		return
+	}
 	if isPlanToggle(call) {
 		b.quiet[id] = true
 		delete(b.tools, id)
@@ -1794,12 +1870,21 @@ func (b *acpBridge) onToolLocked(u map[string]any) {
 		b.emit(map[string]any{"type": "system", "subtype": "tool_started", "tool_use_id": id})
 	}
 	b.tools[id] = call
+	b.showsTermsLocked(id, u)
 	b.noteAskLocked(id, call)
 	// The output can come after the status: a new text writes the result again.
 	ended := acpDone(call) && (!acpDone(prev) || acpResultText(call) != acpResultText(prev))
 	if ended {
-		b.emit(map[string]any{"type": "system", "subtype": "tool_ended", "tool_use_id": id})
-		b.toolResultLocked(id, acpResultText(call), call["status"] == "failed")
+		failed := call["status"] == "failed"
+		text := cmp.Or(acpResultText(call), b.termTextLocked(call))
+		if isAgyTool(call, "invoke_subagent") && !failed { // in the words of Claude Code: the tab stays open
+			text = "Async agent launched: " + jstr(t.input["description"])
+		}
+		b.endToolLocked(id)
+		if !failed {
+			b.agyLeftLocked(id, call, !acpDone(prev))
+		}
+		b.toolResultLocked(id, text, failed)
 	}
 	if changed || ended {
 		b.endLiveLocked()
@@ -1812,7 +1897,7 @@ func (b *acpBridge) closeToolsLocked(why string) {
 		if acpDone(b.tools[id]) {
 			continue
 		}
-		b.emit(map[string]any{"type": "system", "subtype": "tool_ended", "tool_use_id": id})
+		b.endToolLocked(id)
 		b.toolResultLocked(id, why, true)
 		b.quiet[id] = true
 	}
@@ -1863,7 +1948,7 @@ func (b *acpBridge) openAsksLocked() {
 func (b *acpBridge) endAskLocked(id, text string, failed bool) {
 	delete(b.tools, id)
 	b.quiet[id] = true
-	b.emit(map[string]any{"type": "system", "subtype": "tool_ended", "tool_use_id": id})
+	b.endToolLocked(id)
 	b.toolResultLocked(id, text, failed)
 	b.endLiveLocked()
 }
@@ -1914,6 +1999,10 @@ func (b *acpBridge) answerAskLocked(id string, response map[string]any) {
 // ---- requests of the agent ----
 
 func (b *acpBridge) onRequestLocked(id any, method string, p map[string]any) {
+	if strings.HasPrefix(method, "terminal/") {
+		b.onTerminalLocked(id, method, p)
+		return
+	}
 	if method != "session/request_permission" {
 		// An answer in every case: an agent that waits for one stands still.
 		b.replyLocked(id, map[string]any{"error": map[string]any{"code": -32601, "message": "unsupported: " + method}})
@@ -1990,7 +2079,7 @@ func (b *acpBridge) sessionParamsLocked(id string) map[string]any {
 func (b *acpBridge) boot() bridgeRPCResult {
 	r := b.rpc("initialize", map[string]any{
 		"protocolVersion":    1,
-		"clientCapabilities": map[string]any{"fs": map[string]any{"readTextFile": false, "writeTextFile": false}},
+		"clientCapabilities": map[string]any{"terminal": true, "fs": map[string]any{"readTextFile": false, "writeTextFile": false}},
 		"clientInfo":         map[string]any{"name": "mtty", "version": "1.0.0"},
 	}, acpRPCTimeout)
 	if r.err != "" {
@@ -2003,6 +2092,9 @@ func (b *acpBridge) boot() bridgeRPCResult {
 	b.mu.Lock()
 	b.caps = mapOf(res["agentCapabilities"])
 	b.promptCaps, b.sessCaps = mapOf(b.caps["promptCapabilities"]), mapOf(b.caps["sessionCapabilities"])
+	if isTruthy(mapOf(b.caps["mcpCapabilities"])["http"]) {
+		b.mcpServers = httpPhone(b.mcpServers, b.env, b.home)
+	}
 	b.mu.Unlock()
 	r = b.startSession(b.env["MTTY_AGY_RESUME"], nil)
 	if (r.code == acpAuthRequired || reAuthErr.MatchString(r.err)) && b.signIn(listOf(res["authMethods"])) {
@@ -2129,6 +2221,7 @@ func (b *acpBridge) newSession() bridgeRPCResult {
 		b.closed = append(b.closed, old)
 		if b.busy {
 			b.cancelPermsLocked()
+			b.stopTermsLocked()
 			b.proc.send(map[string]any{"jsonrpc": "2.0", "method": "session/cancel", "params": map[string]any{"sessionId": old}})
 		}
 	}
@@ -2151,6 +2244,7 @@ func (b *acpBridge) newSession() bridgeRPCResult {
 		return r
 	}
 	b.closed = slices.DeleteFunc(b.closed, func(s string) bool { return s == id })
+	b.dropAgyLocked() // the transcript is still the old one
 	b.session, b.sent = id, false
 	b.mu.Unlock()
 	b.openSession(mapOf(r.result), false)
@@ -2166,15 +2260,14 @@ func (b *acpBridge) transcriptPath(id string) string {
 
 // loadSession continues an earlier chat. The agent replays the old messages first. A transcript that has the chat skips them;
 // a missing or empty one gets them (a chat begun in another client). An agent with its own store (Codex, OpenCode, Hermes) has
-// the turns of the terminal too: the ones that the transcript misses go to its end.
+// the turns of the terminal too, as Antigravity has when its own transcript is newer: the ones that ours misses go to its end.
 func (b *acpBridge) loadSession(id string) bridgeRPCResult {
 	path := b.transcriptPath(id)
 	fi, err := os.Stat(path)
 	b.mu.Lock()
-	replace := b.env["MTTY_AGY_REPLAY"] == "1" && b.session == ""
 	had := err == nil && fi.Size() > 0
-	b.mergeReplay = had && b.preset.Store != "bridge" && b.session == ""
-	b.keepReplay = path != "" && !b.notesOnly && (!had || replace || b.mergeReplay)
+	b.mergeReplay = had && b.session == "" && (b.preset.Store != "bridge" || b.agyWentOn(id, fi.ModTime()))
+	b.keepReplay = path != "" && !b.notesOnly && (!had || b.mergeReplay)
 	b.loading, b.replay, b.lastReplay, b.sent = true, nil, time.Time{}, true
 	params := b.sessionParamsLocked(id)
 	// session/resume (DeepSeek Harness) does not replay the chat.
@@ -2207,6 +2300,7 @@ func (b *acpBridge) loadSession(id string) bridgeRPCResult {
 	b.mu.Lock()
 	b.writeReplayLocked(replay)
 	b.mu.Unlock()
+	b.reopenAgy()
 	return r
 }
 
@@ -2338,6 +2432,9 @@ func (b *acpBridge) openSession(r map[string]any, resumed bool) {
 	if m := acpModels(r); len(m.ids) > 0 || b.models == nil {
 		b.models = m
 	}
+	if len(b.models.ids) > 0 {
+		b.efforts = modelEfforts(r, b.models)
+	}
 	b.noteWindowsLocked(mapOf(r["models"])["availableModels"])
 	b.ctxUsed, b.ctxSize = 0, 0
 	b.saveModelsLocked()
@@ -2423,6 +2520,9 @@ func (b *acpBridge) saveModelsLocked() {
 		m := map[string]any{"id": id, "name": b.models.names[i]}
 		if b.effortOpt != nil {
 			m["efforts"] = b.effortOpt.ids
+		}
+		if e, ok := b.efforts[id]; ok {
+			m["efforts"] = e
 		}
 		if w := b.windows[id]; w > 0 {
 			m["contextWindow"] = w
@@ -2726,6 +2826,8 @@ func (b *acpBridge) sendLocked(message map[string]any) {
 	}
 	if len(said) > 0 {
 		b.logLocked("user", strings.Join(said, "\n"))
+	} else {
+		b.logLocked("user", content) // only pictures: the chat shows them from here
 	}
 	if !steering {
 		b.emitEvent(map[string]any{"type": "message_start"})
@@ -2842,6 +2944,7 @@ func (b *acpBridge) stopLocked() {
 	}
 	b.proc.send(map[string]any{"jsonrpc": "2.0", "method": "session/cancel", "params": map[string]any{"sessionId": b.session}})
 	b.cancelPermsLocked()
+	b.stopTermsLocked()
 	gen := b.turnGen
 	b.cancelTimer = time.AfterFunc(envDuration(b.env, "MTTY_ACP_CANCEL_TIMEOUT_MS", acpCancelTimeout), func() {
 		b.mu.Lock()
@@ -2933,7 +3036,13 @@ func (b *acpBridge) slash(name, rest string) string {
 
 func (b *acpBridge) addDir(rest string) string {
 	if rest == "" {
-		return "Give a folder: `/add-dir ~/projects/other`."
+		text := "Give a folder: `/add-dir ~/projects/other`."
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if len(b.extraDirs) > 0 {
+			text += "\n\nNow: `" + strings.Join(b.extraDirs, "`, `") + "`"
+		}
+		return text
 	}
 	dir := rest
 	if dir == "~" || strings.HasPrefix(dir, "~/") {
@@ -3107,15 +3216,7 @@ func acpCommand(preset acpPreset, env map[string]string, home string) (string, [
 	}
 	env["PATH"] = strings.Join(path, ":")
 	// exec looks in the PATH of the bridge, but the program is on the PATH that the agent gets.
-	if !strings.Contains(name, "/") {
-		for _, dir := range filepath.SplitList(env["PATH"]) {
-			if f := filepath.Join(dir, name); apIsExecutable(f) {
-				name = f
-				break
-			}
-		}
-	}
-	return name, args, nil
+	return lookPath(env, name), args, nil
 }
 
 func runACPBridge([]string) int {
@@ -3138,6 +3239,7 @@ func acpBridgeMain(env map[string]string, cwd string, in io.Reader, out, errw io
 		model: env["MTTY_AGY_MODEL"], wantMode: env["MTTY_AGY_MODE"], wantEffort: env["MTTY_AGY_EFFORT"],
 		pending: map[int64]chan bridgeRPCResult{}, perms: map[string]acpPendingPerm{}, tools: map[string]map[string]any{},
 		quiet: map[string]bool{}, windows: map[string]float64{}, exitCh: make(chan int, 1),
+		termEnv: maps.Clone(env), termGroups: map[int]bool{}, liveTools: map[string]bool{}, subs: map[string]bool{}, done: make(chan struct{}),
 	}
 	b.bypass = b.wantMode == "bypass"
 	b.mcpServers = acpMCPServers(ceReadJSONMap(env["MTTY_AGY_MCP"]))
@@ -3176,6 +3278,8 @@ func acpBridgeMain(env map[string]string, cwd string, in io.Reader, out, errw io
 		return fail(preset.Name + " did not start: " + err.Error())
 	}
 	defer b.proc.kill()
+	defer b.endTerms()
+	defer close(b.done)
 	defer func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
@@ -3307,7 +3411,17 @@ func (p *piBridge) emitDone() {
 }
 
 func (p *piBridge) call(typ string, fields map[string]any) bridgeRPCResult {
-	return <-p.request(typ, fields)
+	var limit <-chan time.Time
+	switch typ {
+	case "get_state", "get_commands", "get_available_models", "set_model": // the others can wait for the user or for a model
+		limit = time.After(acpRPCTimeout)
+	}
+	select {
+	case r := <-p.request(typ, fields):
+		return r
+	case <-limit:
+		return bridgeRPCResult{err: typ + " timed out"}
+	}
 }
 
 // set waits for a setter, but not for ever: the messages after it wait too.

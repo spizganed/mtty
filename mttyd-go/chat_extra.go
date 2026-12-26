@@ -42,7 +42,6 @@ var (
 	ceSubagentTimeoutMins atomic.Uint64
 	cePrefsMu             sync.Mutex
 	ceHideMu              sync.Mutex
-	ceQueueMu             sync.Mutex
 	ceToolIDRe            = regexp.MustCompile(`^[0-9A-Za-z_-]{1,100}$`)
 )
 
@@ -63,7 +62,7 @@ func (h *Hub) handleChatExtraMsg(c *Client, t string, m Msg) bool {
 			ceSubagentTimeoutMins.Store(0)
 		}
 	case "unqueue":
-		h.ceHandleUnqueue(c, m)
+		h.queue.unqueue(c, m)
 	case "upload":
 		h.ceHandleUpload(c, m)
 	case "report":
@@ -460,64 +459,22 @@ func (h *Hub) ceHandleImage(c *Client, m Msg) {
 		return
 	}
 
-	mime, ok := ceImageMime(filepath.Ext(src))
-	if !ok {
-		reply(Msg{"error": "not an image file"})
-		return
+	cwd := ""
+	if s := h.sessionByName(ceTargetSession(c, m)); s != nil {
+		cwd = s.Path
 	}
-
-	sessName := ceTargetSession(c, m)
-	var cwd string
-	if sessName != "" {
-		h.mu.RLock()
-		if s := h.sessions[sessName]; s != nil {
-			cwd = s.Path
-		}
-		h.mu.RUnlock()
-	}
-
-	var file string
+	file := picturePath(h.home, cwd, src)
+	have, _ := ceAsUint64(m["mtime"])
+	data, mtime, err := readPicture(file, have)
 	switch {
-	case strings.HasPrefix(src, "/"):
-		file = src
-	case strings.HasPrefix(src, "~/"):
-		file = filepath.Join(h.home, src[2:])
-	case cwd != "":
-		file = filepath.Join(cwd, src)
-	default:
-		file = filepath.Join(h.home, src)
-	}
-
-	info, err := os.Stat(file)
-	if err != nil {
+	case err != nil:
 		reply(Msg{"error": err.Error()})
-		return
-	}
-	if !info.Mode().IsRegular() {
-		reply(Msg{"error": "not an image file"})
-		return
-	}
-	if info.Size() > ceMaxImage {
-		reply(Msg{"error": "image larger than 15 MB"})
-		return
-	}
-
-	mtime := uint64(info.ModTime().UnixMilli())
-	if want, hasMtime := ceAsUint64(m["mtime"]); hasMtime && want == mtime {
+	case data == nil:
 		reply(Msg{"unchanged": true})
-		return
+	default:
+		mime, _ := ceImageMime(filepath.Ext(file))
+		reply(Msg{"mime": mime, "data": base64.StdEncoding.EncodeToString(data), "mtime": mtime})
 	}
-
-	data, err := os.ReadFile(file)
-	if err != nil {
-		reply(Msg{"error": err.Error()})
-		return
-	}
-	reply(Msg{
-		"mime":  mime,
-		"data":  base64.StdEncoding.EncodeToString(data),
-		"mtime": mtime,
-	})
 }
 
 func ceAttachDir() string {
@@ -607,67 +564,6 @@ func (h *Hub) ceHandleUpload(c *Client, m Msg) {
 		"path": dest,
 		"to":   m["to"],
 	})
-}
-
-// ---- unqueue ----
-
-func (h *Hub) ceHandleUnqueue(c *Client, m Msg) {
-	target := ceTargetSession(c, m)
-	id := m["id"]
-
-	ceQueueMu.Lock()
-	qPath := filepath.Join(h.configDir, "queue.json")
-	qMap := ceReadJSONMap(qPath)
-	rawList, _ := qMap[target].([]any)
-	var remaining []any
-	taken := false
-	for _, rawItem := range rawList {
-		item, _ := rawItem.(map[string]any)
-		if !taken && item != nil && ceJSONEqual(item["id"], id) && !isTruthy(item["sending"]) {
-			taken = true
-			continue
-		}
-		remaining = append(remaining, rawItem)
-	}
-	if taken {
-		if len(remaining) == 0 {
-			delete(qMap, target)
-		} else {
-			qMap[target] = remaining
-		}
-		// The message still goes out when the file keeps it: do not say that it came back.
-		if err := ceWriteJSONAtomic(qPath, qMap); err != nil {
-			taken = false
-		}
-	}
-	ceQueueMu.Unlock()
-
-	_ = c.SendJSON(Msg{
-		"t":       "unqueued",
-		"session": target,
-		"id":      id,
-		"ok":      taken,
-	})
-	if taken {
-		items := remaining
-		if items == nil {
-			items = []any{}
-		}
-		h.Broadcast(Msg{
-			"t":       "queue",
-			"session": target,
-			"list":    items,
-		})
-	}
-}
-
-func ceJSONEqual(a, b any) bool {
-	ja, err1 := json.Marshal(a)
-	jb, err2 := json.Marshal(b)
-	if err1 != nil || err2 != nil {
-		return false
-	}
-	return string(ja) == string(jb)
 }
 
 // ---- report ----
@@ -774,6 +670,9 @@ func (h *Hub) ceFindChatFile(harness, id string) (chatFile, bool) {
 				return f, true
 			}
 		}
+	}
+	if harness == "antigravity" {
+		return h.agyChatFile(id)
 	}
 	return chatFile{}, false
 }
@@ -1115,7 +1014,7 @@ func ceLineMessage(line string) (string, string, bool) {
 			text = string(b)
 		}
 		if ty == "USER_INPUT" {
-			return of("user", text)
+			return of("user", agyRequest(text))
 		}
 		return of("assistant", text)
 	}
@@ -1159,6 +1058,9 @@ func (h *Hub) ceHandleSubagent(c *Client, m Msg) {
 		case sess.Window == "pi" || sess.Window == "pimono":
 			info, _ := h.chat.sessionCopy(session)
 			res = h.cePiSubagent(info, tool)
+		case sess.Window == "antigravity":
+			info, _ := h.chat.sessionCopy(session)
+			res = h.ceAgySubagent(info, tool)
 		case isClaudeHarness(sess.Window):
 			info, _ := h.chat.sessionCopy(session)
 			res = h.ceClaudeSubagent(info, tool)

@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -59,6 +60,9 @@ type txImage struct{ mime, data string }
 
 func (t *txImages) keep(id string, block map[string]any) string {
 	src, _ := block["source"].(map[string]any)
+	if src["type"] == "path" { // the kept copy, in the transcript of the ACP bridge
+		return jstr(src["path"])
+	}
 	if t == nil || src["type"] != "base64" {
 		return ""
 	}
@@ -88,12 +92,15 @@ type tailFile struct {
 	ino    uint64
 	offset int64
 	rest   []byte // the open line at the end
+	agy    agyReader
 }
 
 // sessionTail follows the transcript of one session for every link that shows it.
 type sessionTail struct {
 	name     string
 	gen      int
+	key      string // checkpointKey
+	cwd      string
 	headless bool
 	stopOnce sync.Once
 	stopCh   chan struct{}
@@ -113,6 +120,7 @@ type sessionTail struct {
 	sent      map[string]string
 	marks     map[string]string
 	marksSeen string
+	sentPics  sentPicsState
 }
 
 func newSessionTail(s SessionInfo) *sessionTail {
@@ -121,6 +129,8 @@ func newSessionTail(s SessionInfo) *sessionTail {
 		chat:      cmp.Or(chat, s.Resume),
 		name:      s.Name,
 		gen:       s.Gen,
+		key:       checkpointKey(s),
+		cwd:       s.Path,
 		headless:  s.Headless,
 		items:     []Msg{},
 		followers: make(map[*Client]bool),
@@ -177,15 +187,21 @@ type ChatManager struct {
 	taking    sync.Map // the sessions that take an outside chat over now
 	outside   outsideScan
 	userCids  cidMatcher
+	sentPics  *picStore // the pictures that the user sent
+	pins      *picStore // the pictures of the replies
+	agy       agyLooks
 }
 
 func NewChatManager(h *Hub) *ChatManager {
+	data := filepath.Join(h.home, ".local", "share", "mtty")
 	return &ChatManager{
 		h:        h,
 		tails:    make(map[string]*sessionTail),
 		watchers: make(map[string]*statusWatcher),
 		answered: make(map[string]map[string]bool),
 		state:    loadSessionState(filepath.Join(h.configDir, "session-state.json")),
+		sentPics: loadPicStore(filepath.Join(data, "sent"), "sent.json", sentMax),
+		pins:     loadPicStore(filepath.Join(data, "pins"), "pins.json", pinsMax),
 	}
 }
 
@@ -371,7 +387,13 @@ func (cm *ChatManager) sync(st *sessionTail, sess SessionInfo, joiner *Client) b
 		reset = st.setFiles(cm.transcripts(sess))
 		items, replaced := readNewChatItems(st)
 		cm.userCids.mark(st.name, items)
-		fresh, reset = items, reset || replaced
+		reset = reset || replaced
+		if fresh = items; len(items) > 0 {
+			st.mu.Unlock() // it copies files
+			fresh = cm.withPictures(st, items, reset)
+			st.mu.Lock()
+			st.items = slices.Concat(st.items[:max(len(st.items)-len(items), 0)], fresh)
+		}
 	}
 	others := make([]*Client, 0, len(st.followers))
 	for c := range st.followers {
@@ -388,9 +410,16 @@ func (cm *ChatManager) sync(st *sessionTail, sess SessionInfo, joiner *Client) b
 	}
 	dead := st.dead()
 	now := st.items[:len(st.items):len(st.items)]
+	var images map[string]txImage
+	if joiner != nil || len(fresh) > 0 {
+		images = maps.Clone(st.images.byID)
+	}
 	st.mu.Unlock()
 
 	send := func(c *Client, m Msg) {
+		if m["t"] == "chat" && m["sizes"] == nil {
+			addPicSizes(m, images, cm.h.home, st.cwd)
+		}
 		if c.SendJSON(m) != nil {
 			st.mu.Lock()
 			delete(st.followers, c)
@@ -589,6 +618,9 @@ func (cm *ChatManager) pollStatus(sw *statusWatcher) {
 		if json.Unmarshal(line, &ev) != nil || ev.Name != "Stop" {
 			return
 		}
+		if cm.h.queue.goesOn(sw.name) {
+			return
+		}
 		sess, _ := cm.sessionCopy(sw.name)
 		cm.h.Broadcast(Msg{"t": "alert", "session": sw.name, "kind": "done", "title": sess.Title})
 	})
@@ -648,7 +680,7 @@ func readNewChatItems(st *sessionTail) (fresh []Msg, reset bool) {
 	if whole {
 		for _, f := range st.files {
 			reset = reset || f.offset > 0
-			f.offset, f.rest = 0, nil
+			f.offset, f.rest, f.agy = 0, nil, agyReader{}
 		}
 		st.items, st.images = []Msg{}, txImages{}
 	}
@@ -674,8 +706,12 @@ func readNewChatItems(st *sessionTail) (fresh []Msg, reset bool) {
 }
 
 func (f *tailFile) parse(b []byte, images *txImages) (out []Msg) {
-	codex := reRollout.MatchString(filepath.Base(f.path))
+	codex, agy := reRollout.MatchString(filepath.Base(f.path)), filepath.Base(f.path) == agyLogName
 	f.rest = eachCompleteLine(b, func(line []byte) {
+		if agy {
+			out = append(out, f.agy.feed(line)...)
+			return
+		}
 		if codex {
 			var e map[string]any
 			if json.Unmarshal(line, &e) == nil {
@@ -710,7 +746,7 @@ func (f *tailFile) readEnd(size int64, images *txImages) []Msg {
 		if from > 0 { // the line at the cut
 			_, data, _ = bytes.Cut(data, []byte{'\n'})
 		}
-		*images = txImages{}
+		*images, f.agy = txImages{}, agyReader{}
 		out := f.parse(data, images)
 		if len(out) >= chatResetItems || from == 0 || back >= chatTailMax {
 			f.offset = end
@@ -903,7 +939,7 @@ func parseChatLine(line []byte, images *txImages, sidechain bool) []Msg {
 		return one(uid, n)
 	case "message":
 		id, _ := e["id"].(string)
-		return piItems(id, e, one)
+		return piItems(id, e, images, one)
 	case "user", "assistant":
 	default:
 		return nil
@@ -1005,7 +1041,7 @@ func cutFields(in map[string]any) map[string]any {
 var piTools = map[string]string{"bash": "Bash", "read": "Read", "write": "Write", "edit": "Edit", "find": "Glob", "grep": "Grep", "ls": "LS", "task": "Task"}
 
 // piItems gives the chat items of a message line of a pi or Oh My Pi session file.
-func piItems(eid string, e map[string]any, one func(string, Msg) []Msg) []Msg {
+func piItems(eid string, e map[string]any, images *txImages, one func(string, Msg) []Msg) []Msg {
 	m, _ := e["message"].(map[string]any)
 	blocks, _ := m["content"].([]any)
 	if s, ok := m["content"].(string); ok {
@@ -1033,6 +1069,12 @@ func piItems(eid string, e map[string]any, one func(string, Msg) []Msg) []Msg {
 			}
 			out = append(out, one(id, Msg{"kind": kind, "text": text})...)
 		case role == "user":
+			// A message of only pictures. Else the record of the sent message brings them.
+			if b["type"] == "image" && strings.TrimSpace(extractUserText(blocks)) == "" {
+				if src := images.keep(id, Msg{"source": map[string]any{"type": "base64", "media_type": b["mimeType"], "data": b["data"]}}); src != "" {
+					out = append(out, one(id, Msg{"kind": "image", "src": src})...)
+				}
+			}
 		case b["type"] == "thinking" && strings.TrimSpace(think) != "":
 			out = append(out, one(id, Msg{"kind": "thinking", "text": cutText(think)})...)
 		case b["type"] == "toolCall":

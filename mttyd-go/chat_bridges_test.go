@@ -720,10 +720,12 @@ func TestChatExtraHandlers(t *testing.T) {
 	same(t, "kept prefs", []any{m["checkpoints"], m["stepLimit"], m["guard"]}, []any{false, 7.0, false})
 
 	chatWrite(t, filepath.Join(h.configDir, "queue.json"), Msg{"s": []any{Msg{"id": "1", "text": "a"}, Msg{"id": "2", "text": "b", "sending": true}}})
+	h.queue.load(h) // the second one was in the write when mttyd stopped
+	h.queue.change("s", func(l []Msg) []Msg { l[1]["sending"] = true; return l })
 	l.send(Msg{"t": "unqueue", "session": "s", "id": "1"})
 	same(t, "taken", l.wait("unqueued", func(m Msg) bool { return m["t"] == "unqueued" })["ok"], true)
 	q := l.wait("queue", func(m Msg) bool { return m["t"] == "queue" })
-	same(t, "queue", len(listOf(q["list"])), 1)
+	same(t, "queue", len(listOf(q["list"])), 0)
 	same(t, "in the write", l.ask(Msg{"t": "unqueue", "session": "s", "id": "2"}, "unqueued")["ok"], false)
 
 	up := l.ask(Msg{"t": "upload", "name": "../a b.png", "data": "aGk=", "to": "x"}, "uploaded")
@@ -1598,6 +1600,9 @@ func fakePi() {
 			reply(id, "get_state", Msg{"sessionFile": "/x/chat.jsonl", "model": Msg{"provider": "p", "id": "m"}})
 		case "prompt":
 			reply(id, "prompt", Msg{"disposition": "started"})
+			for _, x := range listOf(m["images"]) {
+				say(jstr(mapOf(x)["mimeType"]) + " " + jstr(mapOf(x)["data"]))
+			}
 			if m["streamingBehavior"] == "steer" { // it belongs to the turn of the message before
 				fakeSend(Msg{"type": "agent_settled"})
 				return

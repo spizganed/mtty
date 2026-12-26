@@ -81,8 +81,10 @@ Chat:
 
 - `chat.go`: the transcript reader of each chat (`ChatManager`), transcript lines to chat items, Stop, the Stop-hook watcher.
 - `stream.go`: the state of the `stream-json` output: live text, busy, usage, the working row, the step limit, live chat titles, checkpoint marks.
-- `chat_extra.go`: permission answers and cards, chat prefs, pictures, uploads, unqueue, the glitch report, chat size, hide, preview, subagent steps, `usage-all`.
-- `agents_extra.go`: pins, kept permission modes, mode, model and effort of a running chat, account switch, slash command lists, `capture`.
+- `chat_extra.go`: permission answers and cards, chat prefs, pictures, uploads, the glitch report, chat size, hide, preview, subagent steps, `usage-all`.
+- `agents_extra.go`: pins, kept permission modes, mode, model and effort of a running chat, account switch, `capture`.
+- `queue.go`: the messages that wait for the end of a turn (`queue.json`), take-back, the queue marks of Claude Code.
+- `titles.go`: chat titles by Haiku (`session-titles.json`). `slashprobe.go`: the slash command lists and `claude-commands.json`.
 - `local_commands.go`: slash commands that `claude -p` refuses.
 - `shells.go`: background shells and scheduled jobs of a chat, missed alerts, shell commands of a terminal.
 - `limits.go`: usage limit cards, the wait and the resend, the move to another agent.
@@ -92,6 +94,9 @@ Chat:
 - `external.go`: chats that run outside mtty, and the take over.
 - `checkpoints.go`: file checkpoints and the rewind, `writeAtomicFile`.
 - `bridges.go`: `mttyd acp-bridge` (`acpPresets`) and `mttyd pi-bridge`.
+- `acp_terminals.go`: the commands that an ACP agent runs through the bridge (`terminal/*`, Grok).
+- `acp_agy.go`: the tools of Antigravity, and its subagents, background tasks and timers that outlive a turn.
+- `acp_lists.go`: the chats of Cursor, Grok and DeepSeek from outside mtty (`session/list`, `acp-sessions.json`).
 
 Agents, history, settings:
 

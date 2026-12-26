@@ -115,7 +115,7 @@ func claudeVersion() string {
 
 func localHelp(c localCtx) string {
 	out := "**Commands**\n"
-	for _, x := range c.h.commandsForHarness(c.window) {
+	for _, x := range c.h.claudeCommands(c.dir, c.cwd, nil) {
 		out += fmt.Sprintf("\n- `/%s`: %s", x.Str("name"), x.Str("description"))
 	}
 	return out

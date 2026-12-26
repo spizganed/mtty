@@ -45,6 +45,7 @@ func (h *Hub) handleChatHistoryMsg(c *Client, t string, m Msg) bool {
 	case "follow":
 		h.chat.Follow(c, m.Str("session"))
 	case "history":
+		h.refreshACPLists()
 		_ = c.SendJSON(Msg{"t": "history", "list": h.buildHistory(historyMax)})
 	case "history-search":
 		q := strings.TrimSpace(m.Str("q"))
@@ -566,7 +567,7 @@ func (h *Hub) buildHistory(limit int) []Msg {
 			entries = append(entries, e)
 		}
 	}
-	for _, e := range slices.Concat(h.scanOpenCodeHistory(), h.hermesChats(), h.agyChats()) {
+	for _, e := range slices.Concat(h.scanOpenCodeHistory(), h.hermesChats(), h.agyChats(), h.acpListedChats()) {
 		if !hidden[e.id] {
 			entries = append(entries, e)
 		}
@@ -574,6 +575,11 @@ func (h *Hub) buildHistory(limit int) []Msg {
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].modified > entries[j].modified })
 	entries = entries[:min(len(entries), limit)]
 
+	made := make([]Msg, 0, len(entries))
+	for _, e := range entries {
+		made = append(made, e.toMsg())
+	}
+	h.makeTitles(made) // the next History shows them
 	titles := h.savedTitles()
 	projects := h.projectFinder()
 	outside := h.outsideNow()

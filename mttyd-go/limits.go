@@ -289,6 +289,14 @@ func (cm *ChatManager) limitCard(ps *ptySession, now time.Time) Msg {
 	return l
 }
 
+// limited is true when a usage limit stopped the chat: a queued message would only fail too.
+func (cm *ChatManager) limited(ps *ptySession) bool {
+	v, waits := ps.stream.limitView(), false
+	_, hit := limitInfo(v.err, v.errAt)
+	cm.state.read(func(st *stateMaps) { waits = st.has("limitWaits", ps.name) })
+	return hit || waits
+}
+
 // noteSent keeps the last message of the user: a limit sends it again.
 func (cm *ChatManager) noteSent(s *SessionInfo, text string, files any) {
 	_ = cm.keep(func(st *stateMaps) {
@@ -330,13 +338,18 @@ func (cm *ChatManager) userSends(session string) {
 // forgetOther drops the state of an earlier session with this name, but not when the session is the same chat again (the
 // app opens its chats after a restart). The Rust mttyd kept no chat id: then a resume right after the start counts.
 func (cm *ChatManager) forgetOther(session, resume string) {
+	other := false
 	_ = cm.keep(func(st *stateMaps) {
 		was := jstr(st.get("limitChat", session))
 		if resume != "" && (was == resume || (was == "" && time.Since(cm.state.loaded) < stateGrace)) {
 			return
 		}
+		other = true
 		st.dropSessions(func(s string) bool { return s == session })
 	})
+	if other {
+		cm.h.queue.drop(session)
+	}
 }
 
 // handleLimitWait is the limit card of the app: wait or not (`on`), the way to go on (`mode`), `dismiss`, and `retryNow`.
@@ -475,7 +488,10 @@ func (cm *ChatManager) resendLimited(ps *ptySession, now time.Time, force bool) 
 	case err != nil: // not in the file: after a restart the message would go again
 		why = err.Error()
 	case handOff:
-		why = h.handOffChat(s, v, text, files)
+		var to string
+		if to, why = h.handOffChat(s, v, text, files); why == "" {
+			h.queue.move(name, to) // the messages that wait go on there too
+		}
 	default:
 		why = h.sendMessage(name, Msg{"text": text, "files": files})
 	}
@@ -497,8 +513,9 @@ func (cm *ChatManager) resendLimited(ps *ptySession, now time.Time, force bool) 
 	h.BroadcastSessions()
 }
 
-// handOffChat goes on with a chat in a new one, which reads a short summary and not the whole context. It returns the error.
-func (h *Hub) handOffChat(s *SessionInfo, v limitView, text string, files []any) string {
+// handOffChat goes on with a chat in a new one, which reads a short summary and not the whole context. It returns its
+// name, or the error.
+func (h *Hub) handOffChat(s *SessionInfo, v limitView, text string, files []any) (to, why string) {
 	parts := []string{"Continuing from a previous chat that hit a usage limit (fresh session to avoid cold-cache cost)."}
 	if recent := h.recentTurns(*s, v.reply); len(recent) > 0 {
 		parts = append(append(parts, "Recent context:"), recent...)
@@ -512,10 +529,11 @@ func (h *Hub) handOffChat(s *SessionInfo, v limitView, text string, files []any)
 	if effortRe.MatchString(v.effort) {
 		m["effort"] = v.effort
 	}
-	if _, err := h.newSession(m); err != nil {
-		return err.Error()
+	to, err := h.newSession(m)
+	if err != nil {
+		return "", err.Error()
 	}
-	return ""
+	return to, ""
 }
 
 // recentTurns is the last messages of a chat, cut short.

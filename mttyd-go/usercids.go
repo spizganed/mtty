@@ -49,7 +49,9 @@ func (c *cidMatcher) cancel(session, cid string) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.waiting[session] = slices.DeleteFunc(c.waiting[session], func(w waitingCid) bool { return w.cid == cid })
+	if l := c.waiting[session]; l != nil {
+		c.waiting[session] = slices.DeleteFunc(l, func(w waitingCid) bool { return w.cid == cid })
+	}
 }
 
 func (c *cidMatcher) forget(session string) {

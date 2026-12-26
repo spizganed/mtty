@@ -21,13 +21,13 @@ A `chat` message carries items. An item is one of:
 ## Attachments
 
 An image is part of its message, for every agent. mttyd keeps a copy in `~/.local/share/mtty/sent/images` and records the message (`sent/sent.json`, the last 500).
-The chat then gets `image` items (`src`: the path of the copy) before the matching `user` item, when the agent's own store has no picture there. A message with no words gets them before the first item after it.
+The chat then gets `image` items (`src`: the path of the copy) before the matching `user` item, when the agent's own store has no picture there. A message of only pictures has no `user` item: its `image` items come from the transcript.
 
 A `text` item can have `pics` (`{ "shot.png": "<copy>" }`): the pictures that the reply names, as they were when it came (copies in `~/.local/share/mtty/pins`, the newest 300 replies). The app shows the copy, so an old message keeps its picture when the agent writes the same file again.
 A `chat` message can have `sizes` (`{ "<src>": [width, height] }`): the size of each picture that its items name (read from the file header). The app draws the loading box in that shape.
-A queued message keeps its files. The agent gets its own input (the `attach` part of its adapter):
-- Terminal: Claude Code gets the image path pasted alone (it shows `[Image #n]`). The other agents get an `@path` word.
-- Chat only: `claude -p` gets an image block with the bytes. An ACP agent (Codex and OpenCode too) gets an image block when its `promptCapabilities.image` is true, else a `resource_link`. pi and Oh My Pi get base64 images in the RPC `prompt`.
+A queued message keeps its files. The agent gets its own input (`agentInput` in `sessions.go`):
+- Terminal: each file is an `@path` word.
+- Chat only: `claude -p` gets an image block with the bytes, up to 2.5 MB of pictures in one message; a picture over that, and a BMP, is an `@path` word. The bridges get an image block with the path of the copy. An ACP agent (Codex and OpenCode too) gets an image block when its `promptCapabilities.image` is true, else a `resource_link`. pi and Oh My Pi get base64 images in the RPC `prompt`.
 - Other files are `@path` words. An ACP agent with `promptCapabilities.embeddedContext` (Antigravity, Grok) also gets the text of each such file as a `resource` block (text files up to 256 KB); the other ACP agents get a `resource_link`.
 
 

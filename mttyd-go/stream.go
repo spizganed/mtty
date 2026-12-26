@@ -69,6 +69,9 @@ type streamState struct {
 	paused     int  // the step limit ended the last turn
 	pauseTold  bool
 
+	cmds     map[string]string // the messages in the queue of Claude Code: uuid -> queued, started, completed or cancelled
+	commands []any             // the slash commands that the program named
+
 	replays atomic.Bool // the output of an earlier mttyd comes in: it says nothing of now yet
 }
 
@@ -189,6 +192,15 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 	switch typ := jstr(e["type"]); typ {
 	case "system":
 		return s.feedSystem(e, at), nil
+
+	case "command_lifecycle":
+		if id := jstr(e["command_uuid"]); id != "" {
+			if s.cmds == nil || len(s.cmds) > 200 {
+				s.cmds = map[string]string{}
+			}
+			s.cmds[id] = jstr(e["state"])
+			return true, nil
+		}
 
 	case "tool_progress":
 		s.toolID, s.toolText = jstr(e["tool_use_id"]), jstr(e["output"])
@@ -346,6 +358,12 @@ func (s *streamState) feedSystem(e map[string]any, at time.Time) (row bool) {
 		s.auth = ""
 		s.model, s.mode = jstr(e["model"]), jstr(e["permissionMode"])
 		s.effort = cmp.Or(jstr(e["effort"]), s.effort)
+		s.commands = listOf(e["slash_commands"])
+	case "commands": // a bridge names the commands of its agent later
+		more := listOf(e["slash_commands"])
+		s.commands = append(slices.DeleteFunc(slices.Clone(s.commands), func(c any) bool {
+			return slices.ContainsFunc(more, func(x any) bool { return commandName(x) == commandName(c) })
+		}), more...)
 	case "status": // what holds after a request
 		s.mode, s.model = cmp.Or(jstr(e["permissionMode"]), s.mode), cmp.Or(jstr(e["model"]), s.model)
 		if v, ok := e["effort"]; ok {
@@ -716,6 +734,7 @@ func (pm *PTYManager) streamEnded(ps *ptySession, end *streamEnd) {
 		return
 	}
 	h.chat.noteTurnEnd(s, end.failed)
+	goesOn := h.queue.goesOn(ps.name)
 	ps.stream.mu.Lock()
 	reply, paused, limits, limitsAt := ps.stream.reply, ps.stream.tellPause(), ps.stream.limits, ps.stream.limitsAt
 	ps.stream.mu.Unlock()
@@ -723,6 +742,9 @@ func (pm *PTYManager) streamEnded(ps *ptySession, end *streamEnd) {
 		h.spawn("plan limits", func() { h.keepLimits(ps.window, limits, limitsAt) })
 	}
 	h.BroadcastSessions() // the limit and its wait changed
+	if goesOn {
+		return
+	}
 	if paused > 0 {
 		h.Broadcast(Msg{"t": "alert", "session": ps.name, "kind": "waiting", "title": fmt.Sprintf("Paused after %d steps", paused), "text": ps.window + " waits in " + filepath.Base(ps.path)})
 		return
@@ -819,6 +841,7 @@ func (h *Hub) ownTitle(s SessionInfo, id string) string {
 		}
 		for _, it := range readChatStart(path) {
 			if text, _ := it["text"].(string); it["kind"] == "user" && !strings.HasPrefix(text, "/") {
+				h.makeTitles([]Msg{{"id": id, "harness": s.Window, "title": plainText(text)}})
 				first, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
 				return cutDots(plainText(first), 80)
 			}
