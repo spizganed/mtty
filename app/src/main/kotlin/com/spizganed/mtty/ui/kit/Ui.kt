@@ -426,7 +426,7 @@ fun UiTheme(keepAccent: Boolean = false, content: @Composable () -> Unit) {
         surfaceContainerHigh = p.group, surfaceContainerHighest = p.group,
         // Apple keeps the accent for the one prominent action: the shared controls (switches, sliders, filled buttons) are neutral.
         // [keepAccent]: the terminal screen keeps the accent on its buttons, links and ring.
-        primary = p.accent, onPrimary = if (p.light) Color.White else Color.Black, secondaryContainer = p.accent.copy(alpha = 0.18f), onSecondaryContainer = p.accentText,
+        primary = p.accent, onPrimary = Color.Black, secondaryContainer = p.accent.copy(alpha = 0.18f), onSecondaryContainer = p.accentText,
         outline = p.separator, outlineVariant = p.separator,
     ) }
     val t = MaterialTheme.typography

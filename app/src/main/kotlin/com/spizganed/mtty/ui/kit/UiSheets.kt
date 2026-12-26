@@ -552,9 +552,9 @@ internal fun UiModels(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(effortTitle, Modifier.weight(1f), style = UiTokens.body, color = p.label)
-                            UiIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Lower $effortTitle", { step(-1) }, enabled = idx > 0)
+                            UiIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Lower $effortTitle", { step(-1) }, tint = if (idx > 0) p.label else p.secondary.copy(alpha = 0.35f))
                             Text(effort.replaceFirstChar { it.uppercase() }, style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.accentText, maxLines = 1)
-                            UiIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Higher $effortTitle", { step(1) }, enabled = idx < levels.lastIndex)
+                            UiIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Higher $effortTitle", { step(1) }, tint = if (idx < levels.lastIndex) p.label else p.secondary.copy(alpha = 0.35f))
                         }
                     }
                 }
