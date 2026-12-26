@@ -324,6 +324,10 @@ fun UiUsage(usage: Usage?, chat: String, window: String? = null, history: UsageH
             UiGroup { row { UiToggleRow("Number in the usage button", checked = showPct) { UsageClockPct.save(context, it) } } }
             return@UsageFrame
         }
+        // The usage of every account, with no chat (UsageAllPage).
+        var all by remember { androidx.compose.runtime.mutableStateOf(false) }
+        UiGroup { row { UiRow("All Agents and Accounts", icon = Icons.Rounded.DataUsage, chevron = true) { all = true } } }
+        if (all) UsageAllPage((context.applicationContext as App).mttyd) { all = false }
         usage?.cost?.takeIf { "s:cost" !in hidden }?.let { cost ->
             UiGroup {
                 row {
@@ -335,10 +339,6 @@ fun UiUsage(usage: Usage?, chat: String, window: String? = null, history: UsageH
             }
         }
         history?.let { UsageStats(it) }
-        // The usage of every account, with no chat (UsageAllPage).
-        var all by remember { androidx.compose.runtime.mutableStateOf(false) }
-        UiGroup { row { UiRow("All Agents and Accounts", icon = Icons.Rounded.DataUsage, chevron = true) { all = true } } }
-        if (all) UsageAllPage((context.applicationContext as App).mttyd) { all = false }
     }
 }
 

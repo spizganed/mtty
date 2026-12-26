@@ -48,25 +48,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Install musl-tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
-
-      - name: Add aarch64 musl Rust target
-        run: rustup target add aarch64-unknown-linux-musl
-
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            ~/.cargo/registry
-            mttyd-rs/target
-          key: cargo-musl-${{ hashFiles('mttyd-rs/Cargo.lock') }}
-          restore-keys: cargo-musl-
-
-      - name: Build static mttyd (aarch64 musl)
+      - name: Build static mttyd (linux arm64)
         run: |
-          CC_aarch64_unknown_linux_musl=musl-gcc cargo build --release \
-            --target aarch64-unknown-linux-musl \
-            --manifest-path mttyd-rs/Cargo.toml
+          mkdir -p _native
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -C mttyd-go -ldflags="-s -w -X main.buildVersion=$(cat VERSION)" -o ../_native/mttyd .
 
       - name: Cache libmtty-vt.so
         id: vt-cache
@@ -85,7 +70,7 @@ jobs:
         with:
           name: native-bins
           path: |
-            mttyd-rs/target/aarch64-unknown-linux-musl/release/mttyd
+            _native/mttyd
             app/src/main/jniLibs/arm64-v8a/libmtty-vt.so
           retention-days: 1
 
@@ -124,11 +109,11 @@ jobs:
           mkdir -p app/src/main/jniLibs/arm64-v8a
           cp _native/app/src/main/jniLibs/arm64-v8a/libmtty-vt.so app/src/main/jniLibs/arm64-v8a/libmtty-vt.so
           chmod 755 app/src/main/jniLibs/arm64-v8a/libmtty-vt.so
-          chmod 755 _native/mttyd-rs/target/aarch64-unknown-linux-musl/release/mttyd
+          chmod 755 _native/_native/mttyd
           sh tools/fetch-xvfb.sh
           sh tools/fetch-speech.sh
           make -C packages/fastroot install-app
-          MTTYD_BIN="$PWD/_native/mttyd-rs/target/aarch64-unknown-linux-musl/release/mttyd" sh setup/pack-mttyd.sh
+          MTTYD_BIN="$PWD/_native/_native/mttyd" sh setup/pack-mttyd.sh
 
       - name: Configure release signing keystore
         env:
