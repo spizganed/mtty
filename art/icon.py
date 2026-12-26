@@ -1,10 +1,9 @@
 """Writes the mtty vector icon drawables: the gunmetal cat-ear terminal window with an orange prompt (>_).
 
-Run from the repo root: python3 art/icon.py. Matches drawable-nodpi/ic_launcher_foreground.png so the themed launcher
-monochrome layer, splash screen, notification icon, in-app LogoHead, and SVGs all share the same mark.
+Run from the repo root: python3 art/icon.py. The launcher icon, its monochrome layer, the splash screen, notification icon, in-app LogoHead, and SVGs all share the same mark.
 """
 
-# 108x108 adaptive-icon coordinates matching drawable-nodpi/ic_launcher_foreground.png (432x432 = 4x).
+# 108x108 adaptive-icon coordinates.
 OUTLINE = (
     "M25.8,43.6 C25.8,36.2 26.8,29.6 28.6,25.8 "
     "C29.0,25.0 29.8,24.8 30.6,25.3 C34.8,28.1 38.2,31.6 40.8,35.8 "
@@ -48,21 +47,22 @@ def mark_mono(color, stroke=2.4, prompt_stroke=2.6):
     )
 
 
-# 1. Android 13+ themed/monochrome launcher icon layer.
-open(RES + "ic_launcher_monochrome.xml", "w").write(vector(mark_mono("#FFFFFFFF")))
+def fitted(body):
+    """Inside the circle of 66 dp that every launcher mask shows: at full size a round mask cut the ears and the corners."""
+    return f'  <group android:pivotX="54" android:pivotY="54" android:scaleX="0.82" android:scaleY="0.82">\n{body}  </group>\n'
 
-# 2. Android 12+ splash screen icon (must fit inside a 72dp circle centered at 54,54 -> scale 0.82).
+
+# 1. Android 13+ themed/monochrome launcher icon layer.
+open(RES + "ic_launcher_monochrome.xml", "w").write(vector(fitted(mark_mono("#FFFFFFFF"))))
+
+# 2. The launcher foreground, the splash screen (Android 12+) and the About page.
 splash_inner = (
     stroked(OUTLINE, GUNMETAL, 2.2, fill="#FF000000")
     + stroked(BAR, GUNMETAL, 2.2)
     + stroked(CHEVRON, "@color/icon_orange", 2.4)
     + stroked(CURSOR, "@color/icon_orange", 2.4)
 )
-splash_body = (
-    '  <group android:pivotX="54" android:pivotY="54" android:scaleX="0.82" android:scaleY="0.82">\n'
-    f"{splash_inner}  </group>\n"
-)
-open(RES + "splash_head.xml", "w").write(vector(splash_body))
+open(RES + "splash_head.xml", "w").write(vector(fitted(splash_inner)))
 
 # 3. Notification status-bar icon (24dp, monochrome white, bolder stroke for small size).
 notify_body = (

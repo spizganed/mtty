@@ -3,13 +3,13 @@
 # Contents: the static Go binary (mttyd-go), the PTY host and the C hook (mttyd/prebuilt),
 # mtty-as-user.sh, the folders shell, modules, desktop and help, and the page for the browser of a PC (web/).
 # MTTYD_BIN=<file> packs a binary built elsewhere (the CI build); else this script builds it for linux arm64.
-# Run it after a change to mttyd-go, mttyd/ or web/, before the app build.
+# Run it after a change to mttyd-go, mttyd/, web/ or the look of the app (web/gen.mjs reads ui/kit), before the app build.
 set -eu
 cd "$(dirname "$0")/.."
 BIN=${MTTYD_BIN:-}
 TAR=app/src/main/assets/mttyd.tar
 if [ -z "$BIN" ] && [ -z "${MTTYD_FORCE:-}" ] && [ -s "$TAR" ]; then
-  if [ -z "$(find mttyd-go VERSION mttyd web/src web/gen.mjs web/package-lock.json -newer "$TAR" 2>/dev/null | head -n 1)" ]; then
+  if [ -z "$(find mttyd-go VERSION mttyd web/src web/gen.mjs web/package-lock.json app/src/main/kotlin/com/spizganed/mtty/ui/kit -newer "$TAR" 2>/dev/null | head -n 1)" ]; then
     echo "pack-mttyd: up to date ($TAR)"
     exit 0
   fi
