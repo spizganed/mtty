@@ -11,7 +11,7 @@ New
 - Voice mode says a short "Let me check" when the agent starts to work without a word.
 
 Changed
-- Voice mode sends fast after a whole sentence, and waits when you stop in the middle of one. Your pauses stay in one message.
+- Voice mode sends fast after a whole sentence, waits when you stop in the middle of one, and never sends while the microphone hears you. Your pauses stay in one message.
 - With headphones, talking stops the voice easily. On the loudspeaker, only clear speech does.
 - The voice plays on the media volume of the phone, not on the call volume.
 - The effort of a chat changes only when you tap Apply.

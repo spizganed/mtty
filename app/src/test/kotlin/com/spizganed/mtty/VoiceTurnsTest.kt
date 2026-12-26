@@ -9,14 +9,27 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class VoiceTurnsTest {
-    /** Real sentences of a voice chat: what the user cut off to think, and what was done. */
+    /** Real lines of the recognizer: of a voice chat of the user, and of livekit/eot-bench-data. */
     @Test fun anUnfinishedSentenceWaitsLonger() {
-        val open = listOf("And probably instead of having a", "I want this to basically have like its own settings page to the model that like", "Check the build and.", "So, um")
-        val done = listOf("Well, it's too sensitive about stopping my speech. It sends the message way too fast.", "I'm just checking the voice mode.", "Can you fix that?", "Yes.")
-        val unsure = listOf("Because i didn't try it yet", "Two buttons right well there is like the voice mode button right")
-        assertEquals(setOf(3_500L), open.map(::turnWaitMs).toSet())
-        assertEquals(setOf(1_000L), done.map(::turnWaitMs).toSet())
-        assertEquals(setOf(2_200L), unsure.map(::turnWaitMs).toSet())
+        fun all(ms: Long, vararg lines: String) = lines.forEach { assertEquals(it, ms, turnWaitMs(it)) }
+        all(2_600, "And probably instead of having a", "the model to the model that like", "No, but I would...", "Notebook and.", "The date will be, um,", "Hello.")
+        all(1_800, "Sure, and my phone number is eight.", "It is 777", "M-E-N-D-O-Z")
+        all(1_300, "It sends the message way too fast.", "I'm just checking the voice mode.", "Do you have that in silver or maybe gold?")
+        all(1_500, "Yes.", "That is it. Thank you.")
+        all(1_400, "Because i didn't try it yet", "there is like the voice mode button right")
+    }
+
+    @Test fun theGateHearsAVoiceOverTheNoiseOfTheRoom() {
+        val g = com.spizganed.mtty.platform.VoiceGate()
+        fun run(rms: Float, frames: Int) = (1..frames).count { g.feed(rms) }
+        assertEquals(0, run(0.002f, 100)) // a quiet room
+        assertEquals(0, run(0.05f, 2)) // a click
+        run(0.002f, 5)
+        assertEquals(28, run(0.05f, 30)) // a voice
+        assertEquals(0, run(0.002f, 30))
+        run(0.02f, 200) // a fan starts: noise after a while
+        assertEquals(0, run(0.02f, 50))
+        assert(run(0.1f, 10) >= 7)
     }
 
     @Test fun aRepeatOfTheModelShowsOnce() {

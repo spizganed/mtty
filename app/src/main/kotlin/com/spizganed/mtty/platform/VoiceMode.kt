@@ -251,7 +251,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     private var sent = false
     /** The user talked over the reply that comes now: the rest of it stays silent. */
     private var cut = false
-    /** The lines of this turn so far. They go out as one message after [VoicePrefs.holdMs] with no speech. */
+    /** The lines of this turn so far. They go out as one message after [VoicePrefs.quietMs] with no voice. */
     private var held = ""
     private var sendJob: Job? = null
     /** Nothing was spoken since the last message of the user. */
@@ -286,7 +286,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
             override fun onTurn(words: String) {
                 if (words.any { it.isLetterOrDigit() }) held = "$held $words".trim()
                 this@VoiceMode.words.value = held
-                endTurn(if (held.isEmpty()) 0 else VoicePrefs.holdMs(context, held))
+                endTurn(if (held.isEmpty()) 0 else VoicePrefs.quietMs(context, held))
             }
             override fun onError(why: String) { error.value = why; endTurn(0) }
         })
@@ -331,11 +331,16 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         }
     }
 
-    /** Sends the held lines after [wait]; new speech before that goes on with the same turn. */
-    private fun endTurn(wait: Long) {
+    /**
+     * Sends the held lines when the microphone heard no voice for [quiet] ms; a new line before that goes on with the same turn. A loud room
+     * holds them [NOISE_MAX_MS] longer at the most.
+     */
+    private fun endTurn(quiet: Long) {
         sendJob?.cancel()
         sendJob = scope.launch {
-            delay(wait)
+            val now = android.os.SystemClock::elapsedRealtime
+            val latest = now() + quiet + NOISE_MAX_MS
+            while (quiet > 0 && now() < minOf(ears.voiceAt + quiet, latest)) delay(30)
             hearing = false
             val text = held; held = ""
             if (text.isNotEmpty()) say(text)
@@ -392,6 +397,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
 
     companion object {
         private const val LIVE = "live"
+        private const val NOISE_MAX_MS = 2_500L
         private const val KEEP_MS = 120_000L
         private val FILLERS = listOf("Let me check.", "One moment.", "Let me look.")
         @Volatile private var idleRelease: (() -> Unit)? = null

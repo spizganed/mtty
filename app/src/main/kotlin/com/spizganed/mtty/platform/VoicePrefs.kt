@@ -13,19 +13,17 @@ enum class Interrupt(val rms: Float, val frames: Int) {
 }
 
 /** How long mtty waits after speech. [factor] is the share of the normal wait ([turnWaitMs]). */
-enum class Patience(val label: String, val factor: Float) { FAST("Faster", 0.7f), NORMAL("Normal", 1f), CALM("More patient", 1.6f) }
+enum class Patience(val label: String, val factor: Float) { FAST("Faster", 0.8f), NORMAL("Normal", 1f), CALM("More patient", 1.4f) }
 
 /** What the user tunes on the Voice page of Settings. [VoiceMode] reads it at each use, so a change works at once. */
 object VoicePrefs {
     const val PATIENCE = "voice_patience"
     const val FILLER = "voice_filler"
-    /** The recognizer ends a line only after this much quiet ([Moonshine], vad_window_duration). */
-    private const val LINE_MS = 450L
 
     private fun prefs(context: Context) = context.getSharedPreferences("mtty", Context.MODE_PRIVATE)
     fun patience(context: Context) = prefs(context).getString(PATIENCE, null).let { n -> Patience.entries.firstOrNull { it.name == n } } ?: Patience.NORMAL
-    /** The wait that is left after the line [words] ended. */
-    fun holdMs(context: Context, words: String) = ((turnWaitMs(words) * patience(context).factor).toLong() - LINE_MS).coerceAtLeast(0L)
+    /** How long the microphone must be quiet after [words] before they go out. */
+    fun quietMs(context: Context, words: String) = (turnWaitMs(words) * patience(context).factor).toLong()
     fun filler(context: Context) = prefs(context).getBoolean(FILLER, true)
 
     private val HEADPHONES = setOf(
