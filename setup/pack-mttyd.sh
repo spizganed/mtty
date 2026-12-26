@@ -20,6 +20,7 @@ if ! (cd tools/ptyhost && sha256sum -c --status ../../mttyd/prebuilt/mtty-ptyhos
 fi
 # npm ci only when the lock file changed: node_modules has a copy of the lock it was made from.
 cmp -s web/package-lock.json web/node_modules/.mtty-lock || { npm ci --prefix web --no-audit --no-fund >&2; cp web/package-lock.json web/node_modules/.mtty-lock; }
+node web/gen.mjs >&2
 npm run -s build --prefix web >&2
 W=$(mktemp -d)
 cp "$BIN" "$W/mttyd"
