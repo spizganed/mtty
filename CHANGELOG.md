@@ -4,6 +4,12 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
+## 3.5.4
+
+Fixed
+- Crash immediately on launch in the v3.5.3 release APK caused by `moonshine-voice` pulling in unused `work-runtime` whose startup initializer broke under R8.
+- Keep `ai.moonshine.voice` JNI classes in release R8 builds so on-device speech recognition works reliably.
+
 ## 3.5.3
 
 New

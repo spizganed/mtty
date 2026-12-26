@@ -143,7 +143,11 @@ dependencies {
     implementation("dev.chrisbanes.haze:haze:1.7.1") // backdrop blur for the Glass style
     implementation(project(":term"))
     implementation("androidx.annotation:annotation:1.11.0")
-    implementation("ai.moonshine:moonshine-voice:0.1.6") // true 80ms streaming speech to text + VAD (MIT)
+    implementation("ai.moonshine:moonshine-voice:0.1.6") { // true 80ms streaming speech to text + VAD (MIT)
+        exclude(group = "androidx.work", module = "work-runtime")
+        exclude(group = "androidx.appcompat", module = "appcompat")
+        exclude(group = "com.google.android.material", module = "material")
+    }
     implementation("org.tukaani:xz:1.10") // the Arch rootfs of the LXC image server is .tar.xz (public domain)
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("dev.snipme:highlights:1.2.0") // code colours for about 17 languages (Apache-2.0)
