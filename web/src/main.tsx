@@ -2,7 +2,6 @@ import { Match, Show, Suspense, Switch, createEffect, createSignal, lazy, on } f
 import { render } from "solid-js/web"
 import { Chat } from "./chat"
 import { Drawer } from "./drawer"
-import { Home } from "./home"
 import { connect, current, data, go, link, listed, look, pair, send, setLook, setToast, starting, terminal, toast } from "./state"
 import { Button, Dialog, Icon, Wave, move, enter } from "./ui"
 import "./gen.css"
@@ -57,8 +56,8 @@ function App() {
       <Show when={!wide() && shown()}><div class="scrim" ref={el => enter(el, [{ opacity: 0 }, { opacity: 1 }], 140)} onPointerDown={() => show(false)} /></Show>
       <aside inert={!shown()}><Drawer close={() => show(false)} onDone={() => { if (!wide()) show(false) }} /></aside>
       <main ref={page} class="page">
-        <Show when={current()} fallback={<Home menu={() => show(!shown())} />}>
-          <Show when={listed()}><Show when={terminal()?.name} keyed fallback={<Chat menu={() => show(!shown())} />}>{name => <Suspense><Terminal name={name} menu={() => show(!shown())} /></Suspense>}</Show></Show>
+        <Show when={listed() && terminal()?.name} keyed fallback={<Show when={!current() || listed()}><Chat menu={() => show(!shown())} /></Show>}>
+          {name => <Suspense><Terminal name={name} menu={() => show(!shown())} /></Suspense>}
         </Show>
         <Show when={link() !== "open"}><div class="offline" role="status"><span class="spin" />Looking for your phone…</div></Show>
       </main>

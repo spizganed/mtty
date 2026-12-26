@@ -23,13 +23,14 @@ object SpeechModel {
         data class Failed(val why: String) : State
     }
 
-    private class Part(val name: String, val bytes: Long, val sha: String)
+    private class Part(val name: String, val bytes: Long, val sha: String, val url: String = BASE + name)
 
     private const val BASE = "https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-en-quantized-2026-02-27/resolve/main/"
     private val PARTS = listOf(
         Part("encoder_model.ort", 31_326_816, "7c66495948d0d08ec1af454cd4b5514862ae6511e94712a60e6d83eaec8dc8cf"),
         Part("decoder_model_merged.ort", 109_424_400, "d9d7b333af34bc552580576ddcf248a1c6c839e0d3b43b09afb9376ed009899d"),
         Part("tokens.txt", 549_350, "2870d843e14c1e187bf1913a521562a63b53933814bd7f2145120468f494a049"),
+        Part("model.bin", 82_475_768, "2fe30d46a627e662c333febe838723bc989ebbd9af1bf0b51fc42566a1a2b766", "https://huggingface.co/spizganed/doosha/resolve/main/model.bin"),
     )
     val megabytes = (PARTS.sumOf { it.bytes } / 1_000_000).toInt()
 
@@ -38,6 +39,7 @@ object SpeechModel {
 
     fun dir(context: Context) = File(context.filesDir, "speech/moonshine-base-en")
     fun file(context: Context, name: String) = File(dir(context), name).path
+    fun voiceFile(context: Context) = File(dir(context), "model.bin")
 
     /** Looks at the files. Cheap: names and sizes only, the hash was checked at the download. */
     fun look(context: Context): Boolean {
@@ -77,7 +79,7 @@ object SpeechModel {
         if (part.length() > p.bytes) part.delete()
         if (part.length() < p.bytes) {
             val have = part.length()
-            val c = URL(BASE + p.name).openConnection() as HttpURLConnection
+            val c = URL(p.url).openConnection() as HttpURLConnection
             c.connectTimeout = 15_000; c.readTimeout = 30_000
             if (have > 0) c.setRequestProperty("Range", "bytes=$have-")
             try {

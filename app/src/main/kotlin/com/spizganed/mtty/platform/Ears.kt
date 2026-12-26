@@ -268,5 +268,8 @@ internal class Moonshine private constructor(context: Context) {
         }
 
         fun giveBack() = synchronized(this) { users--; main.removeCallbacks(tidy); main.postDelayed(tidy, KEEP_MS); Unit }
+
+        /** Releases the ~250 MB recognizer immediately if no voice session is using it. */
+        fun releaseIfIdle() = synchronized(this) { if (users == 0) { main.removeCallbacks(tidy); one?.net?.release(); one = null } }
     }
 }

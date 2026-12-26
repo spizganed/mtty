@@ -818,7 +818,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         jobs.coroutineContext.cancelChildren()
     }
 
-    /** Coalesces rapid streaming "chat" WS deltas over a 16 ms window before posting to the UI. */
+    /** Coalesces rapid streaming "chat" WS deltas over a 48 ms window (~20 Hz, matching reveal cadence) before posting to the UI. */
     private class PendingWsChat(val webSocket: WebSocket, val msg: JSONObject, val entries: List<ChatEntry>)
     private val wsChatLock = Any()
     private val wsChatQueue = ArrayList<PendingWsChat>()
@@ -920,7 +920,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                             wsChatQueue.add(PendingWsChat(webSocket, m, entries))
                             if (!wsChatFlushPosted) { wsChatFlushPosted = true; true } else false
                         }
-                        if (post) main.postDelayed(flushWsChatRunnable, 16L)
+                        if (post) main.postDelayed(flushWsChatRunnable, 48L)
                     } else {
                         main.post {
                             if (webSocket !== ws) return@post
@@ -1651,6 +1651,15 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
 
     /** Drops the decoded images. A screen that shows one asks again ([rememberPic]). */
     fun dropImages() { images.clear(); pics.clear(); imageMtimes.clear(); fullSrcs.clear() }
+
+    /** Drops decoded images and cached transcripts of non-active sessions when Android trims memory. */
+    fun trimMemory() {
+        dropImages()
+        val active = wanted.value
+        chatCache.keys.retainAll { it == active }
+        val live = sessions.value.mapTo(HashSet()) { it.name }
+        rowKeys.keys.retainAll { it == active || it in live }
+    }
 
     /** The sources that are project icons: they decode to [ICON_PX] at most, so many icons stay inside the [pics] budget. */
     private val iconSrcs: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()

@@ -2,6 +2,7 @@ package com.spizganed.doosha;
 
 import android.content.res.AssetFileDescriptor;
 import android.content.res.AssetManager;
+import android.os.ParcelFileDescriptor;
 import java.io.*;
 import java.util.List;
 
@@ -18,10 +19,20 @@ public final class Engine {
     public final Tokens tokens;
 
     public Engine(AssetManager a) throws IOException {
+        this(a, null);
+    }
+
+    public Engine(AssetManager a, File modelFile) throws IOException {
         try (InputStream t = a.open("doosha/tokens.txt")) { tokens = new Tokens(t); }
         try (InputStream u = a.open("doosha/units.txt")) { Numbers.load(u); }
-        try (AssetFileDescriptor f = a.openFd("doosha/model.bin")) {
-            handle = load(f.getParcelFileDescriptor().getFd(), f.getStartOffset(), f.getLength());
+        if (modelFile != null && modelFile.isFile()) {
+            try (ParcelFileDescriptor f = ParcelFileDescriptor.open(modelFile, ParcelFileDescriptor.MODE_READ_ONLY)) {
+                handle = load(f.getFd(), 0, modelFile.length());
+            }
+        } else {
+            try (AssetFileDescriptor f = a.openFd("doosha/model.bin")) {
+                handle = load(f.getParcelFileDescriptor().getFd(), f.getStartOffset(), f.getLength());
+            }
         }
         if (handle == 0) throw new IOException("Doosha failed to load model.bin.");
     }

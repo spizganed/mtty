@@ -3,17 +3,18 @@ import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, o
 import { createStore } from "solid-js/store"
 import { Composer } from "./composer"
 import { REVEAL } from "./gen"
+import { Hello } from "./home"
 import { Code, Diff, Markdown } from "./md"
 import { type FormQuestion, type Prompt, type Row, current, data, forget, image, quiet, say, send, session, setLook, startHere } from "./state"
 import { Button, CopyButton, Fold, Icon, Mark, MenuItem, Popup, Swap, Wave, move, reduced, rise, enter } from "./ui"
 import { agentName, askLabel, askPhrase, chatStatus, clock, command, filePath, isEdit, isHelper, isService, leadStep, runPhrase, running, statusWords, toolIcon, toolPhrase } from "./words"
 
 export function Chat(p: { menu: () => void }) {
-  const rows = () => data.rows[current()!] ?? []
+  const rows = () => (current() ? data.rows[current()!] ?? [] : [])
   return (
-    <section class="chat" aria-label="Chat">
+    <section class="chat" classList={{ home: !current() }} aria-label="Chat">
       <Bar menu={p.menu} />
-      <Show when={current()} keyed>{name => <Rows name={name} rows={rows()} />}</Show>
+      <Show when={current()} keyed fallback={<Hello />}>{name => <Rows name={name} rows={rows()} />}</Show>
       <div class="dock">
         <Show when={session()?.prompt} keyed>{prompt => <Ask prompt={prompt} />}</Show>
         <Composer />
@@ -28,14 +29,16 @@ function Bar(p: { menu: () => void }) {
   return (
     <header class="bar">
       <Button kind="bar" label="Menu" onClick={p.menu}><Icon name="Menu" /></Button>
-      <div class="bar-title">
-        <h1><Swap text={s()?.title || s()?.name || current() || ""} /></h1>
-        <Show when={s()}>
-          <p><Mark agent={s()!.window} size={14} /><span>{agentName(s()!.window)} · {s()!.project ?? s()!.path}</span><Show when={status() !== "idle"}><span class={`st st-${status()}`}> · <Swap text={statusWords(s()!, status())} /></span></Show></p>
-        </Show>
-      </div>
-      <UsageRing />
-      <SessionMenu />
+      <Show when={current()}>
+        <div class="bar-title">
+          <h1><Swap text={s()?.title || s()?.name || current() || ""} /></h1>
+          <Show when={s()}>
+            <p><Mark agent={s()!.window} size={14} /><span>{agentName(s()!.window)} · {s()!.project ?? s()!.path}</span><Show when={status() !== "idle"}><span class={`st st-${status()}`}> · <Swap text={statusWords(s()!, status())} /></span></Show></p>
+          </Show>
+        </div>
+        <UsageRing />
+        <SessionMenu />
+      </Show>
     </header>
   )
 }
@@ -343,17 +346,57 @@ function Todos(p: { t: Row }) {
   )
 }
 
-/** Work that the agent handed over: both marks, the task and the first line of the answer. */
+/** Work that the agent handed over: the mark, the task, the answer, Stop, and inline reply while it runs. */
 function Helper(p: { t: Row }) {
   const [open, setOpen] = createSignal(false)
+  const [reply, setReply] = createSignal("")
+  const [sent, setSent] = createSignal(false)
+  let sentTimer = 0
+  onCleanup(() => clearTimeout(sentTimer))
+  const delegate = () => {
+    const list = data.delegates[current()!] ?? []
+    if (!list.length) return undefined
+    if (p.t.delegateId) return list.find(d => d.id === p.t.delegateId)
+    if (!(p.t.name === "Bash" || p.t.name?.endsWith("delegate"))) return undefined
+    const claimed = new Set((data.rows[current()!] ?? []).filter(r => r.kind === "tool" && r.delegateId).map(r => r.delegateId!))
+    return list.filter(d => !claimed.has(d.id) && d.harness === p.t.harness && (!p.t.ts || d.startedAt >= p.t.ts - 10_000)).sort((a, b) => a.startedAt - b.startedAt)[0]
+  }
+  const active = () => (delegate() ? !delegate()!.done : running(p.t))
+  const stopped = () => !!delegate()?.done && delegate()!.error === "Stopped by user"
+  const failed = () => (delegate() ? delegate()!.done && !!delegate()!.error && !stopped() : !active() && !!p.t.error)
+  const delegateId = () => delegate()?.id ?? p.t.delegateId
+  const isClaude = () => { const h = p.t.harness ?? session()?.window ?? ""; return !h || h === "claude" || h.startsWith("claude_") }
+  const stopId = () => delegateId() ?? (isClaude() ? p.t.id : undefined)
   const task = () => String(p.t.input?.description || p.t.input?.role || p.t.input?.prompt || p.t.input?.task || "A task")
+  const preview = () => p.t.result?.split("\n").map(l => l.trim()).find(l => l && !l.startsWith("[mtty-delegate:") && !l.startsWith("Async agent launched"))
   return (
     <div class="card helper" classList={{ open: open() }}>
-      <button type="button" class="helper-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
-        <span class="face" classList={{ on: running(p.t) }}><Mark agent={p.t.harness ?? session()?.window ?? ""} size={20} /></span>
-        <span class="grow"><b>{task().split("\n")[0]}</b><small>{running(p.t) ? "A helper works" : p.t.error ? "The helper failed" : p.t.result?.trim().split("\n")[0] || "Done"}</small></span>
-        <State on={running(p.t)} bad={!!p.t.error} /><Icon name="Down" size={16} class="turn" />
-      </button>
+      <div class="helper-bar">
+        <button type="button" class="helper-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
+          <span class="face" classList={{ on: active() }}><Mark agent={p.t.harness ?? session()?.window ?? ""} size={20} /></span>
+          <span class="grow"><b>{task().split("\n")[0]}</b><small>{active() ? "A helper works" : stopped() ? "Stopped" : failed() ? "The helper failed" : preview() || "Done"}</small></span>
+          <Show when={!stopped()} fallback={<span class="stop-mark dim" />}><State on={active()} bad={failed()} /></Show><Icon name="Down" size={16} class="turn" />
+        </button>
+        <Show when={active() && stopId()}>
+          <Button kind="stop" class="round helper-stop" label="Stop this helper" onClick={() => send("subagent-stop", { session: current(), id: stopId() })}><span class="stop-mark" /></Button>
+        </Show>
+      </div>
+      <Show when={active() && delegateId()}>
+        <form class="helper-say" onSubmit={e => {
+          e.preventDefault()
+          const text = reply().trim()
+          if (!text) return
+          send("subagent-say", { session: current(), id: delegateId(), text })
+          setReply("")
+          setSent(true)
+          clearTimeout(sentTimer)
+          sentTimer = window.setTimeout(() => setSent(false), 12_000)
+        }}>
+          <input class="field" value={reply()} onInput={e => setReply(e.currentTarget.value)} placeholder="Tell this helper…" aria-label="Message to the helper" />
+          <Button kind="main" class="round" type="submit" label="Send" disabled={!reply().trim()}><Icon name="Send" size={18} /></Button>
+        </form>
+        <Show when={sent()}><small class="helper-sent">Sent. It reads this after the step it is on.</small></Show>
+      </Show>
       <Fold open={open()}><div class="details"><Show when={p.t.input?.prompt}><p class="thinking-text">{String(p.t.input!.prompt)}</p></Show><Show when={p.t.result?.trim()}><Markdown text={p.t.result!.trim()} /></Show></div></Fold>
     </div>
   )
@@ -362,7 +405,7 @@ function Helper(p: { t: Row }) {
 function Notice(p: { r: Row }) {
   return (
     <Show when={p.r.task} fallback={<p class="note">{p.r.text}</p>}>
-      <div class="notice"><Switch fallback={<Icon name="Clock" size={18} />}><Match when={p.r.status === "completed"}><Icon name="Check" size={18} class="good" /></Match><Match when={p.r.status === "failed"}><Icon name="Warning" size={18} class="bad" /></Match></Switch><span>{p.r.text}</span></div>
+      <div class="notice"><Switch fallback={<Icon name="Clock" size={18} />}><Match when={p.r.status === "completed"}><Icon name="Check" size={18} class="good" /></Match><Match when={p.r.status === "stopped"}><span class="stop-mark" /></Match><Match when={p.r.status === "failed"}><Icon name="Warning" size={18} class="bad" /></Match></Switch><span>{p.r.text}</span></div>
     </Show>
   )
 }

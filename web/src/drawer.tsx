@@ -1,4 +1,4 @@
-// The list of chats: the panel of the menu button (SessionsDrawer in the app). On a wide page it stays beside the chat.
+// The list of chats: the connected side panel of the menu button (SideMenu in the app). On a wide page it stays beside the chat.
 import { For, Show, createEffect, createMemo, createRoot, createSignal } from "solid-js"
 import { type Past, type Session, current, data, found, go, newTerminal, send, session, setFound, terminal, wake } from "./state"
 import { Button, Dialog, Icon, Mark, MenuItem, Popup, Swap, rise } from "./ui"

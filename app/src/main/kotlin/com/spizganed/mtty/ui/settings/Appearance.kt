@@ -274,9 +274,9 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
             LaunchedEffect(Unit) { com.spizganed.mtty.platform.SpeechModel.look(context) }
             val app = context.applicationContext as App
             when (val m = model) {
-                is com.spizganed.mtty.platform.SpeechModel.State.Ready -> UiRow("Speech model", "Moonshine, English, on the phone. ${com.spizganed.mtty.platform.SpeechModel.megabytes} MB. Tap to remove it.", icon = Icons.Rounded.GraphicEq, copy = false) { com.spizganed.mtty.platform.SpeechModel.remove(context) }
+                is com.spizganed.mtty.platform.SpeechModel.State.Ready -> UiRow("Speech & voice models", "Moonshine + Doosha, English, on the phone. ${com.spizganed.mtty.platform.SpeechModel.megabytes} MB. Tap to remove.", icon = Icons.Rounded.GraphicEq, copy = false) { com.spizganed.mtty.platform.SpeechModel.remove(context) }
                 is com.spizganed.mtty.platform.SpeechModel.State.Loading -> UiRow("Speech model", "Downloading, ${(m.part * 100).toInt()} %", icon = Icons.Rounded.GraphicEq, copy = false)
-                else -> UiRow("Download the speech model", "Moonshine, English, on the phone. ${com.spizganed.mtty.platform.SpeechModel.megabytes} MB. Without it the microphone uses the speech service of the phone.", icon = Icons.Rounded.GraphicEq, copy = false) { com.spizganed.mtty.platform.SpeechModel.download(app) }
+                else -> UiRow("Download speech & voice models", "Moonshine + Doosha, English, on the phone. ${com.spizganed.mtty.platform.SpeechModel.megabytes} MB. Without them the microphone uses the phone's speech service.", icon = Icons.Rounded.GraphicEq, copy = false) { com.spizganed.mtty.platform.SpeechModel.download(app) }
             }
         }
         row {

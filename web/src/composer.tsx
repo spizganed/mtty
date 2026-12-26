@@ -2,6 +2,7 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
 import { createStore } from "solid-js/store"
 import { MODES } from "./gen"
+import { FolderPill, keep, newAgent, newAgents, newMode, newModel, pick, startNew } from "./home"
 import { current, data, needModels, say, send, session, upload } from "./state"
 import { Button, Icon, Mark, MenuItem, Popup, Swap, enter } from "./ui"
 import { agentName, modelName } from "./words"
@@ -73,24 +74,52 @@ const [files, setFiles] = createStore<Record<string, Attached[]>>({})
 
 export function Composer() {
   const s = () => session()
-  const name = () => current()!
-  const u = () => data.usage[name()]
+  const name = () => current()
+  const key = () => name() ?? ""
+  const u = () => (name() ? data.usage[name()!] : null)
   const mode = () => MODES.find(m => m.id === s()?.mode)
   const ready = () => !!s() && !s()!.external
   return (
     <Box
-      draft={drafts[name()] ?? ""} onDraft={t => setDrafts(name(), t)} files={files[name()] ?? []} onFiles={f => setFiles(name(), f(files[name()] ?? []))}
-      placeholder={!s() ? "This chat ended on the phone" : s()!.external ? "This chat runs outside mtty" : s()!.login ? "Sign in on the phone first" : "Type / for commands"} commands={data.commands[name()]}
-      stop={!!s()?.busy} onStop={() => send("stop", { session: name() })}
-      onSend={() => { if (!ready()) return; say((drafts[name()] ?? "").trim(), (files[name()] ?? []).map(f => f.path!)); setDrafts(name(), ""); setFiles(name(), []) }}
+      draft={drafts[key()] ?? ""} onDraft={t => setDrafts(key(), t)} files={files[key()] ?? []} onFiles={f => setFiles(key(), f(files[key()] ?? []))}
+      placeholder={!name() ? "Ask an agent…" : !s() ? "This chat ended on the phone" : s()!.external ? "This chat runs outside mtty" : s()!.login ? "Sign in on the phone first" : "Type / for commands"}
+      commands={name() ? data.commands[name()!] : undefined}
+      canSendEmpty={!name()}
+      stop={!!name() && !!s()?.busy} onStop={() => name() && send("stop", { session: name() })}
+      onSend={() => {
+        if (!name()) {
+          startNew((drafts[""] ?? "").trim(), (files[""] ?? []).map(f => f.path!))
+          setDrafts("", "")
+          setFiles("", [])
+          return
+        }
+        if (!ready()) return
+        say((drafts[name()!] ?? "").trim(), (files[name()!] ?? []).map(f => f.path!))
+        setDrafts(name()!, "")
+        setFiles(name()!, [])
+      }}
       left={
-        <Show when={s()}>
-          <Show when={mode()}><ModePill mode={s()!.mode!} agent={s()!.window} onPick={m => send("mode", { session: name(), mode: m })} /></Show>
-          <ModelPill agent={s()!.window} model={u()?.modelId ?? null} name={u()?.model ? modelName(u()!.model!) : agentName(s()!.window)} effort={u()?.effort ?? null}
-            onModel={m => send("model", { session: name(), model: m })} onEffort={e => send("effort", { session: name(), level: e })} />
+        <Show when={name()} fallback={<NewChatPills />}>
+          <Show when={s()}>
+            <Show when={mode()}><ModePill mode={s()!.mode!} agent={s()!.window} onPick={m => send("mode", { session: name(), mode: m })} /></Show>
+            <ModelPill agent={s()!.window} model={u()?.modelId ?? null} name={u()?.model ? modelName(u()!.model!) : agentName(s()!.window)} effort={u()?.effort ?? null}
+              onModel={m => send("model", { session: name(), model: m })} onEffort={e => send("effort", { session: name(), level: e })} />
+          </Show>
         </Show>
       }
     />
+  )
+}
+
+function NewChatPills() {
+  const agent = newAgent, model = newModel, mode = newMode
+  return (
+    <>
+      <FolderPill />
+      <ModePill mode={mode()} agent={agent()} onPick={m => keep({ mode: m })} />
+      <ModelPill agent={agent()} model={model() ?? null} name={model() ? modelName(data.models[agent()]?.list.find(m => m.id === model())?.name ?? model()!) : agentName(agent())} effort={pick.efforts[agent()] ?? null}
+        onModel={m => keep({ models: { ...pick.models, [agent()]: m } })} onEffort={e => keep({ efforts: { ...pick.efforts, [agent()]: e } })} agents={newAgents()} onAgent={h => keep({ agent: h })} />
+    </>
   )
 }
 

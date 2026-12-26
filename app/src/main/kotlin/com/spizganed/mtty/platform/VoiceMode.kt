@@ -53,7 +53,7 @@ class DooshaStreamPlayer(private val context: Context) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
         try {
             android.util.Log.i("doosha-voice", "Loading Doosha 48 kHz engine...")
-            engine = Engine(context.assets)
+            engine = Engine(context.assets, SpeechModel.voiceFile(context))
             ready.value = true
             android.util.Log.i("doosha-voice", "Doosha 48 kHz engine loaded OK")
         } catch (e: Throwable) {
@@ -243,6 +243,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var work: Job? = null
+    private var releaseJob: Job? = null
     private var session: String? = null
     private var hearing = false
     /** A turn of the user is out and the agent did not start to work on it yet. */
@@ -261,8 +262,10 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     }
 
     private fun begin(session: String) {
+        releaseJob?.cancel(); releaseJob = null
         state.value = VoiceState.LOADING
         val voice = player ?: DooshaStreamPlayer(context).also { player = it }
+        idleRelease = { releasePlayerIfIdle() }
         hearing = false; sent = false; words.value = ""
         ears.muted = micOff.value
         ears.start(object : Ears.Listener {
@@ -330,20 +333,40 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     fun setMic(off: Boolean) { micOff.value = off; ears.muted = off }
     fun setQuiet(on: Boolean) { quiet.value = on; if (on) player?.bargeIn() }
 
+    private fun releasePlayerIfIdle() {
+        if (state.value != VoiceState.OFF) return
+        releaseJob?.cancel(); releaseJob = null
+        player?.close(); player = null
+    }
+
     fun stop() {
         work?.cancel(); work = null
         ears.stop()
         player?.bargeIn()
         words.value = ""; error.value = null
         state.value = VoiceState.OFF
+        releaseJob?.cancel()
+        releaseJob = scope.launch { delay(KEEP_MS); releasePlayerIfIdle() }
     }
 
-    fun destroy() { stop(); scope.cancel(); player?.close(); player = null }
+    fun destroy() {
+        stop()
+        releaseJob?.cancel(); releaseJob = null
+        scope.cancel()
+        player?.close(); player = null
+        idleRelease = null
+    }
 
-    private companion object {
-        const val LIVE = "live"
+    companion object {
+        private const val LIVE = "live"
+        private const val KEEP_MS = 120_000L
+        @Volatile private var idleRelease: (() -> Unit)? = null
+
+        /** Releases the native Doosha TTS engine immediately if voice mode is off. */
+        fun releaseIfIdle() { idleRelease?.invoke() }
+
         /** Goes with each spoken message; the chat shows only the words. */
-        const val HOW = com.spizganed.mtty.ui.kit.VOICE_NOTE + "reply in 1-3 short, natural spoken sentences. Start with a short one. " +
+        private const val HOW = com.spizganed.mtty.ui.kit.VOICE_NOTE + "reply in 1-3 short, natural spoken sentences. Start with a short one. " +
             "Put code, diffs, paths and links in the chat, and say in words what they are. " +
             "The words come from speech to text: read over small mistakes.]\n"
     }

@@ -20,8 +20,12 @@ export interface Row {
   /** Its id in the queue of mttyd, and true when another screen sent it. */
   qid?: string; other?: boolean
   /** A step. [live]: the result so far, or a helper that works on. */
-  name?: string; input?: Record<string, unknown>; result?: string; error?: boolean; live?: boolean; subagent?: boolean; harness?: string; model?: string
-  status?: string; task?: boolean; pics?: Record<string, string>
+  name?: string; input?: Record<string, unknown>; result?: string; error?: boolean; live?: boolean; subagent?: boolean; harness?: string; model?: string; effort?: string; delegateId?: string
+  status?: string; task?: boolean; tool?: string; event?: string; pics?: Record<string, string>
+}
+export interface DelegateRun {
+  id: string; harness: string; role: string; model?: string | null; effort?: string | null
+  done: boolean; error?: string | null; startedAt: number; endedAt?: number | null
 }
 export interface Past { id: string; harness: string; cwd: string; title: string; modified: number; project: string | null; external?: boolean; failed?: string | null }
 export interface Project { name: string; path: string }
@@ -56,6 +60,7 @@ const [data, set] = createStore({
   usage: {} as Record<string, Usage | null>,
   commands: {} as Record<string, { name: string; description: string }[]>,
   marks: {} as Record<string, Record<string, string>>,
+  delegates: {} as Record<string, DelegateRun[]>,
   unread: {} as Record<string, boolean>,
   images: {} as Record<string, string>,
 })
@@ -155,6 +160,7 @@ function handle(m: any) {
     case "commands": if (current()) set("commands", current()!, m.list); break
     case "working": set("working", s, m.working ? (m.working.detail ?? "") : null); break
     case "usage": set("usage", s, reconcile(m.usage)); break
+    case "delegates": set("delegates", s, reconcile(m.list ?? [], { key: "id" })); break
     case "checkpoints": set("marks", s, reconcile(m.items)); break
     case "chat": merge(s, m.items, !!m.reset); break
     case "queue":
@@ -206,6 +212,29 @@ function merge(s: string, items: Item[], reset: boolean) {
 /** A live row that a later message or step follows belongs to an older part of the turn. */
 const stale = (rows: Row[], at: number) => rows.slice(at + 1).some(r => (r.kind === "user" && !isMine(r)) || r.kind === "tool")
 
+const NOTICE_LOOKBACK = 6
+const VOICE_NOTE = "[Voice mode: "
+const withoutVoiceNote = (text: string) => {
+  if (!text.startsWith(VOICE_NOTE)) return text
+  const end = text.indexOf("]\n")
+  return end >= 0 ? text.slice(end + 2) : text
+}
+const HELPER_NOTE = /^\[Automated event from mtty-delegate[^\n]*\n\[mtty-delegate (\S+) (\S+) '(.*?)'] (finished|waiting)(?:: (\w+))?(?: after (\S+(?: \S+)?))?/
+
+/** The note of mttyd that a helper ended or waits: a quiet line, not a message of the user. Null: any other text. */
+function helperNote(id: string, text: string, ts?: number): Row | null {
+  const m = text.match(HELPER_NOTE)
+  if (!m) return null
+  const [, , agent, role, event, state, time] = m
+  const who = `${agentName(agent)} helper${role.trim() ? ` “${role}”` : ""}`
+  const words = event === "waiting" ? `${who} waits for a permission`
+    : state === "ok" ? `${who} is done${time?.trim() ? ` after ${time}` : ""}`
+    : state === "stopped" ? `${who} was stopped`
+    : `${who} failed`
+  const status = event === "waiting" ? undefined : state === "ok" ? "completed" : state === "stopped" ? "stopped" : "failed"
+  return { key: id, id, kind: "notice", text: words, ts, task: true, status }
+}
+
 let pictures: string[] = []
 function put(rows: Row[], i: Item) {
   const add = (r: Row) => {
@@ -213,13 +242,20 @@ function put(rows: Row[], i: Item) {
     while (at > 0 && isMine(rows[at - 1])) at--
     rows.splice(at, 0, r)
   }
+  const addNotice = (n: Row) => {
+    if (rows.some(r => r.id === n.id)) return
+    if (n.task && rows.slice(-NOTICE_LOOKBACK).some(r => r.kind === "notice" && r.task && r.tool === n.tool && r.text === n.text && r.event === n.event && r.status === n.status)) return
+    add(n)
+  }
   const drop = (id: string) => { const at = rows.findIndex(r => r.id === id); if (at >= 0) rows.splice(at, 1) }
   const at = rows.findIndex(r => r.id === i.id)
   switch (i.kind) {
     case "image": pictures.push(i.src); break
     case "user": {
+      const note = helperNote(i.id, i.text ?? "", i.ts)
+      if (note) { addNotice(note); break }
       const mine = i.cid ? rows.findIndex(r => r.cid === i.cid) : -1
-      const row: Row = { key: keyOf(i.id), id: i.id, kind: "user", text: i.text, ts: i.ts, cid: i.cid, images: pictures }
+      const row: Row = { key: keyOf(i.id), id: i.id, kind: "user", text: withoutVoiceNote(i.text ?? ""), ts: i.ts, cid: i.cid, images: pictures }
       pictures = []
       if (at >= 0) Object.assign(rows[at], row, { key: rows[at].key, images: row.images!.length ? row.images : rows[at].images })
       else if (mine >= 0) {
@@ -245,20 +281,20 @@ function put(rows: Row[], i: Item) {
       break
     }
     case "tool": {
-      const row: Partial<Row> = { id: i.id, kind: "tool", name: i.name, input: i.input, ts: i.ts, subagent: i.subagent, harness: i.harness, model: i.model }
-      if (at >= 0) Object.assign(rows[at], row)
+      const row: Partial<Row> = { id: i.id, kind: "tool", name: i.name, input: i.input, ts: i.ts, subagent: i.subagent, harness: i.harness, model: i.model, effort: i.effort, delegateId: i.delegateId }
+      if (at >= 0) Object.assign(rows[at], { ...row, harness: i.harness ?? rows[at].harness, model: i.model ?? rows[at].model, effort: i.effort ?? rows[at].effort, delegateId: i.delegateId ?? rows[at].delegateId })
       else add({ key: keyOf(i.id), ...row } as Row)
       break
     }
     case "result": {
       const t = rows.find(r => r.kind === "tool" && r.id === i.tool)
-      if (t) Object.assign(t, { result: i.text ?? "", error: !!i.error, live: !!i.running, images: i.images ?? [], subagent: t.subagent || i.subagent })
+      if (t) Object.assign(t, { result: i.text ?? "", error: !!i.error, live: !!i.running, images: i.images ?? [], subagent: t.subagent || i.subagent, harness: i.harness ?? t.harness, delegateId: i.delegateId ?? t.delegateId })
       break
     }
     case "notice": {
       const t = i.tool && rows.find(r => r.kind === "tool" && r.id === i.tool)
       if (t) t.live = false
-      if (at < 0) add({ key: i.id, id: i.id, kind: "notice", text: i.text, ts: i.ts, status: i.status, task: i.task })
+      addNotice({ key: i.id, id: i.id, kind: "notice", text: i.text, ts: i.ts, status: i.status, task: i.task, tool: i.tool, event: i.event })
       break
     }
     case "error": if (at < 0) add({ key: i.id, id: i.id, kind: "error", text: i.text, ts: i.ts })

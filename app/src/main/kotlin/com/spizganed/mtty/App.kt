@@ -150,7 +150,11 @@ class App : Application() {
      */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) android.os.Handler(mainLooper).post { mttyd.dropImages() }
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) android.os.Handler(mainLooper).post {
+            mttyd.trimMemory()
+            com.spizganed.mtty.platform.Moonshine.releaseIfIdle()
+            com.spizganed.mtty.platform.VoiceMode.releaseIfIdle()
+        }
     }
 
     /** False from Quit until the user (the app, a widget button) or a schedule starts mtty again: Android makes this process also for a widget update, and nothing may run then. */

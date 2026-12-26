@@ -4,10 +4,10 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
-## Next
+## 3.5.0
 
 New
-- A new chat is the chat screen itself. You send, and the same screen goes on.
+- A new chat is the chat screen itself (phone and PC web page). You send, and the same screen goes on.
 - The side menu moves with your finger over the chat, and the chat sinks back behind it. Tools have one place in it.
 - Three dots in a chat open a small menu: Pin, Rename, Servers, Terminal, Summarize, Agent and Account, Put to Sleep.
 - A helper has its own button in the chat, with its live state.
@@ -17,7 +17,7 @@ New
 - Voice mode: talk, see your words as you say them, and hear the answer. It all runs on the phone. Talk over the voice to stop it.
 - The microphone button uses the same speech model once you have it.
 - Your agents can play sound (Settings, Look, Linux sound). Other programs start muted, and their chat asks. Loud sound is always turned down.
-- Type to a helper while it works.
+- Type to a helper while it works (phone and PC web page).
 - Change chats faster: hold the menu button and slide to a chat, or turn on a row of faces over the message box.
 - Servers in groups: what needs a look, what runs, what is off.
 - Antigravity shows its checklist as a card, and its web searches as such.
