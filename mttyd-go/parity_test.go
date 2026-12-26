@@ -199,6 +199,7 @@ func TestParityPiKeys(t *testing.T) {
 func TestParityProcs(t *testing.T) {
 	r, ok := parseProcStat("42 (my (odd) prog) S 7 42 42 0 -1 0 0 0 0 0 150 50 0 0 20 5 3 0 12345 0 2560 0")
 	same(t, "stat", []any{ok, r.comm, r.state, r.ticks, r.start, r.rss}, []any{true, "my (odd) prog", "S", uint64(200), uint64(12345), uint64(2560 * 4096)})
+	same(t, "a language server is no daemon", buildDaemon("java", "java -cp /x/kotlin-daemon-embeddable.jar org.LspMain"), "")
 	same(t, "a prompt is no daemon", buildDaemon("claude", "why does the GradleDaemon die"), "")
 	row := func(pid int, rss uint64, idle time.Duration) procRow {
 		return procRow{pid: pid, rss: rss, idle: idle, build: buildDaemon("java", "x.GradleDaemon 8")}
@@ -278,4 +279,45 @@ func TestParityOutputOfALocalCommand(t *testing.T) {
 	line := `{"type":"system","subtype":"local_command","uuid":"u","content":"<local-command-stdout>## Context\n\u001b[1m3%\u001b[0m</local-command-stdout>"}`
 	same(t, "shown as a reply", parseChatLine([]byte(line), nil, false), []Msg{{"id": "u", "kind": "text", "text": "## Context\n3%"}})
 	same(t, "an empty one", len(parseChatLine([]byte(`{"type":"system","subtype":"local_command","uuid":"u","content":"<local-command-stdout></local-command-stdout>"}`), nil, false)), 0)
+}
+
+func TestParityAHelperThatWaitsTooLong(t *testing.T) {
+	h := coreHub(t)
+	got := filepath.Join(h.home, "got")
+	fixAgent(t, h, "s", "claude", `echo '{"type":"system","subtype":"task_started","task_id":"ag1","task_type":"local_agent","description":"Look at the css"}'
+echo '{"type":"control_request","request_id":"main","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}'
+echo '{"type":"control_request","request_id":"help","request":{"subtype":"can_use_tool","tool_name":"Bash","agent_id":"ag1","input":{"command":"rm x"}}}'
+read -r l; echo "$l" > `+got+`; exec sleep 60`, true)
+	coreWait(t, "both cards", func() bool { _, ok := h.chat.pendingAsk("s", "help"); return ok })
+	late := time.Now().Add(3 * time.Minute)
+	h.expireHelperAsks(late)
+	if pathExists(got) {
+		t.Fatal("no limit is set")
+	}
+	h.handleChatExtraMsg(&Client{followed: map[string]bool{}}, "set-subagent-timeout", Msg{"minutes": 2.0})
+	h.expireHelperAsks(time.Now())
+	h.expireHelperAsks(late)
+	coreWait(t, "the no", func() bool {
+		b, _ := os.ReadFile(got)
+		return strings.Contains(string(b), `"help"`) && strings.Contains(string(b), `"deny"`)
+	})
+	same(t, "the main turn still asks", h.permissionPrompt("s")["id"], "main")
+	if err := h.answerRequest("s", "main", Msg{"behavior": "allow"}); err != nil {
+		t.Fatal(err)
+	}
+	h.chat.mu.Lock()
+	delete(h.chat.answered["s"], "help")
+	h.chat.mu.Unlock()
+	card := h.permissionPrompt("s")
+	same(t, "the card of a helper", []any{card["agent"], card["question"], card["expiresAt"] != nil}, []any{"Look at the css", "Subagent (Look at the css): Allow Bash?", true})
+}
+
+func TestParityAQueuedMessageOfAnEndedClaude(t *testing.T) {
+	var s streamState
+	s.cmds = map[string]string{"done": "completed"}
+	over, lost := s.tookQueued()
+	item := func(uuid string, restored bool) Msg { return Msg{"claude": true, "uuid": uuid, "restored": restored} }
+	same(t, "taken", []bool{over(item("done", true)), lost(item("done", true))}, []bool{true, false})
+	same(t, "lost with its program", []bool{over(item("new", true)), lost(item("new", true))}, []bool{false, true})
+	same(t, "a stop dropped it", []bool{over(item("new", false)), lost(item("new", false))}, []bool{true, false})
 }

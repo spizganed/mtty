@@ -39,7 +39,8 @@ func (h *Hub) cleanSpots(now time.Time, tmp, root string, chats map[string]bool,
 	for _, d := range dirs { // a folder for each session of Claude Code
 		spot(filepath.Join(d, "session-env"), day, func(n string) bool { return !chats[n] })
 	}
-	spot(status, 7*day, func(n string) bool { return !isOpen(n) })
+	// <session>.pi.json.pi holds the only copy of the last chats of a pi window (freshPi moves them later).
+	spot(status, 7*day, func(n string) bool { return !isOpen(n) && !strings.HasSuffix(n, ".pi") })
 	spot(status, time.Hour, func(n string) bool {
 		fi, err := os.Lstat(filepath.Join(status, n))
 		return err == nil && fi.Mode().IsRegular() && fi.Size() == 0 && !isOpen(n)

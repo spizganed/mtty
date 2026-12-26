@@ -59,7 +59,7 @@ func buildDaemon(comm, args string) string {
 		return ""
 	case strings.Contains(args, "GradleDaemon"):
 		return "Gradle daemon"
-	case strings.Contains(args, "KotlinCompileDaemon"), strings.Contains(args, "kotlin.daemon"), strings.Contains(args, "kotlin-daemon"):
+	case strings.Contains(args, "KotlinCompileDaemon"): // the class: a language server has kotlin-daemon.jar on its class path
 		return "Kotlin daemon"
 	}
 	return ""

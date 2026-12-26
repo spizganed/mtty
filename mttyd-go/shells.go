@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"math"
 	"os"
@@ -20,6 +21,7 @@ type streamJobs struct {
 	shells []bgShell
 	bash   map[string]string // task -> tool call of every shell task: one can go to the background later
 	crons  []cronJob
+	agents map[string]string // task -> what a running subagent does
 }
 
 type bgShell struct{ task, tool string }
@@ -74,11 +76,18 @@ func (j *streamJobs) feed(e map[string]any) bool {
 			if isTruthy(e["is_backgrounded"]) {
 				j.addShell(task, tool)
 			}
+		case sub == "task_started" && task != "" && e["task_type"] == "local_agent":
+			if j.agents == nil {
+				j.agents = map[string]string{}
+			}
+			j.agents[task] = cmp.Or(strings.TrimSpace(jstr(e["description"])), strings.TrimSpace(jstr(e["subagent_type"])), "subagent")
 		case sub == "task_notification":
+			delete(j.agents, task)
 			j.endShell(task)
 		case sub == "task_updated":
 			patch := mapOf(e["patch"])
 			if st := jstr(patch["status"]); st != "" && st != "running" && st != "pending" {
+				delete(j.agents, task)
 				j.endShell(task)
 			} else if t, ok := j.bash[task]; ok && isTruthy(patch["is_backgrounded"]) {
 				j.addShell(task, t)

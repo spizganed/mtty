@@ -18,7 +18,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode/utf16"
 
@@ -39,10 +38,9 @@ const (
 )
 
 var (
-	ceSubagentTimeoutMins atomic.Uint64
-	cePrefsMu             sync.Mutex
-	ceHideMu              sync.Mutex
-	ceToolIDRe            = regexp.MustCompile(`^[0-9A-Za-z_-]{1,100}$`)
+	cePrefsMu  sync.Mutex
+	ceHideMu   sync.Mutex
+	ceToolIDRe = regexp.MustCompile(`^[0-9A-Za-z_-]{1,100}$`)
 )
 
 func (h *Hub) handleChatExtraMsg(c *Client, t string, m Msg) bool {
@@ -56,10 +54,9 @@ func (h *Hub) handleChatExtraMsg(c *Client, t string, m Msg) bool {
 	case "limit-wait":
 		h.chat.handleLimitWait(m)
 	case "set-subagent-timeout":
-		if mins, ok := ceAsUint64(m["minutes"]); ok {
-			ceSubagentTimeoutMins.Store(mins)
-		} else {
-			ceSubagentTimeoutMins.Store(0)
+		mins, _ := ceAsUint64(m["minutes"])
+		if err := writeAtomicFile(h.helperAskFile(), []byte(strconv.FormatUint(mins, 10)), 0o600); err != nil {
+			h.logError("helper timeout", err.Error())
 		}
 	case "unqueue":
 		h.queue.unqueue(c, m)
@@ -180,9 +177,17 @@ const ceAgentGone = "The agent is not running. Close the chat and resume it from
 // pendingRequest finds the open permission request of a chat-only run: the one with this id, or with no id the oldest one.
 // nil: the request is gone.
 func (cm *ChatManager) pendingRequest(session, id string) (string, map[string]any) {
+	if a, ok := cm.pendingAsk(session, id); ok {
+		return a.id, a.req
+	}
+	return id, nil
+}
+
+// pendingAsk is the open request id of a session, or with "" the first one.
+func (cm *ChatManager) pendingAsk(session, id string) (openAsk, bool) {
 	ps := cm.h.pty.get(session)
 	if ps == nil {
-		return id, nil
+		return openAsk{}, false
 	}
 	ps.stream.mu.Lock()
 	open := slices.Clone(ps.stream.asks)
@@ -191,19 +196,20 @@ func (cm *ChatManager) pendingRequest(session, id string) (string, map[string]an
 	defer cm.mu.Unlock()
 	for _, a := range open {
 		if !cm.answered[session][a.id] && (id == "" || a.id == id) {
-			return a.id, a.req
+			return a, true
 		}
 	}
-	return id, nil
+	return openAsk{}, false
 }
 
 // permissionPrompt is the card of the open permission request of a chat, as the session list carries it in "prompt". nil: no
 // request waits. The options are in the order that ceAnswerOf reads.
 func (h *Hub) permissionPrompt(session string) Msg {
-	id, req := h.chat.pendingRequest(session, "")
-	if req == nil {
+	ask, ok := h.chat.pendingAsk(session, "")
+	if !ok {
 		return nil
 	}
+	id, req := ask.id, ask.req
 	tool, _ := req["tool_name"].(string)
 	input, _ := req["input"].(map[string]any)
 	card := Msg{"id": id, "tool": tool, "kind": "permission", "selected": 0}
@@ -248,6 +254,22 @@ func (h *Hub) permissionPrompt(session string) Msg {
 	for _, raw := range suggestions {
 		u, _ := raw.(map[string]any)
 		options = append(options, "Yes, "+ceSuggestionLabel(u))
+	}
+	if ask.agent != "" {
+		card["agent"] = "subagent"
+		if ps := h.pty.get(session); ps != nil {
+			ps.stream.mu.Lock()
+			card["agent"] = cmp.Or(ps.stream.jobs.agents[ask.agent], "subagent")
+			ps.stream.mu.Unlock()
+		}
+		if card["agent"] == "subagent" {
+			question = "Subagent: " + question
+		} else {
+			question = "Subagent (" + jstr(card["agent"]) + "): " + question
+		}
+		if limit := h.helperAskLimit(); limit > 0 {
+			card["expiresAt"] = ask.at.Add(limit).UnixMilli()
+		}
 	}
 	card["question"], card["detail"], card["options"] = question, ceDetailText(detail), append(options, no)
 	return card

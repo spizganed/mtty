@@ -4,6 +4,29 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
+## 3.6.0
+
+New
+- The engine behind the chats is now written in Go instead of Rust. Your chats, settings and logins stay as they are.
+- mtty on your PC: a Usage page with the limits of every account and the tokens of every agent, model and folder; a Servers page to start, stop, open and read the logs; and a Look page with theme, accent, chat text, font, width and more.
+- Chats and terminals open again by themselves after Android stopped the Linux system.
+- A cleaner terminal: two rows of keys, bigger text, A- and A+ in the top bar.
+- `mtty-delegate send` gives a message to a helper that works.
+- The output of `/context` and other commands of Claude Code shows in the chat.
+
+Changed
+- "Put to Sleep" is now "Close Chat": the agent ends, the chat stays in the list.
+- All Agents and Accounts sits right under the limits on the Usage page.
+- OLED theme: sheets and dialogs are black. A new mark on the About page.
+
+Fixed
+- Bubbles no longer disappear when you lock the phone.
+- mtty on your PC: long chats open at once and replies stream smoothly. Attached files can be sent.
+- A rare crash of Go programs in the Linux system.
+- Cursor starts again in a new folder.
+- A closed pi or Oh My Pi chat is no longer deleted after a week, and a message that waited in Claude Code when the app was updated is no longer lost.
+- The app icon fits a round frame.
+
 ## 3.5.4
 
 Fixed

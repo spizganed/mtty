@@ -25,7 +25,7 @@ func TestLeftoverSpots(t *testing.T) {
 	env, status := filepath.Join(h.home, ".claude/session-env"), filepath.Join(h.cacheDir, "status")
 	gone := []string{put(env+"/old/x", "1"), put(status+"/shut.shell.json", "x"), put(status+"/shut.claude.json.in2", ""), put(tmp+"/app.apk", "x"), put(tmp+"/a-build-1.log", "x"),
 		put(tmp+"/free.lock", ""), put(root+"/var/cache/apt/archives/a.deb", "x"), put(h.cacheDir+"/a.cpuprofile", "x")}
-	stay := []string{put(env+"/live/x", "1"), put(status+"/open.shell.json", "x"), put(status+"/open.shell.json.err", ""), put(tmp+"/notes.txt", "x"), put(tmp+"/held.lock", ""), put(root+"/var/cache/apt/archives/lock", "")}
+	stay := []string{put(status+"/shut.pi.json.pi/a/chat.jsonl", "x"), put(env+"/live/x", "1"), put(status+"/open.shell.json", "x"), put(status+"/open.shell.json.err", ""), put(tmp+"/notes.txt", "x"), put(tmp+"/held.lock", ""), put(root+"/var/cache/apt/archives/lock", "")}
 	log := put(root+"/var/log/dpkg.log", strings.Repeat("x", dpkgLogMax+1))
 	f, err := os.Open(tmp + "/held.lock")
 	if err != nil {

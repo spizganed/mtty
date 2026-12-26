@@ -913,6 +913,7 @@ func (h *Hub) serveTCP(ctx context.Context, srv *http.Server) {
 func (h *Hub) start(ctx context.Context) {
 	h.setupSystem(ctx)
 	h.web.Start(ctx)
+	h.spawn("helper asks", func() { h.watchHelperAsks(ctx) })
 	h.spawn("helpers", func() { h.watchDelegates(ctx) })
 	h.spawn("old checkpoints", func() { h.sweepCheckpoints(ctx) })
 	h.spawn("processes", func() { h.watchProcs(ctx) })

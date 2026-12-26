@@ -73,9 +73,13 @@ Local fallback on `beta`. Takes the version from `VERSION` and the notes from it
 
 `scripts/release.sh` and `scripts/beta.sh` build locally with `~/.config/mtty-release/keystore.properties`; `.github/workflows/release.yml` uses the same key stored in GitHub Actions secrets.
 
+## Smoke test before a release
+
+A debug build does not run R8, so it cannot show a crash of the release build. `sh gradlew assembleRelease -PmttySmoke` makes the release build as `com.spizganed.mtty.smoke`, beside the real app. Install it, open it on the hidden display (`PP_PKG=com.spizganed.mtty.smoke pp open`), install the Linux system, open a terminal, then `adb uninstall com.spizganed.mtty.smoke`. Build the real APK again after it: both have the same file name.
+
 ## Agents before a release
 
-Settings, Agents shows two groups (`FULL_AGENTS` in `Agents.kt`). "Fully supported" says that each of these agents was tried on the release code: Claude Code, Codex, OpenCode, Antigravity, Oh My Pi and pi. For each one, on mtty dev: start a chat, let it run one command, stop a turn, put the chat to sleep and wake it. An agent that is not signed in on the phone or fails goes into the release notes. "Extra" agents get no test.
+Settings, Agents shows two groups (`FULL_AGENTS` in `Agents.kt`). "Fully supported" says that each of these agents was tried on the release code: Claude Code, Codex, OpenCode, Antigravity, Oh My Pi and pi. For each one, on mtty dev: start a chat, let it run one command, stop a turn, close the chat and open it again. An agent that is not signed in on the phone or fails goes into the release notes. "Extra" agents get no test.
 
 ## Changelog rules
 
@@ -86,4 +90,4 @@ Settings, Agents shows two groups (`FULL_AGENTS` in `Agents.kt`). "Fully support
 
 ## Licences
 
-`app/src/main/assets/licenses.txt` holds the licence text of each part that the APK ships. After a change of a crate, a Gradle library, libghostty-vt or the X server, run `python3 -I tools/licenses.py`.
+`app/src/main/assets/licenses.txt` holds the licence text of each part that the APK ships. After a change of a Go module, a Gradle library, libghostty-vt or the X server, run `python3 -I tools/licenses.py`.

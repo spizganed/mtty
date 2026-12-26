@@ -79,6 +79,7 @@ type streamState struct {
 type openAsk struct {
 	id, agent, tool string // agent: the subagent that asks, "": the main turn. tool: the tool call it is about
 	req             map[string]any
+	at              time.Time
 }
 
 // dropAsks forgets the requests that no longer wait. True when there was one.
@@ -270,7 +271,7 @@ func (s *streamState) feed(line []byte, at time.Time) (row bool, end *streamEnd)
 		if r := mapOf(e["request"]); r["subtype"] == "can_use_tool" {
 			id := jstr(e["request_id"])
 			s.dropAsks(func(a openAsk) bool { return a.id == id })
-			s.asks = append(s.asks, openAsk{id, strings.TrimSpace(jstr(r["agent_id"])), jstr(r["tool_use_id"]), r})
+			s.asks = append(s.asks, openAsk{id, strings.TrimSpace(jstr(r["agent_id"])), jstr(r["tool_use_id"]), r, at})
 			return true, nil
 		}
 

@@ -22,6 +22,7 @@ const (
 	queueGrace = time.Minute     // a session that ended can open again (reopen, the host died)
 	queueMax   = 100             // of one session
 	queueCut   = "mttyd stopped while this message went in. Look at the chat before you send it again."
+	queueLost  = "The agent started again before it took this message. Look at the chat before you send it again."
 )
 
 type msgQueue struct {
@@ -374,8 +375,17 @@ func (q *msgQueue) look(now time.Time) {
 		if ps == nil || ps.gen != s.Gen || ps.stream.replays.Load() {
 			continue
 		}
-		if over := ps.stream.tookQueued(); slices.ContainsFunc(l, over) {
-			q.change(name, func(l []Msg) []Msg { return slices.DeleteFunc(l, over) })
+		if over, lost := ps.stream.tookQueued(); slices.ContainsFunc(l, func(x Msg) bool { return over(x) || lost(x) }) {
+			q.change(name, func(l []Msg) []Msg {
+				for i, x := range l {
+					if lost(x) {
+						l[i] = maps.Clone(x)
+						l[i]["failed"] = queueLost
+						delete(l[i], "claude")
+					}
+				}
+				return slices.DeleteFunc(l, over)
+			})
 		}
 		if slices.ContainsFunc(l, queueReady) && q.mayGo(s, ps, l) {
 			q.sendNext(name)
@@ -384,21 +394,27 @@ func (q *msgQueue) look(now time.Time) {
 	q.settled = q.settled || opened
 }
 
-// tookQueued tells which messages Claude Code took out of its queue. One that a new program does not know is gone too.
-func (s *streamState) tookQueued() func(Msg) bool {
+// tookQueued tells which messages Claude Code took out of its queue (over), and which went with the queue of a program that
+// ended (lost).
+func (s *streamState) tookQueued() (over, lost func(Msg) bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cmds, busy := maps.Clone(s.cmds), s.busy
-	return func(x Msg) bool {
+	over = func(x Msg) bool {
 		if !isTruthy(x["claude"]) {
 			return false
 		}
 		state, known := cmds[x.Str("uuid")]
 		if !known {
-			return !busy || isTruthy(x["restored"])
+			return !busy && !isTruthy(x["restored"])
 		}
 		return state == "started" || state == "completed" || state == "cancelled"
 	}
+	lost = func(x Msg) bool {
+		_, known := cmds[x.Str("uuid")]
+		return isTruthy(x["claude"]) && isTruthy(x["restored"]) && !known
+	}
+	return over, lost
 }
 
 // mayGo is true when the agent is idle and nothing else waits for the user.
