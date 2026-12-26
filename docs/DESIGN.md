@@ -38,15 +38,15 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - Controls and rows read at 16 sp (`body`), a bar title at 17, a top page title at 22. The chat text has its own size (15 sp times Chat text).
 
 ## Navigation
-- The app opens on the home screen (`UiNewChat`): up to three chats that need you, work, are done or are open in the picked folder, then the greeting, the earlier chats of the folder and the message box. The folder pill opens every folder choice (branch, new project, GitHub), the agent pill every agent choice. There is no page with all options.
+- The app opens on a new chat. It is the chat screen itself (`UiChat`) with no session: the same bar, list and message box. `newChat` (`UiNewChat.kt`) gives only what a start needs: a greeting and up to three chats that need you in the place of the messages, and the folder and branch pills. After Send the same screen goes on as the chat. No example, preset or recent chips: the side menu has the chats.
 - `UiFrame` is the frame of a page: a top page has the menu button, any other page a back button, with the title next to it.
-- The menu button (`UiMenuIconButton`) is two lines in the top start corner of every bar. It opens the drawer and closes it from the same spot, and it always looks the same: no X. A dot shows the most urgent news of the other chats (`menuNews`), in its status colour.
-- The drawer (`SessionsDrawer`) is a floating panel and the one list of chats (`ChatList`): shortcuts the user picks, pinned and open chats, then the earlier ones in one flat list with one "Show all", then Settings, Search and New Chat at the thumb. There is no Chats page: "All chats" and the Chats button of the bottom bar open the drawer.
+- The menu button (`UiMenuIconButton`) is two lines in the top start corner of every bar. It opens the side menu, and it always looks the same: no X. A dot shows the most urgent news of the other chats (`menuNews`), in its status colour.
+- The side menu (`SideMenu.kt`) is one surface with the page: both follow one value, from the finger, the button, Back or a pick. The menu slides over the page, and the page sinks back (7 % smaller, half as bright, round corners), as in the Claude app. It is the one list of chats (`ChatList`): search and New on top, pinned and open chats, then the earlier ones with one "Show all". The foot (`MenuTools`) is the one place of the tools: the pinned ones, Settings and More. A tool that the bottom bar shows is not there a second time. There is no Chats page.
 - New Chat stays with the work: it takes the folder of the chat on screen, and New Chat Here in the menu of a chat takes the folder of that chat. The home shows the chats of the picked folder.
 - A chat that wakes opens over the place on screen. The place never changes first.
 - The bottom bar (`UiBottomBar`) is off by default (Settings, Look). The keyboard, Settings, sheets and full screens hide it (`CoversBottomBar`).
-- A chat has no Terminal button: the terminal is a shortcut of the drawer.
-- The top of a chat (`UiSessionTop`): menu, title with agent and folder, then usage, servers, helpers and More. Servers show only when there are any. The helpers button shows once every helper is done: while one works, the team pill takes its place.
+- The end of the bar of a chat: the usage button, then More (three dots). More is a small menu that grows out of its corner: Pin, Rename, Servers, Terminal Here, Summarize into New Chat, Agent and Account, Put to Sleep. A green dot on it says that a server of the chat runs. A helper has a round button of its own under More, with its mark and its status ring.
+- The top of a chat (`UiSessionTop`): menu, title with agent and folder, then usage and More.
 - One screen where possible: the chat stays, and a quick look (usage, model, servers, helpers, folder) is a sheet over it (`UiSheet`). Only a long page (Settings, the file viewer) is a screen of its own.
 - The message box: the field, then + (`UiAttachButton`), the permission mode as an icon (`UiIcons.Ask`, `Guard`, `Free`: a shield; `Pen`, `Plan`), the model pill, the mic, Send.
 
@@ -76,7 +76,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - A step that starts, stops or restarts a service or the tunnel is a row of its own, never part of a run (`serviceStep`).
 
 ## Chats and their state
-- One status for each open chat (`ChatStatus`): Needs you, Working, Failed, Done (not seen), At the limit, Idle. The drawer, the home, the bar of the chat, a bubble and an alert all take it from there. Never word a state in a screen.
+- One status for each open chat (`ChatStatus`): Needs you, Working, Failed, Done (not seen), At the limit, Idle. The side menu, a new chat, the bar of the chat, a bubble and an alert all take it from there. Never word a state in a screen.
 - The row that shows the rest of a list is as quiet as the chats over it: a small arrow and words, no box.
 - An open chat is a card (`OpenChatCard`) with a round face and a status ring. A past chat is one quiet line (`PastChatRow`). They never look alike.
 - There is one list of chats, and a tap on any of them opens it. A chat that is not in use sleeps: say "Put to sleep", "sleeps", "Wake", never "close", "history" or "resume". Only a shell closes.
@@ -87,7 +87,6 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 ## Helpers
 - The word on screen is "helper", for a native subagent and for another agent (`mtty-delegate`).
 - Work handed over is a card (`HandOverCard`), never a tool row, and it stays outside a run of tool calls. It shows both marks, a status ring, the task, and the first line of the answer. A tap opens the work.
-- While helpers work, `TeamPill` over the message box shows a mark for each.
 - `@` in the message box lists the installed agents that can help.
 
 ## The page for the browser of a PC

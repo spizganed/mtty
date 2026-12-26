@@ -71,9 +71,7 @@ internal fun ColumnScope.SessionPane(mttyd: Mttyd, term: Term, launch: LaunchPre
             val screenHeight = windowHeightDp()
             val underHeight = with(androidx.compose.ui.platform.LocalDensity.current) { if (termHeight > 0) termHeight.toDp() else screenHeight * 0.7f }
             // INVISIBLE keeps the size for tmux but stops the drawing on each byte while the chat or a screen covers it.
-            // A native view draws over the blurred picture of the drawer and takes its touches: hide it while the picture covers the screens.
-            val overlay = LocalOverlay.current
-            val shown = terminal && !covered && overlay?.screensHidden != true
+            val shown = terminal && !covered
             // A hardware keyboard types into the terminal at once, with no tap first. The focus alone opens no screen keyboard.
             LaunchedEffect(shown, wanted) { if (shown) term.view.post { if (!term.finding.value) term.view.requestFocus() } }
             AndroidView(

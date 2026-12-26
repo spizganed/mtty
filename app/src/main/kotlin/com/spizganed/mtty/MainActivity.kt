@@ -597,6 +597,21 @@ private fun Main(
     }
     // The terminal screen joins the composition the first time it shows, and then stays (a switch back to it is instant). At the
     // start Glass covers it, and its first composition made the first frames of the app slower.
+    // The tab of a terminal shows that session here; a chat-only session goes to its Glass chat.
+    // A terminal to a terminal slides as a chat switch does (SwitchMemory.shot); the tab order gives the side.
+    val onTerminalTab = { s: Session ->
+        if (!s.headless && terminalOnScreen && s.name != current?.name) window.switch.startTermSwitch(term.view, sessions.indexOf(s) > sessions.indexOfFirst { it.name == current?.name })
+        if (s.headless) uiChat = s.name
+        mttyd.attach(s.name)
+        if (s.headless) screen = Screen.Glass
+    }
+    // The side menu holds every screen: the page on screen moves aside with it (SideMenuHost).
+    val onMain = screen == Screen.Main
+    SideMenuHost(
+        rememberSideMenu(), swipe = screen == Screen.Glass, sessionNav, sessions, current = if (onMain) wanted else uiChat,
+        page = if (onMain || uiChat != null || uiNewChat.value) null else GLASS_TABS[uiTab].id,
+        onTab = { s -> if (onMain) onTerminalTab(s) else openChat(s.name) },
+    ) {
     var terminalEver by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     if (screen == Screen.Main || screens.targetState == Screen.Main) terminalEver = true
     // Before that, only its snackbar host is here: the errors with no chat open show on it.
@@ -606,13 +621,7 @@ private fun Main(
     Column(Modifier.fillMaxSize().then(if (screen != Screen.Main) Modifier.clearAndSetSemantics { } else Modifier).background(MaterialTheme.colorScheme.background).sessionInsets(terminalOnScreen)) {
         SessionColumnContent(
             mttyd, term, launch, window, wanted, terminal, snackbar, host,
-            // A tab shows that session here. A chat-only session has no terminal: its tab goes to its Glass chat.
-            // A terminal to a terminal slides as a chat switch does (SwitchMemory.shot); the tab order gives the side.
-            onTab = { s ->
-                if (!s.headless && terminalOnScreen && s.name != current?.name) window.switch.startTermSwitch(term.view, sessions.indexOf(s) > sessions.indexOfFirst { it.name == current?.name })
-                // Only a chat-only tab becomes the Glass chat.
-                if (s.headless) uiChat = s.name; mttyd.attach(s.name); if (s.headless) screen = Screen.Glass
-            },
+            onTab = onTerminalTab,
             covered = covered,
         )
     }
@@ -727,6 +736,7 @@ private fun Main(
             }
         }
         }
+    }
     }
     }
 }

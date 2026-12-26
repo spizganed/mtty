@@ -1530,6 +1530,18 @@ fn save_run_meta(session: &str, meta: &mut Value, root: &Path) {
 }
 
 /// Saves initial or updated delegate metadata.
+/// The chat has the result of [id]: the run stops asking for its note.
+pub fn mark_noted(session: &str, id: &str, root: &Path) {
+    if !safe_id(session) || !safe_id(id) {
+        return;
+    }
+    let _lock = meta_lock(root, session, id);
+    if let Some((_, mut meta)) = find_delegate(id, Some(session), root) {
+        meta["noted"] = json!(true);
+        save_delegate_meta(session, &meta, root);
+    }
+}
+
 pub fn save_delegate_meta(session: &str, meta: &Value, root: &Path) {
     let id = str_of(meta, "id");
     if !safe_id(session) || !safe_id(id) {

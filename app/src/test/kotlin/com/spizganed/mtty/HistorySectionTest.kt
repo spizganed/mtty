@@ -56,13 +56,4 @@ class ChatsQoLTest {
         val sorted = sortByLastChat(listOf(a, g, c), mapOf("/p/c" to 5L, "/p/g/s" to 9L))
         org.junit.Assert.assertEquals(listOf("g", "c", "a"), sorted.map { it.name })
     }
-
-    @Test fun presetsKeepNewestThree() {
-        val p1 = Preset("claude", "/a", null, null, null)
-        val p2 = Preset("codex", "/a", null, null, null)
-        var list = emptyList<Preset>()
-        listOf(p1, p2, Preset("pi", "/b", null, null, null), Preset("pi", "/c", null, null, null), p1).forEach { list = pushPreset(list, it) }
-        org.junit.Assert.assertEquals(3, list.size)
-        org.junit.Assert.assertEquals(p1, list.first())
-    }
 }

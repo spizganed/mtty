@@ -534,6 +534,20 @@ pub async fn send_chained_note(hub: &Arc<Hub>, session: &str, text: &str) -> Res
     job.await.map_err(|e| anyhow!(e))
 }
 
+/// Stops a subagent of the agent itself (Claude Code `stop_task`). `call`: the tool call that started it. False: none runs under it.
+pub async fn stop_own_subagent(hub: &Arc<Hub>, session: &str, call: &str) -> Result<bool> {
+    let Some((window, _)) = window_of(hub, session).await else { return Ok(false) };
+    let (sf, task) = {
+        let mut g = lock(hub);
+        let sf = g.status_file(session, &window);
+        let task = g.run_for(&sf).and_then(|r| r.parser.state.agent_calls.get(call).cloned());
+        (sf, task)
+    };
+    let Some(task) = task else { return Ok(false) };
+    headless_write(hub, &sf, &control_request(&format!("stop-task-{}", now_ms()), json!({ "subtype": "stop_task", "task_id": task }))).await?;
+    Ok(true)
+}
+
 /// The queue chips of a chat-only Claude Code window go when the stream says that Claude Code took a queued message
 /// (started) or dropped it (cancelled). A message from the queue file whose uuid the stream does not know belongs to an
 /// earlier run.

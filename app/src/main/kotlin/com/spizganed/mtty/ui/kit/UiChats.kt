@@ -49,16 +49,16 @@ import androidx.compose.ui.unit.dp
 private val CONTINUE_AGENTS = listOf("claude", "opencode", "pi", "pimono", "codex", "hermes", "antigravity", "cursor", "grok", "deepseek")
 
 /**
- * The one list of chats, in the menu drawer ([SessionsDrawer]): the pinned chats, the open chats, then the chats that sleep,
+ * The one list of chats, in the side menu ([SideMenu]): the pinned chats, the open chats, then the chats that sleep,
  * newest first. A chat that is open shows only once. [query] filters all of them by title, folder and agent; "codex: text" keeps one
  * agent; 2 or more letters also ask mttyd for chats whose messages hold the text.
  * A tap opens or wakes a chat ([close] closes the drawer first). A hold opens its menu.
- * No row swipes: a drag across moves the drawer. [top] scrolls with the list, over the chats.
+ * No row swipes: a drag across moves the menu.
  */
 @Composable
 internal fun ChatList(
     mttyd: Mttyd, nav: SessionNav?, sessions: List<Session>, current: String?, query: String,
-    onOpen: (Session) -> Unit, close: () -> Unit, modifier: Modifier = Modifier, top: @Composable () -> Unit,
+    onOpen: (Session) -> Unit, close: () -> Unit, modifier: Modifier = Modifier, list: androidx.compose.foundation.lazy.LazyListState,
 ) {
     val p = uiPaletteOf()
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as App
@@ -112,11 +112,10 @@ internal fun ChatList(
         }
     }
     LazyColumn(
-        modifier.fillMaxWidth(),
+        modifier.fillMaxWidth(), list,
         contentPadding = PaddingValues(start = UiTokens.margin, end = UiTokens.margin, top = Space.xs, bottom = Space.md),
         verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
-        if (q.isEmpty()) item(key = "top") { top() }
         if (pinnedLive.size + pinnedEarlier.size > 0) item(key = "pinned") { ChatsHeader("Pinned") }
         items(pinnedLive, key = { "pin-${it.name}" }) { row(it, true, uiItem()) }
         items(pinnedEarlier, key = { "pin-${it.harness}:${it.id}" }) { e ->

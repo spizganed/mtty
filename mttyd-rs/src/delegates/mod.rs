@@ -18,8 +18,31 @@ pub use engine::{Scan, delegate_ids_in};
 #[derive(Default)]
 pub struct State {}
 
-/// How long a timed-out `mttyd delegate` has after SIGTERM: it stops its agent group with a 2 s grace first.
-const DELEGATE_TERM_GRACE: Duration = Duration::from_secs(10);
+/// How long the MCP tool `delegate` waits for the answer. A longer run goes on, and its finish note brings the answer.
+const MCP_WAIT_SECS: u64 = 540;
+
+type Ids = std::sync::Mutex<HashSet<String>>;
+/// The delegates whose finish note is on its way, and those that a `delegate_wait` waits for.
+static NOTING: std::sync::LazyLock<Ids> = std::sync::LazyLock::new(Default::default);
+static WAITED: std::sync::LazyLock<Ids> = std::sync::LazyLock::new(Default::default);
+
+/// An id in one of the sets, until the drop.
+struct Hold(&'static Ids, String);
+impl Hold {
+    /// None: another task holds it.
+    fn take(set: &'static Ids, id: &str) -> Option<Hold> {
+        set.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string()).then(|| Hold(set, id.to_string()))
+    }
+}
+impl Drop for Hold {
+    fn drop(&mut self) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.1);
+    }
+}
+
+fn truthy_key(m: &Value, k: &str) -> bool {
+    m.get(k).is_some_and(engine::is_truthy)
+}
 
 /// How many tasks that [session] handed to other agents run now. Every look at the sessions asks: a folder where none ran is read
 /// again only when it changed (each write of a meta file renames it into place).
@@ -71,7 +94,15 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
             if let Some(target) = target {
                 if let Some(id) = m.get("id").filter(|v| engine::is_truthy(v)) {
                     let id = id.as_str().map(String::from).unwrap_or_else(|| id.to_string());
-                    engine::stop_delegate(&target, &id, &engine::delegates_dir(), 2000);
+                    if !engine::stop_delegate(&target, &id, &engine::delegates_dir(), 2000) {
+                        // No run of ours: a subagent of the agent itself. The id is its tool call.
+                        let (hub, target) = (l.hub.clone(), target.clone());
+                        tokio::spawn(async move {
+                            if let Err(e) = crate::chat::stop_own_subagent(&hub, &target, &id).await {
+                                eprintln!("mttyd: the stop of subagent {id} failed: {e}");
+                            }
+                        });
+                    }
                 }
                 // The same filter as the list of the feed: only the delegates that the chat on screen started.
                 let only = crate::chat::delegate_ids(&l.hub, &target);
@@ -99,11 +130,21 @@ pub async fn handle(l: &mut Link, t: &str, m: &Value) -> Result<bool> {
                     return;
                 }
                 match event.as_str() {
+                    // The run asks again until its meta file says `noted`: a chat that cannot take the note now gets it later.
                     "finished" => {
+                        if truthy_key(&meta, "noted") {
+                            return;
+                        }
+                        // One send at a time. A `delegate_wait` on it gives the result itself.
+                        let Some(_busy) = Hold::take(&NOTING, &id) else { return };
+                        if WAITED.lock().unwrap_or_else(|e| e.into_inner()).contains(&id) {
+                            return;
+                        }
                         let (full_text, result_file) = engine::delegate_result(&id, Some(&target), &root).unwrap_or_default();
                         let note = engine::format_bg_completion_note(&meta, &full_text, result_file.as_deref());
-                        if let Err(e) = crate::chat::send_chained_note(&hub, &target, &note).await {
-                            eprintln!("mttyd: the finish note of {id} did not reach {target}: {e}");
+                        match crate::chat::send_chained_note(&hub, &target, &note).await {
+                            Ok(()) => engine::mark_noted(&target, &id, &root),
+                            Err(e) => eprintln!("mttyd: the finish note of {id} did not reach {target}, it comes again: {e}"),
                         }
                     }
                     "waiting" => {
@@ -212,12 +253,14 @@ pub async fn mcp_wait(text: &str, session: &str) -> Value {
     let start = tokio::time::Instant::now();
     let root = engine::delegates_dir();
     let sess = (!session.is_empty()).then_some(session);
+    let _hold = Hold::take(&WAITED, id);
     loop {
         let Some((_, meta)) = engine::find_delegate(id, sess, &root) else {
             return json!({ "ok": false, "error": format!("Delegate not found: {id}") });
         };
         if meta.get("done").is_some_and(engine::is_truthy) {
             let (body, path) = engine::delegate_result(id, sess, &root).unwrap_or_default();
+            engine::mark_noted(meta.get("session").and_then(Value::as_str).unwrap_or(session), id, &root);
             let state = engine::delegate_state(&meta);
             let rf = path.map(|p| p.display().to_string());
             return if state == "ok" {
@@ -258,8 +301,7 @@ pub fn guard_of(cfg: &crate::Config, session: &str, window: &str) -> Option<Stri
 }
 
 /// Runs a delegate for the MCP tool `delegate` of `session`. Answers the `api-res` fields (ok, text or error).
-/// It starts `mttyd delegate ...` as a child, as the Node mttyd started mtty-delegate.mjs: the child ends with the
-/// daemon, and a run that takes more than 10 minutes gets SIGTERM.
+/// It starts `mttyd delegate <agent> --bg ...`, so the run lives on its own: a long one is not killed, and its note brings the answer.
 pub async fn run_mcp(hub: &Arc<Hub>, text: &str, session: &str) -> Value {
     let Ok(req) = serde_json::from_str::<Value>(if text.is_empty() { "{}" } else { text }) else { return json!({ "ok": false, "error": "Bad delegate JSON" }) };
     let home = hub.cfg.home.display().to_string();
@@ -268,7 +310,7 @@ pub async fn run_mcp(hub: &Arc<Hub>, text: &str, session: &str) -> Value {
     let row_text = |k: &str| row.as_ref().and_then(|x| x[k].as_str()).filter(|p| !p.is_empty()).map(String::from);
     let cwd = given.or_else(|| row_text("path")).unwrap_or(home);
     let field = |k: &str| req.get(k).filter(|v| engine::is_truthy(v)).map(|v| v.as_str().map(String::from).unwrap_or_else(|| v.to_string()));
-    let mut args: Vec<String> = vec!["delegate".into(), field("harness").unwrap_or_default(), "--cwd".into(), cwd.clone()];
+    let mut args: Vec<String> = vec!["delegate".into(), field("harness").unwrap_or_default(), "--bg".into(), "--cwd".into(), cwd.clone()];
     for k in ["role", "model", "effort"] {
         if let Some(v) = field(k) {
             args.extend([format!("--{k}"), v]);
@@ -280,7 +322,7 @@ pub async fn run_mcp(hub: &Arc<Hub>, text: &str, session: &str) -> Value {
         Err(e) => return json!({ "ok": false, "error": e.to_string() }),
     };
     let mut cmd = tokio::process::Command::new(exe);
-    cmd.args(&args).current_dir(&cwd).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
+    cmd.args(&args).current_dir(&cwd).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     if !session.is_empty() {
         cmd.env("MTTY_SESSION", session);
         // mttyd starts it, not the agent: it gets the guard of the chat here. `mtty-delegate` in the chat has it already.
@@ -288,48 +330,27 @@ pub async fn run_mcp(hub: &Arc<Hub>, text: &str, session: &str) -> Value {
             cmd.env("FR_GUARD", g);
         }
     }
-    let child = match cmd.spawn() {
-        Ok(c) => c,
+    let out = match cmd.output().await {
+        Ok(o) => o,
         Err(e) => return json!({ "ok": false, "error": e.to_string() }),
     };
-    let pid = child.id();
-    let wait = child.wait_with_output();
-    tokio::pin!(wait);
-    let out = tokio::select! {
-        r = &mut wait => r,
-        _ = tokio::time::sleep(Duration::from_secs(600)) => {
-            // SIGTERM: `mttyd delegate` stops its agent group (2 s grace) and ends. A child that does not end in
-            // DELEGATE_TERM_GRACE gets SIGKILL; the wait then ends with the pipes (the agent has pipes of its own).
-            if let Some(p) = pid {
-                unsafe { libc::kill(p as i32, libc::SIGTERM) };
-            }
-            match tokio::time::timeout(DELEGATE_TERM_GRACE, &mut wait).await {
-                Ok(r) => r,
-                Err(_) => {
-                    if let Some(p) = pid {
-                        unsafe { libc::kill(p as i32, libc::SIGKILL) };
-                    }
-                    tokio::time::timeout(Duration::from_secs(3), &mut wait).await.unwrap_or_else(|_| Err(std::io::Error::other("The delegate did not end after SIGKILL")))
-                }
-            }
-        }
+    let (so, se) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
+    // "[mtty-delegate:<id>:<agent>] Started in background (pid N)"
+    let marker = so.lines().next().unwrap_or("").split(']').next().unwrap_or("").to_string() + "]";
+    let Some(id) = marker.strip_prefix("[mtty-delegate:").and_then(|r| r.split(':').next()).map(str::to_string).filter(|_| out.status.success()) else {
+        let msg = if se.trim().is_empty() { so.trim() } else { se.trim() };
+        return json!({ "ok": false, "error": if msg.is_empty() { "The helper did not start" } else { msg } });
     };
-    match out {
-        Err(e) => json!({ "ok": false, "error": e.to_string() }),
-        Ok(o) => {
-            let (so, se) = (String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned());
-            if o.status.code() == Some(0) {
-                let t = so.trim();
-                json!({ "ok": true, "text": if t.is_empty() { "Done" } else { t } })
-            } else {
-                let code = o.status.code().map(|c| c.to_string()).unwrap_or_else(|| "null".into());
-                let msg = [se.as_str(), so.as_str()].into_iter().find(|s| !s.is_empty()).map(String::from).unwrap_or_else(|| format!("Delegate exited with {code}"));
-                let msg = msg.trim();
-                let n = msg.chars().count();
-                json!({ "ok": false, "error": msg.chars().skip(n.saturating_sub(2000)).collect::<String>() })
-            }
-        }
+    // With no chat there is nobody to send a note to: wait to the end.
+    let wait = if session.is_empty() { 24 * 3600 } else { MCP_WAIT_SECS };
+    let mut r = mcp_wait(&json!({ "id": id, "timeout": wait }).to_string(), if session.is_empty() { "standalone" } else { session }).await;
+    if r["ok"] == json!(false) && r["error"].as_str().is_some_and(|e| e.starts_with("Timed out after")) {
+        return json!({ "ok": true, "text": format!("{marker}\nIt still works. Go on with other work or end your turn: its answer comes as a message in this chat. Do not start it again.") });
     }
+    if let Some(t) = r["text"].as_str().map(|t| format!("{marker}\n{t}")) {
+        r["text"] = json!(t);
+    }
+    r
 }
 
 /// The steps of a delegate for the subagent view, if `tool` names one in `session`. [parse_lines] turns one transcript

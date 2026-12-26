@@ -88,8 +88,8 @@ class SessionWindow {
     /** The message box of New Chat: its text and files stay while another screen shows ([KeepDraft]). */
     val newChat = SessionScreenState("")
 
-    /** The state of [name]. The first call makes it. */
-    fun of(name: String): SessionScreenState = states.getOrPut(name) { SessionScreenState(name) }
+    /** The state of [name]. The first call makes it. No name: the chat that did not start yet. */
+    fun of(name: String): SessionScreenState = if (name.isEmpty()) newChat else states.getOrPut(name) { SessionScreenState(name) }
 
     /** Drops the state of every session that is not in [names] (it ended). */
     fun retain(names: Set<String>) { states.keys.retainAll(names) }

@@ -450,7 +450,7 @@ private fun ChatSheetHead(s: Session) {
 @Composable
 internal fun UiModels(
     mttyd: Mttyd, window: String, usage: Usage?, models: Models?, levels: List<String>, mode: String?,
-    onClose: () -> Unit, onAccounts: (() -> Unit)? = null,
+    onAccounts: (() -> Unit)? = null,
     session: Session? = null,
     agents: List<Agent> = emptyList(), onMove: ((String) -> Unit)? = null, focus: String? = null,
     /** Set when the commands of the agent no longer start ([shellBroken]). */
@@ -577,7 +577,5 @@ internal fun UiModels(
         if (window == "opencode" && onAccounts != null) UiGroup(footer = "OpenCode lists the models of the connected accounts.") {
             row { UiRow("OpenCode Accounts", icon = Icons.Rounded.Key, chevron = true, onClick = onAccounts) }
         }
-        // The same action as the long press in Chats (Apple: a context menu item also exists in the main interface).
-        UiGroup(footer = "The agent stops and frees memory. The chat stays in the list, and a tap wakes it.") { row { UiActionRow("Put to Sleep", icon = UiIcons.Sleep, onClick = onClose) } }
     }
 }

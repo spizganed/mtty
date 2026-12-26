@@ -379,8 +379,12 @@ pub fn harness_command(cfg: &Config, harness: &str, o: &Opts) -> Result<String> 
     // $CLAUDE_ENV_FILE before each Bash command; its own hooks keep the variables.
     let scrub = json!({ "type": "command", "command": format!("[ -n \"$CLAUDE_ENV_FILE\" ] && echo 'unset {SCRUB_ENV}' >> \"$CLAUDE_ENV_FILE\"; true") });
     // A terminal window asks its questions in its own terminal; chat only asks the app through its protocol (`can_use_tool`).
+    // Another agent that runs with no screen is refused: the user can neither see nor stop it (cli/helperguard.rs).
+    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "mttyd".into());
+    let guard = json!({ "type": "command", "command": format!("'{exe}' helper-guard"), "timeout": 5 });
     let hooks = json!({
         "SessionStart": [{ "hooks": [scrub] }],
+        "PreToolUse": [{ "matcher": "Bash", "hooks": [guard] }],
         "Stop": [{ "hooks": [{ "type": "command", "command": "echo stop >> \"$MTTY_STATUS.events\"" }] }],
     });
     // Claude Code installs a new version of itself in the background (about 200 MB): on a phone that costs data, flash and

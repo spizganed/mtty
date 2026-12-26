@@ -4,6 +4,22 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
+## Next
+
+New
+- A new chat is the chat screen itself. You send, and the same screen goes on.
+- The side menu moves with your finger over the chat, and the chat sinks back behind it. Tools have one place in it.
+- Three dots in a chat open a small menu: Pin, Rename, Servers, Terminal, Summarize, Agent and Account, Put to Sleep.
+- A helper has its own button in the chat, with its live state.
+- Stop works for the subagents of Claude Code too.
+- Usage: one chart and one list. The effort levels of a model are one entry.
+- New greetings.
+
+Fixed
+- Java and other programs with a JIT did not start in about 6 of 100 tries.
+- The answer of a background helper comes again when its chat could not take it. A helper is not stopped after 10 minutes any more.
+- Claude Code cannot start another agent hidden from you.
+
 ## 3.4.0
 
 New

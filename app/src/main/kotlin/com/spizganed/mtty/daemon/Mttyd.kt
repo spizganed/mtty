@@ -507,6 +507,9 @@ sealed interface Event {
  * Every callback runs on the main thread.
  */
 class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
+    /** The user names a chat. Every list that shows it comes again with the new name. */
+    fun rename(chat: String, name: String) { ChatNames.set(chat, name); send("list"); send("history") }
+
     val connected = MutableStateFlow(false)
     val sessions = MutableStateFlow<List<Session>>(emptyList())
 
@@ -1005,7 +1008,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         val list = m.getJSONArray("list")
         return (0 until list.length()).map {
             val o = list.getJSONObject(it)
-            HistoryEntry(o.getString("id"), o.getString("harness"), o.getString("cwd"), o.getString("title"), o.getLong("modified"), o.optJSONObject("external") != null,
+            HistoryEntry(o.getString("id"), o.getString("harness"), o.getString("cwd"), ChatNames.of(o.getString("id")) ?: o.getString("title"), o.getLong("modified"), o.optJSONObject("external") != null,
                 o.optString("failed").takeIf { !o.isNull("failed") && it.isNotEmpty() }, o.text("project"))
         }.distinctBy { it.harness to it.id } // the lists key rows by harness and id: a double key crashes Compose
     }
@@ -1311,7 +1314,9 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     /** A merge of chat items into [start], with the state of this link. Set [takenBackText] from it after the merge. */
     private fun merger(start: List<ChatItem>) = ChatMerger(start, sessionKeys(), takenBackText, marksSubagents, ::queuedOf)
 
-    private fun session(o: JSONObject) = Session(
+    private fun session(o: JSONObject) = sessionAsSent(o).let { s -> ChatNames.of(s.chat)?.let { s.copy(title = it) } ?: s }
+
+    private fun sessionAsSent(o: JSONObject) = Session(
         o.getString("name"), o.getString("path"), o.getString("window"), o.getString("title"), o.getBoolean("busy"),
         o.optBoolean("ready", true),
         o.text("mode"),

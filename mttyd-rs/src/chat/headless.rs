@@ -208,6 +208,8 @@ pub struct StreamState {
     pub tasks: HashMap<String, Value>,
     /// Running background/local subagents (task id -> label).
     pub agents: HashMap<String, String>,
+    /// The task of each running subagent by the id of the tool call that started it: a Stop in the app names the call.
+    pub agent_calls: HashMap<String, String>,
     /// The scheduled jobs of this process (job id -> job), see track_crons.
     pub crons: IndexMap<String, Cron>,
     /// A reply of the agent came in this turn, after the last user message.
@@ -332,6 +334,9 @@ impl Parser {
                     .filter(|x| !x.is_empty())
                     .or_else(|| s(e, "subagent_type").map(str::trim).filter(|x| !x.is_empty()))
                     .unwrap_or("subagent");
+                if let Some(call) = tool.as_str().filter(|c| !c.is_empty()) {
+                    st.agent_calls.insert(call.to_string(), task.clone());
+                }
                 st.agents.insert(task, label.to_string());
             }
             Some("task_updated") => {
@@ -341,6 +346,7 @@ impl Parser {
                     st.bg.shift_remove(&task);
                     st.tasks.remove(&task);
                     st.agents.remove(&task);
+                    st.agent_calls.retain(|_, t| *t != task);
                 } else if truthy(e.pointer("/patch/is_backgrounded")) {
                     if let Some(t) = st.tasks.get(&task).cloned() {
                         st.bg.insert(task, t);
@@ -351,6 +357,7 @@ impl Parser {
                 st.bg.shift_remove(&task);
                 st.tasks.remove(&task);
                 st.agents.remove(&task);
+                st.agent_calls.retain(|_, t| *t != task);
             }
             _ => {}
         }
@@ -1050,6 +1057,11 @@ mod tests {
     #[test]
     fn a_request_of_a_background_subagent_outlives_the_main_turn() {
         let mut p = Parser::new();
+        let mut q = Parser::new();
+        q.feed(&line(json!({ "type": "system", "subtype": "task_started", "task_id": "ag9", "tool_use_id": "call9", "task_type": "local_agent" })), &mut |_: &str| vec![]);
+        assert_eq!(q.state.agent_calls.get("call9").map(String::as_str), Some("ag9"));
+        q.feed(&line(json!({ "type": "system", "subtype": "task_notification", "task_id": "ag9", "status": "killed" })), &mut |_: &str| vec![]);
+        assert!(q.state.agent_calls.is_empty());
         let start = line(json!({ "type": "system", "subtype": "task_started", "task_id": "ag1", "task_type": "local_agent" }));
         let ask = |id: &str, tool: &str| line(json!({ "type": "control_request", "request_id": id, "request": { "subtype": "can_use_tool", "tool_name": "Bash", "input": {}, "tool_use_id": tool, "agent_id": "ag1" } }));
         let end = line(json!({ "type": "result", "subtype": "success", "is_error": false, "result": "" }));

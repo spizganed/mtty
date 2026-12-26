@@ -380,7 +380,6 @@ fun MeowTheme(content: @Composable () -> Unit) {
             // Every link of a screen (LocalUriHandler.openUri) opens through openLink: no app for it shows a message, not a crash.
             val links = remember(context) { object : androidx.compose.ui.platform.UriHandler { override fun openUri(uri: String) { openLink(context, uri) } } }
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links) {
-                // The window layer (WindowOverlay) draws over every screen of the activity.
                 val overlay = remember { OverlayHost() }
                 // UI scale (Settings, Look): one factor on the density, so dp and sp grow together and every screen keeps its layout.
                 val base = androidx.compose.ui.platform.LocalDensity.current
@@ -389,46 +388,7 @@ fun MeowTheme(content: @Composable () -> Unit) {
                 MaterialTheme(colorScheme = scheme) {
                     UiTheme {
                         CompositionLocalProvider(LocalOverlay provides overlay) {
-                            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
-                                // The screens blur behind the menu drawer: when it opens, one snapshot of the screens is made small and
-                                // blurred on the CPU (`blurSnapshot`), then shown over them with the alpha of its slide. The GPU blurs
-                                // nothing per frame (a live render effect cost 11 ms of GPU a frame during the slide).
-                                val layer = androidx.compose.ui.graphics.rememberGraphicsLayer()
-                                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().drawWithContent {
-                                    // The picture covers the screens once the drawer is open: they are not drawn under it (each frame
-                                    // drew them, the picture and the panel: 14 ms of GPU a frame).
-                                    if (overlay.screensHidden) return@drawWithContent
-                                    if (overlay.wantBackdrop && overlay.blurred == null) {
-                                        layer.record { this@drawWithContent.drawContent() }
-                                        drawLayer(layer)
-                                    } else {
-                                        this@drawWithContent.drawContent()
-                                    }
-                                }) { content() }
-                                androidx.compose.runtime.LaunchedEffect(overlay.wantBackdrop) {
-                                    if (overlay.wantBackdrop) {
-                                        androidx.compose.runtime.withFrameNanos {}
-                                        val blurred = try {
-                                            val snap = layer.toImageBitmap()
-                                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { blurSnapshot(snap) }
-                                        } catch (e: kotlinx.coroutines.CancellationException) {
-                                            throw e
-                                        } catch (_: Throwable) {
-                                            null
-                                        }
-                                        if (overlay.wantBackdrop) overlay.blurred = blurred
-                                    } else {
-                                        overlay.blurred = null
-                                    }
-                                }
-                                overlay.blurred?.let { img ->
-                                    androidx.compose.foundation.Image(
-                                        img, null, androidx.compose.ui.Modifier.fillMaxSize().graphicsLayer { alpha = overlay.backdrop },
-                                        contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
-                                    )
-                                }
-                                overlay.content?.invoke()
-                            }
+                            content()
                         }
                     }
                 }

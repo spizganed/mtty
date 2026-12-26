@@ -103,7 +103,7 @@ pub fn env_notes(facts: &Facts, kind: &str, headless: Option<bool>) -> String {
     }
     add("");
     add("Other agents");
-    add("- To delegate a task to another installed and signed-in agent so the user sees it live in mtty (with its icon, model, effort and steps), use `mtty-delegate <agent> [--role \"Title\"] [--model M] [--effort E] \"<task>\"` (agents: claude, codex, opencode, antigravity, pi, pimono, hermes) or the MCP tool `delegate`.");
+    add("- To delegate a task to another installed and signed-in agent so the user sees it live in mtty (with its icon, model, effort and steps), use `mtty-delegate <agent> [--role \"Title\"] [--model M] [--effort E] \"<task>\"` (agents: claude, codex, opencode, antigravity, pi, pimono, hermes) or the MCP tool `delegate`. Never run an agent CLI with no screen (`claude -p`, `agy -p`, `codex exec`, `opencode run`): the user can neither see nor stop it. For work of more than a minute add --bg: go on or end your turn, and the answer comes to this chat as a message.");
     add("- When a user message names one of these agents with an @ (for example `@Codex check this`), hand that part to that agent with `mtty-delegate` and tell the user what it answered.");
     let mut out = lines.join("\n") + "\n";
     if facts.reactions {

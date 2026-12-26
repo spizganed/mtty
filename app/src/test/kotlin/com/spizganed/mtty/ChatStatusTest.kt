@@ -33,12 +33,4 @@ class ChatStatusTest {
         val l = listOf(s.copy(name = "idle"), s.copy(name = "new"), s.copy(name = "busy", busy = true), s.copy(name = "ask", prompt = ask))
         assertEquals(listOf("ask", "busy", "new", "idle"), activeOrder(l, setOf("new")).map { it.name })
     }
-
-    @Test fun theHomeShowsTheSleepingChatsOfItsFolder() {
-        fun e(id: String, cwd: String, at: Long) = HistoryEntry(id, "claude", cwd, id, at)
-        val h = listOf(e("old", "/root/projects/a", 1), e("sub", "/root/projects/a/x", 3), e("open", "/root/projects/a", 4), e("near", "/root/projects/ab", 5), e("home", "/root", 6))
-        val open = listOf(s.copy(chat = "open"))
-        assertEquals(listOf("sub", "old"), folderChats(open, h, "/root/projects/a").map { it.id })
-        assertEquals(listOf("home"), folderChats(open, h, "/root").map { it.id })
-    }
 }

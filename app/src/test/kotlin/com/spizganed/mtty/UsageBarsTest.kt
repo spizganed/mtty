@@ -42,4 +42,15 @@ class UsageBarsTest {
         assertEquals(null, bar.pace)
         assertEquals(null, bar.runsOut)
     }
+
+    @Test fun effortsOfOneModelAreOneEntry() {
+        fun t(n: Long) = UsageTotals(n, 0, 0, 0, 0.0, 1)
+        assertEquals("gemini-4-neon" to "high", splitEffort("gemini-4-neon-high"))
+        assertEquals("Gemini Neon" to "low", splitEffort("Gemini Neon (Low)"))
+        assertEquals("claude-opus-5-6" to null, splitEffort("claude-opus-5-6"))
+        val l = modelUse(mapOf("gemini-4-neon-high" to t(5), "gemini-4-neon-low" to t(3), "claude-opus-5-6" to t(6)))
+        assertEquals(listOf("4 Neon" to 8L, "Opus 5.6" to 6L), l.map { it.name to it.total.fresh })
+        assertEquals(listOf("low" to 3L, "high" to 5L), l[0].efforts)
+        assertEquals(emptyList<Pair<String, Long>>(), l[1].efforts)
+    }
 }

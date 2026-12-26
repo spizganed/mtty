@@ -82,6 +82,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** The message box of a chat that has no session yet: its picks, and what Send does ([start]). [ready]: it can start now. */
+internal class ChatStart(
+    val harness: String, val model: String, val effort: String?, val mode: String?, val ready: Boolean, val start: () -> Unit,
+)
+
 /**
  * The composer of [UiChat]: attachment chips, slash-command autocomplete, and the message box with `+`, model pill,
  * dictation, and send / stop.
@@ -102,7 +107,10 @@ internal fun UiComposer(
     onSent: () -> Unit,
     /** Runs before a send with the text and the files; it calls `send` to go on (the cold-cache warning of [UiChat] can hold it). */
     beforeSend: (text: String, files: List<String>, send: () -> Unit) -> Unit = { _, _, send -> send() },
+    /** A new chat: Send starts it. Null: the box of an open chat. */
+    fresh: ChatStart? = null,
 ) {
+    val window = fresh?.harness ?: session?.window
     var draft by state::draft
     val attachments = state.attachments
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -126,7 +134,7 @@ internal fun UiComposer(
     }
     // The model and the effort of the chat, first in the row: a tap opens the sheet on the model. The pill is icon first
     // (ModelAgentPill): the agent mark, the short name and the effort mark. No level set: no mark.
-    val modelLabel = session?.window?.takeIf { it != "shell" }?.let { w -> usage?.model?.let(::modelName) ?: agentName(w) }
+    val modelLabel = fresh?.model ?: session?.window?.takeIf { it != "shell" }?.let { w -> usage?.model?.let(::modelName) ?: agentName(w) }
     Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
         // Attachments: one chip each; the cross removes it.
         UiReveal(attachments.isNotEmpty()) { UiAttachmentChips(attachments.toList(), mttyd, onOpenImage) { attachments.remove(it) } }
@@ -149,7 +157,7 @@ internal fun UiComposer(
         // "@" and an agent: that agent helps with the message. The notes of mttyd tell the agent of the chat to hand it over (mtty-delegate).
         val agents by mttyd.agentSetup.agents.collectAsState()
         val typed = draft.substringAfterLast(' ').substringAfterLast('\n')
-        val helpers = if (typed.startsWith("@") && session?.window != SHELL) agents.filter { it.installed && it.id in HELPER_AGENTS && it.id != session?.window && it.name.replace(" ", "").startsWith(typed.drop(1), true) } else emptyList()
+        val helpers = if (typed.startsWith("@") && window != SHELL) agents.filter { it.installed && it.id in HELPER_AGENTS && it.id != window && it.name.replace(" ", "").startsWith(typed.drop(1), true) } else emptyList()
         AnimatedVisibility(helpers.isNotEmpty(), enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade())) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 helpers.forEach { a ->
@@ -177,7 +185,7 @@ internal fun UiComposer(
                     .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 12.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (draft.isEmpty()) Text(if (session?.external == true) OUTSIDE_LABEL else if (commands.isNotEmpty()) "Type / for commands" else "Message...", style = UiTokens.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (draft.isEmpty()) Text(if (session?.external == true) OUTSIDE_LABEL else if (fresh != null) "Ask an agent..." else if (commands.isNotEmpty()) "Type / for commands" else "Message...", style = UiTokens.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // Text that does not come from the keyboard (a picked command or helper, dictation, a message taken back): the cursor goes after it.
                 // One field for each chat: a late write of the keyboard must not land in the chat that opens next.
                 androidx.compose.runtime.key(state) {
@@ -193,7 +201,7 @@ internal fun UiComposer(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
             UiAttachButton(pick, busy = state.uploading > 0) { if (commands.isNotEmpty()) UiMenuItem("Commands", Icons.Rounded.Code) { it(); draft = "/"; focusRequester.requestFocus() } }
             // The permission mode of the chat: one round icon, so the model pill has the room. The sheet of the pill changes it.
-            session?.mode?.let { m -> PERMISSION_MODES.firstOrNull { it.first == m }?.second?.let { label ->
+            (if (fresh != null) fresh.mode else session?.mode)?.let { m -> PERMISSION_MODES.firstOrNull { it.first == m }?.second?.let { label ->
                 ComposerButton("Permission mode: $label", onOpenModel) { Icon(modeIcon(m), null, Modifier.size(20.dp), tint = if (m == "bypassPermissions") p.accent else p.secondary) }
             } }
             // The model pill sits at the start of the free room, so a long model name ends in "…" only when the row is full.
@@ -202,12 +210,12 @@ internal fun UiComposer(
                 enter = fadeIn(UiMotion.fade()) + scaleIn(UiMotion.settle(), initialScale = 0.9f), exit = fadeOut(UiMotion.fade()),
             ) {
                 ModelAgentPill(
-                    harness = session?.window, name = modelLabel.orEmpty(), effort = usage?.effort,
+                    harness = window, name = modelLabel.orEmpty(), effort = if (fresh != null) fresh.effort else usage?.effort,
                     label = "Change agent, model or effort", maxWidth = Dp.Infinity, onClick = onOpenModel,
                 )
             } }
             if (voiceOn) Box(
-                Modifier.pressScale().size(UiTokens.composerButton).clip(Corners.pill).clickable(role = Role.Button, enabled = session?.ready == true) {
+                Modifier.pressScale().size(UiTokens.composerButton).clip(Corners.pill).clickable(role = Role.Button, enabled = fresh != null || session?.ready == true) {
                     when {
                         listening -> dictation.stop()
                         !dictation.available -> android.widget.Toast.makeText(context, "No speech service on this phone", android.widget.Toast.LENGTH_SHORT).show()
@@ -232,8 +240,10 @@ internal fun UiComposer(
                 Box(
                     // Send is the accent (act now); Stop is red (it ends the turn).
                     Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(Corners.pill, accent = true, tint = if (stop) MaterialTheme.colorScheme.error else null)
-                        .clickable(enabled = stop || state.uploading == 0, role = Role.Button) {
-                            if (stop) mttyd.send("stop") else {
+                        .clickable(enabled = stop || (state.uploading == 0 && fresh?.ready != false), role = Role.Button) {
+                            if (stop) mttyd.send("stop")
+                            else if (fresh != null) { dictation.destroy(); fresh.start() }
+                            else {
                                 // A message for a working agent waits in the queue; otherwise the bubble shows at once, with its
                                 // pictures in it (the user asked): the image items of the transcript take their place later.
                                 beforeSend(draft.trim(), attachments.toList()) {

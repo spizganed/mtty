@@ -42,19 +42,24 @@ internal fun adoptPins(keys: Set<String>, sessions: List<Session>): Set<String> 
     sessions.fold(keys) { out, s -> val chat = s.chat; if (chat != null && chat != s.name && s.name in out) out - s.name + chat else out }
 
 /**
- * A saved start of New Chat: the agent (the real harness, a Claude account included), the folder, the model and its source,
- * and the effort. New Chat shows the newest [PRESETS_MAX] as chips; one tap starts that chat.
+ * The names that the user gave to chats, by chat id. They win over the title of the agent, for every agent the same way: [Mttyd] puts them
+ * into each session and each earlier chat that it reads.
  */
-data class Preset(val harness: String, val cwd: String, val model: String?, val source: String?, val effort: String?) {
-    fun json(): org.json.JSONObject = org.json.JSONObject().put("harness", harness).put("cwd", cwd).put("model", model).put("source", source).put("effort", effort)
+internal object ChatNames {
+    private const val KEY = "chat_names"
+    private var prefs: SharedPreferences? = null
+    @Volatile private var names: Map<String, String> = emptyMap()
 
-    companion object {
-        fun from(o: org.json.JSONObject) = Preset(o.getString("harness"), o.getString("cwd"), o.text("model"), o.text("source"), o.text("effort"))
+    fun load(p: SharedPreferences) {
+        prefs = p
+        names = runCatching { org.json.JSONObject(p.getString(KEY, "{}")!!).let { o -> o.keys().asSequence().associateWith(o::getString) } }.getOrDefault(emptyMap())
+    }
+
+    fun of(chat: String?): String? = chat?.let(names::get)
+
+    /** A blank [name] gives the title of the agent back. */
+    fun set(chat: String, name: String) {
+        names = if (name.isBlank()) names - chat else names + (chat to name.trim())
+        prefs?.edit()?.putString(KEY, org.json.JSONObject(names).toString())?.apply()
     }
 }
-
-/** Ours: the presets that New Chat keeps and shows. */
-internal const val PRESETS_MAX = 3
-
-/** [list] with [p] first: an equal preset moves to the front, the list keeps at most [PRESETS_MAX]. */
-internal fun pushPreset(list: List<Preset>, p: Preset): List<Preset> = (listOf(p) + list.filter { it != p }).take(PRESETS_MAX)

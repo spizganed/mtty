@@ -173,6 +173,8 @@ object UiTokens {
 
     /** Apple, HIG Accessibility: a hit region is at least 44 x 44 pt. */
     val hit: Dp = 44.dp
+    /** The room of the chat title over the items of its menu. */
+    val menuTitle = 240.dp
 
     /** Ours: the height of a chip (the chat tabs). Lower than [hit] so a row of tabs takes less room; the chips are wide. */
     val chip: Dp = 34.dp
@@ -319,12 +321,12 @@ object UiMotion {
 
     /**
      * The close of the menu drawer: the push spring with no overshoot. It takes the speed of a fling as its start speed, so the
-     * panel leaves at the speed of the finger; from rest it slides the whole way in about 230 ms.
+     * panel leaves at the speed of the finger; from rest it slides the whole way in about 150 ms, as the menu of the Claude app.
      */
     @Composable
-    fun <T> drawerClose(): androidx.compose.animation.core.AnimationSpec<T> =
+    fun <T> drawerClose(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
         if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = DRAWER_STIFFNESS)
-    private const val DRAWER_STIFFNESS = 800f
+    private const val DRAWER_STIFFNESS = 1400f
 
     /** Ours: the spring of a push and of a tab change. No overshoot, so a screen stops at its edge; it keeps the speed of the finger. */
     private const val PUSH_STIFFNESS = 500f
@@ -718,8 +720,8 @@ internal fun uiTabIndex(id: String) = GLASS_TABS.indexOfFirst { it.id == id }.co
 private const val EXIT_WINDOW_MS = 2000L
 
 /**
- * The Glass home. One top page shows at a time ([GLASS_TABS]); the menu drawer ([SessionsDrawer]) moves between them and opens the
- * sessions, the same drawer as in a chat. A page change cross-fades. A chat opens as a push over the page. The system Back goes
+ * The Glass home. One top page shows at a time ([GLASS_TABS]); the side menu ([SideMenu]) moves between them and opens the
+ * sessions, the same menu as in a chat. A page change cross-fades. A chat opens as a push over the page. Welcome is the chat with no name ([newChat]): one [UiChat] shows it and every open chat. The system Back goes
  * to the place before ([UiNav]); on Welcome, a second Back closes the app.
  * [tab] and [chat] live in the caller, so the page stays when a shared screen (About, Servers) covers Glass. [storage] and [settings]
  * draw their pages; each gets the action that opens the menu drawer.
@@ -744,9 +746,8 @@ internal fun UiShell(
     // A resume that waits for the size of its chat, and a big chat that asks first.
     var sizing by remember { mutableStateOf<HistoryEntry?>(null) }
     var bigChat by remember { mutableStateOf<Pair<HistoryEntry, ChatSize>?>(null) }
-    // The menu drawer of the home pages: the same drawer as the session bar of a chat.
-    var drawer by remember { mutableStateOf(false) }
-    val openMenu = remember { { drawer = true } }
+    val menu = LocalSideMenu.current
+    val openMenu: () -> Unit = remember(menu) { { menu?.open() } }
     val reduced = Motion.reduced()
     // A change of the top page cross-fades.
     val pageIn = UiMotion.fade<Float>()
@@ -827,8 +828,7 @@ internal fun UiShell(
     val blurOn = rememberPref(remember { blurContext.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, "glass_blur") { it.getBoolean("glass_blur", true) }
     val hot = rememberPhoneHot()
     androidx.compose.runtime.CompositionLocalProvider(LocalGlassHaze provides (if (blurOn && !hot) hazeState else null)) {
-        // A swipe to the right on Welcome or any top page opens the menu drawer, as on a chat (drawerSwipe). A chat has its own.
-        Box(Modifier.fillMaxSize().background(p.content).drawerSwipe(enabled = chat == null) { drawer = true }) {
+        Box(Modifier.fillMaxSize().background(p.content)) {
             // A switch between two open chats keeps the same UiChat (one content key for every chat): only its list slides,
             // the bar stays, its labels fade and its tab pill slides.
             fun isChat(n: String?) = n != null && n != NEW_CHAT
@@ -847,16 +847,19 @@ internal fun UiShell(
                 // asked: one adaptable screen, not a jump to another screen).
                 transitionSpec = {
                     val morph = (initialState == NEW_CHAT && (targetState == null || isChat(targetState))) || (initialState == null && targetState == NEW_CHAT)
-                    (if (morph) UiMotion.morph() else UiMotion.push(forward = !nav.lastBack, reduced)).apply { targetContentZIndex = 1f }
+                    // The page comes back from the menu with the new place on it: one motion, not two.
+                    (if (menu?.shown == true) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                    else if (morph) UiMotion.morph() else UiMotion.push(forward = !nav.lastBack, reduced)).apply { targetContentZIndex = 1f }
                 }, label = "uiPush",
-                contentKey = { if (isChat(it)) CHAT_PAGE else it },
+                contentKey = { if (it != null) CHAT_PAGE else null },
             ) { name ->
-                // Welcome is the root: its top-left button opens the menu drawer (onCancel), never a page under it.
-                if (name == NEW_CHAT) UiNewChat(mttyd, launch, window.newChat, sessions.map { it.path }.toSet(), onCancel = openMenu, bottomBarHeight = bottomBarPad, onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) }, onResume = resume, folder = newChatFolder, onStart = { waking = null; onStarted() })
-                else if (name != null) androidx.compose.runtime.CompositionLocalProvider(LocalSliding provides remember { { transition.currentState == androidx.compose.animation.EnterExitState.PreEnter } }) { UiChat(mttyd, window.of(name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, onStarted = onStarted, bottomBarHeight = bottomBarPad, onSwitch = { other, _ ->
+                if (name != null) androidx.compose.runtime.CompositionLocalProvider(LocalSliding provides remember { { transition.currentState == androidx.compose.animation.EnterExitState.PreEnter } }) { UiChat(mttyd, window.of(if (name == NEW_CHAT) "" else name), snackbar, onTerminal = { onTerminal(name) }, onAccounts = { onSettings("opencode") }, onStarted = onStarted, bottomBarHeight = bottomBarPad, onSwitch = { other, _ ->
                     // A shell has no chat: its tab opens its terminal.
                     if (noChat(sessions.firstOrNull { it.name == other })) onTerminal(other)
-                    else { Timing.start("switch:$other"); mttyd.attach(other); onChat(other) }
+                    else { Timing.start("switch:$other"); mttyd.attach(other); onChat(other); newChat = false }
+                }, newChat = {
+                    newChat(mttyd, launch, window.newChat, sessions.map { it.path }.toSet(), onOpen = { n -> sessions.firstOrNull { it.name == n }?.let(::open) },
+                        folder = newChatFolder, onStart = { waking = null; onStarted() })
                 }) }
                 else androidx.compose.animation.AnimatedContent(
                     tab, Modifier.fillMaxSize(), label = "homePage",
@@ -871,9 +874,7 @@ internal fun UiShell(
                 }
             }
             // The messages of the home pages (Undo of a close, a trash, a clone). A chat shows them in its own host, over its composer.
-            // On the home screen the message box is at the bottom: the message shows under the bar at the top.
             if (shown == null) UiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = UiTokens.margin + bottomBarPad))
-            else if (shown == NEW_CHAT) UiSnackbarHost(snackbar, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = MENU_TOP + UiTokens.hit))
             // A chat that wakes: the place on screen stays, and says what comes.
             androidx.compose.animation.AnimatedVisibility(
                 waking != null && (sizing != null || waiting), Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = MENU_TOP + UiTokens.hit + UiTokens.gap, start = UiTokens.margin, end = UiTokens.margin),
@@ -895,7 +896,6 @@ internal fun UiShell(
                 }
                 sessionNav?.let { UiBottomBar(activeTab, it, openMenu, inChat = isChat(shown)) }
             }
-            if (drawer) SessionsDrawer(sessions, chat, { s -> if (s.name != chat) open(s) }, page = if (shown == null) GLASS_TABS[tab].id else null) { drawer = false }
             UiSheet(failedRun != null, onDismiss = { failedRun = null }) { _ -> failedRun?.let { UiFailedRun(it) } }
             // The first-start guide, once, over every page (Settings, Phone access opens it again).
             FirstStartGuideAuto(mttyd)
@@ -907,7 +907,7 @@ internal fun UiShell(
 internal val UI_BOTTOM_BAR_HEIGHT = 60.dp
 
 /**
- * The bottom bar: four flat icons (Chat, Chats, Servers, Settings), a soft pill behind the active one. Chats opens the menu drawer ([onChats]). An open chat shows it too,
+ * The bottom bar: four flat icons (Chat, Chats, Servers, Settings), a soft pill behind the active one. Chats opens the side menu ([onChats]). An open chat shows it too,
  * under the message box; [inChat] keeps the active tab tappable there (it leads out of the chat).
  * Hidden while the keyboard is open, in Settings and in Servers subpages.
  */
@@ -1218,6 +1218,8 @@ fun UiDropdownMenu(
     // A native popup: it opens under the button that holds it, flips above it when the room below is short, and stays inside the window.
     val density = androidx.compose.ui.platform.LocalDensity.current
     val gap = with(density) { offset.y.roundToPx() }
+    // The corner of the panel next to its button: the menu grows out of it.
+    var corner by remember { mutableStateOf(androidx.compose.ui.graphics.TransformOrigin(0f, 0f)) }
     val provider = remember(gap) {
         object : androidx.compose.ui.window.PopupPositionProvider {
             override fun calculatePosition(anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize, layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize): IntOffset {
@@ -1228,6 +1230,7 @@ fun UiDropdownMenu(
                 var y = anchorBounds.bottom + gap
                 if (y + popupContentSize.height > windowSize.height) y = anchorBounds.top - gap - popupContentSize.height
                 y = y.coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0))
+                corner = androidx.compose.ui.graphics.TransformOrigin(if (x < anchorBounds.left) 1f else 0f, if (y < anchorBounds.top) 1f else 0f)
                 return IntOffset(x, y)
             }
         }
@@ -1240,8 +1243,8 @@ fun UiDropdownMenu(
     ) {
         androidx.compose.animation.AnimatedVisibility(
             state,
-            enter = androidx.compose.animation.fadeIn(UiMotion.fade()) + androidx.compose.animation.scaleIn(UiMotion.settle(), initialScale = 0.92f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)),
-            exit = androidx.compose.animation.fadeOut(UiMotion.fade()),
+            enter = androidx.compose.animation.fadeIn(UiMotion.fade()) + androidx.compose.animation.scaleIn(UiMotion.drawerClose(), initialScale = 0.6f, transformOrigin = corner),
+            exit = androidx.compose.animation.fadeOut(UiMotion.fade()) + androidx.compose.animation.scaleOut(UiMotion.drawerClose(), targetScale = 0.8f, transformOrigin = corner),
         ) {
             val shape = RoundedCornerShape(UiTokens.groupRadius)
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides p.label) {
@@ -1273,19 +1276,17 @@ fun androidx.compose.foundation.layout.BoxScope.UiCountBadge(n: Int, accent: Boo
 internal val MENU_TOP = 10.dp
 
 /**
- * The menu button of a page bar or a session bar: two lines with no ground, always the same (the user asked: no X). The drawer draws it
- * over the panel in the same place ([inDrawer]), so one spot opens and closes the menu.
+ * The menu button of a page bar or a session bar: two lines with no ground, always the same (the user asked: no X).
+ * It sinks back with its page when the menu opens.
  * [news]: the most urgent [ChatStatus] of the chats that are not on screen ([menuNews]), as a dot in its colour. Null: no dot.
  */
 @Composable
-fun UiMenuIconButton(label: String, news: ChatStatus?, onClick: () -> Unit, inDrawer: Boolean = false) {
+fun UiMenuIconButton(label: String, news: ChatStatus?, onClick: () -> Unit) {
     val p = uiPaletteOf()
-    val host = LocalOverlay.current
     val dot = news?.let { statusColor(it) }
     val words = when (news) { ChatStatus.NeedsYou -> ", a chat needs you"; ChatStatus.Failed -> ", a chat stopped with an error"; ChatStatus.Done -> ", a chat is done"; else -> "" }
     Box(
-        Modifier.graphicsLayer { alpha = if (inDrawer || host?.wantBackdrop != true) 1f else 0f }
-            .pressScale().size(UiTokens.hit).clip(RoundedCornerShape(UiTokens.buttonRadius))
+        Modifier.pressScale().size(UiTokens.hit).clip(RoundedCornerShape(UiTokens.buttonRadius))
             .clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label + words },
         contentAlignment = Alignment.Center,
     ) {

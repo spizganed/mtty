@@ -209,6 +209,7 @@ class App : Application() {
         }
         mttyd.onServices = { cmd, id, lines, chat -> services.handle(cmd, id, lines, chat) }
         mttyd.onKill = { Notify.closeBubble(this, it) }
+        ChatNames.load(getSharedPreferences("mtty", MODE_PRIVATE))
         scope.launch { mttyd.sessions.collect(pins::adopt) }
         mttyd.onApi = { cmd, text, who, session -> ApiCommand.run(this, cmd, text, who, session) }
         mttyd.onRun = { m, out, stop -> RunCommand.run(userland, m, out, stop) }

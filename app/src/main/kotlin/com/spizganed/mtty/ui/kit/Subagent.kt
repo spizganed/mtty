@@ -215,22 +215,6 @@ internal fun HandOverCard(item: ChatItem.Tool) {
     }
 }
 
-/** The helpers that work now, over the message box: one mark for each in its ring, and how many. A tap opens them. */
-@Composable
-internal fun TeamPill(helpers: List<SubagentEntry>, modifier: Modifier, onClick: () -> Unit) {
-    val p = uiPaletteOf()
-    val n = helpers.count { it.working }
-    Row(
-        modifier.clickable(role = Role.Button, onClickLabel = "Show the helpers", onClick = onClick).padding(start = 6.dp, end = Space.md),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
-    ) {
-        helpers.filter { it.working }.take(TEAM_MARKS).forEach { StatusRing(helperStatus(it), 26.dp) { SubagentMark(it.tool.harness, p.label, 14.dp) } }
-        UiSwapText(if (n == 1) "1 helper works" else "$n helpers work", UiTokens.footnote, p.label)
-    }
-}
-
-private const val TEAM_MARKS = 4
-
 /**
  * All subagents of a chat (working and finished): a small glass dialog with one row each (a tap opens it,
  * [SubagentScreen]). Each row: the state ([SubagentStatus]), the title, and the agent and model marks with model and effort.
@@ -382,8 +366,9 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                 tabs = emptyList(), current = null, onTab = null,
                 modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.statusBarsPadding(),
             ) {
-                val stopId = steps?.delegateId ?: tool.delegateId
-                if (stopId != null && steps?.done != true) {
+                // A delegate by its run id. A subagent of Claude Code itself by the call that started it (mttyd: stop_task).
+                val stopId = steps?.delegateId ?: tool.delegateId ?: tool.id.takeIf { tool.harness == null || brandOfHarness(tool.harness) == "claudecode" }
+                if (stopId != null && steps?.done == false) {
                     UiIconButton(Icons.Rounded.Stop, "Stop this helper", { mttyd.stopSubagent(stopId) }, tint = MaterialTheme.colorScheme.error)
                 }
             }

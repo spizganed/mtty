@@ -421,11 +421,16 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     if is_bg {
-        // The chat was told to wait for this note: a restart of mttyd must not lose it.
+        // The chat was told to wait for this note. It goes again until mttyd wrote `noted`: a restart of mttyd, or a chat that
+        // could not take it, must not lose it.
         let note = json!({ "t": "delegate-notify", "event": "finished", "id": id, "session": session });
         let end = Instant::now() + Duration::from_secs(600);
-        while !notify_mttyd(&note) && Instant::now() < end {
+        while Instant::now() < end {
+            notify_mttyd(&note);
             std::thread::sleep(Duration::from_secs(3));
+            if session == "standalone" || engine::find_delegate(&id, Some(&session), &delegates_dir()).is_none_or(|(_, m)| m.get("noted").is_some_and(engine::is_truthy)) {
+                break;
+            }
         }
     }
     let stopped = stopped || SIGNAL.load(Ordering::SeqCst) != 0;

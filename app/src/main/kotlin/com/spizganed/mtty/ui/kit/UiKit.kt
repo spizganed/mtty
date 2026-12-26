@@ -562,17 +562,10 @@ fun UiStepper(canDown: Boolean, canUp: Boolean, onDown: () -> Unit, onUp: () -> 
  * [page] true: the window is a page, not a dialog. It slides in from the end edge on the push spring and slides out the same way
  * (Reduce Motion: the fade). Use it for a page that opens over the screens.
  */
-/** True while an enclosing [FadeDialog] is running its exit animation: children drop touch interception so taps hit the screen below immediately. */
-internal val LocalOverlayClosing = androidx.compose.runtime.compositionLocalOf { false }
-
 @Composable
 internal fun FadeDialog(
     onDismiss: () -> Unit,
     properties: androidx.compose.ui.window.DialogProperties = androidx.compose.ui.window.DialogProperties(),
-    // The exit motion of the content (a panel that slides out), at the same time as the fade. Every close runs it: a tap, Back.
-    exit: (suspend () -> Unit)? = null,
-    // In the window of the activity ([WindowOverlay]), not a dialog window: a window that opens during a swipe ends the swipe.
-    inWindow: Boolean = false,
     page: Boolean = false,
     content: @Composable (close: () -> Unit) -> Unit,
 ) {
@@ -583,24 +576,11 @@ internal fun FadeDialog(
     val slide = remember { androidx.compose.animation.core.Animatable(if (slides) 1f else 0f) }
     var closing by remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(closing) {
-        val out = if (closing && exit != null) launch { exit() } else null
         if (slides) slide.animateTo(if (closing) 1f else 0f, UiMotion.reveal())
         else fade.animateTo(if (closing) 0f else 1f, androidx.compose.animation.core.tween(ms))
-        out?.join()
         if (closing) onDismiss()
     }
     val close = { closing = true }
-    if (inWindow) {
-        WindowOverlay {
-            androidx.activity.compose.BackHandler(!closing) { close() }
-            // Content with its own exit motion (the drawer panel slides, its dim part follows the slide) does not fade as a whole.
-            // Never swallow touches while closing: taps pass straight through to the screen underneath immediately.
-            androidx.compose.runtime.CompositionLocalProvider(LocalOverlayClosing provides closing) {
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (exit != null) 1f else fade.value }) { content(close) }
-            }
-        }
-        return
-    }
     Dialog(close, properties) {
         // A dialog is its own window: its frames go to the performance hint too (Hint).
         val view = androidx.compose.ui.platform.LocalView.current
@@ -618,9 +598,7 @@ internal fun FadeDialog(
                 window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
             }
         }
-        androidx.compose.runtime.CompositionLocalProvider(LocalOverlayClosing provides closing) {
-            Box(Modifier.graphicsLayer { if (slides) translationX = slide.value * size.width else alpha = fade.value }) { content(close) }
-        }
+        Box(Modifier.graphicsLayer { if (slides) translationX = slide.value * size.width else alpha = fade.value }) { content(close) }
     }
 }
 
@@ -957,56 +935,12 @@ fun UiSkeletonRows(count: Int = 4, header: String? = null) {
     }
 }
 
-/** The layer over the whole window of an activity: [MeowTheme] draws [content] last, over every screen. */
+/** What the pages of an activity tell its bottom bar. */
 internal class OverlayHost {
-    var content by androidx.compose.runtime.mutableStateOf<(@Composable () -> Unit)?>(null)
-    /** 0 to 1: how much the blurred picture of the screens shows (the menu drawer sets it as it slides). Read in the draw phase. */
-    var backdrop by androidx.compose.runtime.mutableFloatStateOf(0f)
     /** How many sheets and full screens cover the page now ([CoversBottomBar]). */
     var covers by androidx.compose.runtime.mutableIntStateOf(0)
-    /** The menu drawer is open and wants the blurred picture of the screens behind it. */
-    var wantBackdrop by androidx.compose.runtime.mutableStateOf(false)
-    /** The blurred picture of the screens ([blurSnapshot]), made once when the drawer opens. */
-    var blurred by androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
-    /** The blurred picture covers the screens: they are not drawn, and a native view (the terminal) must hide and take no touch. */
-    val screensHidden: Boolean get() = blurred != null && backdrop >= 0.999f
 }
 
-/**
- * A picture of the screens, made 1/[BACKDROP_SCALE] of its size and blurred with three box passes (close to a Gaussian). Drawn
- * back at full size with filtering, it reads as a strong blur. A few ms of CPU, once.
- */
-internal fun blurSnapshot(shot: androidx.compose.ui.graphics.ImageBitmap): androidx.compose.ui.graphics.ImageBitmap {
-    val full = shot.asAndroidBitmap().let { if (it.config == android.graphics.Bitmap.Config.HARDWARE) it.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else it }
-    val w = (full.width / BACKDROP_SCALE).coerceAtLeast(1); val h = (full.height / BACKDROP_SCALE).coerceAtLeast(1)
-    val small = android.graphics.Bitmap.createScaledBitmap(full, w, h, true)
-    val px = IntArray(w * h).also { small.getPixels(it, 0, w, 0, 0, w, h) }
-    val tmp = IntArray(w * h)
-    repeat(3) { boxBlur(px, tmp, w, h, BACKDROP_RADIUS, horizontal = true); boxBlur(tmp, px, w, h, BACKDROP_RADIUS, horizontal = false) }
-    return android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
-}
-
-/** One box blur pass of [r] pixels from [src] to [dst], along rows or columns. */
-private fun boxBlur(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
-    val lines = if (horizontal) h else w
-    val len = if (horizontal) w else h
-    for (line in 0 until lines) {
-        var a = 0; var rr = 0; var g = 0; var b = 0
-        fun at(i: Int) = src[if (horizontal) line * w + i.coerceIn(0, len - 1) else i.coerceIn(0, len - 1) * w + line]
-        for (i in -r..r) { val c = at(i); a += c ushr 24; rr += (c shr 16) and 255; g += (c shr 8) and 255; b += c and 255 }
-        val n = 2 * r + 1
-        for (i in 0 until len) {
-            dst[if (horizontal) line * w + i else i * w + line] = ((a / n) shl 24) or ((rr / n) shl 16) or ((g / n) shl 8) or (b / n)
-            val out = at(i - r); val inn = at(i + r + 1)
-            a += (inn ushr 24) - (out ushr 24); rr += ((inn shr 16) and 255) - ((out shr 16) and 255)
-            g += ((inn shr 8) and 255) - ((out shr 8) and 255); b += (inn and 255) - (out and 255)
-        }
-    }
-}
-
-/** Ours: the snapshot behind the menu drawer is made this many times smaller, then blurred by this many pixels a pass. */
-private const val BACKDROP_SCALE = 8
-private const val BACKDROP_RADIUS = 3
 internal val LocalOverlay = androidx.compose.runtime.staticCompositionLocalOf<OverlayHost?> { null }
 
 /** While it is composed, the bottom bar hides: a sheet or a full screen inside a page is under the bar in the draw order. */
@@ -1014,22 +948,6 @@ internal val LocalOverlay = androidx.compose.runtime.staticCompositionLocalOf<Ov
 internal fun CoversBottomBar() {
     val host = LocalOverlay.current ?: return
     androidx.compose.runtime.DisposableEffect(host) { host.covers++; onDispose { host.covers-- } }
-}
-
-/**
- * Shows [content] over the whole window while this composable is in the composition, in the same window (no dialog window).
- * [content] keeps the composition locals of the caller.
- */
-@Composable
-internal fun WindowOverlay(content: @Composable () -> Unit) {
-    val host = LocalOverlay.current ?: error("WindowOverlay needs MeowTheme")
-    val locals = androidx.compose.runtime.currentCompositionLocalContext
-    val latest by androidx.compose.runtime.rememberUpdatedState(content)
-    androidx.compose.runtime.DisposableEffect(host) {
-        val shown: @Composable () -> Unit = { androidx.compose.runtime.CompositionLocalProvider(locals) { latest() } }
-        host.content = shown
-        onDispose { if (host.content === shown) host.content = null }
-    }
 }
 
 /** The More button at the end of a list row: a plain icon in the secondary colour (a glass circle on every row is too heavy), 48 dp to touch. */

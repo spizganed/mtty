@@ -7,6 +7,7 @@ mod api;
 mod browser;
 mod delegate;
 mod help;
+mod helperguard;
 mod net;
 mod phone_tools;
 mod run;
@@ -43,6 +44,7 @@ pub fn run(name: &str, args: &[String]) -> i32 {
         "pi-bridge" => crate::pi_bridge::run(args),
         "api" => api::run(args),
         "delegate" => delegate::run(args),
+        "helper-guard" => helperguard::run(),
         "svc" => svc::run(args),
         "screen" => screen::run(args),
         "run" => run::run(args),
@@ -50,7 +52,7 @@ pub fn run(name: &str, args: &[String]) -> i32 {
         "browser" => browser::run(args),
         "systemctl" | "journalctl" => systemctl::run(name, args),
         _ => {
-            eprintln!("mttyd: unknown command {name}. Commands: api, delegate, svc, screen, run, help, browser, systemctl, journalctl, acp-bridge, pi-bridge");
+            eprintln!("mttyd: unknown command {name}. Commands: api, delegate, helper-guard, svc, screen, run, help, browser, systemctl, journalctl, acp-bridge, pi-bridge");
             let _ = args;
             2
         }

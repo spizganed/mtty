@@ -76,21 +76,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
+/** What [UiChat] shows while its chat has no session: the words of the bar, the message box, and the parts of its own. */
+internal class NewChat(
+    val folder: String, val brand: String?, val onFolder: () -> Unit, val onModel: () -> Unit, val box: ChatStart,
+    /** In the place of the messages: the greeting, then the first message while the agent starts. */
+    val body: @Composable (top: Dp, bottom: Dp) -> Unit,
+    /** The folder and the branch, over the message box. */
+    val pills: @Composable () -> Unit,
+    /** The pickers and the questions. */
+    val sheets: @Composable () -> Unit,
+)
+
 /**
- * New chat in the Glass style, a full screen (a push over the pages, like a chat). It has these choices:
- * the agent, the Claude Code account, the folder with its branch, the model, the effort and the permission mode. The screen opens
- * with the choices of the last chat. [draft] holds the message box: it stays while another screen shows. [onStart] runs after the message is sent. The Folder group also clones a repo, finds repos, and
+ * A chat before its first message. [UiChat] draws it with the same bar, list and message box as every chat; this is only what a
+ * start needs: the agent, the Claude Code account, the folder with its branch, the model, the effort and the permission mode. It opens
+ * with the choices of the last chat. [draft] holds the message box: it stays while another chat shows. [onStart] runs after the message is sent. The Folder group also clones a repo, finds repos, and
  * (hold a folder) moves it to the trash or takes a saved folder off the list. A Go plan model of OpenCode asks for the Go key first.
  */
 @Composable
-fun UiNewChat(
-    mttyd: Mttyd, launch: LaunchPrefs, draft: SessionScreenState, busyPaths: Set<String>, onCancel: () -> Unit,
-    bottomBarHeight: Dp = 0.dp,
-    onOpen: (String) -> Unit = {},
-    onResume: (HistoryEntry) -> Unit = {},
-    folder: androidx.compose.runtime.MutableState<String?>,
-    onStart: () -> Unit,
-) {
+internal fun newChat(
+    mttyd: Mttyd, launch: LaunchPrefs, draft: SessionScreenState, busyPaths: Set<String>,
+    onOpen: (String) -> Unit,
+    folder: androidx.compose.runtime.MutableState<String?>, onStart: () -> Unit,
+): NewChat {
     val p = uiPaletteOf()
     val view = androidx.compose.ui.platform.LocalView.current
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -98,7 +106,6 @@ fun UiNewChat(
     val agents by mttyd.agentSetup.agents.collectAsState()
     val harnesses by mttyd.harness.collectAsState()
     val history by mttyd.history.collectAsState()
-    val presets by launch.presets.collectAsState()
     val folders by mttyd.projects.collectAsState()
     // The last chat in each folder: the projects you worked in last come first, and each row says when (the user asked).
     val lastChat = remember(history) { history.orEmpty().groupBy { it.cwd }.mapValues { g -> g.value.maxOf { it.modified } } }
@@ -179,21 +186,8 @@ fun UiNewChat(
     // and the model. [sheet]: the picker that is open.
     var sheet by remember { mutableStateOf<String?>(null) }
     var firstText by draft::draft
-    KeepDraft(draft, NEW_CHAT_DRAFT)
-    // The files of the first message: paths from `uploaded` (tagged "new", so no open chat takes them). [uploading]: files on
-    // their way; Start waits for them, so no file is left out of the `new`.
     val firstFiles = draft.attachments
-    var uploading by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        mttyd.events.collect { e ->
-            when {
-                // The picker counts a failed upload itself.
-                e is Event.Uploaded && e.to == NEW_UPLOAD -> { firstFiles += e.path; uploading = maxOf(0, uploading - 1) }
-                else -> {}
-            }
-        }
-    }
-    val pick = rememberAttachPicker(mttyd, NEW_UPLOAD) { uploading = maxOf(0, uploading + it) }
+    val pick = rememberAttachPicker(mttyd, uploadTo(draft.name)) { draft.uploading = maxOf(0, draft.uploading + it) }
     // Shared from another app (ShareActivity): it lands in the message box, and waits for the user to send it.
     val shared by Shared.waiting.collectAsState()
     val linked by mttyd.connected.collectAsState()
@@ -256,16 +250,7 @@ fun UiNewChat(
         val source = choice.modelSource ?: realHarness(harness, choice.model, models)
         val real = if (source == "claude") choice.account else source
         val level = choice.effort?.takeIf { it in effortsFor(real, choice.model, models) }
-        // The folder of the pick, not a worktree that a branch made: the preset starts in the project.
-        cwd?.let { launch.savePreset(Preset(real, it, choice.model, source, level)) }
         start(real, "cwd" to at, "model" to choice.model, "effort" to level)
-    }
-    // A preset chip: the chat starts at once with its agent, folder, model and effort. A file on its way must come first.
-    fun startPreset(pr: Preset) {
-        if (starting != null || uploading > 0) return
-        Haptic.confirm(view)
-        launch.saveLast(pr.cwd, if (pr.harness.startsWith("claude")) "claude" else pr.harness, pr.model, pr.effort, pr.source)
-        start(pr.harness, "cwd" to pr.cwd, "model" to pr.model, "effort" to pr.effort)
     }
     // A chat in a folder below counts too: a branch change or the trash takes the whole folder.
     fun busyIn(dir: String) = busyPaths.any { it == dir || it.startsWith("$dir/") }
@@ -287,8 +272,7 @@ fun UiNewChat(
     val startIn by androidx.compose.runtime.rememberUpdatedState({ at: String? -> startChat(at) })
     LaunchedEffect(Unit) { mttyd.branchReady.collect { path -> if (waitBranch) { waitBranch = false; startIn(path) } } }
 
-        val quick = presets.filter { pr -> projects.isEmpty() || pr.cwd == "/" || pr.cwd == "/sdcard" || choices.any { it.path == pr.cwd } }.take(HOME_QUICK)
-        val ready = cwd != null && harness in chips && starting == null && uploading == 0 && !waitBranch
+        val ready = cwd != null && harness in chips && starting == null && !waitBranch
         val sessions by mttyd.sessions.collectAsState()
         val nav = LocalSessionNav.current
         val pickedIcon = projects.firstOrNull { pr -> !other && (pr.path == project || pr.repos.any { it.path == project }) }?.icon
@@ -305,51 +289,24 @@ fun UiNewChat(
         }
         val branchSuffix = branchPick?.takeIf { branches != null && it != branches.current }?.let { " · $it" }.orEmpty()
         val modelLabel = choice.model?.let(::modelName)
-        val agentSummary = listOfNotNull(harnessLabel(harness), modelLabel).joinToString(" · ")
         val brand = brandOfHarness(harness)
         val supportsMode = harness == "claude" || harness == "antigravity" || harness == "opencode"
-        Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding().windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Horizontal)).imePadding()) {
-            // Top bar matching UiSessionTop: menu button, clickable folder + agent/model header, quick terminal action.
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = MENU_TOP),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
-            ) {
-                UiMenuIconButton("Open menu", menuNews(sessions, null), onCancel)
-                Row(
-                    Modifier.weight(1f).pressScale(UiMotion.PRESS_CARD).heightIn(min = UiTokens.hit)
-                        .clip(RoundedCornerShape(UiTokens.buttonRadius))
-                        .clickable(role = Role.Button) { sheet = "folder" }
-                        .semantics { contentDescription = "Change folder: $folderLabel" }
-                        .padding(horizontal = Space.xs, vertical = Space.xxs),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        UiSwapText(folderLabel + branchSuffix, UiTokens.headline, p.label)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                            brand?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.secondary, UiTokens.detailIcon) }
-                            if (pickedIcon != null) ProjectIcon(pickedIcon, UiTokens.detailIcon)
-                            UiSwapText(agentSummary, UiTokens.caption1, p.secondary, Modifier.weight(1f, fill = false))
-                        }
-                    }
-                }
-                if (nav != null) UiIconButton(UiIcons.Terminal, "New terminal", { nav.newShell() })
-            }
+    val body: @Composable (Dp, Dp) -> Unit = { top, bottom ->
             val fade = UiMotion.fade<Float>()
             val rise = UiMotion.settle<androidx.compose.ui.unit.IntOffset>()
             androidx.compose.animation.AnimatedContent(
-                starting, Modifier.weight(1f).fillMaxWidth(), label = "homeStart",
+                starting, Modifier.fillMaxSize().padding(top = top, bottom = bottom), label = "homeStart",
                 transitionSpec = { (fadeIn(fade) + androidx.compose.animation.slideInVertically(rise) { it / 8 }) togetherWith fadeOut(fade) },
             ) { sent ->
             if (sent != null) StartingChat(sent, startingImages, harness, mttyd, p, onStop = ::giveBack)
             // Centred when it fits; in landscape, with large fonts or with the keyboard up it scrolls.
             else androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) { val slot = maxHeight
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = slot).padding(horizontal = UiTokens.margin), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                // What waits for you or just happened comes first, then the open chats of the picked folder.
+                // What waits for you or just happened comes first. Every other open chat is in the side menu.
                 val unread = unreadSessions()
-                val news = remember(sessions, unread, cwd) {
-                    activeOrder(sessions, unread).filter { chatStatus(it, it.name in unread) != ChatStatus.Idle || (it.window != SHELL && inFolder(it.path, cwd)) }.take(HOME_CHATS)
+                val news = remember(sessions, unread) {
+                    activeOrder(sessions, unread).filter { chatStatus(it, it.name in unread) != ChatStatus.Idle }.take(HOME_CHATS)
                 }
-                val earlier = remember(sessions, history, cwd) { folderChats(sessions, history.orEmpty(), cwd) }
                 if (news.isNotEmpty()) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                         news.forEach { s -> androidx.compose.runtime.key(s.name) { OpenChatCard(s, chatStatus(s, s.name in unread)) { onOpen(s.name) } } }
@@ -364,46 +321,11 @@ fun UiNewChat(
                     Text("Install an agent first. It does the work.", Modifier.padding(top = Space.sm, bottom = UiTokens.margin), style = UiTokens.subhead, color = p.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     nav?.settings?.let { go -> UiButton("Pick an Agent", icon = UiIcons.Helper, prominent = true) { go("Agents") } }
                 }
-                if (!noAgent && earlier.isNotEmpty()) {
-                    Spacer(Modifier.height(Space.lg))
-                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                        earlier.forEach { e ->
-                            UiChip(e.title.ifBlank { "Chat" }.take(SESSION_TAB_MAX), false, brandOfHarness(e.harness), null, modifier = Modifier.heightIn(min = UiTokens.chip)) { onResume(e) }
-                        }
-                        Box(
-                            Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.chip).clip(Corners.pill)
-                                .clickable(role = Role.Button, onClick = onCancel).padding(horizontal = Space.md),
-                            contentAlignment = Alignment.Center,
-                        ) { Text("All chats", style = UiTokens.footnote, color = p.accentText) }
-                    }
-                } else if (!noAgent && quick.isNotEmpty()) {
-                    Spacer(Modifier.height(Space.md))
-                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                        quick.forEach { pr ->
-                            val what = pr.model?.let(::modelName) ?: harnessLabel(pr.harness)
-                            val dirLabel = if (pr.cwd == "/sdcard") "Phone Storage" else folderName(pr.cwd) ?: "/"
-                            UiChip("$dirLabel · $what", false, brandOfHarness(pr.harness), null, modifier = Modifier.heightIn(min = UiTokens.chip)) { startPreset(pr) }
-                        }
-                    }
-                } else if (!noAgent) {
-                    Spacer(Modifier.height(Space.md))
-                    HOME_EXAMPLES.forEach { t ->
-                        Spacer(Modifier.height(Space.sm))
-                        UiChip(t, false, null, null, modifier = Modifier.heightIn(min = UiTokens.chip)) { firstText = t }
-                    }
-                }
             }
             }
             }
-            // Bottom controls matching UiChat: sleek selector pill strip above the floating glass composer.
-            val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
-            Column(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = bottomBarHeight)
-                    .padding(horizontal = UiTokens.margin, vertical = Space.xs),
-                verticalArrangement = Arrangement.spacedBy(Space.xs),
-            ) {
+    }
+    val pills: @Composable () -> Unit = {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(Space.xs),
@@ -413,50 +335,9 @@ fun UiNewChat(
                     if (branches != null && branches.list.size > 1) {
                         HomePill(Icons.Rounded.AccountTree, null, branchPick ?: branches.current) { branchOpen = true }
                     }
-                    if (supportsMode) {
-                        PERMISSION_MODES.firstOrNull { it.first == mode }?.second?.let { label ->
-                            HomePill(modeIcon(mode.orEmpty()), null, label) { sheet = "model" }
-                        }
-                    }
                 }
-                Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(UiTokens.composerRadius)).padding(COMPOSER_PAD)) {
-                    UiReveal(firstFiles.isNotEmpty()) {
-                        Box(Modifier.padding(horizontal = UiTokens.gap, vertical = Space.xs)) { UiAttachmentChips(firstFiles.toList(), mttyd, null) { firstFiles.remove(it) } }
-                    }
-                    Box(
-                        Modifier.fillMaxWidth().heightIn(min = UiTokens.hit)
-                            .clickable(remember { MutableInteractionSource() }, null) { focusRequester.requestFocus() }
-                            .padding(start = Space.xs, end = Space.xs, top = Space.xs, bottom = Space.md),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (firstText.isEmpty()) Text("Ask an agent...", style = UiTokens.body, color = p.secondary, maxLines = 1)
-                        androidx.compose.foundation.text.BasicTextField(
-                            firstText, { firstText = it },
-                            Modifier.fillMaxWidth().focusRequester(focusRequester).semantics { contentDescription = "First message" },
-                            textStyle = UiTokens.body.copy(color = p.label), cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent), maxLines = 6,
-                        )
-                    }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
-                        UiAttachButton(pick, enabled = starting == null, busy = uploading > 0)
-                        if (supportsMode) {
-                            PERMISSION_MODES.firstOrNull { it.first == mode }?.second?.let { label ->
-                                ComposerButton("Permission mode: $label", { sheet = "model" }) {
-                                    Icon(modeIcon(mode.orEmpty()), null, Modifier.size(UiTokens.compactMark), tint = if (mode == "bypassPermissions") p.accent else p.secondary)
-                                }
-                            }
-                        }
-                        Box(Modifier.weight(1f)) {
-                            ModelAgentPill(harness, modelLabel ?: harnessLabel(harness), choice.effort, "Change agent, model or effort", maxWidth = Dp.Infinity) { sheet = "model" }
-                        }
-                        Box(
-                            Modifier.pressScale().size(UiTokens.composerButton).uiButtonSurface(Corners.pill, accent = true, enabled = ready)
-                                .clickable(enabled = ready, role = Role.Button) { startPicked() }.semantics { contentDescription = "Start Chat" },
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(UiTokens.compactMark), tint = if (ready) p.accentText else p.secondary) }
-                    }
-                }
-            }
-        }
+    }
+    val sheets: @Composable () -> Unit = {
         UiSheet(sheet == "folder", onDismiss = { sheet = null }) { _ ->
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = UiTokens.margin)) {
             // Folder first: where the chat works is the pick that changes most. One row for each project: the branch and the
@@ -620,6 +501,12 @@ fun UiNewChat(
         )
     }
     if (cloning) RepoSheet(mttyd, projects.map { it.name }.toSet()) { cloning = false }
+    }
+    return NewChat(
+        folderLabel + branchSuffix, brand, onFolder = { sheet = "folder" }, onModel = { sheet = "model" },
+        box = ChatStart(harness, modelLabel ?: harnessLabel(harness), choice.effort, mode.takeIf { supportsMode }, ready, ::startPicked),
+        body = body, pills = pills, sheets = sheets,
+    )
 }
 
 /** The last chat in [pr]: in its folder, its group folder or one of its repos. Null: no chat there yet. */
@@ -635,7 +522,7 @@ internal fun sortByLastChat(projects: List<Project>, lastChat: Map<String, Long>
  * together with the Anytime pool, 5 percent from the rare pool.
  */
 internal fun homeGreeting(hour: Int, random: kotlin.random.Random, plain: Boolean = false): String {
-    if (plain) return (GREET_PLAIN + when (hour) { in 5..11 -> "Good morning"; in 12..17 -> "Good afternoon"; in 18..22 -> "Good evening"; else -> "Still up?" }).random(random)
+    if (plain) return GREET_PLAIN.random(random)
     if (random.nextInt(100) < GREET_RARE_PERCENT) return GREET_RARE.random(random)
     val pool = when (hour) {
         in 5..11 -> GREET_MORNING
@@ -649,140 +536,131 @@ internal fun homeGreeting(hour: Int, random: kotlin.random.Random, plain: Boolea
 private const val GREET_RARE_PERCENT = 5
 
 /** Greetings that need no coding words: Simple shows only these. */
-private val GREET_PLAIN = listOf("What are we making?", "What do you need?", "Got an idea?", "Ready when you are", "What's first?", "Let's make something")
+private val GREET_PLAIN = listOf(
+    "You opened the app on purpose",
+    "Still staring at a phone",
+    "Nothing here until you type",
+    "Go on, ruin the silence",
+    "I have nowhere else to be",
+    "Bold of you to start now",
+    "We both know you are stalling",
+    "Say something, anything",
+    "This could have been a nap",
+)
 
 /** Greetings for 05:00 to 11:59. */
 internal val GREET_MORNING = listOf(
-    "Good morning",
-    "Fresh build today?",
-    "Ready to ship",
-    "What's on the board?",
-    "Coffee first, then code",
-    "Clean slate",
-    "Early commit energy",
-    "Morning, builder",
-    "Start small, ship fast",
-    "What are we fixing first?",
-    "New day, clean diff",
-    "Booting up",
-    "Let's break something",
-    "Warm up the compiler",
-    "First prompt of the day",
-    "Zero warnings today",
-    "Fresh terminal",
-    "Ready when you are",
-    "Morning sprint",
-    "Let's make it clean",
+    "Too early for a stack trace",
+    "The sun is up, unfortunately",
+    "Barely awake, already in bash",
+    "Morning, the build is still red",
+    "First mistake of the day?",
+    "Checking logs before breakfast",
+    "Fresh day, same broken repo",
+    "Woke up and chose a terminal",
+    "Your brain has not booted yet",
+    "Start small, break something big",
+    "Early enough to regret later",
+    "Sunlight hits the screen weird",
+    "No thoughts, just git status",
+    "Still yesterday in my head",
 )
 
 /** Greetings for 12:00 to 17:59. */
 internal val GREET_AFTERNOON = listOf(
-    "What are we building?",
-    "Pick a repo",
-    "Back to it",
-    "Midday refactor?",
-    "Ship something real",
-    "Next on the list",
-    "Keep the momentum",
-    "Time to build",
-    "Where did we leave off?",
-    "Drop a prompt",
-    "Let's clean this up",
-    "Agents standing by",
-    "Quick fix or deep dive?",
-    "Show me the bug",
-    "One task at a time",
-    "Let's test a theory",
-    "Back in the shell",
-    "Steady progress",
-    "Trim the bloat",
-    "What's broken now?",
+    "Midday slump, terminal edition",
+    "Half the day is already gone",
+    "Pretending to work on a phone",
+    "Three pm and zero commits",
+    "Lunch did not fix the bug",
+    "Five minute fix, hour three",
+    "The meeting could have been bash",
+    "Battery at forty, morale lower",
+    "Still avoiding that one ticket",
+    "Peak hours for bad decisions",
+    "Your thumb is doing real work",
+    "Afternoon refactor, bold move",
+    "Time is fake until five pm",
+    "One more tab will not save you",
 )
 
 /** Greetings for 18:00 to 22:59. */
 internal val GREET_EVENING = listOf(
-    "Good evening",
-    "One more commit?",
-    "Evening build",
-    "What's next?",
-    "Wrapping up or starting?",
-    "Night shift incoming",
-    "Polish before bed",
-    "Evening sprint",
-    "Quick evening fix",
-    "Ship it tonight",
-    "Last push of the day?",
-    "Dim screens, sharp code",
-    "Still got energy",
-    "Golden hour coding",
-    "One clean PR",
-    "Let's land this",
-    "Evening refactor",
-    "Finish strong",
-    "Just one quick change",
-    "Make it green",
+    "Should have closed this at six",
+    "Dinner can wait, the diff cannot",
+    "Still on the clock in spirit",
+    "One last fix before you lie",
+    "Evening deploy, brave choice",
+    "The day ended, the bug did not",
+    "Winding down with a segfault",
+    "Almost done, said two hours ago",
+    "Dark outside, brighter in here",
+    "You said just one quick check",
+    "Couch coding is still coding",
+    "Last commit of the evening, sure",
+    "Sunset and a failing test",
+    "Your eyes are begging for mercy",
 )
 
 /** Greetings for 23:00 to 04:59. */
 internal val GREET_NIGHT = listOf(
-    "Hello, night owl",
-    "Burning the midnight oil",
-    "Late-night refactor?",
-    "Quiet hours, clean code",
-    "Still awake?",
-    "3 AM commits hit different",
-    "OLED hours",
-    "Sleep is optional",
-    "Just one more bug",
-    "After-hours build",
-    "No distractions now",
-    "Night mode engaged",
-    "Midnight debugging",
-    "The quietest terminal",
-    "Late shift",
-    "Don't force-push at 3 AM",
-    "One last test run",
-    "Brain still compiling",
-    "Peak focus hours",
-    "Nightly build",
+    "Nothing good compiles at 3 am",
+    "Go to bed, the bug will wait",
+    "Normal people are asleep",
+    "Fixing prod from under a blanket",
+    "Sleep is just a background job",
+    "Who are you even awake for?",
+    "Tomorrow you will hate this diff",
+    "One thumb, zero sleep",
+    "Midnight is when the logs confess",
+    "The phone is warm, so is the CPU",
+    "You could be asleep right now",
+    "Late night git push, no witnesses",
+    "Still up, still debugging",
 )
 
 /** Greetings for any hour. */
 internal val GREET_ANYTIME = listOf(
-    "Linux in your pocket",
-    "All agents ready",
-    "Point me at a repo",
-    "Less bloat, more speed",
-    "Code is the truth",
-    "Bring in a helper",
-    "Ready to delegate",
-    "Small diff, big win",
-    "Zero boilerplate",
-    "Terminal's warm",
-    "Let's hunt a bug",
-    "Cargo check awaits",
-    "Read the code first",
-    "Keep it minimal",
-    "Your move",
+    "Type something, I will judge it",
+    "A whole Linux box in your pocket",
+    "Your thumbs vs a real shell",
+    "What broke this time?",
+    "Show me the cursed repo",
+    "I hope you committed first",
+    "Another day, another rebase",
+    "Let me guess, permissions again",
+    "Blame the cache, it is easier",
+    "Do not ask what is in /tmp",
+    "It worked five minutes ago",
+    "Just one quick grep, allegedly",
+    "Your RAM is doing its best",
+    "We can pretend this is planned",
+    "Nothing a force push cannot ruin",
+    "Running Linux on a glass brick",
+    "Let us see what catches fire",
+    "I am ready to read bad logs",
+    "Bold to do this on a tiny screen",
+    "Tell me what you broke",
+    "No tests, just vibes and stderr",
+    "Waiting for a terrible idea",
+    "Paste the error and walk away",
 )
 
 /** Greetings for the rare ones (5 percent). */
 internal val GREET_RARE = listOf(
-    "Meow. Ready to code.",
-    "Purring on aarch64",
-    "The cat approves this diff",
-    "No root, no problem",
-    "rm -rf? Let's talk first.",
-    "Cache is warm, move fast",
-    "It compiled on the first try?!",
-    "Works on my phone",
-    "sudo make me a sandwich",
-    "Zero electron, zero regrets",
-    "Pocket mainframe online",
-    "Trust the compiler",
-    "Definitely not a quick fix",
-    "git blame says it was you",
-    "99 little bugs in the code...",
+    "The cat stepped on rm -rf",
+    "The cat hates your indentation",
+    "Cat on the keyboard, cleaner diff",
+    "The cat wants root access",
+    "The cat is compiling, be quiet",
+    "The cat pushed straight to main",
+    "A cat lives in /dev/null",
+    "Somewhere, a cron job is crying",
+    "Your phone has opinions now",
+    "I can hear the fanless CPU",
+    "The kernel knows what you did",
+    "The cat is the senior engineer",
+    "Feed the cat, then fix the build",
 )
 
 /** A sleek selector pill above the composer of the New Chat screen: an icon or brand mark and the current pick. */
@@ -795,27 +673,14 @@ private fun HomePill(icon: androidx.compose.ui.graphics.vector.ImageVector?, bra
     }, height = UiTokens.chip, onClick = onClick)
 }
 
-/** Ours: the Quick Start chips and the folders of the home screen, and the size of its mark. */
 /** Ours: after this time a start offers a way out. */
 private const val SLOW_START_MS = 25_000L
 /** Ours: the models of a list before "Show All". */
 internal const val MODELS_SHORT = 30
-private const val HOME_QUICK = 4
+/** Ours: the chats that need you on a new chat, at the most, and the size of the mark. */
 private const val HOME_CHATS = 3
 
-/** True when [path] is the folder [cwd] or under it. The home folder holds every project, so only itself counts. */
-internal fun inFolder(path: String, cwd: String?) = cwd != null && (path == cwd || (cwd != "/root" && path.startsWith("$cwd/")))
-
-/** The newest [HOME_CHATS] sleeping chats of the folder [cwd]: no open chat, no failed run, no chat that runs outside mtty. */
-internal fun folderChats(sessions: List<Session>, history: List<HistoryEntry>, cwd: String?): List<HistoryEntry> {
-    val open = sessions.mapNotNullTo(HashSet()) { it.chat }
-    return history.filter { it.id !in open && it.failed == null && !it.external && inFolder(it.cwd, cwd) }.sortedByDescending { it.modified }.take(HOME_CHATS)
-}
-/** What a new user can tap when no chat was started yet: it goes into the message box. */
-private val HOME_EXAMPLES = listOf("Explain what this project does", "Make a small web page about my cat")
 private val HOME_MARK = 44.dp
-/** The `to` tag of an upload for the first message: SessionInputEffects leaves these to New Chat. */
-private const val NEW_UPLOAD = "new"
 /** Ours: the project icon at the start of a folder row. */
 private val FOLDER_ICON = 28.dp
 
