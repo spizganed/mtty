@@ -4,5 +4,5 @@
 # libmtty-vt.so (tools/libghostty/shim.c) finds the callback methods by name (GetMethodID).
 -keep class com.spizganed.mtty.term.GhosttyNative { *; }
 -keep interface com.spizganed.mtty.term.GhosttyNative$Callbacks { *; }
-# libmoonshine-jni.so calls ai.moonshine.voice classes and fields by name (JNI).
--keep class ai.moonshine.voice.** { *; }
+# libsherpa-onnx-jni.so reads the config classes and makes the result by name (JNI).
+-keep class com.k2fsa.sherpa.onnx.** { *; }

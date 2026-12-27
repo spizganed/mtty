@@ -42,6 +42,9 @@ object SpeechModel {
     val recognizer = Stt.NAME
     val megabytes = ((Stt.parts.sumOf { it.bytes } + VOICE_APPROX_BYTES) / 1_000_000).toInt()
 
+    /** What a download still has to bring, in MB. */
+    fun missing(context: Context) = ((Stt.parts.filter { File(dir(context), it.name).length() != it.bytes }.sumOf { it.bytes } + if (voiceFile(context).length() > 1_000_000L) 0 else VOICE_APPROX_BYTES) / 1_000_000).toInt()
+
     val state = MutableStateFlow<State>(State.Missing)
     val voiceUpdate = MutableStateFlow<VoiceRelease?>(null)
     val voiceUpdating = MutableStateFlow<Float?>(null)
@@ -53,7 +56,7 @@ object SpeechModel {
 
     fun dir(context: Context) = File(context.filesDir, "speech/${Stt.FOLDER}")
     fun file(context: Context, name: String) = File(dir(context), name).path
-    /** The voice stays in one folder, whatever recognizer the build has. */
+    /** The folder has the name of the recognizer before Parakeet: the voice stays where phones have it. */
     private fun voiceDir(context: Context) = File(context.filesDir, "speech/moonshine-streaming-small-en")
     fun voiceFile(context: Context) = File(voiceDir(context), "model.bin")
     private fun voiceMetaFile(context: Context) = File(voiceDir(context), "voice_meta.json")
@@ -136,6 +139,8 @@ object SpeechModel {
                 }
                 writeVoiceMeta(app, latest)
                 voiceUpdate.value = null
+                // The recognizer before Parakeet (142 MB).
+                voiceDir(app).listFiles { f -> f.extension == "ort" || f.name == "tokenizer.bin" || f.name == "streaming_config.json" }?.forEach { it.delete() }
                 State.Ready
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 Logs.w("Speech", "download", e)

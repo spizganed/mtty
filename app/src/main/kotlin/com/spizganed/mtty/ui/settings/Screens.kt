@@ -330,12 +330,12 @@ fun SettingsScreen(
     // Each setting once: its group page, the line under the group and the search all read this list.
     val app = LocalContext.current.applicationContext as App
     val system = app.userland.installed.collectAsState().value
-    val lastBackup = remember(page) { app.getSharedPreferences("mtty", Context.MODE_PRIVATE).getLong(if (devApp) "phoneBackup.last" else "lastFullBackup", 0L) }
+    val lastBackup = remember(page) { app.getSharedPreferences("mtty", Context.MODE_PRIVATE).getLong("phoneBackup.last", 0L) }
     fun entry(group: SettingsPage, to: SettingsPage, title: String, detail: String, words: String, value: String? = null) =
         SettingsEntry(group, title, detail, to.icon, words, value) { if (page == group) openFrom(group, to) else { forward = true; page = to } }
     val entries = buildList {
         add(entry(SettingsPage.Appearance, SettingsPage.Appearance, "Look", "Theme, colors, text size, detail level", "appearance theme dark oled black light accent corners font blur motion simple detailed bottom bar effort bubbles colours"))
-        add(entry(SettingsPage.Voice, SettingsPage.Voice, "Voice", "Talk with your agents", "doosha moonshine speech microphone dictate speak volume pause interrupt sensitivity model"))
+        add(entry(SettingsPage.Voice, SettingsPage.Voice, "Voice", "Talk with your agents", "doosha parakeet speech microphone dictate speak volume pause interrupt sensitivity model"))
         add(entry(SettingsPage.Agents, SettingsPage.Agents, "Agents and accounts", "Install, sign in, models, tools", "claude codex opencode pi hermes antigravity cursor grok deepseek account key login model skills mcp helper"))
         add(entry(SettingsPage.ChatsHub, SettingsPage.Notifications, "Alerts and bubbles", "When mtty calls you, and chats that float", "notification sound bubble"))
         add(entry(SettingsPage.ChatsHub, SettingsPage.Schedules, "Scheduled chats", "Chats that start by themselves", "cron daily timer repeat"))
@@ -529,7 +529,7 @@ fun SettingsScreen(
                     }
                 }
                 // The new page is in the debug build only, until it restored a real backup (local/plans/BACKUP.md).
-                SettingsPage.Backup -> if (devApp) PhoneBackupPage { openFrom(SettingsPage.Backup, SettingsPage.OldBackup) } else BackupSettings()
+                SettingsPage.Backup -> PhoneBackupPage { openFrom(SettingsPage.Backup, SettingsPage.OldBackup) }
                 SettingsPage.OldBackup -> BackupSettings()
                 SettingsPage.Pp -> PpSettings { openFrom(SettingsPage.Pp, SettingsPage.Adb) }
                 SettingsPage.Adb -> { AdbSettings(); AskAgentRows("Always-on ADB") }

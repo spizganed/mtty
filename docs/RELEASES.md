@@ -75,7 +75,7 @@ Local fallback on `beta`. Takes the version from `VERSION` and the notes from it
 
 ## Smoke test before a release
 
-A debug build does not run R8, so it cannot show a crash of the release build. `sh gradlew assembleRelease -PmttySmoke` makes the release build as `com.spizganed.mtty.smoke`, beside the real app. Install it, open it on the hidden display (`PP_PKG=com.spizganed.mtty.smoke pp open`), install the Linux system, open a terminal, then `adb uninstall com.spizganed.mtty.smoke`. Build the real APK again after it: both have the same file name.
+A debug build does not run R8, so it cannot show a crash of the release build. `scripts/release.sh` runs `scripts/smoke.sh` first: it builds the release as `com.spizganed.mtty.smoke` (`-PmttySmoke`), installs it beside the real app, loads the native libraries (`SelfTest`), opens it on a hidden screen and removes it. A failure stops the release. `sh scripts/smoke.sh --keep` leaves it installed for a longer test (install the Linux system, a chat, voice with `DebugVoice`); then `adb uninstall com.spizganed.mtty.smoke`.
 
 ## Agents before a release
 

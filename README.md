@@ -26,7 +26,7 @@
 
 *   **Multi-Agent ACP Harness & Live Helpers:** Drive Claude Code, Antigravity, Codex, OpenCode, Oh My Pi, pi, Cursor, Grok, Hermes, and DeepSeek natively over ACP/CLI. Spin up cross-harness helpers, watch their steps live, stop them, or message them while they work.
 *   **Highly Customizable UI:** Tailor almost every part of the interface in **Settings → Look** with a live chat preview card—OLED, Dark, Light, or System themes, Soft Black, accent swatches + full color wheel, Sharp/Rounded/Round corners, UI scale (85–115%), Glass Blur, Calm Motion, 7 thinking animations (**Wave**, Sphere, Yarn, Laser, Knot, Cube, Lattice), Simple/Detailed density, compact/full tool steps, plain-word or tool-name labels, optional bottom bar, and 3 chat-switching styles (hold-and-slide menu, swipe title, or face strip over the composer).
-*   **On-Device Voice Mode & Dictation:** Talk to your agents, watch your words appear live (Moonshine v2 Streaming), and hear 48 kHz spoken replies (Doosha, ~82 MB) with barge-in—running 100% on your phone. See [below](#voice-mode). Ships with one English voice today, with unpinned in-app voice updates so newer models/voices swap right in from Settings.
+*   **On-Device Voice Mode & Dictation:** Talk to your agents, watch your words appear live (NVIDIA Parakeet), and hear 48 kHz spoken replies (Doosha, ~82 MB) with barge-in—running 100% on your phone. See [below](#voice-mode). Ships with one English voice today, with unpinned in-app voice updates so newer models/voices swap right in from Settings.
 *   **Agents That Test Your App (`agentADB`):** Your agent builds an Android app, opens it on a **hidden second screen**, taps through it, reads it and takes pictures, while you keep using the phone. See [below](#agentadb-agents-that-use-the-phone).
 *   **Native Linux Userland (`fastroot`):** Run Ubuntu, Debian, Fedora, or Arch Linux directly on your phone with full terminal access, grouped background servers/services, Tailscale tunnels, Linux Sound routing (auto-muted non-agent apps with an inline unmute bar and built-in loudness limiter), and one-tap KDE Plasma desktop.
 *   **Unified Chat, Connected Drawer & PC Companion:** Starting a new chat stays on the same screen when you send, paired with a finger-driven OLED side menu and a matching browser companion on your PC.
@@ -69,7 +69,7 @@ It is part of mtty: nothing to install. **It needs Always-on ADB once** (Setting
 
 Put the phone down and talk to your agent. Your words show while you speak, and the answer comes aloud.
 
-*   **On the phone.** [Moonshine](https://github.com/moonshine-ai/moonshine) turns speech into text, [Doosha](https://github.com/spizganed/doosha) speaks. With both models downloaded (224 MB, Settings → Voice), no audio leaves the phone.
+*   **On the phone.** [Parakeet](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) from NVIDIA turns speech into text, [Doosha](https://github.com/spizganed/doosha) speaks. With both models downloaded (221 MB, Settings → Voice), no audio leaves the phone.
 *   **It lets you finish.** mtty waits longer when your sentence is not over. Settings → Voice has Faster, Normal and More Patient.
 *   **Talk over it.** Start to speak and the voice stops.
 *   **It says when it works.** A short "Let me check" when the agent starts a longer job without a word.

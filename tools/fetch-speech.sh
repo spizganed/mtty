@@ -1,7 +1,6 @@
 #!/bin/sh
 # Fetches libdoosha.so (48 kHz TTS) into jniLibs.
-# Fetches sherpa-onnx (speech to text of the debug build) into app/libs, only its arm64 part.
-# The release build uses ai.moonshine:moonshine-voice from Maven Central. The models download on demand (SpeechModel.kt).
+# Fetches sherpa-onnx (speech to text) into app/libs, only its arm64 part. The models download on demand (SpeechModel.kt).
 # Needs curl, sha256sum, unzip and zip.
 set -eu
 T=$(realpath "${1:-$(dirname "$0")/../app}")

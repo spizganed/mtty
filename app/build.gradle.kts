@@ -108,6 +108,13 @@ android {
         }
     }
 
+    // src/probe: a sound file in place of the microphone, for the Dev app and the smoke build. src/smoke: what scripts/smoke.sh asks.
+    sourceSets.getByName("debug") { kotlin.srcDir("src/probe/kotlin") }
+    if (providers.gradleProperty("mttySmoke").isPresent) sourceSets.getByName("release") {
+        kotlin.srcDirs("src/probe/kotlin", "src/smoke/kotlin")
+        manifest.srcFile("src/smoke/AndroidManifest.xml")
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -146,12 +153,7 @@ dependencies {
     implementation("dev.chrisbanes.haze:haze:1.7.1") // backdrop blur for the Glass style
     implementation(project(":term"))
     implementation("androidx.annotation:annotation:1.11.0")
-    implementation("ai.moonshine:moonshine-voice:0.1.6") { // true 80ms streaming speech to text + VAD (MIT)
-        exclude(group = "androidx.work", module = "work-runtime")
-        exclude(group = "androidx.appcompat", module = "appcompat")
-        exclude(group = "com.google.android.material", module = "material")
-    }
-    debugImplementation(files("libs/sherpa-onnx.aar")) // Parakeet speech to text, on trial (Apache-2.0): tools/fetch-speech.sh
+    implementation(files("libs/sherpa-onnx.aar")) // speech to text (Apache-2.0): tools/fetch-speech.sh
     implementation("org.tukaani:xz:1.10") // the Arch rootfs of the LXC image server is .tar.xz (public domain)
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("dev.snipme:highlights:1.2.0") // code colours for about 17 languages (Apache-2.0)

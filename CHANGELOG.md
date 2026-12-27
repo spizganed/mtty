@@ -6,8 +6,35 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 3.9.0
+
+New
+- Voice mode understands you much better: a new speech model (NVIDIA Parakeet) makes about half the mistakes, also outdoors and with an accent, and knows names such as Claude, OpenCode and Codex. The next voice chat asks to download it (139 MB). Your voice still stays on the phone.
+- Voice mode shows both voices in one picture: you below the line, Doosha above it. You see who talks, and when you talk over her.
+- The noise filter is off by itself with headphones, where it only costs words. Your own choice stays.
+- A new backup: one file in Download/mtty that any PC opens, by hand or every night. It holds your projects, chats and settings, without caches and programs, so it is small and takes seconds to minutes. mtty reads the whole file back before the old one goes. With a password it is a zip that 7-Zip opens. Sign-ins stay out until you turn them on.
+- Backup: What's Inside shows the big folders and lets you leave some out. A copy can go to your PC or to Google Drive by itself.
+- Restore finds the backup in its folder, and installs your programs and agents again. Files of the older backups still restore.
+- An hourglass shows when a step only waits.
+- The screen that an agent tests an app on is a button at the edge of the chat, under your subagents.
+
 Changed
-- Nothing that you see: the old Rust daemon is out of the source code. mtty builds only the Go one.
+- New messages, steps and the text of a reply rise in, as in the message box.
+- Steps have no icon at the start any more. A subagent looks as any other step, at its start and at its end, with its agent, model and effort.
+- The page of a subagent looks as the chat: black bar, Back, pictures, Select Text.
+- One word for each thing in the whole app, and less text: subagent, step, folder, server, password.
+
+Fixed
+- Battery: mtty could keep the phone awake all night when its engine had stopped.
+- Two crashes: many subagents at once, and a broken picture of size 0.
+- Programs in Linux could see the files of a wrong folder when they reused a file handle.
+- Another app could reach the picture of the Linux desktop.
+- A linked SKILL.md could point mtty at a file outside its skill.
+- "Continue with Another Agent" and Read Aloud no longer hang when something fails.
+- An opened run of steps stays open when you scroll. The permission shield follows the setting at once.
+- Pasting many lines into the terminal scrolls to the end and lets go of Ctrl and Alt.
+- mtty on your PC: images stay with their own message, and pairing again opens no second connection.
+- agentADB works on Android 11 and 12.
 
 ## 3.8.0
 

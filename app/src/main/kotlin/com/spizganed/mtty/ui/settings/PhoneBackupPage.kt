@@ -42,7 +42,9 @@ import com.spizganed.mtty.backup.AesZipInput
 import com.spizganed.mtty.backup.Backup
 import com.spizganed.mtty.backup.BackupArchive
 import com.spizganed.mtty.backup.BackupWalk
+import com.spizganed.mtty.backup.CloudBackup
 import com.spizganed.mtty.backup.PhoneBackup
+import com.spizganed.mtty.backup.SmallBackup
 import com.spizganed.mtty.backup.PhoneBackup.CopyTo
 import com.spizganed.mtty.platform.Logs
 import com.spizganed.mtty.platform.openLink
@@ -157,7 +159,8 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
     UiGroup {
         here?.let { uri -> row { UiActionRow("Restore", icon = Icons.Rounded.History, enabled = idle) { picked = uri } } }
         row { UiActionRow("Restore from a File", icon = UiIcons.Folder, enabled = idle) { pickFile.launch(arrayOf("*/*")) } }
-        row { UiRow("Old backup page", icon = Icons.Rounded.Save, chevron = true, onClick = onOld) }
+        // Only for a phone where the older one still runs every night: there it can be turned off.
+        if (SmallBackup.mode(context) == SmallBackup.Mode.Auto || CloudBackup.auto(context)) row { UiRow("Old backup page", icon = Icons.Rounded.Save, chevron = true, onClick = onOld) }
     }
 
     restore?.let { (uri, kind) ->

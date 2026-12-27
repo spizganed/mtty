@@ -34,7 +34,10 @@ for n in ("AndroidX and Jetpack Compose (The Android Open Source Project)", "Com
     add(n, APACHE)
 raw = "https://raw.githubusercontent.com"
 add("Lobe Icons (LobeHub)", get(f"{raw}/lobehub/lobe-icons/master/LICENSE").decode())
-add("Moonshine (Moonshine AI)", get(f"{raw}/moonshine-ai/moonshine/main/LICENSE").decode())
+add("sherpa-onnx (k2-fsa)", APACHE)
+add("Parakeet TDT CTC 110M (NVIDIA), CC BY 4.0, as int8 ONNX by k2-fsa", get("https://raw.githubusercontent.com/spdx/license-list-data/main/text/CC-BY-4.0.txt").decode())
+add("Silero VAD (Silero Team)", get(f"{raw}/snakers4/silero-vad/master/LICENSE").decode())
+add("ONNX Runtime (Microsoft)", get(f"{raw}/microsoft/onnxruntime/main/LICENSE").decode())
 add("libghostty-vt (Ghostty)", get(f"{raw}/ghostty-org/ghostty/main/LICENSE").decode())
 add("musl libc", get("https://raw.githubusercontent.com/kraj/musl/master/COPYRIGHT").decode())
 add("mtty-xvfb (spizganed)", open(f"{ROOT}/packages/xvfb/LICENSE").read())

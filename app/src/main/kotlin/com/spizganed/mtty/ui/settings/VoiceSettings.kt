@@ -118,7 +118,7 @@ private fun ModelRows(app: App, model: SpeechModel.State) {
         when (model) {
             is SpeechModel.State.Ready -> row { UiActionRow("Delete Models (${SpeechModel.megabytes} MB)", icon = Icons.Rounded.Delete, destructive = true) { SpeechModel.remove(app) } }
             is SpeechModel.State.Loading -> row { UiRow("Downloading", "${(model.part * 100).toInt()}%", icon = Icons.Rounded.Download, copy = false) }
-            else -> row { UiRow("Download", (model as? SpeechModel.State.Failed)?.why ?: "${SpeechModel.megabytes} MB", icon = Icons.Rounded.Download, copy = false) { SpeechModel.download(app) } }
+            else -> row { UiRow("Download", (model as? SpeechModel.State.Failed)?.why ?: "${SpeechModel.missing(app)} MB", icon = Icons.Rounded.Download, copy = false) { SpeechModel.download(app) } }
         }
         val part = updating
         val next = update

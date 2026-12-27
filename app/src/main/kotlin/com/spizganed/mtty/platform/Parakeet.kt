@@ -87,7 +87,7 @@ internal fun hintLine(phrase: String, pieces: Set<String>): String? {
  * Parakeet TDT 110M reads a whole line at once, so it gets better words than a streaming model. Silero VAD finds the lines on the audio
  * thread; a thread of its own reads the line again and again while the user talks (the live words), and a last time at the pause.
  */
-internal class Parakeet(context: Context, private val heard: Heard) : Recognizer {
+internal class Parakeet(context: Context, private val heard: Heard) {
     /** [from]: the samples before it are read for good, their words are in [done]. */
     private class Line {
         var pcm = FloatArray(Ears.RATE * 8)
@@ -116,7 +116,8 @@ internal class Parakeet(context: Context, private val heard: Heard) : Recognizer
 
     private val reader = Thread(::read, "mtty-parakeet").apply { isDaemon = true; start() }
 
-    override fun feed(frame: FloatArray) {
+    /** One frame of [Ears], on the audio thread: it never waits for the model. */
+    fun feed(frame: FloatArray) {
         // v5 wants the end of the frame before in front of each frame.
         window.copyInto(window, 0, FRAME)
         frame.copyInto(window, CONTEXT)
@@ -147,14 +148,15 @@ internal class Parakeet(context: Context, private val heard: Heard) : Recognizer
         line.n += frame.size
     }
 
-    override fun cut() = synchronized(lock) {
+    /** Ends the line now. [Heard.onLine] still comes, blank when there was no line. */
+    fun cut() = synchronized(lock) {
         edges.reset()
         val line = lines.lastOrNull()?.takeIf { !it.closed }
         if (line != null) { line.closed = true; lock.notifyAll() }
         else if (lines.isEmpty()) heard.onLine("")
     }
 
-    override fun close() {
+    fun close() {
         synchronized(lock) { live = false; lock.notifyAll() }
         vad.release()
         // The reader can be in the middle of a pass: it gives the model back itself.

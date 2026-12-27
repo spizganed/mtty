@@ -2,7 +2,7 @@ package com.spizganed.mtty.platform
 
 import android.content.Context
 
-/** The recognizer of the debug build: Parakeet, on trial. The release build has its own copy of this object, with Moonshine. */
+/** The speech recognizer and its files. */
 internal object Stt {
     const val NAME = "Parakeet"
     const val FOLDER = "parakeet-110m"
@@ -17,6 +17,6 @@ internal object Stt {
     )
 
     /** Loads the model when it is not loaded: call it off the main thread. */
-    fun open(context: Context, heard: Heard): Recognizer = Parakeet(context, heard)
+    fun open(context: Context, heard: Heard) = Parakeet(context, heard)
     fun releaseIfIdle() = Parakeet.model.drop()
 }

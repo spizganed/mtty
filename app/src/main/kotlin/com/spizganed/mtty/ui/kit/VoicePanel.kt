@@ -253,7 +253,7 @@ private fun ModelAsk(voice: VoiceMode) {
     val now = model
     Text("Voice needs a speech model", style = UiTokens.headline, color = p.label)
     Text(
-        if (now is SpeechModel.State.Failed) now.why else "${SpeechModel.megabytes} MB, once. English. Your voice stays on this phone.",
+        if (now is SpeechModel.State.Failed) now.why else "${SpeechModel.missing(app)} MB, once. English. Your voice stays on this phone.",
         style = UiTokens.footnote, color = if (now is SpeechModel.State.Failed) MaterialTheme.colorScheme.error else p.secondary, textAlign = TextAlign.Center,
     )
     if (now is SpeechModel.State.Loading) { UiBar(now.part, color = p.accent); Text("${(now.part * 100).toInt()}%", style = UiTokens.footnote, color = p.secondary) }
