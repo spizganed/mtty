@@ -164,7 +164,8 @@ class DooshaStreamPlayer(private val context: Context) {
         if (parts.isEmpty()) return
 
         val attr = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
+            // With a Bluetooth microphone the headset is in a call: media has no way to it then.
+            .setUsage(if (Microphones.picked(context)?.call == true) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
         val fmt = AudioFormat.Builder()
@@ -372,7 +373,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         val l = log ?: return
         val sent = android.os.SystemClock.elapsedRealtime()
         l.event("sent", sent)
-        val facts = mapOf("at" to System.currentTimeMillis(), "app" to com.spizganed.mtty.BuildConfig.VERSION_NAME, "headphones" to VoicePrefs.headphones(context), "patience" to VoicePrefs.patience(context).name, "quiet" to quiet)
+        val facts = mapOf("at" to System.currentTimeMillis(), "app" to com.spizganed.mtty.BuildConfig.VERSION_NAME, "headphones" to VoicePrefs.headphones(context), "mic" to ears.mic, "filter" to VoicePrefs.filter(context), "patience" to VoicePrefs.patience(context).name, "quiet" to quiet)
         // Not in [scope]: the last turn before the end of voice mode counts too.
         (context.applicationContext as App).scope.launch(Dispatchers.IO) { delay(VoiceLog.AFTER_MS); l.write(sent, facts) }
     }

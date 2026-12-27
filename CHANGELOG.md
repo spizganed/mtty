@@ -10,6 +10,7 @@ New
 - Voice mode has a new look: a wave of liquid light that follows the sound of the voice, syllable by syllable, in your colour when you talk and in pink when Doosha does.
 - Start a new chat with voice mode: the button is in the message box of a new chat too.
 - The voice has its own volume, in voice mode and in Settings, Voice. 50 is the normal loudness, 100 is twice as loud. It no longer changes the volume of your phone.
+- Settings, Voice: pick the microphone, and turn the noise filter off. Voice mode learns how loud you are at each one.
 - Usage Stats: what your tokens would cost at API prices, each day by agent, what the cache saved, your busiest hours, and the models, agents and folders behind it. The usage sheet itself shows only your limits.
 - The side menu shows the name of each tool, your usage as a live ring and the colours of the agents. The search is a button that unfolds, open chats are slim, and old chats sit in a box of their own.
 - Pictures that an agent reads show under the step, as in any chat.

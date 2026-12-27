@@ -33,7 +33,7 @@ class VoiceMeterTest {
     }
 
     private fun loud(vararg parts: Pair<Int, Int>) = parts.flatMap { (ms, amp) -> List(ms * 16) { i -> (sin(2 * PI * 420 * i / 16_000) * amp).toInt().toShort() } }.toShortArray()
-    private fun size(pcm: ShortArray) = buildList { VoiceBands(16_000, microphone = true).feed(pcm, pcm.size) { _, b -> add(b.average().toFloat()) } }
+    private fun size(pcm: ShortArray) = buildList { VoiceBands(16_000, com.spizganed.mtty.platform.SpeechLevel()).feed(pcm, pcm.size) { _, b -> add(b.average().toFloat()) } }
 
     @Test fun theUserIsAsLargeAsLoud() {
         // Speech, a hole as the noise filter makes it, a breath, soft speech, loud speech.

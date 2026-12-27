@@ -10,10 +10,10 @@ import kotlin.math.sqrt
 /**
  * Splits a voice into [BANDS] bands, from the hum of a vowel to the hiss of an "s", each 0 to 1, about 90 times a second. It follows how
  * loud the speaker is, so a quiet voice fills the range too, and the noise of the room stays at 0.
- * [microphone]: the user, whose sound comes with silence cut out between the words. There the whole loudness counts in steps as the ear
+ * [user]: how loud the user is at the microphone. Their sound can come with silence cut out between the words, so the whole loudness counts in steps as the ear
  * hears it, against how loud the user was in the last seconds, so a breath stays small and a shout is large.
  */
-internal class VoiceBands(rate: Int, private val microphone: Boolean = false) {
+internal class VoiceBands(rate: Int, private val user: SpeechLevel? = null) {
     private class Filter(rate: Int, hz: Float) {
         private val w = 2 * PI.toFloat() * hz / rate
         private val alpha = sin(w) / (2 * Q)
@@ -47,15 +47,15 @@ internal class VoiceBands(rate: Int, private val microphone: Boolean = false) {
             val rms = sqrt(sum / slice)
             noise = if (rms > noise) minOf(rms, noise * 1.006f + 1e-6f) else rms * 0.2f + noise * 0.8f
             val gate = ((rms / maxOf(noise, 0.0008f) - 1.6f) / 2.4f).coerceIn(0f, 1f)
-            usual = maxOf(rms, usual * USUAL_FORGET, SpeechLevel.shared.usual * 1.3f)
-            val size = if (microphone && rms > 0.0006f) (1f + 20f * log10(rms / usual) / RANGE_DB).coerceIn(0f, 1f).pow(1.3f) * minOf(1f, gate * 1.5f) else 0f
+            usual = maxOf(rms, usual * USUAL_FORGET, (user?.usual ?: SpeechLevel.NORMAL) * 1.3f)
+            val size = if (user != null && rms > 0.0006f) (1f + 20f * log10(rms / usual) / RANGE_DB).coerceIn(0f, 1f).pow(1.3f) * minOf(1f, gate * 1.5f) else 0f
             out(i, FloatArray(BANDS) { b ->
                 val f = filters[b]
                 val e = sqrt(f.sum / slice)
                 f.sum = 0f
                 f.peak = maxOf(e, f.peak * FORGET, QUIET)
                 val part = (e / f.peak).pow(0.75f)
-                if (microphone) size * (0.4f + 0.6f * part) else part * gate
+                if (user != null) size * (0.4f + 0.6f * part) else part * gate
             })
             count = 0; sum = 0f
         }

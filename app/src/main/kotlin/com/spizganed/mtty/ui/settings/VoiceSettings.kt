@@ -1,5 +1,10 @@
 package com.spizganed.mtty.ui.settings
 
+import com.spizganed.mtty.platform.Microphones
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.BlurOn
 import android.content.Context
 import android.provider.Settings
 import androidx.compose.foundation.Image
@@ -73,7 +78,12 @@ internal fun VoiceSettings() {
             UiToggleRow("Say when it works", "\"Let me check\" when the agent starts to work without a word.", filler, icon = Icons.Rounded.RecordVoiceOver) { filler = it; prefs.edit().putBoolean(VoicePrefs.FILLER, it).apply() }
         }
     }
-    UiGroup(header = "Listening", footer = "mtty waits longer when your sentence is not finished.") {
+    UiGroup(header = "Listening", footer = "The noise filter can cut soft words. Try it off when mtty mishears you. mtty waits longer when your sentence is not finished.") {
+        row { MicrophoneRow(prefs) }
+        row {
+            var filter by remember { mutableStateOf(VoicePrefs.filter(context)) }
+            UiToggleRow("Noise filter", "From the next voice chat on.", filter, icon = Icons.Rounded.BlurOn) { filter = it; prefs.edit().putBoolean(VoicePrefs.FILTER, it).apply() }
+        }
         row {
             var wait by remember { mutableStateOf(VoicePrefs.patience(context)) }
             UiChoiceRow("Wait before sending", UiIcons.Clock, Patience.entries.map { it.label }, wait.label) { l ->
@@ -114,5 +124,32 @@ private fun ModelRows(app: App, model: SpeechModel.State) {
         val next = update
         if (part != null) row { UiRow("Updating Doosha", "${(part * 100).toInt()} %", icon = Icons.Rounded.Download, copy = false) }
         else if (next != null && ready) row { UiRow("Update Doosha to ${next.version}", "${next.notes.ifBlank { "A newer voice." }} ${next.bytes / 1_000_000} MB", icon = Icons.Rounded.Download, copy = false) { SpeechModel.updateVoice(app) } }
+    }
+}
+
+/** The microphone for voice mode and dictation. The list follows what is plugged in. */
+@Composable
+private fun MicrophoneRow(prefs: android.content.SharedPreferences) {
+    val p = uiPaletteOf()
+    val context = LocalContext.current
+    var mics by remember { mutableStateOf(Microphones.list(context)) }
+    var pick by remember { mutableStateOf(VoicePrefs.mic(context)) }
+    var open by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        val am = context.getSystemService(android.media.AudioManager::class.java)
+        val seen = object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) { mics = Microphones.list(context) }
+            override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>) { mics = Microphones.list(context) }
+        }
+        am.registerAudioDeviceCallback(seen, null)
+        onDispose { am.unregisterAudioDeviceCallback(seen) }
+    }
+    val now = mics.firstOrNull { it.key == pick }
+    // A picked one that is not there now: Android decides until it is back.
+    UiExpandRow("Microphone", now?.name ?: if (pick == null) "Automatic" else "${pick!!.substringAfter(':')} (not connected)", open, { open = !open }, UiIcons.Mic) {
+        fun choose(key: String?) { pick = key; prefs.edit().putString(VoicePrefs.MIC, key).apply(); open = false }
+        val check: @Composable () -> Unit = { Icon(Icons.Rounded.Check, "In use", Modifier.size(UiTokens.rowChevron), tint = p.accent) }
+        UiRow("Automatic", detail = "Android picks one", copy = false, trailing = { if (pick == null) check() }) { choose(null) }
+        mics.forEach { m -> UiRow(m.name, detail = if (m.call) "The voice sounds like a phone call then" else null, copy = false, trailing = { if (pick == m.key) check() }) { choose(m.key) } }
     }
 }

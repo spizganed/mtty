@@ -18,6 +18,8 @@ object VoicePrefs {
     const val PATIENCE = "voice_patience"
     const val FILLER = "voice_filler"
     const val LOG = "voice_log"
+    const val MIC = "voice_mic"
+    const val FILTER = "voice_filter"
     private const val VOLUME = "voice_volume"
     /** The volume of the voice at which it plays as it is. Over it the voice is made louder, up to twice. */
     const val VOLUME_NORMAL = 50
@@ -33,6 +35,10 @@ object VoicePrefs {
         return volumeNow
     }
     fun setVolume(context: Context, to: Int) { volumeNow.value = to; prefs(context).edit().putInt(VOLUME, to).apply() }
+    /** The key of the picked microphone ([Microphones]). Null: Android decides. */
+    fun mic(context: Context) = prefs(context).getString(MIC, null)
+    /** Android takes noise out of the microphone. It can cut soft starts and ends of words too. */
+    fun filter(context: Context) = prefs(context).getBoolean(FILTER, true)
     fun log(context: Context) = prefs(context).getBoolean(LOG, false)
     fun headphones(context: Context) = interrupt(context) == Interrupt.EASY
     fun filler(context: Context) = prefs(context).getBoolean(FILLER, true)

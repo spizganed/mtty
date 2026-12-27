@@ -102,8 +102,9 @@ internal class SpeechLevel {
         const val NORMAL = 0.03f
         private const val SHORTEST = 12
         private const val LONGEST = 1_000
-        /** The one of this run of the app: the next voice chat starts with what the last one learned. */
-        val shared = SpeechLevel()
+        /** One for each microphone, for this run of the app: the next voice chat starts with what the last one learned. */
+        private val known = java.util.concurrent.ConcurrentHashMap<String, SpeechLevel>()
+        fun of(mic: String): SpeechLevel = known.getOrPut(mic) { SpeechLevel() }
     }
 }
 
@@ -169,8 +170,10 @@ class Ears(private val context: Context) {
     /** The phone speaks now: only clear speech interrupts it. */
     @Volatile var guarded = false
         set(on) { if (on && !field) talkOver.reset(); field = on }
-    private val speech = SpeechLevel.shared
-    private val talkOver = TalkOver(speech)
+    @Volatile private var talkOver = TalkOver()
+    /** The microphone that Android really uses now, for the voice log. */
+    @Volatile var mic: String? = null
+        private set
     @Volatile var guard = Interrupt.HARD
 
     /** Gets the loudness of each frame, on the audio thread. */
@@ -218,17 +221,25 @@ class Ears(private val context: Context) {
                 return fail("The speech model did not open.", e)
             }
             val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            val rec = try { AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE)) } catch (_: Exception) { null }
+            val picked = Microphones.picked(context)
+            val filter = VoicePrefs.filter(context)
+            Microphones.open(context, picked)
+            // VOICE_COMMUNICATION has the noise filter of a phone call in it, VOICE_RECOGNITION has none.
+            val source = if (filter) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
+            val rec = try { AudioRecord(source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE)) } catch (_: Exception) { null }
             if (rec?.state != AudioRecord.STATE_INITIALIZED) {
-                rec?.release(); Moonshine.giveBack()
+                rec?.release(); Microphones.release(context, picked); Moonshine.giveBack()
                 return fail("The microphone is in use or not allowed.")
             }
+            if (picked != null && !picked.call) rec.preferredDevice = picked.device
+            val speech = SpeechLevel.of((picked?.key ?: "auto") + filter)
+            talkOver = TalkOver(speech)
             val echo = runCatching { AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull()
-            val noise = runCatching { NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull()
+            val noise = if (filter) runCatching { NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull() else null
             val raw = ShortArray(FRAME)
             val silence = FloatArray(FRAME)
             val stream = try { engine.openStream() } catch (e: Throwable) {
-                rec.release(); echo?.release(); noise?.release(); Moonshine.giveBack()
+                rec.release(); echo?.release(); noise?.release(); Microphones.release(context, picked); Moonshine.giveBack()
                 return fail("Voice does not work on this phone.", e)
             }
             val onEvent = java.util.function.Consumer<TranscriptEvent> { ev ->
@@ -259,10 +270,11 @@ class Ears(private val context: Context) {
             try {
                 engine.startStream(stream)
                 rec.startRecording()
+                mic = rec.routedDevice?.let { "${it.type}:${it.address}:${it.productName}" }
                 val before = ArrayDeque<FloatArray>()
                 var open = true
                 val gate = VoiceGate(speech)
-                val bands = VoiceBands(RATE, microphone = true)
+                val bands = VoiceBands(RATE, speech)
                 while (live) {
                     var got = 0
                     while (got < raw.size && live) {
@@ -307,6 +319,7 @@ class Ears(private val context: Context) {
                 runCatching { engine.freeStream(stream) }
                 Moonshine.giveBack()
                 runCatching { rec.stop() }; rec.release(); echo?.release(); noise?.release()
+                Microphones.release(context, picked)
             }
         }
     }
