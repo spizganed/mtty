@@ -49,6 +49,7 @@ class TaskClockTest {
         // Monitor with timeout_ms, Bash sleep, ScheduleWakeup, and one-shot agy schedule with ts + next:
         assertEquals("10s/1m", taskClock(ChatItem.Tool("6", "Monitor", mapOf("timeout_ms" to "60000"), ts = now - 10_000), now, zone))
         assertEquals("10/30s", taskClock(ChatItem.Tool("7", "Bash", mapOf("command" to "cd /tmp && sleep 30"), ts = now - 10_000), now, zone))
+        assertEquals("1:30", taskClock(ChatItem.Tool("12", "Bash", mapOf("command" to "sleep 60; make"), ts = now - 90_000), now, zone))
         assertEquals("10s/3m", taskClock(ChatItem.Tool("10", "Bash", mapOf("command" to "cargo test", "timeout" to "180000"), ts = now - 10_000), now, zone))
         assertEquals("10s/2m", taskClock(ChatItem.Tool("8", "ScheduleWakeup", mapOf("delaySeconds" to "120"), ts = now - 10_000), now, zone))
         assertEquals("10s/1m", taskClock(ChatItem.Tool("9", "CronCreate", mapOf("next" to (now + 50_000).toString(), "recurring" to "false"), ts = now - 10_000), now, zone))
@@ -65,6 +66,8 @@ class TaskClockTest {
         assertNull(sleepDurationMs("server & sleep 2; run_long_job"))
         assertNull(sleepDurationMs("until curl -s localhost; do sleep 5; done"))
         assertNull(sleepDurationMs("npm test"))
+        assertNull(sleepDurationMs("sleep 5; sh scripts/lint.sh"))
+        assertEquals(5_000L, sleepDurationMs("sleep 5"))
 
         assertTrue(isMonitorTool(ChatItem.Tool("1", "Monitor", emptyMap())))
         assertTrue(isMonitorTool(ChatItem.Tool("2", "ScheduleWakeup", emptyMap())))

@@ -425,32 +425,9 @@ internal fun formAnswers(questions: List<String>, picks: Map<String, Set<String>
     }
 
 /**
- * The head of the chat sheet: the agent mark, the full title and the folder. No usage here: the usage ring in the bar opens
- * the Usage page (the user asked: the tiles only repeated it).
- */
-@Composable
-private fun ChatSheetHead(s: Session) {
-    val p = uiPalette()
-    UiGroup {
-        row {
-            Row(Modifier.padding(UiTokens.margin), verticalAlignment = Alignment.CenterVertically) {
-                brandOfHarness(s.window)?.takeIf { hasBrandIcon(it) }?.let { BrandIcon(it, p.label, 36.dp); Spacer(Modifier.width(UiTokens.gap)) }
-                Column(Modifier.weight(1f)) {
-                    Text(s.title.ifBlank { s.name }, style = UiTokens.headline, color = p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        listOfNotNull(agentLabel(s.window), s.path.substringAfterLast('/').ifEmpty { "root" }.takeIf { it != s.title }).joinToString(" · "),
-                        style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
  * Two sheets of the chat. [focus] "model" (the model pill over the message box): the unified agent strip, model list,
  * effort and permission mode. Hidden models stay out, a long list gets a search field, effort shows only where the harness
- * has it. Else the chat options (the title in the bar): the head, the account and the chat actions.
+ * has it. Else the chat options (the title in the bar): the account and the chat actions.
  */
 @Composable
 internal fun UiModels(
@@ -476,7 +453,6 @@ internal fun UiModels(
     if (onMove != null) LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents() }
     val others = agents.filter { it.installed && it.caps?.has("chat") != false && brandOfHarness(it.id) != brandOfHarness(window) }
     Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
-        if (!quick) session?.let { ChatSheetHead(it) }
         if (!quick && onRestart != null) UiGroup(footer = "Commands do not start. The agent stops and starts again, and the chat goes on.") {
             row { UiActionRow("Restart the Agent", icon = Icons.Rounded.Refresh, onClick = onRestart) }
         }
@@ -592,7 +568,7 @@ internal fun UiModels(
             }
         }
         // OpenCode lists the models of the accounts that are connected: its chats get a way to the accounts page.
-        if (window == "opencode" && onAccounts != null) UiGroup(footer = "OpenCode lists the models of the connected accounts.") {
+        if (window == "opencode" && onAccounts != null) UiGroup {
             row { UiRow("OpenCode Accounts", icon = Icons.Rounded.Key, chevron = true, onClick = onAccounts) }
         }
     }

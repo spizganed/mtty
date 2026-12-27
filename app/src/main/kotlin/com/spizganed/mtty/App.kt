@@ -491,18 +491,28 @@ object Notify {
     var appShows = false
         private set
 
-    /** Since the app left the screen: the bubbles that the user dragged away, and how often each chat got its bubble. */
+    /** The bubbles that the user dragged away, and how often each chat got its bubble since the app left the screen. */
     private val dismissed = java.util.Collections.synchronizedSet(HashSet<String>())
     private val posts = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private const val POSTS_MAX = 3
     private const val BUBBLE_CHECK_MS = 3_000L
 
-    /** The user dragged the bubble of [session] away: it stays away until the app was open again, or the chat has news. */
+    /**
+     * When a bubble of each chat went away. Android closes it with an animation (0.7 s seen). The same bubble posted again in that time
+     * leaves a dead icon next to the new one, which opens nothing and cannot be dragged away.
+     */
+    private val droppedAt = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+    private const val BUBBLE_GONE_MS = 1_500L
+
+    /** Takes a notification away. Every one that can be a bubble goes through here. */
+    fun drop(nm: NotificationManager, tag: String?, id: Int) { droppedAt[id] = android.os.SystemClock.elapsedRealtime(); nm.cancel(tag, id) }
+
+    /** The user dragged the bubble of [session] away: it stays away until the chat has news. */
     fun dismissed(session: String) { dismissed += session }
 
     fun appOnScreen(context: Context, on: Boolean) {
         appShows = on
-        dismissed.clear(); posts.clear()
+        posts.clear()
         if (on) hideBubbles(context) else (context.applicationContext as App).syncOutside()
     }
 
@@ -513,19 +523,21 @@ object Notify {
     @androidx.annotation.RequiresApi(30)
     private fun keepBubbles(context: Context, nm: NotificationManager, states: List<Pair<Session, ChatStatus>>) {
         if (appShows || locked(context) || !bubblesOn(context)) return
-        var posted = false
+        var again = 0L
         states.forEach { (s, status) ->
             if (s.window == "shell" || s.name in dismissed || (posts[s.name] ?: 0) >= POSTS_MAX) return@forEach
             val now = bubbleOf(nm, s.name)
             // An alert stays as it is. A quiet entry without the flag is a bubble that Android took away.
             if (now != null && (now.notification.channelId != OPENED || now.notification.flags and Notification.FLAG_BUBBLE != 0)) return@forEach
-            if (now != null) nm.cancel(now.tag, now.id)
+            if (now != null) drop(nm, now.tag, now.id)
+            val left = BUBBLE_GONE_MS - (android.os.SystemClock.elapsedRealtime() - (droppedAt[s.name.hashCode()] ?: -BUBBLE_GONE_MS))
+            if (left > 0) { again = maxOf(again, left); return@forEach }
             posts.merge(s.name, 1, Int::plus)
             runCatching { nm.notify(BACKGROUND, s.name.hashCode(), quietBubble(context, s, status)) }
-                .onSuccess { posted = true }.onFailure { Logs.e("Notify", "background bubble failed", it) }
+                .onSuccess { again = maxOf(again, BUBBLE_CHECK_MS) }.onFailure { Logs.e("Notify", "background bubble failed", it) }
         }
         val app = context.applicationContext as App
-        if (posted) app.scope.launch { kotlinx.coroutines.delay(BUBBLE_CHECK_MS); app.syncOutside() }
+        if (again > 0) app.scope.launch { kotlinx.coroutines.delay(again); app.syncOutside() }
     }
 
     /**
@@ -538,7 +550,7 @@ object Notify {
         val on = nm.activeNotifications.filter { it.tag == null || it.tag == BACKGROUND }
         // A chat that ended leaves no alert and no bubble with a dead Reply button.
         val open = states.mapTo(HashSet()) { it.first.name.hashCode() }
-        if (open.isNotEmpty()) on.filter { it.id !in open && it.notification.extras.getString(STATE) != null }.forEach { nm.cancel(it.tag, it.id) }
+        if (open.isNotEmpty()) on.filter { it.id !in open && it.notification.extras.getString(STATE) != null }.forEach { drop(nm, it.tag, it.id) }
         states.forEach { (s, status) ->
             val n = on.firstOrNull { it.id == s.name.hashCode() } ?: return@forEach
             val shown = n.notification.extras.getString(STATE) ?: return@forEach
@@ -547,7 +559,7 @@ object Notify {
             if (status == ChatStatus.NeedsYou) return@forEach
             if (Build.VERSION.SDK_INT >= 30 && n.notification.bubbleMetadata != null) {
                 if (!locked(context)) runCatching { nm.notify(n.tag, n.id, quietBubble(context, s, status)) }.onFailure { Logs.e("Notify", "bubble update failed", it) }
-            } else nm.cancel(n.tag, n.id)
+            } else drop(nm, n.tag, n.id)
         }
         if (Build.VERSION.SDK_INT >= 30) keepBubbles(context, nm, states)
     }
@@ -557,7 +569,7 @@ object Notify {
     /** A closed session: its bubble and its alerts go away. They all use the id of the session, with or without a tag. */
     fun closeBubble(context: Context, session: String) {
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.activeNotifications.filter { it.id == session.hashCode() }.forEach { nm.cancel(it.tag, it.id) }
+        nm.activeNotifications.filter { it.id == session.hashCode() }.forEach { drop(nm, it.tag, it.id) }
     }
 
     /**
@@ -574,7 +586,7 @@ object Notify {
 
     private fun hideBubbles(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.activeNotifications.filter { (it.tag == null || it.tag == BACKGROUND) && isBubble(it.notification) }.forEach { nm.cancel(it.tag, it.id) }
+        nm.activeNotifications.filter { (it.tag == null || it.tag == BACKGROUND) && isBubble(it.notification) }.forEach { drop(nm, it.tag, it.id) }
     }
 
     /**

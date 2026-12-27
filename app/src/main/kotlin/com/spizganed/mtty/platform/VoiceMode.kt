@@ -22,13 +22,25 @@ enum class VoiceState { OFF, MODEL, LOADING, LISTENING, HEARING, THINKING, SPEAK
 
 /**
  * In-process 48 kHz Doosha streaming TTS player with sentence queue and ~15 ms barge-in.
- * Plays on the media volume (user). The echo canceler of the mic and the guard in [Ears] keep Doosha out of the words.
+ * Its loudness is its own ([VoicePrefs.volume]), on top of the media volume of the phone. The echo canceler of the mic and the guard in [Ears] keep Doosha out of the words.
  */
 class DooshaStreamPlayer(private val context: Context) {
     companion object {
         private const val SR = 48000
         private const val FRAME = 3840
         private const val BUFFER = 8 * FRAME
+        /** Ours: a boosted sample over this part of full scale is bent, not cut, so a loud voice does not crackle. */
+        private const val KNEE = 0.8f
+
+        /** Makes the first [n] samples [gain] times louder. */
+        internal fun boost(pcm: ShortArray, n: Int, gain: Float) {
+            for (i in 0 until n) {
+                val x = pcm[i] / 32768f * gain
+                val a = kotlin.math.abs(x)
+                val y = if (a <= KNEE) a else KNEE + (1f - KNEE) * kotlin.math.tanh((a - KNEE) / (1f - KNEE))
+                pcm[i] = (y * 32767f * kotlin.math.sign(x)).toInt().toShort()
+            }
+        }
         private val CODE_BLOCK = Regex("```[\\s\\S]*?```")
         private val OPEN_CODE = Regex("```[\\s\\S]*$")
         private val MD_LINK = Regex("\\[([^\\]]+)]\\([^)]+\\)")
@@ -169,6 +181,8 @@ class DooshaStreamPlayer(private val context: Context) {
             .build()
         if (Build.VERSION.SDK_INT >= 31) track.setStartThresholdInFrames(2 * FRAME - 256)
         activeTrack = track
+        val volume = VoicePrefs.volume(context)
+        var gain = -1f
 
         var samples = 0L
         try {
@@ -187,13 +201,16 @@ class DooshaStreamPlayer(private val context: Context) {
                 while (myGen == gen.get() && !closed) {
                     val n = Engine.next(eng.handle, pcm)
                     if (n <= 0) break
-                    if (track.write(pcm, 0, n) < 0) break
                     // Compute high-reactivity RMS for UI waveform
                     var sq = 0.0
                     var k = 0
                     while (k < n) { val v = pcm[k] / 32768.0; sq += v * v; k += 16 }
                     val rms = sqrt(sq / (n / 16).coerceAtLeast(1))
                     level.value = min(1f, Math.pow((rms * 9.5).coerceAtLeast(0.0), 0.58).toFloat())
+                    val want = (volume.value ?: VoicePrefs.VOLUME_NORMAL) / VoicePrefs.VOLUME_NORMAL.toFloat()
+                    if (want != gain) { gain = want; track.setVolume(min(1f, gain)) }
+                    if (gain > 1f) boost(pcm, n, gain)
+                    if (track.write(pcm, 0, n) < 0) break
                     samples += n
                     if (samples >= 2 * FRAME - 256 && track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
                 }

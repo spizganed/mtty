@@ -4,6 +4,23 @@ Each release has one section, newest first. `scripts/release.sh` takes the secti
 release notes on GitHub, and the in-app updater shows them. Write what changes for the user, in short lines.
 Beta builds have no section: their notes are the commit subjects (`docs/RELEASES.md`).
 
+## Next
+
+New
+- Voice mode has a new look: a wave of light that moves with each word, in your colour when you talk and in pink when Doosha does.
+- The voice has its own volume, in voice mode and in Settings, Voice. 50 is the normal loudness, 100 is twice as loud. It no longer changes the volume of your phone.
+- The side menu shows the name of each tool, your usage as a live ring, the colours of the agents and the chats of today. The pen starts a new chat.
+- Pictures that an agent reads show under the step, as in any chat.
+
+Changed
+- Sheets open and close faster, and follow your finger the whole way.
+- Fewer labels: Usage, the chat menu and other sheets no longer repeat the title of the chat.
+
+Fixed
+- A second, dead bubble of the same chat after a quick look into the app. A bubble that you drag away stays away until the chat has news.
+- The first answer of a Claude Code chat shows its context, once mtty has seen the model.
+- A command that starts with a short sleep no longer shows a wrong end time.
+
 ## 3.7.0
 
 New

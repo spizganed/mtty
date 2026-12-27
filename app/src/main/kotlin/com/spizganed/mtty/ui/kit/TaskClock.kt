@@ -20,6 +20,9 @@ private val TIMEOUT_RE = Regex("""(?:^|[;&|(\n]\s*)timeout\s+(?:-[a-zA-Z]+\s+)*(
 
 private val WAITS = Regex("""^(?:(?:sleep|timeout)\b|python[0-9.]*\s+-c\b)|^time\.sleep""")
 
+/** A sleep with more commands after it. */
+private val SHORT_PAUSE = Regex("""^sleep\s+\S+?\s*(?:;|&&|\|\||\n)\s*\S""")
+
 private fun unitMs(unit: String): Double? = when (unit) {
     "", "s" -> 1_000.0
     "m" -> 60_000.0
@@ -36,7 +39,10 @@ internal fun sleepDurationMs(command: String): Long? {
     (SLEEP_RE.find(trimmed) ?: TIMEOUT_RE.find(trimmed))?.let { m ->
         val n = m.groupValues[1].toDoubleOrNull() ?: return@let
         val mult = unitMs(m.groupValues[2]) ?: return@let
-        return (n * mult).toLong().takeIf { it > 0 }
+        val ms = (n * mult).toLong()
+        // "sleep 5; make": a short pause before the work, not a wait.
+        if (ms < LONG_TOOL_MS && SHORT_PAUSE.containsMatchIn(trimmed)) return null
+        return ms.takeIf { it > 0 }
     }
     PY_SLEEP_RE.find(trimmed)?.let { m ->
         val n = m.groupValues[1].toDoubleOrNull() ?: return@let
@@ -88,7 +94,8 @@ internal fun taskClock(t: ChatItem.Tool, now: Long, zone: ZoneId = ZoneId.system
     }
     val start = t.ts ?: return null
     val expiryMs = taskExpiryMs(t, now, zone)
-    return if (expiryMs != null && expiryMs > start) {
+    // Past its stated end it does something else ("sleep 60; make"): only the time so far is true then.
+    return if (expiryMs != null && expiryMs > start && now <= expiryMs) {
         compactPair(now - start, expiryMs - start)
     } else {
         taskElapsed(now - start)

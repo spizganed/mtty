@@ -395,7 +395,7 @@ private class MenuTool(val id: String, val label: String, val icon: ImageVector,
 private const val MENU_TOOLS = "drawer_tiles"
 
 /**
- * The foot of the menu, the one place of the tools: the pinned ones, More, and Settings at the end, each with its name under it. A tool that the bottom bar shows is not
+ * The foot of the menu, the one place of the tools: the pinned ones, Settings, and More at the end, each with its name under it. A tool that the bottom bar shows is not
  * here a second time. More holds the others, and Edit, which pins and unpins.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -463,6 +463,7 @@ private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () ->
                     }
                 } else MenuButton(t.label, named, page == t.id, { close(); t.go() }) { Icon(t.icon, null, Modifier.size(UiTokens.barIcon), tint = it) }
             }
+            MenuButton("Settings", named, page == "settings", { close(); if (page != "settings") nav.page("settings") }) { Icon(UiIcons.Settings, null, Modifier.size(UiTokens.barIcon), tint = it) }
             Box(Modifier.weight(1f)) {
                 Row { MenuButton("More", named, false, { more = true }, "More tools") { Icon(Icons.Rounded.MoreHoriz, null, Modifier.size(UiTokens.barIcon), tint = it) } }
                 UiDropdownMenu(more, { more = false }) {
@@ -471,7 +472,6 @@ private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () ->
                     UiMenuItem("Quit", UiIcons.Quit) { more = false; quitAsk = true }
                 }
             }
-            MenuButton("Settings", named, page == "settings", { close(); if (page != "settings") nav.page("settings") }) { Icon(UiIcons.Settings, null, Modifier.size(UiTokens.barIcon), tint = it) }
         }
     }
 }

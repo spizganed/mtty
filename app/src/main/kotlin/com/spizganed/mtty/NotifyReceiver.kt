@@ -81,8 +81,8 @@ class NotifyReceiver : BroadcastReceiver() {
                     }
                 } else if (error == null) {
                     // The alert has done its job: the next alert of the session comes as a new one. A background alert has a tag.
-                    nm.cancel(session.hashCode())
-                    nm.cancel(Notify.BACKGROUND, session.hashCode())
+                    Notify.drop(nm, null, session.hashCode())
+                    Notify.drop(nm, Notify.BACKGROUND, session.hashCode())
                 }
             } finally {
                 pending.finish()

@@ -329,7 +329,6 @@ internal fun UiChat(
                         val pick = { go: () -> Unit -> { menuOpen = false; go() } }
                         val app = context.applicationContext as App
                         val pins by app.pins.keys.collectAsState()
-                        Text(chatTitle(session?.title), Modifier.widthIn(max = UiTokens.menuTitle).padding(horizontal = UiTokens.chatMargin, vertical = Space.sm), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (session != null) UiMenuItem(if (Pins.of(session) in pins) "Unpin" else "Pin", Icons.Rounded.PushPin, onClick = pick { app.pins.toggle(Pins.of(session)) })
                         if (session?.chat != null) UiMenuItem("Rename", UiIcons.Pen, onClick = pick { renaming = true })
                         if (localServers.isNotEmpty()) UiMenuItem("Servers", UiIcons.Servers, trailing = { Text("${liveServers.size}", style = UiTokens.subhead, color = if (liveServers.isEmpty()) p.secondary else p.green) }, onClick = pick { serversOpen = true })

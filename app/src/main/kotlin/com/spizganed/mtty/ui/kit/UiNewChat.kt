@@ -371,9 +371,9 @@ internal fun newChat(
                 if (projects.size > FOLDERS_SHORT + 1) row {
                     UiActionRow(if (allFolders) "Show Fewer" else "Show All ${projects.size} Folders", icon = if (allFolders) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore) { allFolders = !allFolders }
                 }
-                row { PickRow("Phone Storage", "Android shared storage, /sdcard", !other && project == "/sdcard", null, icon = Icons.Rounded.PhoneAndroid) { project = "/sdcard"; other = false; sheet = null } }
-                row { PickRow("Linux System", "The whole system, from /", !other && project == "/", null, icon = UiIcons.Terminal) { project = "/"; other = false; sheet = null } }
-                row { PickRow("Other Folder", "Any folder of the Linux system", other, null, icon = UiIcons.Folder) { other = true } }
+                row { PickRow("Phone Storage", null, !other && project == "/sdcard", null, icon = Icons.Rounded.PhoneAndroid) { project = "/sdcard"; other = false; sheet = null } }
+                row { PickRow("Linux System", null, !other && project == "/", null, icon = UiIcons.Terminal) { project = "/"; other = false; sheet = null } }
+                row { PickRow("Other Folder", null, other, null, icon = UiIcons.Folder) { other = true } }
             }
             AnimatedVisibility(other, enter = fadeIn(UiMotion.fade()) + expandVertically(UiMotion.settle()), exit = fadeOut(UiMotion.fade()) + shrinkVertically(UiMotion.settle())) {
                 Column(Modifier.padding(bottom = UiTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -405,7 +405,7 @@ internal fun newChat(
                 if (noAgent) UiNote("No agent is installed yet. Install one in Settings, Agents.")
                 else AgentStrip(chips.map { AgentChipItem(it, harnessLabel(it)) }, harness, Modifier.padding(bottom = UiTokens.gap)) { choice.pickAgent(it) }
                 if (harness == "claude" && claudeAccounts.size > 1) {
-                    UiGroup(header = "Account", footer = "Each account has its own Claude sign-in. Add more in Settings, Agents.") {
+                    UiGroup(header = "Account") {
                         claudeAccounts.forEach { a ->
                             row { PickRow(a.name, if (a.signedIn) null else "Signs in at the first chat", a.harness == choice.account, null) { choice.account = a.harness } }
                         }

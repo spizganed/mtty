@@ -20,11 +20,21 @@ object VoicePrefs {
     const val PATIENCE = "voice_patience"
     const val FILLER = "voice_filler"
     const val LOG = "voice_log"
+    private const val VOLUME = "voice_volume"
+    /** The volume of the voice at which it plays as it is. Over it the voice is made louder, up to twice. */
+    const val VOLUME_NORMAL = 50
+    private val volumeNow = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
 
     private fun prefs(context: Context) = context.getSharedPreferences("mtty", Context.MODE_PRIVATE)
     fun patience(context: Context) = prefs(context).getString(PATIENCE, null).let { n -> Patience.entries.firstOrNull { it.name == n } } ?: Patience.NORMAL
     /** How long the microphone must be quiet after [words] before they go out. */
     fun quietMs(context: Context, words: String) = (turnWaitMs(words) * patience(context).factor).toLong()
+    /** The volume of the voice, 0 to 100. Every player follows it at once. The volume of the phone is not touched. */
+    fun volume(context: Context): kotlinx.coroutines.flow.StateFlow<Int?> {
+        if (volumeNow.value == null) volumeNow.value = prefs(context).getInt(VOLUME, VOLUME_NORMAL)
+        return volumeNow
+    }
+    fun setVolume(context: Context, to: Int) { volumeNow.value = to; prefs(context).edit().putInt(VOLUME, to).apply() }
     fun log(context: Context) = prefs(context).getBoolean(LOG, false)
     fun headphones(context: Context) = interrupt(context) == Interrupt.EASY
     fun filler(context: Context) = prefs(context).getBoolean(FILLER, true)

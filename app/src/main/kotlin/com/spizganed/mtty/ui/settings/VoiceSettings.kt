@@ -1,22 +1,14 @@
 package com.spizganed.mtty.ui.settings
 
 import android.content.Context
-import android.database.ContentObserver
-import android.media.AudioManager
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
@@ -25,15 +17,11 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RecordVoiceOver
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,8 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import com.spizganed.mtty.App
 import com.spizganed.mtty.R
 import com.spizganed.mtty.platform.Patience
@@ -51,7 +37,6 @@ import com.spizganed.mtty.platform.SpeechModel
 import com.spizganed.mtty.platform.VoicePrefs
 import com.spizganed.mtty.platform.openLink
 import com.spizganed.mtty.ui.kit.*
-import kotlin.math.roundToInt
 
 /** Settings, Voice: the voice (Doosha), its volume, how long it waits for you, and the models on the phone. */
 @Composable
@@ -79,8 +64,11 @@ internal fun VoiceSettings() {
             UiToggleRow("Microphone button", "Dictate into the message box.", mic, icon = Icons.Rounded.Mic) { mic = it; prefs.edit().putBoolean(LaunchPrefs.VOICE, it).apply() }
         }
     }
-    UiGroup(header = "Speaking", footer = "The volume is the media volume of your phone.") {
-        row { MediaVolumeRow() }
+    UiGroup(header = "Speaking", footer = "Only the voice, not the volume of your phone. 50 is normal.") {
+        row {
+            val volume by VoicePrefs.volume(context).collectAsState()
+            UiVolume(volume ?: VoicePrefs.VOLUME_NORMAL, { VoicePrefs.setVolume(context, it) }, Modifier.padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad))
+        }
         row {
             var filler by remember { mutableStateOf(VoicePrefs.filler(context)) }
             UiToggleRow("Say when it works", "\"Let me check\" when the agent starts to work without a word.", filler, icon = Icons.Rounded.RecordVoiceOver) { filler = it; prefs.edit().putBoolean(VoicePrefs.FILLER, it).apply() }
@@ -127,34 +115,5 @@ private fun ModelRows(app: App, model: SpeechModel.State) {
         val next = update
         if (part != null) row { UiRow("Updating Doosha", "${(part * 100).toInt()} %", icon = Icons.Rounded.Download, copy = false) }
         else if (next != null && ready) row { UiRow("Update Doosha to ${next.version}", "${next.notes.ifBlank { "A newer voice." }} ${next.bytes / 1_000_000} MB", icon = Icons.Rounded.Download, copy = false) { SpeechModel.updateVoice(app) } }
-    }
-}
-
-/** The media volume of the phone. It follows the volume keys. */
-@Composable
-private fun MediaVolumeRow() {
-    val context = LocalContext.current
-    val audio = remember { context.getSystemService(AudioManager::class.java) }
-    val max = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }
-    var volume by remember { mutableIntStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC)) }
-    DisposableEffect(Unit) {
-        val seen = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(self: Boolean) { volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC) }
-        }
-        context.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, seen)
-        onDispose { context.contentResolver.unregisterContentObserver(seen) }
-    }
-    val p = uiPaletteOf()
-    Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(UiTokens.rowIcon), tint = p.secondary)
-            Spacer(Modifier.width(UiTokens.gap))
-            Text("Volume", Modifier.weight(1f), style = UiTokens.body, color = p.label)
-            Text("${volume * 100 / max} %", style = UiTokens.subhead, color = p.secondary)
-        }
-        Slider(volume.toFloat(), {
-            val next = it.roundToInt()
-            if (next != volume) { volume = next; audio.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0) }
-        }, Modifier.fillMaxWidth().semantics { contentDescription = "Volume" }, valueRange = 0f..max.toFloat())
     }
 }
