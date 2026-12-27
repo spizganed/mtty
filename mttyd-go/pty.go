@@ -305,6 +305,7 @@ func setWinsize(f *os.File, cols, rows int) error {
 
 // register makes the session known before its program starts to talk. The program of an older session with this name ends.
 func (pm *PTYManager) register(info *SessionInfo, ps *ptySession) {
+	ps.stream.sizes = ceReadJSONMap(pm.h.contextSizesFile())
 	pm.mu.Lock()
 	old := pm.sessions[info.Name]
 	pm.sessions[info.Name] = ps

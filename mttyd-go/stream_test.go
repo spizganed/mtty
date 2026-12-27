@@ -55,6 +55,17 @@ func TestStreamFeed(t *testing.T) {
 	same(t, "failed", []any{end.failed, plainError(s.err), s.working(time.Now(), false)}, []any{true, "429: slow down", nil})
 }
 
+// The first turn of a chat shows its context with the size that an earlier chat told.
+func TestContextSizeKept(t *testing.T) {
+	h := &Hub{cacheDir: t.TempDir()}
+	h.keepContextSize("claude-opus-5-5", 1000)
+	h.keepContextSize("claude-opus-5-5", 0)
+	s := streamState{sizes: ceReadJSONMap(h.contextSizesFile())}
+	feedAll(&s, `{"type":"system","subtype":"init","model":"claude-opus-5-5"}`,
+		`{"type":"assistant","message":{"content":[{"type":"text","text":"Hello"}],"usage":{"input_tokens":100}}}`)
+	same(t, "context", s.usage().(Msg)["context"].(Msg)["used_percentage"], 10.0)
+}
+
 func TestPrettyModel(t *testing.T) {
 	for id, want := range map[string]string{
 		"claude-opus-4-1-20250805": "Opus 4.1", "claude-subscription-directsdk-experimental:haiku": "Haiku", "Claude Haiku 5.5": "Haiku 5.5",

@@ -233,7 +233,7 @@ No terminal screen, only a chat. Each agent runs `claude -p` or a protocol bridg
 ## Instances and outside chats
 
 Each agent window is its own instance. Nothing of one window reaches another.
-- **State.** mttyd keys per-session state by session name and generation; a kill and a new session of that name start clean. Usage and limits are keyed by account (`limits.json`).
+- **State.** mttyd keys per-session state by session name and generation; a kill and a new session of that name start clean. Usage and limits are keyed by account (`limits.json`). Claude Code tells the context size of its model only when a turn ends: `context-sizes.json` keeps it for each model, so the first turn of a chat shows its context.
 - **Env.** A new window gets the env of mttyd without the per-window variables (`stripEnv` in `sessions.go`). Claude Code Bash tools lose `MTTY_STATUS` and `CLAUDE_CODE_ENTRYPOINT` via a `SessionStart` hook (`$CLAUDE_ENV_FILE`). `MTTY_SESSION` stays so scripts reach their own session.
   No full allow-list: fastroot needs `FR_*` and Android variables from the app.
 - **Outside chats.** `external.go` finds chats run by external processes: Claude Code process files (`<config>/sessions/<pid>.json`, checked against `/proc/<pid>/stat`) and ids on command lines. Such a chat is "active": its window follows the store read-only until the external process ends.

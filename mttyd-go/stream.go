@@ -54,7 +54,8 @@ type streamState struct {
 	lastAt              time.Time
 
 	lastUsage, windows, limits map[string]any
-	lastUsageAt                int64 // s
+	lastUsageAt                int64          // s
+	sizes                      map[string]any // the context size of each model, from earlier chats: Claude Code tells it only when a turn ends
 	cacheTTL                   string
 	jobs                       streamJobs
 	limitsAt                   int64 // ms
@@ -468,7 +469,11 @@ func (s *streamState) usage() any {
 	var context, cache any
 	n := func(k string) float64 { v, _ := ceAsFloat(s.lastUsage[k]); return v }
 	used := n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens")
-	if size := s.contextWindow(); size > 0 && s.lastUsage != nil {
+	size := s.contextWindow()
+	if size == 0 {
+		size, _ = ceAsFloat(s.sizes[s.model])
+	}
+	if size > 0 && s.lastUsage != nil {
 		context = Msg{"used_percentage": math.Min(used/size*100, 100), "total_input_tokens": used, "context_window_size": size}
 	}
 	if cold, until := s.cached(); cold > 0 {
@@ -738,7 +743,9 @@ func (pm *PTYManager) streamEnded(ps *ptySession, end *streamEnd) {
 	goesOn := h.queue.goesOn(ps.name)
 	ps.stream.mu.Lock()
 	reply, paused, limits, limitsAt := ps.stream.reply, ps.stream.tellPause(), ps.stream.limits, ps.stream.limitsAt
+	model, size := ps.stream.model, ps.stream.contextWindow()
 	ps.stream.mu.Unlock()
+	h.keepContextSize(model, size)
 	if limits != nil && h.isClaude(ps.window) {
 		h.spawn("plan limits", func() { h.keepLimits(ps.window, limits, limitsAt) })
 	}
@@ -758,6 +765,30 @@ func (pm *PTYManager) streamEnded(ps *ptySession, end *streamEnd) {
 		kind, word = "failed", "failed"
 	}
 	h.Broadcast(Msg{"t": "alert", "session": ps.name, "kind": kind, "title": s.Title, "helpers": h.helpersOf(ps), "reply": ssHead(reply, 400), "text": ps.window + " " + word + " in " + filepath.Base(ps.path)})
+}
+
+var contextSizesMu sync.Mutex
+
+func (h *Hub) contextSizesFile() string { return filepath.Join(h.cacheDir, "context-sizes.json") }
+
+// keepContextSize remembers the context size of a model, so the first turn of the next chat shows its context.
+func (h *Hub) keepContextSize(model string, size float64) {
+	if model == "" || size <= 0 {
+		return
+	}
+	contextSizesMu.Lock()
+	defer contextSizesMu.Unlock()
+	kept := ceReadJSONMap(h.contextSizesFile())
+	if was, _ := ceAsFloat(kept[model]); was == size {
+		return
+	}
+	if kept == nil {
+		kept = map[string]any{}
+	}
+	kept[model] = size
+	if err := ceWriteJSONAtomic(h.contextSizesFile(), kept); err != nil {
+		h.logError("context sizes", err.Error())
+	}
 }
 
 // usageOf is the usage of a chat-only session, or nil.
