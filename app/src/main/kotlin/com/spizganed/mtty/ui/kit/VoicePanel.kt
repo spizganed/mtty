@@ -46,6 +46,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -304,6 +306,16 @@ private class WaveState {
         return past[(head - i + PAST) % PAST][b] * (1f - soft) + past[(head - i - 1 + PAST) % PAST][b] * soft
     }
 
+    /** The top edge of ribbon [b] at [x] (0 to 1), from -1 to 1. */
+    fun height(b: Ribbon, x: Float): Float {
+        val far = abs(2f * x - 1f)
+        val hill = 1f - far * far
+        val e = 0.07f + 0.93f * at(b.band, far) * (1f + 0.25f * hit)
+        // The hiss of the voice trembles on every ribbon.
+        val fine = sin(x * b.waves * 4.3f * TAU - run * b.speed * 2.1f) * at(4, far) * 0.22f
+        return (sin(x * b.waves * TAU + run * b.speed + b.start) * e + fine) * hill * sqrt(hill) * b.height * 0.9f
+    }
+
     private companion object {
         const val PAST = 32
         const val PAST_STEP = 0.009f
@@ -313,7 +325,7 @@ private class WaveState {
 
 /**
  * Who talks, as light. The accent is the user, pink is Doosha. While the agent thinks the ribbons sink to a line, and a spark runs along it.
- * Only the draw layer reads the clock and the sound.
+ * Only the draw layer reads the clock and the sound. From Android 13 on the ribbons are liquid light ([LiquidWave]), else they are flat.
  */
 @Composable
 private fun VoiceWave(state: VoiceState, micOff: Boolean, hear: (Long, FloatArray) -> Unit) {
@@ -337,6 +349,7 @@ private fun VoiceWave(state: VoiceState, micOff: Boolean, hear: (Long, FloatArra
             frame.longValue = now
         }
     }
+    val liquid = remember { if (android.os.Build.VERSION.SDK_INT >= 33) LiquidWave.make() else null }
     val path = remember { Path() }
     val blend = if (p.content.luminance() < 0.5f) BlendMode.Plus else BlendMode.SrcOver
     Canvas(Modifier.fillMaxWidth().height(UiTokens.voiceWave).fastAlways()) {
@@ -351,17 +364,14 @@ private fun VoiceWave(state: VoiceState, micOff: Boolean, hear: (Long, FloatArra
         val center = Offset(size.width / 2, mid)
         glow(center, size.width * 0.5f, mid, deep.value, 0.07f + live * (0.24f * wave.loud + 0.22f * wave.hit))
         glow(center, size.width * (0.18f + 0.14f * wave.hit), mid * 0.8f, light.value, live * 0.34f * wave.hit)
-        RIBBONS.forEachIndexed { r, b ->
+        if (android.os.Build.VERSION.SDK_INT >= 33 && liquid != null) {
+            liquid.draw(
+                drawContext.canvas.nativeCanvas, size.width, size.height, light.value.toArgb(), deep.value.toArgb(), wave.run, wave.loud * live, wave.hit * live, rest,
+                (2.2f + 1.6f * wave.hit).dp.toPx(), if (blend == BlendMode.Plus) android.graphics.BlendMode.PLUS else android.graphics.BlendMode.SRC_OVER,
+            ) { r, x -> wave.height(RIBBONS[r], x) * live }
+        } else RIBBONS.forEachIndexed { r, b ->
             val c = if (b.deep) deep.value else light.value
-            fun y(i: Int): Float {
-                val x = i / WAVE_POINTS.toFloat()
-                val far = abs(2f * x - 1f)
-                val hill = 1f - far * far
-                val e = 0.07f + 0.93f * wave.at(b.band, far) * (1f + 0.25f * wave.hit)
-                // The hiss of the voice trembles on every ribbon.
-                val fine = sin(x * b.waves * 4.3f * TAU - wave.run * b.speed * 2.1f) * wave.at(4, far) * 0.22f
-                return (sin(x * b.waves * TAU + wave.run * b.speed + b.start) * e + fine) * hill * sqrt(hill) * b.height * live * mid * 0.9f
-            }
+            fun y(i: Int) = wave.height(b, i / WAVE_POINTS.toFloat()) * live * mid
             path.rewind()
             path.moveTo(0f, mid)
             for (i in 1..WAVE_POINTS) path.lineTo(size.width * i / WAVE_POINTS, mid - y(i))
