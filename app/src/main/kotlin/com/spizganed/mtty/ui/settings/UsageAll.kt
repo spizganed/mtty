@@ -8,6 +8,11 @@ import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.Icons
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,14 +41,13 @@ private const val USAGE_ALL_POLL_MS = 60_000L
 
 /**
  * The usage of all agents and accounts, with no chat open (the user asked): each Claude Code account with its 5-hour, 7-day and
- * model limits (mttyd asks the usage API of each now), Codex with the limits of its newest chat, then the token history of all
+ * model limits (mttyd asks the usage API of each now), Codex with the limits of its newest chat, and the way to the statistics of all
  * chats. Opens from the Usage page of a chat. Back closes it.
  */
 @Composable
 fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
     val list by mttyd.usageAll.collectAsState()
-    val history by mttyd.usageHistory.collectAsState()
-    LaunchedEffect(Unit) { mttyd.send("usage-history", "days" to USAGE_HISTORY_DAYS) }
+    var stats by remember { mutableStateOf(false) }
     PollWhileResumed(everyMs = USAGE_ALL_POLL_MS) { mttyd.send("usage-all") }
     FadeDialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), page = true) { close ->
         val p = uiPaletteOf()
@@ -75,9 +79,8 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
                         }
                     }
                 }
-                history?.let { UsageStats(it) }
-                // Linked accounts have one folder of chats: nothing in it says which account a chat ran on.
-                if (history != null && list.orEmpty().count { it.agent == "claude" } > 1) UiNote("Your Claude Code accounts share their chats, so the tokens of all of them count for the first one.")
+                UiGroup { row { UiRow("Usage Stats", icon = Icons.Rounded.BarChart, chevron = true, copy = false) { stats = true } } }
+                if (stats) UsageStatsPage(mttyd) { stats = false }
             }
         }
     }

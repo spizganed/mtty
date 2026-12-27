@@ -24,7 +24,7 @@ A tap opens the page of the service (`ServiceDetail` in `ServicesScreen.kt`):
 
 The form: name, command, working folder, port, "Start with the app", "Start again when it stops", and environment (one `NAME=value` per line). Save says why it cannot save: no command, a port outside 1024 to 65535, a port that another service uses, or an environment line that is not `NAME=value` with a plain name (letters, digits, `_`).
 Each service gets `PYTHONUNBUFFERED=1`, so a Python service writes its log lines at once.
-One notification shows while services run: "N services running". A tap opens this screen. A wake lock keeps the CPU on while a service runs or an agent works.
+Services have no notification of their own while they run: "mtty is running" is the only one. A service that fails posts an alert. A wake lock keeps the CPU on while a service runs or an agent works.
 
 ## In a chat
 

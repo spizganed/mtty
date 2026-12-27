@@ -808,14 +808,11 @@ class Services(private val context: Context, private val userland: Userland) {
         }
     }
 
-    /** One notification while a service runs: "N services running". A tap opens the Services screen. */
     /** Services that failed and have no alert yet: [notifyState] runs after the reason is known. */
     private val failed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     private fun notifyState() {
         for (id in failed.toList()) if (failed.remove(id)) list.value.firstOrNull { it.id == id }?.let { Notify.serviceFailed(context, it, reasons.value[id]) }
         keepAwake()
-        val n = procs.values.count { it.isAlive }
-        Notify.services(context, n)
     }
 }

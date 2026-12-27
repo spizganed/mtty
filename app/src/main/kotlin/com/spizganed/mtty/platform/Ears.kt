@@ -89,6 +89,8 @@ class Ears(private val context: Context) {
     /** The loudness of the microphone, 0 to 1. */
     val level = MutableStateFlow(0f)
     val open = MutableStateFlow(false)
+    /** What the microphone hears, for the wave of voice mode. */
+    val meter = VoiceMeter()
     /** The microphone stays open but hears nothing. */
     @Volatile var muted = false
     /** The phone speaks now: only clear speech interrupts it. */
@@ -114,7 +116,7 @@ class Ears(private val context: Context) {
     /** Ends the turn now: its words still come ([Listener.onTurn]). */
     fun finish() { run?.cut = true }
 
-    fun stop() { run?.live = false; run = null; open.value = false; level.value = 0f }
+    fun stop() { run?.live = false; run = null; open.value = false; level.value = 0f; meter.clear() }
 
     private inner class Run(val listener: Listener) {
         @Volatile var live = true
@@ -182,6 +184,7 @@ class Ears(private val context: Context) {
                 rec.startRecording()
                 var guardHits = 0
                 val gate = VoiceGate()
+                val bands = VoiceBands(RATE)
                 while (live) {
                     var got = 0
                     while (got < raw.size && live) {
@@ -197,6 +200,8 @@ class Ears(private val context: Context) {
                     val at = android.os.SystemClock.elapsedRealtime()
                     if (gate.feed(rms)) voiceAt = at
                     log?.frame(rms, at)
+                    // The frame shows over the next 32 ms, slice by slice.
+                    if (!muted) bands.feed(raw, raw.size) { i, b -> meter.put(at + i * 1000L / RATE, b) }
                     level.value = min(1f, Math.pow((rms * 12.0).coerceAtLeast(0.0), 0.65).toFloat())
                     if (cut) {
                         cut = false

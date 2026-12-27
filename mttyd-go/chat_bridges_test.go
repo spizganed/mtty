@@ -464,12 +464,6 @@ func TestChatHistory(t *testing.T) {
 			t.Errorf("search %s: %v", q, m)
 		}
 	}
-	// A hidden chat leaves the list and the search.
-	if m := l.ask(Msg{"t": "history-hide", "id": "c1"}, "history"); len(listOf(m["list"])) != 3 {
-		t.Errorf("after the hide: %v", m["list"])
-	}
-	same(t, "history", len(listOf(l.ask(Msg{"t": "history"}, "history")["list"])), 3)
-	same(t, "search", len(listOf(l.ask(Msg{"t": "history-search", "q": "gradle"}, "history-search")["list"])), 0)
 	m := l.ask(Msg{"t": "history-peek", "harness": "grok", "id": "g1"}, "history-peek")
 	same(t, "peek", m["messages"], []any{map[string]any{"role": "user", "text": "ask grok"}})
 }
@@ -537,7 +531,7 @@ func TestChatDatabases(t *testing.T) {
 	sub := h.ceHermesSubagent("call_1")
 	same(t, "subagent", []any{sub["found"], sub["done"], sub["title"], len(sub["items"].([]any))}, []any{true, true, "Count", 1})
 	days := h.buildUsageHistory(1)["days"].([]Msg)
-	same(t, "usage", *days[0]["agents"].(usageMap)["opencode"], usageTotals{3, 4, 5, 6, 0.5, 1})
+	same(t, "usage", *days[0]["agents"].(usageMap)["opencode"], usageTotals{Input: 3, Output: 4, CacheRead: 5, CacheWrite: 6, Cost: 0.5, Turns: 1, Unpriced: 13})
 
 	// The connection stays open, and a database that was made again is read anew.
 	a, _ := h.openCodeDB()
@@ -577,9 +571,9 @@ func TestChatUsageDedupe(t *testing.T) {
 		return r, days[1]["agents"].(usageMap)
 	}
 	r, agents := usage()
-	same(t, "claude", *agents["claude"], usageTotals{3, 112, 30, 0, 0, 3})
-	same(t, "codex", *agents["codex"], usageTotals{80, 20, 120, 0, 0, 2})
-	same(t, "pi", *agents["pi"], usageTotals{3, 4, 0, 0, 0.25, 1})
+	same(t, "claude", *agents["claude"], usageTotals{Input: 3, Output: 112, CacheRead: 30, Turns: 3, Unpriced: 115})
+	same(t, "codex", *agents["codex"], usageTotals{Input: 80, Output: 20, CacheRead: 120, Turns: 2, Unpriced: 100})
+	same(t, "pi", *agents["pi"], usageTotals{Input: 3, Output: 4, Cost: 0.25, Turns: 1, Unpriced: 7})
 	same(t, "projects", *r["projects"].(usageMap)["/c"], *agents["codex"])
 	same(t, "hours", r["hours"].(usageMap)[itoa(now.Hour())] != nil, true)
 

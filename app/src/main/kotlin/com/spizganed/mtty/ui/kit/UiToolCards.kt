@@ -666,7 +666,7 @@ internal fun UiShells(shells: List<ChatItem.Tool>) {
                     }
                     Column(
                         Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Show less" else "Show the whole text") { open = !open }
-                            .animateContentSize(UiMotion.settle()).padding(UiTokens.margin),
+                            .animateContentSize(UiMotion.drawerClose()).padding(UiTokens.margin),
                         verticalArrangement = Arrangement.spacedBy(Space.sm),
                     ) {
                         // The head keeps one shape open or closed: the badge, two lines of title, the kind, the timer and the state.

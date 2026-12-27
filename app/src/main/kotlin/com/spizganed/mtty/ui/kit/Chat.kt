@@ -1296,10 +1296,10 @@ internal fun rememberUsageOrder(): List<String> {
  * button or Back closes it. BubbleActivity uses it too.
  */
 @Composable
-fun UsageScreen(usage: Usage?, window: String? = null, history: UsageHistory? = null, onDismiss: () -> Unit) {
+fun UsageScreen(usage: Usage?, window: String? = null, onDismiss: () -> Unit) {
     FadeDialog(
         onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) { close -> UiUsage(usage, window = window, history = history, onClose = close) }
+    ) { close -> UiUsage(usage, window = window, onClose = close) }
 }
 
 /** The memory of the phone in use (used, total in bytes), read every 2 s while [active]. */

@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
@@ -208,7 +209,8 @@ private fun ScheduleEditor(start: Schedule, agents: List<Agent>, sending: Boolea
         else -> Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(s.at)
     }
     val ok = s.prompt.isNotBlank() && s.cwd.startsWith("/") && timeOk
-    fun pickTime(h: Int, m: Int, set: (Int, Int) -> Unit) = android.app.TimePickerDialog(context, { _, hh, mm -> set(hh, mm) }, h, m, true).show()
+    val ground = uiPaletteOf().sheet
+    fun pickTime(h: Int, m: Int, set: (Int, Int) -> Unit) = android.app.TimePickerDialog(context, { _, hh, mm -> set(hh, mm) }, h, m, true).showOn(ground)
     val field = Modifier.fillMaxWidth().padding(horizontal = UiTokens.gap, vertical = Space.sm)
     UiGroup(header = "Chat", footer = "The prompt goes to a new chat of the agent, in the folder.") {
         row { UiField(s.name, { s = s.copy(name = it) }, field, placeholder = { Text("Name (optional)") }, singleLine = true) }
@@ -242,7 +244,7 @@ private fun ScheduleEditor(start: Schedule, agents: List<Agent>, sending: Boolea
                 val at = onceAt ?: java.time.LocalDateTime.now().plusHours(1).withSecond(0).withNano(0)
                 row {
                     UiRow("Date", icon = Icons.Rounded.Event, value = at.toLocalDate().toString(), chevron = true) {
-                        android.app.DatePickerDialog(context, { _, y, mo, d -> s = s.copy(at = at.withYear(y).withMonth(mo + 1).withDayOfMonth(d).toString().take(16)) }, at.year, at.monthValue - 1, at.dayOfMonth).show()
+                        android.app.DatePickerDialog(context, { _, y, mo, d -> s = s.copy(at = at.withYear(y).withMonth(mo + 1).withDayOfMonth(d).toString().take(16)) }, at.year, at.monthValue - 1, at.dayOfMonth).showOn(ground)
                     }
                 }
                 row { UiRow("Time", icon = UiIcons.Clock, value = "%02d:%02d".format(at.hour, at.minute), chevron = true) { pickTime(at.hour, at.minute) { hh, mm -> s = s.copy(at = at.withHour(hh).withMinute(mm).toString().take(16)) } } }
@@ -265,4 +267,10 @@ private fun ScheduleEditor(start: Schedule, agents: List<Agent>, sending: Boolea
         UiButton("Cancel", Modifier.weight(1f), icon = Icons.Rounded.Close, small = true) { leave() }
         UiButton(if (sending) "Saving" else "Save", Modifier.weight(1f), icon = Icons.Rounded.Check, prominent = true, small = true, enabled = ok && !sending) { onSave(s) }
     }
+}
+
+/** Shows a picker of Android on the ground of the app: it has a grey one of its own. */
+private fun android.app.Dialog.showOn(ground: androidx.compose.ui.graphics.Color) {
+    window?.decorView?.backgroundTintList = android.content.res.ColorStateList.valueOf(ground.toArgb())
+    show()
 }

@@ -1,4 +1,7 @@
 package com.spizganed.mtty.ui.kit
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.drawWithContent
 import com.spizganed.mtty.*
 import com.spizganed.mtty.daemon.*
 
@@ -166,14 +169,14 @@ internal fun OpenChatCard(
         modifier.pressScale(UiMotion.PRESS_CARD).fillMaxWidth().clip(shape).background(bg)
             .then(if (edge.alpha > 0f) Modifier.border(UiTokens.sheetBorderWidth, edge, shape) else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick).heightIn(min = UiTokens.rowHeight)
-            .padding(start = Space.sm, end = if (trailing != null) Space.xxs else Space.md, top = Space.sm, bottom = Space.sm),
+            .padding(start = Space.sm, end = if (trailing != null) Space.xxs else Space.md, top = Space.xs, bottom = Space.xs),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md),
     ) {
-        ChatFace(s.window, s.path.takeIf { !shell }, status, size = UiTokens.composerButton)
+        ChatFace(s.window, s.path.takeIf { !shell }, status, size = 32.dp)
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                 if (pinned) Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(UiTokens.detailIcon), tint = p.secondary)
-                Text(s.title.ifBlank { if (shell) s.name else "New chat" }, style = UiTokens.body.copy(fontWeight = FontWeight.SemiBold), color = if (current) p.accentText else p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(s.title.ifBlank { if (shell) s.name else "New chat" }, style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = if (current) p.accentText else p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val strong = status != ChatStatus.Idle
@@ -186,7 +189,7 @@ internal fun OpenChatCard(
     }
 }
 
-/** A past chat in a list: one quiet line with no card, so it never looks like an open chat. A tap wakes it. [note]: the words at the end, then [time], in the accent when it is of today ([fresh]). */
+/** A past chat in a list: one line of the box of the past chats ([boxRow]), so it never looks like an open chat. A tap wakes it. [note]: the words at the end, then [time], in the accent when it is of today ([fresh]). */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PastChatRow(
@@ -196,7 +199,7 @@ internal fun PastChatRow(
 ) {
     val p = uiPaletteOf()
     Row(
-        modifier.pressScale(UiMotion.PRESS_CARD).fillMaxWidth().clip(RoundedCornerShape(UiTokens.fieldRadius)).combinedClickable(onClick = onClick, onLongClick = onLongClick)
+        modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .heightIn(min = UiTokens.rowHeight).padding(horizontal = Space.md),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md),
     ) {
@@ -213,16 +216,30 @@ internal fun PastChatRow(
     }
 }
 
-/** The header of a group of chats: "Open" with its count, or a quiet "Earlier". */
+/**
+ * One row of a box in a lazy list: the box is one card with a line round it, and a hairline between its rows. [first] and [last] have
+ * the round corners.
+ */
 @Composable
-internal fun ChatsHeader(text: String, count: Int? = null, quiet: Boolean = false, modifier: Modifier = Modifier, end: (@Composable () -> Unit)? = null) {
+internal fun Modifier.boxRow(first: Boolean, last: Boolean): Modifier {
     val p = uiPaletteOf()
-    Row(modifier.fillMaxWidth().padding(start = Space.xs, top = if (quiet) Space.md else Space.sm, bottom = Space.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        Text(text, style = if (quiet) UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold) else UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = if (quiet) p.secondary else p.label)
-        count?.let { UiCountText(it, UiTokens.footnote, p.secondary) }
-        Box(Modifier.weight(1f))
-        end?.invoke()
+    val r = UiTokens.fieldRadius
+    val shape = RoundedCornerShape(topStart = if (first) r else 0.dp, topEnd = if (first) r else 0.dp, bottomStart = if (last) r else 0.dp, bottomEnd = if (last) r else 0.dp)
+    return clip(shape).background(p.group).drawWithContent {
+        drawContent()
+        val w = UiTokens.sheetBorderWidth.toPx()
+        val out = r.toPx() * 2
+        // The outline of the whole box, of which this row shows its part.
+        val top = if (first) w / 2 else -out
+        val bottom = if (last) size.height - w / 2 else size.height + out
+        drawRoundRect(p.edge, Offset(w / 2, top), Size(size.width - w, bottom - top), androidx.compose.ui.geometry.CornerRadius(r.toPx() - w / 2), Stroke(w))
+        if (!last) { val h = UiTokens.hairline.toPx(); drawRect(p.separator, Offset(Space.md.toPx(), size.height - h), Size(size.width - 2 * Space.md.toPx(), h)) }
     }
 }
+
+/** The line between two groups of chats. */
+@Composable
+internal fun ChatsDivider(modifier: Modifier = Modifier) =
+    Box(modifier.fillMaxWidth().padding(vertical = Space.sm), contentAlignment = Alignment.Center) { Box(Modifier.width(UiTokens.hit).height(2.dp).clip(Corners.pill).background(uiPaletteOf().edge)) }
 
 private val SPACES = Regex("\\s+")

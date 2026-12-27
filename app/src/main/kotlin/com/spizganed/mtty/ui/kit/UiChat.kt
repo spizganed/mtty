@@ -225,6 +225,8 @@ internal fun UiChat(
         dictation.destroy()
         if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) voice.start(name) else askVoice()
     }
+    // Voice mode from a new chat: the chat starts with no message, then the voice starts in it.
+    LaunchedEffect(name, session?.ready) { if (fresh == null && session?.ready == true && VoiceFirst.take()) startVoice() }
     // The shells that Claude Code left in the background (the footer count; chat only names them by call id).
     var shellsOpen by remember { mutableStateOf(false) }
     var limitSheetOpen by remember(name) { mutableStateOf(false) }
@@ -244,7 +246,7 @@ internal fun UiChat(
     var coldResume by remember { mutableStateOf<ColdResume?>(null) }
     var coldAsked by remember(name) { mutableStateOf<Long?>(null) }
     // The plan usage comes from mttyd's poll: ask for a fresh answer when the screen opens.
-    LaunchedEffect(usageOpen) { if (usageOpen) { mttyd.send("usage-refresh"); mttyd.send("usage-history", "days" to USAGE_HISTORY_DAYS) } }
+    LaunchedEffect(usageOpen) { if (usageOpen) { mttyd.send("usage-refresh") } }
 
     val reducedMotion = Motion.reduced()
     // LocalOpenImage and LocalUriHandler are static locals: a new value composes all of the content again. Both stay one object.
@@ -352,7 +354,7 @@ internal fun UiChat(
         ) {
             val first = subagents.firstOrNull() ?: return@AnimatedVisibility
             Box(
-                Modifier.pressScale().size(UiTokens.hit).clip(androidx.compose.foundation.shape.CircleShape).background(p.menu)
+                Modifier.pressScale().size(UiTokens.hit).clip(androidx.compose.foundation.shape.CircleShape).background(p.menu).border(UiTokens.sheetBorderWidth, p.edge, androidx.compose.foundation.shape.CircleShape)
                     .clickable(role = Role.Button, onClick = openHelpers)
                     .semantics { contentDescription = if (workingSubagents > 0) "Helpers: $workingSubagents working" else "Helpers: ${subagents.size} done" },
                 contentAlignment = Alignment.Center,
@@ -450,7 +452,7 @@ internal fun UiChat(
             if (talking) VoicePanel(voice) else UiComposer(
                 mttyd = mttyd, state = state, session = session, working = working,
                 commands = commands, usage = usage, models = models, dictation = dictation, p = p,
-                fresh = fresh?.box, onVoice = startVoice.takeIf { fresh == null && session?.ready == true && session.window != SHELL },
+                fresh = fresh?.box, onVoice = if (fresh != null) ({ VoiceFirst.ask(); fresh.box.start() }).takeIf { fresh.box.ready } else startVoice.takeIf { session?.ready == true && session.window != SHELL },
                 onOpenModel = fresh?.onModel ?: { modelFocus = "model"; modelOpen = true },
                 onOpenImage = { viewing = it },
                 onSent = { pinned = true },
@@ -503,7 +505,6 @@ internal fun UiChat(
         UiSheet(usageOpen, onDismiss = { usageOpen = false }) { _ ->
             UiUsage(
                 usage, window = session?.window,
-                history = mttyd.usageHistory.collectAsState().value,
                 sheet = true,
             )
         }
@@ -634,3 +635,11 @@ internal fun UiOpenAppButton(onOpenApp: () -> Unit) {
 /** The colors of the Glass style for the current system look. */
 @Composable
 internal fun uiPalette() = uiPaletteOf()
+
+/** The new chat that starts now was asked for with the voice button. It holds for a moment only, so a start that failed talks to nobody later. */
+private object VoiceFirst {
+    private var at = 0L
+    fun ask() { at = android.os.SystemClock.elapsedRealtime() }
+    fun take(): Boolean = (at > 0 && android.os.SystemClock.elapsedRealtime() - at < WAIT_MS).also { at = 0 }
+    private const val WAIT_MS = 60_000L
+}

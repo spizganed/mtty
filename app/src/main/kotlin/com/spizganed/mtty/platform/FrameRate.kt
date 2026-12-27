@@ -55,6 +55,11 @@ internal fun Modifier.fastVote(): Modifier {
     return if (fast) preferredFrameRate(FrameRatePolicy.FAST_HZ) else preferredFrameRate(FrameRateCategory.Default)
 }
 
+/** The fastest rate with no touch, for a part that always moves (the wave of voice mode). Not while the phone is hot. */
+@Composable
+internal fun Modifier.fastAlways(): Modifier =
+    if (Build.VERSION.SDK_INT < 35 || rememberPhoneHot()) this else preferredFrameRate(FrameRatePolicy.FAST_HZ)
+
 /**
  * An ADPF session (PerformanceHintManager) for the UI thread and the RenderThread: each frame reports its CPU work against
  * its deadline, so the CPU governor raises the clock before a frame is late and lowers it when the app is idle. HWUI makes

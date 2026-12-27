@@ -1,4 +1,5 @@
 package com.spizganed.mtty.ui.kit
+import androidx.compose.animation.core.animateDpAsState
 import com.spizganed.mtty.*
 import com.spizganed.mtty.ui.viewer.*
 import com.spizganed.mtty.ui.desktop.*
@@ -30,7 +31,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -156,6 +156,7 @@ fun UiSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (expan
             }
         }
     }
+    val detent by animateDpAsState(windowHeightDp() * if (sheet.tall) SHEET_LARGE else SHEET_MEDIUM, UiMotion.drawerClose(), label = "detent")
     val shape = RoundedCornerShape(UiTokens.sheetRadius)
     // The room under the sheet: the slide ends under the edge of the screen, and starts right at it.
     val under = WindowInsets.navigationBars.getBottom(density) + with(density) { Space.sm.toPx() }
@@ -179,8 +180,9 @@ fun UiSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (expan
                 .padding(horizontal = Space.sm).statusBarsPadding().imePadding().navigationBarsPadding().padding(bottom = Space.sm)
                 .graphicsLayer { sheet.height = size.height + under; translationY = (1f - sheet.at) * sheet.height }
                 // The sheet is as tall as its content, up to the detent: a short sheet leaves no empty glass (the user asked).
-                // One spring for each change of height: the detent itself jumps, and the size follows.
-                .fillMaxWidth().animateContentSize(UiMotion.drawerClose()).heightIn(max = windowHeightDp() * if (sheet.tall) SHEET_LARGE else SHEET_MEDIUM)
+                // It stands on its bottom edge. A part that opens or closes moves its own height, and the sheet has that height in each
+                // frame: a second animation here moved the bottom edge first and the sheet after it.
+                .fillMaxWidth().heightIn(max = detent)
                 .clip(shape).background(p.sheet).border(UiTokens.sheetBorderWidth, p.edge, shape)
                 // The sheet takes its own taps: one on its side padding went to the scrim and closed it.
                 .then(if (visible) Modifier.pointerInput(Unit) {} else Modifier),

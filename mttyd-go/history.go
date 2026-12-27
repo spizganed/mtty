@@ -552,26 +552,18 @@ func (h *Hub) scanOpenCodeHistory() []historyEntry {
 	return out
 }
 
-// buildHistory is the History list, newest first, with no hidden chat.
+// buildHistory is the History list, newest first.
 func (h *Hub) buildHistory(limit int) []Msg {
-	hidden := h.ceHiddenIDs()
 	var entries []historyEntry
 	for _, f := range h.chatFiles() {
 		if len(entries) >= limit {
 			break
 		}
-		if hidden[f.id] {
-			continue
-		}
 		if e, ok := chatHead(f); ok {
 			entries = append(entries, e)
 		}
 	}
-	for _, e := range slices.Concat(h.scanOpenCodeHistory(), h.hermesChats(), h.agyChats(), h.acpListedChats()) {
-		if !hidden[e.id] {
-			entries = append(entries, e)
-		}
-	}
+	entries = slices.Concat(entries, h.scanOpenCodeHistory(), h.hermesChats(), h.agyChats(), h.acpListedChats())
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].modified > entries[j].modified })
 	entries = entries[:min(len(entries), limit)]
 
@@ -643,11 +635,8 @@ func (h *Hub) searchHistory(q string) ([]Msg, bool) {
 	if n := ceUTF16Len(q); n < 2 || n > 200 {
 		return hits, false
 	}
-	hidden, titles := h.ceHiddenIDs(), h.savedTitles()
+	titles := h.savedTitles()
 	add := func(e historyEntry, snip string, count int) {
-		if hidden[e.id] {
-			return
-		}
 		if t, _ := titles[e.id].(string); t != "" {
 			e.title = t
 		}
@@ -658,7 +647,7 @@ func (h *Hub) searchHistory(q string) ([]Msg, bool) {
 	more := false
 	start := time.Now()
 	match := lineMatcher(q)
-	files := slices.DeleteFunc(slices.Clone(h.chatFiles()), func(f chatFile) bool { return hidden[f.id] })
+	files := h.chatFiles()
 	for part := range slices.Chunk(files, searchAtOnce) {
 		if len(hits) >= searchMax || time.Since(start) > searchBudget {
 			more = true
@@ -924,6 +913,11 @@ type usageTotals struct {
 	CacheWrite int64   `json:"cacheWrite"`
 	Cost       float64 `json:"cost"`
 	Turns      int64   `json:"turns"`
+	API        float64 `json:"api"`      // dollars at the public API prices (prices.go)
+	Saved      float64 `json:"saved"`    // dollars that the cache saved at those prices
+	Unpriced   int64   `json:"unpriced"` // new tokens of models with no public price
+
+	write1h int64 // the part of CacheWrite that lives for one hour
 }
 
 func (u *usageTotals) add(t usageTotals) {
@@ -933,6 +927,9 @@ func (u *usageTotals) add(t usageTotals) {
 	u.CacheWrite += t.CacheWrite
 	u.Cost += t.Cost
 	u.Turns += t.Turns
+	u.API += t.API
+	u.Saved += t.Saved
+	u.Unpriced += t.Unpriced
 }
 
 type usageMap map[string]*usageTotals
@@ -954,6 +951,7 @@ type usageDays map[string]*usageDay
 
 // add counts the usage t of one reply at the time ms.
 func (d usageDays) add(ms int64, agent, model, project string, t usageTotals) {
+	t = priced(model, t)
 	at := time.UnixMilli(ms)
 	key := at.Format("2006-01-02")
 	day := d[key]
@@ -1057,6 +1055,9 @@ func (h *Hub) agyChats() (out []historyEntry) {
 func (h *Hub) buildUsageHistory(numDays int) Msg {
 	scanMu.Lock()
 	defer scanMu.Unlock()
+	if h.freshPrices() {
+		clear(usageFiles)
+	}
 	now := time.Now()
 	noon := time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, now.Location())
 	since := noon.AddDate(0, 0, -numDays)
@@ -1216,6 +1217,7 @@ func (u *usageFile) feed(line []byte) {
 			CacheRead:  jsonInt64(usage["cache_read_input_tokens"]),
 			CacheWrite: jsonInt64(usage["cache_creation_input_tokens"]),
 			Turns:      1,
+			write1h:    jsonInt64(mapOf(usage["cache_creation"])["ephemeral_1h_input_tokens"]),
 		})
 	case kindCodex:
 		payload, _ := e["payload"].(map[string]any)
@@ -1301,7 +1303,7 @@ func (h *Hub) openCodeUsage(since time.Time) usageDays {
 		var in, o, cr, cw, cost sql.NullFloat64
 		var model, dir sql.NullString
 		if rows.Scan(&at, &in, &o, &cr, &cw, &cost, &model, &dir) == nil {
-			out.add(at, "opencode", model.String, dir.String, usageTotals{int64(in.Float64), int64(o.Float64), int64(cr.Float64), int64(cw.Float64), cost.Float64, 1})
+			out.add(at, "opencode", model.String, dir.String, usageTotals{Input: int64(in.Float64), Output: int64(o.Float64), CacheRead: int64(cr.Float64), CacheWrite: int64(cw.Float64), Cost: cost.Float64, Turns: 1})
 		}
 	}
 	return out
@@ -1333,7 +1335,7 @@ func (h *Hub) hermesUsage(since time.Time) usageDays {
 			if cwd.String == "/" {
 				cwd.String = ""
 			}
-			out.add(int64(at*1000), "hermes", model.String, cwd.String, usageTotals{in.Int64, o.Int64, cr.Int64, cw.Int64, cmp.Or(actual.Float64, guess.Float64), cmp.Or(turns.Int64, 1)})
+			out.add(int64(at*1000), "hermes", model.String, cwd.String, usageTotals{Input: in.Int64, Output: o.Int64, CacheRead: cr.Int64, CacheWrite: cw.Int64, Cost: cmp.Or(actual.Float64, guess.Float64), Turns: cmp.Or(turns.Int64, 1)})
 		}
 		rows.Close()
 	}

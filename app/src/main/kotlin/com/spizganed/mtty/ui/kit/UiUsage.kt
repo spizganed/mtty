@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
@@ -112,7 +113,7 @@ internal object UsageLook {
 }
 
 /** The sections under the limits, by the key in [UsageLook.hidden]. */
-internal val USAGE_PARTS = listOf("s:days" to "Last days", "s:weeks" to "Last weeks and cache share", "s:hours" to "Busiest hours", "s:agents" to "By agent", "s:models" to "By model", "s:folders" to "By folder", "s:cost" to "Cost of this chat")
+internal val USAGE_PARTS = listOf("s:cost" to "Cost of this chat")
 
 @Composable
 internal fun rememberUsageHidden(): Set<String> {
@@ -201,7 +202,7 @@ internal fun UsageRing(fraction: Float, color: Color, size: androidx.compose.ui.
  * a list with bars ([UsageLook.bars]). Then the cost and the history. The edit icon moves, hides and shows each part.
  */
 @Composable
-fun UiUsage(usage: Usage?, window: String? = null, history: UsageHistory? = null, onClose: (() -> Unit)? = null, sheet: Boolean = false) {
+fun UiUsage(usage: Usage?, window: String? = null, onClose: (() -> Unit)? = null, sheet: Boolean = false) {
     val p = uiPaletteOf()
     // The structure (which bars, their order) does not change with the clock: the 1 s tick lives in [UsageLive].
     val now = System.currentTimeMillis() / 1000
@@ -338,7 +339,12 @@ fun UiUsage(usage: Usage?, window: String? = null, history: UsageHistory? = null
         }
         // The usage of every account, with no chat (UsageAllPage).
         var all by remember { androidx.compose.runtime.mutableStateOf(false) }
-        UiGroup { row { UiRow("All Agents and Accounts", icon = Icons.Rounded.DataUsage, chevron = true) { all = true } } }
+        var stats by remember { androidx.compose.runtime.mutableStateOf(false) }
+        UiGroup {
+            row { UiRow("Usage Stats", icon = Icons.Rounded.BarChart, chevron = true) { stats = true } }
+            row { UiRow("All Agents and Accounts", icon = Icons.Rounded.DataUsage, chevron = true) { all = true } }
+        }
+        if (stats) UsageStatsPage((context.applicationContext as App).mttyd) { stats = false }
         if (all) UsageAllPage((context.applicationContext as App).mttyd) { all = false }
         usage?.cost?.takeIf { "s:cost" !in hidden }?.let { cost ->
             UiGroup {
@@ -350,7 +356,6 @@ fun UiUsage(usage: Usage?, window: String? = null, history: UsageHistory? = null
                 }
             }
         }
-        history?.let { UsageStats(it) }
     }
 }
 
@@ -475,14 +480,6 @@ internal fun usageIcon(key: String): ImageVector = when {
     else -> Icons.Rounded.Memory
 }
 
-/** The days of usage history that the Usage page asks for: 8 weeks, for the week chart. The day chart shows the last 14. */
-const val USAGE_HISTORY_DAYS = 56
-private const val CHART_DAYS = 14
-private const val TOP_ROWS = 5
-
-/** The height of a bar chart of the usage history. */
-private val ChartHeight = 96.dp
-
 /** The levels that an agent puts at the end of a model id, from low to high. */
 private val EFFORT_ENDS = listOf("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
@@ -502,129 +499,7 @@ internal fun modelUse(models: Map<String, UsageTotals>): List<ModelUse> = models
         ModelUse(name, sumTotals(all.map { it.value }), if (levels.size < 2) emptyList() else levels.entries.sortedBy { EFFORT_ENDS.indexOf(it.key) }.map { (it.key ?: "default") to it.value })
     }.sortedByDescending { it.total.fresh }
 
-private fun sumTotals(l: Collection<UsageTotals>) =
-    UsageTotals(l.sumOf { it.input }, l.sumOf { it.output }, l.sumOf { it.cacheRead }, l.sumOf { it.cacheWrite }, l.sumOf { it.cost }, l.sumOf { it.turns })
-
-/**
- * The usage of all chats in two cards: one chart (by day, week or hour) and one list (by model, agent or folder). A control over each
- * picks what it shows, so the sheet stays short. A tap on a bar shows its numbers. One series in each chart, so one color and no legend.
- */
-@Composable
-internal fun UsageStats(h: UsageHistory) {
-    val p = uiPaletteOf()
-    val hidden = rememberUsageHidden()
-    if (h.days.none { d -> d.agents.values.any { it.fresh > 0 } }) return
-    val dayLabel = { day: String -> runCatching { java.time.LocalDate.parse(day).let { "${it.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.US)} ${it.dayOfMonth}" } }.getOrDefault(day) }
-    var chart by remember { androidx.compose.runtime.mutableStateOf("Days") }
-    var by by remember { androidx.compose.runtime.mutableStateOf("Models") }
-    val charts = listOfNotNull("Days".takeIf { "s:days" !in hidden }, "Weeks".takeIf { "s:weeks" !in hidden }, "Hours".takeIf { "s:hours" !in hidden && h.hours.isNotEmpty() })
-    val lists = listOfNotNull("Models".takeIf { "s:models" !in hidden && h.models.isNotEmpty() }, "Agents".takeIf { "s:agents" !in hidden }, "Folders".takeIf { "s:folders" !in hidden && h.projects.isNotEmpty() })
-    val head = Modifier.padding(start = UiTokens.margin, top = UiTokens.gap, bottom = Space.sm)
-    if (charts.isNotEmpty()) {
-        val shown = chart.takeIf { it in charts } ?: charts.first()
-        Text("New tokens, all chats", head, style = UiTokens.footnote, color = p.secondary)
-        if (charts.size > 1) { UiSegmented(charts, shown) { chart = it }; Spacer(Modifier.height(Space.sm)) }
-        UiGroup {
-            row {
-                when (shown) {
-                    "Days" -> {
-                        val days = h.days.takeLast(CHART_DAYS)
-                        val fresh = days.map { d -> d.agents.values.sumOf { it.fresh } }
-                        BarChart(fresh, days.map { dayLabel(it.day) }) { i -> "${dayLabel(days[i].day)}: ${tokens(fresh[i])}" to "${days[i].agents.values.sumOf { it.turns }} replies" }
-                    }
-                    "Weeks" -> {
-                        // Weeks of 7 days, the newest last. The first week can be short when the history is.
-                        val weeks = h.days.reversed().chunked(7) { it.reversed() }.reversed()
-                        val fresh = weeks.map { w -> w.sumOf { d -> d.agents.values.sumOf { it.fresh } } }
-                        BarChart(fresh, weeks.map { "from ${dayLabel(it.first().day)}" }) { i -> "From ${dayLabel(weeks[i].first().day)}: ${tokens(fresh[i])}" to "${weeks[i].sumOf { d -> d.agents.values.sumOf { it.turns } }} replies" }
-                    }
-                    else -> {
-                        val turns = (0 until 24).map { (h.hours[it.toString()]?.turns ?: 0).toLong() }
-                        BarChart(turns, (0 until 24).map { "%02d:00".format(it) }, pickFirst = turns.indices.maxBy { turns[it] }) { i ->
-                            "%02d:00 to %02d:00: ${turns[i]} replies".format(i, (i + 1) % 24) to "${tokens(h.hours[i.toString()]?.fresh ?: 0)} new tokens"
-                        }
-                    }
-                }
-            }
-            // The share of input that came from the cache: high is cheap and fast.
-            val all = sumTotals(h.days.flatMap { it.agents.values })
-            val read = all.input + all.cacheRead + all.cacheWrite
-            if (shown == "Weeks" && read > 0) row { UiRow("From the cache", icon = Icons.Rounded.Bolt, value = "${(100 * all.cacheRead / read)} %", copy = false) }
-        }
-    }
-    if (lists.isEmpty()) return
-    val shown = by.takeIf { it in lists } ?: lists.first()
-    Text("Where they went", head, style = UiTokens.footnote, color = p.secondary)
-    if (lists.size > 1) { UiSegmented(lists, shown) { by = it }; Spacer(Modifier.height(Space.sm)) }
-    var allRows by remember(shown) { androidx.compose.runtime.mutableStateOf(false) }
-    val models = remember(h) { modelUse(h.models) }
-    val agents = remember(h) { h.days.flatMap { it.agents.entries }.groupBy({ it.key }, { it.value }).mapValues { sumTotals(it.value) }.entries.sortedByDescending { it.value.fresh } }
-    val folders = remember(h) { h.projects.entries.sortedByDescending { it.value.fresh } }
-    val size = when (shown) { "Models" -> models.size; "Agents" -> agents.size; else -> folders.size }
-    val take = if (allRows) size else TOP_ROWS
-    val cost = { t: UsageTotals -> if (t.cost > 0) "$${"%.2f".format(t.cost)}" else null }
-    UiGroup {
-        when (shown) {
-            "Models" -> models.take(take).forEach { m ->
-                row {
-                    UiRow(
-                        m.name, copy = false, value = tokens(m.total.fresh),
-                        detail = m.efforts.joinToString(" · ") { (e, n) -> "${effortWord(e)} ${tokens(n)}" }.ifEmpty { listOfNotNull("${m.total.turns} replies", cost(m.total)).joinToString(" · ") },
-                    )
-                }
-            }
-            "Agents" -> agents.take(take).forEach { (k, t) ->
-                row { UiRow(agentLabel(k), copy = false, value = tokens(t.fresh), detail = listOfNotNull("${t.turns} replies", cost(t)).joinToString(" · "), leading = brandOfHarness(k)?.takeIf { hasBrandIcon(it) }?.let { b -> { UiBadge { BrandIcon(b, p.label, 18.dp) } } }) }
-            }
-            else -> folders.take(take).forEach { (k, t) ->
-                row { UiRow(k.trimEnd('/').substringAfterLast('/').ifEmpty { k }, copy = false, value = tokens(t.fresh), detail = "${t.turns} replies", leading = { ProjectIconAt(k, UiTokens.rowIcon) }) }
-            }
-        }
-        if (size > TOP_ROWS) row { UiActionRow(if (allRows) "Show Fewer" else "Show All $size") { allRows = !allRows } }
-    }
-}
-
-/** "xhigh" as a word on screen. */
-private fun effortWord(e: String) = if (e == "xhigh") "Extra high" else e.replaceFirstChar { it.uppercase() }
-
-/**
- * A bar chart of [values] with a headline for the picked bar ([info]: title and detail). A tap picks a bar; the picked bar
- * has the full label color, the others are lighter. [labels] name the bars for TalkBack and the axis ends.
- */
-@Composable
-internal fun BarChart(values: List<Long>, labels: List<String>, pickFirst: Int = values.lastIndex, info: (Int) -> Pair<String, String>) {
-    val p = uiPaletteOf()
-    val top = values.maxOrNull()?.takeIf { it > 0 } ?: 1L
-    var picked by remember(values) { androidx.compose.runtime.mutableIntStateOf(pickFirst) }
-    Column(Modifier.padding(UiTokens.margin)) {
-        val (title, detail) = info(picked)
-        val fade = UiMotion.fade<Float>()
-        androidx.compose.animation.AnimatedContent(title to detail, transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) }, label = "chartPick") { (t, d) ->
-            Column {
-                Text(t, style = UiTokens.headline, color = p.label)
-                Text(d, style = UiTokens.footnote, color = p.secondary)
-            }
-        }
-        Spacer(Modifier.height(UiTokens.gap))
-        Row(Modifier.fillMaxWidth().height(ChartHeight), verticalAlignment = Alignment.Bottom) {
-            values.forEachIndexed { i, v ->
-                val h by androidx.compose.animation.core.animateFloatAsState((v.toFloat() / top).coerceIn(0f, 1f), UiMotion.settle(), label = "bar")
-                val color by androidx.compose.animation.animateColorAsState(if (i == picked) p.label else p.label.copy(alpha = 0.35f), label = "barColor")
-                Box(
-                    Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Button, onClickLabel = labels[i]) { picked = i }
-                        .semantics { contentDescription = info(i).first },
-                    contentAlignment = Alignment.BottomCenter,
-                ) {
-                    Box(
-                        Modifier.padding(horizontal = 2.dp).fillMaxWidth().fillMaxHeight(maxOf(h, 0.02f))
-                            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(color),
-                    )
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            Text(labels.first(), Modifier.weight(1f), style = UiTokens.caption1, color = p.secondary)
-            Text(labels.last(), style = UiTokens.caption1, color = p.secondary)
-        }
-    }
-}
+internal fun sumTotals(l: Collection<UsageTotals>) = UsageTotals(
+    l.sumOf { it.input }, l.sumOf { it.output }, l.sumOf { it.cacheRead }, l.sumOf { it.cacheWrite }, l.sumOf { it.cost }, l.sumOf { it.turns },
+    l.sumOf { it.api }, l.sumOf { it.saved }, l.sumOf { it.unpriced },
+)

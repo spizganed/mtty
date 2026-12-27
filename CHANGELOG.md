@@ -7,17 +7,22 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 ## Next
 
 New
-- Voice mode has a new look: a wave of light that moves with each word, in your colour when you talk and in pink when Doosha does.
+- Voice mode has a new look: a wave of light that follows the sound of the voice, syllable by syllable, in your colour when you talk and in pink when Doosha does.
+- Start a new chat with voice mode: the button is in the message box of a new chat too.
 - The voice has its own volume, in voice mode and in Settings, Voice. 50 is the normal loudness, 100 is twice as loud. It no longer changes the volume of your phone.
-- The side menu shows the name of each tool, your usage as a live ring, the colours of the agents and the chats of today. The pen starts a new chat.
+- Usage Stats: what your tokens would cost at API prices, each day by agent, what the cache saved, your busiest hours, and the models, agents and folders behind it. The usage sheet itself shows only your limits.
+- The side menu shows the name of each tool, your usage as a live ring and the colours of the agents. The search is a button that unfolds, open chats are slim, and old chats sit in a box of their own.
 - Pictures that an agent reads show under the step, as in any chat.
 
 Changed
-- Sheets open and close faster, and follow your finger the whole way.
+- Sheets open and close faster, follow your finger the whole way, and stand still at the bottom while they grow or shrink.
+- Menus are black on OLED, as the sheets and dialogs.
+- Holding a chat shows a short menu at the chat. The preview, Copy Path and Hide from the List are gone; chats that were hidden show again.
 - Fewer labels: Usage, the chat menu and other sheets no longer repeat the title of the chat.
+- One quiet notification: "mtty is running". The one that counted servers is gone.
 
 Fixed
-- A second, dead bubble of the same chat after a quick look into the app. A bubble that you drag away stays away until the chat has news.
+- A bubble closed itself after a message or a stop, and could leave a second, dead bubble of the same chat. A bubble that you drag away stays away until the chat has news.
 - The first answer of a Claude Code chat shows its context, once mtty has seen the model.
 - A command that starts with a short sleep no longer shows a wrong end time.
 

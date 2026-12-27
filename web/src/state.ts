@@ -33,7 +33,7 @@ export interface Model { id: string; name: string; group?: string; note?: string
 export interface Models { list: Model[]; efforts: string[]; ready: boolean }
 export interface Limit { used_percentage: number; resets_at: number }
 export interface Account { harness: string; agent: string; name: string; signedIn: boolean; stale: boolean; fiveHour: Limit | null; sevenDay: Limit | null; windows: (Limit & { label: string })[]; at: number }
-export interface Totals { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number; turns: number }
+export interface Totals { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number; turns: number; api?: number }
 type ByKey = Record<string, Totals>
 export interface History { days: { day: string; agents: ByKey }[]; models: ByKey; projects: ByKey; hours: ByKey }
 export interface Service { id: string; label: string; state: string; port: number | null; error: string | null }

@@ -435,9 +435,9 @@ internal fun ColumnScope.SessionColumnContent(
 internal fun SessionSheets(link: Mttyd, window: SessionWindow, name: String?) {
     val current by link.current.collectAsState()
     val usage = link.usage.collectAsState().value.takeIf { current != null && name != null }
-    LaunchedEffect(window.usageOpen) { if (window.usageOpen) { link.send("usage-refresh"); link.send("usage-history", "days" to USAGE_HISTORY_DAYS) } }
+    LaunchedEffect(window.usageOpen) { if (window.usageOpen) { link.send("usage-refresh") } }
     if (window.usageOpen) UsageScreen(
-        usage, window = current?.window.takeIf { name != null }, history = link.usageHistory.collectAsState().value,
+        usage, window = current?.window.takeIf { name != null },
     ) { window.usageOpen = false }
 }
 

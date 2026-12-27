@@ -9,7 +9,10 @@ import { ago, agentName, limitWords, modelName, tokens } from "./words"
 const POLL_MS = 60_000, DAYS = 56, CHART_DAYS = 14, TOP = 5
 const FIVE_HOURS = 5 * 3600, SEVEN_DAYS = 7 * 86400
 const fresh = (t: Totals) => t.input + t.output + t.cacheWrite
-const sum = (l: Totals[]): Totals => l.reduce((a, t) => ({ input: a.input + t.input, output: a.output + t.output, cacheRead: a.cacheRead + t.cacheRead, cacheWrite: a.cacheWrite + t.cacheWrite, cost: a.cost + (t.cost || 0), turns: a.turns + t.turns }), { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, turns: 0 })
+const sum = (l: Totals[]): Totals => l.reduce((a, t) => ({ input: a.input + t.input, output: a.output + t.output, cacheRead: a.cacheRead + t.cacheRead, cacheWrite: a.cacheWrite + t.cacheWrite, cost: a.cost + (t.cost || 0), api: (a.api || 0) + (t.api || t.cost || 0), turns: a.turns + t.turns }), { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, turns: 0 })
+
+/** What the tokens cost at the public API prices. */
+const dollars = (t: Totals) => (t.api || t.cost ? ` · $${(t.api || t.cost).toFixed(2)} at API prices` : "")
 
 export default function UsagePage(p: { menu: () => void }) {
   const [now, setNow] = createSignal(Date.now() / 1000)
@@ -68,7 +71,7 @@ function Stats() {
   const total = (d: { agents: Record<string, Totals> }) => sum(Object.values(d.agents))
   const bars = createMemo(() => {
     if (chart() === "Hours") return Array.from({ length: 24 }, (_, i) => { const t = h().hours[i], n = t?.turns ?? 0; return { label: `${String(i).padStart(2, "0")}:00`, value: n, title: `${String(i).padStart(2, "0")}:00: ${n} replies`, detail: `${tokens(t ? fresh(t) : 0)} new tokens` } })
-    const row = (label: string, t: Totals) => ({ label, value: fresh(t), title: `${label}: ${tokens(fresh(t))}`, detail: `${t.turns} replies${t.cost ? ` · $${t.cost.toFixed(2)}` : ""}` })
+    const row = (label: string, t: Totals) => ({ label, value: fresh(t), title: `${label}: ${tokens(fresh(t))}`, detail: `${t.turns} replies${dollars(t)}` })
     if (chart() === "Days") return h().days.slice(-CHART_DAYS).map(d => row(day(d.day), total(d)))
     const out = []
     for (let end = h().days.length; end > 0; end -= 7) { const w = h().days.slice(Math.max(0, end - 7), end); out.unshift(row(`From ${day(w[0].day)}`, sum(w.map(total)))) }
@@ -94,7 +97,7 @@ function Stats() {
       <h2>Where they went</h2>
       <div class="group">
         <Choice title="By" list={["Agents", "Models", "Folders"]} now={by()} onPick={v => { setBy(v); setAll(false) }} />
-        <For each={all() ? rows() : rows().slice(0, TOP)}>{r => <div class="set-row"><Show when={r.agent}><Mark agent={r.agent!} size={20} /></Show><span class="grow"><b title={r.key}>{by() === "Folders" ? r.key.replace(/\/+$/, "").split("/").pop() || r.key : r.key}</b><small>{r.t.turns} replies{r.t.cost ? ` · $${r.t.cost.toFixed(2)}` : ""}</small></span><span>{tokens(fresh(r.t))}</span></div>}</For>
+        <For each={all() ? rows() : rows().slice(0, TOP)}>{r => <div class="set-row"><Show when={r.agent}><Mark agent={r.agent!} size={20} /></Show><span class="grow"><b title={r.key}>{by() === "Folders" ? r.key.replace(/\/+$/, "").split("/").pop() || r.key : r.key}</b><small>{r.t.turns} replies{dollars(r.t)}</small></span><span>{tokens(fresh(r.t))}</span></div>}</For>
         <Show when={rows().length > TOP}><Button kind="row" onClick={() => setAll(!all())}>{all() ? "Show Fewer" : `Show All ${rows().length}`}</Button></Show>
       </div>
     </Show>

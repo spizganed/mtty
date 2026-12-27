@@ -70,6 +70,9 @@ class App : Application() {
     /** The bubble activities that use the link of each session: a session can have two (documentLaunchMode "always"). */
     private val bubbleUsers = mutableMapOf<String, Int>()
 
+    /** A bubble window of [session] exists, open or folded. */
+    fun bubbleLives(session: String) = (bubbleUsers[session] ?: 0) > 0
+
     /** The link for the bubble of [session]. Call on the main thread, once for each activity; [releaseBubbleLink] gives it back. */
     fun bubbleLink(session: String): Mttyd {
         bubbleClose.remove(session)?.cancel()
@@ -304,7 +307,6 @@ object Notify {
     const val OPENED = "opened"
     const val EXTRA_SESSION = "session"
     const val EXTRA_SERVICES = "services"
-    const val SERVICES = "services"
     /** Notifications that a script posts with `mtty-api notify`. */
     const val SCRIPTS = "scripts"
 
@@ -312,7 +314,6 @@ object Notify {
     const val SCRIPT_TAG = "script"
     /** Questions that a script asks with `mtty-api dialog`: heads-up, because the script waits. */
     const val QUESTIONS = "questions"
-    private const val SERVICES_ID = 2
     /** Android stopped a process of the Linux system (the child process limit). */
     const val STOPPED = "stopped"
     private const val STOPPED_ID = 3
@@ -338,7 +339,7 @@ object Notify {
     }
 
     // Request codes of the PendingIntents that open MainActivity. Each its own: two with one code and one target are one,
-    // and the last extras win. [open] with no chat takes 0, and SERVICES_ID, STOPPED_ID to SCHEDULE_ID are taken too.
+    // and the last extras win. [open] with no chat takes 0, and STOPPED_ID to SCHEDULE_ID are taken too.
     const val WIDGET_SERVICES_CODE = 6
     const val WIDGET_SCRIPTS_CODE = 7
 
@@ -373,13 +374,12 @@ object Notify {
     fun channels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         if (BuildConfig.DEBUG) listOf("alerts", "done").forEach(nm::deleteNotificationChannel)
-        nm.deleteNotificationChannel("link") // A silent one, hidden on the lock screen.
+        listOf("link", "services").forEach(nm::deleteNotificationChannel)
         nm.createNotificationChannels(
             listOf(
                 NotificationChannel(ALERTS, "An agent needs you", NotificationManager.IMPORTANCE_HIGH).apply { if (BuildConfig.DEBUG) setSound(null, null) },
                 NotificationChannel(DONE, "An agent is done", NotificationManager.IMPORTANCE_HIGH).apply { if (BuildConfig.DEBUG) setSound(null, null) },
                 NotificationChannel(OPENED, "Bubbles of open chats", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
-                NotificationChannel(SERVICES, "Services that run", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
                 NotificationChannel(SCRIPTS, "From your scripts", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(QUESTIONS, "Questions from your scripts", NotificationManager.IMPORTANCE_HIGH),
                 NotificationChannel(STOPPED, "A server or the Linux system stopped", NotificationManager.IMPORTANCE_DEFAULT),
@@ -391,26 +391,6 @@ object Notify {
                 },
             ),
         )
-    }
-
-    /** One notification while services run. A tap opens the Services screen. */
-    fun services(context: Context, n: Int) {
-        val nm = context.getSystemService(NotificationManager::class.java)
-        if (n <= 0) { nm.cancel(SERVICES_ID); return }
-        if (!notifyAllowed(context)) return
-        val intent = PendingIntent.getActivity(
-            context, SERVICES_ID,
-            Intent(context, MainActivity::class.java).putExtra(EXTRA_SERVICES, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val b = Notification.Builder(context, SERVICES)
-            .setSmallIcon(R.drawable.ic_notify).setColor(context.getColor(R.color.cat_orange))
-            .setContentTitle(if (n == 1) "1 server running" else "$n servers running")
-            .setContentIntent(intent)
-            .setOngoing(true)
-            .setShowWhen(false)
-            .setCategory(Notification.CATEGORY_SERVICE)
-        nm.notify(SERVICES_ID, b.build())
     }
 
     /** A service crashed for good. The button opens a new chat with the request to fix it, ready to send ([fixRequest]). */
@@ -454,7 +434,7 @@ object Notify {
     @androidx.annotation.RequiresApi(30)
     fun openBubble(context: Context, s: Session) {
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.notify(bubbleOf(nm, s.name)?.tag, s.name.hashCode(), quietBubble(context, s, chatStatus(s, false), expand = true))
+        post(nm, bubbleOf(nm, s.name)?.tag, s.name.hashCode(), quietBubble(context, s, chatStatus(s, false), expand = true))
     }
 
     /** True when Android shows the notification of [session] as a bubble: it takes the flag off one that it does not allow. */
@@ -504,6 +484,13 @@ object Notify {
     private val droppedAt = java.util.concurrent.ConcurrentHashMap<Int, Long>()
     private const val BUBBLE_GONE_MS = 1_500L
 
+    /** When each chat got its last notification. Android sets the bubble flag only a moment after the post. */
+    private val postedAt = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+    private const val BUBBLE_FLAG_MS = 1_000L
+
+    /** Posts a notification that can be a bubble. */
+    private fun post(nm: NotificationManager, tag: String?, id: Int, n: Notification) { postedAt[id] = android.os.SystemClock.elapsedRealtime(); nm.notify(tag, id, n) }
+
     /** Takes a notification away. Every one that can be a bubble goes through here. */
     fun drop(nm: NotificationManager, tag: String?, id: Int) { droppedAt[id] = android.os.SystemClock.elapsedRealtime(); nm.cancel(tag, id) }
 
@@ -523,20 +510,24 @@ object Notify {
     @androidx.annotation.RequiresApi(30)
     private fun keepBubbles(context: Context, nm: NotificationManager, states: List<Pair<Session, ChatStatus>>) {
         if (appShows || locked(context) || !bubblesOn(context)) return
+        val app = context.applicationContext as App
         var again = 0L
         states.forEach { (s, status) ->
             if (s.window == "shell" || s.name in dismissed || (posts[s.name] ?: 0) >= POSTS_MAX) return@forEach
             val now = bubbleOf(nm, s.name)
             // An alert stays as it is. A quiet entry without the flag is a bubble that Android took away.
             if (now != null && (now.notification.channelId != OPENED || now.notification.flags and Notification.FLAG_BUBBLE != 0)) return@forEach
+            // Its window still lives, or the post is so new that Android did not set the flag yet: nothing was taken away. To cancel it here
+            // closed the bubble under the finger of the user after each message.
+            if (now != null && app.bubbleLives(s.name)) return@forEach
+            if (now != null && android.os.SystemClock.elapsedRealtime() - (postedAt[now.id] ?: 0L) < BUBBLE_FLAG_MS) { again = maxOf(again, BUBBLE_FLAG_MS); return@forEach }
             if (now != null) drop(nm, now.tag, now.id)
             val left = BUBBLE_GONE_MS - (android.os.SystemClock.elapsedRealtime() - (droppedAt[s.name.hashCode()] ?: -BUBBLE_GONE_MS))
             if (left > 0) { again = maxOf(again, left); return@forEach }
             posts.merge(s.name, 1, Int::plus)
-            runCatching { nm.notify(BACKGROUND, s.name.hashCode(), quietBubble(context, s, status)) }
+            runCatching { post(nm, BACKGROUND, s.name.hashCode(), quietBubble(context, s, status)) }
                 .onSuccess { again = maxOf(again, BUBBLE_CHECK_MS) }.onFailure { Logs.e("Notify", "background bubble failed", it) }
         }
-        val app = context.applicationContext as App
         if (again > 0) app.scope.launch { kotlinx.coroutines.delay(again); app.syncOutside() }
     }
 
@@ -558,7 +549,7 @@ object Notify {
             // The alert itself comes with its own event: only the way back to quiet is done here.
             if (status == ChatStatus.NeedsYou) return@forEach
             if (Build.VERSION.SDK_INT >= 30 && n.notification.bubbleMetadata != null) {
-                if (!locked(context)) runCatching { nm.notify(n.tag, n.id, quietBubble(context, s, status)) }.onFailure { Logs.e("Notify", "bubble update failed", it) }
+                if (!locked(context)) runCatching { post(nm, n.tag, n.id, quietBubble(context, s, status)) }.onFailure { Logs.e("Notify", "bubble update failed", it) }
             } else drop(nm, n.tag, n.id)
         }
         if (Build.VERSION.SDK_INT >= 30) keepBubbles(context, nm, states)
@@ -673,7 +664,7 @@ object Notify {
         dismissed -= a.session
         val nm = context.getSystemService(NotificationManager::class.java)
         val floating = nm.activeNotifications.any { it.tag == BACKGROUND && it.id == a.session.hashCode() }
-        if (floating) nm.notify(BACKGROUND, a.session.hashCode(), b.build()) else nm.notify(a.session.hashCode(), b.build())
+        post(nm, if (floating) BACKGROUND else null, a.session.hashCode(), b.build())
     }
 
     /** The alert becomes a conversation with a bubble: a tap opens [BubbleActivity] on the session, over any app. */

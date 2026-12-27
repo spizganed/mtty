@@ -34,13 +34,13 @@ import org.json.JSONObject
  * before the public release. A brand with no mark here shows no icon.
  */
 /** One mark of brands.json: the parsed path nodes, the Android path (null when it does not parse), the colour and the fill rule. */
-private class Brand(val nodes: List<PathNode>, val androidPath: android.graphics.Path?, val color: Long?, val evenOdd: Boolean)
+internal class Brand(val nodes: List<PathNode>, val androidPath: android.graphics.Path?, val color: Long?, val evenOdd: Boolean)
 
 /**
  * The marks, parsed once from `assets/brands.json` ("name": viewBox, path, color, evenOdd) on first use. Each mark draws in the
  * colour of its brand, on the black of the app: a white mark is a brand whose logo is black or white.
  */
-private object Brands {
+internal object Brands {
     /** Set by [App.onCreate]. */
     lateinit var context: Context
 

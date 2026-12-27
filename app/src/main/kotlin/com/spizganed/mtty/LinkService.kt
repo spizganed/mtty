@@ -40,7 +40,6 @@ class LinkService : Service() {
         val n = Notification.Builder(this, Notify.LINK)
             .setSmallIcon(R.drawable.ic_notify).setColor(getColor(R.color.cat_orange))
             .setContentTitle(getString(R.string.app_name) + " is running")
-            .setContentText("Agents keep working with the screen off.")
             .setShowWhen(false)
             .setVisibility(Notification.VISIBILITY_SECRET)
             .setCategory(Notification.CATEGORY_SERVICE)

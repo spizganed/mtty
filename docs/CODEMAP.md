@@ -34,7 +34,7 @@ Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest live
   - Chat split (`UiChat` family): `UiChat.kt` (chat shell, top pills, task clock), `UiChatRows.kt` (`UiChatRows`, `UiChatItem`, `UiTaskNotice`, reaction and image rows), `UiComposer.kt` (`UiComposer`, attachments, the mic), `UiToolCards.kt` (`UiToolCapsule`, `UiToolRun`, `UiPlanCard`, `UiShells`, `backgroundTasks`, `shellParts`), `UiSheets.kt` (`LimitSheet`, `PermissionCard`, `ChatSheetHead`, `UiModels`).
   - `Chat.kt`: shared chat parts (Markdown, images, file links, usage bars). `ChatMerge.kt`: decode of chat items (`chatEntries`) and merge into the list (`ChatMerger`).
   - `Ui.kt` (tokens, `GLASS_TABS`, `UiShell`, `UiFailedRun`), `UiNav.kt` (home places and back stack), `UiSheet.kt`, `MessageActions.kt` (Copy and the menu under a message, the Select Text sheet), `Rewind.kt` (the question before a rewind, `chatUpTo`), `UiKit.kt` (page kit; `UiInfoRow`, `UiPill`, `RowAction`, `UiSkeletonRows`: the shared row of Servers and the first-start guide; `ModelAgentPill`, `effortTag`, `EffortBars`: the icon-first model pill of New Chat and the message box). UI scale and effort style: `AppTheme` in `Theme.kt` (the scale is a `LocalDensity` factor in `MeowTheme`; `windowHeightDp` gives the scaled window height). Models page: `ModelsGroup` in `Screens.kt`.
-  - `UiChats.kt` (`ChatList`: the chats of the side menu, `ChatPreview`, `ContinueIn`), `UiIcons.kt` (our own icons), `Pins.kt` (pinned chats, `ChatNames`: names given by the user), `UiNewChat.kt` (`FolderRow`, `AgentChoice`, `HomePill`, `sortByLastChat`), `NewSessionRules.kt`, `UiHistory.kt` (sleeping chats by project, search by day), `ChatStatus.kt` (`ChatStatus`, `OpenChatCard`, `PastChatRow`), `ToolWords.kt` (tool calls and asks in plain words), `UiUsage.kt`, `UiTerminal.kt` (`UiSessionTop`, `UiTerminalBar`; the title opens `SessionMenu` in `MainActivity.kt`).
+  - `UiChats.kt` (`ChatList`: the chats of the side menu, `ContinueIn`), `UiIcons.kt` (our own icons), `Pins.kt` (pinned chats, `ChatNames`: names given by the user), `UiNewChat.kt` (`FolderRow`, `AgentChoice`, `HomePill`, `sortByLastChat`), `NewSessionRules.kt`, `UiHistory.kt` (sleeping chats by project, search by day), `ChatStatus.kt` (`ChatStatus`, `OpenChatCard`, `PastChatRow`), `ToolWords.kt` (tool calls and asks in plain words), `UiUsage.kt`, `UiTerminal.kt` (`UiSessionTop`, `UiTerminalBar`; the title opens `SessionMenu` in `MainActivity.kt`).
   - `SessionScreen.kt` (shared app/bubble session screen; `KeepDraft`: the unsent text and files of each message box, in the prefs file `drafts`), `Term.kt`, `TermSlider.kt`, `TermFind.kt`, `LogTerminal.kt` (read-only job output terminal), `Keys.kt` (the keys row).
   - `Theme.kt`, `Fonts.kt`, `Brands.kt` (brand marks in `assets/brands.json`, `projectBitmap` for bubbles), `WorkingMark.kt` (`ShimmerText`), `Unread.kt` (in-memory unread replies), `Picker.kt`, `AttachImage.kt`, `SignInSheet.kt`, `Subagent.kt` (`SubagentsDialog`, `SubagentScreen`), `TaskClock.kt`, `VoicePanel.kt` (voice mode in place of the message box), `ScreenView.kt` (the live hidden screen), `SoundBar.kt` (the ask of a muted program). The app icon comes from `art/icon.py`.
 - **`ui/viewer/`**:
@@ -85,7 +85,7 @@ Chat:
 
 - `chat.go`: the transcript reader of each chat (`ChatManager`), transcript lines to chat items, Stop, the Stop-hook watcher.
 - `stream.go`: the state of the `stream-json` output: live text, busy, usage, the working row, the step limit, live chat titles, checkpoint marks.
-- `chat_extra.go`: permission answers and cards, chat prefs, pictures, uploads, the glitch report, chat size, hide, preview, subagent steps, `usage-all`.
+- `chat_extra.go`: permission answers and cards, chat prefs, pictures, uploads, the glitch report, chat size, peek, subagent steps, `usage-all`.
 - `agents_extra.go`: pins, kept permission modes, mode, model and effort of a running chat, account switch, `capture`.
 - `queue.go`: the messages that wait for the end of a turn (`queue.json`), take-back, the queue marks of Claude Code.
 - `titles.go`: chat titles by Haiku (`session-titles.json`). `slashprobe.go`: the slash command lists and `claude-commands.json`.
@@ -97,6 +97,7 @@ Chat:
 - `planlimits.go`: the OAuth usage poll of each Claude account.
 - `resume.go`: the last model and effort of a chat from its store.
 - `sessionstate.go`: `session-state.json`. `sentcids.go`: each `cid` goes in once. `usercids.go`: ties a transcript line to the `cid` of its message.
+- `prices.go`: what tokens cost at the public API prices.
 - `pictures.go`: the kept copies of the pictures of chats.
 - `external.go`: chats that run outside mtty, and the take over.
 - `checkpoints.go`: file checkpoints and the rewind, `writeAtomicFile`.

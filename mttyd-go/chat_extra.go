@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,7 +38,6 @@ const (
 
 var (
 	cePrefsMu  sync.Mutex
-	ceHideMu   sync.Mutex
 	ceToolIDRe = regexp.MustCompile(`^[0-9A-Za-z_-]{1,100}$`)
 )
 
@@ -68,8 +66,6 @@ func (h *Hub) handleChatExtraMsg(c *Client, t string, m Msg) bool {
 		h.ceHandleReport(c, m)
 	case "chat-size":
 		h.ceHandleChatSize(c, m)
-	case "history-hide":
-		h.ceHandleHistoryHide(c, m)
 	case "history-peek":
 		h.ceHandleHistoryPeek(c, m)
 	case "subagent":
@@ -778,39 +774,6 @@ func ceLastContext(tail string) (int64, *int64, bool) {
 		}
 	}
 	return 0, nil, false
-}
-
-// ---- history-hide ----
-
-func (h *Hub) ceHiddenIDs() map[string]bool {
-	path := filepath.Join(h.configDir, "hidden-chats.json")
-	m := ceReadJSONMap(path)
-	out := make(map[string]bool)
-	if ids, ok := m["ids"].([]any); ok {
-		for _, v := range ids {
-			if s, ok := v.(string); ok && s != "" {
-				out[s] = true
-			}
-		}
-	}
-	return out
-}
-
-func (h *Hub) ceHandleHistoryHide(c *Client, m Msg) {
-	if id, ok := m["id"].(string); ok && id != "" {
-		ceHideMu.Lock()
-		ids := h.ceHiddenIDs()
-		ids[id] = true
-		sorted := make([]string, 0, len(ids))
-		for k := range ids {
-			sorted = append(sorted, k)
-		}
-		sort.Strings(sorted)
-		_ = ceWriteJSONAtomic(filepath.Join(h.configDir, "hidden-chats.json"), Msg{"ids": sorted})
-		ceHideMu.Unlock()
-	}
-
-	_ = c.SendJSON(Msg{"t": "history", "list": h.buildHistory(historyMax)})
 }
 
 // ---- history-peek ----

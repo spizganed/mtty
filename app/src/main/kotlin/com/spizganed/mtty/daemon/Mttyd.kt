@@ -320,10 +320,15 @@ data class Model(val id: String, val name: String, val group: String = "", val n
  * One earlier chat that can be resumed. [modified] is epoch milliseconds. [external]: it runs in a process outside mtty now.
  * [failed]: the error of a run that never ran a turn (a `claude -p` that failed to sign in). It opens read only, not as a resume.
  */
-/** The tokens of one agent on one day (usage history). [cost] only where the agent records it. */
-data class UsageTotals(val input: Long, val output: Long, val cacheRead: Long, val cacheWrite: Long, val cost: Double, val turns: Int) {
+/**
+ * The tokens of one agent on one day (usage history). [cost] only where the agent records it. [api]: dollars at the public API prices,
+ * [saved]: what the cache saved at those, [unpriced]: the new tokens of models with no public price.
+ */
+data class UsageTotals(val input: Long, val output: Long, val cacheRead: Long, val cacheWrite: Long, val cost: Double, val turns: Int, val api: Double = 0.0, val saved: Double = 0.0, val unpriced: Long = 0) {
     /** The tokens that are new on this day: input, output and cache writes. Cache reads cost much less and show apart. */
     val fresh get() = input + output + cacheWrite
+    /** Dollars: the API price, else what the agent recorded. */
+    val dollars get() = if (api > 0) api else cost
 }
 
 /** One day of the usage history: [day] is YYYY-MM-DD, [agents] the totals of each agent that ran. */
@@ -1032,7 +1037,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         val list = m.getJSONArray("days")
         fun totals(a: JSONObject?) = a?.keys()?.asSequence()?.associateWith { k ->
             val t = a.getJSONObject(k)
-            UsageTotals(t.optLong("input"), t.optLong("output"), t.optLong("cacheRead"), t.optLong("cacheWrite"), t.optDouble("cost", 0.0), t.optInt("turns"))
+            UsageTotals(t.optLong("input"), t.optLong("output"), t.optLong("cacheRead"), t.optLong("cacheWrite"), t.optDouble("cost", 0.0), t.optInt("turns"), t.optDouble("api", 0.0), t.optDouble("saved", 0.0), t.optLong("unpriced"))
         } ?: emptyMap()
         return UsageHistory(
             (0 until list.length()).map { i -> list.getJSONObject(i).let { d -> UsageDay(d.getString("day"), totals(d.getJSONObject("agents"))) } },

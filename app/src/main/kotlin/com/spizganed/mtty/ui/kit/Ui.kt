@@ -8,6 +8,7 @@ import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.ui.draw.drawWithCache
@@ -173,7 +174,7 @@ object UiTokens {
     /** Apple, HIG Accessibility: a hit region is at least 44 x 44 pt. */
     val hit: Dp = 44.dp
     /** Voice mode: its wave, its buttons, and the words that can still change. */
-    val voiceWave = 112.dp
+    val voiceWave = 132.dp
     val voiceButton = 60.dp
     /** The light of Doosha while it speaks: the two pinks of its logo. */
     val dooshaLight = Color(0xFFF7B6D2)
@@ -251,13 +252,13 @@ object UiTokens {
      * fills in clear steps (group, control, sheet, menu) and few lines.
      */
     val dark = Palette(
-        content = Color(0xFF000000), group = Color(0xFF121212), control = Color(0xFF1B1B1D), sheet = Color(0xFF000000), menu = Color(0xFF1B1B1D),
+        content = Color(0xFF000000), group = Color(0xFF121212), control = Color(0xFF1B1B1D), sheet = Color(0xFF000000), menu = Color(0xFF000000),
         edge = Color(0xFF2A2A2D), label = Color(0xFFDEDEDE), secondary = Color(0xFFA8A8A8), separator = Color(0x28FFFFFF),
         accent = Color(0xFFF0B454), onAccent = Color(0xFF000000), green = Color(0xFF6FCF8A),
     )
     /** OLED with [AppTheme.softBlack]. */
     val soft = Palette(
-        content = Color(0xFF0A0A0A), group = Color(0xFF171717), control = Color(0xFF1F1F21), sheet = Color(0xFF0A0A0A), menu = Color(0xFF1F1F21),
+        content = Color(0xFF0A0A0A), group = Color(0xFF171717), control = Color(0xFF1F1F21), sheet = Color(0xFF0A0A0A), menu = Color(0xFF0A0A0A),
         edge = dark.edge, label = dark.label, secondary = dark.secondary, separator = dark.separator,
         accent = dark.accent, onAccent = dark.onAccent, green = dark.green,
     )
@@ -700,7 +701,7 @@ internal fun uiFoot(): Dp = WindowInsets.navigationBars.asPaddingValues().calcul
  * A search field (Apple, Search fields): a glass capsule with a magnifier, a placeholder and a clear button.
  */
 @Composable
-internal fun UiSearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "Search") {
+internal fun UiSearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "Search", focus: androidx.compose.ui.focus.FocusRequester? = null, clear: Boolean = true) {
     val p = uiPaletteOf()
     Row(modifier.fillMaxWidth().heightIn(min = UiTokens.hit).clip(Corners.pill).background(p.label.copy(alpha = 0.08f)).padding(horizontal = UiTokens.margin), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = p.secondary)
@@ -708,11 +709,11 @@ internal fun UiSearchField(query: String, onQuery: (String) -> Unit, modifier: M
         Box(Modifier.weight(1f)) {
             if (query.isEmpty()) Text(placeholder, style = UiTokens.body, color = p.secondary)
             androidx.compose.foundation.text.BasicTextField(
-                query, onQuery, Modifier.fillMaxWidth().semantics { contentDescription = placeholder }, singleLine = true,
+                query, onQuery, Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).semantics { contentDescription = placeholder }, singleLine = true,
                 textStyle = UiTokens.body.copy(color = p.label), cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent),
             )
         }
-        if (query.isNotEmpty()) UiClear { onQuery("") }
+        if (clear && query.isNotEmpty()) UiClear { onQuery("") }
     }
 }
 
@@ -889,7 +890,7 @@ internal fun UiShell(
                 waking != null && (sizing != null || waiting), Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = MENU_TOP + UiTokens.hit + UiTokens.gap, start = UiTokens.margin, end = UiTokens.margin),
                 enter = androidx.compose.animation.fadeIn(UiMotion.fade()), exit = androidx.compose.animation.fadeOut(UiMotion.fade()),
             ) {
-                Row(Modifier.clip(Corners.pill).background(p.menu).padding(horizontal = UiTokens.margin, vertical = UiTokens.gap), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+                Row(Modifier.clip(Corners.pill).background(p.menu).border(UiTokens.sheetBorderWidth, p.edge, Corners.pill).padding(horizontal = UiTokens.margin, vertical = UiTokens.gap), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
                     UiSpinner()
                     Text("Waking ${waking.orEmpty()}", Modifier.weight(1f, fill = false), style = UiTokens.subhead, color = p.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }

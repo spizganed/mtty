@@ -1,5 +1,12 @@
 package com.spizganed.mtty.ui.kit
 
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.expandHorizontally
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
@@ -73,7 +80,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -189,10 +195,10 @@ internal fun SideMenuHost(
                     .clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { menu.close() }
                     .semantics { contentDescription = "Close menu" },
             )
+            BackHandler(menu.isOpen) { menu.close() }
             Box(Modifier.width(width).fillMaxHeight().graphicsLayer { translationX = (menu.fraction - 1f) * size.width }) {
                 MenuPanel(menu, nav, sessions, current, page, list, onTab)
             }
-            BackHandler(menu.isOpen) { menu.close() }
         }
         if (menu.quick) QuickList(menu, nav, sessions, current, onTab)
     }
@@ -353,12 +359,17 @@ internal fun ChatStrip(sessions: List<Session>, current: String?, onTab: (Sessio
     }
 }
 
-/** What the menu holds: the search and New Chat, the one list of chats ([ChatList]), and the tools ([MenuTools]). */
+/** What the menu holds: the search (a button until it is used) and New Chat, the one list of chats ([ChatList]), and the tools ([MenuTools]). */
 @Composable
 private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, current: String?, page: String?, list: LazyListState, onTab: (Session) -> Unit) {
     val p = uiPaletteOf()
     val mttyd = (LocalContext.current.applicationContext as App).mttyd
     var query by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    val field = remember { FocusRequester() }
+    val keys = LocalFocusManager.current
+    fun search(on: Boolean) { searching = on; if (!on) { query = ""; keys.clearFocus() } }
+    BackHandler(searching) { search(false) }
     Column(
         Modifier.fillMaxSize().background(p.content)
             .drawBehind {
@@ -373,8 +384,23 @@ private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
             Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = MENU_TOP).heightIn(min = UiTokens.hit),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
-            LogoHead(UiTokens.compactMark.value.toInt(), p.label)
-            Text("mtty", Modifier.weight(1f), style = UiTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // The search unfolds from its button over the name, and folds back into it.
+            Box(Modifier.weight(1f).heightIn(min = UiTokens.hit), contentAlignment = Alignment.CenterStart) {
+                androidx.compose.animation.AnimatedVisibility(!searching, enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade())) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                        LogoHead(UiTokens.compactMark.value.toInt(), p.label)
+                        Text("mtty", style = UiTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    searching, Modifier.align(Alignment.CenterEnd),
+                    enter = expandHorizontally(UiMotion.drawerClose(), Alignment.End) + fadeIn(UiMotion.fade()), exit = shrinkHorizontally(UiMotion.drawerClose(), Alignment.End) + fadeOut(UiMotion.fade()),
+                ) {
+                    UiSearchField(query, { query = it }, placeholder = "Search chats", focus = field, clear = false)
+                    LaunchedEffect(Unit) { field.requestFocus() }
+                }
+            }
+            UiIconButton(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, if (searching) "Close the search" else "Search chats", { search(!searching) })
             // A pen on a sheet and no word: the sign for a new chat in every chat app.
             Box(
                 Modifier.pressScale(UiMotion.PRESS_PILL).size(UiTokens.hit).uiButtonSurface(Corners.pill, accent = true)
@@ -382,7 +408,6 @@ private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
                 contentAlignment = Alignment.Center,
             ) { Icon(UiIcons.NewChat, null, Modifier.size(UiTokens.barIcon), tint = p.accentText) }
         }
-        UiSearchField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.sm), placeholder = "Search chats")
         ChatList(mttyd, nav, sessions, current, query, onTab, menu::close, Modifier.weight(1f), list)
         MenuTools(mttyd, nav, page, menu::close)
     }

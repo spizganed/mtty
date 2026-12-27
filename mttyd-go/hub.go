@@ -683,7 +683,7 @@ func queueOf(t string) string {
 		return ""
 	case "models", "oc-auth-list":
 		return "models"
-	case "history", "history-hide", "history-peek", "chat-size", "subagent":
+	case "history", "history-peek", "chat-size", "subagent":
 		return "history"
 	case "history-search":
 		return "search"

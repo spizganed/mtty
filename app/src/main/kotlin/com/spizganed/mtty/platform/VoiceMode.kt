@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.first
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
-import kotlin.math.sqrt
 
 /** What voice mode does now. [MODEL]: the speech model is not on the phone yet. */
 enum class VoiceState { OFF, MODEL, LOADING, LISTENING, HEARING, THINKING, SPEAKING }
@@ -51,7 +50,8 @@ class DooshaStreamPlayer(private val context: Context) {
 
     val ready = MutableStateFlow(false)
     val speaking = MutableStateFlow(false)
-    val level = MutableStateFlow(0f)
+    /** What is heard of the voice now, for the wave of voice mode. */
+    val meter = VoiceMeter()
     val loadError = MutableStateFlow<String?>(null)
 
     private val queue = LinkedBlockingQueue<Pair<Int, String>>()
@@ -82,7 +82,6 @@ class DooshaStreamPlayer(private val context: Context) {
             speakChunk(item.first, item.second, pcm, gap)
             if (queue.isEmpty() && item.first == gen.get()) {
                 speaking.value = false
-                level.value = 0f
             }
         }
         engine?.close()
@@ -148,7 +147,7 @@ class DooshaStreamPlayer(private val context: Context) {
         gen.incrementAndGet()
         queue.clear()
         speaking.value = false
-        level.value = 0f
+        meter.clear()
         activeTrack?.let { tr ->
             runCatching {
                 tr.setVolume(0f)
@@ -182,6 +181,7 @@ class DooshaStreamPlayer(private val context: Context) {
         if (Build.VERSION.SDK_INT >= 31) track.setStartThresholdInFrames(2 * FRAME - 256)
         activeTrack = track
         val volume = VoicePrefs.volume(context)
+        val bands = VoiceBands(SR)
         var gain = -1f
 
         var samples = 0L
@@ -201,12 +201,10 @@ class DooshaStreamPlayer(private val context: Context) {
                 while (myGen == gen.get() && !closed) {
                     val n = Engine.next(eng.handle, pcm)
                     if (n <= 0) break
-                    // Compute high-reactivity RMS for UI waveform
-                    var sq = 0.0
-                    var k = 0
-                    while (k < n) { val v = pcm[k] / 32768.0; sq += v * v; k += 16 }
-                    val rms = sqrt(sq / (n / 16).coerceAtLeast(1))
-                    level.value = min(1f, Math.pow((rms * 9.5).coerceAtLeast(0.0), 0.58).toFloat())
+                    // When each slice is heard: what is written before it still has to play.
+                    val ahead = samples - (track.playbackHeadPosition.toLong() and 0xffffffffL)
+                    val now = SystemClock.elapsedRealtime()
+                    bands.feed(pcm, n) { k, b -> if (myGen == gen.get()) meter.put(now + (ahead + k) * 1000 / SR, b) }
                     val want = (volume.value ?: VoicePrefs.VOLUME_NORMAL) / VoicePrefs.VOLUME_NORMAL.toFloat()
                     if (want != gain) { gain = want; track.setVolume(min(1f, gain)) }
                     if (gain > 1f) boost(pcm, n, gain)
@@ -257,8 +255,8 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     val quiet = MutableStateFlow(false)
     val ears = Ears(context)
     private var player: DooshaStreamPlayer? = null
-    /** Unified loudness of whoever talks now (mic or Doosha), never swaps StateFlow mid-composition. */
-    val level = MutableStateFlow(0f)
+    /** Fills [into] with the sound of who talks now: the user, or Doosha while it speaks. */
+    fun hear(now: Long, into: FloatArray) { (if (state.value == VoiceState.SPEAKING) player?.meter else ears.meter)?.read(now, into) ?: into.fill(0f) }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var work: Job? = null
@@ -317,8 +315,6 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         work?.cancel()
         work = scope.launch {
             launch { voice.speaking.collect { ears.guard = VoicePrefs.interrupt(context); ears.guarded = it; note(if (it) "voice" else "still"); show() } }
-            launch { voice.level.collect { if (state.value == VoiceState.SPEAKING) level.value = it } }
-            launch { ears.level.collect { if (state.value != VoiceState.SPEAKING) level.value = it } }
             launch { voice.loadError.collect { if (it != null) error.value = "The voice does not load. Replies stay silent." } }
             launch { mttyd.working.collect { if (it != null) sent = false; show() } }
             follow(voice)
@@ -413,7 +409,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         sendJob?.cancel(); held = ""
         ears.stop()
         player?.bargeIn()
-        words.value = ""; error.value = null; level.value = 0f
+        words.value = ""; error.value = null
         state.value = VoiceState.OFF
         releaseJob?.cancel()
         releaseJob = scope.launch { delay(KEEP_MS); releasePlayerIfIdle() }
