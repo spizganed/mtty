@@ -31,7 +31,7 @@ internal data class PpLimits(val anyScreen: Boolean = false, val anyApp: Boolean
     }
 }
 
-/** Settings, Advanced, agentADB: what it is, if ADB is on, and its limits. */
+/** Settings, agentADB: what it is, if ADB is on, and its limits. */
 @Composable
 internal fun PpSettings(onAdb: () -> Unit) {
     val app = LocalContext.current.applicationContext as App

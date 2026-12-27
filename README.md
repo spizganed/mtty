@@ -54,9 +54,9 @@ An agent that writes an Android app cannot see it. It builds, says "done", and y
 *   **A screen of its own.** The app opens on a hidden display. You keep your screen, and it goes on while the phone is locked.
 *   **Text first.** The agent reads the screen as text and taps by label. Each step says what changed, so it needs fewer calls and few pictures.
 *   **It stays in its app.** The phone checks before each tap that the app under test is on top at that very spot. Your chats and your bank app get no tap, and it never answers a permission dialog for you.
-*   **You set the limits.** Settings → Advanced → agentADB: only the hidden screen or yours too, only the apps of the project or any app. The strict ones are the default.
+*   **You set the limits.** Settings → agentADB: only the hidden screen or yours too, only the apps of the project or any app. The strict ones are the default.
 
-It is part of mtty: nothing to install. **It needs Always-on ADB once** (Settings → Advanced → Always-on ADB): the debug bridge of the phone to itself (`localhost:5555`), with no PC and no cable. After a restart of the phone, turn on Wireless debugging again.
+It is part of mtty: nothing to install. **It needs Always-on ADB once** (Settings → Always-on ADB): the debug bridge of the phone to itself (`localhost:5555`), with no PC and no cable. After a restart of the phone, turn on Wireless debugging again.
 
 ---
 

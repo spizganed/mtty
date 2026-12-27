@@ -22,7 +22,7 @@ When `pp` stops with exit code 10, do not work around it. The person uses the ph
 
 ### Limits that the user sets
 
-`~/.config/agentADB/limits.json`: `{"screen": "hidden", "apps": "project", "allow": ["com.example.other"]}`. In mtty, Settings, Advanced, agentADB writes it.
+`~/.config/agentADB/limits.json`: `{"screen": "hidden", "apps": "project", "allow": ["com.example.other"]}`. In mtty, Settings, agentADB writes it.
 
 - `screen`: `hidden` (only a display of its own) or `any` (the phone screen too).
 - `apps`: `project` (only the app ids that the build files of the git project name, and their variants such as `.debug`) or `any`. `allow` adds single apps.

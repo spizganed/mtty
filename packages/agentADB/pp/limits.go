@@ -68,7 +68,7 @@ func (a *app) checkApp(pkg string) {
 	if len(ids) > 0 {
 		has = "Its apps: " + strings.Join(ids, ", ") + "."
 	}
-	panic(fail{notAllowed, fmt.Sprintf("pp: %s is not an app of this project (%s). %s Do not work around it: ask the user. They can allow it in mtty, Settings, Advanced, agentADB.", pkg, root, has)})
+	panic(fail{notAllowed, fmt.Sprintf("pp: %s is not an app of this project (%s). %s Do not work around it: ask the user. They can allow it in mtty, Settings, agentADB.", pkg, root, has)})
 }
 
 func (a *app) checkScreen(q request) {
