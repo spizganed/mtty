@@ -100,7 +100,7 @@ internal fun ChatList(
         UiDropdownMenu(held === e, { held = null }) {
             UiMenuItem(if (e.id in pins) "Unpin" else "Pin", Icons.Rounded.PushPin) { held = null; app.pins.toggle(e.id) }
             if (nav != null) UiMenuItem("New Chat Here", UiIcons.NewChat) { held = null; close(); nav.newChat(e.cwd) }
-            if (installed.any { it != e.harness }) UiMenuItem("Continue with Another Agent", Icons.AutoMirrored.Rounded.ArrowForward) { held = null; continueOf = e }
+            if (installed.any { it != e.harness }) UiMenuItem("Continue with…", Icons.AutoMirrored.Rounded.ArrowForward) { held = null; continueOf = e }
         }
     }
     LazyColumn(
