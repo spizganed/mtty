@@ -39,7 +39,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Done
@@ -151,10 +150,11 @@ internal fun UiChatRows(
     val serviceSteps = remember(settled) {
         settled.filterIsInstance<ChatItem.Tool>().filter { !toolRunning(it) }.mapNotNull { t -> serviceStep(t)?.let { it.second to t.key } }.toMap().entries.associate { (id, key) -> key to id }
     }
-    val changes = remember(settled, busy) { turnChanges(settled, busy) }
     // The messages with a checkpoint of the files before them.
     val marks by mttyd.rewind.marks.collectAsState()
     val rewinds = marks?.takeIf { it.first == name }?.second.orEmpty()
+    val compared = mttyd.rewind.changes.collectAsState().value?.takeIf { it.first == name }?.second.orEmpty()
+    val changes = remember(settled, busy, compared, rewinds) { turnChanges(settled, busy, compared, rewinds) }
     // Read once for the list, not in each row: the queued message of each pending bubble.
     val queue by mttyd.queue.collectAsState()
     val queuedFor = remember(queue, items) {
@@ -251,7 +251,7 @@ internal fun UiChatRows(
                     collapseThinking = collapseThinking,
                 )
                 serviceSteps[item.key]?.let { ServiceStepActions(it) }
-                changes[item.key]?.let { UiTurnChanges(it, p) } }
+                changes[item.key]?.let { UiTurnChanges(it, p, name) } }
                 traceEnd()
             }
         }
@@ -439,7 +439,7 @@ internal fun UiChatItem(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            if (speakingThis) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
+                            if (speakingThis) Icons.Rounded.Stop else UiIcons.Volume,
                             null,
                             Modifier.size(16.dp),
                             tint = if (speakingThis) p.accent else p.secondary,

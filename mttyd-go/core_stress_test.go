@@ -1311,6 +1311,19 @@ func TestCoreCheckpointBeforeASend(t *testing.T) {
 	if len(l) != 2 || l[1].Text != "fix it now" || l[1].Chat == "" {
 		t.Fatalf("%+v", l)
 	}
+	// The script of the agent named no file: the turn still knows what it changed.
+	coreWait(t, "the changes of the turn", func() bool { return list()[1].After })
+	files := list()[1].Files
+	if len(files) != 1 || files[0] != (cpChange{Path: "a.txt", Added: 1, Removed: 1}) {
+		t.Errorf("changes: %+v", files)
+	}
+	diff, err := h.turnDiff("s", l[1].ID, "a.txt")
+	if err != nil || diff["before"] != "one" || diff["after"] != "onechanged\n" {
+		t.Errorf("diff: %v %v", diff, err)
+	}
+	if _, err := h.turnDiff("s", l[1].ID, "../a.txt"); err == nil {
+		t.Error("a path that is not in the turn")
+	}
 	_ = os.WriteFile(filepath.Join(h.configDir, "chat-prefs.json"), []byte(`{"checkpoints":false}`), 0o600)
 	send("off")
 	if len(list()) != 2 {

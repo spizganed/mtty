@@ -24,7 +24,6 @@ import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.rounded.Adb
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Wifi
@@ -228,7 +227,7 @@ internal fun AdbSettings() {
             UiRow(if (connected == true) "Pair Again" else "Pair and Connect", detail = detail, icon = androidx.compose.material.icons.Icons.Rounded.Link,
                 trailing = {
                     when {
-                        working -> { UiSpinner(); Spacer(Modifier.width(Space.sm)); UiButton("Cancel", icon = androidx.compose.material.icons.Icons.Rounded.Close, small = true) { adb.cancel() } }
+                        working -> { UiSpinner(); Spacer(Modifier.width(Space.sm)); UiButton("Cancel", icon = UiIcons.Close, small = true) { adb.cancel() } }
                         else -> UiButton("Start", icon = androidx.compose.material.icons.Icons.Rounded.PlayArrow, prominent = connected != true, small = true, enabled = devOn) { adb.start(context) }
                     }
                 })

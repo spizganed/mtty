@@ -9,9 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,7 +41,7 @@ internal fun SoundBar(session: String?) {
             Modifier.fillMaxWidth().clip(shape).background(p.group).border(UiTokens.sheetBorderWidth, p.edge, shape).padding(start = UiTokens.margin, end = UiTokens.gap, top = Space.sm, bottom = Space.sm),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
         ) {
-            Icon(if (s.on) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff, null, Modifier.size(UiTokens.compactMark), tint = p.secondary)
+            Icon(if (s.on) UiIcons.Volume else UiIcons.VolumeOff, null, Modifier.size(UiTokens.compactMark), tint = p.secondary)
             Column(Modifier.weight(1f)) {
                 Text("${s.name} plays sound", style = UiTokens.subhead, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 UiSwapText(if (s.on) "You hear it" else if (here.size > 1) "Muted, and ${here.size - 1} more" else "Muted", UiTokens.caption1, p.secondary)

@@ -62,7 +62,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Menu
@@ -536,7 +535,7 @@ fun UiClear(onClear: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(18.dp).clip(CircleShape).background(p.secondary), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Close, null, Modifier.size(12.dp), tint = p.content)
+            Icon(UiIcons.Close, null, Modifier.size(12.dp), tint = p.content)
         }
     }
 }
@@ -637,7 +636,7 @@ fun UiSnackbarHost(state: androidx.compose.material3.SnackbarHostState, modifier
                 }
                 if (data.visuals.withDismissAction) {
                     Spacer(Modifier.width(Space.xs))
-                    UiIconButton(Icons.Rounded.Close, "Close", { data.dismiss() })
+                    UiIconButton(UiIcons.Close, "Close", { data.dismiss() })
                 }
             }
         }

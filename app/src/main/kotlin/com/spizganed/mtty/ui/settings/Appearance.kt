@@ -57,8 +57,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Add
@@ -262,7 +260,7 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
             UiToggleRow(
                 "Linux sound",
                 when { on && now.state == "installing" -> "Installing the sound system"; on && now.state == "failed" -> now.error ?: "The sound system does not start"; else -> "Your agents can play sound. Other programs start muted, and their chat asks. Loud sound is always turned down." },
-                on, icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                on, icon = UiIcons.Volume,
             ) { sound.enable(it) }
         }
         row {

@@ -17,13 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeDown
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,14 +46,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -135,22 +126,26 @@ internal fun VoiceCard(
     var slider by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(UiTokens.composerRadius)), horizontalAlignment = Alignment.CenterHorizontally) {
         VoiceWave(state, micOff, hear)
-        UiSwapText(
-            error ?: when {
-                state == VoiceState.SPEAKING -> "Talk to interrupt"
-                state == VoiceState.THINKING -> "Thinking"
-                state == VoiceState.LOADING -> "One moment"
-                micOff -> "Microphone off"
-                else -> "Listening"
-            },
-            UiTokens.headline, if (error != null) red else p.label, Modifier.padding(horizontal = UiTokens.margin).semantics { liveRegion = LiveRegionMode.Polite },
-        )
         VoiceUpdate()
-        UiReveal(slider) { UiVolume(volume, onVolume, Modifier.padding(horizontal = UiTokens.margin).padding(top = Space.md), onMute) }
-        Row(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.margin), horizontalArrangement = Arrangement.SpaceEvenly) {
-            VoiceButton(if (micOff) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (micOff) "Unmute" else "Mute", if (micOff) p.accentText else p.label, lit = micOff, onClick = onMic)
-            VoiceButton(Icons.Rounded.Close, "End", red, lit = true, onClick = onEnd)
-            VoiceButton(volumeIcon(volume), if (volume == 0) "Silent" else "Volume", if (slider || volume == 0) p.accentText else p.label, lit = slider || volume == 0) { slider = !slider }
+        UiReveal(slider) { UiVolume(volume, onVolume, Modifier.padding(horizontal = Space.md).padding(top = Space.sm), onMute) }
+        // One row, as the foot of the message box: what happens at the start, the small buttons in the corner.
+        Row(Modifier.fillMaxWidth().padding(start = UiTokens.margin, end = Space.sm, top = Space.xs, bottom = Space.sm), verticalAlignment = Alignment.CenterVertically) {
+            UiSwapText(
+                error ?: when {
+                    state == VoiceState.SPEAKING -> "Talk to interrupt"
+                    state == VoiceState.THINKING -> "Thinking"
+                    state == VoiceState.LOADING -> "One moment"
+                    micOff -> "Microphone off"
+                    else -> "Listening"
+                },
+                UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), if (error != null) red else p.secondary, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, maxLines = 2,
+            )
+            UiIconButton(if (micOff) UiIcons.MicOff else UiIcons.Mic, if (micOff) "Unmute" else "Mute", onMic, tint = if (micOff) p.accentText else p.secondary)
+            UiIconButton(volumeIcon(volume), "Volume", { slider = !slider }, tint = if (slider || volume == 0) p.accentText else p.secondary)
+            Box(
+                Modifier.padding(start = Space.xs).pressScale().size(UiTokens.composerButton).uiButtonSurface(Corners.pill, accent = true, tint = red).clickable(role = Role.Button, onClick = onEnd).semantics { contentDescription = "End voice mode" },
+                contentAlignment = Alignment.Center,
+            ) { Icon(UiIcons.Close, null, Modifier.size(UiTokens.rowIcon), tint = red) }
         }
     }
 }
@@ -171,9 +166,9 @@ private fun VoiceUpdate() {
 }
 
 private fun volumeIcon(volume: Int) = when {
-    volume == 0 -> Icons.AutoMirrored.Rounded.VolumeOff
-    volume < VoicePrefs.VOLUME_NORMAL -> Icons.AutoMirrored.Rounded.VolumeDown
-    else -> Icons.AutoMirrored.Rounded.VolumeUp
+    volume == 0 -> UiIcons.VolumeOff
+    volume < VoicePrefs.VOLUME_NORMAL -> UiIcons.VolumeLow
+    else -> UiIcons.Volume
 }
 
 /**
@@ -235,18 +230,6 @@ private fun ModelAsk(voice: VoiceMode) {
     Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
         UiButton("Not Now") { voice.stop() }
         if (now !is SpeechModel.State.Loading) UiButton(if (now is SpeechModel.State.Failed) "Try Again" else "Download", prominent = true) { SpeechModel.download(app) }
-    }
-}
-
-@Composable
-private fun VoiceButton(icon: ImageVector, label: String, ink: Color, lit: Boolean = false, onClick: () -> Unit) {
-    val ground by animateColorAsState(if (lit) ink.copy(alpha = 0.16f) else uiPaletteOf().control, UiMotion.fade(), label = "voiceButton")
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        Box(
-            Modifier.pressScale().size(UiTokens.voiceButton).clip(Corners.pill).background(ground).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, Modifier.size(UiTokens.barIcon), tint = ink) }
-        Text(label, Modifier.clearAndSetSemantics { }, style = UiTokens.caption1, color = uiPaletteOf().secondary)
     }
 }
 

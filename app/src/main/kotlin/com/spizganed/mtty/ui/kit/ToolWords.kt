@@ -153,34 +153,42 @@ internal fun askLabel(option: String) = when {
     else -> option
 }
 
-/** One file that a turn changed, with its edits. The diff is worked out when a row asks for it. */
-internal data class FileChange(val path: String, val calls: List<ChatItem.Tool>) {
+/**
+ * One file that a turn changed. With [turn], mttyd compared the files before and after it: [turn] has the counts, [checkpoint] names it,
+ * and the text comes when a row asks. Else it is from the edit [calls] of the agent.
+ */
+internal data class FileChange(val path: String, val calls: List<ChatItem.Tool>, val turn: TurnFile? = null, val checkpoint: String? = null) {
     val name get() = path.trimEnd('/').substringAfterLast('/')
     val edits by lazy { calls.mapNotNull(::editTexts) }
     private val lines by lazy { edits.flatMap { (a, b) -> DiffText.lineDiff(if (a.isEmpty()) emptyList() else DiffText.lines(a), DiffText.lines(b)) } }
     /** mttyd cut a long text (its last line is "…"): the counts are a lower limit. */
     val cut by lazy { edits.any { (a, b) -> a.endsWith("\n…") || b.endsWith("\n…") } }
-    val added by lazy { lines.count { it.k == '+' } }
-    val removed by lazy { lines.count { it.k == '-' } }
+    val added by lazy { turn?.added ?: lines.count { it.k == '+' } }
+    val removed by lazy { turn?.removed ?: lines.count { it.k == '-' } }
 }
 
 /**
  * The files each finished turn changed, under the last reply of the turn (its key). A turn that still runs ([busy]) has none yet.
+ * [compared]: what mttyd found by the files themselves, for the message that started the turn; [marks]: its checkpoint.
  * A failed edit changed nothing.
  */
-internal fun turnChanges(items: List<ChatItem>, busy: Boolean): Map<String, List<FileChange>> {
+internal fun turnChanges(items: List<ChatItem>, busy: Boolean, compared: Map<String, List<TurnFile>> = emptyMap(), marks: Map<String, String> = emptyMap()): Map<String, List<FileChange>> {
     val out = mutableMapOf<String, List<FileChange>>()
+    // The message that started the turn. One that steers it has no checkpoint: the turn goes on.
+    var asked: String? = null
     var reply: String? = null
     var edits = mutableListOf<ChatItem.Tool>()
     fun close() {
         val at = reply
-        if (at != null && edits.isNotEmpty()) out[at] = edits.groupBy { it.input["file_path"].orEmpty() }
-            .map { (path, calls) -> FileChange(path, calls) }
+        val files = compared[asked].orEmpty().map { FileChange(it.path, emptyList(), it, marks[asked]) }
+        // An edit outside of the project, or of a file that git ignores, is only in the calls.
+        val others = edits.groupBy { it.input["file_path"].orEmpty() }.filterKeys { path -> files.none { path == it.path || path.endsWith("/" + it.path) } }
+        if (at != null && (files.isNotEmpty() || others.isNotEmpty())) out[at] = files + others.map { (path, calls) -> FileChange(path, calls) }
         reply = null
         edits = mutableListOf()
     }
     for (item in items) when (item) {
-        is ChatItem.User -> if (!item.id.startsWith(PENDING)) close()
+        is ChatItem.User -> if (!item.id.startsWith(PENDING) && (asked !in compared || item.id in marks)) { close(); asked = item.id }
         is ChatItem.Reply -> if (item.text.isNotBlank()) reply = item.key
         is ChatItem.Tool -> if (isEdit(item) && item.result != null && !item.error && item.input["file_path"] != null) edits += item
         else -> {}

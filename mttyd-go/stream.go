@@ -741,6 +741,9 @@ func (pm *PTYManager) streamEnded(ps *ptySession, end *streamEnd) {
 	}
 	h.chat.noteTurnEnd(s, end.failed)
 	goesOn := h.queue.goesOn(ps.name)
+	if !goesOn {
+		h.spawn("turn changes", func() { h.noteTurnChanges(s) })
+	}
 	ps.stream.mu.Lock()
 	reply, paused, limits, limitsAt := ps.stream.reply, ps.stream.tellPause(), ps.stream.limits, ps.stream.limitsAt
 	model, size := ps.stream.model, ps.stream.contextWindow()
@@ -923,8 +926,9 @@ func (cm *ChatManager) checkpointMarks(st *sessionTail, sess SessionInfo, items 
 	// The lists are files: they are read only after a change.
 	if seen := fmt.Sprintf("%d %d %s", cpVersion.Load(), users, sess.JSONLFile); st.marksSeen != seen {
 		st.marksSeen, st.marks = seen, cm.h.checkpointsOf(sess, items)
+		st.changes = cm.h.changesOf(sess, st.marks)
 	}
-	return streamMsg{"checkpoints", sigOf(st.marks), Msg{"t": "checkpoints", "session": st.name, "items": st.marks}}, true
+	return streamMsg{"checkpoints", sigOf([]any{st.marks, st.changes}), Msg{"t": "checkpoints", "session": st.name, "items": st.marks, "changes": st.changes}}, true
 }
 
 func (h *Hub) checkpointsOf(sess SessionInfo, items []Msg) map[string]string {

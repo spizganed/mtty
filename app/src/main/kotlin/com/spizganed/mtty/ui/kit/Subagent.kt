@@ -32,7 +32,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PendingActions
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Stop
@@ -265,7 +264,7 @@ private fun SubagentStatus(entry: SubagentEntry) {
         when {
             entry.working -> WorkingMark(20.dp)
             entry.stopped -> Icon(Icons.Rounded.Stop, "Stopped", Modifier.size(18.dp), tint = p.secondary)
-            entry.error -> Icon(Icons.Rounded.Close, "Failed", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+            entry.error -> Icon(UiIcons.Close, "Failed", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
             else -> Icon(Icons.Rounded.Check, "Done", Modifier.size(18.dp), tint = p.green)
         }
     }

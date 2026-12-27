@@ -57,6 +57,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -319,8 +320,9 @@ private fun plainDetail(t: ChatItem.Tool) = when (t.name) {
  * a tap on a file its diff.
  */
 @Composable
-internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette) {
+internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette, session: String) {
     var open by remember(changes.first().path) { mutableStateOf(false) }
+    var all by remember(changes.first().path) { mutableStateOf(false) }
     val shape = RoundedCornerShape(UiTokens.fieldRadius)
     Column(Modifier.fillMaxWidth().clip(shape).background(p.group).border(UiTokens.sheetBorderWidth, p.edge, shape).animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse())) {
         Row(
@@ -332,7 +334,7 @@ internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette) {
             ChangeCount(changes.sumOf { it.added }, changes.sumOf { it.removed }, p, cut = changes.any { it.cut })
             UiSwapText(if (open) "Hide" else "View", UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), p.accentText)
         }
-        if (open) changes.forEach { c ->
+        if (open) changes.take(if (all) changes.size else TURN_FILES).forEach { c ->
             var diff by remember(c.path) { mutableStateOf(changes.size == 1) }
             if (changes.size > 1) Row(
                 Modifier.fillMaxWidth().foldTap(if (diff) "Hide the change" else "Show the change") { diff = !diff }
@@ -342,8 +344,28 @@ internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette) {
                 Text(c.name, Modifier.weight(1f), style = UiTokens.subhead, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 ChangeCount(c.added, c.removed, p, cut = c.cut)
             }
-            if (diff) Column(Modifier.padding(horizontal = UiTokens.gap).padding(bottom = UiTokens.gap)) { c.edits.forEach { (a, b) -> EditDiff(a, b, c.path) } }
+            if (diff) Column(Modifier.padding(horizontal = UiTokens.gap).padding(bottom = UiTokens.gap)) {
+                if (c.checkpoint == null) c.edits.forEach { (a, b) -> EditDiff(a, b, c.path) } else ComparedDiff(session, c.checkpoint, c.path)
+            }
         }
+        if (open && !all && changes.size > TURN_FILES) UiActionRow("Show All ${changes.size} Files") { all = true }
+    }
+}
+
+/** Ours: the files of a turn that show before "Show All". */
+private const val TURN_FILES = 12
+
+/** The change of one file over a whole turn. Its text comes from mttyd. */
+@Composable
+private fun ComparedDiff(session: String, checkpoint: String, path: String) {
+    val mttyd = LocalMttyd.current ?: return
+    val diffs by mttyd.rewind.diffs.collectAsState()
+    val d = diffs[checkpoint to path]
+    androidx.compose.runtime.LaunchedEffect(checkpoint, path, d == null) { mttyd.rewind.askDiff(session, checkpoint, path) }
+    when {
+        d == null -> UiSkeletonRows(1)
+        d.error != null -> UiNote(d.error)
+        else -> EditDiff(d.before, d.after, path)
     }
 }
 

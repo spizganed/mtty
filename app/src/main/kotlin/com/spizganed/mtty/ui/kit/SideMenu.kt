@@ -2,7 +2,6 @@ package com.spizganed.mtty.ui.kit
 
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
@@ -400,7 +399,7 @@ private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
                     LaunchedEffect(Unit) { field.requestFocus() }
                 }
             }
-            UiIconButton(if (searching) Icons.Rounded.Close else Icons.Rounded.Search, if (searching) "Close the search" else "Search chats", { search(!searching) })
+            UiIconButton(if (searching) UiIcons.Close else Icons.Rounded.Search, if (searching) "Close the search" else "Search chats", { search(!searching) })
             // A pen on a sheet and no word: the sign for a new chat in every chat app.
             Box(
                 Modifier.pressScale(UiMotion.PRESS_PILL).size(UiTokens.hit).uiButtonSurface(Corners.pill, accent = true)

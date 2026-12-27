@@ -13,11 +13,13 @@ New
 - Usage Stats: what your tokens would cost at API prices, each day by agent, what the cache saved, your busiest hours, and the models, agents and folders behind it. The usage sheet itself shows only your limits.
 - The side menu shows the name of each tool, your usage as a live ring and the colours of the agents. The search is a button that unfolds, open chats are slim, and old chats sit in a box of their own.
 - Pictures that an agent reads show under the step, as in any chat.
+- The summary of changed files under a reply counts every change of the turn, also those that a script or a formatter made. (Projects in git.)
 
 Changed
 - Sheets open and close faster, follow your finger the whole way, and stand still at the bottom while they grow or shrink.
 - Menus are black on OLED, as the sheets and dialogs.
 - Holding a chat shows a short menu at the chat. The preview, Copy Path and Hide from the List are gone; chats that were hidden show again.
+- Voice mode has its buttons small in one row, in the icon style of the app.
 - Fewer labels: Usage, the chat menu and other sheets no longer repeat the title of the chat.
 - One quiet notification: "mtty is running". The one that counted servers is gone.
 

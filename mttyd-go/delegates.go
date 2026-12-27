@@ -413,6 +413,13 @@ func (h *Hub) handleDelegatesCheckpointsMsg(c *Client, t string, m Msg) bool {
 		}
 		_ = c.SendJSON(r)
 
+	case "turn-diff":
+		r, err := h.turnDiff(session, id, m.Str("path"))
+		if err != nil {
+			r = Msg{"t": t, "session": session, "id": id, "path": m["path"], "error": err.Error()}
+		}
+		_ = c.SendJSON(r)
+
 	case "delegate-list":
 		_ = c.SendJSON(Msg{"t": "delegates", "session": session, "list": h.chatDelegates(session)})
 

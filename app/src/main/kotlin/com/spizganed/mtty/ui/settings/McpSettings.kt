@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Text
@@ -133,7 +132,7 @@ private fun KeyValueEditor(header: String, addLabel: String, keyLabel: String, i
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         UiField(e.name, { e.name = it.trim() }, Modifier.weight(1f), readOnly = e.existing, singleLine = true, placeholder = { Text(keyLabel) })
                         Spacer(Modifier.width(Space.sm))
-                        UiIconButton(Icons.Rounded.Close, "Remove ${e.key.ifBlank { "row" }}", { items.remove(e) })
+                        UiIconButton(UiIcons.Close, "Remove ${e.key.ifBlank { "row" }}", { items.remove(e) })
                     }
                     Spacer(Modifier.height(Space.sm))
                     UiField(

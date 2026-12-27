@@ -9,7 +9,6 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
 import androidx.compose.material.icons.rounded.SdStorage
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -155,7 +154,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
             val sec = ((copyNow - CopyJob.started) / 1000).coerceAtLeast(0)
             UiGroup {
                 row { UiRow("Copying", detail = "%d:%02d, %d files".format(sec / 60, sec % 60, CopyJob.files), trailing = { WorkingSpinner() }) }
-                row { UiActionRow("Cancel", icon = androidx.compose.material.icons.Icons.Rounded.Close) { userland.cancelCopy() } }
+                row { UiActionRow("Cancel", icon = UiIcons.Close) { userland.cancelCopy() } }
             }
         }
         val copyText = rememberKept(CopyJob.line)

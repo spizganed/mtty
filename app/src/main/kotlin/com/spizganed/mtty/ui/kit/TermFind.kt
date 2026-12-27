@@ -26,7 +26,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
@@ -117,7 +116,7 @@ private fun FindBar(term: Term) {
         val moveAlpha by androidx.compose.animation.core.animateFloatAsState(if (count > 1) 1f else 0.4f, UiMotion.fade(), label = "findMove")
         UiIconButton(Icons.Rounded.KeyboardArrowUp, "Older match", { if (count > 1) step(false) }, Modifier.alpha(moveAlpha))
         UiIconButton(Icons.Rounded.KeyboardArrowDown, "Newer match", { if (count > 1) step(true) }, Modifier.alpha(moveAlpha))
-        UiIconButton(Icons.Rounded.Close, "Close search", ::close)
+        UiIconButton(UiIcons.Close, "Close search", ::close)
     }
 }
 

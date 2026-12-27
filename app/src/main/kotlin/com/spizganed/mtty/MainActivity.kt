@@ -79,8 +79,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
@@ -761,7 +759,7 @@ internal fun SessionMenu(open: Boolean, onDismiss: () -> Unit, closeLabel: Strin
         if (onChat != null) UiMenuItem("Show Chat", UiIcons.Chat) { onDismiss(); onChat() }
         // Only while the terminal shows: the search finds text in its history.
         if (onSearch != null) UiMenuItem("Find", androidx.compose.material.icons.Icons.Rounded.Search) { onDismiss(); onSearch() }
-        UiMenuItem(closeLabel, androidx.compose.material.icons.Icons.Rounded.Close, destructive = true) { onDismiss(); onClose() }
+        UiMenuItem(closeLabel, UiIcons.Close, destructive = true) { onDismiss(); onClose() }
     }
 }
 

@@ -119,6 +119,7 @@ type sessionTail struct {
 	// What the links know of the stream and of the checkpoints. sendMu guards them.
 	sent      map[string]string
 	marks     map[string]string
+	changes   map[string][]cpChange
 	marksSeen string
 	sentPics  sentPicsState
 }

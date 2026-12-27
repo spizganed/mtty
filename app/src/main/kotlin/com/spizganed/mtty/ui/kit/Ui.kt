@@ -173,9 +173,8 @@ object UiTokens {
 
     /** Apple, HIG Accessibility: a hit region is at least 44 x 44 pt. */
     val hit: Dp = 44.dp
-    /** Voice mode: its wave, its buttons, and the words that can still change. */
-    val voiceWave = 132.dp
-    val voiceButton = 60.dp
+    /** Voice mode: its wave, and the words that can still change. */
+    val voiceWave = 116.dp
     /** The light of Doosha while it speaks: the two pinks of its logo. */
     val dooshaLight = Color(0xFFF7B6D2)
     val dooshaDeep = Color(0xFFE0488F)

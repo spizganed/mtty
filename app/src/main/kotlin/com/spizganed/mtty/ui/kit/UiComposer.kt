@@ -50,9 +50,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -265,7 +263,7 @@ internal fun UiComposer(
                 // While it listens: an accent disc behind the mic that grows with the voice.
                 val pulse by androidx.compose.animation.core.animateFloatAsState(if (listening) 0.7f + 0.5f * voiceLevel else 0f, UiMotion.fade(), label = "voice")
                 if (listening) Box(Modifier.size(UiTokens.composerButton).graphicsLayer { scaleX = pulse; scaleY = pulse; alpha = if (pulse > 0f) 1f else 0f }.clip(CircleShape).background(p.accent.copy(alpha = 0.25f)))
-                Icon(Icons.Rounded.Mic, null, Modifier.size(20.dp), tint = if (listening) p.accent else p.secondary)
+                Icon(UiIcons.Mic, null, Modifier.size(20.dp), tint = if (listening) p.accent else p.secondary)
             }
             if (voiceModeOn && onVoice != null) AnimatedVisibility(
                 draft.isBlank() && attachments.isEmpty(),
@@ -399,7 +397,7 @@ internal fun UiAttachmentChips(paths: List<String>, mttyd: Mttyd, onOpenImage: (
             if (GLASS_IMAGE.containsMatchIn(path)) { UiAttachedImage(path, mttyd, onOpenImage?.let { open -> { open(path) } }) { onRemove(path) }; return@forEach }
             // mttyd adds 6 hex digits before the name so uploads do not collide. The user sees the name only.
             val fileName = path.substringAfterLast('/').replace(UPLOAD_PREFIX, "")
-            UiPickPill(fileName, "Remove $fileName", trailing = Icons.Rounded.Close) { onRemove(path) }
+            UiPickPill(fileName, "Remove $fileName", trailing = UiIcons.Close) { onRemove(path) }
         }
     }
 }
@@ -418,7 +416,7 @@ private fun UiAttachedImage(path: String, mttyd: Mttyd, onOpen: (() -> Unit)?, o
             Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-6).dp).size(22.dp).clip(CircleShape).background(p.content)
                 .clickable(role = Role.Button, onClickLabel = "Remove the image", onClick = onRemove),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.Close, "Remove the image", Modifier.size(12.dp), tint = p.label) }
+        ) { Icon(UiIcons.Close, "Remove the image", Modifier.size(12.dp), tint = p.label) }
     }
 }
 

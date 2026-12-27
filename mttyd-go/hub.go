@@ -701,7 +701,7 @@ func queueOf(t string) string {
 		return "files"
 	case "sound", "sound-enable", "sound-set":
 		return "sound"
-	case "checkpoint", "checkpoint-snapshot", "checkpoint-list", "checkpoints", "rewind-look", "rewind":
+	case "checkpoint", "checkpoint-snapshot", "checkpoint-list", "checkpoints", "rewind-look", "rewind", "turn-diff":
 		return "rewind"
 	}
 	return "chat"

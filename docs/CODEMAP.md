@@ -100,6 +100,7 @@ Chat:
 - `prices.go`: what tokens cost at the public API prices.
 - `pictures.go`: the kept copies of the pictures of chats.
 - `external.go`: chats that run outside mtty, and the take over.
+- `turnchanges.go`: what a turn changed, from the checkpoints.
 - `checkpoints.go`: file checkpoints and the rewind, `writeAtomicFile`.
 - `bridges.go`: `mttyd acp-bridge` (`acpPresets`) and `mttyd pi-bridge`.
 - `acp_terminals.go`: the commands that an ACP agent runs through the bridge (`terminal/*`, Grok).

@@ -12,7 +12,6 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.automirrored.rounded.Login
 
 import androidx.compose.material.icons.automirrored.rounded.ViewList
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Psychology
@@ -276,7 +275,7 @@ private fun UiAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version: St
         row { UiRow("Models in the list", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ViewList, chevron = true, onClick = onModels) }
         if (d != null) {
             row { UiRow("Default model", icon = androidx.compose.material.icons.Icons.Rounded.Psychology, value = d.model + (d.effort?.let { " · $it" } ?: "")) }
-            row { UiActionRow("Clear Default", icon = androidx.compose.material.icons.Icons.Rounded.Close) { launch.setAgentDefault(a.id, null) } }
+            row { UiActionRow("Clear Default", icon = UiIcons.Close) { launch.setAgentDefault(a.id, null) } }
         }
     }
     AgentSkillsRow(mttyd, a.id, onSkills)

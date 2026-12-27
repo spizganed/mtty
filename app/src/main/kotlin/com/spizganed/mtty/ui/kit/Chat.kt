@@ -105,7 +105,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.ImageBitmap
@@ -1017,7 +1016,7 @@ internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit)
                         .safeDrawingPadding().padding(Space.md),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ViewerButton(Icons.Rounded.Close, "Close", onClick = close)
+                    ViewerButton(UiIcons.Close, "Close", onClick = close)
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         if (sources.size > 1) Text(
                             "${pager.currentPage + 1} / ${sources.size}",
@@ -1042,7 +1041,7 @@ internal fun LiveViewer(label: String, ratio: Float, content: @Composable () -> 
             Box(Modifier.fillMaxSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { hud = !hud })
             androidx.compose.animation.AnimatedVisibility(
                 hud, Modifier.align(Alignment.TopStart), enter = androidx.compose.animation.fadeIn(UiMotion.fade()), exit = androidx.compose.animation.fadeOut(UiMotion.fade()),
-            ) { Box(Modifier.safeDrawingPadding().padding(Space.md)) { ViewerButton(Icons.Rounded.Close, "Close", onClick = close) } }
+            ) { Box(Modifier.safeDrawingPadding().padding(Space.md)) { ViewerButton(UiIcons.Close, "Close", onClick = close) } }
         }
     }
 }

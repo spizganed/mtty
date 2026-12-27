@@ -65,7 +65,6 @@ import androidx.compose.material.icons.automirrored.rounded.WrapText
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
@@ -470,7 +469,7 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
                             val at = if (mode == ViewMode.Pretty) "" else ":${r.first + 1}${if (r.last != r.first) "-${r.last + 1}" else ""}"
                             ask("About ${shortPath(f.path)}$at\n```\n$text\n```\n")
                         }
-                        UiIconButton(Icons.Rounded.Close, "Clear the lines", { rangeStart = null; rangeEnd = null })
+                        UiIconButton(UiIcons.Close, "Clear the lines", { rangeStart = null; rangeEnd = null })
                     }
                 }
             }

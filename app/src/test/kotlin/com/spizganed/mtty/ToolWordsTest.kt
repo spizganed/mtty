@@ -77,4 +77,16 @@ class ToolWordsTest {
         assertEquals(listOf("x.kt", 2, 1), listOf(c.name, c.added, c.removed))
         assertEquals(setOf("r"), turnChanges(items + ChatItem.User("u2", "more"), busy = true).keys)
     }
+
+    @Test fun aScriptCountsAsAChangeToo() {
+        val edit = tool("Edit", "file_path" to "/p/a/x.kt", "old_string" to "one", "new_string" to "two")
+        val ignored = tool("Edit", "file_path" to "/p/local/n.md", "old_string" to "a", "new_string" to "b")
+        val items = listOf(ChatItem.User("u", "go"), edit, ChatItem.Reply("r1", "first"), ChatItem.User("s", "also this"), ignored, ChatItem.Reply("r2", "done"))
+        val compared = mapOf("u" to listOf(TurnFile("a/x.kt", 5, 1, false), TurnFile("b.go", 2, 0, false)))
+        // The message that steers has no checkpoint, so it is all one turn.
+        val c = turnChanges(items, false, compared, mapOf("u" to "cp1"))
+        assertEquals(setOf("r2"), c.keys)
+        assertEquals(listOf("a/x.kt" to 5, "b.go" to 2, "/p/local/n.md" to 1), c.getValue("r2").map { it.path to it.added })
+        assertEquals("cp1", c.getValue("r2").first().checkpoint)
+    }
 }

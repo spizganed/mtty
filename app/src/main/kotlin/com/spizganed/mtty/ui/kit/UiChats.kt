@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.Text
@@ -91,7 +90,7 @@ internal fun ChatList(
                 UiMenuItem(if (pinned) "Unpin" else "Pin", Icons.Rounded.PushPin) { menuOf = null; app.pins.toggle(Pins.of(s)) }
                 if (new) UiMenuItem("Mark as Read", Icons.Rounded.DoneAll) { menuOf = null; app.unread.read(s.name) }
                 if (nav != null) UiMenuItem("New Chat Here", UiIcons.NewChat) { menuOf = null; close(); nav.newChat(s.path) }
-                if (nav != null) UiMenuItem(if (shell) "Close Shell" else "Close Chat", Icons.Rounded.Close, destructive = shell) { menuOf = null; shut(s) }
+                if (nav != null) UiMenuItem(if (shell) "Close Shell" else "Close Chat", UiIcons.Close, destructive = shell) { menuOf = null; shut(s) }
             }
         }
     }

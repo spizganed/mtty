@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.TextDecrease
 import androidx.compose.material.icons.rounded.TextIncrease
 import androidx.compose.ui.draw.clip
@@ -197,7 +196,7 @@ internal fun DrawerClose(title: String, armed: Boolean, onClick: () -> Unit) {
             androidx.compose.animation.fadeIn(inSpec) togetherWith androidx.compose.animation.fadeOut(outSpec) using androidx.compose.animation.SizeTransform(clip = false)
         }) { on ->
             if (on) Text("Close", Modifier.padding(horizontal = 8.dp), style = UiTokens.footnote, color = ink)
-            else Icon(Icons.Rounded.Close, null, Modifier.size(20.dp), tint = ink)
+            else Icon(UiIcons.Close, null, Modifier.size(20.dp), tint = ink)
         }
     }
 }
@@ -320,6 +319,6 @@ private fun TabPill(label: String, active: Boolean, onClick: () -> Unit, onClose
         if (onClose != null) Box(
             Modifier.size(UiTokens.chip).clip(Corners.pill).clickable(role = Role.Button, onClick = onClose).semantics { contentDescription = "Close $label" },
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.Close, null, Modifier.size(UiTokens.pillIcon), tint = ink) }
+        ) { Icon(UiIcons.Close, null, Modifier.size(UiTokens.pillIcon), tint = ink) }
     }
 }

@@ -44,7 +44,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -259,7 +258,7 @@ internal fun StepRow(s: Step, detail: Boolean = true) {
             androidx.compose.animation.Crossfade(s.state, animationSpec = UiMotion.fade(), label = "stepState") { state ->
                 when (state) {
                     Step.State.Done -> Icon(Icons.Rounded.Check, "Done", tint = p.green)
-                    Step.State.Failed -> Icon(Icons.Rounded.Close, "Failed", tint = MaterialTheme.colorScheme.error)
+                    Step.State.Failed -> Icon(UiIcons.Close, "Failed", tint = MaterialTheme.colorScheme.error)
                     Step.State.Running -> UiSpinner(18.dp)
                     Step.State.Waiting -> Box(Modifier.size(8.dp).clip(Corners.pill).background(p.separator))
                 }

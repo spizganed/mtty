@@ -43,6 +43,9 @@ type checkpointRecord struct {
 	At   int64  `json:"at"`
 	Chat string `json:"chat"`
 	Text string `json:"text"`
+	// The files after the turn that this checkpoint came before (turnchanges.go), and what is different in them.
+	After bool       `json:"after,omitempty"`
+	Files []cpChange `json:"files,omitempty"`
 }
 
 type checkpointMeta struct {
@@ -365,6 +368,9 @@ func (p *cpProject) prune(ctx context.Context, gone []checkpointRecord, now int6
 		var cmds bytes.Buffer
 		for _, r := range gone {
 			fmt.Fprintf(&cmds, "delete refs/cp/%s\n", r.ID)
+			if r.After {
+				fmt.Fprintf(&cmds, "delete %s\n", afterRef(r.ID))
+			}
 			_ = os.Remove(p.leftFile(r.ID))
 		}
 		_, _ = p.own(ctx, cmds.Bytes(), "update-ref", "--stdin")

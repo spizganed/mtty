@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -264,7 +263,7 @@ private fun ScheduleEditor(start: Schedule, agents: List<Agent>, sending: Boolea
     why?.let { UiNote(it) }
     refused?.let { UiNote(it, error = true) }
     Row(Modifier.fillMaxWidth().padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-        UiButton("Cancel", Modifier.weight(1f), icon = Icons.Rounded.Close, small = true) { leave() }
+        UiButton("Cancel", Modifier.weight(1f), icon = UiIcons.Close, small = true) { leave() }
         UiButton(if (sending) "Saving" else "Save", Modifier.weight(1f), icon = Icons.Rounded.Check, prominent = true, small = true, enabled = ok && !sending) { onSave(s) }
     }
 }

@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Dialpad
 import kotlin.math.roundToInt
@@ -744,7 +743,7 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
                     Modifier.align(Alignment.CenterEnd).padding(Space.xs),
                     verticalArrangement = Arrangement.spacedBy(Space.sm),
                 ) {
-                    SideButton(Icons.Rounded.Close, "Close the desktop", false, close)
+                    SideButton(UiIcons.Close, "Close the desktop", false, close)
                     SideButton(Icons.Rounded.Keyboard, "Android keyboard", keyboard) { keyboard = !keyboard; if (keyboard) showKeyboard++ }
                     SideButton(Icons.Rounded.Dialpad, if (keysShown) "Hide the keys row" else "Show the keys row", keysShown) { keysShown = !keysShown }
                     SideButton(Icons.Rounded.SportsEsports, if (padShown) "Hide the gamepad" else "Show the gamepad", padShown) { padShown = !padShown }

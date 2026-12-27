@@ -22,6 +22,15 @@ internal object UiIcons {
     val Settings: ImageVector by lazy { lines("Settings", "M10.3 5.5L10.6 3.1L13.4 3.1L13.7 5.5L15.4 6.2L17.3 4.7L19.3 6.7L17.8 8.6L18.5 10.3L20.9 10.6L20.9 13.4L18.5 13.7L17.8 15.4L19.3 17.3L17.3 19.3L15.4 17.8L13.7 18.5L13.4 20.9L10.6 20.9L10.3 18.5L8.6 17.8L6.7 19.3L4.7 17.3L6.2 15.4L5.5 13.7L3.1 13.4L3.1 10.6L5.5 10.3L6.2 8.6L4.7 6.7L6.7 4.7L8.6 6.2z", "M9.3 12a2.7 2.7 0 1 0 5.4 0a2.7 2.7 0 1 0-5.4 0z") }
     /** A new chat: a sheet and a pen, as in other chat apps. */
     val NewChat: ImageVector by lazy { lines("NewChat", "M11 5H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4", "M10 14l.6-3.1 7.1-7.1a1.75 1.75 0 0 1 2.5 2.5L13.1 13.4z") }
+    /** The microphone, open and off. */
+    val Mic: ImageVector by lazy { lines("Mic", "M12 3.5a3 3 0 0 0-3 3V11a3 3 0 0 0 6 0V6.5a3 3 0 0 0-3-3z", "M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v3") }
+    val MicOff: ImageVector by lazy { lines("MicOff", "M15 10V6.5a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 4.6 2.5", "M5.5 11a6.5 6.5 0 0 0 10.6 5M18.5 11a6.5 6.5 0 0 1-.4 2.2M12 17.5v3", "M4 4l16 16") }
+    /** The sound: loud, low and off. */
+    val Volume: ImageVector by lazy { lines("Volume", "M4 9.5v5h3.5l4.5 4v-13l-4.5 4z", "M15.5 9.2a4 4 0 0 1 0 5.6M18 6.7a7.5 7.5 0 0 1 0 10.6") }
+    val VolumeLow: ImageVector by lazy { lines("VolumeLow", "M4 9.5v5h3.5l4.5 4v-13l-4.5 4z", "M15.5 9.2a4 4 0 0 1 0 5.6") }
+    val VolumeOff: ImageVector by lazy { lines("VolumeOff", "M4 9.5v5h3.5l4.5 4v-13l-4.5 4z", "M16 9.7l4.6 4.6M20.6 9.7L16 14.3") }
+    /** Close, end, take away. */
+    val Close: ImageVector by lazy { lines("Close", "M6 6l12 12M18 6L6 18") }
     /** Edit. */
     val Pen: ImageVector by lazy { lines("Pen", "M5 19l1-4.5L16 4.5l3.5 3.5L9.5 18z", "M13.5 7l3.5 3.5") }
     /** One chat. */
