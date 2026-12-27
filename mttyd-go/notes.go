@@ -20,6 +20,7 @@ type noteFacts struct {
 	distro                              string // "Ubuntu 26.04 LTS"
 	tools                               []string
 	androidBuilds, iconOffer, reactions bool
+	adb                                 bool // ADB was set up here: pp can work
 }
 
 // noteFacts reads the facts of this system. A module or a tool can come later: each start of a session reads them.
@@ -41,6 +42,7 @@ func (h *Hub) noteFacts() noteFacts {
 	f.androidBuilds = pathExists(filepath.Join(sdk, "cmdline-tools/latest/bin/sdkmanager"))
 	f.iconOffer = pathExists(filepath.Join(h.configDir, "project-icons"))
 	f.reactions = pathExists(filepath.Join(h.configDir, "reactions"))
+	f.adb = pathExists(filepath.Join(h.home, ".android/adbkey"))
 	return f
 }
 
@@ -94,8 +96,8 @@ func envNotes(f noteFacts, kind, view string) string {
 	if has("adb") {
 		add("- adb sees this phone as emulator-5554. It is not an emulator: \"adb install\" installs on this phone and \"adb shell\" runs on it.")
 	}
-	if has("pp") {
-		add("- To test or drive an Android app, use pp (agentADB) without asking the user: PP_PKG=<app id> pp texts reads the screen as text, pp tap \"label\" waits for a node and taps it, pp wait \"text\" waits for a text, pp shot takes a screenshot; pp alone lists the rest. Send known steps in one call: pp run <<'EOF', then one step per line without pp (tap \"Settings\", wait \"Look\", texts). It stops at the first failure and shows the screen. Never put sleep between steps. Read pp texts before a screenshot. Run pp display hidden first (a second screen, so the user keeps the phone; it works while the phone is locked) and pp display off when you finish. Never rotate the phone.")
+	if f.adb && has("pp") {
+		add("- To test or drive an Android app, use pp (agentADB, built into mtty) without asking the user. Run \"pp --help\" once: it is short. Start with \"pp use <app id>\" and \"pp display hidden --open\" (a second screen: the user keeps the phone, and it works while the phone is locked), end with \"pp display off\". Send known steps in one \"pp run\"; tap and open wait, so never write sleep. Take a pp shot only when the texts are not enough. Never rotate the phone.")
 	}
 	add("")
 	add("How the user sees you")
@@ -122,11 +124,7 @@ func envNotes(f noteFacts, kind, view string) string {
 	if f.androidBuilds {
 		add("- Android builds are set up (JDK 21, the SDK in ~/android-sdk). No Gradle is installed: use the gradlew of the project.")
 	} else {
-		more := "; \"mtty-module install agentadb\" gives pp, to drive Android apps"
-		if has("pp") {
-			more = ""
-		}
-		add("- Large optional installs are modules: \"mtty-module list\". \"mtty-module install android-builds\" sets up Android app builds (several minutes)" + more + ".")
+		add("- Large optional installs are modules: \"mtty-module list\". \"mtty-module install android-builds\" sets up Android app builds (several minutes).")
 	}
 	add("- For a Minecraft server use Paper, and ask the user to accept the Minecraft EULA before you write eula=true.")
 	add("")

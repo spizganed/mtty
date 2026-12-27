@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 BIN=${MTTYD_BIN:-}
 TAR=app/src/main/assets/mttyd.tar
 if [ -z "$BIN" ] && [ -z "${MTTYD_FORCE:-}" ] && [ -s "$TAR" ]; then
-  if [ -z "$(find mttyd-go VERSION mttyd web/src web/gen.mjs web/package-lock.json app/src/main/kotlin/com/spizganed/mtty/ui/kit -newer "$TAR" 2>/dev/null | head -n 1)" ]; then
+  if [ -z "$(find mttyd-go packages/agentADB/pp VERSION mttyd web/src web/gen.mjs web/package-lock.json app/src/main/kotlin/com/spizganed/mtty/ui/kit -newer "$TAR" 2>/dev/null | head -n 1)" ]; then
     echo "pack-mttyd: up to date ($TAR)"
     exit 0
   fi
@@ -35,7 +35,7 @@ cp mttyd/prebuilt/mtty-ptyhost mttyd/mtty-as-user.sh "$W/"
 cp -r mttyd/shell mttyd/modules mttyd/desktop mttyd/help "$W/"
 cp -r web/dist "$W/web"
 # The module scripts also go into the APK assets (a build copy, not tracked: mttyd/modules is the one source).
-mkdir -p app/src/main/assets/modules
+rm -rf app/src/main/assets/modules; mkdir -p app/src/main/assets/modules
 cp mttyd/modules/*.sh app/src/main/assets/modules/
 tar -cf app/src/main/assets/mttyd.tar -C "$W" .
 ls -la app/src/main/assets/mttyd.tar

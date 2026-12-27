@@ -1844,8 +1844,6 @@ func (h *Hub) ssToolModuleInfo(id string) Msg {
 	switch id {
 	case "android-builds":
 		paths = []string{filepath.Join(h.home, "android-sdk"), "/usr/lib/jvm/java-21-openjdk-arm64"}
-	case "agentadb":
-		paths = []string{filepath.Join(h.home, ".local/share/agentADB")}
 	}
 	var bytes uint64
 	for _, p := range paths {
@@ -1885,7 +1883,7 @@ func (h *Hub) ssHandleToolsInfo(c *Client, m Msg) {
 				_ = c.SendJSON(h.ssToolAgentInfo(aid, fresh))
 			}()
 		}
-		for _, id := range []string{"android-builds", "agentadb", "sound"} {
+		for _, id := range []string{"android-builds", "sound"} {
 			mid := id
 			wg.Add(1)
 			go func() {

@@ -103,10 +103,10 @@ func (h *Hub) writeAgentScripts(installed bool) {
 	}
 }
 
-// installCommands puts the commands into dir. mtty-<name>, systemctl and journalctl are links to this binary: it runs the
+// installCommands puts the commands into dir. mtty-<name>, systemctl, journalctl and pp (agentADB) are links to this binary: it runs the
 // command that the link names (runCLI). The folder comes before /usr/bin in PATH.
 func (h *Hub) installCommands(exe, dir string, installed bool) {
-	for _, name := range []string{"mtty-svc", "mtty-screen", "mtty-run", "mtty-api", "mtty-browser", "mtty-help", "mtty-delegate", "mtty-systemctl", "systemctl", "journalctl"} {
+	for _, name := range []string{"mtty-svc", "mtty-screen", "mtty-run", "mtty-api", "mtty-browser", "mtty-help", "mtty-delegate", "mtty-systemctl", "systemctl", "journalctl", "pp"} {
 		link := filepath.Join(dir, name)
 		if to, err := os.Readlink(link); err == nil && to == exe || !mayWrite(link, installed) {
 			continue
@@ -271,7 +271,7 @@ var systemTools = [][4]string{
 	{"/usr/share/zoneinfo/UTC", "tzdata", "tzdata", "tzdata"},
 }
 
-// ensureTools installs the programs that are missing, at most once a day after it worked, and updates agentADB.
+// ensureTools installs the programs that are missing, at most once a day after it worked.
 func (h *Hub) ensureTools(ctx context.Context) {
 	due := func(name string) bool {
 		fi, err := os.Stat(filepath.Join(h.cacheDir, name+".stamp"))
@@ -291,16 +291,10 @@ func (h *Hub) ensureTools(ctx context.Context) {
 			}
 		}
 	}
-	script := "done_() { mkdir -p \"$HOME/.cache/mtty\" && touch \"$HOME/.cache/mtty/$1.stamp\"; }\n"
-	tools, adb := len(packages[0]) > 0 && due("tools"), isDir(filepath.Join(h.home, ".local/share/agentADB/.git")) && due("agentadb")
-	if tools {
-		script += fmt.Sprintf("apt=%q; pac=%q; dnf=%q\n", strings.Join(packages[0], " "), strings.Join(packages[1], " "), strings.Join(packages[2], " ")) + toolsScript
-	}
-	if adb {
-		script += "(cd \"$HOME/.local/share/agentADB\" && timeout 30 git pull -q --ff-only) && done_ agentadb\n"
-	}
-	if tools || adb {
-		h.runSetup(ctx, "tools install", time.Hour, script+"true")
+	if len(packages[0]) > 0 && due("tools") {
+		script := "done_() { mkdir -p \"$HOME/.cache/mtty\" && touch \"$HOME/.cache/mtty/$1.stamp\"; }\n" +
+			fmt.Sprintf("apt=%q; pac=%q; dnf=%q\n", strings.Join(packages[0], " "), strings.Join(packages[1], " "), strings.Join(packages[2], " "))
+		h.runSetup(ctx, "tools install", time.Hour, script+toolsScript+"true")
 	}
 }
 

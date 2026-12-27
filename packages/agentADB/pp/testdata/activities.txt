@@ -1,0 +1,17 @@
+ACTIVITY MANAGER ACTIVITIES (dumpsys activity activities)
+Display #0 (activities from top to bottom):
+  * Task{1 #9813 type=standard A=10412:com.example.chat}
+    topResumedActivity=ActivityRecord{143133258 u0 com.example.chat/.BubbleActivity t9813}
+  * Task{2 #9815 type=standard}
+    topResumedActivity=ActivityRecord{141339403 u0 com.example.assistant/com.example.assistant.MainActivity t9815}
+
+Display #26 (activities from top to bottom):
+    topResumedActivity=ActivityRecord{11 u0 com.example.app.debug/com.example.app.MainActivity t3}
+
+Display #261 (activities from top to bottom):
+    topResumedActivity=ActivityRecord{209680614 u0 com.example.app/com.example.app.MainActivity t9816}
+
+Display #300 (activities from top to bottom):
+
+  ResumedActivity: ActivityRecord{143133258 u0 com.example.chat/.BubbleActivity t9813}
+  mResumedActivity: ActivityRecord{143133258 u0 com.example.chat/.BubbleActivity t9813}

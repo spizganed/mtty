@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/spizganed/agentADB/pp"
 )
 
 // buildVersion is the text of the file VERSION at the root of the repo. go:embed cannot read above the module, so the build
@@ -62,6 +64,10 @@ func runCLI(args []string) (bool, int) {
 	base := filepath.Base(args[0])
 	if name, ok := strings.CutPrefix(base, "mtty-"); ok {
 		return true, runCommand(name, args[1:])
+	}
+	if base == "pp" { // agentADB: a process of its own, with nothing of the daemon
+		pp.Version, pp.Strict = mttydVersion, true
+		return true, pp.Main(args[1:])
 	}
 	if base == "systemctl" || base == "journalctl" {
 		return true, runCommand(base, args[1:])

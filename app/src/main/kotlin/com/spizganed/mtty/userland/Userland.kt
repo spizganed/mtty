@@ -56,11 +56,6 @@ val MODULES = listOf(
         "JDK 21, the Android command line tools, the SDK licenses and an aapt2 that runs on ARM. Build apps with gradlew. No Gradle is installed.",
         700, "root/android-sdk/cmdline-tools/latest/bin/sdkmanager", setOf(Distro.Debian, Distro.Ubuntu),
     ),
-    ModuleDef(
-        "agentadb", "agentADB",
-        "ADB (Android Debug Bridge) is the tool that lets a program press buttons, read the screen and install apps on an Android phone. agentADB lets your agents test Android apps on this phone, on a second hidden screen, while you keep using it.",
-        1, "root/.local/share/agentADB/bin/pp", Distro.entries.toSet(),
-    ),
 )
 
 /** What [Userland.copyHome] copies. */

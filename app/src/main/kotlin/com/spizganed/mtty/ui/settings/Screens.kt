@@ -9,6 +9,7 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Home
@@ -230,7 +231,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Tunnel("Tunnel", UiIcons.Tunnel), Browser("mtty on your PC", UiIcons.Desktop), Desktop("Desktop", UiIcons.Desktop), Tools("Developer tools", UiIcons.Tools),
     Linux("Linux systems", UiIcons.Layers), Permissions("Phone access", UiIcons.Lock), Guide("Setup guide", Icons.Rounded.Checklist),
     ChildLimit("Child process limit", Icons.Rounded.AccountTree), Schedules("Scheduled chats", UiIcons.Clock),
-    Adb("Always-on ADB", Icons.Rounded.Adb), AllAccounts("Accounts", Icons.Rounded.Key), Agent("Agent", UiIcons.Helper),
+    Adb("Always-on ADB", Icons.Rounded.Adb), Pp("agentADB", Icons.Rounded.TouchApp), AllAccounts("Accounts", Icons.Rounded.Key), Agent("Agent", UiIcons.Helper),
     Skills("Skills", Icons.Rounded.AutoAwesome), Skill("Skill", Icons.Rounded.AutoAwesome), ErrorLogs("Errors and logs", UiIcons.Warning), SelfCheck("Check mtty", Icons.Rounded.CheckCircle),
     Mcp("MCP servers", UiIcons.Servers), McpServer("MCP server", UiIcons.Servers), AgentConfig("CLI settings", UiIcons.Settings),
     ChatsHub("Chats and alerts", UiIcons.Chats), FilesHub("Files and backup", UiIcons.Folder), RemoteHub("Servers and remote access", UiIcons.Servers),
@@ -330,8 +331,6 @@ fun SettingsScreen(
     val app = LocalContext.current.applicationContext as App
     val system = app.userland.installed.collectAsState().value
     val lastBackup = remember(page) { app.getSharedPreferences("mtty", Context.MODE_PRIVATE).getLong("lastFullBackup", 0L) }
-    // Only with the agentADB module: ADB is for pp, and the module install opens its page.
-    val adbModule = remember(page) { MODULES.firstOrNull { it.id == "agentadb" }?.let { app.userland.moduleInstalled(it) } == true }
     fun entry(group: SettingsPage, to: SettingsPage, title: String, detail: String, words: String, value: String? = null) =
         SettingsEntry(group, title, detail, to.icon, words, value) { if (page == group) openFrom(group, to) else { forward = true; page = to } }
     val entries = buildList {
@@ -349,8 +348,9 @@ fun SettingsScreen(
         add(entry(SettingsPage.Advanced, SettingsPage.Windows, "Terminal", "Shell, keys and font", "fish bash keyboard"))
         add(entry(SettingsPage.Advanced, SettingsPage.Desktop, "Desktop", "A Linux desktop on this phone", "kde plasma window"))
         add(entry(SettingsPage.Advanced, SettingsPage.Linux, "Linux system", "The system behind the agents", "ubuntu debian fedora arch distro", system?.label?.substringBefore(' ')))
-        add(entry(SettingsPage.Advanced, SettingsPage.Tools, "Developer tools", "Build and test Android apps", "sdk agentadb module"))
-        if (adbModule) add(entry(SettingsPage.Advanced, SettingsPage.Adb, "Always-on ADB", "Agents can install and test apps here", "debug wireless"))
+        add(entry(SettingsPage.Advanced, SettingsPage.Tools, "Developer tools", "Build and test Android apps", "sdk module"))
+        add(entry(SettingsPage.Advanced, SettingsPage.Pp, "agentADB", "Agents test Android apps on a hidden screen", "pp adb tap virtual display app test limits allow"))
+        add(entry(SettingsPage.Advanced, SettingsPage.Adb, "Always-on ADB", "Agents can install and test apps here", "debug wireless agentadb pp"))
         add(entry(SettingsPage.Advanced, SettingsPage.SelfCheck, "Check mtty", "One tap finds what is wrong", "doctor health test repair broken slow problem"))
         add(entry(SettingsPage.Advanced, SettingsPage.ErrorLogs, "Errors and logs", "Something wrong? Look here, or send a report", "crash bug report problem"))
     }
@@ -529,6 +529,7 @@ fun SettingsScreen(
                     }
                 }
                 SettingsPage.Backup -> BackupSettings()
+                SettingsPage.Pp -> PpSettings { openFrom(SettingsPage.Pp, SettingsPage.Adb) }
                 SettingsPage.Adb -> { AdbSettings(); AskAgentRows("Always-on ADB") }
                 SettingsPage.Tunnel -> TunnelSettings()
                 SettingsPage.Browser -> BrowserSettings(mttyd)

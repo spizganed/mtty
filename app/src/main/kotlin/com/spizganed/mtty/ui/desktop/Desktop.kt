@@ -885,12 +885,6 @@ private fun holdKeysym(k: KeyDef): Int? {
     }
 }
 
-/** The icon of a module row ([MODULES]). */
-internal fun moduleIcon(m: ModuleDef) = when (m.id) {
-    "android-builds" -> androidx.compose.material.icons.Icons.Rounded.Android
-    else -> androidx.compose.material.icons.Icons.Rounded.TouchApp
-}
-
 /** The Developer tools page of Settings: the optional modules of [MODULES], each with its install button. */
 @Composable
 fun ToolsSettings() {
@@ -914,7 +908,7 @@ fun ToolsSettings() {
                 row {
                     UiRow(
                         m.label,
-                        icon = moduleIcon(m),
+                        icon = androidx.compose.material.icons.Icons.Rounded.Android,
                         detail = when { busy == m.id -> line; !fits -> "Needs ${m.distros.joinToString(" or ") { it.label }}."; else -> "${m.line} About ${m.sizeMb} MB." },
                         trailing = {
                             when {

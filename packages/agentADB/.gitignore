@@ -1,1 +1,4 @@
 node_modules/
+/pp.exe
+/dist/
+server/build/

@@ -1,6 +1,6 @@
 # agentADB for mtty
 
-Tools that test the mtty app through its mttyd. They live in the agentADB repo next to the generic phone driver `pp` (`../bin/pp`). Nothing here changes the app.
+Tools that test the mtty app through its mttyd. They live next to the generic phone driver `pp` (`../README.md`). Nothing here changes the app.
 
 Set these for mtty: `export PP_PKG=com.spizganed.mtty.dev`, and put `bin` and `mtty/bin` of this repo on PATH.
 

@@ -8,6 +8,8 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 New
 - Settings, Voice: a page of its own for voice mode, with volume, how patient it is, and the models.
+- agentADB (`pp`) is part of mtty: your agents test Android apps on a hidden screen with nothing to install, and it updates with the app. It is written new in Go: a check takes 0.03 s instead of 0.5 s, each step tells the agent what changed on the screen, and many steps go in one call. It needs Always-on ADB (Settings, Advanced).
+- Settings, Advanced, agentADB: agents use only a hidden screen and only the apps of the project, until you allow more. pp tells an agent which hidden screens belong to other agents.
 - Settings, Voice can keep a voice log on the phone, to tune when mtty sends. Off by default, no sound in it.
 - Voice mode says a short "Let me check" when the agent starts to work without a word.
 

@@ -27,10 +27,11 @@
 *   **Multi-Agent ACP Harness & Live Helpers:** Drive Claude Code, Antigravity, Codex, OpenCode, Oh My Pi, pi, Cursor, Grok, Hermes, and DeepSeek natively over ACP/CLI. Spin up cross-harness helpers, watch their steps live, stop them, or message them while they work.
 *   **Highly Customizable UI:** Tailor almost every part of the interface in **Settings → Look** with a live chat preview card—OLED, Dark, Light, or System themes, Soft Black, accent swatches + full color wheel, Sharp/Rounded/Round corners, UI scale (85–115%), Glass Blur, Calm Motion, 7 thinking animations (**Wave**, Sphere, Yarn, Laser, Knot, Cube, Lattice), Simple/Detailed density, compact/full tool steps, plain-word or tool-name labels, optional bottom bar, and 3 chat-switching styles (hold-and-slide menu, swipe title, or face strip over the composer).
 *   **On-Device Voice Mode & Dictation:** Talk to your agents, watch your words appear live (Moonshine v2 Streaming), and hear 48 kHz spoken replies (Doosha, ~82 MB) with barge-in—running 100% on your phone. Ships with one English voice today, with unpinned in-app voice updates so newer models/voices swap right in from Settings.
+*   **Agents That Test Your App (`agentADB`):** Your agent builds an Android app, opens it on a **hidden second screen**, taps through it, reads it and takes pictures, while you keep using the phone. See [below](#agentadb-agents-that-use-the-phone).
 *   **Native Linux Userland (`fastroot`):** Run Ubuntu, Debian, Fedora, or Arch Linux directly on your phone with full terminal access, grouped background servers/services, Tailscale tunnels, Linux Sound routing (auto-muted non-agent apps with an inline unmute bar and built-in loudness limiter), and one-tap KDE Plasma desktop.
 *   **Unified Chat, Connected Drawer & PC Companion:** Starting a new chat stays on the same screen when you send, paired with a finger-driven OLED side menu and a matching browser companion on your PC.
 *   **Quota & Cache Awareness:** Track 5-hour/7-day limits, context window usage, device RAM, daily token/cost breakdowns, and prompt-cache warmth—with automatic warnings before you reopen a cold, high-context chat.
-*   **Raw CLI Auth & Android Integration:** Sign in through each agent's own CLI/TUI (zero account wrappers), reply from anywhere via Android Chat Bubbles, and build/test Android apps on-device with optional JDK/ADB modules.
+*   **Raw CLI Auth & Android Integration:** Sign in through each agent's own CLI/TUI (zero account wrappers), reply from anywhere via Android Chat Bubbles, and build/test Android apps on-device with an optional JDK module.
 
 ---
 
@@ -41,6 +42,21 @@
     *   Grant notification and battery permissions so `mttyd` stays alive with the screen off.
     *   The picked agent installs by itself. Sign in there, or when its first chat asks.
 3.  **Start Coding:** Pick a project folder and agent on the home screen and send your first prompt.
+
+---
+
+## agentADB: agents that use the phone
+
+An agent that writes an Android app cannot see it. It builds, says "done", and you find the broken button. We wanted the agent to find it first, on the real phone, without taking the phone away from you.
+
+`pp`, the command of [agentADB](packages/agentADB/README.md), does that:
+
+*   **A screen of its own.** The app opens on a hidden display. You keep your screen, and it goes on while the phone is locked.
+*   **Text first.** The agent reads the screen as text and taps by label. Each step says what changed, so it needs fewer calls and few pictures.
+*   **It stays in its app.** The phone checks before each tap that the app under test is on top at that very spot. Your chats and your bank app get no tap, and it never answers a permission dialog for you.
+*   **You set the limits.** Settings → Advanced → agentADB: only the hidden screen or yours too, only the apps of the project or any app. The strict ones are the default.
+
+It is part of mtty: nothing to install. **It needs Always-on ADB once** (Settings → Advanced → Always-on ADB): the debug bridge of the phone to itself (`localhost:5555`), with no PC and no cable. After a restart of the phone, turn on Wireless debugging again.
 
 ---
 

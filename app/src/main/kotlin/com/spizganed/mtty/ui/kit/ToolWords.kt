@@ -8,6 +8,8 @@ import com.spizganed.mtty.ui.viewer.DiffText
  */
 
 private const val START = """(?:^|[\n;&|(]\s*|\bsudo\s+|\bxargs\s+)"""
+/** A step of agentADB (`pp`). */
+private val APP_TEST = Regex("""${START}(?:PP_\w+=\S+\s+)*pp\s+(?:run|open|launch|tap|hold|type|key|texts|ui|shot|find|wait|scroll|fling|swipe|display|audit)\b""")
 private val TESTS = Regex("""\b(?:(?:npm|pnpm|yarn|bun|deno)\s+(?:run\s+)?test|pytest|(?:cargo|go|mvn|flutter|dotnet|swift)\s+test|jest|vitest|rspec|phpunit|node\s+--test|gradlew?\b[^\n;&|]*test)""", RegexOption.IGNORE_CASE)
 private val BUILDS = Regex("""\b(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?build|cargo\s+build|go\s+build|gradlew?\b[^\n;&|]*(?:assemble|build)|tsc)\b|${START}make\b""")
 
@@ -74,6 +76,7 @@ internal fun toolPhrase(t: ChatItem.Tool, running: Boolean = toolRunning(t)): St
         "Bash" -> when {
             TESTS.containsMatchIn(command) -> say("Running the tests", "Ran the tests", "Tests failed")
             BUILDS.containsMatchIn(command) -> say("Building", "Ran the build", "Build failed")
+            APP_TEST.containsMatchIn(command) -> say("Testing an app", "Tested an app", "The app test stopped")
             isMonitorTool(t) -> say("Waiting", "Waited", "Wait failed")
             else -> say("Running a command", "Ran a command", "A command failed")
         }
