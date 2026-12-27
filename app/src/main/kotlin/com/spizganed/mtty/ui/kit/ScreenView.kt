@@ -4,13 +4,9 @@ import android.graphics.SurfaceTexture
 import android.view.Surface
 import android.view.TextureView
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -19,33 +15,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import com.spizganed.mtty.daemon.HiddenScreen
 import com.spizganed.mtty.daemon.Mttyd
 import com.spizganed.mtty.platform.ScreenSurfaces
 
 /**
- * A peek at the hidden screen that the agent of this chat tests an app on (agentADB): a pill as the other things that run ([TopPill]).
+ * A peek at the hidden screen that the agent of this chat tests an app on (agentADB): a phone in the [SideDock], under the subagents.
  * A tap shows the screen live and full size; closed, nothing of it runs. It is only to watch: no touch reaches that screen.
  */
 @Composable
-internal fun ScreenPill(mttyd: Mttyd, session: String) {
+internal fun ScreenButton(mttyd: Mttyd, session: String) {
     val screens by mttyd.screens.collectAsState()
     val screen = screens[session]
     var open by remember(session, screen?.id) { mutableStateOf(false) }
-    // The words stay while the pill leaves.
+    // The words stay while the button leaves.
     var shown by remember { mutableStateOf("") }
     if (screen != null) shown = appName(screen.app)
-    val p = uiPaletteOf()
-    AnimatedVisibility(
-        screen != null, enter = fadeIn(UiMotion.fade()) + scaleIn(UiMotion.settle(), 0.8f), exit = fadeOut(UiMotion.fade()) + scaleOut(UiMotion.fade(), 0.8f),
-    ) {
-        TopPill("Watch it live", { open = true }) {
-            UiSpinner(UiTokens.compactMark)
-            Text("Testing $shown", Modifier.widthIn(max = UiTokens.menuTitle), style = UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+    AnimatedVisibility(screen != null, enter = UiMotion.dockIn(), exit = UiMotion.dockOut()) {
+        DockButton("Test screen: $shown", ChatStatus.Working, { open = true }) { Icon(UiIcons.Phone, null, Modifier.size(UiTokens.compactMark), tint = uiPaletteOf().label) }
     }
     if (open && screen != null) LiveViewer("Live: ${appName(screen.app)}", screen.width / screen.height.toFloat(), { LiveScreen(mttyd, session, screen, Modifier.fillMaxSize()) }) { open = false }
 }

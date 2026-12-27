@@ -319,6 +319,9 @@ object UiMotion {
     @Composable
     fun <T> settle(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
         if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 850f)
+    /** A button that joins or leaves the dock of a chat ([SideDock]): the capsule grows and shrinks with it. */
+    @Composable fun dockIn() = androidx.compose.animation.fadeIn(fade()) + androidx.compose.animation.expandVertically(settle())
+    @Composable fun dockOut() = androidx.compose.animation.fadeOut(fade()) + androidx.compose.animation.shrinkVertically(collapse())
     /** A close: shorter than [settle], no overshoot, at full speed from the first frame, so the tap has an answer at once. */
     @Composable
     fun <T> collapse(): androidx.compose.animation.core.FiniteAnimationSpec<T> =

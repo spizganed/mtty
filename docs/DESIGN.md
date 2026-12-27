@@ -45,7 +45,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - New Chat stays with the work: it takes the folder of the chat on screen, and New Chat Here in the menu of a chat takes the folder of that chat. The home shows the chats of the picked folder.
 - A closed chat that opens again opens over the place on screen. The place never changes first.
 - The bottom bar (`UiBottomBar`) is off by default (Settings, Look). The keyboard, Settings, sheets and full screens hide it (`CoversBottomBar`).
-- The end of the bar of a chat: the usage button, then More (three dots). More is a small menu that grows out of its corner, with no title (the bar over it has it): Pin, Rename, Servers, Terminal Here, Summarize into New Chat, Close Chat. A green dot on it says that a server of the chat runs. A subagent has a round button of its own under More, with its mark and its status ring.
+- The end of the bar of a chat: the usage button, then More (three dots). More is a small menu that grows out of its corner, with no title (the bar over it has it): Pin, Rename, Servers, Terminal Here, Summarize into New Chat, Close Chat. A green dot on it says that a server of the chat runs. The dock is under More (`SideDock`).
 - The top of a chat (`UiSessionTop`): menu, title with the project icon and folder (no agent mark), then usage and More.
 - The end of the bar of a terminal: smaller text, larger text, New terminal. The strip of tabs (`TabPill`, each with an x) shows only from two terminals on; with one, Show Chat is in the title menu.
 - The keys under a terminal take two rows at most (`KeysTray`): the first line stays, the other keys are a strip over it that scrolls sideways. A key in the strip acts when the finger lifts. The End pill floats over the terminal only while it is scrolled up.
@@ -56,7 +56,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - The usage sheet has the limits only. Usage Stats is a page behind a row of it (`UsageStatsPage`): the price at API rates, the days by agent, some facts, the hours, and where it went.
 - The message box: the field, then + (`UiAttachButton`), the permission mode as an icon (`UiIcons.Ask`, `Guard`, `Free`: a shield; `Pen`, `Plan`), the model pill, the mic, the voice mode button (while the field is empty), Send. The effort in the model sheet waits for Apply: a change makes the agent read the whole chat again.
 - The icon of a tool call moves while the call runs. The terminal icon of a plain command stays still: the hammer at the end moves already.
-- What runs now shows as a pill under the title bar at the start (`TopPill`): long commands (`RunningPill`) and an app test on a hidden screen (`ScreenPill`). A tap on the app test shows that screen live and full size. It is only to watch: it never opens by itself, no touch reaches it, and closed it draws nothing.
+- What runs now shows as a pill under the title bar at the start (`TopPill`): long commands (`RunningPill`). The subagents, and an app test on a hidden screen (a phone, `ScreenButton`), are in one small capsule under More (`SideDock`), each with a dot for its status, or a number for more than one. A tap shows that screen live and full size. It is only to watch: it never opens by itself, no touch reaches it, and closed it draws nothing.
 - What runs for more than 10 s, a monitor or a scheduled job shows in `RunningPill`, under the title bar at the start, across from the subagents button: a ring (it fills when the end is known), the name, the time. The space over the message box is for the faces of the open chats and the usage limit.
 
 ## Settings
@@ -102,8 +102,8 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 
 ## Subagents
 - The word on screen is "subagent", for a native subagent and for another agent (`mtty-delegate`).
-- Work handed over is a card (`HandOverCard`), never a tool row, and it stays outside a run of steps. It shows both marks, a status ring, the task, and the first line of the answer. A tap opens the work.
-- A subagent that ends or waits is the same card (`HelperCard`, from `HelperEndCard`): its mark, the task, the state and the run time. With its work gone, a tap does nothing.
+- Work handed over looks as any step (`HandOverCard`): the same pill, with the mark of the subagent, the task, the model, and the hammer, check or X of a step at its end. It stays outside a run of steps. A tap opens the work.
+- A subagent that ends or waits is the same pill (`HelperCard`, from `HelperEndCard`) with the run time. With its work gone, a tap does nothing.
 - A mark says the agent; no line writes its name beside it. TalkBack reads the name. A row and the page show the mark, the model and the effort, and only what is known.
 - The page of a subagent has the edges, the button to the newest message and the insets of the chat (`ChatEdges`, `ScrollToNewest`), and a Back button, no side menu. Its messages have Copy and Select Text, no Quote. A subagent whose run is gone has a card that does not open.
 - `@` in the message box lists the installed agents that can run as subagents.

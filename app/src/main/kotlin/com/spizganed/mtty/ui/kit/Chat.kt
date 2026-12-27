@@ -1006,7 +1006,7 @@ internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit)
     }
 }
 
-/** A live view ([ScreenPill]) full screen, as the images of the chat: a tap hides the close button, and nothing else reacts. */
+/** A live view ([ScreenButton]) full screen, as the images of the chat: a tap hides the close button, and nothing else reacts. */
 @Composable
 internal fun LiveViewer(label: String, ratio: Float, content: @Composable () -> Unit, onClose: () -> Unit) {
     var hud by remember { mutableStateOf(true) }

@@ -36,6 +36,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -149,21 +150,28 @@ private fun ToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean,
  */
 @Composable
 private fun ToolState(running: Boolean, error: Boolean, open: Boolean, p: UiTokens.Palette, held: Boolean = false, waiting: Boolean = false) {
+    StepMark(running, error, p, held, waiting)
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, UiMotion.settle(), label = "toolChevron")
+    Icon(Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.toolIcon).graphicsLayer { rotationZ = turn }, tint = p.secondary)
+}
+
+/** The state of a step or a subagent: the hammer or the hourglass while it runs, then the check, the X or, [stopped], a square. */
+@Composable
+internal fun StepMark(running: Boolean, error: Boolean, p: UiTokens.Palette, held: Boolean = false, waiting: Boolean = false, stopped: Boolean = false) {
     val red = MaterialTheme.colorScheme.error
     val spec = UiMotion.fade<Float>()
     var wasRunning by remember { mutableStateOf(running) }
     if (running) wasRunning = true
-    androidx.compose.animation.Crossfade(when { held -> 3; running -> if (waiting) 4 else 0; error -> 2; else -> 1 }, animationSpec = spec, label = "toolState") { st ->
+    androidx.compose.animation.Crossfade(when { held -> 3; running -> if (waiting) 4 else 0; stopped -> 5; error -> 2; else -> 1 }, animationSpec = spec, label = "toolState") { st ->
         when (st) {
             0 -> ToolHammerMark(UiTokens.toolIcon)
             1 -> AnimatedCheckMark(UiTokens.toolIcon, p.green, animate = wasRunning)
             4 -> HourglassMark(UiTokens.toolIcon)
+            5 -> Icon(Icons.Rounded.Stop, "Stopped", Modifier.size(UiTokens.toolIcon), tint = p.secondary)
             3 -> Icon(UiIcons.Ask, "Needs you", Modifier.size(UiTokens.toolIcon), tint = p.accent)
             else -> AnimatedErrorXMark(UiTokens.toolIcon, red, animate = wasRunning)
         }
     }
-    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, UiMotion.settle(), label = "toolChevron")
-    Icon(Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.toolIcon).graphicsLayer { rotationZ = turn }, tint = p.secondary)
 }
 
 /** Text in an inset box, darker than the capsule. */
@@ -539,7 +547,7 @@ internal fun taskTitle(t: ChatItem.Tool) = when (t.name) {
     else -> t.name
 }
 
-/** The look of what runs now, under the title bar at the start ([RunningPill], [ScreenPill]): a mark that moves, then words. */
+/** The look of what runs now, under the title bar at the start ([RunningPill]): a mark that moves, then words. */
 @Composable
 internal fun TopPill(action: String, onClick: () -> Unit, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     val p = uiPaletteOf()

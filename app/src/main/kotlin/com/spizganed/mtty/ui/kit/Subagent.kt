@@ -194,62 +194,34 @@ private const val STOPPED_BY_USER = "Stopped by user"
 
 internal fun helperStatus(e: SubagentEntry) = if (e.stopped) ChatStatus.Idle else if (e.working) ChatStatus.Working else if (e.error) ChatStatus.Failed else ChatStatus.Done
 
-/** The first line of what a helper answered, without the marker line of `mtty-delegate` and markdown signs. */
-internal fun helperAnswer(result: String?): String? = result?.takeIf { !it.startsWith("Async agent launched") }?.lineSequence()?.map { it.trim().trimStart('#', '*', '-', '>', ' ').replace("**", "").replace("`", "") }
-    ?.firstOrNull { it.isNotEmpty() && !it.startsWith("[mtty-delegate:") }
-
 /**
- * Work that the agent handed to a helper, as a card and not a tool row: the mark of the agent, an arrow, the mark of the helper in its
- * status ring, the task, and what it does or answered. A tap opens the work of the helper as a chat ([SubagentScreen]).
+ * Work that the agent handed to a subagent, in the look of any other step: the mark of the subagent, the task, its model, and the state mark
+ * of a step. A tap opens its work as a chat ([SubagentScreen]).
  */
 @Composable
 internal fun HandOverCard(item: ChatItem.Tool) {
-    val helpers = LocalHelpers.current
-    val entry = helpers.byTool[item.id] ?: SubagentEntry(item, subagentWorking(item, emptySet()), item.error)
+    val entry = LocalHelpers.current.byTool[item.id] ?: SubagentEntry(item, subagentWorking(item, emptySet()), item.error)
     val t = entry.tool
-    val status = helperStatus(entry)
     val openHelper = LocalOpenHelper.current
-    HelperCard(
-        from = helpers.from, harness = t.harness, title = subagentTitle(t), status = status,
-        word = if (entry.stopped) "Stopped" else if (status == ChatStatus.Failed) "Failed" else if (status == ChatStatus.Working) "Working" else "Done",
-        line = subagentModelLine(t.model, t.effort), answer = if (entry.working) null else helperAnswer(t.result),
-        onOpen = if (entry.gone) null else ({ openHelper(t) }),
-    )
+    HelperCard(t.harness, subagentTitle(t), helperStatus(entry), subagentModelLine(t.model, t.effort), if (entry.gone) null else ({ openHelper(t) }))
 }
 
-/**
- * The card of a helper: at its start ([HandOverCard], with the mark of the agent that hands over in [from]) and at its end
- * ([HelperEndCard]). [line]: what follows the state [word]. [onOpen] null: there is nothing to open.
- */
+/** The pill of a subagent, at its start ([HandOverCard]) and at its end ([HelperEndCard]). [line]: one fact. [onOpen] null: there is nothing to open. */
 @Composable
-internal fun HelperCard(
-    from: String?, harness: String?, title: String, status: ChatStatus, word: String, line: String, answer: String?, onOpen: (() -> Unit)?,
-) {
+internal fun HelperCard(harness: String?, title: String, status: ChatStatus, line: String, onOpen: (() -> Unit)?) {
     val p = uiPaletteOf()
-    val shape = RoundedCornerShape(UiTokens.groupRadius)
     val who = harness?.let(::harnessLabel) ?: "Subagent"
     Row(
-        Modifier.then(if (onOpen != null) Modifier.pressScale(UiMotion.PRESS_CARD) else Modifier).fillMaxWidth(LocalCardWidth.current).clip(shape).background(p.group).border(1.dp, p.edge, shape)
+        Modifier.then(if (onOpen != null) Modifier.pressScale(UiMotion.PRESS_CARD) else Modifier).clip(Corners.pill).background(p.label.copy(alpha = 0.08f))
             .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open $who", onClick = onOpen) else Modifier.semantics(mergeDescendants = true) {})
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .heightIn(min = UiTokens.capsuleMin).padding(horizontal = UiTokens.margin, vertical = Space.sm),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            from?.let {
-                SubagentMark(it, p.secondary, 18.dp)
-                Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.size(14.dp), tint = p.secondary)
-            }
-            StatusRing(status, 34.dp) { SubagentMark(harness, p.label, 18.dp) }
-        }
-        Column(Modifier.weight(1f)) {
-            Text(title.ifBlank { "Subagent" }, style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row {
-                UiSwapText(word, UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), statusColor(status))
-                if (line.isNotEmpty()) Text(" · $line", style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            answer?.let { Text(it, Modifier.padding(top = 2.dp), style = UiTokens.footnote, color = p.label.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
-        }
-        if (onOpen != null) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp), tint = p.secondary)
+        SubagentMark(harness, p.label, UiTokens.toolIcon)
+        Text(title.ifBlank { "Subagent" }, Modifier.weight(1f, fill = false), style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (line.isNotEmpty()) Text(line, style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        StepMark(status == ChatStatus.Working, status == ChatStatus.Failed, p, held = status == ChatStatus.NeedsYou, stopped = status == ChatStatus.Idle)
+        if (onOpen != null) Icon(Icons.Rounded.ChevronRight, null, Modifier.size(UiTokens.toolIcon), tint = p.secondary)
     }
 }
 
