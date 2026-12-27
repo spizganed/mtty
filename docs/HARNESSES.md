@@ -37,10 +37,10 @@ The `caps` behind the cells are in `apCapsFor`.
 | Retry beside working spinner | Chat only | No | No | Chat only | No | No | No | No |
 | Done alert and unread mark | `Stop` hook (chat only and terminal) | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only, terminal OSC notify | Chat only |
 | Preview and Continue with another agent | Yes | Yes | Yes (database) | Yes | Yes (database) | Yes (transcript) | Yes (ACP list / transcript) | Yes (ACP list / transcript) |
-| Show Steps (subagents) | Yes (`subagents/`) | Yes (`spawn_agent` rollout) | Yes (child chat) | Yes (`<chat>/<agent>.jsonl`) | Yes (`state.db`) | Yes (`brain/`) | No | No |
+| Show Steps (subagents) | Yes (`subagents/`) | Yes (`spawn_agent` rollout) | Yes (chat only: `subagents/` of the bridge; terminal: child chat) | Yes (`<chat>/<agent>.jsonl`) | Yes (`state.db`) | Yes (`brain/`) | No | No |
 | Helper card shows the agent mark; an end card for delegates | Yes | Yes | Yes | Yes | Yes | Yes | No | No |
-| Real model and effort on a native subagent | Yes (`helperfacts.go`) | No | No | No | No | No | No | No |
-| End card for a native subagent | Yes (its task notice) | No | No | No | No | No | No | No |
+| Real model and effort on a native subagent | Yes (`helperfacts.go`) | No | Chat only (`helperfacts.go`) | No | No | No | No | No |
+| End card for a native subagent | Yes (its task notice) | No | Chat only (`acp_opencode.go`) | No | No | No | No | No |
 | Cross-harness delegates | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | No | No |
 | `@Agent` in a message hands work over | Yes (notes) | Yes (notes) | Yes (notes) | Yes (notes) | Yes (notes) | Yes (notes) | Chat only (`delegate` tool) | Chat only (`delegate` tool) |
 | Open a closed chat again | Both modes | Both modes (`codex resume`, ACP) | Both modes (`opencode --session`, ACP) | Both modes (`-c`) | Both modes (`hermes chat -r`, ACP) | Both modes (`agy --conversation`, ACP) | Chat only (ACP) | Chat only (ACP) |
@@ -65,6 +65,7 @@ Images: see Attachments in `docs/PROTOCOL-CHAT.md`. A done alert comes from the 
 **Codex** (`codex`): runs as a plain terminal (`codex`) or chat only through `@agentclientprotocol/codex-acp` in the ACP bridge (`acpPresets`). Sets `INITIAL_AGENT_MODE=agent-full-access` because bubblewrap cannot run under fastroot, and `CODEX_PATH` to the Codex of Settings, Agents (`codex-acp` runs `codex app-server`). mttyd installs `codex-acp` when it is missing.
 
 **OpenCode** (`opencode`): runs as a plain terminal (`opencode`) or chat only through `opencode acp` in the ACP bridge (`acpPresets`).
+- Subagents (`acp_opencode.go`): the updates of a subagent come in the session of the parent with `_meta["opencode/child-session"]`. The bridge writes them to `<chat>/subagents/agent-<id>.jsonl`, as Claude Code does, and keeps them out of the parent. ACP sends no end of a background subagent, and none of its steps after the turn of the parent. The bridge reads those in `opencode.db` every 3 s while one works. With no answer there, a turn that the parent starts by itself ends the subagent. A Stop, `/new` and the end of the bridge end it as stopped.
 
 **Grok** (`grok`, `@xai-official/grok`): runs as a plain terminal (`grok`) or chat only via `grok agent stdio` in the ACP bridge. Runs shell commands through bridge `terminal/create` calls.
 

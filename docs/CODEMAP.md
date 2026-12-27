@@ -107,6 +107,7 @@ Chat:
 - `bridges.go`: `mttyd acp-bridge` (`acpPresets`) and `mttyd pi-bridge`.
 - `acp_terminals.go`: the commands that an ACP agent runs through the bridge (`terminal/*`, Grok).
 - `acp_agy.go`: the tools of Antigravity, and its subagents, background tasks and timers that outlive a turn.
+- `acp_opencode.go`: the subagents of OpenCode over ACP: their transcripts and their end.
 - `acp_lists.go`: the chats of Cursor, Grok and DeepSeek from outside mtty (`session/list`, `acp-sessions.json`).
 
 Agents, history, settings:

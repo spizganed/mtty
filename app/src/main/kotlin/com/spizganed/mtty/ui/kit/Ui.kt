@@ -173,6 +173,8 @@ object UiTokens {
     /** Apple, HIG Accessibility: a hit region is at least 44 x 44 pt. */
     val hit: Dp = 44.dp
     /** Voice mode: its two-way wave, compact height for landscape/bubbles, 48 dp actions, and live words alpha. */
+    /** The dock of a chat stands under the middle of More. */
+    val dockEdge = 18.dp
     val voiceWave = 116.dp
     val voiceWaveCompact = 76.dp
     val voiceButton = 48.dp

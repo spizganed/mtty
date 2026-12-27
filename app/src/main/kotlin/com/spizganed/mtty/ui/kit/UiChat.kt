@@ -65,7 +65,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
@@ -340,13 +339,13 @@ internal fun UiChat(
         if (fresh == null) Column(Modifier.align(Alignment.TopStart).padding(top = topBar, start = UiTokens.margin), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
             RunningPill(shells, { shellsOpen = true })
         }
-        if (fresh == null) SideDock(Modifier.align(Alignment.TopEnd).padding(top = topBar, end = UiTokens.margin)) {
+        if (fresh == null) SideDock(Modifier.align(Alignment.TopEnd).padding(top = topBar, end = UiTokens.dockEdge)) {
             AnimatedVisibility(subagents.isNotEmpty(), enter = UiMotion.dockIn(), exit = UiMotion.dockOut()) {
                 val first = subagents.firstOrNull() ?: return@AnimatedVisibility
                 DockButton(
                     if (workingSubagents > 0) "Subagents: $workingSubagents working" else "Subagents: ${subagents.size} done", helperStatus(first), openHelpers,
                     count = (if (workingSubagents > 0) workingSubagents else subagents.size).takeIf { subagents.size > 1 },
-                ) { SubagentMark(first.tool.harness, p.label, UiTokens.compactMark) }
+                ) { SubagentMark(first.tool.harness, p.secondary, UiTokens.toolIcon) }
             }
             ScreenButton(mttyd, name)
         }
@@ -658,27 +657,25 @@ private object VoiceFirst {
     private const val WAIT_MS = 60_000L
 }
 
-/** What works for this chat beside it (its subagents, the screen it tests on): one small capsule under More, gone when it is empty. */
+/**
+ * What works for this chat beside it (its subagents, the screen it tests on), under More and in line with it. It floats over the chat, so it is
+ * of the same glass as the message box. Gone when it is empty.
+ */
 @Composable
 internal fun SideDock(modifier: Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    val p = uiPaletteOf()
-    Column(modifier.clip(Corners.pill).background(p.menu).drawWithContent {
-        drawContent()
-        val w = UiTokens.sheetBorderWidth.toPx()
-        // No line round nothing: an empty dock has no height.
-        if (size.height > w * 2) drawRoundRect(p.edge, androidx.compose.ui.geometry.Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(size.width - w, size.height - w), androidx.compose.ui.geometry.CornerRadius(size.width / 2), style = androidx.compose.ui.graphics.drawscope.Stroke(w))
-    }, content = content)
+    var empty by remember { mutableStateOf(true) }
+    Column(modifier.onSizeChanged { empty = it.height == 0 }.then(if (empty) Modifier else Modifier.glass(Corners.pill)), content = content)
 }
 
 /** One thing in the [SideDock]: its mark, and its status as a dot, or as a number when there are more. */
 @Composable
 internal fun DockButton(label: String, status: ChatStatus, onClick: () -> Unit, count: Int? = null, mark: @Composable () -> Unit) {
     val p = uiPaletteOf()
-    Box(Modifier.pressScale().size(UiTokens.composerButton, UiTokens.hit).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+    Box(Modifier.pressScale().size(UiTokens.composerButton).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         mark()
-        val at = Modifier.align(Alignment.Center).offset(10.dp, 10.dp)
+        val at = Modifier.align(Alignment.Center).offset(8.dp, 8.dp)
         val ink = if (status == ChatStatus.Working) p.accent else statusColor(status)
-        if (count != null) Text("$count", at.clip(Corners.pill).background(p.menu).padding(horizontal = 2.dp), style = UiTokens.caption1.copy(fontWeight = FontWeight.SemiBold), color = ink)
-        else Box(at.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(p.menu).padding(2.dp).clip(androidx.compose.foundation.shape.CircleShape).background(ink))
+        if (count != null) Text("$count", at.clip(Corners.pill).background(p.group).padding(horizontal = 2.dp), style = UiTokens.caption1.copy(fontWeight = FontWeight.SemiBold), color = ink)
+        else Box(at.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(p.group).padding(2.dp).clip(androidx.compose.foundation.shape.CircleShape).background(ink))
     }
 }

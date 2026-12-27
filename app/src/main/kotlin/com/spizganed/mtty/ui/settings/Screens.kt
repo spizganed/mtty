@@ -138,9 +138,9 @@ enum class Screen(val depth: Int) { Glass(1), Main(2), Viewer(3), About(4), Keys
 
 /** A screen: black, inside the safe area, with the bar on top and the content below. */
 @Composable
-internal fun ScreenFrame(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null, icon: ImageVector? = null, menu: (() -> Unit)? = null, copy: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+internal fun ScreenFrame(title: String, onBack: () -> Unit, action: (@Composable () -> Unit)? = null, icon: ImageVector? = null, menu: (() -> Unit)? = null, copy: Boolean = true, fade: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     // Glass: a large title under a bar with a back arrow ([onBack]), or the menu button on a top page of the home.
-    UiFrame(title, copy = copy, actions = action?.let { a -> { a() } }, menu = menu, onBack = onBack) { content() }
+    UiFrame(title, copy = copy, actions = action?.let { a -> { a() } }, menu = menu, onBack = onBack, fade = fade) { content() }
 }
 
 @Composable
@@ -354,8 +354,9 @@ fun SettingsScreen(
         add(entry(SettingsPage.Advanced, SettingsPage.SelfCheck, "Check mtty", "One tap finds what is wrong", "doctor health test repair broken slow problem"))
         add(entry(SettingsPage.Advanced, SettingsPage.ErrorLogs, "Errors and logs", "Something wrong? Look here, or send a report", "crash bug report problem"))
     }
-    // Two settings that sit on the Chats and alerts page itself ([ChatSafetyRows]): the search finds them.
-    val safety = listOf("Protect other folders" to "guard safety delete protect sandbox project", "File checkpoints" to "undo rewind restore files git", "Pause after many steps" to "limit stop turn tool calls").map { (title, words) ->
+    // Settings that sit on the Chats and alerts page itself ([ChatSafetyRows], [AgentExtraRows]): the search finds them.
+    val safety = listOf("Protect other folders" to "guard safety delete protect sandbox project", "File checkpoints" to "undo rewind restore files git", "Pause after many steps" to "limit stop turn tool calls",
+        "Quick reactions" to "emoji react short", "Linux sound" to "audio play music", "Agents offer project icons" to "logo picture").map { (title, words) ->
         SettingsEntry(SettingsPage.ChatsHub, title, "In Chats and alerts", SettingsPage.ChatsHub.icon, words) { forward = true; page = SettingsPage.ChatsHub }
     }
     val entryRows: @Composable (SettingsPage) -> Unit = { g ->
@@ -393,8 +394,9 @@ fun SettingsScreen(
         SettingsPage.AgentConfig -> "${agents.firstOrNull { it.id == agentId }?.name ?: "Agent"} Settings"
         else -> shown?.title ?: "Settings"
     }, { if (shown != null) back() else onBack() }, icon = shown?.icon ?: UiIcons.Settings, menu = onMenu.takeIf { shown == null },
-        copy = shown != SettingsPage.Skill && shown != SettingsPage.McpServer) { // a skill or server name stays as it is written
-        Column(Modifier.padding(horizontal = UiTokens.margin).scrollFaded(if (shown == null) listScroll else pageScrolls.getOrPut(shown) { androidx.compose.foundation.ScrollState(0) }).padding(bottom = Space.xxl)) {
+        copy = shown != SettingsPage.Skill && shown != SettingsPage.McpServer, fade = shown != SettingsPage.Appearance) { // a skill or server name stays as it is written
+        if (shown == SettingsPage.Appearance) LookPage(mttyd, pageScrolls.getOrPut(shown) { androidx.compose.foundation.ScrollState(0) })
+        else Column(Modifier.padding(horizontal = UiTokens.margin).scrollFaded(if (shown == null) listScroll else pageScrolls.getOrPut(shown) { androidx.compose.foundation.ScrollState(0) }).padding(bottom = Space.xxl)) {
             when (shown) {
                 null -> {
                     UiSearchField(query, { query = it }, Modifier.padding(top = 8.dp, bottom = UiTokens.gap), placeholder = "Search settings")
@@ -425,7 +427,7 @@ fun SettingsScreen(
                 }
                 SettingsPage.ChatsHub, SettingsPage.RemoteHub -> {
                     entryRows(shown)
-                    if (shown == SettingsPage.RemoteHub) AskAgentRows("Tailscale", "SSH in both ways") else ChatSafetyRows(mttyd)
+                    if (shown == SettingsPage.RemoteHub) AskAgentRows("Tailscale", "SSH in both ways") else { ChatSafetyRows(mttyd); AgentExtraRows() }
                 }
                 SettingsPage.FilesHub -> {
                     entryRows(shown)
@@ -439,9 +441,7 @@ fun SettingsScreen(
                 }
                 SettingsPage.Advanced -> advancedRows()
                 SettingsPage.Space -> StorageSpace(mttyd)
-                SettingsPage.Appearance -> {
-                    AppearancePanel()
-                }
+                SettingsPage.Appearance -> Unit // LookPage has its own scroll
                 SettingsPage.Voice -> VoiceSettings()
                 SettingsPage.AllAccounts -> {
                     // Every login in one place. A section shows only when its tool is installed.
@@ -528,7 +528,6 @@ fun SettingsScreen(
                         ModelsGroup(harness, m, hidden[harness].orEmpty(), harness in open, { open = if (harness in open) open - harness else open + harness }) { onToggle(harness, it) }
                     }
                 }
-                // The new page is in the debug build only, until it restored a real backup (local/plans/BACKUP.md).
                 SettingsPage.Backup -> PhoneBackupPage { openFrom(SettingsPage.Backup, SettingsPage.OldBackup) }
                 SettingsPage.OldBackup -> BackupSettings()
                 SettingsPage.Pp -> PpSettings { openFrom(SettingsPage.Pp, SettingsPage.Adb) }

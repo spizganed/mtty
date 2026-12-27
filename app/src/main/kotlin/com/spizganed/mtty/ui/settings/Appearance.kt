@@ -46,6 +46,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -160,11 +162,26 @@ internal fun TermFontList() {
 }
 
 /**
- * Settings, Look: the look (theme, UI scale, effort style, blur) and the chat (text, font, tool steps, quick reactions, the microphone button, chat only).
- * The terminal font is on the Terminal page.
+ * Settings, Look. A real chat with made-up messages ([LookPreview]) stays in place, and the settings scroll beside it: under it, or next to it
+ * in landscape. What changes most of the chat comes first, then the colours, the text, the parts of a chat, the motion and the ways around the app.
  */
 @Composable
-fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
+internal fun LookPage(mttyd: Mttyd, scroll: androidx.compose.foundation.ScrollState) = androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    val tall = maxHeight
+    if (maxWidth > maxHeight) Row(Modifier.fillMaxSize().padding(horizontal = UiTokens.margin), horizontalArrangement = Arrangement.spacedBy(UiTokens.margin)) {
+        LookPreview(mttyd, Modifier.weight(1f).fillMaxHeight().padding(vertical = UiTokens.gap))
+        Column(Modifier.weight(1f).scrollFaded(scroll).padding(bottom = Space.xxl)) { LookRows() }
+    } else Column(Modifier.fillMaxSize().padding(horizontal = UiTokens.margin)) {
+        LookPreview(mttyd, Modifier.fillMaxWidth().height(tall * PREVIEW_SHARE).padding(bottom = UiTokens.gap))
+        Column(Modifier.weight(1f).scrollFaded(scroll).padding(bottom = Space.xxl)) { LookRows() }
+    }
+}
+
+/** The part of a portrait page that the preview takes. */
+private const val PREVIEW_SHARE = 0.42f
+
+@Composable
+private fun LookRows() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
     var blur by remember { mutableStateOf(prefs.getBoolean("glass_blur", true)) }
@@ -174,15 +191,14 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
         SpinnerStyle.entries.firstOrNull { it.name == saved }?.let { activeSpinnerStyle.value = it }
         activeSpinnerStyle
     }
-    AppearancePreview(fold, spinner)
-    UiGroup(footer = "Simple shows results. Detailed shows every step, the thinking and the effort. You can still change each one below.") {
+    UiGroup(footer = "Simple shows results. Detailed shows every step, the thinking and the effort.") {
         row {
             UiChoiceRow("How much to show", Icons.Rounded.Tune, DetailLevel.entries.map { it.label }, AppTheme.detail.label) { l ->
                 DetailLevel.entries.firstOrNull { it.label == l }?.let { AppTheme.pickDetail(it); fold = it == DetailLevel.Simple }
             }
         }
     }
-    UiGroup(header = "Look") {
+    UiGroup(header = "Colors") {
         row {
             val modes = ThemeMode.entries
             UiChoiceRow("Theme", Icons.Rounded.Contrast, modes.map { it.label }, AppTheme.mode.label, detail = "System follows the dark mode of the phone.") { l -> modes.firstOrNull { it.label == l }?.let(AppTheme::pickMode) }
@@ -192,42 +208,16 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
         } }
         row { AccentRow() }
         row { UiChoiceRow("Corners", Icons.Rounded.RoundedCorner, CornerStyle.entries.map { it.label }, AppTheme.corners.label) { l -> CornerStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickCorners) } }
+        row { UiToggleRow("Glass blur", "Off gives a flat translucent fill: faster, less heat.", blur, icon = Icons.Rounded.BlurOn) { blur = it; prefs.edit().putBoolean("glass_blur", it).apply() } }
+    }
+    UiGroup(header = "Text") {
+        row { UiChoiceRow("Chat text", Icons.Rounded.FormatSize, ChatText.entries.map { it.label }, AppTheme.chatText.label) { l -> ChatText.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatText) } }
+        row { UiChoiceRow("Chat font", Icons.Rounded.FontDownload, ChatStyle.entries.map { it.label }, AppTheme.chatStyle.label) { l -> ChatStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatStyle) } }
         row {
             UiChoiceRow("UI scale", Icons.Rounded.ZoomIn, UiScale.entries.map { it.label }, AppTheme.uiScale.label, detail = "The size of every screen.") { l -> UiScale.entries.firstOrNull { it.label == l }?.let(AppTheme::pickUiScale) }
         }
-        row {
-            UiChoiceRow("Effort style", Icons.Rounded.SignalCellularAlt, EffortStyle.entries.map { it.label }, AppTheme.effortStyle.label, detail = "How the model pill shows the effort: a word, bars, or nothing.") { l ->
-                EffortStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickEffortStyle)
-            }
-        }
-        row { UiToggleRow("Glass blur", "Off gives a flat translucent fill: faster, less heat.", blur, icon = Icons.Rounded.BlurOn) { blur = it; prefs.edit().putBoolean("glass_blur", it).apply() } }
-        row { UiToggleRow("Calm motion", "No slides, no loops: things change in place.", AppTheme.calm, icon = Icons.Rounded.SelfImprovement, onChange = AppTheme::pickCalm) }
-        row {
-            UiToggleRow("Bottom bar", "Chat, Chats, Servers and Settings at the thumb.", AppTheme.bottomBar.value, icon = Icons.Rounded.CallToAction) {
-                AppTheme.bottomBar.value = it
-                prefs.edit().putBoolean("bottom_bar", it).apply()
-            }
-        }
-        row {
-            var desk by remember { mutableStateOf(prefs.getBoolean(TABBAR_DESKTOP, false)) }
-            UiToggleRow("Desktop in the menu", null, desk, icon = UiIcons.Desktop) {
-                desk = it; prefs.edit().putBoolean(TABBAR_DESKTOP, it).apply()
-            }
-        }
     }
-    UiGroup(header = "Change chats") {
-        @Composable
-        fun way(key: String, title: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-            var on by remember { mutableStateOf(SwitchWays.on(prefs, key)) }
-            UiToggleRow(title, detail, on, icon = icon) { on = it; prefs.edit().putBoolean(key, it).apply() }
-        }
-        row { way(SwitchWays.HOLD, "Hold the menu button", "Hold it, slide to a chat, let go.", Icons.Rounded.TouchApp) }
-        row { way(SwitchWays.TITLE, "Swipe the title", "Left or right goes to the next chat.", Icons.Rounded.Swipe) }
-        row { way(SwitchWays.STRIP, "Chats over the message box", "A face for each open chat. One tap.", UiIcons.Chats) }
-    }
-    UiGroup(header = "Chat", footer = "Compact steps show a run of steps as one line. A tap opens it.") {
-        row { UiChoiceRow("Chat text", Icons.Rounded.FormatSize, ChatText.entries.map { it.label }, AppTheme.chatText.label) { l -> ChatText.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatText) } }
-        row { UiChoiceRow("Chat font", Icons.Rounded.FontDownload, ChatStyle.entries.map { it.label }, AppTheme.chatStyle.label) { l -> ChatStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatStyle) } }
+    UiGroup(header = "Chat") {
         row { UiChoiceRow("Replies", UiIcons.Chat, ReplyStyle.entries.map { it.label }, AppTheme.replyStyle.label) { l -> ReplyStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickReplyStyle) } }
         row { UiChoiceRow("Steps", Icons.Rounded.Reorder, ToolSteps.entries.map { it.label }, AppTheme.toolSteps.label) { l -> ToolSteps.entries.firstOrNull { it.label == l }?.let(AppTheme::pickToolSteps) } }
         row { UiChoiceRow("Step names", Icons.Rounded.TextFields, StepWords.entries.map { it.label }, AppTheme.stepWords.label, detail = "\"Edited 2 files\" or \"2 steps, Edit\".") { l -> StepWords.entries.firstOrNull { it.label == l }?.let(AppTheme::pickStepWords) } }
@@ -236,6 +226,13 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
                 fold = it; prefs.edit().putBoolean(COLLAPSE_THINKING, it).apply()
             }
         }
+        row {
+            UiChoiceRow("Effort style", Icons.Rounded.SignalCellularAlt, EffortStyle.entries.map { it.label }, AppTheme.effortStyle.label, detail = "How the model pill shows the effort: a word, bars, or nothing.") { l ->
+                EffortStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickEffortStyle)
+            }
+        }
+    }
+    UiGroup(header = "Motion") {
         row {
             UiChoiceRow(
                 "Thinking animation", Icons.Rounded.MotionPhotosOn,
@@ -248,6 +245,37 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
                 }
             }
         }
+        row { UiToggleRow("Calm motion", "No slides, no loops: things change in place.", AppTheme.calm, icon = Icons.Rounded.SelfImprovement, onChange = AppTheme::pickCalm) }
+    }
+    UiGroup(header = "Getting around") {
+        @Composable
+        fun way(key: String, title: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+            var on by remember { mutableStateOf(SwitchWays.on(prefs, key)) }
+            UiToggleRow(title, detail, on, icon = icon) { on = it; prefs.edit().putBoolean(key, it).apply() }
+        }
+        row {
+            UiToggleRow("Bottom bar", "Chat, Chats, Servers and Settings at the thumb.", AppTheme.bottomBar.value, icon = Icons.Rounded.CallToAction) {
+                AppTheme.bottomBar.value = it
+                prefs.edit().putBoolean("bottom_bar", it).apply()
+            }
+        }
+        row {
+            var desk by remember { mutableStateOf(prefs.getBoolean(TABBAR_DESKTOP, false)) }
+            UiToggleRow("Desktop in the menu", null, desk, icon = UiIcons.Desktop) {
+                desk = it; prefs.edit().putBoolean(TABBAR_DESKTOP, it).apply()
+            }
+        }
+        row { way(SwitchWays.HOLD, "Hold the menu button", "Hold it, slide to a chat, let go.", Icons.Rounded.TouchApp) }
+        row { way(SwitchWays.TITLE, "Swipe the title", "Left or right goes to the next chat.", Icons.Rounded.Swipe) }
+        row { way(SwitchWays.STRIP, "Chats over the message box", "A face for each open chat. One tap.", UiIcons.Chats) }
+    }
+}
+
+/** What agents may add to a chat: on the Chats and alerts page. */
+@Composable
+internal fun AgentExtraRows() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    UiGroup(header = "Extras") {
         row {
             val userland = (context.applicationContext as App).userland
             var react by remember { mutableStateOf(userland.quickReactions) }
@@ -268,7 +296,6 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
             var offer by remember { mutableStateOf(userland.projectIconOffer) }
             UiToggleRow("Agents offer project icons", "Agents offer once to make an icon when a project has none.", offer, icon = Icons.Rounded.Image) { offer = it; userland.projectIconOffer = it }
         }
-        chatRows()
     }
 }
 
@@ -320,163 +347,45 @@ private fun AccentDot(name: String, fill: androidx.compose.ui.graphics.Brush, on
     ) { Box(Modifier.size(32.dp).border(2.dp, ring, androidx.compose.foundation.shape.CircleShape).padding(Space.xs).clip(androidx.compose.foundation.shape.CircleShape).background(fill)) }
 }
 
-/** Live chat preview reflecting every Appearance setting (theme, text size, font, tool steps, collapse thinking, effort style, and marks). */
+/**
+ * The chat of the app itself ([UiChatRows]) with made-up messages, so it can never look other than a chat. It plays one turn when the page opens,
+ * then the agent stays at work: the thinking animation shows as long as the page is open.
+ */
 @Composable
-private fun AppearancePreview(collapseThinking: Boolean, spinner: SpinnerStyle) {
+private fun LookPreview(mttyd: Mttyd, modifier: Modifier) {
     val p = uiPaletteOf()
-    val cardBorder = p.edge
-    val cardShape = androidx.compose.foundation.shape.RoundedCornerShape(UiTokens.groupRadius)
-    val pillShape = Corners.pill
-    val chatFont = if (AppTheme.chatStyle == ChatStyle.Terminal) androidx.compose.ui.text.font.FontFamily.Monospace
-        else androidx.compose.ui.text.font.FontFamily.Default
-    val textScale = AppTheme.chatText.scale
-    var replay by remember { mutableStateOf(0) }
-    UiGroup(header = "Preview") {
-        row {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.gap),
-                verticalArrangement = Arrangement.spacedBy(Space.sm),
-            ) {
-                // User bubble
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Text(
-                        "run the build and check tests",
-                        Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
-                            .background(p.bubble)
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        style = UiTokens.body.copy(fontFamily = chatFont, fontSize = UiTokens.body.fontSize * textScale),
-                        color = p.label,
-                    )
-                }
-                // Thinking row (reflects Collapse thinking + Thinking animation)
-                if (collapseThinking) {
-                    Row(
-                        Modifier.clip(pillShape).background(p.label.copy(alpha = 0.08f))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        WorkingMark(16.dp, style = spinner)
-                        ShimmerText("Thinking", UiTokens.footnote, p.secondary)
-                    }
-                } else {
-                    Column(
-                        Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                            .background(p.label.copy(alpha = 0.06f)).padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            WorkingMark(16.dp, style = spinner)
-                            ShimmerText("Thinking", UiTokens.caption1, p.secondary)
-                        }
-                        Text(
-                            "Checking gradle config and running the unit suite.",
-                            style = UiTokens.footnote.copy(fontFamily = chatFont),
-                            color = p.secondary,
-                        )
-                    }
-                }
-                // Tool steps (reflects Compact vs Expanded + animated Hammer / Check / Error X)
-                if (AppTheme.toolSteps == ToolSteps.Compact) {
-                    Row(
-                        Modifier.clip(pillShape).background(p.label.copy(alpha = 0.08f))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val plain = AppTheme.stepWords == StepWords.Plain
-                        UiSwapText(if (plain) "Ran the tests" else "3 steps", UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), p.label)
-                        UiSwapText(if (plain) "read TaskClock.kt" else "Bash ×2, Read", UiTokens.footnote, p.secondary)
-                        ToolHammerMark(15.dp)
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        androidx.compose.runtime.key(replay) {
-                            PreviewToolRow("Read", "TaskClock.kt", p, cardShape) { AnimatedCheckMark(15.dp, p.green) }
-                            PreviewToolRow("Bash", "gradlew test", p, cardShape) { ToolHammerMark(15.dp) }
-                            PreviewToolRow("Bash", "old-script.sh", p, cardShape) { AnimatedErrorXMark(15.dp, MaterialTheme.colorScheme.error) }
-                        }
-                    }
-                }
-                // Assistant message + compact timer pill
-                Text(
-                    "Build succeeded. Timer pill now shows 20/30s.",
-                    if (AppTheme.replyStyle == ReplyStyle.Bubble) Modifier.clip(Corners.large).background(p.label.copy(alpha = 0.10f)).padding(horizontal = 12.dp, vertical = 7.dp) else Modifier,
-                    style = UiTokens.body.copy(fontFamily = chatFont, fontSize = UiTokens.body.fontSize * textScale),
-                    color = p.label,
-                )
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        Modifier.clip(pillShape).background(p.group).border(1.dp, cardBorder, pillShape)
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(UiIcons.Terminal, null, Modifier.size(13.dp), tint = p.label)
-                        Text("Bash", style = UiTokens.caption1, color = p.label)
-                        Text("20/30s", style = UiTokens.caption1.copy(fontFeatureSettings = "tnum"), color = p.secondary)
-                    }
-                    Row(
-                        Modifier.clip(pillShape).background(p.group).border(1.dp, cardBorder, pillShape)
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text("Helium", style = UiTokens.caption1, color = p.label)
-                        Text(
-                            when (AppTheme.effortStyle) { EffortStyle.Tag -> "Medium"; EffortStyle.Bars -> "▂▄▆"; EffortStyle.Hidden -> "" },
-                            style = UiTokens.caption1,
-                            color = p.accent,
-                        )
-                    }
-                    Spacer(Modifier.weight(1f))
-                    DownloadArrowMark(16.dp, p.accent)
-                    CircleSpinner3D(16.dp)
-                }
-                // Compact animated marks strip with Replay
-                Row(
-                    Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                        .background(p.label.copy(alpha = 0.05f))
-                        .clickable { replay++ }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    androidx.compose.runtime.key(replay) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            WorkingMark(16.dp, style = spinner)
-                            ToolHammerMark(16.dp)
-                            AnimatedCheckMark(16.dp, p.green)
-                            AnimatedErrorXMark(16.dp, MaterialTheme.colorScheme.error)
-                            DownloadArrowMark(16.dp, p.accent)
-                            CircleSpinner3D(16.dp)
-                        }
-                    }
-                    Text("Tap to replay", style = UiTokens.caption1, color = p.secondary)
-                }
-            }
+    val state = remember { SessionScreenState("look-preview") }
+    val still = Motion.reduced()
+    var at by remember { mutableStateOf(if (still) PreviewTurn.last else 1) }
+    LaunchedEffect(Unit) { while (at < PreviewTurn.last) { kotlinx.coroutines.delay(PreviewTurn.PACE_MS); at++ } }
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(UiTokens.composerRadius)
+    Column(modifier.clip(shape).background(p.content).border(UiTokens.sheetBorderWidth, p.edge, shape)) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            UiChatRows(mttyd, state, null, remember(at) { PreviewTurn.items(at) }, current = true, working = Working(), busy = true, topBar = 0.dp, bottomBar = 0.dp)
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = UiTokens.gap, vertical = Space.sm), verticalAlignment = Alignment.CenterVertically) {
+            ModelAgentPill("claude", "Opus", "high", "Model", onClick = {})
         }
     }
 }
 
-@Composable
-private fun PreviewToolRow(
-    name: String, arg: String, p: UiTokens.Palette, shape: androidx.compose.foundation.shape.RoundedCornerShape,
-    status: @Composable () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().clip(shape).background(p.label.copy(alpha = 0.08f))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(name, style = UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.label)
-        Text(arg, Modifier.weight(1f), style = UiTokens.caption1, color = p.secondary, maxLines = 1)
-        status()
+/** The made-up turn of [LookPreview], one thing more with each step: words, thinking, steps that run and end, a reply. Short: all of it stays in view. */
+internal object PreviewTurn {
+    const val PACE_MS = 450L
+    private const val REPLY = "Fixed in `Timer.kt`, **42 tests** pass."
+    private val calls = listOf(
+        Triple("Read", mapOf("file_path" to "app/Timer.kt"), "class Timer"),
+        Triple("Bash", mapOf("command" to "./gradlew test"), "42 tests passed"),
+    )
+    /** The message, the thinking, each call and its end, half of the reply, the reply. */
+    val last = 2 + 2 * calls.size + 2
+
+    fun items(at: Int): List<ChatItem> = buildList {
+        add(ChatItem.User("u1", "The timer never stops. Fix it?"))
+        if (at >= 2) add(ChatItem.Thinking("t1", "I check where it starts."))
+        calls.forEachIndexed { i, (name, input, result) -> if (at >= 3 + 2 * i) add(ChatItem.Tool("c$i", name, input, if (at > 3 + 2 * i) result else null)) }
+        if (at == last - 1) add(ChatItem.Reply("live", REPLY.take(REPLY.length / 2), key = "r1"))
+        if (at >= last) add(ChatItem.Reply("r1", REPLY, key = "r1"))
     }
 }
 

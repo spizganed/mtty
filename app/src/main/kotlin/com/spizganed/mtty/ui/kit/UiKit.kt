@@ -138,12 +138,13 @@ fun uiTitle(text: String): String {
  * bar when it scrolls. The title stays: it does not scroll away. The [subtitle] sits under it.
  * The bar starts with one button: [menu] given (a top page of the home) opens the menu drawer; else a back arrow runs [onBack],
  * or the system Back when [onBack] is null. The system Back gesture goes back too.
- * [copy] false keeps the title as it is (a file or folder name); true gives it title-style capitals.
+ * [copy] false keeps the title as it is (a file or folder name); true gives it title-style capitals. [fade] false: something stands still
+ * under the bar, so nothing fades there.
  */
 @Composable
 fun UiFrame(
     title: String, subtitle: String? = null, copy: Boolean = true, actions: (@Composable RowScope.() -> Unit)? = null,
-    menu: (() -> Unit)? = null, onBack: (() -> Unit)? = null,
+    menu: (() -> Unit)? = null, onBack: (() -> Unit)? = null, fade: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = uiPaletteOf()
@@ -158,7 +159,7 @@ fun UiFrame(
             }
         }
     }
-    val edge by animateFloatAsState(if (scrolled > 1f) 1f else 0f, UiMotion.fade(), label = "edge")
+    val edge by animateFloatAsState(if (fade && scrolled > 1f) 1f else 0f, UiMotion.fade(), label = "edge")
     // Landscape: the side navigation bar and the camera take the ends of the rows. The keyboard takes the bottom.
     Column(Modifier.fillMaxSize().background(p.content).statusBarsPadding().windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing.only(androidx.compose.foundation.layout.WindowInsetsSides.Horizontal)).imePadding()) {
         // The first button sits [MENU_TOP] under the status bar, at the same height in every bar.

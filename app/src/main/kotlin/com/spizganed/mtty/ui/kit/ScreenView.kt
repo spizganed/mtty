@@ -33,7 +33,7 @@ internal fun ScreenButton(mttyd: Mttyd, session: String) {
     var shown by remember { mutableStateOf("") }
     if (screen != null) shown = appName(screen.app)
     AnimatedVisibility(screen != null, enter = UiMotion.dockIn(), exit = UiMotion.dockOut()) {
-        DockButton("Test screen: $shown", ChatStatus.Working, { open = true }) { Icon(UiIcons.Phone, null, Modifier.size(UiTokens.compactMark), tint = uiPaletteOf().label) }
+        DockButton("Test screen: $shown", ChatStatus.Working, { open = true }) { Icon(UiIcons.Phone, null, Modifier.size(UiTokens.toolIcon), tint = uiPaletteOf().secondary) }
     }
     if (open && screen != null) LiveViewer("Live: ${appName(screen.app)}", screen.width / screen.height.toFloat(), { LiveScreen(mttyd, session, screen, Modifier.fillMaxSize()) }) { open = false }
 }
