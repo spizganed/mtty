@@ -12,7 +12,7 @@ class Match {
     String note = "";
     final List<Integer> hits = new ArrayList<>();
 
-    /** Each name is {text, description}. Exact first, then any case, then with part the one label that contains it. */
+    /** Each name is {text, description}. Exact first, then any case, then the one label with a state after it, then with part the one label that contains it. */
     Match(List<String[]> names, String label, boolean part) {
         if (label.isEmpty()) return;
         take(names, label);
@@ -20,6 +20,8 @@ class Match {
         String low = fold(label);
         Set<String> found = new LinkedHashSet<>();
         for (String[] n : names) for (String t : n) if (fold(t).equals(low)) found.add(t);
+        // "Search, Tab 2 of 4" is Search: a description has the state of a control after a comma. In a text, a comma is only a comma.
+        if (found.isEmpty()) for (String[] n : names) if (fold(n[1]).startsWith(low + ", ")) found.add(n[1]);
         if (found.isEmpty() && part && label.codePointCount(0, label.length()) > 2)
             for (String[] n : names) for (String t : n) if (fold(t).contains(low)) found.add(t);
         if (found.size() != 1) return;

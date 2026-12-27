@@ -244,3 +244,14 @@ func TestMatch(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchTakesTheStateOfAControl(t *testing.T) {
+	in := "\x00Search, Tab 2 of 4\x00Search history\x00\x00\x00Home, Tab 1\x00\x00Home, away\x00Install, sign in\x00\x00"
+	lines := java(t, in, "hits", "no", "search", "no", "Home", "no", "Sear", "no", "Install")
+	for i, want := range []string{"0", "", "", ""} { // one with a state, two of them, only a part, a text
+		hits, _, _ := strings.Cut(lines[i], "|")
+		if got := strings.Trim(hits, "[] "); got != want {
+			t.Errorf("label %d: %q, want %q", i, got, want)
+		}
+	}
+}

@@ -83,7 +83,7 @@ pp display off                  # at the end
 | `pp wait "text" [secs]` | Wait until a text that contains this one shows (20 s). `pp wait --gone "text"` waits until it is gone. |
 | `pp go "label" "text" [secs]` | `tap`, then `wait`. |
 | `pp find "label" [n]` | Scroll down until the label shows, at most n screens (8). |
-| `pp scroll down\|up` | Scroll most of one screen. |
+| `pp scroll [down\|up]` | Scroll most of one screen. |
 | `pp fling down\|up [n]` | n fast flings (3). `pp fling up` goes to the top of a list. |
 | `pp swipe x1 y1 x2 y2 [ms]` | Swipe between two points (300 ms). |
 | `pp tapxy X Y` | Tap a point, in real pixels. |
@@ -101,7 +101,7 @@ pp display off                  # at the end
 | `pp perf start\|show` | Frame counts and frame times since `start`, and the log lines of the app with the tag `Perf`. |
 | `pp init`, `pp version`, `pp help` | The block for agents, the version, a short help. |
 
-Labels: a full match comes first, then the same text in any case. After 2 s `pp` also takes the one label that contains your text, and says so. With two or more it taps none.
+Labels: a full match comes first, then the same text in any case, then the one label that has your text before a comma ("Search" is "Search, Tab 2 of 4"). After 2 s `pp` also takes the one label that contains your text, and says so. With two or more it taps none.
 
 A step that changes the screen waits until the screen settles (about 1 s at most) and prints up to 12 new labels and the number of labels that went away. In a run only the last step prints this.
 

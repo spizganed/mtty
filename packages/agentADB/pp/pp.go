@@ -42,7 +42,7 @@ const commands = "open tap hold type key wait find scroll fling swipe tapxy text
 
 const help = `pp drives one Android app. It acts only while that app is on top. Steps print what changed on the screen.
   pp use <app id>             the app under test (or set PP_PKG)
-  pp display hidden --open    start the app on its own hidden display. End with: pp display off
+  pp display hidden --open    start the app on its own hidden display. End with: pp display off (the app goes on)
   pp tap "label" [n] | @3     tap by text or description; @3 is a number of pp ui
   pp type "text"              into the field with the focus
   pp key back|enter|del       scroll down|up, find "label" and hold "label" work the same way
@@ -322,6 +322,10 @@ func (a *app) command(cmd string, args []string) {
 	case "nodes", "dump":
 		cmd = "texts"
 	}
+	// Help of one command is all of the help, and never runs it. The text of type can be anything.
+	if h := at(args, 0); len(args) == 1 && cmd != "type" && (h == "--help" || h == "-h") {
+		cmd = "help"
+	}
 	switch cmd {
 	case "help", "-h", "--help":
 		fmt.Fprintln(a.stdout, help)
@@ -404,14 +408,14 @@ func (a *app) command(cmd string, args []string) {
 			q.From, q.To, q.Ms, q.N = 80, 25, 40, max(1, number(at(args, 1), 3))
 		}
 		switch at(args, 0) {
-		case "down":
+		case "down", "":
 		case "up":
 			q.From, q.To = q.To, q.From
 		default:
 			usage(cmd + " down|up")
 		}
 		q.Wait = q.N * 1000
-		a.act(q, cmd+" "+args[0])
+		a.act(q, strings.TrimSpace(cmd+" "+at(args, 0)))
 	case "find":
 		label, n := at(args, 0), number(at(args, 1), 8)
 		if label == "" {

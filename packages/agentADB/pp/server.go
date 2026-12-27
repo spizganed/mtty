@@ -144,8 +144,14 @@ func (a *app) startServer(tried, version string) string {
 	}
 	jar := a.install(serverJar, "ppserve", ".jar")
 	// setsid and </dev/null: the server must hold no stream of this shell. It writes a new name when it is ready.
-	out, _, code, err := a.shell("umask 077; export ANDROID_DATA=" + phoneDir + "; CLASSPATH=" + jar + " setsid nohup app_process / PpServe " + version + " 600 > " + phoneDir + "ppserve.log 2>&1 < /dev/null &\n" +
-		"i=0; while [ $i -lt 150 ]; do n=$(cat " + file + " 2>/dev/null); [ -n \"$n\" ] && [ \"$n\" != " + quote(old) + " ] && echo \"$n\" && exit 0; i=$((i+1)); sleep 0.1; done; cat " + phoneDir + "ppserve.log; exit 1")
+	start := "umask 077; export ANDROID_DATA=" + phoneDir + "; CLASSPATH=" + jar + " setsid nohup app_process / PpServe " + version + " 600 > " + phoneDir + "ppserve.log 2>&1 < /dev/null &\n" +
+		"i=0; while [ $i -lt 150 ]; do n=$(cat " + file + " 2>/dev/null); [ -n \"$n\" ] && [ \"$n\" != " + quote(old) + " ] && echo \"$n\" && exit 0; grep -q 'another server' " + phoneDir + "ppserve.log && break; i=$((i+1)); sleep 0.1; done; cat " + phoneDir + "ppserve.log; exit 1"
+	out, _, code, err := a.shell(start)
+	if err == nil && code != 0 {
+		// One that hangs answers nothing and still holds the lock: end it, and try once more.
+		a.sh("pkill -9 -f '^app_process / [P]pServe '; rm -f " + file)
+		out, _, code, err = a.shell(start)
+	}
 	if err != nil {
 		panic(fail{1, err.Error()})
 	}

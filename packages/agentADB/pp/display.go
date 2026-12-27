@@ -48,6 +48,7 @@ func (a *app) display(what string, args []string) {
 		}
 	case "off":
 		a.displayOff()
+		fmt.Fprintln(a.stdout, "display off. The app goes on without a screen; adb shell am force-stop <app id> ends it.")
 	case "sleep", "wake":
 		id := a.displayID()
 		if id == 0 {

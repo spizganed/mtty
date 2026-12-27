@@ -100,7 +100,7 @@ public class PpServe {
                     release();
                 }
                 file.delete();
-                Runtime.getRuntime().halt(0);
+                android.os.Process.killProcess(android.os.Process.myPid()); // halt(0) hung once, with the lock held
             }
         });
         watch.start();
