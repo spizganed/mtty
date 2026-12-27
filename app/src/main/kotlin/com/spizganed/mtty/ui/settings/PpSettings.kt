@@ -19,14 +19,14 @@ import org.json.JSONObject
 import java.io.File
 
 /** What the user lets agents do with `pp`. The file is read by packages/agentADB/pp/limits.go. */
-internal data class PpLimits(val anyScreen: Boolean = false, val anyApp: Boolean = false, val allow: List<String> = emptyList()) {
-    fun json(): String = JSONObject().put("screen", if (anyScreen) "any" else "hidden").put("apps", if (anyApp) "any" else "project").put("allow", JSONArray(allow)).toString()
+internal data class PpLimits(val anyScreen: Boolean = false, val anyApp: Boolean = false, val allow: List<String> = emptyList(), val freeAdb: Boolean = false) {
+    fun json(): String = JSONObject().put("screen", if (anyScreen) "any" else "hidden").put("apps", if (anyApp) "any" else "project").put("allow", JSONArray(allow)).put("adb", if (freeAdb) "free" else "guard").toString()
 
     companion object {
         fun of(text: String?): PpLimits = runCatching {
             val o = JSONObject(text!!)
             val list = o.optJSONArray("allow")
-            PpLimits(o.optString("screen") == "any", o.optString("apps") == "any", (0 until (list?.length() ?: 0)).map { list!!.getString(it) })
+            PpLimits(o.optString("screen") == "any", o.optString("apps") == "any", (0 until (list?.length() ?: 0)).map { list!!.getString(it) }, o.optString("adb") == "free")
         }.getOrDefault(PpLimits())
     }
 }
@@ -48,12 +48,15 @@ internal fun PpSettings(onAdb: () -> Unit) {
         "agentADB is the command pp. It is part of mtty and needs Always-on ADB: the debug bridge of this phone to itself, with no PC and no cable.") {
         row { UiRow("Always-on ADB", value = when (connected) { true -> "Connected"; false -> "Not connected"; null -> "Checking" }, icon = Icons.Rounded.Android, chevron = true, onClick = onAdb) }
     }
-    UiGroup(header = "What agents may use", footer = "These rules hold for pp. An agent that runs adb itself does not go through them.") {
+    UiGroup(header = "What agents may use", footer = "Guarded: adb still installs, reads logs and copies files. For taps, pictures and changes to the phone it sends the agent to pp, or to you. A determined agent can get around it. Your own terminal is never guarded.") {
         row {
             UiChoiceRow("Screen", Icons.Rounded.Smartphone, listOf("Hidden only", "Mine too"), if (now.anyScreen) "Mine too" else "Hidden only", detail = "\"Mine too\" lets agents tap on the screen that you see.") { save(now.copy(anyScreen = it == "Mine too")) }
         }
         row {
             UiChoiceRow("Apps", Icons.Rounded.Android, listOf("Of the project", "Any app"), if (now.anyApp) "Any app" else "Of the project", detail = "\"Of the project\": only the apps that the folder of the chat builds.") { save(now.copy(anyApp = it == "Any app")) }
+        }
+        row {
+            UiChoiceRow("Plain adb", UiIcons.Terminal, listOf("Guarded", "Free"), if (now.freeAdb) "Free" else "Guarded") { save(now.copy(freeAdb = it == "Free")) }
         }
     }
     val apps = (now.allow + asked).distinct()

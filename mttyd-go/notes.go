@@ -94,10 +94,10 @@ func envNotes(f noteFacts, kind, view string) string {
 	add("- File-heavy commands (git status in a big repo, find, a build) are slower than on a PC. Prefer narrow paths. Prefix one-thread file work with mtty-fast (mtty-fast git status): it runs on the fastest CPU core. Not for builds or other parallel work.")
 	add("- You have network access. " + web + " Do not say that you are sandboxed or offline.")
 	if has("adb") {
-		add("- adb sees this phone as emulator-5554. It is not an emulator: \"adb install\" installs on this phone and \"adb shell\" runs on it.")
+		add("- adb reaches this phone (emulator-5554, but no emulator): for adb install, logcat, push and pull.")
 	}
 	if f.adb && has("pp") {
-		add("- To test or drive an Android app, use pp (agentADB, built into mtty) without asking the user. Run \"pp --help\" once: it is short. Start with \"pp use <app id>\" and \"pp display hidden --open\" (a second screen: the user keeps the phone, and it works while the phone is locked), end with \"pp display off\". Send known steps in one \"pp run\"; tap and open wait, so never write sleep. Take a pp shot only when the texts are not enough. Never rotate the phone.")
+		add("- pp (agentADB) opens, taps, types in, reads and pictures Android apps, on a hidden screen beside the one of the user. Use it for that, not adb. Run \"pp help\" when you need it. When pp cannot do something, tell the user: do not go around it.")
 	}
 	add("")
 	add("How the user sees you")

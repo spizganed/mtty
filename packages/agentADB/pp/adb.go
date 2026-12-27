@@ -202,11 +202,22 @@ func deviceReady() bool {
 	return strings.Contains(list, "\tdevice\n")
 }
 
+// Ready gets a device back when none answers, and gives the exit code: the command adb-ready of mtty.
+func Ready() int {
+	if deviceReady() || recoverDevice() {
+		return 0
+	}
+	fmt.Fprintln(os.Stderr, "adb-ready: no adb device. Turn on Wireless debugging (Settings, System, Developer options) and run again.")
+	return 1
+}
+
 // recoverDevice does what bin/adb-ready does for pt. A hung adb server shows the device as offline: start it again. After a phone
 // restart adbd listens on no port: find the Wireless debugging service (mDNS, then a scan of its ports), and open port 5555.
 func recoverDevice() bool {
 	adb := func(args ...string) string {
-		out, _ := exec.Command("adb", args...).CombinedOutput()
+		c := exec.Command("adb", args...)
+		c.Env = append(os.Environ(), AgentEnv+"=") // no guard: this is pp itself
+		out, _ := c.CombinedOutput()
 		return string(out)
 	}
 	wait := func(seconds int) bool {

@@ -1,0 +1,30 @@
+package pp
+
+// helps says more about one command: what it is for, and what it is not for (pp help <command>).
+var helps = map[string]string{
+	"use":     "use <app id>\nThe app under test for this session. PP_PKG wins over it. Find an id: adb shell pm list packages | grep name.\nExit 13: the user did not allow this app. Ask them; do not try another way.",
+	"display": "display hidden [--open] | off | sleep | wake\nhidden: a screen of your own. The user keeps the phone, and it works while the phone is locked. --open starts the app on it.\noff: at the end of your work. The app goes on without a screen. With no word: which displays run and whose they are. Never end one of another agent.",
+	"open":    "open [--restart] [am start arguments]\nBrings the app to the front and waits until it shows. --restart ends it first (after an install, or for a clean start). For a deep link: open -d 'app://page'. For extras: open --es key value.",
+	"tap":     "tap \"label\" [n] | tap @3\nWaits up to 5 s for the label, then taps it. The label is what pp texts prints; n picks one of several. @3 is control 3 of the last pp ui: use it when there is no label.\nNot for coordinates (tapxy), and no sleep before it. Exit 2: no such label; the answer shows what is there.",
+	"hold":    "hold \"label\" [n] | hold @3\nA long press, as tap.",
+	"type":    "type \"text\"\nPuts any text into the field that has the focus: tap the field first. It adds to what is there. It does not press Enter: pp key enter.",
+	"key":     "key enter | back | del | paste | an Android key name\nback leaves a screen, and on the first screen it leaves the app.",
+	"wait":    "wait [--gone] \"text\" [seconds]\nFor slow things only: a download, a login, a server. tap and open wait by themselves. Exit 3: it did not come in time (20 s).",
+	"find":    "find \"label\" [screens]\nScrolls down until the label shows (8 screens at most). Then tap it. Exit 2: not in the list.",
+	"scroll":  "scroll [down|up]\nMost of one screen. To reach a label, use find.",
+	"fling":   "fling down|up [n]\nFast, n times (3): to the end of a list, or to its top.",
+	"swipe":   "swipe x1 y1 x2 y2 [ms]\nFor gestures between two points, such as a slider or a card. For lists use scroll.",
+	"tapxy":   "tapxy X Y\nReal pixels of the screen. Only where nothing has a label or a number (a game, a map, a canvas). pp shot prints how to turn its pixels into these.",
+	"texts":   "texts [--all] [pattern]\nWhat the app shows, one line each. The first thing to use when you want to know the screen. A pattern filters. --all adds other apps on this display.",
+	"ui":      "ui [pattern]\nNumbered controls with their size, also those with no label. Then tap @number. A number holds until the screen changes.",
+	"shot":    "shot [--crop \"label\"|x1,y1,x2,y2] [--full] [file]\nA picture, 720 px wide. It costs many tokens: use it for how things look, not for what they say. --crop takes only the part you changed.",
+	"run":     "run <<'EOF' ... EOF, or run file\nOne step in each line, without pp. More steps: try <step> (may fail), expect \"text\" (now), sleep seconds (only to let time pass). It stops at the first failure, names the line and shows the screen.",
+	"audit":   "audit\nTouch targets under 48 dp and controls with no label. No picture.",
+	"compare": "compare A.png B.png\nThe parts of two pictures that differ.",
+	"log":     "log start | log show [pattern]\nstart before the action, show after it: the log of the app since then, and its crashes.",
+	"perf":    "perf start | perf show\nstart before the action, show after it: frames, slow frames and frame times.",
+	"xy":      "xy \"label\" [n]\nThe centre of a node in pixels. You rarely need it: tap takes the label.",
+	"front":   "front\nExit 0 when the app is on top, else 1.",
+	"locked":  "locked\nExit 0 when the phone is locked.",
+	"init":    "init\nWrites one line about pp into AGENTS.md and CLAUDE.md of this folder. Only when the user asks. Not needed in mtty.",
+}

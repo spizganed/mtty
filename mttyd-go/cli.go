@@ -69,6 +69,13 @@ func runCLI(args []string) (bool, int) {
 		pp.Version, pp.Strict = mttydVersion, true
 		return true, pp.Main(args[1:])
 	}
+	if base == "adb" { // the guard of agentADB before the real adb
+		pp.Strict = true
+		return true, pp.Adb(args[1:])
+	}
+	if base == "adb-ready" {
+		return true, pp.Ready()
+	}
 	if base == "systemctl" || base == "journalctl" {
 		return true, runCommand(base, args[1:])
 	}

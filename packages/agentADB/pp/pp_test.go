@@ -364,7 +364,7 @@ func TestHelpOfACommandRunsNothing(t *testing.T) {
 	for _, cmd := range []string{"init", "audit", "display", "tap", "run", "scroll"} {
 		var out bytes.Buffer
 		a := &app{in: strings.NewReader(""), stdout: &out, err: &out, out: t.TempDir()}
-		if code := a.step([]string{cmd, "--help"}); code != 0 || !strings.HasPrefix(out.String(), "pp drives one Android app") {
+		if code := a.step([]string{cmd, "--help"}); code != 0 || !strings.HasPrefix(out.String(), "pp "+cmd) {
 			t.Errorf("%s --help: exit %d, %q", cmd, code, cut(out.String(), 80))
 		}
 	}

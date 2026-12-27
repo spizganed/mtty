@@ -22,14 +22,16 @@ When `pp` stops with exit code 10, do not work around it. The person uses the ph
 
 ### Limits that the user sets
 
-`~/.config/agentADB/limits.json`: `{"screen": "hidden", "apps": "project", "allow": ["com.example.other"]}`. In mtty, Settings, agentADB writes it.
+`~/.config/agentADB/limits.json`: `{"screen": "hidden", "apps": "project", "allow": ["com.example.other"], "adb": "guard"}`. In mtty, Settings, agentADB writes it.
 
 - `screen`: `hidden` (only a display of its own) or `any` (the phone screen too).
 - `apps`: `project` (only the app ids that the build files of the git project name, and their variants such as `.debug`) or `any`. `allow` adds single apps.
 - With no file, mtty uses `hidden` and `project`. A standalone `pp` has no limits.
 - Exit code 13: the user does not allow it. The agent asks them.
 
-The limits guide an agent that means well. They are no wall: an agent that can run `adb` can also run it without `pp`.
+- `adb`: `guard` or `free`, in mtty only. There, the `adb` of an agent goes through `pp` first (`guard.go`). `install`, `logcat`, `push`, `pull` and reads go on. Taps, screen dumps, pictures and app starts are refused, and the message names the `pp` command. Changes to the phone, and to apps that are not of the project, are refused too, and the agent tells the user. A terminal of the user has the plain `adb`.
+
+The limits guide an agent that means well. They are no wall: a program can still find the real `adb`.
 
 ## Install
 
@@ -67,7 +69,7 @@ pp display off                  # at the end
 `pp run` reads all lines first, so a typo stops it before the first step. It stops at the first step that fails, names the line and prints the screen.
 `tap` waits for its label and `open` waits for the app: write no `sleep`.
 
-`pp init` adds a short block about `pp` to `AGENTS.md` and `CLAUDE.md` in the current folder.
+`pp help` is one screen, and `pp help tap` says more about one command. `pp init` adds one line about `pp` to `AGENTS.md` and `CLAUDE.md` in the current folder. In mtty it writes nothing: mtty tells its agents by itself.
 
 ## Commands
 

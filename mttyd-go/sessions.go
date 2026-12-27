@@ -17,6 +17,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/spizganed/agentADB/pp"
 )
 
 var (
@@ -430,7 +432,7 @@ func stripEnv(k string) bool {
 			return true
 		}
 	}
-	return k == "MTTY_STATUS" || k == "MTTY_SESSION" || k == "MTTY_TRANSCRIPT_DIR" || k == "FR_GUARD"
+	return k == "MTTY_STATUS" || k == "MTTY_SESSION" || k == "MTTY_TRANSCRIPT_DIR" || k == "FR_GUARD" || k == pp.AgentEnv
 }
 
 func (h *Hub) sessionEnv(name, statusFile string) []string {
@@ -675,6 +677,9 @@ func (h *Hub) startSession(m Msg, replaces string) (string, error) {
 	cmd := exec.Command("/bin/sh", "-c", command)
 	cmd.Dir = cwd
 	cmd.Env = h.sessionEnv(info.Name, info.StatusFile)
+	if info.Window != "shell" {
+		cmd.Env = append(cmd.Env, pp.AgentEnv+"="+info.Window) // the adb of an agent is guarded, the one of the user is not
+	}
 
 	// Before the start: a program that ends at once finds its watchers there and ends them.
 	h.chat.OnSessionCreated(info)

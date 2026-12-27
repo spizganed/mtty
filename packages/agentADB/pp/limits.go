@@ -19,6 +19,7 @@ type limits struct {
 	Screen string   `json:"screen"` // "hidden", or "any": the phone screen too
 	Apps   string   `json:"apps"`   // "project", or "any"
 	Allow  []string `json:"allow"`  // apps that the user allowed one by one
+	Adb    string   `json:"adb"`    // "guard", or "free": plain adb for agents (guard.go)
 }
 
 func limitsDir() string {
@@ -40,20 +41,31 @@ func readLimits() limits {
 
 const notAllowed = 13
 
-// checkApp stops when the user did not allow this app. The settings of mtty offer the apps in the file "asked".
-func (a *app) checkApp(pkg string) {
+// appAllowed is true when the user lets agents use this app here. root and ids: the project, and the apps it builds.
+func appAllowed(pkg string) (ok bool, root string, ids []string) {
 	l := readLimits()
 	if l.Apps == "any" || slices.Contains(l.Allow, pkg) {
-		return
+		return true, "", nil
 	}
 	dir, _ := os.Getwd()
-	root := projectRoot(dir)
-	known := root + " " + pkg
+	root = projectRoot(dir)
+	ids = projectApps(root)
+	return slices.ContainsFunc(ids, func(id string) bool { return pkg == id || strings.HasPrefix(pkg, id+".") }), root, ids
+}
+
+// checkApp stops when the user did not allow this app. The settings of mtty offer the apps in the file "asked".
+func (a *app) checkApp(pkg string) {
+	if l := readLimits(); l.Apps == "any" || slices.Contains(l.Allow, pkg) {
+		return
+	}
+	// The search in the project takes time: a session does it once.
+	dir, _ := os.Getwd()
+	known := projectRoot(dir) + " " + pkg
 	if a.state("allowed") == known {
 		return
 	}
-	ids := projectApps(root)
-	if slices.ContainsFunc(ids, func(id string) bool { return pkg == id || strings.HasPrefix(pkg, id+".") }) {
+	ok, root, ids := appAllowed(pkg)
+	if ok {
 		a.save("allowed", known)
 		return
 	}

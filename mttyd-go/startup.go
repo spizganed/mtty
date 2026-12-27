@@ -106,13 +106,20 @@ func (h *Hub) writeAgentScripts(installed bool) {
 // installCommands puts the commands into dir. mtty-<name>, systemctl, journalctl and pp (agentADB) are links to this binary: it runs the
 // command that the link names (runCLI). The folder comes before /usr/bin in PATH.
 func (h *Hub) installCommands(exe, dir string, installed bool) {
-	for _, name := range []string{"mtty-svc", "mtty-screen", "mtty-run", "mtty-api", "mtty-browser", "mtty-help", "mtty-delegate", "mtty-systemctl", "systemctl", "journalctl", "pp"} {
+	for _, name := range []string{"mtty-svc", "mtty-screen", "mtty-run", "mtty-api", "mtty-browser", "mtty-help", "mtty-delegate", "mtty-systemctl", "systemctl", "journalctl", "pp", "adb-ready"} {
 		link := filepath.Join(dir, name)
 		if to, err := os.Readlink(link); err == nil && to == exe || !mayWrite(link, installed) {
 			continue
 		}
 		if err := replaceLink(exe, link); err != nil {
 			h.logError("command "+name, err.Error())
+		}
+	}
+	// An adb of the user in this folder stays: only our own link is ours.
+	adb := filepath.Join(dir, "adb")
+	if _, err := os.Lstat(adb); errors.Is(err, fs.ErrNotExist) {
+		if err := replaceLink(exe, adb); err != nil {
+			h.logError("command adb", err.Error())
 		}
 	}
 	files := map[string]string{

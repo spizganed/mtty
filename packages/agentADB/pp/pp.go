@@ -57,7 +57,7 @@ Send known steps in one call. It stops at the first failure and shows the screen
   EOF
 tap and open wait: never write sleep.
 Exit codes: 0 ok, 1 error, 2 no such label, 3 timeout, 4 no display, 10 the app is not in front, 11 the phone is locked, 12 the display is gone, 13 the user does not allow it: ask them, do not work around it.
-All commands: ` + commands
+pp help <command> says more. All commands: ` + commands
 
 // moved names what replaces a command of the bash pp or a name that agents guess.
 var moved = map[string]string{
@@ -322,13 +322,17 @@ func (a *app) command(cmd string, args []string) {
 	case "nodes", "dump":
 		cmd = "texts"
 	}
-	// Help of one command is all of the help, and never runs it. The text of type can be anything.
+	// Help of one command never runs it. The text of type can be anything.
 	if h := at(args, 0); len(args) == 1 && cmd != "type" && (h == "--help" || h == "-h") {
-		cmd = "help"
+		cmd, args = "help", []string{cmd}
 	}
 	switch cmd {
 	case "help", "-h", "--help":
-		fmt.Fprintln(a.stdout, help)
+		if more := helps[at(args, 0)]; more != "" {
+			fmt.Fprintln(a.stdout, "pp "+more)
+		} else {
+			fmt.Fprintln(a.stdout, help)
+		}
 		return
 	case "version":
 		fmt.Fprintf(a.stdout, "pp %s (phone server %s)\n", Version, hash(serverJar))
@@ -341,6 +345,10 @@ func (a *app) command(cmd string, args []string) {
 		a.save("pkg", args[0])
 		return
 	case "init":
+		if Strict {
+			fmt.Fprintln(a.stdout, "mtty tells its agents about pp by itself: nothing written")
+			return
+		}
 		initDocs(a.stdout)
 		return
 	case "compare":

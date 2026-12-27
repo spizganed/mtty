@@ -12,9 +12,7 @@ const (
 	docBegin = "<!-- agentADB: begin -->"
 	docEnd   = "<!-- agentADB: end -->"
 	docBlock = docBegin + "\n" +
-		"Check the Android app on the phone with `pp` (`pp help`): first `pp use <app id>` and `pp display hidden --open`, at the end `pp display off`.\n" +
-		"Send known steps in one call with `pp run <<'EOF'`, one step per line. Steps wait and print what changed: write no `sleep`.\n" +
-		"Read with `pp texts` or `pp ui`; take `pp shot` only when you must see the picture.\n" +
+		"Android apps on the phone: use `pp` (agentADB) to open, tap, type, read and picture them, not plain adb. `pp help` when you need it.\n" +
 		docEnd + "\n"
 )
 
