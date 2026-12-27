@@ -644,9 +644,7 @@ internal fun UiShells(shells: List<ChatItem.Tool>) {
     val p = uiPalette()
     val mono = UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
     val now by rememberNow(shells.isNotEmpty())
-    val hasMonitor = shells.any { isMonitorTool(it) || it.name == "CronCreate" }
     Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
-        Text(if (hasMonitor) "Monitors & Tasks" else "In the Background", Modifier.padding(bottom = UiTokens.gap), style = UiTokens.headline, color = p.label)
         if (shells.isEmpty()) UiNote("No task runs in the background.")
         else UiGroup(separate = true) {
             shells.forEach { t ->
