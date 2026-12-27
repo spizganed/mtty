@@ -59,4 +59,23 @@ class VoiceMeterTest {
         assertTrue(run(hard, *FloatArray(60) { 0.008f }).none { it })
         assertTrue(run(hard, *FloatArray(8) { 0.05f }).last())
     }
+
+    @Test fun itLearnsTheMicrophone() {
+        val easy = com.spizganed.mtty.platform.Interrupt.EASY
+        // The same person at a quiet, a normal and a hot microphone.
+        for (gain in listOf(0.2f, 1f, 4f)) {
+            val level = com.spizganed.mtty.platform.SpeechLevel()
+            val speech = List(60) { floatArrayOf(0.03f, 0.036f, 0.02f, 0.004f, 0.028f)[it % 5] * gain }
+            repeat(4) { speech.forEach(level::frame); level.lineEnd(true) }
+            // A cough with no words teaches nothing.
+            val usual = level.usual; repeat(30) { level.frame(0.2f) }; level.lineEnd(false); assertEquals(usual, level.usual)
+            val t = com.spizganed.mtty.platform.TalkOver(level)
+            assertTrue("$gain breath", List(20) { t.feed(0.007f * gain, easy) }.none { it })
+            assertTrue("$gain soft speech", List(4) { t.feed(0.018f * gain, easy) }.last())
+            val g = com.spizganed.mtty.platform.VoiceGate(level)
+            // The room before the first word: the gate learns its noise there.
+            assertTrue("$gain room", List(20) { g.feed(0.0004f * gain) }.none { it })
+            assertTrue("$gain gate", List(4) { g.feed(0.012f * gain) }.last())
+        }
+    }
 }

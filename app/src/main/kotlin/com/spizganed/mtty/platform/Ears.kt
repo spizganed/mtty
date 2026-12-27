@@ -61,22 +61,57 @@ internal fun turnWaitMs(words: String): Long {
  * Says for each frame of the microphone if somebody talks, from its loudness against the noise of the room. The recognizer tells of new speech
  * 1.5 s late at the earliest, so this decides if the user is quiet.
  */
-internal class VoiceGate {
+internal class VoiceGate(private val level: SpeechLevel = SpeechLevel()) {
     private var noise = 0.004f
     private var run = 0
     fun feed(rms: Float): Boolean {
         noise = if (rms > noise) minOf(rms, noise * 1.02f + 1e-6f) else rms * 0.3f + noise * 0.7f
-        run = if (rms > maxOf(FLOOR, 3 * noise)) run + 1 else 0
+        run = if (rms > maxOf(level.usual * SHARE, 3 * noise)) run + 1 else 0
         return run >= 3
     }
-    private companion object { const val FLOOR = 0.008f }
+    /** A normal voice (0.03) gives 0.008. */
+    private companion object { const val SHARE = 0.27f }
+}
+
+/**
+ * How loud this person is at this microphone. Each line that the recognizer wrote teaches it, so a quiet voice, a loud one, a cheap headset
+ * and a good one all work, and nobody sets anything up.
+ */
+internal class SpeechLevel {
+    @Volatile var usual = NORMAL
+        private set
+    private var taught = false
+    private val line = ArrayList<Float>()
+
+    /** One frame while the recognizer hears speech. */
+    fun frame(rms: Float) { if (line.size < LONGEST) line += rms }
+
+    /** The line ended. [words]: it was speech, not a noise. */
+    fun lineEnd(words: Boolean) {
+        val l = line.sorted()
+        line.clear()
+        if (!words || l.size < SHORTEST) return
+        // The loud syllables, not the gaps between the words.
+        val loud = l[l.size * 8 / 10]
+        // The first line says the most: the start value is only a guess.
+        usual = (usual + (loud - usual) * if (taught) 0.4f else 0.85f).coerceIn(0.004f, 0.2f)
+        taught = true
+    }
+
+    companion object {
+        const val NORMAL = 0.03f
+        private const val SHORTEST = 12
+        private const val LONGEST = 1_000
+        /** The one of this run of the app: the next voice chat starts with what the last one learned. */
+        val shared = SpeechLevel()
+    }
 }
 
 /**
  * Decides, while the phone speaks, if the user talks over it. [feed] gets each frame of the microphone. Once open it stays open over the
  * short gaps between words, so the recognizer gets whole words and not only their loud parts.
  */
-internal class TalkOver {
+internal class TalkOver(private val level: SpeechLevel = SpeechLevel()) {
     /** What the microphone hears of the voice of the phone, learned while it speaks. */
     private var echo = ECHO_START
     private var run = 0
@@ -86,7 +121,7 @@ internal class TalkOver {
     fun reset() { echo = ECHO_START; run = 0; hold = 0 }
 
     fun feed(rms: Float, kind: Interrupt): Boolean {
-        val limit = if (kind == Interrupt.EASY) EASY else (echo * OVER_ECHO).coerceIn(HARD_MIN, HARD_MAX)
+        val limit = if (kind == Interrupt.EASY) level.usual * EASY else (echo * OVER_ECHO).coerceIn(minOf(level.usual, HARD_MIN), HARD_MAX)
         run = if (rms >= limit) run + 1 else 0
         if (run >= if (kind == Interrupt.EASY) 3 else 5) hold = HOLD
         else if (hold > 0 && rms >= limit / 2) hold = HOLD
@@ -97,8 +132,8 @@ internal class TalkOver {
     }
 
     companion object {
-        /** Quiet speech in a headset is 0.02, a breath under 0.008 (the voice log of the user). */
-        private const val EASY = 0.013f
+        /** The share of the usual loudness that is enough with headphones: soft speech is two thirds of it, a breath a quarter. */
+        private const val EASY = 0.43f
         private const val HARD_MIN = 0.03f
         private const val HARD_MAX = 0.11f
         private const val OVER_ECHO = 2.4f
@@ -134,7 +169,8 @@ class Ears(private val context: Context) {
     /** The phone speaks now: only clear speech interrupts it. */
     @Volatile var guarded = false
         set(on) { if (on && !field) talkOver.reset(); field = on }
-    private val talkOver = TalkOver()
+    private val speech = SpeechLevel.shared
+    private val talkOver = TalkOver(speech)
     @Volatile var guard = Interrupt.HARD
 
     /** Gets the loudness of each frame, on the audio thread. */
@@ -213,6 +249,7 @@ class Ears(private val context: Context) {
                     is TranscriptEvent.LineCompleted -> {
                         val w = tidySpeech(ev.line.text.orEmpty())
                         startedLine = false; lastText = ""
+                        speech.lineEnd(w.any { it.isLetterOrDigit() })
                         tell { onTurn(w) }
                     }
                     is TranscriptEvent.Error -> fail("Voice recognition error.", ev.cause)
@@ -224,7 +261,7 @@ class Ears(private val context: Context) {
                 rec.startRecording()
                 val before = ArrayDeque<FloatArray>()
                 var open = true
-                val gate = VoiceGate()
+                val gate = VoiceGate(speech)
                 val bands = VoiceBands(RATE, microphone = true)
                 while (live) {
                     var got = 0
@@ -241,6 +278,7 @@ class Ears(private val context: Context) {
                     val at = android.os.SystemClock.elapsedRealtime()
                     if (gate.feed(rms)) voiceAt = at
                     log?.frame(rms, at)
+                    if (startedLine) speech.frame(rms)
                     // The frame shows over the next 32 ms, slice by slice.
                     if (!muted) bands.feed(raw, raw.size) { i, b -> meter.put(at + i * 1000L / RATE, b) }
                     level.value = min(1f, Math.pow((rms * 12.0).coerceAtLeast(0.0), 0.65).toFloat())
