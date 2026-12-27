@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -199,13 +200,13 @@ func (h *Hub) chatDelegates(session string) []Msg {
 	return slices.DeleteFunc(h.delegateRows(session), func(m Msg) bool { return !ids[m.Str("id")] })
 }
 
-// watchDelegates tells each link the helpers of the chats that it shows, when they change.
+// watchDelegates tells each link the helpers of the chats that it shows and the app on their hidden screen, when they change.
 func (h *Hub) watchDelegates(ctx context.Context) {
 	type view struct {
 		c       *Client
 		session string
 	}
-	told := map[view]string{}
+	told, tests := map[view]string{}, map[view]string{}
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
@@ -214,7 +215,7 @@ func (h *Hub) watchDelegates(ctx context.Context) {
 			return
 		case <-tick.C:
 		}
-		rows, live := map[string][]Msg{}, map[view]string{}
+		rows, live, liveTests := map[string][]Msg{}, map[view]string{}, map[view]string{}
 		for _, c := range h.clientList(func(*Client) bool { return true }) {
 			c.mu.Lock()
 			var shown []string
@@ -236,12 +237,17 @@ func (h *Hub) watchDelegates(ctx context.Context) {
 				}
 				v := view{c, s}
 				live[v] = string(b)
+				// The name of the view is in it: a new screen of the same app counts as another one.
+				scr := h.screenOf(s)
+				if liveTests[v] = scr.view + " " + scr.app; liveTests[v] != cmp.Or(tests[v], " ") {
+					_ = c.SendJSON(Msg{"t": "app-screen", "session": s, "on": scr.view != "", "app": scr.app, "w": scr.w, "h": scr.h, "id": scr.view})
+				}
 				if told[v] != live[v] {
 					_ = c.SendJSON(Msg{"t": "delegates", "session": s, "list": list})
 				}
 			}
 		}
-		told = live
+		told, tests = live, liveTests
 		h.dlgScans.Range(func(k, _ any) bool {
 			if h.sessionByName(k.(string)) == nil {
 				h.dlgScans.Delete(k)

@@ -481,6 +481,7 @@ func (a *app) command(cmd string, args []string) {
 
 func (a *app) open(args []string) {
 	q := request{Op: "open", Wait: 25000}
+	a.save("app", a.pkg) // mtty names it beside the live view
 	name := "open"
 	if at(args, 0) == "--restart" {
 		q.Restart, args, name = true, args[1:], "open --restart"
@@ -547,7 +548,7 @@ func (a *app) shot(args []string) {
 	}
 	cmd := "screencap -p"
 	if id := a.displayID(); id != 0 {
-		sf := a.state("display.sf")
+		sf := a.surface()
 		if sf == "" || a.state("display") != strconv.Itoa(id) {
 			usage("no picture of display " + strconv.Itoa(id) + ": this session did not start it")
 		}

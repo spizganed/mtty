@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -75,7 +74,7 @@ func (a *app) display(what string, args []string) {
 }
 
 func (a *app) startDisplay(what, size string) {
-	a.forget("display", "display.sf")
+	a.forget("display", "display.sf", "view")
 	if sdk, _ := strconv.Atoi(a.sh("getprop ro.build.version.sdk")); what == "locked" || sdk >= 34 {
 		code := a.try(func() { a.startLocked(size) })
 		if code == 0 {
@@ -89,6 +88,21 @@ func (a *app) startDisplay(what, size string) {
 	a.startScrcpy(size)
 }
 
+// surface is the id that screencap wants for the display of this session.
+func (a *app) surface() string {
+	name := a.state("display.sf")
+	if !strings.HasPrefix(name, "mtty-vd-") {
+		return name // scrcpy: the id itself
+	}
+	for l := range strings.Lines(a.sh("dumpsys SurfaceFlinger --display-id")) {
+		if m := sfIDRe.FindStringSubmatch(l); m != nil && m[2] == name {
+			return m[1]
+		}
+	}
+	return ""
+}
+
+// displayReady keeps the id of the display, and its name or its id in SurfaceFlinger.
 func (a *app) displayReady(id, sf string) {
 	a.save("display.sf", sf)
 	a.save("display", id)
@@ -105,7 +119,8 @@ func (a *app) tagArg() string {
 
 var (
 	assocRe = regexp.MustCompile(`mId=(\d+)`)
-	sfRe    = regexp.MustCompile(`(?m)^Display (\d+) .*displayName="mtty-vd"`)
+	sfIDRe  = regexp.MustCompile(`^Display (\d+) .*displayName="([^"]+)"`)
+	viewRe  = regexp.MustCompile(`(?m)^view (ppview-[0-9a-f]+)$`)
 )
 
 // startLocked makes the display of a virtual device (server/LockedDisplay.java). It has its own display group and power
@@ -130,19 +145,12 @@ func (a *app) startLocked(size string) {
 		}
 	}
 	dex := a.install(lockedDex, "pp-locked", ".dex")
-	// Every display of this kind has this name, also those of other agents: ours is the one that was not there before.
-	surfaces := func() []string {
-		var ids []string
-		for _, m := range sfRe.FindAllStringSubmatch(a.sh("dumpsys SurfaceFlinger --display-id"), -1) {
-			ids = append(ids, m[1])
-		}
-		return ids
-	}
-	before := surfaces()
+	// A name of its own: SurfaceFlinger, which takes the pictures, gives the display another id each time the live view opens or ends.
+	name := "mtty-vd-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	log := phoneDir + "pp-locked-" + strconv.FormatInt(time.Now().UnixNano(), 36) + ".log"
 	m := sizeRe.FindStringSubmatch(size)
 	// Flags in hexadecimal: public, own content only, touch, trusted, always unlocked, own focus, never takes the top focus.
-	a.sh(fmt.Sprintf("umask 077; CLASSPATH=%s setsid nohup app_process / LockedDisplay %s %s %s %s 15449 %s > %s 2>&1 < /dev/null &", dex, id, m[1], m[2], m[3], quote(a.tagArg()), log))
+	a.sh(fmt.Sprintf("umask 077; CLASSPATH=%s setsid nohup app_process / LockedDisplay %s %s %s %s 15449 %s %s > %s 2>&1 < /dev/null &", dex, id, m[1], m[2], m[3], name, quote(a.tagArg()), log))
 	said := ""
 	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
 		said = a.sh("cat " + log)
@@ -154,15 +162,13 @@ func (a *app) startLocked(size string) {
 			continue
 		}
 		a.sh("rm -f " + log)
-		for _, sf := range surfaces() {
-			if !slices.Contains(before, sf) {
-				a.watchIdle(m[1])
-				a.displayReady(m[1], sf)
-				return
-			}
+		if v := viewRe.FindStringSubmatch(said); v != nil {
+			a.save("size", size)
+			a.save("view", v[1])
 		}
-		a.killLocked()
-		panic(fail{4, "pp: no SurfaceFlinger id for display " + m[1]})
+		a.watchIdle(m[1])
+		a.displayReady(m[1], name)
+		return
 	}
 	a.killLocked()
 	a.sh("rm -f " + log)
@@ -200,7 +206,7 @@ func (a *app) displayOff() {
 	if id, _ := strconv.Atoi(a.state("display")); id > 0 {
 		a.sh(fmt.Sprintf("kill $(cat %[1]spp-idle-%[2]d.pid 2>/dev/null) 2>/dev/null; rm -f %[1]spp-idle-%[2]d.pid %[1]spp-asleep-%[2]d %[1]spp-last-%[2]d", phoneDir, id))
 	}
-	a.forget("display", "display.sf", "display.want", "hidden.pid", "locked.pid", "ui.json")
+	a.forget("display", "display.sf", "display.want", "hidden.pid", "locked.pid", "ui.json", "view", "size")
 }
 
 // The hidden display of Android 13 and older: scrcpy-server holds it while its video and control sockets stay open.

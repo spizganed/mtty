@@ -55,6 +55,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - One screen where possible: the chat stays, and a quick look (usage, model, servers, helpers, folder) is a sheet over it (`UiSheet`). Only a long page (Settings, the file viewer) is a screen of its own.
 - The message box: the field, then + (`UiAttachButton`), the permission mode as an icon (`UiIcons.Ask`, `Guard`, `Free`: a shield; `Pen`, `Plan`), the model pill, the mic, the voice mode button (while the field is empty), Send. The effort in the model sheet waits for Apply: a change makes the agent read the whole chat again.
 - The icon of a tool call moves while the call runs. The terminal icon of a plain command stays still: the hammer at the end moves already.
+- What runs now shows as a pill under the title bar at the start (`TopPill`): long commands (`RunningPill`) and an app test on a hidden screen (`ScreenPill`). A tap on the app test shows that screen live and full size. It is only to watch: it never opens by itself, no touch reaches it, and closed it draws nothing.
 - What runs for more than 10 s, a monitor or a scheduled job shows in `RunningPill`, under the title bar at the start, across from the helpers button: a ring (it fills when the end is known), the name, the time. The space over the message box is for the faces of the open chats and the usage limit.
 
 ## Settings

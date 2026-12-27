@@ -53,6 +53,8 @@ func (h *Hub) handleChatExtraMsg(c *Client, t string, m Msg) bool {
 		h.ceHandleImage(c, m)
 	case "limit-wait":
 		h.chat.handleLimitWait(m)
+	case "screen-view":
+		h.embedScreen(c, m.Str("session"), m.Str("provider"), m.Str("token"), m.Str("was"))
 	case "set-subagent-timeout":
 		mins, _ := ceAsUint64(m["minutes"])
 		if err := writeAtomicFile(h.helperAskFile(), []byte(strconv.FormatUint(mins, 10)), 0o600); err != nil {

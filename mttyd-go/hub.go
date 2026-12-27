@@ -391,6 +391,7 @@ type Hub struct {
 	titles    titleMaker
 	slash     slashProbe
 	missed    missedAlerts
+	screens   screenViews
 	open      openState
 	dlgScans  sync.Map   // session -> *delegateScan
 	notesMu   sync.Mutex // one writer of the agent notes

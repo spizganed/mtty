@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,8 +34,12 @@ func (h *Hub) targetSession(c *Client, m Msg) string {
 		return s
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.attached
+	attached := c.attached
+	c.mu.Unlock()
+	// A chat has no terminal: a bubble, and each chat-only session, only follows it.
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	return cmp.Or(attached, c.session)
 }
 
 func (h *Hub) sessionByName(name string) *SessionInfo {

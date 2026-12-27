@@ -343,7 +343,10 @@ internal fun UiChat(
             }
             traceEnd()
         }
-        if (fresh == null) RunningPill(shells, { shellsOpen = true }, Modifier.align(Alignment.TopStart).padding(top = topBar, start = UiTokens.margin))
+        if (fresh == null) Column(Modifier.align(Alignment.TopStart).padding(top = topBar, start = UiTokens.margin), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+            ScreenPill(mttyd, name)
+            RunningPill(shells, { shellsOpen = true })
+        }
         AnimatedVisibility(
             subagents.isNotEmpty(), Modifier.align(Alignment.TopEnd).padding(top = topBar, end = UiTokens.margin),
             enter = fadeIn(UiMotion.fade()) + androidx.compose.animation.scaleIn(UiMotion.settle(), 0.6f), exit = fadeOut(UiMotion.fade()) + androidx.compose.animation.scaleOut(UiMotion.fade(), 0.6f),

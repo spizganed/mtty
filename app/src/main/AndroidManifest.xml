@@ -94,6 +94,11 @@
         android:grantUriPermissions="true">
       <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />
     </provider>
+    <!-- The live view of a hidden screen: only the shell user (adb) gets an answer (ScreenSurfaces). -->
+    <provider
+        android:name=".platform.ScreenSurfaces"
+        android:authorities="${applicationId}.screen"
+        android:exported="true" />
     <!-- The system Files app lists the Linux system and the logs (MttyDocumentsProvider). -->
     <provider
         android:name=".MttyDocumentsProvider"

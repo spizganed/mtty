@@ -342,3 +342,38 @@ func TestParityARewindWaitsForHelpers(t *testing.T) {
 	same(t, "a helper works", h.worksIn(pgRealPath(s.Path), "w"), true)
 	same(t, "another folder", h.worksIn("/no/such", ""), false)
 }
+
+func TestParityAFollowedChatHasItsSlashCommands(t *testing.T) {
+	h := coreHub(t)
+	fixAgent(t, h, "w", "claude", `exec sleep 60`, true)
+	l := chatDial(t, h)
+	l.ask(Msg{"t": "follow", "session": "w"}, "queue")
+	if n := len(listOf(l.ask(Msg{"t": "commands"}, "commands")["list"])); n < 5 {
+		t.Errorf("a chat with no terminal has %d commands", n)
+	}
+}
+
+func TestParityTheChatHearsOfItsHiddenScreen(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	h := coreHub(t)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go h.watchDelegates(ctx)
+	fixAgent(t, h, "w", "claude", `exec sleep 60`, true)
+	l := chatDial(t, h)
+	l.ask(Msg{"t": "follow", "session": "w"}, "queue")
+	dir := filepath.Join(os.TempDir(), "pp-w")
+	screen := func(on bool) {
+		t.Helper()
+		l.wait("the screen", func(m Msg) bool {
+			return m["t"] == "app-screen" && m["on"] == on && (!on || m["app"] == "com.example.one")
+		})
+	}
+	_ = os.MkdirAll(dir, 0o700)
+	writeText(t, filepath.Join(dir, "app"), "com.example.one\n")
+	writeText(t, filepath.Join(dir, "size"), "1080x2400/420\n")
+	writeText(t, filepath.Join(dir, "view"), "ppview-1\n")
+	screen(true)
+	_ = os.Remove(filepath.Join(dir, "view"))
+	screen(false)
+}

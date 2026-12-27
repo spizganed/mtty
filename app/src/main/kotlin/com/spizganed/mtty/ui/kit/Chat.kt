@@ -67,6 +67,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -1027,6 +1028,21 @@ internal fun ImageViewer(sources: List<String>, start: Int, onClose: () -> Unit)
                     ViewerButton(Icons.Rounded.Download, "Save image", enabled = pic?.full == true) { pic?.let { saveImage(context, it.bitmap, current!!) } }
                 }
             }
+        }
+    }
+}
+
+/** A live view ([ScreenPill]) full screen, as the images of the chat: a tap hides the close button, and nothing else reacts. */
+@Composable
+internal fun LiveViewer(label: String, ratio: Float, content: @Composable () -> Unit, onClose: () -> Unit) {
+    var hud by remember { mutableStateOf(true) }
+    FadeDialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) { close ->
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            Box(Modifier.aspectRatio(ratio).semantics { contentDescription = label }) { content() }
+            Box(Modifier.fillMaxSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { hud = !hud })
+            androidx.compose.animation.AnimatedVisibility(
+                hud, Modifier.align(Alignment.TopStart), enter = androidx.compose.animation.fadeIn(UiMotion.fade()), exit = androidx.compose.animation.fadeOut(UiMotion.fade()),
+            ) { Box(Modifier.safeDrawingPadding().padding(Space.md)) { ViewerButton(Icons.Rounded.Close, "Close", onClick = close) } }
         }
     }
 }

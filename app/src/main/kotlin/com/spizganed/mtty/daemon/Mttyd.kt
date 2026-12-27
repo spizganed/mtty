@@ -84,6 +84,10 @@ data class Session(
     val guard: Boolean = false,
 )
 
+/** A display that no one sees, with the app under test on it. [id] names this one: the next one of the same agent has another. */
+@Immutable
+data class HiddenScreen(val id: String, val app: String, val width: Int, val height: Int)
+
 /** The capability booleans of a session or an agent. A key that mttyd leaves out is false. */
 @Immutable
 data class Caps(private val on: Set<String>) {
@@ -553,6 +557,8 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     val subagent = MutableStateFlow<Subagent?>(null)
     /** Live cross-harness delegates of the attached session (mtty-delegate / MCP delegate). */
     val delegates = MutableStateFlow<List<DelegateRun>>(emptyList())
+    /** The hidden screen that the agent of a session tests an app on (agentADB), by session. No entry: none. */
+    val screens = MutableStateFlow<Map<String, HiddenScreen>>(emptyMap())
 
     /** Asks mttyd for the steps of the subagent that the tool call [tool] started. The answer lands in [subagent]. */
     fun askSubagent(tool: String, session: String? = wanted.value) = send("subagent", "tool" to tool, "session" to session?.takeIf { it.isNotEmpty() })
@@ -1127,6 +1133,9 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                     SubagentStats.from(m.optJSONObject("stats")), m.text("harness"), m.text("model"), m.text("effort"), m.text("delegateId"),
                     m.text("session"),
                 )
+            }
+            "app-screen" -> m.getString("session").let { s ->
+                screens.value = if (m.optBoolean("on")) screens.value + (s to HiddenScreen(m.getString("id"), m.optString("app"), m.getInt("w"), m.getInt("h"))) else screens.value - s
             }
             "delegates" -> {
                 val list = m.optJSONArray("list")
@@ -1736,7 +1745,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
 private val QUIET = setOf("resize", "scroll-end", "image", "keys", "attach", "visible")
 
 /** The actions on the open chat. */
-private val OF_CHAT = setOf("send", "stop", "answer", "unqueue", "mode", "model", "effort")
+private val OF_CHAT = setOf("send", "stop", "answer", "unqueue", "mode", "model", "effort", "commands")
 
 /** A string field, or null when it is missing, JSON null or blank. */
 internal fun JSONObject.text(key: String) = if (isNull(key)) null else optString(key).ifBlank { null }

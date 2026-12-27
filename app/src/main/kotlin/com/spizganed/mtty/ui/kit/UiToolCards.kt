@@ -595,6 +595,18 @@ internal fun taskIcon(t: ChatItem.Tool) = when {
 /** The icon of a run of steps: the step that its words name first ([runPhrase]). */
 internal fun runIcon(tools: List<ChatItem.Tool>) = taskIcon(leadStep(tools))
 
+/** The look of what runs now, under the title bar at the start ([RunningPill], [ScreenPill]): a mark that moves, then words. */
+@Composable
+internal fun TopPill(action: String, onClick: () -> Unit, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    val p = uiPaletteOf()
+    Row(
+        Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.hit).clip(Corners.pill).background(p.menu).border(1.dp, p.edge, Corners.pill)
+            .clickable(role = Role.Button, onClickLabel = action, onClick = onClick).padding(start = Space.md, end = UiTokens.margin)
+            .animateContentSize(UiMotion.settle()),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm), content = content,
+    )
+}
+
 /**
  * What runs for long ([backgroundTasks]), under the title bar at the start, across from the helpers button: a ring, the name and
  * the time. The ring fills when the end is known, else it turns. A tap opens the sheet with all of them.
@@ -612,12 +624,7 @@ internal fun RunningPill(tasks: List<ChatItem.Tool>, onClick: () -> Unit, modifi
     ) {
         val first = shown.firstOrNull() ?: return@AnimatedVisibility
         val now by rememberNow(true)
-        Row(
-            Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.hit).clip(Corners.pill).background(p.menu).border(1.dp, p.edge, Corners.pill)
-                .clickable(role = Role.Button, onClickLabel = "Show what runs", onClick = onClick).padding(start = Space.md, end = UiTokens.margin)
-                .animateContentSize(UiMotion.settle()),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
-        ) {
+        TopPill("Show what runs", onClick) {
             val end = if (shown.size == 1 && first.name != "CronCreate") taskExpiryMs(first, now * 1000) else null
             val from = first.ts
             if (end != null && from != null && end > from) androidx.compose.material3.CircularProgressIndicator(

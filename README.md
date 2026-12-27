@@ -52,6 +52,7 @@ An agent that writes an Android app cannot see it. It builds, says "done", and y
 `pp`, the command of [agentADB](packages/agentADB/README.md), does that:
 
 *   **A screen of its own.** The app opens on a hidden display. You keep your screen, and it goes on while the phone is locked.
+*   **Peek any time.** The chat says what the agent tests. A tap shows its screen live, inside mtty. You only watch, and closed it costs nothing.
 *   **Text first.** The agent reads the screen as text and taps by label. Each step says what changed, so it needs fewer calls and few pictures.
 *   **It stays in its app.** The phone checks before each tap that the app under test is on top at that very spot. Your chats and your bank app get no tap, and it never answers a permission dialog for you.
 *   **You set the limits.** Settings → agentADB: only the hidden screen or yours too, only the apps of the project or any app. The strict ones are the default.
