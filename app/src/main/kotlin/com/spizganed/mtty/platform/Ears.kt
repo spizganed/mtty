@@ -73,6 +73,44 @@ internal class VoiceGate {
 }
 
 /**
+ * Decides, while the phone speaks, if the user talks over it. [feed] gets each frame of the microphone. Once open it stays open over the
+ * short gaps between words, so the recognizer gets whole words and not only their loud parts.
+ */
+internal class TalkOver {
+    /** What the microphone hears of the voice of the phone, learned while it speaks. */
+    private var echo = ECHO_START
+    private var run = 0
+    private var hold = 0
+
+    /** The phone starts to speak: the loudspeaker can be louder now, or another one. */
+    fun reset() { echo = ECHO_START; run = 0; hold = 0 }
+
+    fun feed(rms: Float, kind: Interrupt): Boolean {
+        val limit = if (kind == Interrupt.EASY) EASY else (echo * OVER_ECHO).coerceIn(HARD_MIN, HARD_MAX)
+        run = if (rms >= limit) run + 1 else 0
+        if (run >= if (kind == Interrupt.EASY) 3 else 5) hold = HOLD
+        else if (hold > 0 && rms >= limit / 2) hold = HOLD
+        else if (hold > 0) hold--
+        // Up at once with a loud echo, down in about a second. Not while the user talks: that is no echo.
+        if (hold == 0 && run == 0) echo = maxOf(rms, echo * 0.965f)
+        return hold > 0
+    }
+
+    companion object {
+        /** Quiet speech in a headset is 0.02, a breath under 0.008 (the voice log of the user). */
+        private const val EASY = 0.013f
+        private const val HARD_MIN = 0.03f
+        private const val HARD_MAX = 0.11f
+        private const val OVER_ECHO = 2.4f
+        private const val ECHO_START = 0.05f
+        /** 0.6 s, in frames of 32 ms. */
+        private const val HOLD = 19
+        /** The frames before it opened that the recognizer gets too: the start of the first word. */
+        const val BEFORE = 10
+    }
+}
+
+/**
  * The ears of voice mode and of the microphone button: one open microphone with Android hardware AEC,
  * feeding true 80 ms incremental Moonshine v2 Streaming (`small-streaming-en`) directly on the phone.
  */
@@ -95,6 +133,8 @@ class Ears(private val context: Context) {
     @Volatile var muted = false
     /** The phone speaks now: only clear speech interrupts it. */
     @Volatile var guarded = false
+        set(on) { if (on && !field) talkOver.reset(); field = on }
+    private val talkOver = TalkOver()
     @Volatile var guard = Interrupt.HARD
 
     /** Gets the loudness of each frame, on the audio thread. */
@@ -182,9 +222,10 @@ class Ears(private val context: Context) {
             try {
                 engine.startStream(stream)
                 rec.startRecording()
-                var guardHits = 0
+                val before = ArrayDeque<FloatArray>()
+                var open = true
                 val gate = VoiceGate()
-                val bands = VoiceBands(RATE)
+                val bands = VoiceBands(RATE, microphone = true)
                 while (live) {
                     var got = 0
                     while (got < raw.size && live) {
@@ -215,13 +256,11 @@ class Ears(private val context: Context) {
                         if (live) engine.startStream(stream)
                         continue
                     }
-                    // While Doosha speaks (guarded), require clear speech above echo floor before feeding the stream.
-                    val pass = if (guarded && !startedLine) {
-                        if (rms >= guard.rms) guardHits++ else guardHits = 0
-                        guardHits >= guard.frames
-                    } else {
-                        guardHits = 0; true
-                    }
+                    // While Doosha speaks, only a user who talks over it gets through, with the start of the first word.
+                    val pass = !guarded || startedLine || talkOver.feed(rms, guard)
+                    if (pass && !open) while (before.isNotEmpty()) engine.addAudio(stream, before.removeFirst(), RATE)
+                    open = pass
+                    if (pass) before.clear() else { if (before.size >= TalkOver.BEFORE) before.removeFirst(); before.addLast(frame) }
                     engine.addAudio(stream, if (pass) frame else silence, RATE)
                 }
             } finally {

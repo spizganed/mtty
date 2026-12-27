@@ -1,4 +1,7 @@
 package com.spizganed.mtty.ui.kit
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.layout.ime
@@ -209,12 +212,18 @@ internal fun UiComposer(
                 // One field for each chat: a late write of the keyboard must not land in the chat that opens next.
                 androidx.compose.runtime.key(state) {
                 var field by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
-                BasicTextField(
-                    if (field.text == draft) field else TextFieldValue(draft, TextRange(draft.length)), { field = it; draft = it.text },
-                    Modifier.fillMaxWidth().focusRequester(focusRequester).semantics { contentDescription = "Message" },
-                    textStyle = UiTokens.body.copy(color = p.label), cursorBrush = SolidColor(p.accent), maxLines = 6,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                )
+                val shown = if (field.text == draft) field else TextFieldValue(draft, TextRange(draft.length))
+                val fluid = rememberFluidText()
+                // The field has its full height, and this box scrolls it: so the place of the cursor in the text is its place on screen too.
+                Box(Modifier.fillMaxWidth().animateContentSize(UiMotion.drawerClose(), Alignment.BottomStart).heightIn(max = with(LocalDensity.current) { UiTokens.body.lineHeight.toDp() } * MAX_LINES).verticalScroll(rememberScrollState())) {
+                    BasicTextField(
+                        shown, { field = it; draft = it.text },
+                        Modifier.fillMaxWidth().focusRequester(focusRequester).semantics { contentDescription = "Message" }.fluidText(fluid, shown.selection, p.accent),
+                        textStyle = UiTokens.body.copy(color = p.label), cursorBrush = SolidColor(if (fluid == null) p.accent else Color.Transparent),
+                        onTextLayout = { fluid?.laidOut(it) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                    )
+                }
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
@@ -514,3 +523,6 @@ private fun FocusFollowsKeyboard() {
         }
     }
 }
+
+/** Ours: the message box grows up to this many lines, then it scrolls. */
+private const val MAX_LINES = 6

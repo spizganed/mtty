@@ -265,11 +265,12 @@ private class WaveState {
     private var rest = 0f
     private var wait = 0f
 
-    fun step(dt: Float, still: Boolean) {
+    /** [soft]: the user talks. Their sound has holes between the words, so it goes down slower. */
+    fun step(dt: Float, still: Boolean, soft: Boolean) {
         var sum = 0f
         for (b in band.indices) {
             // Up with the syllable, down softly after it.
-            band[b] += (now[b] - band[b]) * (1f - exp(-dt * if (now[b] > band[b]) 48f else 9f))
+            band[b] += (now[b] - band[b]) * (1f - exp(-dt * if (now[b] > band[b]) (if (soft) 34f else 48f) else if (soft) 5.5f else 9f))
             sum += band[b]
         }
         loud = (sum / band.size * 1.5f).coerceAtMost(1f)
@@ -340,11 +341,12 @@ private fun VoiceWave(state: VoiceState, micOff: Boolean, hear: (Long, FloatArra
     val wave = remember { WaveState() }
     val frame = remember { mutableLongStateOf(0L) }
     val listen by rememberUpdatedState { if (busy || deaf) wave.now.fill(0f) else hear(android.os.SystemClock.elapsedRealtime(), wave.now) }
+    val mine by rememberUpdatedState(state != VoiceState.SPEAKING)
     LaunchedEffect(still) {
         var last = withFrameNanos { it }
         while (true) withFrameNanos { now ->
             listen()
-            wave.step(((now - last) / 1e9f).coerceIn(0f, 0.05f), still)
+            wave.step(((now - last) / 1e9f).coerceIn(0f, 0.05f), still, mine)
             last = now
             frame.longValue = now
         }

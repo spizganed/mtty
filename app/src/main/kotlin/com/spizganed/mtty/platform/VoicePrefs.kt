@@ -4,13 +4,11 @@ import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 
-/** How loud ([rms]) and how long ([frames] of 32 ms) speech must be to stop the voice. */
-enum class Interrupt(val rms: Float, val frames: Int) {
-    /** Headphones: the microphone hardly hears the voice. */
-    EASY(0.045f, 4),
-    /** The loudspeaker of the phone: the voice must not stop itself. */
-    HARD(0.11f, 8)
-}
+/**
+ * How easily the user talks over the voice of the phone. EASY: headphones, the microphone hears nothing of it. HARD: the loudspeaker, where
+ * an echo is left and the voice must not stop itself ([TalkOver]).
+ */
+enum class Interrupt { EASY, HARD }
 
 /** How long mtty waits after speech. [factor] is the share of the normal wait ([turnWaitMs]). */
 enum class Patience(val label: String, val factor: Float) { FAST("Faster", 0.8f), NORMAL("Normal", 1f), CALM("More patient", 1.4f) }

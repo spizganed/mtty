@@ -31,4 +31,32 @@ class VoiceMeterTest {
         m.read(250, out); assertEquals(0f, out[0])
         m.clear(); m.read(400, out); assertEquals(0f, out[0])
     }
+
+    private fun loud(vararg parts: Pair<Int, Int>) = parts.flatMap { (ms, amp) -> List(ms * 16) { i -> (sin(2 * PI * 420 * i / 16_000) * amp).toInt().toShort() } }.toShortArray()
+    private fun size(pcm: ShortArray) = buildList { VoiceBands(16_000, microphone = true).feed(pcm, pcm.size) { _, b -> add(b.average().toFloat()) } }
+
+    @Test fun theUserIsAsLargeAsLoud() {
+        // Speech, a hole as the noise filter makes it, a breath, soft speech, loud speech.
+        val s = size(loud(500 to 1800, 300 to 0, 200 to 90, 400 to 450, 400 to 3600))
+        fun at(ms: Int) = s[ms * 90 / 1000]
+        assertTrue("breath ${at(950)}", at(950) < 0.15f)
+        assertEquals(0f, at(700))
+        assertTrue("soft ${at(1200)} normal ${at(400)} loud ${at(1700)}", at(1200) in 0.12f..0.6f && at(400) > at(1200) && at(1700) > at(1200) + 0.2f)
+    }
+
+    @Test fun talkingOverTheVoice() {
+        val t = com.spizganed.mtty.platform.TalkOver()
+        val easy = com.spizganed.mtty.platform.Interrupt.EASY; val hard = com.spizganed.mtty.platform.Interrupt.HARD
+        fun run(kind: com.spizganed.mtty.platform.Interrupt, vararg l: Float) = l.map { t.feed(it, kind) }
+        // Headphones: soft words with gaps go through as one piece, a click does not.
+        assertTrue(run(easy, 0f, 0.03f, 0f, 0f, 0.005f).none { it })
+        val words = run(easy, 0.016f, 0.02f, 0.03f, 0.028f, 0f, 0f, 0.004f, 0f, 0.03f, 0.02f)
+        assertEquals(listOf(false, false) + List(8) { true }, words)
+        // The loudspeaker: its own echo never opens it, a user over a small echo does.
+        t.reset()
+        assertTrue(run(hard, *FloatArray(120) { if (it % 7 < 4) 0.045f else 0.02f }).none { it })
+        t.reset()
+        assertTrue(run(hard, *FloatArray(60) { 0.008f }).none { it })
+        assertTrue(run(hard, *FloatArray(8) { 0.05f }).last())
+    }
 }

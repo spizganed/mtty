@@ -16,6 +16,8 @@ New
 - The summary of changed files under a reply counts every change of the turn, also those that a script or a formatter made. (Projects in git.)
 
 Changed
+- The cursor of the message box and of the terminal glides and fades. In the message box, new letters rise in and the box grows smoothly.
+- Talking over Doosha works with a normal voice, with headphones and on the loudspeaker, and the first word is no longer lost.
 - Sheets open and close faster, follow your finger the whole way, and stand still at the bottom while they grow or shrink.
 - Menus are black on OLED, as the sheets and dialogs.
 - Holding a chat shows a short menu at the chat. The preview, Copy Path and Hide from the List are gone; chats that were hidden show again.

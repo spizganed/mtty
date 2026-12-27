@@ -299,6 +299,8 @@ internal fun TermLookEffects(term: Term) {
     // The cursor and the links take the Glass accent (orange is "you" and "act now", docs/DESIGN.md).
     val linkColor = uiPaletteOf().accent.toArgb()
     LaunchedEffect(linkColor) { term.view.linkColor = linkColor; term.view.cursorColor = linkColor; term.view.invalidate() }
+    val calm = Motion.reduced()
+    LaunchedEffect(calm) { term.view.glide = !calm }
     // A font that is not downloaded yet leaves the system font in place. A finished download or a new pick comes here too.
     LaunchedEffect(Fonts.picked, Fonts.loading.size) {
         val faces = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Fonts.faces(context, Fonts.picked) }

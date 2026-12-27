@@ -69,6 +69,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - One spring (`UiMotion.settle`) opens, one short curve (`collapse`) closes. Both start at full speed: a tap has an answer in the first frame.
 - A sheet, its dim part and the finger share one value (`SheetMove`). It follows the finger, from the grabber or from the top of its list, and a tap opens or closes it on the spring of the side menu, at full speed from the first frame (about 120 ms). It stands on its bottom edge: a part of it that opens moves its own height, and only the top edge of the sheet follows. No second animation of the size.
 - A sheet has a title at most, no line under it that tells what the sheet is.
+- A text cursor glides to its place, stretches a little on the way, and fades in place of a blink (`GlideCursor` in `packages/term`): the message box and the terminal use the same one. In the message box new letters rise in, deleted ones fade, a sent message lifts off (`FluidText`). In a terminal only the cursor moves. With Calm motion both are plain.
 - A part that only folds (a step, thinking, changes) shows nothing on a touch (`foldTap`): a scroll that starts there moves nothing.
 - `Motion.reduced()` is true with the system animations off or Calm motion on. Then nothing slides or loops.
 - `pp motion` measures a change frame by frame. Goal on a release build: no change in one frame, the biggest frame at most 25 % of the change, no pause over 50 ms.

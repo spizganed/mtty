@@ -2,6 +2,7 @@ package com.spizganed.mtty.platform
 
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -9,8 +10,10 @@ import kotlin.math.sqrt
 /**
  * Splits a voice into [BANDS] bands, from the hum of a vowel to the hiss of an "s", each 0 to 1, about 90 times a second. It follows how
  * loud the speaker is, so a quiet voice fills the range too, and the noise of the room stays at 0.
+ * [microphone]: the user, whose sound comes with silence cut out between the words. There the whole loudness counts in steps as the ear
+ * hears it, against how loud the user was in the last seconds, so a breath stays small and a shout is large.
  */
-internal class VoiceBands(rate: Int) {
+internal class VoiceBands(rate: Int, private val microphone: Boolean = false) {
     private class Filter(rate: Int, hz: Float) {
         private val w = 2 * PI.toFloat() * hz / rate
         private val alpha = sin(w) / (2 * Q)
@@ -32,6 +35,7 @@ internal class VoiceBands(rate: Int) {
     private var count = 0
     private var sum = 0f
     private var noise = 0.002f
+    private var usual = USUAL
 
     /** [out] gets each finished slice with the sample of [pcm] that ends it. */
     fun feed(pcm: ShortArray, n: Int, out: (at: Int, bands: FloatArray) -> Unit) {
@@ -43,12 +47,15 @@ internal class VoiceBands(rate: Int) {
             val rms = sqrt(sum / slice)
             noise = if (rms > noise) minOf(rms, noise * 1.006f + 1e-6f) else rms * 0.2f + noise * 0.8f
             val gate = ((rms / maxOf(noise, 0.0008f) - 1.6f) / 2.4f).coerceIn(0f, 1f)
+            usual = maxOf(rms, usual * USUAL_FORGET, USUAL)
+            val size = if (microphone && rms > 0.0015f) (1f + 20f * log10(rms / usual) / RANGE_DB).coerceIn(0f, 1f).pow(1.3f) * minOf(1f, gate * 1.5f) else 0f
             out(i, FloatArray(BANDS) { b ->
                 val f = filters[b]
                 val e = sqrt(f.sum / slice)
                 f.sum = 0f
                 f.peak = maxOf(e, f.peak * FORGET, QUIET)
-                (e / f.peak).pow(0.75f) * gate
+                val part = (e / f.peak).pow(0.75f)
+                if (microphone) size * (0.4f + 0.6f * part) else part * gate
             })
             count = 0; sum = 0f
         }
@@ -60,6 +67,11 @@ internal class VoiceBands(rate: Int) {
         private const val Q = 1.1f
         /** Ours: a band under this is quiet, however long it was so. */
         private const val QUIET = 0.006f
+        /** Ours: a normal voice at the microphone at least, so a whisper after a pause is not the loudest thing. It counts for about 12 s. */
+        private const val USUAL = 0.04f
+        private const val USUAL_FORGET = 0.9991f
+        /** Ours: a voice this much under the usual one shows nothing. */
+        private const val RANGE_DB = 30f
         /** Ours: the loudest moment counts for about 3 s. */
         private const val FORGET = 0.9963f
     }

@@ -81,6 +81,7 @@ class TermView(context: Context, private val client: Client) : View(context) {
             lastScrolled = t?.scrolledRows ?: 0
             lastTopLine = Long.MIN_VALUE
             lastWasAlt = false
+            gliding.lift()
             invalidateAll()
         }
 
@@ -202,6 +203,14 @@ class TermView(context: Context, private val client: Client) : View(context) {
 
     /** True: the cursor blinks also when the program asks for a steady one (fish and tmux do), so it is easy to see. */
     var alwaysBlink = true
+
+    /** True: the cursor glides to its new place and fades in and out. False (reduced motion): it jumps and blinks. */
+    var glide = true
+        set(v) { field = v; gliding.lift(); invalidate() }
+    private val gliding = GlideCursor()
+    private var glideAt = 0L
+    /** How much of the cursor shows, 0 to 1: the blink as a fade. */
+    private var cursorAlpha = 1f
 
     /** Cached system animation scale: updated on attach/visibility change instead of IPC on every PTY chunk. */
     private var animationsEnabled = true
@@ -593,6 +602,12 @@ class TermView(context: Context, private val client: Client) : View(context) {
             canvas.drawLine(l, bottom - line.strokeWidth, l + w, bottom - line.strokeWidth, line)
             return
         }
+        val smooth = glide && animationsEnabled && hasFocus()
+        if (smooth) {
+            if (drawGliding(canvas, t, row, l, r - l, top)) postInvalidateOnAnimation()
+            return
+        }
+        gliding.lift()
         if (!blinkOn) return
         when {
             !hasFocus() -> {
@@ -611,6 +626,49 @@ class TermView(context: Context, private val client: Client) : View(context) {
                 }
             }
         }
+    }
+
+    /** The cursor on its way to ([l], [top]), [w] wide. True: it still moves or fades, so another frame has to come. */
+    private fun drawGliding(canvas: Canvas, t: TermCore, row: Row, l: Float, w: Float, top: Float): Boolean {
+        val now = System.nanoTime()
+        // After a pause the first step is one frame long.
+        val dt = ((now - glideAt) / 1e9f).let { if (it > 0.05f) 0.008f else it }
+        glideAt = now
+        // A scroll by the finger takes the cursor along: it does not run after its row.
+        if (scrollRows != 0) gliding.lift()
+        val moves = gliding.step(l, top, dt)
+        val shown = if (blinkOn) 1f else 0f
+        cursorAlpha = if (moves) 1f else (cursorAlpha + (if (shown > cursorAlpha) dt else -dt) * CURSOR_FADE).coerceIn(minOf(shown, cursorAlpha), maxOf(shown, cursorAlpha))
+        val more = moves || cursorAlpha != shown
+        if (cursorAlpha <= 0f) return more
+        val color = fill.color
+        fill.alpha = (cursorAlpha * 255).toInt()
+        val x = gliding.left
+        val y = gliding.top
+        val end = x + w + gliding.stretch
+        when (t.cursorShape) {
+            1 -> canvas.drawRect(x, y + cellHeight * 7 / 8f, end, y + cellHeight, fill)
+            2 -> canvas.drawRect(x, y, x + maxOf(2f, cellWidth / 6) + gliding.stretch, y + cellHeight, fill)
+            else -> {
+                val round = cellWidth * 0.18f
+                canvas.drawRoundRect(x, y, end, y + cellHeight, round, round, fill)
+                // The characters under the block, in the colour of the ground, as far as the block covers them now.
+                if (kotlin.math.abs(y - top) < cellHeight / 2f && cursorAlpha > 0.5f) {
+                    canvas.save()
+                    canvas.clipRect(x, y, end, y + cellHeight)
+                    for (i in (x / cellWidth).toInt().coerceAtLeast(0)..(end / cellWidth).toInt().coerceAtMost(row.columns - 1)) {
+                        val cp = row.cp[i]
+                        if (cp <= 0 || cp == ' '.code) continue
+                        setStyle(t, row.style[i], false)
+                        paint.color = t.palette.colors[Palette.BACKGROUND]
+                        canvas.drawText(String(Character.toChars(cp)) + (row.extraAt(i) ?: ""), i * cellWidth, top + baseline, paint)
+                    }
+                    canvas.restore()
+                }
+            }
+        }
+        fill.color = color
+        return more
     }
 
     // ---- Selection ----
@@ -1227,6 +1285,8 @@ class TermView(context: Context, private val client: Client) : View(context) {
         private const val FREEZE_MS = 300L
         private const val QUIET_MS = 40L
         private const val BLINK_MS = 530L
+        /** The cursor fades in or out in about 0.14 s. */
+        private const val CURSOR_FADE = 7f
         private const val HANDLE_DP = 9f
         /** How long a drag hides the toolbar: the longest time Android allows. Each move starts it again. */
         private const val TOOLBAR_HIDE_MS = 3000L
