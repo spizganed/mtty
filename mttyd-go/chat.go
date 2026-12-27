@@ -115,6 +115,7 @@ type sessionTail struct {
 	followers map[*Client]bool
 	chat      string // its conversation id
 	root      int    // the first process of its program
+	helpers   helperFacts
 
 	// What the links know of the stream and of the checkpoints. sendMu guards them.
 	sent      map[string]string
@@ -395,6 +396,12 @@ func (cm *ChatManager) sync(st *sessionTail, sess SessionInfo, joiner *Client) b
 			st.mu.Lock()
 			st.items = slices.Concat(st.items[:max(len(st.items)-len(items), 0)], fresh)
 		}
+		// A helper writes its own transcript after the call: its card comes again with what it really runs on.
+		if base, ok := strings.CutSuffix(sess.JSONLFile, ".jsonl"); ok && isClaudeHarness(sess.Window) {
+			if changed := st.helpers.apply(filepath.Join(base, "subagents"), st.items); len(changed) > 0 {
+				fresh = append(slices.Clip(fresh), changed...)
+			}
+		}
 	}
 	others := make([]*Client, 0, len(st.followers))
 	for c := range st.followers {
@@ -497,6 +504,22 @@ func (cm *ChatManager) Image(session, id string) (txImage, bool) {
 	defer st.mu.Unlock()
 	img, ok := st.images.byID[id]
 	return img, ok
+}
+
+// keepPictures puts the pictures of a helper's page with those of the chat, where the app asks for them (Image).
+func (cm *ChatManager) keepPictures(session string, pics txImages) {
+	cm.mu.Lock()
+	st := cm.tails[session]
+	cm.mu.Unlock()
+	if st == nil {
+		return
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for _, id := range pics.order {
+		img := pics.byID[id]
+		st.images.keep(id, map[string]any{"source": map[string]any{"type": "base64", "media_type": img.mime, "data": img.data}})
+	}
 }
 
 // StopTurn stops the turn of a chat-only session: an interrupt, and an end of the program when the turn goes on after the

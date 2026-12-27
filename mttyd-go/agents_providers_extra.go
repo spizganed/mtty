@@ -660,16 +660,18 @@ func (h *Hub) apAgentLoginStart(id, target, action string) (string, error) {
 	}
 	h.mu.Unlock()
 
-	if err := h.pty.StartPTY(info, cmd, 0, 0, ""); err != nil {
-		return "", err
-	}
-
-	h.mu.Lock()
-	h.sessions[name] = info
-	h.mu.Unlock()
-
+	// Before the start: a program that ends at once finds its watchers there and ends them. StartPTY lists the session.
+	old := h.sessionByName(name)
 	h.chat.OnSessionCreated(info)
 	h.chat.StartStatusWatcher(info)
+	if err := h.pty.StartPTY(info, cmd, 0, 0, ""); err != nil {
+		if old != nil {
+			h.chat.OnSessionCreated(old)
+		} else {
+			h.chat.OnSessionKilled(name)
+		}
+		return "", err
+	}
 	h.BroadcastSessions()
 	return name, nil
 }

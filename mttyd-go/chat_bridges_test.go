@@ -775,6 +775,24 @@ func TestChatClaudeSubagent(t *testing.T) {
 	same(t, "unknown", h.ceClaudeSubagent(sess, "t2")["found"], false)
 }
 
+// The card of a subagent takes the model and the effort of its transcript, not the alias of the call.
+func TestChatHelperFacts(t *testing.T) {
+	dir := t.TempDir()
+	chatWrite(t, filepath.Join(dir, "agent-a.meta.json"), Msg{"toolUseId": "t1", "model": "opus"})
+	card := Msg{"kind": "tool", "id": "t1", "subagent": true, "model": "opus"}
+	items := []Msg{card}
+	var f helperFacts
+	same(t, "no reply yet", len(f.apply(dir, items)), 0)
+	chatWrite(t, filepath.Join(dir, "agent-a.jsonl"), Msg{"type": "assistant", "effort": "medium", "message": Msg{"model": "claude-opus-5-6", "usage": Msg{}}})
+	changed := f.apply(dir, items)
+	same(t, "facts", []any{len(changed), items[0]["model"], items[0]["effort"], card["model"]}, []any{1, "claude-opus-5-6", "medium", "opus"})
+	same(t, "once", len(f.apply(dir, items)), 0)
+	woke := []Msg{{"kind": "tool", "id": "t2"}, {"kind": "result", "tool": "t2", "subagent": true, "text": `{"resumedAgentId":"b"}`}}
+	chatWrite(t, filepath.Join(dir, "agent-b.jsonl"), Msg{"type": "assistant", "effort": "low", "message": Msg{"model": "claude-haiku-5-5", "usage": Msg{}}})
+	f.apply(dir, woke)
+	same(t, "resumed", []any{woke[0]["model"], woke[0]["effort"]}, []any{"claude-haiku-5-5", "low"})
+}
+
 func TestChatCodexSubagent(t *testing.T) {
 	h := chatHub(t)
 	const parent, child = "0199aaaa-0000-0000-0000-000000000001", "0199aaaa-0000-0000-0000-000000000002"

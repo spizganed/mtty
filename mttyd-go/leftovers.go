@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -159,12 +160,12 @@ func (d *delegateScan) look(file string) map[string]bool {
 	}
 	f, err := os.Open(file)
 	if err != nil {
-		return d.ids
+		return maps.Clone(d.ids) // the next look writes d.ids
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil || st.Size() == d.at {
-		return d.ids
+		return maps.Clone(d.ids)
 	}
 	if st.Size() < d.at { // written again
 		d.at, d.ids = 0, map[string]bool{}
@@ -180,7 +181,7 @@ func (d *delegateScan) look(file string) map[string]bool {
 			if err == io.EOF {
 				d.at = from + int64(n)
 			}
-			return d.ids
+			return maps.Clone(d.ids)
 		}
 		from += int64(n - delegateMarkMax)
 	}

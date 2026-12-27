@@ -46,12 +46,29 @@ var (
 	tokenRe    = regexp.MustCompile(`^[0-9a-f-]{16,64}$`)
 )
 
+// dropScreen ends the view of a link that is gone. Its done channel is closed before this.
+func (h *Hub) dropScreen(c *Client) {
+	h.screens.mu.Lock()
+	defer h.screens.mu.Unlock()
+	if run := h.screens.runs[c]; run.end != nil {
+		run.end()
+		delete(h.screens.runs, c)
+	}
+}
+
 // embedScreen makes the hidden screen of a session draw into a view of the app, in place of the view before. No token: the view with
 // the token was is gone. It can come after the message of the next view, and that one stays.
 func (h *Hub) embedScreen(c *Client, session, provider, token, was string) {
 	v := &h.screens
 	ctx, cancel := context.WithCancel(context.Background())
 	v.mu.Lock()
+	select {
+	case <-c.done: // the link is gone already: dropScreen ran
+		v.mu.Unlock()
+		cancel()
+		return
+	default:
+	}
 	if v.runs == nil {
 		v.runs, v.dead = map[*Client]screenRun{}, map[string]bool{}
 	}

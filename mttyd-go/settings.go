@@ -449,7 +449,8 @@ func (h *Hub) listSkills(harness string) []Msg {
 	return out
 }
 
-// isSkillFile keeps skill-text and the switch from reading or writing any other file.
+// isSkillFile keeps skill-text and the switch from reading or writing any other file. A skill folder may be a link of the
+// user; a SKILL.md that is a link out of its own folder is no skill file.
 func (h *Hub) isSkillFile(p string) bool {
 	if filepath.Base(p) != "SKILL.md" || !filepath.IsAbs(p) || filepath.Clean(p) != p {
 		return false
@@ -457,7 +458,9 @@ func (h *Hub) isSkillFile(p string) bool {
 	for _, dirs := range skillDirs {
 		for _, rel := range dirs {
 			if strings.HasPrefix(p, filepath.Join(h.home, rel)+"/") {
-				return true
+				dir, err1 := filepath.EvalSymlinks(filepath.Dir(p))
+				file, err2 := filepath.EvalSymlinks(p)
+				return err1 == nil && err2 == nil && strings.HasPrefix(file, dir+"/")
 			}
 		}
 	}

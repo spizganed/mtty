@@ -501,57 +501,6 @@ func ceAttachDir() string {
 	return filepath.Join(os.TempDir(), "mtty-attach")
 }
 
-func ceAttachPath(name string) string {
-	base := name
-	if i := strings.LastIndex(base, "/"); i >= 0 {
-		base = base[i+1:]
-	}
-	var b strings.Builder
-	for _, r := range base {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '.' || r == '-' {
-			b.WriteRune(r)
-		} else {
-			b.WriteByte('_')
-		}
-	}
-	clean := b.String()
-	var rnd [3]byte
-	_, _ = rand.Read(rnd[:])
-	return filepath.Join(ceAttachDir(), hex.EncodeToString(rnd[:])+"-"+clean)
-}
-
-func (h *Hub) ceSweepAttachments() {
-	dir := ceAttachDir()
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	queued := make(map[string]bool)
-	qMap := ceReadJSONMap(filepath.Join(h.configDir, "queue.json"))
-	for _, rawList := range qMap {
-		list, _ := rawList.([]any)
-		for _, rawItem := range list {
-			item, _ := rawItem.(map[string]any)
-			files, _ := item["files"].([]any)
-			for _, f := range files {
-				if s, ok := f.(string); ok && s != "" {
-					queued[s] = true
-				}
-			}
-		}
-	}
-	cutoff := time.Now().Add(-24 * time.Hour)
-	for _, e := range entries {
-		p := filepath.Join(dir, e.Name())
-		if queued[p] {
-			continue
-		}
-		if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
-			_ = os.Remove(p)
-		}
-	}
-}
-
 func (h *Hub) ceHandleUpload(c *Client, m Msg) {
 	name := ceStrVal(m, "name")
 	raw := strings.TrimSpace(ceStrVal(m, "data"))
@@ -569,12 +518,14 @@ func (h *Hub) ceHandleUpload(c *Client, m Msg) {
 		c.SendError("file too large")
 		return
 	}
-	if err := os.MkdirAll(ceAttachDir(), 0o700); err != nil {
+	if err := os.MkdirAll(attachDir(), 0o700); err != nil {
 		c.SendError(err.Error())
 		return
 	}
-	h.ceSweepAttachments()
-	dest := ceAttachPath(name)
+	h.sweepAttachments()
+	var id [4]byte
+	_, _ = rand.Read(id[:])
+	dest := filepath.Join(attachDir(), hex.EncodeToString(id[:])+"-"+sanitizeUploadName(name))
 	if err := os.WriteFile(dest, decoded, 0o600); err != nil {
 		c.SendError(err.Error())
 		return
@@ -1104,8 +1055,9 @@ func (h *Hub) ceClaudeSubagent(sess SessionInfo, tool string) Msg {
 	meta := ceReadJSONMap(filepath.Join(dir, name+".meta.json"))
 	items := []Msg{}
 	var stats helperStats
+	var pics txImages
 	eachLine(f, func(line []byte) bool {
-		items = append(items, parseChatLine(line, nil, true)...)
+		items = append(items, parseChatLine(line, &pics, true)...)
 		stats.feed(line)
 		return true
 	})
@@ -1115,14 +1067,19 @@ func (h *Hub) ceClaudeSubagent(sess SessionInfo, tool string) Msg {
 			title = s
 		}
 	}
-	return Msg{
+	h.chat.keepPictures(sess.Name, pics)
+	res := Msg{
 		"found":   true,
 		"title":   title,
 		"done":    ended || isTruthy(meta["finished"]) || isTruthy(meta["stoppedByUser"]) || isTruthy(meta["worktreeCleanlyRemoved"]),
 		"items":   items[max(len(items)-ceSubagentMaxHist, 0):],
 		"harness": sess.Window,
+		"model":   stats.model,
+		"effort":  cmp.Or(stats.effort, jstr(meta["effort"])),
 		"stats":   stats.msg(ceReadJSONMap(h.contextSizesFile())),
 	}
+	addPicSizes(res, pics.byID, h.home, sess.Path)
+	return res
 }
 
 // helperStats counts the numbers of a helper from its transcript, in the format of Claude Code.
@@ -1130,7 +1087,7 @@ type helperStats struct {
 	started, ended int64 // ms
 	tools          int
 	replies        map[string]bool
-	model          string
+	model, effort  string         // of the last reply
 	usage          map[string]any // of the last reply
 	usageAt        int64
 }
@@ -1158,7 +1115,10 @@ func (s *helperStats) feed(line []byte) {
 		s.replies = map[string]bool{}
 	}
 	s.replies[cmp.Or(jstr(m["id"]), jstr(e["uuid"]))] = true // one reply can take several lines
-	s.model, s.usage, s.usageAt = jstr(m["model"]), u, at
+	if model := jstr(m["model"]); model != "<synthetic>" {   // an error line of Claude Code itself
+		s.model, s.effort = model, jstr(e["effort"])
+	}
+	s.usage, s.usageAt = u, at
 }
 
 // msg is the numbers for the app. sizes: the context size of each model.

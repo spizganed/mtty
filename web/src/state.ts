@@ -93,6 +93,8 @@ export const quiet = new Set<string>()
 
 let ws: WebSocket | undefined
 let wait = 500
+let tries = 0
+let retry: ReturnType<typeof setTimeout> | undefined
 let seq = 0
 const waiting = new Map<string, string>() // cid -> session, until mttyd says what became of it
 
@@ -104,9 +106,13 @@ export function send(t: string, fields: Record<string, unknown> = {}): boolean {
 
 /** Opens the link, and again after each break. A browser hides why a WebSocket was refused: `/me` says if this PC is paired. */
 export async function connect(): Promise<void> {
+  const mine = ++tries
+  clearTimeout(retry)
   const me = await fetch("/me").catch(() => null)
+  if (mine !== tries) return // a later call has the link
   if (me?.status === 401) return void setLink("unpaired")
   if (!me?.ok) return again()
+  if (ws) { ws.onopen = ws.onmessage = ws.onclose = null; ws.close() }
   const s = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`)
   ws = s
   s.onopen = () => {
@@ -122,7 +128,8 @@ export async function connect(): Promise<void> {
 }
 function again() {
   setLink("connecting")
-  setTimeout(connect, wait)
+  clearTimeout(retry)
+  retry = setTimeout(connect, wait)
   wait = Math.min(wait * 2, 8000)
 }
 addEventListener("online", () => { wait = 500 })
@@ -206,11 +213,14 @@ const keyOf = (id: string) => keys.get(id) ?? id
 const isMine = (r: Row) => r.kind === "user" && r.id.startsWith("mine-")
 
 function merge(s: string, items: Item[], reset: boolean) {
+  /** The pictures of a message come right before it, in the same list. */
+  const pictures: Pictures = []
   if (reset) {
     // Messages that mttyd does not know yet stay at the end.
     const mine = (data.rows[s] ?? []).filter(r => isMine(r) && r.sent !== "sent" && !items.some(i => i.cid === r.cid))
     const rows: Row[] = []
-    for (const i of items) put(rows, i)
+    for (const i of items) put(rows, i, pictures)
+    flush(rows, pictures)
     for (const r of rows) quiet.add(r.key)
     set("rows", s, reconcile([...rows, ...mine.map(r => ({ ...r }))], { key: "key" }))
     set("loaded", s, true)
@@ -222,7 +232,7 @@ function merge(s: string, items: Item[], reset: boolean) {
     const i = data.rows[s].findIndex(r => r.id === items[0].id)
     if (i >= 0 && !stale(data.rows[s], i)) return set("rows", s, i, "text", items[0].text)
   }
-  set("rows", s, produce(rows => { for (const i of items) put(rows, i) }))
+  set("rows", s, produce(rows => { for (const i of items) put(rows, i, pictures); flush(rows, pictures) }))
 }
 
 /** A live row that a later message or step follows belongs to an older part of the turn. */
@@ -251,13 +261,26 @@ function helperNote(id: string, text: string, ts?: number): Row | null {
   return { key: id, id, kind: "notice", text: words, ts, task: true, status }
 }
 
-let pictures: string[] = []
-function put(rows: Row[], i: Item) {
-  const add = (r: Row) => {
-    let at = rows.length
-    while (at > 0 && isMine(rows[at - 1])) at--
-    rows.splice(at, 0, r)
-  }
+type Pictures = { id: string; src: string }[]
+/** Puts a row before the messages that mttyd does not know yet. */
+function insert(rows: Row[], r: Row) {
+  let at = rows.length
+  while (at > 0 && isMine(rows[at - 1])) at--
+  rows.splice(at, 0, r)
+}
+/** Pictures with no words after them are a message of their own. */
+function flush(rows: Row[], pictures: Pictures) {
+  if (!pictures.length) return
+  const all = pictures.splice(0), id = all[0].id, images = all.map(p => p.src)
+  if (rows.some(r => r.id === id)) return
+  // The one sent from this page is there already.
+  const mine = rows.findIndex(r => isMine(r) && !r.text?.trim() && r.images?.length)
+  if (mine >= 0) { keys.set(id, rows[mine].key); rows[mine] = { ...rows[mine], id, images } }
+  else insert(rows, { key: keyOf(id), id, kind: "user", text: "", images })
+}
+function put(rows: Row[], i: Item, pictures: Pictures) {
+  if (i.kind !== "image" && i.kind !== "user") flush(rows, pictures)
+  const add = (r: Row) => insert(rows, r)
   const addNotice = (n: Row) => {
     if (rows.some(r => r.id === n.id)) return
     if (n.task && rows.slice(-NOTICE_LOOKBACK).some(r => r.kind === "notice" && r.task && r.tool === n.tool && r.text === n.text && r.event === n.event && r.status === n.status)) return
@@ -266,13 +289,13 @@ function put(rows: Row[], i: Item) {
   const drop = (id: string) => { const at = rows.findIndex(r => r.id === id); if (at >= 0) rows.splice(at, 1) }
   const at = rows.findIndex(r => r.id === i.id)
   switch (i.kind) {
-    case "image": pictures.push(i.src); break
+    case "image": pictures.push({ id: i.id, src: i.src }); break
     case "user": {
       const note = helperNote(i.id, i.text ?? "", i.ts)
+      const images = pictures.splice(0).map(p => p.src)
       if (note) { addNotice(note); break }
       const mine = i.cid ? rows.findIndex(r => r.cid === i.cid) : -1
-      const row: Row = { key: keyOf(i.id), id: i.id, kind: "user", text: withoutVoiceNote(i.text ?? ""), ts: i.ts, cid: i.cid, images: pictures }
-      pictures = []
+      const row: Row = { key: keyOf(i.id), id: i.id, kind: "user", text: withoutVoiceNote(i.text ?? ""), ts: i.ts, cid: i.cid, images }
       if (at >= 0) Object.assign(rows[at], row, { key: rows[at].key, images: row.images!.length ? row.images : rows[at].images })
       else if (mine >= 0) {
         keys.set(i.id, rows[mine].key)

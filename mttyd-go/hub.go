@@ -807,6 +807,7 @@ func (h *Hub) unregisterClient(c *Client) {
 	ssDropScans(c)
 	dropAPIWaiters(c)
 	c.Close()
+	h.dropScreen(c)
 }
 
 func (h *Hub) readLoop(c *Client) {
