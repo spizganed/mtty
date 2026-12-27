@@ -1033,7 +1033,9 @@ func (h *Hub) ceHandleSubagent(c *Client, m Msg) {
 	h.mu.RUnlock()
 
 	res := ceNoneSteps()
-	if sess != nil && ceToolIDRe.MatchString(tool) {
+	if page := h.delegatePage(session, tool); page != nil {
+		res = page
+	} else if sess != nil && ceToolIDRe.MatchString(tool) {
 		switch {
 		case sess.Window == "opencode":
 			res = h.ceOpenCodeSubagent(tool)
@@ -1101,8 +1103,10 @@ func (h *Hub) ceClaudeSubagent(sess SessionInfo, tool string) Msg {
 	defer f.Close()
 	meta := ceReadJSONMap(filepath.Join(dir, name+".meta.json"))
 	items := []Msg{}
+	var stats helperStats
 	eachLine(f, func(line []byte) bool {
 		items = append(items, parseChatLine(line, nil, true)...)
+		stats.feed(line)
 		return true
 	})
 	title := "Subagent"
@@ -1117,7 +1121,70 @@ func (h *Hub) ceClaudeSubagent(sess SessionInfo, tool string) Msg {
 		"done":    ended || isTruthy(meta["finished"]) || isTruthy(meta["stoppedByUser"]) || isTruthy(meta["worktreeCleanlyRemoved"]),
 		"items":   items[max(len(items)-ceSubagentMaxHist, 0):],
 		"harness": sess.Window,
+		"stats":   stats.msg(ceReadJSONMap(h.contextSizesFile())),
 	}
+}
+
+// helperStats counts the numbers of a helper from its transcript, in the format of Claude Code.
+type helperStats struct {
+	started, ended int64 // ms
+	tools          int
+	replies        map[string]bool
+	model          string
+	usage          map[string]any // of the last reply
+	usageAt        int64
+}
+
+func (s *helperStats) feed(line []byte) {
+	var e map[string]any
+	if json.Unmarshal(line, &e) != nil {
+		return
+	}
+	at, dated := parseISOMs(jstr(e["timestamp"]))
+	if dated {
+		s.started, s.ended = cmp.Or(s.started, at), at
+	}
+	m := mapOf(e["message"])
+	u, ok := m["usage"].(map[string]any)
+	if e["type"] != "assistant" || !ok {
+		return
+	}
+	for _, b := range listOf(m["content"]) {
+		if mapOf(b)["type"] == "tool_use" {
+			s.tools++
+		}
+	}
+	if s.replies == nil {
+		s.replies = map[string]bool{}
+	}
+	s.replies[cmp.Or(jstr(m["id"]), jstr(e["uuid"]))] = true // one reply can take several lines
+	s.model, s.usage, s.usageAt = jstr(m["model"]), u, at
+}
+
+// msg is the numbers for the app. sizes: the context size of each model.
+func (s *helperStats) msg(sizes map[string]any) Msg {
+	r := Msg{"turns": len(s.replies), "toolCalls": s.tools}
+	if s.model != "" {
+		r["model"] = s.model
+	}
+	if s.started > 0 {
+		r["startedAt"], r["endedAt"] = s.started, s.ended
+	}
+	used := jsonInt64(s.usage["input_tokens"]) + jsonInt64(s.usage["cache_read_input_tokens"]) + jsonInt64(s.usage["cache_creation_input_tokens"])
+	if used == 0 {
+		return r
+	}
+	r["contextUsed"] = used
+	if size, _ := ceAsFloat(sizes[s.model]); size > 0 {
+		r["contextWindow"] = int64(size)
+	}
+	if s.usageAt > 0 {
+		r["cacheAt"], r["cacheTtl"] = s.usageAt, "5m"
+		if jsonInt64(mapOf(s.usage["cache_creation"])["ephemeral_1h_input_tokens"]) > 0 {
+			r["cacheTtl"] = "1h"
+		}
+	}
+	return r
 }
 
 // codexRollout is the rollout file of a Codex thread, or "".
@@ -1418,7 +1485,9 @@ func codexItems(e map[string]any) []Msg {
 				break
 			}
 		}
-		return one(call+".out", "result", Msg{"tool": p["call_id"], "error": reCodexFailed.MatchString(text), "text": cutText(text), "images": []string{}})
+		item := Msg{"tool": p["call_id"], "error": reCodexFailed.MatchString(text), "text": cutText(text), "images": []string{}}
+		markDelegateRun(item, text)
+		return one(call+".out", "result", item)
 	}
 	return nil
 }

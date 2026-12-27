@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -10,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -168,6 +171,72 @@ func delegateResultFile(root, session string, m Msg) any {
 		return file
 	}
 	return nil
+}
+
+var (
+	reDelegateCall  = regexp.MustCompile(`(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*mtty-delegate\s+([a-z]+)\b([^\n]*)`)
+	reDelegateFlags = regexp.MustCompile(`--(role|model|effort)(?:=|\s+)(?:"([^"]+)"|'([^']+)'|([^\s;|&"']+))`)
+)
+
+// markDelegate marks a tool call that hands work to another agent (Bash `mtty-delegate <harness>`, the MCP tool `delegate`):
+// the app shows it as a card and not as a tool row.
+func markDelegate(item Msg, input map[string]any) {
+	name, _ := item["name"].(string)
+	of := map[string]string{}
+	if name == "Bash" {
+		m := reDelegateCall.FindStringSubmatch(jstr(input["command"]))
+		if m == nil {
+			return
+		}
+		of["harness"] = m[1]
+		for _, f := range reDelegateFlags.FindAllStringSubmatch(m[2], -1) {
+			of[f[1]] = cmp.Or(of[f[1]], f[2], f[3], f[4])
+		}
+	} else if name == "delegate" || strings.HasSuffix(name, "__delegate") || strings.HasSuffix(name, "_delegate") {
+		for _, k := range []string{"harness", "role", "model", "effort"} {
+			of[k] = jstr(input[k])
+		}
+		of["harness"] = strings.ToLower(of["harness"])
+	}
+	if !slices.Contains(dlgHarnesses, of["harness"]) {
+		return
+	}
+	item["subagent"] = true
+	for _, k := range []string{"harness", "model", "effort"} {
+		if of[k] != "" {
+			item[k] = of[k]
+		}
+	}
+	if in, _ := item["input"].(map[string]any); in != nil && of["role"] != "" {
+		in["role"] = of["role"] // the title of the card
+	}
+}
+
+// markDelegateRun gives the result of a hand-over the id of its run.
+func markDelegateRun(item Msg, text string) {
+	if m := delegateMarkRe.FindStringSubmatch(text); m != nil {
+		item["delegateId"] = m[1]
+	}
+}
+
+// delegatePage is the work of a helper as the app shows it, or nil when this is no id of one.
+func (h *Hub) delegatePage(session, id string) Msg {
+	home, m := dlgFind(h.delegatesRoot(), session, id)
+	if m == nil {
+		return nil
+	}
+	var stats helperStats
+	eachFileLine(filepath.Join(h.delegatesRoot(), home, id+".jsonl"), stats.feed)
+	r, err := h.delegateSteps(session, id)
+	if err != nil {
+		return nil
+	}
+	items := r["items"].([]Msg)
+	return Msg{
+		"found": true, "title": cmp.Or(m.Str("role"), m.Str("harness"), "Subagent"), "done": r["done"], "delegateId": id,
+		"items": items[max(len(items)-ceSubagentMaxHist, 0):], "harness": m["harness"], "model": m["model"], "effort": m["effort"],
+		"stats": stats.msg(ceReadJSONMap(h.contextSizesFile())),
+	}
 }
 
 func (h *Hub) delegateSteps(session, id string) (Msg, error) {

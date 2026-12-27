@@ -113,7 +113,7 @@ Agents, history, settings:
 - `models.go`: the model lists.
 - `notes.go`: the agent notes and the pi config folders.
 - `history.go`: the chat list, search, usage history, the OpenCode and Hermes databases.
-- `delegates.go`: the helper messages and the MCP delegate calls.
+- `delegates.go`: the helper messages, the MCP delegate calls, and the marks that make a hand-over a card (`markDelegate`, `delegatePage`).
 - `settings.go`: processes, system update, self-check, skills, MCP servers, agent settings, installed agents, the `api` relay, sound.
 - `files_storage.go`: list, read, save and open files, project icons, workspaces, the `/tmp` clean.
 - `schedules_storage_extra.go`: scheduled chats, storage scan and cleans, tool info, the `svc` and `run` relays.

@@ -1024,6 +1024,7 @@ func parseChatLine(line []byte, images *txImages, sidechain bool) []Msg {
 				"text":   cutText(text),
 				"images": pics,
 			}
+			markDelegateRun(item, text)
 			// A subagent that works on after its call: the app keeps its tab as running.
 			if strings.HasPrefix(text, "Async agent launched") {
 				item["running"] = true
@@ -1066,7 +1067,10 @@ func piItems(eid string, e map[string]any, images *txImages, one func(string, Ms
 	role, _ := m["role"].(string)
 	switch role {
 	case "toolResult":
-		return one(eid, Msg{"kind": "result", "tool": m["toolCallId"], "error": isTruthy(m["isError"]), "text": cutText(extractResultText(blocks)), "images": []string{}})
+		text := extractResultText(blocks)
+		item := Msg{"kind": "result", "tool": m["toolCallId"], "error": isTruthy(m["isError"]), "text": cutText(text), "images": []string{}}
+		markDelegateRun(item, text)
+		return one(eid, item)
 	case "user", "assistant":
 	default:
 		return nil
@@ -1138,6 +1142,7 @@ func toolItem(b map[string]any) Msg {
 			}
 		}
 	}
+	markDelegate(item, orig)
 	return item
 }
 

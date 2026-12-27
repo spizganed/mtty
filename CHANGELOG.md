@@ -30,6 +30,9 @@ Fixed
 - A bubble closed itself after a message or a stop, and could leave a second, dead bubble of the same chat. A bubble that you drag away stays away until the chat has news.
 - The first answer of a Claude Code chat shows its context, once mtty has seen the model.
 - A command that starts with a short sleep no longer shows a wrong end time.
+- Work that your agent hands to another agent shows as a card again: a tap opens its chat, where you can talk to it or stop it. (Missing since 3.6.0.)
+- The page of a helper shows its numbers again: context, steps and time.
+- A Codex chat tells again that a newer Codex is out.
 
 ## 3.7.0
 

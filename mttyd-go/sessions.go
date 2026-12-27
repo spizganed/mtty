@@ -101,6 +101,9 @@ func (h *Hub) SessionsPayload() Msg {
 		}
 		if ps := h.pty.get(s.Name); s.Headless && ps != nil && ps.gen == s.Gen && s.Window != "shell" {
 			ps.stream.row(row, acpPresetFor(kind).Name)
+			if kind == "codex" {
+				row["update"] = codexUpdate(h.home)
+			}
 			row["helpers"] = h.helpersOf(ps)
 			if l := h.chat.limitCard(ps, time.Now()); l != nil {
 				row["limit"], row["failed"] = l, false // the limit has a card of its own
@@ -112,6 +115,18 @@ func (h *Hub) SessionsPayload() Msg {
 		rows = append(rows, row)
 	}
 	return Msg{"t": "sessions", "list": rows, "harness": h.harnessNames()}
+}
+
+// codexUpdate is the notice of a newer Codex, or nil. Codex looks for it itself (~/.codex/version.json) and its terminal asks; a
+// chat has no terminal. A version that the user skipped in Codex gives none.
+func codexUpdate(home string) any {
+	v := ceReadJSONMap(filepath.Join(home, ".codex", "version.json"))
+	latest := jstr(v["latest_version"])
+	have := jstr(ceReadJSONMap(filepath.Join(home, ".local/lib/node_modules/@openai/codex/package.json"))["version"])
+	if latest == "" || have == "" || v["dismissed_version"] == latest || !ssIsNewer(latest, have) {
+		return nil
+	}
+	return Msg{"agent": "codex", "name": "Codex", "version": latest, "have": have}
 }
 
 func chatIDOf(jsonl string) any {

@@ -115,6 +115,7 @@ func (r *agyReader) feed(line []byte) []Msg {
 			}
 		}
 		res := Msg{"kind": "result", "tool": call, "error": failed, "text": cutText(cmp.Or(strings.TrimSpace(text), jstr(e["error"]))), "images": images}
+		markDelegateRun(res, text)
 		if role, ok := r.roles[call]; ok {
 			delete(r.roles, call)
 			if m := reAgyChild.FindStringSubmatch(content); m != nil {

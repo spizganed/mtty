@@ -1751,7 +1751,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
 private val QUIET = setOf("resize", "scroll-end", "image", "keys", "attach", "visible")
 
 /** The actions on the open chat. */
-private val OF_CHAT = setOf("send", "stop", "answer", "unqueue", "mode", "model", "effort", "commands")
+private val OF_CHAT = setOf("send", "stop", "answer", "unqueue", "mode", "model", "effort", "commands", "subagent-stop", "subagent-say")
 
 /** A string field, or null when it is missing, JSON null or blank. */
 internal fun JSONObject.text(key: String) = if (isNull(key)) null else optString(key).ifBlank { null }
