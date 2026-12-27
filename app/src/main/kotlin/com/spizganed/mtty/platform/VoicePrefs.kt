@@ -37,8 +37,11 @@ object VoicePrefs {
     fun setVolume(context: Context, to: Int) { volumeNow.value = to; prefs(context).edit().putInt(VOLUME, to).apply() }
     /** The key of the picked microphone ([Microphones]). Null: Android decides. */
     fun mic(context: Context) = prefs(context).getString(MIC, null)
-    /** Android takes noise out of the microphone. It can cut soft starts and ends of words too. */
-    fun filter(context: Context) = prefs(context).getBoolean(FILTER, true)
+    /**
+     * Android takes noise out of the microphone. It cuts soft starts and ends of words too (9 % wrong words with it, 5 % without, in a loud
+     * street). Until the user picks: off with headphones, on with the loudspeaker, where the voice of the phone comes back into the microphone.
+     */
+    fun filter(context: Context) = prefs(context).run { if (contains(FILTER)) getBoolean(FILTER, true) else !headphones(context) }
     fun log(context: Context) = prefs(context).getBoolean(LOG, false)
     fun headphones(context: Context) = interrupt(context) == Interrupt.EASY
     fun filler(context: Context) = prefs(context).getBoolean(FILLER, true)

@@ -56,3 +56,11 @@ class VoiceMeter {
 
     @Synchronized fun clear() { line.clear(); last = null }
 }
+
+/** The loudness of both voices at one frame, 0..1. Reused across frames so drawing allocates nothing. */
+class VoiceLevels(var user: Float = 0f, var doosha: Float = 0f)
+
+/** Reads both voice meters once per frame into [out] without boxing. */
+fun interface VoiceHear {
+    fun hear(now: Long, out: VoiceLevels)
+}

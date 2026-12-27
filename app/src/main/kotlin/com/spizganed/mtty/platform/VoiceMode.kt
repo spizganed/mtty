@@ -257,8 +257,13 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     val quiet = MutableStateFlow(false)
     val ears = Ears(context)
     private var player: DooshaStreamPlayer? = null
-    /** The loudness of who talks now: the user, or Doosha while it speaks. */
-    fun hear(now: Long): Float = (if (state.value == VoiceState.SPEAKING) player?.meter else ears.meter)?.read(now) ?: 0f
+    /** Reads both voices once for this frame into [out]. Each meter is a queue, so call once per frame. */
+    fun hear(now: Long, out: VoiceLevels) {
+        val u = ears.meter.read(now)
+        val d = player?.meter?.read(now) ?: 0f
+        out.user = if (micOff.value) 0f else u
+        out.doosha = if (quiet.value) 0f else d
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var work: Job? = null

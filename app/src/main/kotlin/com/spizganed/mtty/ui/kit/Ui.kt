@@ -172,8 +172,13 @@ object UiTokens {
 
     /** Apple, HIG Accessibility: a hit region is at least 44 x 44 pt. */
     val hit: Dp = 44.dp
-    /** Voice mode: its wave, and the words that can still change. */
+    /** Voice mode: its two-way wave, compact height for landscape/bubbles, 48 dp actions, and live words alpha. */
     val voiceWave = 116.dp
+    val voiceWaveCompact = 76.dp
+    val voiceButton = 48.dp
+    val voiceBarWidth = 4.dp
+    val voiceBarGap = 4.dp
+    val voiceHorizonGap = 3.dp
     val voiceLogo = 72.dp
     const val LIVE_WORDS = 0.7f
     /** The room of the chat title over the items of its menu. */
@@ -361,6 +366,13 @@ object UiMotion {
     /** The shake of a key in the edit mode of the keys row: a short back and forth, repeated. The caller skips it with Reduce Motion. */
     fun wiggle(): androidx.compose.animation.core.DurationBasedAnimationSpec<Float> = androidx.compose.animation.core.tween(WIGGLE_MS)
     private const val WIGGLE_MS = 140
+
+    /** Voice mode visualizer smoothing rates (1/s): snappy rise like FluidText, calm horizon hand-over. */
+    const val VOICE_ATTACK = 36f
+    const val VOICE_USER_ATTACK = 42f
+    const val VOICE_DECAY = 11f
+    const val VOICE_HORIZON_RATE = 7.5f
+    const val VOICE_BLEND_RATE = 9f
 
     /** The spring that moves the tab pages when a tab is tapped. */
     fun <T> tab(): androidx.compose.animation.core.AnimationSpec<T> = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = PUSH_STIFFNESS)
