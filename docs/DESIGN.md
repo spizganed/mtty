@@ -45,19 +45,19 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - New Chat stays with the work: it takes the folder of the chat on screen, and New Chat Here in the menu of a chat takes the folder of that chat. The home shows the chats of the picked folder.
 - A closed chat that opens again opens over the place on screen. The place never changes first.
 - The bottom bar (`UiBottomBar`) is off by default (Settings, Look). The keyboard, Settings, sheets and full screens hide it (`CoversBottomBar`).
-- The end of the bar of a chat: the usage button, then More (three dots). More is a small menu that grows out of its corner, with no title (the bar over it has it): Pin, Rename, Servers, Terminal Here, Summarize into New Chat, Close Chat. A green dot on it says that a server of the chat runs. A helper has a round button of its own under More, with its mark and its status ring.
+- The end of the bar of a chat: the usage button, then More (three dots). More is a small menu that grows out of its corner, with no title (the bar over it has it): Pin, Rename, Servers, Terminal Here, Summarize into New Chat, Close Chat. A green dot on it says that a server of the chat runs. A subagent has a round button of its own under More, with its mark and its status ring.
 - The top of a chat (`UiSessionTop`): menu, title with the project icon and folder (no agent mark), then usage and More.
 - The end of the bar of a terminal: smaller text, larger text, New terminal. The strip of tabs (`TabPill`, each with an x) shows only from two terminals on; with one, Show Chat is in the title menu.
 - The keys under a terminal take two rows at most (`KeysTray`): the first line stays, the other keys are a strip over it that scrolls sideways. A key in the strip acts when the finger lifts. The End pill floats over the terminal only while it is scrolled up.
 - Open chats change in more ways, each with a switch (Settings, Look, Change chats): hold the menu button and slide to a chat (`QuickList`), swipe the title, and a row of faces over the message box (`ChatStrip`, off by default).
 - Voice mode takes the place of the message box, not of the chat. The words of the user show as their bubble while they talk. Bars over the whole card (`VoiceWave`) ripple out from the middle with each syllable: in the accent while the user talks, in the text colour while the voice does. The thinking mark takes their place while the agent thinks. The button is in a new chat too: it starts the chat, then the voice. Under it one row, as the foot of the message box: one word for the state, and small buttons with no words in the corner: Mute, Volume, End (red). Volume opens a slider in the panel (`UiVolume`), the same one as in the settings: 50 is the normal loudness of the voice, and the volume of the phone is never touched. Its settings are a page of their own (Settings, Voice).
 - A program that plays sound asks with a bar (`SoundBar`), muted. Only the program of the agent itself plays at once.
-- One screen where possible: the chat stays, and a quick look (usage, model, servers, helpers, folder) is a sheet over it (`UiSheet`). Only a long page (Settings, the file viewer) is a screen of its own.
+- One screen where possible: the chat stays, and a quick look (usage, model, servers, subagents, folder) is a sheet over it (`UiSheet`). Only a long page (Settings, the file viewer) is a screen of its own.
 - The usage sheet has the limits only. Usage Stats is a page behind a row of it (`UsageStatsPage`): the price at API rates, the days by agent, some facts, the hours, and where it went.
 - The message box: the field, then + (`UiAttachButton`), the permission mode as an icon (`UiIcons.Ask`, `Guard`, `Free`: a shield; `Pen`, `Plan`), the model pill, the mic, the voice mode button (while the field is empty), Send. The effort in the model sheet waits for Apply: a change makes the agent read the whole chat again.
 - The icon of a tool call moves while the call runs. The terminal icon of a plain command stays still: the hammer at the end moves already.
 - What runs now shows as a pill under the title bar at the start (`TopPill`): long commands (`RunningPill`) and an app test on a hidden screen (`ScreenPill`). A tap on the app test shows that screen live and full size. It is only to watch: it never opens by itself, no touch reaches it, and closed it draws nothing.
-- What runs for more than 10 s, a monitor or a scheduled job shows in `RunningPill`, under the title bar at the start, across from the helpers button: a ring (it fills when the end is known), the name, the time. The space over the message box is for the faces of the open chats and the usage limit.
+- What runs for more than 10 s, a monitor or a scheduled job shows in `RunningPill`, under the title bar at the start, across from the subagents button: a ring (it fills when the end is known), the name, the time. The space over the message box is for the faces of the open chats and the usage limit.
 
 ## Settings
 - 8 rows on the first page, then group pages. A new setting is a `SettingsEntry`, so the search finds it. Never cut a look option.
@@ -70,22 +70,26 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - A sheet, its dim part and the finger share one value (`SheetMove`). It follows the finger, from the grabber or from the top of its list, and a tap opens or closes it on the spring of the side menu, at full speed from the first frame (about 120 ms). It stands on its bottom edge: a part of it that opens moves its own height, and only the top edge of the sheet follows. No second animation of the size.
 - A sheet has a title at most, no line under it that tells what the sheet is.
 - A text cursor glides to its place, stretches a little on the way, and fades in place of a blink (`GlideCursor` in `packages/term`): the message box and the terminal use the same one. In the message box new letters rise in, deleted ones fade, a sent message lifts off (`FluidText`). In a terminal only the cursor moves. With Calm motion both are plain.
+- What comes into the chat rises: it moves up a little, fades in, and is at full speed from the first frame (`UiMotion.riseEase`). A new row moves as a whole (`UiMotion.rise`), from where the text of a sent message lifts off. New letters of a text that grows on screen rise by themselves (`RisingText`): a reply, open thinking, your words in voice mode. It only draws, and asks for frames only while letters move. A text whose earlier words change does not rise again.
 - A part that only folds (a step, thinking, changes) shows nothing on a touch (`foldTap`): a scroll that starts there moves nothing.
 - `Motion.reduced()` is true with the system animations off or Calm motion on. Then nothing slides or loops.
 - `pp motion` measures a change frame by frame. Goal on a release build: no change in one frame, the biggest frame at most 25 % of the change, no pause over 50 ms.
 
 ## The chat
+- All new rows share one rise: your message, a reply, thinking, a step, a system line. Only a row that arrives live rises, once (`ChatMotionMemory`): history, a tab switch, a reload and a scroll back never do. Rows do not glide or fade out: they ghosted over each other. The final reply keeps the row and the letters of the live one.
+- The line under a message you just sent swaps its words (Sending, Sent, the time). In history it is a plain text. The reaction of the agent springs in.
 - A reply is plain text at full width, or a bubble (Replies). Your message is always a bubble.
 - Under each message: Copy and a menu (`MessageActions`). Select Text opens a sheet with the plain text. The reaction of the agent leads the line under your message.
 - A table fills the width. One that does not fit scrolls sideways at full column width, its first column stays, the cut edge fades (`TableBlock`).
 - An open step is one block (what ran, what came back) and one line of facts (`ToolDetails`). An open run is one card with plain rows.
-- The animated tool marks (hammer, check, X) and the thinking marks are part of the brand. They stay.
+- The animated tool marks (hammer, hourglass, check, X) and the thinking marks are part of the brand. They stay.
 - Thinking is a full block, or one row with Collapse thinking (`UiThinkingCapsule`).
 - How much to show (Simple, Detailed) sets the tool steps, the thinking and the effort. Each can be changed alone after it.
-- A step starts with the icon of what it does (`taskIcon`), with no ground behind it. A run of steps shows the icon of its main step (`runIcon`). The icon moves only while the step runs.
-- The pictures that a step or a run read are under its capsule, as the pictures of a message (`StepPictures`), never in it: one large, more as a row of thumbnails.
-- The image viewer is black in every theme. Its buttons are white on a dark disc (`UiTokens.viewerDisc`), so they show on any picture. One tap hides them, one tap brings them back.
-- A step that starts, stops or restarts a service or the tunnel is a row of its own, never part of a run (`serviceStep`).
+- A step, a run of steps and the plan start with their words, with no icon before them, so they line up with the thinking row. The one mark is the state at the end (`ToolState`): the hammer works, the hourglass waits, then the check or the X.
+- The hourglass is for a step that only waits (`waits`: a sleep, `wait`, a loop that sleeps, a monitor, a wait for a task or a subagent) and for the Waiting line under the chat (`HourglassMark`). Its sand runs, then it turns over. With Calm motion it stands still.
+- The images that a step or a run read are under its capsule, as the images of a message (`StepPictures`), never in it: one large, more as a row of thumbnails.
+- The image viewer is black in every theme. Its buttons are white on a dark disc (`UiTokens.viewerDisc`), so they show on any image. One tap hides them, one tap brings them back.
+- A step that starts, stops or restarts a server or the tunnel is a row of its own, never part of a run (`serviceStep`).
 
 ## Chats and their state
 - One status for each open chat (`ChatStatus`): Needs you, Working, Failed, Done (not seen), At the limit, Idle. The side menu, a new chat, the bar of the chat, a bubble and an alert all take it from there. Never word a state in a screen.
@@ -93,13 +97,16 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - An open chat is a card (`OpenChatCard`) with a round face and a status ring. A past chat is one line of the box (`PastChatRow`): its agent mark has its own colour, and the time of a chat of today is in the accent. They never look alike.
 - There is one list of chats, and a tap on any of them opens it. "Close Chat" ends its agent, and the chat stays in the list. Say "close" and "open", never "sleep", "wake", "history" or "resume": the process does not wait in memory.
 - A bubble is a main way to use the app: its icon carries the same status ring, its words are the state now.
-- An alert comes when no window in front shows the chat. It goes when it is not true any more, and with each `mtty-api notify` of a chat once the end of that chat was on screen (`Notify.seen`). A turn that leaves helpers at work, or a queued message next, is not done.
-- The tool call that an approval holds back says "Waits for you", never "Running".
+- An alert comes when no window in front shows the chat. It goes when it is not true any more, and with each `mtty-api notify` of a chat once the end of that chat was on screen (`Notify.seen`). A turn that leaves subagents at work, or a queued message next, is not done.
+- A step that an approval holds back says "Needs you", never "Running".
 
-## Helpers
-- The word on screen is "helper", for a native subagent and for another agent (`mtty-delegate`).
-- Work handed over is a card (`HandOverCard`), never a tool row, and it stays outside a run of tool calls. It shows both marks, a status ring, the task, and the first line of the answer. A tap opens the work.
-- `@` in the message box lists the installed agents that can help.
+## Subagents
+- The word on screen is "subagent", for a native subagent and for another agent (`mtty-delegate`).
+- Work handed over is a card (`HandOverCard`), never a tool row, and it stays outside a run of steps. It shows both marks, a status ring, the task, and the first line of the answer. A tap opens the work.
+- A subagent that ends or waits is the same card (`HelperCard`, from `HelperEndCard`): its mark, the task, the state and the run time. With its work gone, a tap does nothing.
+- A mark says the agent; no line writes its name beside it. TalkBack reads the name. A row and the page show the mark, the model and the effort, and only what is known.
+- The page of a subagent has the edges, the button to the newest message and the insets of the chat (`ChatEdges`, `ScrollToNewest`), and a Back button, no side menu. Its messages have Copy and Select Text, no Quote. A subagent whose run is gone has a card that does not open.
+- `@` in the message box lists the installed agents that can run as subagents.
 
 ## The page for the browser of a PC
 - It is the app in a browser (`web/`): the same colors, corners, icons, springs and words, made from the Kotlin files (`web/gen.mjs`). Write no color, size or curve of its own there.
@@ -110,11 +117,40 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - Motion moves only `transform` and `opacity`, except for a fold. Never animate a width of the frame, and put no mask or filter on the rows. A long chat opens with its last 40 rows.
 
 ## Words
-- Say what the user gets, then stop. A button is a verb. No path, program name or log line outside details.
+- Say what the user gets, then stop. A button is one or two words (a verb). No path, program name or log line outside details. No exclamation marks.
+- Cut titles, subtitles, footers and descriptions that repeat what the control or screen already says. Keep text only to prevent a mistake or warn of data loss, cost, privacy or a permission.
 - An error says what happened, what is safe, and the one thing to do.
-- One name for one thing on every screen.
+- Title Case (`uiTitle`) for page titles, buttons, menu items and dialog titles. Sentence case for body text, subtitles, footers, placeholders, status lines and `contentDescription`.
+- No space before `%` (`50%`). Real ellipsis `…`, never `...`. US spelling (`color`, `License`).
+- One name for one thing on every screen:
+
+| Term | Use it for | Never say |
+|---|---|---|
+| chat | A conversation with an agent, open or closed | session, conversation, window (for a chat) |
+| subagent | A native subagent or another agent handed work (`mtty-delegate`) | helper, delegate (in UI) |
+| step | One action an agent takes in a chat | tool call, tool (for a chat step) |
+| agent | An AI coding program (Claude Code, Codex, OpenCode, etc.) | harness |
+| folder | A directory on disk or in the chat picker | workspace; never mix with "project" on the same screen |
+| project | A git repo or codebase (e.g. New Project, project icon) | folder (when contrasting with a git repo) |
+| Linux system | The installed OS environment (Debian, Ubuntu, Arch) | distro |
+| server | A background program managed by mtty (`services.toml`, local servers) | service (for mtty-managed servers) |
+| provider | An AI API or auth provider (OpenCode, own providers) | service (for AI providers) |
+| message box | The text input bar at the bottom of a chat | composer, input box |
+| voice mode | Hands-free spoken chat | voice chat |
+| sign in / sign out | Authenticating an account or device | log in, login (verb), connect (for accounts) |
+| close / open | End or reopen a chat, terminal, sheet or search | sleep, wake, resume (for chats), history |
+| stop | Halt a running turn, subagent, server, desktop or mic | end (for turns/servers) |
+| quit | Exit the mtty app | close app |
+| end | End voice mode | stop voice mode |
+| remove | Take off a list or uninstall an agent, server, account, schedule or system | delete (for uninstall/unlist) |
+| delete | Permanently destroy user data or files (logs, models, files) | clear (for deleting files) |
+| clear | Empty a field, selection or default | delete (for fields/defaults) |
+| image | Photos and images in chat and viewer | picture |
+| password | Backup encryption secret | passphrase |
+| search | Filtering chats, logs, models, terminal or files | find (in bars/placeholders) |
+| Show All / Show Less | Expanding or collapsing a truncated list | Show Fewer |
 
 ## Never
-- `WorkingMark` or `ShimmerText` inside a `LazyColumn` that is a `hazeSource`. A working mark runs at 30 fps at most and stops when the app is not resumed.
+- `WorkingMark` or `ShimmerText` inside a `LazyColumn` that is a `hazeSource`: the working row of the chat draws over the list (`liftFromBlur`). A working mark runs at 30 fps at most and stops when the app is not resumed.
 - Work on the main thread when a screen opens.
 - Our own form for the sign-in of an agent that has one in its CLI: open a terminal.

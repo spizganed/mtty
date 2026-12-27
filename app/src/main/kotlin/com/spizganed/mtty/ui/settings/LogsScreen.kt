@@ -137,10 +137,10 @@ internal fun LogsScreen(onBack: () -> Unit) {
     }
     if (clearing) AlertDialog(
         onDismissRequest = { clearing = false },
-        title = { Text("Clear Logs?") },
-        text = { Text("This deletes the log files of the app, mttyd and fastroot.") },
+        title = { Text("Delete Logs?") },
+        text = { Text("Deletes the log files of the app, mttyd and fastroot.") },
         confirmButton = {
-            UiAlertButton("Clear", destructive = true) {
+            UiAlertButton("Delete", destructive = true) {
                 clearing = false
                 // Cut to nothing, not deleted: mttyd holds mttyd.log open, and its lines go nowhere after a delete.
                 for ((_, f) in LOG_FILES) { Logs.file(context, f).takeIf { it.exists() }?.writeText(""); Logs.file(context, "$f.1").delete() }
@@ -158,7 +158,7 @@ internal fun LogsScreen(onBack: () -> Unit) {
                 context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("mtty logs", text))
             })
             UiIconButton(Icons.Rounded.Share, "Share logs", { Logs.share(context, distro?.label, errorsFile) })
-            UiIconButton(Icons.Rounded.Delete, "Clear", { clearing = true }, tint = MaterialTheme.colorScheme.error)
+            UiIconButton(Icons.Rounded.Delete, "Delete", { clearing = true }, tint = MaterialTheme.colorScheme.error)
         },
     ) {
         Column(Modifier.padding(horizontal = UiTokens.margin), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {

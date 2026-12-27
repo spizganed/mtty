@@ -70,8 +70,8 @@ internal class DaemonProcess(private val u: Userland) {
         return runCatching { ByteArray(20) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() } }.getOrNull()
     }
 
-    /** True after mttyd ended by itself (a crash, a kill), until App starts it again. */
-    val mttydDied = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** mttyd ended by itself (a crash, a kill): App takes it and starts mttyd again. */
+    val mttydDied = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
     private val ownStops: MutableSet<Process> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
 
     /**
@@ -210,7 +210,7 @@ internal class DaemonProcess(private val u: Userland) {
                             Logs.w("Mttyd", "mttyd ended with code $c")
                             val own = ownStops.remove(pr)
                             if (c == 137 && !own) phantomKill(u.context)
-                            if (!own) mttydDied.set(true) // App starts it again at once, not after its 10 s wait
+                            if (!own) mttydDied.trySend(Unit) // App starts it again at once, not after its 10 s wait
                         }.start()
                     }
             }

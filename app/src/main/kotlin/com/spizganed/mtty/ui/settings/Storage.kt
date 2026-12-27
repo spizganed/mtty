@@ -95,7 +95,7 @@ internal fun StorageSpace(mttyd: Mttyd) {
 
     val items = buildList {
         safe?.items?.forEach { c ->
-            add(CleanItem(c.label, c.detail, c.bytes, CleanAsk("Clean ${c.label} (${bytesText(c.bytes)})?", c.detail) { mttyd.storage.clean(c.id) }))
+            add(CleanItem(c.label, c.detail, c.bytes, CleanAsk("Delete ${c.label} (${bytesText(c.bytes)})?", c.detail) { mttyd.storage.clean(c.id) }))
         }
         caches?.items?.forEach { c ->
             add(CleanItem(c.label, c.project ?: shortPath(c.path), c.bytes, CleanAsk("Delete ${c.label} (${bytesText(c.bytes)})?", shortPath(c.path)) { mttyd.storage.delete(listOf(c.path)) }))

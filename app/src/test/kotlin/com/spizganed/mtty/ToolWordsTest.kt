@@ -36,15 +36,25 @@ class ToolWordsTest {
         assertEquals(emptyMap<String, List<ChatItem>>(), toolRuns(listOf(on, bash("ls").copy(id = "z")), compact = true))
     }
 
+    /** The hourglass is for a step that only waits, the hammer for work. */
+    @Test fun aStepThatOnlyWaits() {
+        for (c in listOf(
+            "sleep 30", "sleep \$N", "cd /x && sleep 240; tail log", "wait", "wait \$PID; echo done", "tail --pid=12 -f /dev/null", "tail -f --pid 12 log",
+            "until curl -s localhost; do sleep 5; done", "until [ -f a ]; do\n  echo .\n  sleep 1\ndone; cat a", "while kill -0 \$PID; do sleep 5; done",
+            "timeout 600 tail --pid=12 -f /dev/null", "timeout 60 bash -c 'until nc -z localhost 80; do sleep 1; done'", "mtty-delegate wait abc --timeout 60",
+            "python3 -c 'import time; time.sleep(20)'",
+        )) assertTrue(c, waits(bash(c)))
+        for (c in listOf("ls", "sleep 2; ls", "timeout 60 node a.js", "timeout 2m make test", "npm start & sleep 2; curl localhost", "tail -5 log", "echo wait", "wait-for-it.sh", "mtty-delegate codex 'wait'", "while read l; do echo \$l; done"))
+            assertTrue(c, !waits(bash(c)))
+        for (n in listOf("Monitor", "TaskOutput", "BashOutput", "wait", "wait_agent", "mcp__phone__delegate_wait", "mcp__browser__browser_wait_for")) assertTrue(n, waits(tool(n)))
+        for (n in listOf("Read", "Task", "await_x", "mcp__wait__run", "mcp__phone__delegate_status")) assertTrue(n, !waits(tool(n)))
+    }
+
     @Test fun aRunLeadsWithWhatMatters() {
         val edits = listOf(tool("Read", "file_path" to "/a"), tool("Edit", "file_path" to "/a"), tool("Edit", "file_path" to "/a"), tool("Write", "file_path" to "/b"), bash("npm test"))
         assertEquals("Edited 2 files" to "ran the tests · read a", runPhrase(edits))
         assertEquals("Ran 2 commands" to "", runPhrase(listOf(bash("ls"), bash("pwd"))))
         assertEquals("Running a command" to "read a", runPhrase(listOf(tool("Read", "file_path" to "/a"), bash("ls", null))))
-        // The icon of the run is that of the step the words name first.
-        assertEquals("Edit", leadStep(edits).name)
-        assertEquals("Bash", leadStep(listOf(tool("Read", "file_path" to "/a"), bash("ls", null))).name)
-        assertEquals("Monitor", leadStep(listOf(tool("Monitor"))).name)
         assertEquals("Bash ×2, Read", runNames(listOf(bash("a"), bash("b"), tool("Read"))))
     }
 

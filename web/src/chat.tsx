@@ -52,14 +52,14 @@ function UsageRing() {
   const limits = () => ([["Context", u()?.context], ["5 hours", u()?.fiveHour], ["7 days", u()?.sevenDay]] as const).filter(([, l]) => l).map(([name, l]) => ({ name, percent: l!.used_percentage, until: "resets_at" in l! ? l.resets_at : undefined }))
   return (
     <Show when={limits().length}>
-      <Button ref={at} kind="bar" label={`Usage: context ${Math.round(used())} %`} onClick={() => setOpen(true)}>
+      <Button ref={at} kind="bar" label={`Usage: context ${Math.round(used())}%`} onClick={() => setOpen(true)}>
         <svg class="ring" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="9" pathLength="100" stroke-dasharray={`${Math.max(2, used())} 100`} classList={{ high: used() > 80 }} /></svg>
       </Button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Usage" width={260}>
         <div class="usage">
           <For each={limits()}>{l => (
-            <div><p><b>{l.name}</b><span>{Math.round(l.percent)} %</span></p><div class="meter"><i style={{ width: `${Math.min(100, l.percent)}%` }} classList={{ high: l.percent > 80 }} /></div>
-              <Show when={l.until}><small>Starts again {new Date(l.until! * 1000).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</small></Show></div>
+            <div><p><b>{l.name}</b><span>{Math.round(l.percent)}%</span></p><div class="meter"><i style={{ width: `${Math.min(100, l.percent)}%` }} classList={{ high: l.percent > 80 }} /></div>
+              <Show when={l.until}><small>Resets {new Date(l.until! * 1000).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</small></Show></div>
           )}</For>
           <Show when={u()?.cost}><p><b>Cost</b><span>${u()!.cost!.toFixed(2)}</span></p></Show>
           <Button onClick={() => { setOpen(false); show("usage") }}>All Agents and Accounts</Button>
@@ -76,7 +76,7 @@ function SessionMenu() {
     <>
       <Button ref={at} kind="bar" label="More" onClick={() => setOpen(true)}><Icon name="More" /></Button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Chat" width={220}>
-        <MenuItem icon="Close" text="Close Chat" detail="It stays in the list" onPick={() => { setOpen(false); send("kill", { session: current() }) }} />
+        <MenuItem icon="Close" text="Close Chat" onPick={() => { setOpen(false); send("kill", { session: current() }) }} />
       </Popup>
     </>
   )
@@ -150,7 +150,7 @@ function Rows(p: { name: string; rows: Row[] }) {
     <div class="rows-wrap">
       <div ref={box} class="rows" onScroll={scrolled} tabindex="-1">
         <div ref={inner} class="rows-in" role="log" aria-live="polite" aria-busy={busy()}>
-          <Show when={data.loaded[p.name] || p.rows.length} fallback={<p class="note">Opening the chat…</p>}>
+          <Show when={data.loaded[p.name] || p.rows.length} fallback={<p class="note">Opening chat…</p>}>
             <Show when={p.rows.length} fallback={<p class="note">Nothing here yet. Write the first message.</p>}>
               <For each={keys()}>{key => <RowView key={key} block={() => blocks().get(key)} />}</For>
             </Show>
@@ -229,7 +229,7 @@ function RowMenu(p: { r: Row }) {
   const pick = (f: () => void) => () => { setOpen(false); f() }
   return (
     <>
-      <Button ref={at} kind="bar" class="small" label="More for this message" onClick={() => setOpen(true)}><Icon name="More" size={18} /></Button>
+      <Button ref={at} kind="bar" class="small" label="More" onClick={() => setOpen(true)}><Icon name="More" size={18} /></Button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Message" width={250}>
         <MenuItem icon="Branch" text="New Chat from Here" detail="This chat stays as it is" onPick={pick(() => startHere(p.r))} />
         <Show when={point()}><MenuItem icon="Rewind" text="Rewind Files to Here" detail="You see what changes first" onPick={pick(() => { setLook({ id: point()! }); send("rewind-look", { session: current(), id: point() }) })} /></Show>
@@ -267,7 +267,7 @@ function Reply(p: { r: Row }) {
   return (
     <Show when={body().trim()}>
       <div class="reply"><Markdown text={shown()} picture={picture} /></div>
-      <Show when={!live()}><div class="meta"><CopyButton text={body} label="Copy the reply" /><RowMenu r={p.r} /><time>{p.r.ts ? clock(p.r.ts) : ""}</time></div></Show>
+      <Show when={!live()}><div class="meta"><CopyButton text={body} label="Copy" /><RowMenu r={p.r} /><time>{p.r.ts ? clock(p.r.ts) : ""}</time></div></Show>
     </Show>
   )
 }
@@ -312,7 +312,7 @@ function Run(p: { tools: Row[] }) {
     <div class="capsule" classList={{ open: open() }}>
       <button type="button" class="capsule-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
         <Icon name={toolIcon(leadStep(p.tools))} size={20} class={on() && !waits() ? "swing" : ""} />
-        <Swap class="b-text" text={waits() ? "Waits for you" : words()[0]} /><Show when={words()[1]}><span class="peek">{words()[1]}</span></Show>
+        <Swap class="b-text" text={waits() ? "Needs you" : words()[0]} /><Show when={words()[1]}><span class="peek">{words()[1]}</span></Show>
         <Show when={p.tools.length > 1}><small>{p.tools.length} steps</small></Show>
         <State on={on()} bad={!on() && p.tools.every(t => t.error)} held={waits()} /><Icon name="Down" size={16} class="turn" />
       </button>
@@ -398,11 +398,11 @@ function Helper(p: { t: Row }) {
       <div class="helper-bar">
         <button type="button" class="helper-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
           <span class="face" classList={{ on: active() }}><Mark agent={p.t.harness ?? session()?.window ?? ""} size={20} /></span>
-          <span class="grow"><b>{task().split("\n")[0]}</b><small>{active() ? "A helper works" : stopped() ? "Stopped" : failed() ? "The helper failed" : preview() || "Done"}</small></span>
+          <span class="grow"><b>{task().split("\n")[0]}</b><small>{active() ? "Subagent working" : stopped() ? "Stopped" : failed() ? "Subagent failed" : preview() || "Done"}</small></span>
           <Show when={!stopped()} fallback={<span class="stop-mark dim" />}><State on={active()} bad={failed()} /></Show><Icon name="Down" size={16} class="turn" />
         </button>
         <Show when={active() && stopId()}>
-          <Button kind="stop" class="round helper-stop" label="Stop this helper" onClick={() => send("subagent-stop", { session: current(), id: stopId() })}><span class="stop-mark" /></Button>
+          <Button kind="stop" class="round helper-stop" label="Stop subagent" onClick={() => send("subagent-stop", { session: current(), id: stopId() })}><span class="stop-mark" /></Button>
         </Show>
       </div>
       <Show when={active() && delegateId()}>
@@ -416,10 +416,10 @@ function Helper(p: { t: Row }) {
           clearTimeout(sentTimer)
           sentTimer = window.setTimeout(() => setSent(false), 12_000)
         }}>
-          <input class="field" value={reply()} onInput={e => setReply(e.currentTarget.value)} placeholder="Tell this helper…" aria-label="Message to the helper" />
+          <input class="field" value={reply()} onInput={e => setReply(e.currentTarget.value)} placeholder="Message subagent…" aria-label="Message subagent" />
           <Button kind="main" class="round" type="submit" label="Send" disabled={!reply().trim()}><Icon name="Send" size={18} /></Button>
         </form>
-        <Show when={sent()}><small class="helper-sent">Sent. It reads this after the step it is on.</small></Show>
+        <Show when={sent()}><small class="helper-sent">Sent. It will read this after its current step.</small></Show>
       </Show>
       <Fold open={open()}><div class="details"><Show when={p.t.input?.prompt}><p class="thinking-text">{String(p.t.input!.prompt)}</p></Show><Show when={p.t.result?.trim()}><Markdown text={p.t.result!.trim()} /></Show></div></Fold>
     </div>
@@ -439,9 +439,9 @@ function Picture(p: { src: string; alt?: string }) {
   const url = () => image(p.src)
   return (
     <Show when={url()} fallback={<span class="pic empty" />}>
-      <button type="button" class="pic" aria-label="Open the picture" onClick={() => setBig(true)}><img src={url()} alt={p.alt ?? ""} /></button>
+      <button type="button" class="pic" aria-label="Open image" onClick={() => setBig(true)}><img src={url()} alt={p.alt ?? ""} /></button>
       <Show when={big()}>
-        <button type="button" class="viewer" aria-label="Close the picture" ref={el => { enter(el, [{ opacity: 0 }, { opacity: 1 }], 140); queueMicrotask(() => el.focus()) }} onClick={() => setBig(false)} onKeyDown={e => e.key === "Escape" && setBig(false)}><img src={url()} alt={p.alt ?? ""} /></button>
+        <button type="button" class="viewer" aria-label="Close" ref={el => { enter(el, [{ opacity: 0 }, { opacity: 1 }], 140); queueMicrotask(() => el.focus()) }} onClick={() => setBig(false)} onKeyDown={e => e.key === "Escape" && setBig(false)}><img src={url()} alt={p.alt ?? ""} /></button>
       </Show>
     </Show>
   )
@@ -453,7 +453,7 @@ function Ask(p: { prompt: Prompt }) {
   const agent = agentName(session()?.window ?? "")
   const form = p.prompt.kind === "form"
   const title = p.prompt.kind === "permission" && p.prompt.tool && p.prompt.question.endsWith(`Allow ${p.prompt.tool}?`)
-    ? askPhrase(p.prompt.agent ? `${p.prompt.agent}, a helper of ${agent},` : agent, p.prompt.tool, p.prompt.detail) : p.prompt.question
+    ? askPhrase(p.prompt.agent ? `${p.prompt.agent}, a subagent of ${agent},` : agent, p.prompt.tool, p.prompt.detail) : p.prompt.question
   // The card can land under a click that was meant for something else: its buttons wait half a second.
   const [armed, setArmed] = createSignal(false)
   const [typing, setTyping] = createSignal<number | null>(null)
@@ -465,7 +465,7 @@ function Ask(p: { prompt: Prompt }) {
   const last = p.prompt.options.length - 1
   return (
     <div ref={rise} class="ask" role="group" aria-label={form ? "Question" : "Approval"}>
-      <p class="ask-tag"><Icon name={form ? "Chat" : "Ask"} size={14} />{p.prompt.agent ? `${p.prompt.agent}, a helper` : form ? "Question" : "Approval needed"}</p>
+      <p class="ask-tag"><Icon name={form ? "Chat" : "Ask"} size={14} />{p.prompt.agent ? `${p.prompt.agent} subagent` : form ? "Question" : "Approval needed"}</p>
       <Show when={title}><h2>{title}</h2></Show>
       <Show when={p.prompt.reason}><p class="reason">{p.prompt.reason}</p></Show>
       <Show when={p.prompt.detail}><pre class="ask-detail" tabindex="0">{p.prompt.detail}</pre></Show>

@@ -25,6 +25,9 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 
 
+/** The Dev app, whatever its build: with -PmttyProfile it runs at release speed and BuildConfig.DEBUG is false. */
+val devApp = BuildConfig.APPLICATION_ID.endsWith(".dev")
+
 /** Owns the mttyd link and the userland, so they live on while the app is in the background. */
 /** How long the link of a closed bubble stays open. */
 private const val BUBBLE_KEEP_MS = 10 * 60 * 1000L
@@ -238,14 +241,13 @@ class App : Application() {
                 }
                 var waited = 0L
                 while (true) {
-                    kotlinx.coroutines.delay(500)
-                    waited += 500
-                    val died = userland.mttydDied.getAndSet(false)
                     // A mttyd that does not start for 5 minutes gets a try each minute.
-                    if (!died && waited % (if (waited < 300_000L) 10_000L else 60_000L) != 0L) continue
+                    val wait = if (waited < 300_000L) 10_000L else 60_000L
+                    val died = kotlinx.coroutines.withTimeoutOrNull(wait) { userland.mttydDied.receive() } != null
+                    if (!died) waited += wait
                     // A closed link (Exit in the notification) stays closed.
                     if (!mttyd.linkWanted || userland.installed.value == null || userland.running.value) continue
-                    if (waited >= 90_000 && waited % 90_000 == 0L) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { userland.stopMttyd() }
+                    if (!died && waited >= 90_000 && waited % 90_000 == 0L) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { userland.stopMttyd() }
                     userland.startMttyd()?.let { mttyd.open(it) }
                 }
             }
@@ -367,7 +369,7 @@ object Notify {
     /** The time of a schedule came, and Android did not let the closed app start. A tap opens the app, which runs it. */
     fun scheduleWaits(context: Context) {
         val tap = PendingIntent.getActivity(context, SCHEDULE_ID, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
-        post(context, SCHEDULE_ID, builder(context, ALERTS).setContentTitle("A scheduled chat waits")
+        post(context, SCHEDULE_ID, builder(context, ALERTS).setContentTitle("Scheduled chat waiting")
             .setContentText("Tap to open mtty and run it.").setContentIntent(tap).setAutoCancel(true))
     }
 
@@ -382,7 +384,7 @@ object Notify {
                 NotificationChannel(OPENED, "Bubbles of open chats", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
                 NotificationChannel(SCRIPTS, "From your scripts", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(QUESTIONS, "Questions from your scripts", NotificationManager.IMPORTANCE_HIGH),
-                NotificationChannel(STOPPED, "A server or the Linux system stopped", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(STOPPED, "Server or Linux system stopped", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(LINK, "Background service", NotificationManager.IMPORTANCE_MIN).apply {
                     setShowBadge(false)
                     lockscreenVisibility = Notification.VISIBILITY_SECRET
@@ -399,13 +401,13 @@ object Notify {
             context, code, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK).apply(fill),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val text = reason ?: "It stopped with an error."
+        val text = reason ?: "Stopped with an error."
         post(context, s.id.hashCode(),
             builder(context, STOPPED).setContentTitle("${s.label} stopped")
                 .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setAutoCancel(true)
                 .setContentIntent(to(s.id.hashCode()) { putExtra(EXTRA_SERVICES, true) })
                 // Its own action: the hash of "web2" is the hash of "web1" plus one, so the code alone does not tell them apart.
-                .addAction(Notification.Action.Builder(null, "Ask an agent to fix it", to(s.id.hashCode()) { setAction(EXTRA_FIX).putExtra(EXTRA_FIX, s.id) }).build()),
+                .addAction(Notification.Action.Builder(null, "Fix with Agent", to(s.id.hashCode()) { setAction(EXTRA_FIX).putExtra(EXTRA_FIX, s.id) }).build()),
             tag = SERVICE_TAG,
         )
     }
@@ -631,9 +633,9 @@ object Notify {
         val cut = permission && detail.trim().length > ALERT_DETAIL
         // The same plain words as the card in the chat, then the command itself. A done alert shows the reply: the user reads and answers it from the shade.
         val body = when {
-            permission -> askPhrase((a.agent ?: prompt?.agent)?.let { "$it, a helper of $agent," } ?: agent, tool!!, detail) + detail.trim().let { if (it.isEmpty()) "" else "\n${it.take(ALERT_DETAIL)}" + if (cut) "…\nOpen the chat to see all of it and answer." else "" }
+            permission -> askPhrase((a.agent ?: prompt?.agent)?.let { "$it, a subagent of $agent," } ?: agent, tool!!, detail) + detail.trim().let { if (it.isEmpty()) "" else "\n${it.take(ALERT_DETAIL)}" + if (cut) "…\nOpen the chat to see all of it and answer." else "" }
             waiting -> listOf(a.title, detail).filter { it.isNotBlank() }.joinToString("\n").ifBlank { "Needs your answer" }
-            status == ChatStatus.Failed -> a.reply?.let { "Stopped with an error\n$it" } ?: "Stopped with an error"
+            status == ChatStatus.Failed -> a.reply?.let { "Failed\n$it" } ?: "Failed"
             else -> a.reply ?: "Done"
         }
         val b = Notification.Builder(context, if (waiting) ALERTS else DONE)

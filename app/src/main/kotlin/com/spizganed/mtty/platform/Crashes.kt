@@ -106,10 +106,10 @@ internal fun CrashDialog() {
     fun close() { Crashes.markSeen(context); file = null }
     AlertDialog(
         onDismissRequest = { close() },
-        title = { Text("mtty stopped") },
+        title = { Text("mtty Crashed") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                Text("An error stopped the app. The report stays on this phone. Share it to report the bug.")
+                Text("An error closed the app. The report stays on this phone. Share it to report the bug.")
                 Text(cause, style = UiTokens.caption1, fontFamily = FontFamily.Monospace, maxLines = 4)
             }
         },

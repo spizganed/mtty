@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -25,11 +26,26 @@ func (eof) Read([]byte) (int, error) { return 0, io.EOF }
 // Screen is the socket of the live view of a session, its app under test and the size of the display. "": it has no hidden display.
 func Screen(session string) (view, pkg string, w, h int) {
 	a := sessionApp(session)
+	if other := a.state("chat.screen"); other != "" && a.state("view") == "" {
+		a = sessionApp(other)
+	}
 	if view = a.state("view"); view != "" {
 		pkg = a.state("app")
 		fmt.Sscanf(a.state("size"), "%dx%d", &w, &h)
 	}
 	return view, pkg, w, h
+}
+
+// tellChat notes the display of a session with a name of its own (PP_SESSION) for the chat that opened it: the app shows it there.
+func (a *app) tellChat() {
+	chat := os.Getenv("MTTY_SESSION")
+	if chat == "" || chat == a.tag || strings.ContainsAny(chat+a.tag, "/\\") {
+		return
+	}
+	c := sessionApp(chat)
+	if os.MkdirAll(c.out, 0o700) == nil {
+		c.save("chat.screen", a.tag)
+	}
 }
 
 // Embed makes the display of a live view draw into the surface that a content provider of an app gives for this token. It lasts

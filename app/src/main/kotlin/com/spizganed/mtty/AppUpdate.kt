@@ -129,7 +129,7 @@ object AppUpdate {
 
     /** True when the start check may run now: a release build, the switch on, the last check older than 6 h. */
     fun due(context: Context, now: Long = System.currentTimeMillis()): Boolean {
-        if (BuildConfig.DEBUG) return false
+        if (devApp) return false
         val prefs = context.getSharedPreferences("mtty", Context.MODE_PRIVATE)
         return prefs.getBoolean(KEY_AUTO, true) && now - prefs.getLong(KEY_LAST, 0L) >= INTERVAL_MS
     }
@@ -259,13 +259,13 @@ private fun UpdateDialog(ui: UpdateUi) {
     val downloading = ui.progress != null && ui.error == null
     AlertDialog(
         onDismissRequest = { if (!downloading) close() },
-        title = { Text(if (release.beta) "Beta ${release.version} Is Ready" else "mtty ${release.version} Is Ready") },
+        title = { Text(if (release.beta) "Beta ${release.version} Ready" else "mtty ${release.version} Ready") },
         text = {
             Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
                 val line = when {
                     ui.error != null -> "The download failed: ${ui.error}. Try again later."
-                    ui.progress == -1 -> "Downloading."
-                    ui.progress != null -> "Downloading: ${ui.progress} %."
+                    ui.progress == -1 -> "Downloading…"
+                    ui.progress != null -> "Downloading: ${ui.progress}%"
                     else -> "This phone has ${BuildConfig.VERSION_NAME}. Your chats and the Linux system stay."
                 }
                 if (downloading) {
@@ -350,7 +350,7 @@ internal fun checkLine(rel: AppUpdate.Release?, beta: Boolean, installed: Long =
     else -> "mtty $version is the newest version${if (beta) " on the Beta channel" else ""}."
 }
 
-private const val CHECKING = "Checking GitHub."
+private const val CHECKING = "Checking GitHub…"
 
 /**
  * The answer of an install session ([AppUpdate.installSession]). Android first asks the user to confirm: this opens its screen.

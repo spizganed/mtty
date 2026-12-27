@@ -51,7 +51,7 @@ export function Code(p: { text: string; lang?: string }) {
   const parts = createMemo<[string, string][]>(old => (plain() ? [] : paint(p.text).map((t, i) => (old[i]?.[0] === t[0] && old[i][1] === t[1] ? old[i] : t))), [])
   return (
     <figure class="code">
-      <figcaption><span>{p.lang || "text"}</span><CopyButton text={() => p.text} label="Copy the code" /></figcaption>
+      <figcaption><span>{p.lang || "text"}</span><CopyButton text={() => p.text} label="Copy code" /></figcaption>
       <pre tabindex="0"><code><Show when={!plain()} fallback={p.text}><Index each={parts()}>{t => <span class={t()[0]}>{t()[1]}</span>}</Index></Show></code></pre>
     </figure>
   )
@@ -76,7 +76,7 @@ function Table(p: { t: Tokens.Table }) {
   const text = () => [p.t.header, ...p.t.rows].map(r => r.map(c => c.text).join("\t")).join("\n")
   return (
     <figure class="code">
-      <figcaption><span>{p.t.rows.length === 1 ? "1 row" : `${p.t.rows.length} rows`}</span><CopyButton text={text} label="Copy the table" /></figcaption>
+      <figcaption><span>{p.t.rows.length === 1 ? "1 row" : `${p.t.rows.length} rows`}</span><CopyButton text={text} label="Copy table" /></figcaption>
       <div class="scroll-x" tabindex="0">
         <table>
           <thead><tr><Index each={p.t.header}>{(c, i) => <th style={{ "text-align": p.t.align[i] ?? undefined }}><Inline list={c().tokens} /></th>}</Index></tr></thead>

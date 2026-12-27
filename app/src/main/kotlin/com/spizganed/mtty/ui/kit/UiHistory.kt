@@ -139,7 +139,7 @@ internal fun LazyListScope.historyItems(
         val past = if (all) earlier else earlier.take(EARLIER)
         val more = earlier.size > EARLIER
         itemsIndexed(past, key = { _, e -> "${e.harness}:${e.id}" }) { i, e -> HistoryRow(e, groupTime(e.modified, now), i == 0, i == past.lastIndex && !more, onResume, onHold, menu) }
-        if (more) item(key = "h-all") { MoreRow(if (all) "Show less" else "Show all ${earlier.size}", all, uiItem().boxRow(first = false, last = true), onAll) }
+        if (more) item(key = "h-all") { MoreRow(if (all) "Show Less" else "Show All ${earlier.size}", all, uiItem().boxRow(first = false, last = true), onAll) }
         return
     }
     // A pinned chat shows in Pinned on top, not here.

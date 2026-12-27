@@ -267,7 +267,7 @@ fun UiRow(
     title: String, detail: String? = null, icon: ImageVector? = null, value: String? = null, chevron: Boolean = false,
     destructive: Boolean = false, enabled: Boolean = true, copy: Boolean = true, onLongClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null, trailing: (@Composable RowScope.() -> Unit)? = null, detailColor: Color? = null,
-    compact: Boolean = false, mono: Boolean = false, detailLines: Int = 3, detailIconPath: String? = null, onClick: (() -> Unit)? = null,
+    compact: Boolean = false, mono: Boolean = false, detailLines: Int = 3, detailIconPath: String? = null, detailMark: (@Composable () -> Unit)? = null, onClick: (() -> Unit)? = null,
 ) {
     val p = uiPaletteOf()
     val ink = when { !enabled -> p.secondary; destructive -> MaterialTheme.colorScheme.error; else -> p.label }
@@ -284,9 +284,10 @@ fun UiRow(
         }
         Column(Modifier.weight(1f)) {
             Text(if (copy) uiTitle(title) else title, style = if (mono) UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) else UiTokens.body, color = ink, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
-            detail?.takeIf { it.isNotBlank() }?.let { d ->
+            detail?.takeIf { it.isNotBlank() || detailMark != null }?.let { d ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                     if (detailIconPath != null) ProjectIconAt(detailIconPath, UiTokens.detailIcon)
+                    detailMark?.invoke()
                     Text(d, Modifier.weight(1f, fill = false), style = if (compact) UiTokens.caption1 else UiTokens.footnote, color = detailColor ?: p.secondary, maxLines = if (compact) 1 else detailLines, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -899,7 +900,7 @@ fun UiInfoRow(
             status?.let { Spacer(Modifier.width(Space.sm)); UiPill(it, tone, statusIcon) }
             if (loading) { Spacer(Modifier.width(Space.sm)); UiSpinner() }
             if (menu.isNotEmpty()) Box {
-                RowMoreButton("More for $title") { menuOpen = true }
+                RowMoreButton("More") { menuOpen = true }
                 UiDropdownMenu(menuOpen, { menuOpen = false }) {
                     menu.forEach { a -> UiMenuItem(a.label, a.icon ?: Icons.Rounded.MoreHoriz, destructive = a.destructive) { menuOpen = false; a.onClick() } }
                 }

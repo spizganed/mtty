@@ -149,10 +149,10 @@ internal fun TermFontList() {
         }
         val failedText = rememberKept(failed)
         UiReveal(failed != null) { UiNote(failedText, error = true) }
-        UiActionRow(if (all) "Show Fewer" else "Change Font", icon = if (all) Icons.Rounded.ExpandLess else Icons.Rounded.FontDownload) { all = !all }
+        UiActionRow(if (all) "Show Less" else "Change Font", icon = if (all) Icons.Rounded.ExpandLess else Icons.Rounded.FontDownload) { all = !all }
         UiReveal(all) {
             Text(
-                "Free fonts (SIL Open Font License, Ubuntu Font Licence) from the Google Fonts repository. Each download is 70 to 700 KB.",
+                "Free fonts (SIL Open Font License, Ubuntu Font License) from the Google Fonts repository. Each download is 70 to 700 KB.",
                 Modifier.padding(top = Space.sm), style = UiTokens.footnote, color = p.secondary,
             )
         }
@@ -203,19 +203,19 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
         row { UiToggleRow("Glass blur", "Off gives a flat translucent fill: faster, less heat.", blur, icon = Icons.Rounded.BlurOn) { blur = it; prefs.edit().putBoolean("glass_blur", it).apply() } }
         row { UiToggleRow("Calm motion", "No slides, no loops: things change in place.", AppTheme.calm, icon = Icons.Rounded.SelfImprovement, onChange = AppTheme::pickCalm) }
         row {
-            UiToggleRow("Bottom Bar", "Chat, Chats, Servers and Settings at the thumb.", AppTheme.bottomBar.value, icon = Icons.Rounded.CallToAction) {
+            UiToggleRow("Bottom bar", "Chat, Chats, Servers and Settings at the thumb.", AppTheme.bottomBar.value, icon = Icons.Rounded.CallToAction) {
                 AppTheme.bottomBar.value = it
                 prefs.edit().putBoolean("bottom_bar", it).apply()
             }
         }
         row {
             var desk by remember { mutableStateOf(prefs.getBoolean(TABBAR_DESKTOP, false)) }
-            UiToggleRow("Desktop in the menu", "Adds a Desktop row to the menu drawer.", desk, icon = UiIcons.Desktop) {
+            UiToggleRow("Desktop in the menu", null, desk, icon = UiIcons.Desktop) {
                 desk = it; prefs.edit().putBoolean(TABBAR_DESKTOP, it).apply()
             }
         }
     }
-    UiGroup(header = "Change chats", footer = "The side menu always works. Try these and keep what fits you.") {
+    UiGroup(header = "Change chats") {
         @Composable
         fun way(key: String, title: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
             var on by remember { mutableStateOf(SwitchWays.on(prefs, key)) }
@@ -225,14 +225,14 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
         row { way(SwitchWays.TITLE, "Swipe the title", "Left or right goes to the next chat.", Icons.Rounded.Swipe) }
         row { way(SwitchWays.STRIP, "Chats over the message box", "A face for each open chat. One tap.", UiIcons.Chats) }
     }
-    UiGroup(header = "Chat", footer = "Compact tool steps show a run of tool calls as one line. A tap opens it.") {
+    UiGroup(header = "Chat", footer = "Compact steps show a run of steps as one line. A tap opens it.") {
         row { UiChoiceRow("Chat text", Icons.Rounded.FormatSize, ChatText.entries.map { it.label }, AppTheme.chatText.label) { l -> ChatText.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatText) } }
         row { UiChoiceRow("Chat font", Icons.Rounded.FontDownload, ChatStyle.entries.map { it.label }, AppTheme.chatStyle.label) { l -> ChatStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickChatStyle) } }
         row { UiChoiceRow("Replies", UiIcons.Chat, ReplyStyle.entries.map { it.label }, AppTheme.replyStyle.label) { l -> ReplyStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickReplyStyle) } }
-        row { UiChoiceRow("Tool steps", Icons.Rounded.Reorder, ToolSteps.entries.map { it.label }, AppTheme.toolSteps.label) { l -> ToolSteps.entries.firstOrNull { it.label == l }?.let(AppTheme::pickToolSteps) } }
+        row { UiChoiceRow("Steps", Icons.Rounded.Reorder, ToolSteps.entries.map { it.label }, AppTheme.toolSteps.label) { l -> ToolSteps.entries.firstOrNull { it.label == l }?.let(AppTheme::pickToolSteps) } }
         row { UiChoiceRow("Step names", Icons.Rounded.TextFields, StepWords.entries.map { it.label }, AppTheme.stepWords.label, detail = "\"Edited 2 files\" or \"2 steps, Edit\".") { l -> StepWords.entries.firstOrNull { it.label == l }?.let(AppTheme::pickStepWords) } }
         row {
-            UiToggleRow("Collapse thinking", "Shows the thinking of the agent as one row, like a tool call. A tap opens it.", fold, icon = Icons.Rounded.Psychology) {
+            UiToggleRow("Collapse thinking", "Shows thinking as one row, like a step. A tap opens it.", fold, icon = Icons.Rounded.Psychology) {
                 fold = it; prefs.edit().putBoolean(COLLAPSE_THINKING, it).apply()
             }
         }
@@ -240,7 +240,7 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
             UiChoiceRow(
                 "Thinking animation", Icons.Rounded.MotionPhotosOn,
                 SpinnerStyle.entries.map { it.label }, spinner.label,
-                detail = "Wave is the default; others are optional.",
+                detail = "Default is Wave.",
             ) { l ->
                 SpinnerStyle.entries.firstOrNull { it.label == l }?.let {
                     activeSpinnerStyle.value = it
@@ -251,7 +251,7 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
         row {
             val userland = (context.applicationContext as App).userland
             var react by remember { mutableStateOf(userland.quickReactions) }
-            UiToggleRow("Quick reactions", "A message that needs no full answer gets an emoji or one short line. About 80 tokens more for each new chat.", react, icon = Icons.Rounded.EmojiEmotions) { react = it; userland.quickReactions = it }
+            UiToggleRow("Quick reactions", "Short replies get an emoji or one line. Adds ~80 tokens per new chat.", react, icon = Icons.Rounded.EmojiEmotions) { react = it; userland.quickReactions = it }
         }
         row {
             val sound = (context.applicationContext as App).sound
@@ -259,14 +259,14 @@ fun AppearancePanel(chatRows: UiGroupScope.() -> Unit = {}) {
             val now by sound.state.collectAsState()
             UiToggleRow(
                 "Linux sound",
-                when { on && now.state == "installing" -> "Installing the sound system"; on && now.state == "failed" -> now.error ?: "The sound system does not start"; else -> "Your agents can play sound. Other programs start muted, and their chat asks. Loud sound is always turned down." },
+                when { on && now.state == "installing" -> "Installing the sound system"; on && now.state == "failed" -> now.error ?: "The sound system does not start"; else -> "Agents can play audio. Other apps start muted and ask first." },
                 on, icon = UiIcons.Volume,
             ) { sound.enable(it) }
         }
         row {
             val userland = (context.applicationContext as App).userland
             var offer by remember { mutableStateOf(userland.projectIconOffer) }
-            UiToggleRow("Agents offer project icons", "A project with no icon: the agent offers once to make one, with a few questions or your own idea. New chats.", offer, icon = Icons.Rounded.Image) { offer = it; userland.projectIconOffer = it }
+            UiToggleRow("Agents offer project icons", "Agents offer once to make an icon when a project has none.", offer, icon = Icons.Rounded.Image) { offer = it; userland.projectIconOffer = it }
         }
         chatRows()
     }
@@ -293,7 +293,7 @@ private fun AccentRow() {
             ACCENTS.forEach { (name, argb) ->
                 AccentDot(name, androidx.compose.ui.graphics.SolidColor(if (argb == 0) base.accent else base.accented(argb).accent), AppTheme.accent == argb) { AppTheme.pickAccent(argb) }
             }
-            AccentDot("Your own colour", androidx.compose.ui.graphics.Brush.sweepGradient(rainbow), own) { pickHue(hue) }
+            AccentDot("Custom color", androidx.compose.ui.graphics.Brush.sweepGradient(rainbow), own) { pickHue(hue) }
         }
         UiReveal(own) {
             androidx.compose.material3.Slider(
@@ -331,10 +331,7 @@ private fun AppearancePreview(collapseThinking: Boolean, spinner: SpinnerStyle) 
         else androidx.compose.ui.text.font.FontFamily.Default
     val textScale = AppTheme.chatText.scale
     var replay by remember { mutableStateOf(0) }
-    UiGroup(
-        header = "Preview",
-        footer = "Live sample of your theme, corners, text size, reply style, thinking visibility, and tool steps.",
-    ) {
+    UiGroup(header = "Preview") {
         row {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.gap),

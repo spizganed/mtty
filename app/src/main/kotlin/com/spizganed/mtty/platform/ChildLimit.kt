@@ -88,7 +88,7 @@ internal fun ChildLimitPanel() {
         ChildLimit.readable -> "On. Android can stop mttyd, tmux and every job of the agents."
         else -> "Android 12 does not let apps read this setting. Use the adb commands below."
     }
-    UiGroup(footer = "Android stops the child processes of apps when all apps together have more than 32. The sessions and jobs then end.") {
+    UiGroup(footer = "Android stops background processes when all apps together exceed 32. Chats and tasks then stop.") {
         row { UiRow("Child process limit", icon = androidx.compose.material.icons.Icons.Rounded.AccountTree, detail = state, value = when { sdk < 31 -> null; off -> "Off"; ChildLimit.readable -> "On"; else -> "Unknown" }) }
         if (last > 0L) row {
             UiRow("Last stop by Android", icon = androidx.compose.material.icons.Icons.Rounded.History, value = android.text.format.DateFormat.getDateFormat(context).format(last) + " " + android.text.format.DateFormat.getTimeFormat(context).format(last))

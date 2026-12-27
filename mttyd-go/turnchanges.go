@@ -154,7 +154,7 @@ func (h *Hub) turnDiff(session, id, path string) (Msg, error) {
 		}
 		b, err := p.own(ctx, nil, "cat-file", "blob", f[2])
 		if err == nil && bytes.IndexByte(b, 0) >= 0 {
-			return "", errors.New("This file is not a text.")
+			return "", errors.New("This file is not text.")
 		}
 		return strings.ToValidUTF8(string(b), "\uFFFD"), err
 	}

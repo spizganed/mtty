@@ -60,6 +60,10 @@ object SmallBackup {
     /** True when the phone charges and the last backup is old enough: the nightly run. */
     fun due(c: Context, now: Long = System.currentTimeMillis()): Boolean {
         if (mode(c) != Mode.Auto || now - last(c) < EVERY_MS || (c.applicationContext as App).userland.halted) return false
+        return charging(c)
+    }
+
+    internal fun charging(c: Context): Boolean {
         val battery = c.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
         return battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)?.let { it != 0 } == true
     }

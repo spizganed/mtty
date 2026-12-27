@@ -163,7 +163,7 @@ internal object Motion {
     const val PRESS = 100
     const val SMALL = 140
     const val SCREEN = 200
-    const val FADE_IN = 220 // a new character of a streaming reply
+    const val FADE_IN = 220 // the rise of the new letters of a streaming reply
     const val REVEAL_CPS = 80 // the steady pace of a streaming reply, in characters a second
     const val REVEAL_LAG = 300 // a reply that falls behind speeds up: it is never more than about this many ms behind
     const val PULSE = 1200 // one turn of the working ring
@@ -462,7 +462,7 @@ private fun Main(
     if (killedNotice) AlertDialog(
         onDismissRequest = { killedNotice = false },
         title = { Text("Android stopped mtty") },
-        text = { Text("The phone ran low on memory and ended the app. Your open chats start again on their saved conversations. Close other apps to avoid this.") },
+        text = { Text("The phone ran low on memory and closed the app. Your open chats reopen from saved history. Close other apps to avoid this.") },
         confirmButton = { UiAlertButton("OK", main = true) { killedNotice = false } },
     )
     // Linux does not start on this phone (the fastroot self test, Userland.selfTest): say why, and how to get the logs.
@@ -774,7 +774,7 @@ internal fun folderName(path: String?): String? = when {
 internal fun chatSubtitle(folder: String?, status: String?): String = listOfNotNull(status, folder?.ifBlank { null }).joinToString(" · ")
 
 /** The first line of the chat bar: the title of the chat (the user asked: the title on top, the project under it). */
-internal fun chatTitle(title: String?): String = title?.ifBlank { null } ?: "New chat"
+internal fun chatTitle(title: String?): String = title?.ifBlank { null } ?: "New Chat"
 
 /** A path for the top bar: the home folder of the Linux system is "~". */
 internal fun shortPath(path: String?): String = when {

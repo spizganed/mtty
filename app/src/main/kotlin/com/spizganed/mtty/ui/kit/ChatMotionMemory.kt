@@ -3,7 +3,7 @@ package com.spizganed.mtty.ui.kit
 /**
  * What the chat rows have animated already, for the life of the process. A LazyColumn row loses its `remember` state when it
  * scrolls off the screen, and the whole list loses it when the user goes to another screen or chat. Without this memory a
- * row that comes back popped in again ([popIn]) and a reply typed itself again from 0 ([smoothReveal]).
+ * row that comes back rose in again (`rise`) and a reply typed itself again from 0 ([smoothReveal]).
  *
  * The keys are "<session>:<row key>" ([rowKey]). Both maps drop their oldest entries over [MAX]. The main thread only.
  */

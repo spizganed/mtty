@@ -71,6 +71,7 @@ internal object BackupJob {
 
     val state = MutableStateFlow(State())
     @Volatile private var cancel = false
+    val cancelled get() = cancel
     @Volatile private var process: Process? = null
     private var app: App? = null
 
@@ -230,7 +231,7 @@ internal fun BackupSettings() {
 
     // The status group: the last backup and the main action. A running job shows its progress here.
     val unfinished = remember(job) { Backup.unfinished(context) }
-    UiGroup(footer = "One file with everything of the app: the Linux systems, projects, chats, logins and settings. A new phone restores it with no download.") {
+    UiGroup(footer = "One file with everything of the app: the Linux systems, projects, chats, sign-ins and settings. A new phone restores it with no download.") {
         row {
             UiRow(
                 when { job.busy -> job.text ?: "Working"; lastFull > 0 -> "Last backup ${backupTime(lastFull)}"; else -> "No backup yet" },
@@ -256,10 +257,10 @@ internal fun BackupSettings() {
     val resultText = rememberKept(job.text)
     UiReveal(!job.busy && job.text != null) { UiNote(resultText, error = job.failed) }
 
-    UiGroup(header = "Options", footer = if (encrypt) "You type the passphrase when the backup starts. Keep it: nobody can recover it." else "Without encryption, anyone who gets the file can read your logins and keys.") {
+    UiGroup(header = "Options", footer = if (encrypt) "You type the password when the backup starts. Keep it: nobody can recover it." else "Without encryption, anyone who gets the file can read your sign-ins and keys.") {
         row { UiRow("Folder", icon = UiIcons.Folder, value = if (canWrite) folderName else "None yet", chevron = true, enabled = !job.busy) { pickFolder.launch(null) } }
         row {
-            UiToggleRow("Encrypt", "With a passphrase. Recommended: the file holds your logins.", encrypt, icon = UiIcons.Lock, enabled = !job.busy) {
+            UiToggleRow("Encrypt", "With a password. Recommended: the file holds your sign-ins.", encrypt, icon = UiIcons.Lock, enabled = !job.busy) {
                 encrypt = it; prefs.edit().putBoolean("backupEncrypt", it).apply()
             }
         }
@@ -276,7 +277,7 @@ internal fun BackupSettings() {
     // On: what runs now. Off: the last pick, while its places are still there.
     val to = when { small == SmallBackup.Mode.Auto && cloudAuto -> NightTo.Both; cloudAuto -> NightTo.Cloud; small == SmallBackup.Mode.Auto -> NightTo.Folder; else -> nightTo.takeIf { it in places } ?: places.firstOrNull() }
     val lastNight = maxOf(lastSmall, lastCloud)
-    UiGroup(header = "Every night", footer = "A small file with settings, chats and unpushed work, while the phone charges (the cloud also waits for Wi-Fi). No logins and no keys: those are only in Back Up Now.") {
+    UiGroup(header = "Every night", footer = "A small file with settings, chats and unpushed work, while the phone charges (the cloud also waits for Wi-Fi). No sign-ins and no keys: those are only in Back Up Now.") {
         row {
             UiToggleRow("Back up every night", if (to == null) "Pick a folder or a cloud first." else if (lastNight > 0) "Last ${backupTime(lastNight)}" else null, nightOn, icon = Icons.Rounded.NightsStay, enabled = to != null || nightOn) { on -> night(on, to ?: NightTo.Folder) }
         }
@@ -326,7 +327,7 @@ internal fun BackupSettings() {
         }
     }
 
-    UiGroup(header = "Restore", footer = "A full or a nightly backup. All sessions stop, files with the same name are replaced. Then tap Restart App.") {
+    UiGroup(header = "Restore", footer = "A full or a nightly backup. All chats stop, files with the same name are replaced. Then tap Restart App.") {
         row { UiActionRow("Restore From File", icon = Icons.Rounded.SettingsBackupRestore, enabled = !job.busy) { pickFile.launch(arrayOf("*/*")) } }
     }
 
@@ -346,14 +347,14 @@ internal fun BackupSettings() {
             title = { Text(if (restoreKind == RestoreKind.Small) "Restore This Small Backup?" else "Restore This Backup?") },
             text = {
                 Column {
-                    Text(blocked ?: "All sessions stop. Files with the same name are replaced.")
+                    Text(blocked ?: "All chats stop. Files with the same name are replaced.")
                     when {
                         blocked != null -> {}
-                        restoreKind == RestoreKind.Small -> Text("Settings, agent files and chats go back into the Linux system. The file has no logins and no keys: sign in to the agents again.", Modifier.padding(top = Space.sm))
-                        restoreKind == RestoreKind.Plain -> Text("This backup has no passphrase.", Modifier.padding(top = Space.sm))
+                        restoreKind == RestoreKind.Small -> Text("Settings, agent files and chats go back into the Linux system. The file has no sign-ins and no keys: sign in to the agents again.", Modifier.padding(top = Space.sm))
+                        restoreKind == RestoreKind.Plain -> Text("This backup has no password.", Modifier.padding(top = Space.sm))
                         else -> UiField(
                             restorePass, { restorePass = it; restoreError = null }, Modifier.fillMaxWidth().padding(top = Space.lg),
-                            placeholder = { Text("Passphrase of the backup") }, singleLine = true, isError = restoreError != null,
+                            placeholder = { Text("Password of the backup") }, singleLine = true, isError = restoreError != null,
                             supportingText = restoreError?.let { e -> { Text(e) } },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false), visualTransformation = PasswordVisualTransformation(),
                         )
@@ -375,7 +376,7 @@ internal fun BackupSettings() {
                             Backup.import(context, distro, { context.contentResolver.openInputStream(uri)!! }, secret, beforeWrite = { stopForRestore() }) { pass, n -> BackupJob.progress("$pass · ${mb(n)}") }
                         } catch (e: IOException) {
                             // A wrong passphrase changes nothing on the phone: the dialog opens again for a new try.
-                            if (e.message?.startsWith("Wrong passphrase") == true) withContext(Dispatchers.Main) { restoreError = e.message; restorePass = typedPass; restoreKind = kind; restoreUri = uri }
+                            if (e.message?.startsWith("Wrong password") == true) withContext(Dispatchers.Main) { restoreError = e.message; restorePass = typedPass; restoreKind = kind; restoreUri = uri }
                             throw e
                         }
                         "Restored. Start the app again." + (warn?.let { " $it" } ?: "")
@@ -406,18 +407,18 @@ private fun PassphraseDialog(onCancel: () -> Unit, onOk: (CharArray) -> Unit) {
     val look = if (show) VisualTransformation.None else PasswordVisualTransformation()
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Passphrase") },
+        title = { Text("Password") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Text("It encrypts the backup. Nobody can recover it.")
                 UiField(
-                    pass, { pass = it }, Modifier.fillMaxWidth(), placeholder = { Text("Passphrase") }, singleLine = true, visualTransformation = look, isError = short,
-                    trailingIcon = { UiIconButton(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide the passphrase" else "Show the passphrase", { show = !show }) },
+                    pass, { pass = it }, Modifier.fillMaxWidth(), placeholder = { Text("Password") }, singleLine = true, visualTransformation = look, isError = short,
+                    trailingIcon = { UiIconButton(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Hide the password" else "Show the password", { show = !show }) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                     supportingText = if (short) { { Text("At least ${Backup.MIN_PASS} characters.") } } else null,
                 )
                 UiField(
-                    again, { again = it }, Modifier.fillMaxWidth(), placeholder = { Text("Passphrase again") }, singleLine = true, visualTransformation = look, isError = differs,
+                    again, { again = it }, Modifier.fillMaxWidth(), placeholder = { Text("Password again") }, singleLine = true, visualTransformation = look, isError = differs,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
                     supportingText = if (differs) { { Text("The two differ.") } } else null,
                 )

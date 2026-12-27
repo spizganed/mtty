@@ -82,7 +82,7 @@ internal fun VoiceSettings() {
         row { MicrophoneRow(prefs) }
         row {
             var filter by remember { mutableStateOf(VoicePrefs.filter(context)) }
-            UiToggleRow("Noise filter", "From the next voice chat on.", filter, icon = Icons.Rounded.BlurOn) { filter = it; prefs.edit().putBoolean(VoicePrefs.FILTER, it).apply() }
+            UiToggleRow("Noise filter", "Next time you use voice mode.", filter, icon = Icons.Rounded.BlurOn) { filter = it; prefs.edit().putBoolean(VoicePrefs.FILTER, it).apply() }
         }
         row {
             var wait by remember { mutableStateOf(VoicePrefs.patience(context)) }
@@ -94,13 +94,13 @@ internal fun VoiceSettings() {
     }
     ModelRows(app, model)
     var logSize by remember { mutableLongStateOf(app.userland.voiceLog()?.length() ?: 0L) }
-    UiGroup(header = "Voice log", footer = "Helps to tune when mtty sends. It holds your words, their times and how loud the microphone was, no sound. It stays on this phone, in ~/.config/mtty/voice-log.jsonl.") {
+    UiGroup(header = "Voice log", footer = "Saves your words, timing and mic level locally in ~/.config/mtty/voice-log.jsonl (no audio).") {
         row {
             var log by remember { mutableStateOf(VoicePrefs.log(context)) }
-            UiToggleRow("Keep a voice log", "From the next voice chat on.", log, icon = Icons.Rounded.History) { log = it; prefs.edit().putBoolean(VoicePrefs.LOG, it).apply() }
+            UiToggleRow("Keep a voice log", "Next time you use voice mode.", log, icon = Icons.Rounded.History) { log = it; prefs.edit().putBoolean(VoicePrefs.LOG, it).apply() }
         }
         if (logSize > 0) row {
-            UiActionRow("Delete the Log (${(logSize + 999) / 1000} KB)", icon = Icons.Rounded.Delete, destructive = true) { app.userland.voiceLog()?.delete(); logSize = 0 }
+            UiActionRow("Delete Log (${(logSize + 999) / 1000} KB)", icon = Icons.Rounded.Delete, destructive = true) { app.userland.voiceLog()?.delete(); logSize = 0 }
         }
     }
     UiGroup(header = "About Doosha") {
@@ -117,12 +117,12 @@ private fun ModelRows(app: App, model: SpeechModel.State) {
     UiGroup(header = "Models", footer = "${SpeechModel.recognizer} understands your speech, Doosha speaks. English. Without them the microphone uses the speech service of the phone.") {
         when (model) {
             is SpeechModel.State.Ready -> row { UiActionRow("Delete Models (${SpeechModel.megabytes} MB)", icon = Icons.Rounded.Delete, destructive = true) { SpeechModel.remove(app) } }
-            is SpeechModel.State.Loading -> row { UiRow("Downloading", "${(model.part * 100).toInt()} %", icon = Icons.Rounded.Download, copy = false) }
+            is SpeechModel.State.Loading -> row { UiRow("Downloading", "${(model.part * 100).toInt()}%", icon = Icons.Rounded.Download, copy = false) }
             else -> row { UiRow("Download", (model as? SpeechModel.State.Failed)?.why ?: "${SpeechModel.megabytes} MB", icon = Icons.Rounded.Download, copy = false) { SpeechModel.download(app) } }
         }
         val part = updating
         val next = update
-        if (part != null) row { UiRow("Updating Doosha", "${(part * 100).toInt()} %", icon = Icons.Rounded.Download, copy = false) }
+        if (part != null) row { UiRow("Updating Doosha", "${(part * 100).toInt()}%", icon = Icons.Rounded.Download, copy = false) }
         else if (next != null && ready) row { UiRow("Update Doosha to ${next.version}", "${next.notes.ifBlank { "A newer voice." }} ${next.bytes / 1_000_000} MB", icon = Icons.Rounded.Download, copy = false) { SpeechModel.updateVoice(app) } }
     }
 }

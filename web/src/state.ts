@@ -136,7 +136,7 @@ addEventListener("online", () => { wait = 500 })
 
 export async function pair(code: string): Promise<string | null> {
   const r = await fetch("/pair", { method: "POST", body: JSON.stringify({ code, name: pcName() }) }).catch(() => null)
-  if (!r) return "The phone does not answer. Is it on, and on the same network?"
+  if (!r) return "The phone did not answer. Check that it is on and on the same network."
   if (!r.ok) return (await r.text()) || "That did not work."
   void connect()
   return null
@@ -253,9 +253,9 @@ function helperNote(id: string, text: string, ts?: number): Row | null {
   if (!m) return null
   const [, , agent, role, event, state, time] = m
   const who = `${agentName(agent)} helper${role.trim() ? ` “${role}”` : ""}`
-  const words = event === "waiting" ? `${who} waits for a permission`
+  const words = event === "waiting" ? `${who} needs permission`
     : state === "ok" ? `${who} is done${time?.trim() ? ` after ${time}` : ""}`
-    : state === "stopped" ? `${who} was stopped`
+    : state === "stopped" ? `${who} stopped`
     : `${who} failed`
   const status = event === "waiting" ? undefined : state === "ok" ? "completed" : state === "stopped" ? "stopped" : "failed"
   return { key: id, id, kind: "notice", text: words, ts, task: true, status }
@@ -406,7 +406,7 @@ export function say(text: string, files: string[] = [], cid = id()) {
   waiting.set(cid, s)
   if (!send("send", { session: s, text, files, cid })) mark(s, cid, "failed", "The phone is not connected.")
   // The same cid is never sent twice, so a lost answer ends in a Try again that is safe.
-  setTimeout(() => { if (waiting.delete(cid)) mark(s, cid, "failed", "No answer from the phone.") }, 30_000)
+  setTimeout(() => { if (waiting.delete(cid)) mark(s, cid, "failed", "The phone did not answer.") }, 30_000)
 }
 /** Takes back a message that waits or did not go in. */
 export function forget(r: Row) {

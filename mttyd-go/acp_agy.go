@@ -51,9 +51,9 @@ func agyTool(call, raw map[string]any) (acpTool, bool) {
 	case isAgyTool(call, "send_message"):
 		return acpTool{"SendMessage", map[string]any{"to": raw["Recipient"], "message": raw["Message"]}}, true
 	case isAgyTool(call, "define_subagent"):
-		return acpTool{"Set up a helper", map[string]any{"description": raw["Name"], "prompt": raw["Description"]}}, true
+		return acpTool{"Set up a subagent", map[string]any{"description": raw["Name"], "prompt": raw["Description"]}}, true
 	case isAgyTool(call, "manage_subagents"):
-		return acpTool{"Look at the helpers", map[string]any{"description": raw["Action"]}}, true
+		return acpTool{"Check subagents", map[string]any{"description": raw["Action"]}}, true
 	}
 	return acpTool{}, false
 }

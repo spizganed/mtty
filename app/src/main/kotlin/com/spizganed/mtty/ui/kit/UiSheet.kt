@@ -167,8 +167,8 @@ fun UiSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable (expan
             Modifier.fillMaxSize().graphicsLayer { alpha = sheet.at }.background(UiTokens.sheetScrim)
                 .then(
                     if (visible) Modifier
-                        .clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close the sheet") { dismiss() }
-                        .semantics { contentDescription = "Close the sheet" }
+                        .clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close") { dismiss() }
+                        .semantics { contentDescription = "Close" }
                     else Modifier,
                 ),
         )

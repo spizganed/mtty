@@ -26,6 +26,7 @@ import android.widget.Toast
 import org.json.JSONObject
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.launch
 
 /**
  * The calls of `mtty-api` (`mttyd-go/cli.go`): the phone from a shell. [run] answers {ok, text?, data?, error?}.
@@ -88,7 +89,7 @@ object ApiCommand {
         return if (got == null) JSONObject().put("ok", false).put("error", "No answer") else JSONObject().put("ok", true).put("text", got)
     }
     private const val DIALOG_WAIT_S = 300L
-    private const val OFF = "The notifications of mtty are off: allow them in Android Settings, Apps, mtty."
+    private const val OFF = "Notifications are off for mtty. Allow them in Android Settings, Apps, mtty."
 
     /**
      * Opens [intent]. With no window of mtty on the screen Android drops the start and says nothing: a notification
@@ -134,7 +135,13 @@ object ApiCommand {
                 override fun onDone(id: String) = end()
                 @Deprecated("Deprecated in Java") override fun onError(id: String) = end()
                 // The engine is a program of its own with a big voice in memory: let it go when nothing waits.
-                private fun end() { main.postDelayed({ synchronized(speechLock) { if (speech === fresh && !fresh.isSpeaking) { fresh.shutdown(); speech = null } } }, 1000) }
+                // Not on the main thread: a `speak` holds the lock while it waits for its engine.
+                private fun end() {
+                    (context.applicationContext as App).scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        kotlinx.coroutines.delay(1000)
+                        synchronized(speechLock) { if (speech === fresh && !fresh.isSpeaking) { fresh.shutdown(); speech = null } }
+                    }
+                }
             })
             fresh.also { speech = it }
         }
@@ -262,7 +269,7 @@ object ApiCommand {
                         lm.getCurrentLocation(provider, cancel, context.mainExecutor) { loc = it; done.countDown() }
                         if (!done.await(8, TimeUnit.SECONDS)) cancel.cancel()
                     }
-                    val l = loc ?: lm.getLastKnownLocation(provider) ?: return JSONObject().put("ok", false).put("error", "No location fix in 8 s.")
+                    val l = loc ?: lm.getLastKnownLocation(provider) ?: return JSONObject().put("ok", false).put("error", "No location fix in 8s.")
                     // The user always sees who read the location.
                     Notify.post(context, SCRIPT_IDS.getAndIncrement(), Notify.builder(context, Notify.SCRIPTS)
                         .setContentTitle("$who read your location").setContentIntent(Notify.open(context, null)).setAutoCancel(true), Notify.SCRIPT_TAG)

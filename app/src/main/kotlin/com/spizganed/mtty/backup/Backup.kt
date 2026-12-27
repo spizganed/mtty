@@ -60,7 +60,7 @@ object Backup {
      * Returns null, or a warning when tar could not read some files (the backup holds all the others).
      */
     fun export(context: Context, out: OutputStream, passphrase: CharArray?, progress: (Long) -> Unit): String? {
-        if (passphrase != null && passphrase.size < MIN_PASS) throw IOException("Type a passphrase of $MIN_PASS characters or more first.")
+        if (passphrase != null && passphrase.size < MIN_PASS) throw IOException("Type a password of $MIN_PASS characters or more first.")
         val dir = context.filesDir
         val prefsFile = File(dir, ALL_PREFS)
         prefsFile.writeText(prefsToJson(context.getSharedPreferences("mtty", Context.MODE_PRIVATE), all = true).toString())
@@ -170,7 +170,7 @@ P
 
     /** Reads all of [tar] before a restore into [dir] writes anything: throws when it is damaged or does not fit. */
     internal fun check(tar: InputStream, dir: File, onEntry: (File) -> Unit = {}) {
-        val missing = TarExtract.check(tar, dir, onEntry) + SPARE - dir.usableSpace
+        val missing = TarExtract.check(tar, dir) { f, _ -> onEntry(f) } + SPARE - dir.usableSpace
         if (missing > 0) throw IOException("Not enough free space. Free ${(missing shr 20) + 1} MB, then restore again.")
     }
 
@@ -231,7 +231,7 @@ P
         }
         // The Dev app must not take the network identity of the release app (a restore brings the Tailscale node key):
         // its Tailscale stays off until the user turns it on.
-        if (BuildConfig.DEBUG) prefs.edit().putBoolean("ts", false).commit()
+        if (devApp) prefs.edit().putBoolean("ts", false).commit()
         if (full) for (d in Distro.entries) {
             // The backup leaves /tmp out. It must exist with the sticky bit (see Userland.unpack).
             val root = File(dir, d.name.lowercase())
@@ -252,7 +252,7 @@ P
     internal fun moveLink(target: String, pkg: String) = OTHER_APP_FILES.replaceFirst(target, "/data/data/$pkg/files/")
 
     /** Each pref as [type, value], so an Int comes back as an Int. */
-    private fun prefsToJson(p: android.content.SharedPreferences, all: Boolean) = JSONObject().also { o ->
+    internal fun prefsToJson(p: android.content.SharedPreferences, all: Boolean) = JSONObject().also { o ->
         for ((k, v) in p.all) {
             if (!all && k in OWN_PREFS) continue
             o.put(k, when (v) {
@@ -267,7 +267,7 @@ P
         }
     }
 
-    private fun jsonToPrefs(o: JSONObject, p: android.content.SharedPreferences, all: Boolean) {
+    internal fun jsonToPrefs(o: JSONObject, p: android.content.SharedPreferences, all: Boolean) {
         val e = p.edit()
         for (k in o.keys()) {
             if (!all && k in OWN_PREFS) continue
@@ -388,14 +388,14 @@ P
                 pos = 0
                 done = header and LAST != 0
             } catch (e: javax.crypto.AEADBadTagException) {
-                throw IOException(if (chunk == 1L) "Wrong passphrase, or the file is damaged." else "The backup file is damaged.")
+                throw IOException(if (chunk == 1L) "Wrong password, or the file is damaged." else "The backup file is damaged.")
             } catch (e: java.io.EOFException) {
                 throw IOException("The backup file is cut short.")
             }
         }
     }
 
-    private class Counting(private val out: OutputStream, private val progress: (Long) -> Unit) : OutputStream() {
+    internal class Counting(private val out: OutputStream, private val progress: (Long) -> Unit) : OutputStream() {
         private var total = 0L
         override fun write(b: Int) { out.write(b); total++ }
         override fun write(b: ByteArray, off: Int, len: Int) { out.write(b, off, len); total += len; progress(total) }

@@ -98,7 +98,7 @@ internal class DesktopHost(private val u: Userland) {
                 log.appendText(line + "\n")
                 line.substringAfterLast('\r').trim().takeIf { it.isNotEmpty() }?.let { last = it; onLine(it.take(120)) }
             }
-            if (p.waitFor() != 0) last.ifBlank { "The install failed." } + " (see the log)" else null
+            if (p.waitFor() != 0) last.ifBlank { "Install failed" } + " (see log)." else null
         }.getOrElse { it.message ?: it.toString() }
     }
 
@@ -182,7 +182,9 @@ internal class DesktopHost(private val u: Userland) {
             xbufServer = server
             Thread({
                 Logs.tryLog("Desktop", "screen buffer hand-over") {
-                    val link = server.accept()
+                    // Every app can connect to this name: only our own server gets the screen, and a stranger does not end the wait.
+                    var link = server.accept()
+                    while (link.peerCredentials.uid != android.os.Process.myUid()) { link.close(); link = server.accept() }
                     xbufLink = link
                     android.os.ParcelFileDescriptor.dup(link.fileDescriptor).use { sent.set(XBuffer.send(buffer, it.fd)) }
                 }

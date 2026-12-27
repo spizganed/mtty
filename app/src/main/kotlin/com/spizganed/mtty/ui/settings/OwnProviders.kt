@@ -44,14 +44,14 @@ internal fun shownModels(all: List<String>, picked: List<String>, query: String)
 internal fun OwnProviders(mttyd: Mttyd, onEdit: (OwnProvider?) -> Unit) {
     val answer by mttyd.providers.list.collectAsState()
     LaunchedEffect(Unit) { mttyd.providers.load() }
-    UiGroup(header = "Your own providers", footer = "Any service or server that speaks the OpenAI API. OpenCode, pi and Oh My Pi use it.") {
+    UiGroup(header = "Your own providers", footer = "Any OpenAI-compatible provider or server. Used by OpenCode, pi and Oh My Pi.") {
         answer?.list.orEmpty().forEach { o ->
             row {
                 UiRow(o.name, copy = false, icon = Icons.Rounded.Cloud, chevron = true, detailLines = 1,
                     detail = (if (o.models.size == 1) o.models[0] else "${o.models.size} models") + " · " + if (o.keySet) "key …${o.last4.orEmpty()}" else "no key") { onEdit(o) }
             }
         }
-        row { UiActionRow("Add a Provider", icon = Icons.Rounded.Add) { onEdit(null) } }
+        row { UiActionRow("Add Provider", icon = Icons.Rounded.Add) { onEdit(null) } }
     }
     answer?.error?.let { UiNote(it, error = true) }
 }

@@ -171,7 +171,7 @@ class FbClient(private val file: File?, private val buffer: android.hardware.Har
             if (s != null) break
             Thread.sleep(250)
         }
-        s ?: error("The desktop helper does not answer")
+        s ?: error("Desktop service did not answer")
         socket = s
         if (stopped) { runCatching { s.close() }; return } // stop() came while the connection was made
         out = s.getOutputStream()
@@ -206,7 +206,7 @@ class FbClient(private val file: File?, private val buffer: android.hardware.Har
                     val text = String(ByteArray(n).also { input.readFully(it) })
                     if (text != clipText) { clipText = text; onClipboard?.invoke(text) }
                 }
-                else -> error("Unknown message from the desktop helper")
+                else -> error("Unknown desktop message")
             }
         }
     }

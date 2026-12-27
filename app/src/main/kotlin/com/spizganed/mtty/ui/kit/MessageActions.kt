@@ -44,9 +44,11 @@ import androidx.compose.ui.unit.dp
  * What a message can do with its chat: [pick] opens the sheet that selects a part of a text, [quote] puts a text in the message box as a
  * quote. By the id of the message: [startHere] starts a new chat with the messages up to it, [rewind] sets the files back to before it.
  */
-internal class ChatTextActions(val pick: (String) -> Unit, val quote: (String) -> Unit, val startHere: (String) -> Unit, val rewind: (String) -> Unit)
+internal class ChatTextActions(
+    val pick: (String) -> Unit, val quote: ((String) -> Unit)? = null, val startHere: ((String) -> Unit)? = null, val rewind: ((String) -> Unit)? = null,
+)
 
-/** Null where there is no message box (the chat of a helper): the messages have only Copy there. */
+/** What an action is null for has no menu item: the page of a helper has no message box, so only [ChatTextActions.pick]. */
 internal val LocalChatText = staticCompositionLocalOf<ChatTextActions?> { null }
 
 /** [text] as a Markdown quote, with an empty line for the answer. */
@@ -66,19 +68,19 @@ internal fun MessageActions(text: String, md: Boolean, label: String, id: String
         afterCopy()
         if (chat != null) Box {
             Box(
-                Modifier.pressScale().size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "More for this message") { menu = true }
-                    .semantics { contentDescription = "More for this message" },
+                Modifier.pressScale().size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "More") { menu = true }
+                    .semantics { contentDescription = "More" },
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Rounded.MoreHoriz, null, Modifier.size(16.dp), tint = p.secondary) }
             UiDropdownMenu(menu, { menu = false }) {
                 UiMenuItem("Select Text", Icons.Rounded.TextFields) { menu = false; chat.pick(plain()) }
-                UiMenuItem("Quote", Icons.Rounded.FormatQuote) { menu = false; chat.quote(plain()) }
+                chat.quote?.let { quote -> UiMenuItem("Quote", Icons.Rounded.FormatQuote) { menu = false; quote(plain()) } }
                 if (md) UiMenuItem("Copy as Plain Text", Icons.Rounded.ContentCopy) {
                     menu = false
                     view.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Reply", plain()))
                 }
-                if (id != null) UiMenuItem("New Chat from Here", UiIcons.Branch) { menu = false; chat.startHere(id) }
-                if (id != null && rewind) UiMenuItem("Rewind Files to Here", UiIcons.Rewind) { menu = false; chat.rewind(id) }
+                chat.startHere?.let { start -> if (id != null) UiMenuItem("New Chat from Here", UiIcons.Branch) { menu = false; start(id) } }
+                chat.rewind?.let { back -> if (id != null && rewind) UiMenuItem("Rewind Files to Here", UiIcons.Rewind) { menu = false; back(id) } }
                 UiMenuItem("Share", Icons.Rounded.Share) {
                     menu = false
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, plain())
@@ -91,7 +93,7 @@ internal fun MessageActions(text: String, md: Boolean, label: String, id: String
 
 /** The sheet that selects a part of a message: one field of plain text, so the handles scroll and cross every paragraph. With no selection the buttons take all of it. */
 @Composable
-internal fun PickTextSheet(text: String, onQuote: (String) -> Unit) {
+internal fun PickTextSheet(text: String, onQuote: ((String) -> Unit)?) {
     val p = uiPaletteOf()
     var field by remember(text) { mutableStateOf(TextFieldValue(text)) }
     val part = if (field.selection.collapsed) text else text.substring(field.selection.min, field.selection.max)
@@ -99,7 +101,7 @@ internal fun PickTextSheet(text: String, onQuote: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.lg).padding(bottom = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             Text(if (some) "${part.length} selected" else "Hold a word to select", Modifier.weight(1f), style = UiTokens.subhead, color = p.secondary)
-            UiButton(if (some) "Quote" else "Quote All", icon = Icons.Rounded.FormatQuote, small = true) { onQuote(part) }
+            if (onQuote != null) UiButton(if (some) "Quote" else "Quote All", icon = Icons.Rounded.FormatQuote, small = true) { onQuote(part) }
             CopyText(if (some) "Copy" else "Copy All", part, small = true)
         }
         BasicTextField(field, { if (it.text == text) field = it }, Modifier.weight(1f, fill = false).fillMaxWidth(), readOnly = true, textStyle = UiTokens.body.copy(color = p.label))

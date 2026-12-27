@@ -97,7 +97,7 @@ private fun signInHint(id: String) = when (id) {
     "grok" -> "Sign In above opens the sign-in page of xAI. Or put XAI_API_KEY in ~/.config/mtty/omp.env."
     "hermes" -> "Sign In above runs the provider wizard of Hermes: pick a provider, then its key, sign-in page or model."
     "deepseek" -> "Put DEEPSEEK_API_KEY in ~/.dsh/.env, or another provider in ~/.dsh/cordis.patch.yml."
-    else -> "This agent has no account page. Sign in from a shell session."
+    else -> "This agent has no account page. Sign in from a terminal."
 }
 
 /**
@@ -175,7 +175,7 @@ private fun AntigravityCard(mttyd: Mttyd, launch: LaunchPrefs) {
                         g.limits.forEach { l ->
                             Row(Modifier.fillMaxWidth().padding(top = Space.sm)) {
                                 Text(l.label, Modifier.weight(1f), style = UiTokens.footnote, color = p.secondary)
-                                Text(l.pct?.let { "%.1f %% left".format(it) } ?: "", style = UiTokens.footnote, color = p.label)
+                                Text(l.pct?.let { "%.1f%% left".format(it) } ?: "", style = UiTokens.footnote, color = p.label)
                             }
                             l.pct?.let { pct ->
                                 val shown by androidx.compose.animation.core.animateFloatAsState((pct / 100.0).toFloat().coerceIn(0f, 1f), UiMotion.settle(), label = "agyLimit")
@@ -194,21 +194,21 @@ private fun AntigravityCard(mttyd: Mttyd, launch: LaunchPrefs) {
 @Composable
 private fun UiAgents(mttyd: Mttyd, agents: List<Agent>, system: SystemUpdate, onOpen: (Agent) -> Unit, onRemove: (Agent) -> Unit) {
     var showLog by remember { mutableStateOf(false) }
-    UiGroup(header = "Updates", footer = "Updates the Linux system and every installed agent.") {
+    UiGroup(header = "Updates", footer = "Linux system and installed agents.") {
         row {
             if (system.running) UiRow(
-                "Update all", detail = if (system.steps > 0) "Step ${system.step.coerceAtMost(system.steps)} of ${system.steps}" else "Starting", detailLines = 1,
+                "Update All", detail = if (system.steps > 0) "Step ${system.step.coerceAtMost(system.steps)} of ${system.steps}" else "Starting", detailLines = 1,
                 trailing = { WorkingSpinner() }, enabled = false,
             )
-            else UiActionRow("Update all", icon = Icons.Rounded.Refresh) { showLog = true; mttyd.agentSetup.updateAll() }
+            else UiActionRow("Update All", icon = Icons.Rounded.Refresh) { showLog = true; mttyd.agentSetup.updateAll() }
         }
         if (system.running) row { UiBar(if (system.steps > 0) system.step.toFloat() / system.steps else 0f, Modifier.padding(UiTokens.margin)) }
     }
     system.error?.let { UiNote(it, error = true) }
     UiReveal(system.log.isNotEmpty() && (system.running || showLog || system.error != null)) { LogBox(system.log, Modifier.padding(bottom = UiTokens.margin)) }
     val (full, extra) = agents.partition { it.id in FULL_AGENTS }
-    AgentGroup(mttyd, "Fully supported", "Tested before each release. Tap an installed agent for its version, accounts and models. Hold it to remove it.", full, onOpen, onRemove)
-    if (extra.isNotEmpty()) AgentGroup(mttyd, "Extra", "They work in mtty, but nobody tests them before each release.", extra, onOpen, onRemove)
+    AgentGroup(mttyd, "Fully supported", "Tested before each release. Tap for details, hold to remove.", full, onOpen, onRemove)
+    if (extra.isNotEmpty()) AgentGroup(mttyd, "Extra", "Community agents, not tested before each release.", extra, onOpen, onRemove)
 }
 
 /** The agents that are tested before each release (`docs/RELEASES.md`). The others are "Extra": nothing of them is cut. */
@@ -260,7 +260,7 @@ private fun UiAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version: St
         UiGroup(header = "Account", footer = if (a.key != null) null else "Opens the sign-in of ${a.name}. A page opens in your browser where it needs one.") {
             row {
                 UiActionRow(
-                    when { a.key == null -> "Sign In"; a.hasKey -> "Change the API Key"; else -> "Add an API Key" },
+                    when { a.key == null -> "Sign In"; a.hasKey -> "Change Key"; else -> "Add API Key" },
                     icon = if (a.key != null) androidx.compose.material.icons.Icons.Rounded.Key else androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Login,
                 ) { signing = true }
             }
@@ -270,9 +270,9 @@ private fun UiAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version: St
     if (a.id == "antigravity") AntigravityCard(mttyd, launch)
     val changes by launch.defaultsChanged.collectAsState()
     val d = remember(a.id, changes) { launch.agentDefault(a.id) }
-    UiGroup(header = "Account and models", footer = if (onAccounts == null) signInHint(a.id) else if (d == null) "No default model. Pick one in New chat and tap \"Make this the default\"." else null) {
+    UiGroup(header = "Models", footer = if (onAccounts == null) signInHint(a.id) else if (d == null) "No default model. Pick one in New Chat and tap \"Make this the default\"." else null) {
         if (onAccounts != null) row { UiRow("Accounts and keys", icon = androidx.compose.material.icons.Icons.Rounded.Key, chevron = true, onClick = onAccounts) }
-        row { UiRow("Models in the list", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ViewList, chevron = true, onClick = onModels) }
+        row { UiRow("Visible models", icon = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ViewList, chevron = true, onClick = onModels) }
         if (d != null) {
             row { UiRow("Default model", icon = androidx.compose.material.icons.Icons.Rounded.Psychology, value = d.model + (d.effort?.let { " · $it" } ?: "")) }
             row { UiActionRow("Clear Default", icon = UiIcons.Close) { launch.setAgentDefault(a.id, null) } }

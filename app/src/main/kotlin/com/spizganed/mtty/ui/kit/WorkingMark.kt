@@ -14,19 +14,32 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -341,7 +354,7 @@ fun ToolHammerMark(size: Dp, modifier: Modifier = Modifier) {
     val p = uiPaletteOf()
     val reduced = Motion.reduced()
     val swing = if (reduced) null else rememberMarkClock(true, 680)
-    Canvas(modifier.size(size).semantics { contentDescription = "Running tool" }) {
+    Canvas(modifier.size(size).semantics { contentDescription = "Running step" }) {
         val s = swing?.value ?: 0.5f
         // Quick wind-up, crisp tap down.
         val angleDeg = if (s < 0.45f) -36f * (s / 0.45f) else -36f + 62f * ((s - 0.45f) / 0.25f).coerceAtMost(1f)
@@ -358,6 +371,50 @@ fun ToolHammerMark(size: Dp, modifier: Modifier = Modifier) {
         drawLine(p.accent, h1, h2, strokeWidth = stroke * 1.65f, cap = StrokeCap.Round)
     }
 }
+
+/**
+ * The hourglass of a step that waits, in the place, the lines and the colours of [ToolHammerMark]: the sand runs, then the glass turns
+ * over with a small overshoot. A full lower half turned over is a full upper half, so the loop has no seam.
+ */
+@Composable
+fun HourglassMark(size: Dp, modifier: Modifier = Modifier) {
+    val p = uiPaletteOf()
+    val clock = if (Motion.reduced()) null else rememberMarkClock(true, 2400)
+    val sand = remember { androidx.compose.ui.graphics.Path() }
+    Canvas(modifier.size(size).semantics { contentDescription = "Waiting" }) {
+        val t = clock?.value ?: (HOURGLASS_RUN / 2)
+        val run = (t / HOURGLASS_RUN).coerceAtMost(1f)
+        val back = ((t - HOURGLASS_RUN) / (1f - HOURGLASS_RUN)).coerceAtLeast(0f) - 1f
+        val turn = 180f * (1f + 2.4f * back * back * back + 1.4f * back * back)
+        val s = this.size.minDimension
+        val c = center
+        val stroke = (s * 0.12f).coerceAtLeast(1.6f)
+        val rail = Color(0xFF6E7681)
+        val slope = 0.72f // the half width of the glass at a distance from its neck
+        val deep = s * 0.32f
+        val level = deep * sqrt(1f - run) // both halves: the area goes with the square of the height
+        fun sandBetween(a: Float, b: Float) {
+            sand.rewind()
+            sand.moveTo(c.x - a * slope, c.y + a); sand.lineTo(c.x + a * slope, c.y + a)
+            sand.lineTo(c.x + b * slope, c.y + b); sand.lineTo(c.x - b * slope, c.y + b)
+            sand.close()
+            drawPath(sand, p.accent)
+        }
+        rotate(turn) {
+            if (run < 1f) sandBetween(-level, 0f)
+            if (run > 0f) sandBetween(level, deep)
+            val y = s * 0.38f
+            val x = y * slope
+            drawLine(rail, Offset(c.x - x, c.y - y), Offset(c.x + x, c.y + y), strokeWidth = stroke * 0.8f, cap = StrokeCap.Round)
+            drawLine(rail, Offset(c.x + x, c.y - y), Offset(c.x - x, c.y + y), strokeWidth = stroke * 0.8f, cap = StrokeCap.Round)
+            for (side in floatArrayOf(-y, y)) drawLine(rail, Offset(c.x - x, c.y + side), Offset(c.x + x, c.y + side), strokeWidth = stroke, cap = StrokeCap.Round)
+            if (run > 0f && run < 1f) drawLine(p.accent, c, Offset(c.x, c.y + deep - stroke * 0.3f), strokeWidth = stroke * 0.6f, cap = StrokeCap.Round)
+        }
+    }
+}
+
+/** The part of the loop of [HourglassMark] in which the sand runs. In the rest the glass turns. */
+private const val HOURGLASS_RUN = 0.74f
 
 /** Animated green checkmark that draws itself left -> corner -> right once when [animate] is true. */
 @Composable
@@ -624,6 +681,34 @@ fun ShimmerText(text: String, style: TextStyle, color: Color, modifier: Modifier
         },
         style = style, color = color, maxLines = 1,
     )
+}
+
+/**
+ * The working row, drawn over the chat and not in it. The chat is the source of the blur: a mark that moves in it blurs every glass part
+ * again at each step. The row keeps its place in the list; [drawLifted] draws it there. While `still` is false the list draws it itself.
+ */
+internal class LiftedRow {
+    class Row(val layer: GraphicsLayer, val still: () -> Boolean) {
+        var at by mutableStateOf(Offset.Unspecified)
+        val lifted get() = at.isSpecified && still()
+    }
+    var row by mutableStateOf<Row?>(null)
+    var ground: LayoutCoordinates? = null
+}
+
+@Composable
+internal fun Modifier.liftFromBlur(to: LiftedRow?, still: () -> Boolean): Modifier {
+    if (to == null) return this
+    val layer = rememberGraphicsLayer()
+    val own = remember(layer) { LiftedRow.Row(layer, still) }
+    DisposableEffect(to, own) { to.row = own; onDispose { own.at = Offset.Unspecified; if (to.row === own) to.row = null } }
+    return onGloballyPositioned { c -> to.ground?.takeIf { it.isAttached }?.let { own.at = it.localPositionOf(c) } }
+        .drawWithContent { if (to.row === own && own.lifted) layer.record { this@drawWithContent.drawContent() } else drawContent() }
+}
+
+/** The place of [LiftedRow]: a part of the size of the chat, over it and under the glass. */
+internal fun Modifier.drawLifted(from: LiftedRow) = onPlaced { from.ground = it }.drawBehind {
+    from.row?.takeIf { it.lifted }?.let { translate(it.at.x, it.at.y) { drawLayer(it.layer) } }
 }
 
 private const val MARK_LOOP_MS = 9600

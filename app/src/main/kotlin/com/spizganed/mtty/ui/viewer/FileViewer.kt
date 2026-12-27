@@ -361,14 +361,14 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
                         UiReveal(saving) { UiSpinner() }
                         UiButton("Save", prominent = true, enabled = changed && !saving) { save(force = false) }
                     } else {
-                        if (!f.binary) UiIconButton(Icons.Rounded.Search, if (finding) "Close find" else "Find in the file", {
+                        if (!f.binary) UiIconButton(Icons.Rounded.Search, if (finding) "Close search" else "Search file", {
                             finding = !finding
                             if (!finding) query = ""
                             // The hits are lines of the source: a rendered page cannot show them.
                             else if (mode == ViewMode.Rendered) { anchor = anchorNow(); mode = ViewMode.Code }
                         })
                         Box {
-                            UiIconButton(Icons.Rounded.MoreVert, "More actions", { menu = true })
+                            UiIconButton(Icons.Rounded.MoreVert, "More", { menu = true })
                             UiDropdownMenu(menu, { menu = false }) {
                                 if (!f.binary && mode != ViewMode.Rendered) UiMenuItem("Wrap Lines", Icons.AutoMirrored.Rounded.WrapText, trailing = if (wrap) ({ Icon(Icons.Rounded.Check, "On", tint = p.accent) }) else null) {
                                     menu = false; wrap = !wrap; prefs.edit().putBoolean("files_wrap", wrap).apply()
@@ -389,7 +389,7 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
         if (isEditing) EditorBody(value, ::edit, saveError) else Column(Modifier.fillMaxSize()) {
         // The path bar stays at the top while the lines scroll. A tap copies the path.
         Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Copy the path") { copy("Path", f.path) }
+            Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Copy path") { copy("Path", f.path) }
                 .padding(horizontal = UiTokens.margin, vertical = Space.xs),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
@@ -469,7 +469,7 @@ internal fun FileViewer(mttyd: Mttyd, f: FileView, startLine: Int? = null) {
                             val at = if (mode == ViewMode.Pretty) "" else ":${r.first + 1}${if (r.last != r.first) "-${r.last + 1}" else ""}"
                             ask("About ${shortPath(f.path)}$at\n```\n$text\n```\n")
                         }
-                        UiIconButton(UiIcons.Close, "Clear the lines", { rangeStart = null; rangeEnd = null })
+                        UiIconButton(UiIcons.Close, "Clear selection", { rangeStart = null; rangeEnd = null })
                     }
                 }
             }
@@ -511,9 +511,9 @@ private suspend fun LazyListState.centerOn(index: Int) {
 private fun FindBar(query: String, onQuery: (String) -> Unit, count: Int, at: Int, caseSensitive: Boolean, onCase: (Boolean) -> Unit, onMove: (Int) -> Unit) {
     val p = uiPaletteOf()
     Row(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = Space.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-        UiSearchField(query, onQuery, Modifier.weight(1f), placeholder = "Find in the file")
+        UiSearchField(query, onQuery, Modifier.weight(1f), placeholder = "Search file")
         Text(
-            when { query.isEmpty() -> ""; count == 0 -> "None"; else -> "${at + 1} of ${if (count >= DiffText.FIND_MAX) "${DiffText.FIND_MAX}+" else count}" },
+            when { query.isEmpty() -> ""; count == 0 -> "No match"; else -> "${at + 1} of ${if (count >= DiffText.FIND_MAX) "${DiffText.FIND_MAX}+" else count}" },
             style = UiTokens.footnote, color = if (query.isNotEmpty() && count == 0) MaterialTheme.colorScheme.error else p.secondary,
         )
         UiButton("Aa", prominent = caseSensitive) { onCase(!caseSensitive) }
@@ -694,7 +694,7 @@ private fun BoxScope.ScrollThumb(list: LazyListState) {
     AnimatedVisibility(long && active, Modifier.align(Alignment.BottomEnd).padding(Space.sm), enter = fadeIn(fade), exit = fadeOut(fade)) {
         val up = fraction > 0.5f
         UiIconButton(
-            if (up) Icons.Rounded.VerticalAlignTop else Icons.Rounded.VerticalAlignBottom, if (up) "Jump to the top" else "Jump to the bottom",
+            if (up) Icons.Rounded.VerticalAlignTop else Icons.Rounded.VerticalAlignBottom, if (up) "Top" else "Bottom",
             { scope.launch { list.scrollToItem(if (up) 0 else list.layoutInfo.totalItemsCount - 1) } },
         )
     }
@@ -715,13 +715,13 @@ internal fun ImagePreview(mttyd: Mttyd, path: String) {
                     .background(p.label.copy(alpha = UiTokens.TINT_OFF)),
                 contentAlignment = Alignment.Center,
             ) { UiSpinner() }
-            is Pic.Failed -> UiNote("Cannot show the image: ${state.error}", error = true)
+            is Pic.Failed -> UiNote("Cannot load image: ${state.error}", error = true)
             is Pic.Ready -> androidx.compose.foundation.Image(
-                state.bitmap, "The image ${path.substringAfterLast('/')}",
+                state.bitmap, "Image ${path.substringAfterLast('/')}",
                 // The aspect ratio makes a small picture grow to the width too, not only shrink a big one.
                 Modifier.fillMaxWidth().padding(UiTokens.margin).aspectRatio(state.bitmap.width.toFloat() / state.bitmap.height.coerceAtLeast(1))
                     .clip(RoundedCornerShape(UiTokens.groupRadius))
-                    .clickable(role = Role.Button, onClickLabel = "Open the image") { open = true },
+                    .clickable(role = Role.Button, onClickLabel = "Open image") { open = true },
                 contentScale = ContentScale.Fit,
             )
         }

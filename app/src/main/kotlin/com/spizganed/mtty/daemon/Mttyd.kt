@@ -123,10 +123,6 @@ data class UsageLimit(
 @Immutable
 data class LimitAccount(val harness: String, val name: String, val signedIn: Boolean, val used: Int?, val resetsAt: Long?)
 
-/** [type] is the Notification type of Claude Code ("permission_prompt", "elicitation_dialog") or "dialog". */
-@Immutable
-data class Waiting(val type: String, val message: String)
-
 /** The Claude Code sign-in on the screen: the OAuth [url], and [code] when it waits for the pasted code. */
 @Immutable
 data class Login(
@@ -207,7 +203,13 @@ sealed interface ChatItem {
     data class Notice(
         override val id: String, val text: String, val ts: Long? = null, val tool: String? = null,
         val task: Boolean = false, val event: String? = null, val status: String? = null,
+        /** The helper that a note of mttyd tells of ([com.spizganed.mtty.ui.kit.helperNote]). */
+        val helper: HelperNote? = null,
     ) : ChatItem
+
+    /** [run] is the id of the delegate. [took] is its run time as mttyd writes it. */
+    @Immutable
+    data class HelperNote(val agent: String, val role: String, val run: String, val waits: Boolean, val took: String?)
 
     /** An image the user sent. [src] is an image source for [Mttyd.image]. */
     @Immutable
@@ -405,7 +407,7 @@ enum class Send { Sending, Sent, Failed }
 internal const val SEND_ACK_MS = 20_000L
 /** How many messages the outbox holds before it drops the oldest failed ones. */
 internal const val OUTBOX_MAX = 64
-internal const val EXPIRED_ERROR = "Too old to send again. Type it again."
+internal const val EXPIRED_ERROR = "Too old to resend. Type it again."
 
 /** How long a command waits for the link before it fails with "No link to the Linux system". */
 internal const val LINK_WAIT_MS = 6_000L
@@ -573,7 +575,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     /** Types to a helper that works. A delegate gets it at once. A subagent of Claude Code itself gets it from the main agent. */
     fun sayToHelper(delegate: String?, title: String, text: String) {
         if (delegate != null) send("subagent-say", "id" to delegate, "text" to text)
-        else sendMessage("Pass this on to your running subagent \"$title\" now, with SendMessage, word for word: $text", emptyList(), "To the helper “$title”: $text")
+        else sendMessage("Pass this on to your running subagent \"$title\" now, with SendMessage, word for word: $text", emptyList(), "To subagent “$title”: $text")
     }
     /** Sets the auto-deny timeout for waiting subagent permission prompts (0 = off). */
     fun setSubagentTimeout(minutes: Int) { send("set-subagent-timeout", "minutes" to minutes) }
@@ -737,7 +739,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         // Only the main link knows the services. A bubble link stays silent, as in [run].
         val handler = onServices ?: return
         val answer = Logs.tryLog("Mttyd", "mtty-svc ${m.optString("cmd")}") { handler(m.optString("cmd"), m.optString("id").ifBlank { null }, m.optInt("lines", 200), sessions.value.firstOrNull { it.name == m.optString("session") }?.let { chatName(it, it.name) }) }
-            ?: JSONObject().put("ok", false).put("error", "The services command failed")
+            ?: JSONObject().put("ok", false).put("error", "The servers command failed")
         ws?.send(answer.put("t", "svc").put("req", req).toString())
     }
     // A ping every 15 s: a mttyd whose event loop hangs keeps the socket open but sends no pong. OkHttp then fails the link,
@@ -1661,7 +1663,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         val now = System.currentTimeMillis()
         if (now - noLinkShown < 3_000) return
         noLinkShown = now
-        events.tryEmit(Event.Failed("No link to the Linux system. It starts again: try once more in a moment."))
+        events.tryEmit(Event.Failed("No link to the Linux system. It is restarting; try again shortly."))
     }
 
     /** Drops the decoded images. A screen that shows one asks again ([rememberPic]). */
@@ -1686,9 +1688,12 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     private val picSizes = java.util.concurrent.ConcurrentHashMap<String, androidx.compose.ui.unit.IntSize>()
 
     /** The sizes that mttyd read for the pictures of a chat message, before the first of them loads. */
-    private fun keepSizes(m: JSONObject) {
+    internal fun keepSizes(m: JSONObject) {
         val sizes = m.optJSONObject("sizes") ?: return
-        for (src in sizes.keys()) sizes.getJSONArray(src).let { picSizes[picKey(src, m.text("session"))] = androidx.compose.ui.unit.IntSize(it.getInt(0), it.getInt(1)) }
+        for (src in sizes.keys()) sizes.getJSONArray(src).let {
+            val (w, h) = it.getInt(0) to it.getInt(1)
+            if (w > 0 && h > 0) picSizes[picKey(src, m.text("session"))] = androidx.compose.ui.unit.IntSize(w, h) // a broken file says 0: it has no shape
+        }
     }
 
     fun picSize(key: String): androidx.compose.ui.unit.IntSize? = picSizes[key]

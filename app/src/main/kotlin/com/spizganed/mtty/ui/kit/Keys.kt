@@ -284,15 +284,15 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
     }
     // Glass: grouped lists; the two sizes are steppers (Apple: a stepper for a small range of values).
     UiPage("Keys row") {
-        UiGroup(footer = "Up to $MAX_KEYS keys. The first line stays, the rest scrolls over it. Drag to move, tap to remove. Ctrl and Alt hold for the next key." + if (!room) " The row is full." else "") {
+        UiGroup(footer = "Up to $MAX_KEYS keys. Drag to move, tap to remove. Ctrl and Alt hold for the next key." + if (!room) " Row is full." else "") {
             row { Box(Modifier.padding(UiTokens.gap)) { KeyGrid(prefs) } }
         }
         UiGroup(header = "Size") {
-            row { UiRow("Keys in the first line", value = "${KeysLayout.perRow}", trailing = { UiStepper(KeysLayout.perRow > 4, KeysLayout.perRow < 10, { prefs.setLayout(KeysLayout.perRow - 1, KeysLayout.height) }, { prefs.setLayout(KeysLayout.perRow + 1, KeysLayout.height) }) }) }
+            row { UiRow("First row keys", value = "${KeysLayout.perRow}", trailing = { UiStepper(KeysLayout.perRow > 4, KeysLayout.perRow < 10, { prefs.setLayout(KeysLayout.perRow - 1, KeysLayout.height) }, { prefs.setLayout(KeysLayout.perRow + 1, KeysLayout.height) }) }) }
             row { UiRow("Key height", value = "${KeysLayout.height} dp", trailing = { UiStepper(KeysLayout.height > 32, KeysLayout.height < 56, { prefs.setLayout(KeysLayout.perRow, KeysLayout.height - 4) }, { prefs.setLayout(KeysLayout.perRow, KeysLayout.height + 4) }) }) }
         }
         val rest = (DEFAULT_KEYS + EXTRA_KEYS).filter { it !in list }
-        UiGroup(header = "Add", footer = if (rest.isEmpty()) "Every key is in the row." else "Tap a key to add it.") {
+        UiGroup(header = "Add", footer = if (rest.isEmpty()) "All keys added." else null) {
             if (rest.isNotEmpty()) row {
                 androidx.compose.foundation.layout.FlowRow(Modifier.animateContentSize(UiMotion.settle()).padding(UiTokens.gap), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     rest.forEach { k ->
@@ -305,7 +305,7 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
                 }
             }
         }
-        UiGroup(header = "Your own key combo", footer = "Pick up to ${Combo.MAX_KEYS} keys: Ctrl, Alt or Shift, and one key. Example: Ctrl, Shift and T.") {
+        UiGroup(header = "Key Combo", footer = "Pick up to ${Combo.MAX_KEYS} keys: Ctrl, Alt or Shift, and one key. Example: Ctrl, Shift and T.") {
             row { Box(Modifier.padding(UiTokens.gap)) { ComboKeyboard(mods, base, ::pick) } }
             row { UiRow("Combo", value = combo?.let { Combo.pretty(it) } ?: "None") }
             row {
@@ -314,16 +314,16 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
                 }
             }
             row {
-                UiActionRow("Add to the row", enabled = combo != null && room) {
+                UiActionRow("Add", enabled = combo != null && room) {
                     val c = combo ?: return@UiActionRow
                     add(KeyDef(comboLabel.trim().ifEmpty { Combo.shortLabel(c) }, combo = c)); mods = emptySet(); base = null; comboLabel = ""
                 }
             }
         }
-        UiGroup(header = "Your own text key", footer = "\\e Escape, \\t Tab, \\r Enter. Example: git status\\r types the command and runs it.") {
+        UiGroup(header = "Text Key", footer = "\\e Escape, \\t Tab, \\r Enter. Example: git status\\r types the command and runs it.") {
             row { Box(Modifier.padding(UiTokens.gap)) { UiField(label, { label = it.take(5) }, Modifier.fillMaxWidth(), placeholder = { Text("Label (up to 5 characters)") }, singleLine = true) } }
             row { Box(Modifier.padding(UiTokens.gap)) { UiField(send, { send = it }, Modifier.fillMaxWidth(), placeholder = { Text("Text to send") }, singleLine = true) } }
-            row { UiActionRow("Add to the row", enabled = label.isNotBlank() && send.isNotEmpty() && room) { add(KeyDef(label.trim(), send)); label = ""; send = "" } }
+            row { UiActionRow("Add", enabled = label.isNotBlank() && send.isNotEmpty() && room) { add(KeyDef(label.trim(), send)); label = ""; send = "" } }
         }
         UiGroup { row { UiActionRow("Reset Keys", icon = androidx.compose.material.icons.Icons.Rounded.RestartAlt, destructive = true, enabled = list != DEFAULT_KEYS) { prefs.reset() } } }
     }
@@ -445,7 +445,7 @@ private fun ComboKeyboard(mods: Set<String>, base: String?, onKey: (String) -> U
                     val wide = if (name == "space") 3f else if (name.length > 1 && !name.startsWith("f")) 1.5f else 1f
                     Box(
                         Modifier.weight(wide).height(UiTokens.hit).clip(Corners.small).background(fill).clickable { onKey(name) }
-                            .semantics { contentDescription = Combo.cap(name) + if (on) ", picked" else "" },
+                            .semantics { contentDescription = Combo.cap(name) + if (on) ", selected" else "" },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(Combo.cap(name), style = UiTokens.caption1, color = if (on) uiPaletteOf().accentText else uiPaletteOf().label, maxLines = 1)

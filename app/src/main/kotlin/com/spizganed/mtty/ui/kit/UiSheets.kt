@@ -218,7 +218,7 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
     val simple = AppTheme.detail == DetailLevel.Simple
     // "Claude Code wants to delete files": only for the plain "Allow TOOL?" of mttyd. A plan or a question of the agent keeps its words.
     val asks = prompt.tool?.takeIf { prompt.kind == "permission" && it.isNotBlank() && prompt.question.endsWith("Allow $it?") }
-        ?.let { askPhrase(prompt.agent?.let { a -> "$a, a helper of $agent," } ?: agent, it, prompt.detail) }
+        ?.let { askPhrase(prompt.agent?.let { a -> "$a, a subagent of $agent," } ?: agent, it, prompt.detail) }
     var showDetail by remember(prompt) { mutableStateOf(!simple) }
     // The card can land under a finger that types or scrolls: its buttons wait half a second.
     var armed by remember(prompt) { mutableStateOf(false) }
@@ -244,7 +244,7 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
                 ) {
                     Icon(if (prompt.agent != null) UiIcons.Helper else Icons.Rounded.Shield, null, Modifier.size(13.dp), tint = p.accentText)
                     Text(
-                        prompt.agent?.let { "$it, a helper" } ?: if (prompt.kind == "form") "Question" else "Approval needed",
+                        prompt.agent?.let { "$it subagent" } ?: if (prompt.kind == "form") "Question" else "Approval needed",
                         style = UiTokens.caption2.copy(fontWeight = FontWeight.SemiBold), color = p.accentText, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -277,7 +277,7 @@ internal fun PermissionCard(prompt: Prompt, mttyd: Mttyd, agent: String, onTermi
             Box(
                 Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(detailShape).background(insetBg, detailShape).border(1.dp, cardBorder, detailShape)
                     .animateContentSize(UiMotion.settle())
-                    .then(if (showDetail) Modifier.verticalScroll(rememberScrollState()) else Modifier.clickable(role = Role.Button, onClickLabel = "Show all of it") { showDetail = true })
+                    .then(if (showDetail) Modifier.verticalScroll(rememberScrollState()) else Modifier.clickable(role = Role.Button, onClickLabel = "Expand") { showDetail = true })
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
                 Text(
@@ -454,7 +454,7 @@ internal fun UiModels(
     val others = agents.filter { it.installed && it.caps?.has("chat") != false && brandOfHarness(it.id) != brandOfHarness(window) }
     Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
         if (!quick && onRestart != null) UiGroup(footer = "Commands do not start. The agent stops and starts again, and the chat goes on.") {
-            row { UiActionRow("Restart the Agent", icon = Icons.Rounded.Refresh, onClick = onRestart) }
+            row { UiActionRow("Restart Agent", icon = Icons.Rounded.Refresh, onClick = onRestart) }
         }
         val choices = models?.list.orEmpty().filter { it.usable && (it.id !in hidden[window].orEmpty() || selected(it, usage?.modelId)) }
         val shown = choices.filter { query.isBlank() || selected(it, usage?.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }
@@ -481,7 +481,7 @@ internal fun UiModels(
             if (models == null) {
                 UiNote("Loading")
             } else if (choices.isNotEmpty()) {
-                val claudeFooter = "Claude Code also saves the model as the default for new chats.".takeIf { claude && part == "model" }
+                val claudeFooter = "Claude Code sets this as default for new chats.".takeIf { claude && part == "model" }
                 val currentModel = choices.firstOrNull { selected(it, usage?.modelId) }?.let { modelName(it.name) } ?: usage?.model?.let(::modelName) ?: "Default"
                 UiGroup(footer = claudeFooter) {
                     row {
@@ -559,7 +559,7 @@ internal fun UiModels(
         if (onMove != null && others.isNotEmpty()) {
             UiGroup(footer = "Starts a new chat with these messages. This one stays.".takeIf { part == "move" }) {
                 row {
-                    UiExpandRow("Continue with another agent", null, part == "move", { toggle("move") }, Icons.Rounded.SwapHoriz) {
+                    UiExpandRow("Continue with Another Agent", null, part == "move", { toggle("move") }, Icons.Rounded.SwapHoriz) {
                         others.forEach { a ->
                             UiRow(a.name, copy = false, leading = brandOfHarness(a.id)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 22.dp) } }) { onMove(a.id) }
                         }

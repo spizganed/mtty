@@ -53,12 +53,6 @@ private fun servicePhrase(action: String, id: String, running: Boolean, failed: 
 internal fun isTests(t: ChatItem.Tool) = t.name == "Bash" && TESTS.containsMatchIn(t.input["command"].orEmpty())
 internal fun isBuild(t: ChatItem.Tool) = t.name == "Bash" && !isTests(t) && BUILDS.containsMatchIn(t.input["command"].orEmpty())
 
-/** The step of a run that [runPhrase] names first: the one that runs now, else the most important kind. */
-internal fun leadStep(tools: List<ChatItem.Tool>): ChatItem.Tool = tools.lastOrNull(::toolRunning) ?: listOf<(ChatItem.Tool) -> Boolean>(
-    ::isEdit, { it.name == "Task" || it.name == "Agent" }, ::isTests, ::isBuild, { it.name == "Bash" }, { it.name == "Read" },
-    { it.name in SEARCHES }, { it.name == "WebSearch" || it.name == "WebFetch" },
-).firstNotNullOfOrNull(tools::firstOrNull) ?: tools.first()
-
 /** One tool call: "Reading Theme.kt" while it runs, "Read Theme.kt" after. */
 internal fun toolPhrase(t: ChatItem.Tool, running: Boolean = toolRunning(t)): String {
     fun say(now: String, done: String, failed: String) = if (running) now else if (t.error) failed else done
@@ -71,13 +65,13 @@ internal fun toolPhrase(t: ChatItem.Tool, running: Boolean = toolRunning(t)): St
         "Grep", "Glob", "ToolSearch" -> say("Searching the files", "Searched the files", "Could not search the files")
         "WebSearch" -> say("Searching the web", "Searched the web", "Could not search the web")
         "WebFetch" -> say("Reading", "Read", "Could not read") + " " + (host(t.input["url"]) ?: "a web page")
-        "Task", "Agent" -> say("A helper works", "A helper worked", "A helper failed")
+        "Task", "Agent" -> say("Subagent working", "Subagent finished", "Subagent failed")
         "Skill" -> say("Using", "Used", "Could not use") + " " + (t.input["skill"] ?: "a skill")
         "Bash" -> when {
             TESTS.containsMatchIn(command) -> say("Running the tests", "Ran the tests", "Tests failed")
             BUILDS.containsMatchIn(command) -> say("Building", "Ran the build", "Build failed")
             APP_TEST.containsMatchIn(command) -> say("Testing an app", "Tested an app", "The app test stopped")
-            isMonitorTool(t) -> say("Waiting", "Waited", "Wait failed")
+            waits(t) -> say("Waiting", "Waited", "Wait failed")
             else -> say("Running a command", "Ran a command", "A command failed")
         }
         // mcp__server__tool: the server is the name the user knows.
@@ -112,14 +106,14 @@ internal fun runPhrase(tools: List<ChatItem.Tool>): Pair<String, String> {
     val known = shell.size + edits.size + reads.size + searches + web + helpers
     val parts = buildList {
         if (edits.isNotEmpty()) add(if (files(edits) == 1) "edited ${fileName(edits[0]) ?: "a file"}" else "edited ${files(edits)} files")
-        if (helpers > 0) add(count(helpers, "asked a helper", "helpers worked"))
+        if (helpers > 0) add(count(helpers, "ran a subagent", "subagents"))
         if (tests.isNotEmpty()) add("ran the tests")
         if (builds.isNotEmpty()) add("ran the build")
         if (commands > 0) add("ran ${count(commands, "a command", "commands")}")
         if (reads.isNotEmpty()) add(if (files(reads) == 1) "read ${fileName(reads[0]) ?: "a file"}" else "read ${files(reads)} files")
         if (searches > 0) add("searched the files")
         if (web > 0) add("looked on the web")
-        if (good.size > known) add(count(good.size - known, "used a tool", "other steps"))
+        if (good.size > known) add(count(good.size - known, "ran a step", "other steps"))
         if (bad.isNotEmpty()) add(minOf(1, size), if (bad.size == 1) toolPhrase(bad[0], false).replaceFirstChar(Char::lowercase) else "${bad.size} steps failed")
     }
     val now = tools.lastOrNull(::toolRunning)?.let { toolPhrase(it, true) }

@@ -75,13 +75,13 @@ private fun PairCode(s: WebState, onNew: () -> Unit) {
                 style = UiTokens.title2.copy(fontFamily = FontFamily.Monospace), color = uiPaletteOf().accentText,
             )
         }
-        row { UiActionRow(if (code != null) "New code" else "Show a code", icon = if (code != null) Icons.Rounded.Refresh else Icons.Rounded.Add, onClick = onNew) }
+        row { UiActionRow(if (code != null) "New Code" else "Show Code", icon = if (code != null) Icons.Rounded.Refresh else Icons.Rounded.Add, onClick = onNew) }
     }
 }
 
 @Composable
 private fun PairedPcs(pcs: List<WebPc>, onRemove: (String) -> Unit) {
-    UiGroup(header = "Paired PCs", footer = "Remove ends the connection at once. The PC needs a new code after that.") {
+    UiGroup(header = "Paired PCs", footer = "Remove ends the connection immediately.") {
         pcs.forEach { pc ->
             row {
                 UiInfoRow(

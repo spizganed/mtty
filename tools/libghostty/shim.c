@@ -68,6 +68,7 @@ static void init_string_cache(JNIEnv* e) {
 static void on_write(GhosttyTerminal t, void* ud, const uint8_t* data, size_t len) {
   (void)t; H* h = ud; JNIEnv* e = h->env; if (!e || !len) return;
   jbyteArray a = (*e)->NewByteArray(e, (jsize)len);
+  if (!a) { (*e)->ExceptionClear(e); return; }  // no memory: drop the event
   (*e)->SetByteArrayRegion(e, a, 0, (jsize)len, (const jbyte*)data);
   (*e)->CallVoidMethod(e, h->cb, h->m_write, a);
   (*e)->DeleteLocalRef(e, a);
@@ -98,6 +99,7 @@ static void on_clip(GhosttyTerminal t, void* ud, const GhosttyClipboardWrite* w)
   if (!e || !w->contents_len) return;
   const GhosttyClipboardContent* c = &w->contents[0];  // OSC 52 sends one text entry
   jbyteArray a = (*e)->NewByteArray(e, (jsize)c->data.len);
+  if (!a) { (*e)->ExceptionClear(e); return; }
   (*e)->SetByteArrayRegion(e, a, 0, (jsize)c->data.len, (const jbyte*)c->data.ptr);
   (*e)->CallVoidMethod(e, h->cb, h->m_clip, a);
   (*e)->DeleteLocalRef(e, a);
@@ -125,9 +127,10 @@ static void on_prompt(GhosttyTerminal t, void* ud, const GhosttyTerminalSemantic
   for (int i = h->nmarks - 1; i >= 0 && i >= h->nmarks - 4; i--) if (screen_y(h->marks[i].ref) == y) { m = &h->marks[i]; break; }
   if (!m) {
     if (h->nmarks == MAX_MARKS) { ghostty_tracked_grid_ref_free(h->marks[0].ref); memmove(h->marks, h->marks + 1, sizeof(Mark) * (MAX_MARKS - 1)); h->nmarks--; }
-    m = &h->marks[h->nmarks++]; m->bits = 0; m->exit = -1; m->ref = NULL;
+    GhosttyTrackedGridRef ref = NULL;
     GhosttyPoint p; memset(&p, 0, sizeof p); p.tag = GHOSTTY_POINT_TAG_ACTIVE; p.value.coordinate.y = cy;
-    ghostty_terminal_grid_ref_track(t, p, &m->ref);
+    if (ghostty_terminal_grid_ref_track(t, p, &ref) != GHOSTTY_SUCCESS) return;
+    m = &h->marks[h->nmarks++]; m->bits = 0; m->exit = -1; m->ref = ref;
   }
   m->bits |= bit;
   if (bit == 8 && ev->has_exit_code) m->exit = ev->exit_code;
@@ -274,6 +277,7 @@ jlong J(nCreate)(JNIEnv* e, jclass k, jint cols, jint rows, jlong scrollback_lin
   h->m_bell = (*e)->GetMethodID(e, c, "bell", "()V");
   h->m_title = (*e)->GetMethodID(e, c, "titleChanged", "()V");
   h->m_clip = (*e)->GetMethodID(e, c, "clipboard", "([B)V");
+  (*e)->DeleteLocalRef(e, c);
   size_t sb = SIZE_MAX, lines = (size_t)scrollback_lines;
   ghostty_terminal_set(h->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &sb);
   ghostty_terminal_set(h->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &lines);

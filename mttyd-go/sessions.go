@@ -554,7 +554,7 @@ func (h *Hub) startSession(m Msg, replaces string) (string, error) {
 		harness = "claude"
 	}
 	if !slices.Contains(h.harnessNames(), harness) || !nameOK(harness) {
-		return "", fmt.Errorf("unknown harness: %s", harness)
+		return "", fmt.Errorf("unknown agent: %s", harness)
 	}
 	if o.resume != "" && !resumeIDRe.MatchString(o.resume) {
 		return "", errors.New("bad session id")
@@ -923,10 +923,10 @@ func (h *Hub) harnessCommand(harness string, o newOpts) (string, error) {
 		cmd, err = h.claudeCommand(harness, own, exe, o)
 	case own != "":
 		if o.resume != "" {
-			return "", errors.New("This harness cannot resume a chat yet")
+			return "", errors.New("This agent cannot reopen a chat yet")
 		}
 		if o.headless {
-			return "", errors.New("This harness has no chat-only mode")
+			return "", errors.New("This agent has no chat-only mode")
 		}
 		cmd = own
 	case o.headless:
@@ -1147,7 +1147,7 @@ func (h *Hub) terminalCommand(harness string, o newOpts) (string, error) {
 		}
 	default:
 		if o.resume != "" {
-			return "", errors.New("This agent resumes a chat only in chat only mode")
+			return "", errors.New("This agent reopens a chat only in chat-only mode")
 		}
 	}
 	return cmd, nil
@@ -1369,7 +1369,7 @@ func (h *Hub) handleClaudeAccountRemove(c *Client, m Msg) {
 		defer h.mu.RUnlock()
 		for _, s := range h.sessions {
 			if s.Window == "claude_"+id {
-				return nil, errors.New("Close the sessions of this account first")
+				return nil, errors.New("Close the chats of this account first")
 			}
 		}
 		gone = &accountEntry{ID: list[i].ID, Dir: list[i].Dir}

@@ -4,4 +4,6 @@
   <cache-path name="share" path="share/" />
   <cache-path name="camera" path="camera/" />
   <cache-path name="update" path="update/" />
+  <!-- Share on the backup page (PhoneBackup). -->
+  <external-path name="backup" path="Download/" />
 </paths>

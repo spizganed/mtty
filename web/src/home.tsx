@@ -37,14 +37,14 @@ export function FolderPill() {
   const [open, setOpen] = createSignal(false)
   const [q, setQ] = createSignal("")
   let at!: HTMLButtonElement
-  const name = (cwd: string) => (cwd === "/root" ? "Home folder" : cwd.split("/").pop()!)
+  const name = (cwd: string) => (cwd === "/root" ? "Home Folder" : cwd.split("/").pop()!)
   const list = () => data.projects.filter(x => x.name.toLowerCase().includes(q().toLowerCase()))
   return (
     <>
-      <Button ref={at} kind="pill" onClick={() => { setQ(""); setOpen(true) }} aria-label={`Folder: ${name(pick.cwd)}. Change it`}><Icon name="Folder" size={16} /><span>{name(pick.cwd)}</span></Button>
+      <Button ref={at} kind="pill" onClick={() => { setQ(""); setOpen(true) }} aria-label={`Folder: ${name(pick.cwd)}`}><Icon name="Folder" size={16} /><span>{name(pick.cwd)}</span></Button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Folder">
-        <Show when={data.projects.length > 8}><label class="search"><Icon name="Search" size={18} /><input value={q()} onInput={e => setQ(e.currentTarget.value)} placeholder="Search projects" autofocus /></label></Show>
-        <div class="models"><MenuItem icon="Folder" text="Home folder" on={pick.cwd === "/root"} onPick={() => { setOpen(false); keep({ cwd: "/root" }) }} />
+        <Show when={data.projects.length > 8}><label class="search"><Icon name="Search" size={18} /><input value={q()} onInput={e => setQ(e.currentTarget.value)} placeholder="Search folders" autofocus /></label></Show>
+        <div class="models"><MenuItem icon="Folder" text="Home Folder" on={pick.cwd === "/root"} onPick={() => { setOpen(false); keep({ cwd: "/root" }) }} />
           <For each={list()}>{x => <MenuItem icon="Folder" text={x.name} on={pick.cwd === x.path} onPick={() => { setOpen(false); keep({ cwd: x.path }) }} />}</For></div>
       </Popup>
     </>

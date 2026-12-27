@@ -194,7 +194,7 @@ func (h *Hub) handleAgentsProvidersExtraMsg(c *Client, t string, m Msg) bool {
 		if info.Window == harness {
 			return true
 		}
-		c.SendError(fmt.Sprintf("This session runs one program. Start a new session for %s.", harness))
+		c.SendError(fmt.Sprintf("This chat runs one program. Start a new chat for %s.", harness))
 		return true
 
 	case "provider-save", "provider-remove", "provider-models", "provider-test":
@@ -1624,7 +1624,7 @@ func (h *Hub) apProviderView(id string, v map[string]any) Msg {
 func (h *Hub) apProviderList() (Msg, error) {
 	reg, err := apReadObject(h.apRegistryFile())
 	if err != nil {
-		return nil, errors.New("The list of your providers (~/.config/mtty/providers.json) does not read.")
+		return nil, errors.New("Could not read providers list (~/.config/mtty/providers.json).")
 	}
 	ids := make([]string, 0, len(reg))
 	for id := range reg {
@@ -1741,7 +1741,7 @@ func (h *Hub) apProviderSave(m Msg) (string, error) {
 
 	reg, err := apReadObject(h.apRegistryFile())
 	if err != nil {
-		return "", errors.New("The list of your providers (~/.config/mtty/providers.json) does not read.")
+		return "", errors.New("Could not read providers list (~/.config/mtty/providers.json).")
 	}
 	oc, err := h.apOpenCodeObject()
 	if err != nil {
@@ -1921,7 +1921,7 @@ func apHTTPCall(url string, key *string, body any, timeout time.Duration) (int, 
 			}
 			return 0, "", fmt.Errorf("No answer in %d s. Check that the server runs.", secs)
 		}
-		return 0, "", errors.New("The answer of the server broke off.")
+		return 0, "", errors.New("The server closed the connection early.")
 	}
 	return resp.StatusCode, string(data), nil
 }
@@ -1933,7 +1933,7 @@ func apRefusal(status int) string {
 	case status == 404:
 		return "Nothing is at this address. Check the base URL: it often ends with /v1."
 	case status >= 300 && status <= 399:
-		return "The server sends to another address. Enter that address as the base URL."
+		return "The server redirected to another address. Enter that address as the base URL."
 	case status == 402 || status == 429:
 		return "The server says: no credit left, or too many requests. Check your plan."
 	case status >= 500:
@@ -1991,7 +1991,7 @@ func apFetchModels(url string, key *string, timeout time.Duration) ([]string, er
 		ids = ids[:1000]
 	}
 	if len(ids) == 0 {
-		return nil, errors.New("The server lists no model. Type the model id by hand.")
+		return nil, errors.New("The server returned no models. Enter a model id manually.")
 	}
 	return ids, nil
 }

@@ -54,7 +54,7 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
         val now by rememberNow(true)
         // The skeleton shows while it loads; the content fades in.
         val shown by androidx.compose.animation.core.animateFloatAsState(if (list != null) 1f else 0f, UiMotion.fade(), label = "usageIn")
-        UiFrame("All Usage", subtitle = "Every account, no chat needed", onBack = close) {
+        UiFrame("Usage", onBack = close) {
             Column(Modifier.fillMaxSize().graphicsLayer { alpha = if (list == null) 1f else shown }.verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = uiFoot())) {
                 when {
                     list == null -> UiSkeletonRows(3, "Asking each account")
@@ -103,7 +103,7 @@ private fun LimitRow(b: UsageBar, now: Long) {
         UiRow(
             b.label, detail = b.detail + (b.runsOut?.let { " · runs out ${forecastClock(it, now)}" } ?: ""),
             leading = { Icon(usageIcon(b.key), null, Modifier.size(UiTokens.rowIcon), tint = if (high) fill else p.secondary) },
-            trailing = { Text("${b.percent.toInt()} %", style = UiTokens.title2, color = fill) },
+            trailing = { Text("${b.percent.toInt()}%", style = UiTokens.title2, color = fill) },
         )
         UiBar(b.percent / 100f, Modifier.padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.rowPad), color = fill, mark = b.pace?.let { it / 100f })
     }

@@ -564,7 +564,7 @@ func (cm *ChatManager) confirmStop(ps *ptySession, turn int, grace time.Duration
 		default:
 		}
 		killGroup(ps.cmd.Process.Pid, stopTermWait)
-		cm.h.Broadcast(Msg{"t": "error", "session": ps.name, "error": "The agent did not stop, so mtty ended it. Resume the chat from History."})
+		cm.h.Broadcast(Msg{"t": "error", "session": ps.name, "error": "The agent did not stop, so mtty ended it. Close the chat and open it again."})
 		return
 	}
 }

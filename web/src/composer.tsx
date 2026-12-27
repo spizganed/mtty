@@ -55,7 +55,7 @@ export function Box(p: { draft: string; onDraft: (t: string) => void; files: Att
       <Show when={p.files.length}>
         <div class="files"><For each={p.files}>{f => <span class="chip" ref={el => enter(el, [{ opacity: 0, scale: 0.8 }, { opacity: 1, scale: 1 }], "settle")}><Show when={f.path} fallback={<span class="spin" />}><Icon name="File" size={16} /></Show>{f.name}<button type="button" aria-label={`Remove ${f.name}`} onClick={() => p.onFiles(now => now.filter(x => x.id !== f.id))}><Icon name="Close" size={14} /></button></span>}</For></div>
       </Show>
-      <textarea ref={field} rows="1" value={p.draft} placeholder={over() ? "Drop the files here" : p.placeholder} aria-label="Message" autofocus onInput={e => p.onDraft(e.currentTarget.value)} onKeyDown={key}
+      <textarea ref={field} rows="1" value={p.draft} placeholder={over() ? "Drop files here" : p.placeholder} aria-label="Message" autofocus onInput={e => p.onDraft(e.currentTarget.value)} onKeyDown={key}
         onPaste={e => { const f = e.clipboardData?.files; if (f?.length) { e.preventDefault(); add(f) } }} />
       <div class="composer-row">
         <input ref={pick} type="file" multiple hidden onChange={e => { add([...e.currentTarget.files!]); e.currentTarget.value = "" }} />
@@ -159,7 +159,7 @@ export function ModelPill(p: { agent: string; model: string | null; name: string
   })
   return (
     <>
-      <Button ref={at} kind="pill" onClick={() => setOpen(true)} aria-label={`Model: ${p.name}. Change it`}><Mark agent={p.agent} size={16} /><Swap text={p.name} /><Show when={p.effort}><Effort level={p.effort!} /></Show></Button>
+      <Button ref={at} kind="pill" onClick={() => setOpen(true)} aria-label={`Model: ${p.name}`}><Mark agent={p.agent} size={16} /><Swap text={p.name} /><Show when={p.effort}><Effort level={p.effort!} /></Show></Button>
       <Popup at={() => at} open={open()} onClose={() => setOpen(false)} label="Model and effort" width={340}>
         <Show when={p.agents}><div class="agents"><For each={p.agents}>{h => <button type="button" class="agent" aria-pressed={h === p.agent} onClick={() => p.onAgent!(h)}><Mark agent={h} size={16} />{agentName(h)}</button>}</For></div></Show>
         <Show when={(list()?.list.length ?? 0) > 8}><label class="search"><Icon name="Search" size={18} /><input value={q()} onInput={e => setQ(e.currentTarget.value)} placeholder="Search models" autofocus /></label></Show>

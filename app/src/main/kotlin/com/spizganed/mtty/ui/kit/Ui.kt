@@ -149,10 +149,9 @@ object UiTokens {
     const val BLUR_SCALE = 0.5f
     /** Ours: the content colour over a tool call capsule behind its arguments and result (an inset box). */
     const val INSET = 0.45f
-    /** Ours: the room of the tool icon and the small icons in its capsule (tool, state, chevron). */
-    val toolBadge: Dp = 24.dp
+    /** Ours: the small icons in the capsule of a step (state, chevron). */
     val toolIcon: Dp = 16.dp
-    /** The icon of the tool kind at the start of a step. It has no ground of its own, so it is larger than [toolIcon]. */
+    /** The icon of the tool kind at the start of a step on the page for the PC (`web/gen.mjs` reads it). */
     val toolGlyph: Dp = 20.dp
     /** The least height of a folded capsule row (a tool call, a collapsed thinking). */
     val capsuleMin: Dp = 40.dp
@@ -324,6 +323,20 @@ object UiMotion {
     @Composable
     fun <T> collapse(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
         if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(Motion.SMALL, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
+
+    /**
+     * The rise: letters in the message box and in a reply, a new row of the chat, a sent message that lifts off. All leave at full
+     * speed and stop softly ([riseEase]). [rise] moves a whole row; letters are drawn by [RisingLetters].
+     */
+    fun riseEase(t: Float) = 1f - (1f - t.coerceIn(0f, 1f)).let { it * it * it }
+    val lettersRise = 5.dp
+    val rowRise = 18.dp
+    const val ROW_SCALE = 0.97f
+    const val LETTERS_MS = 160
+    const val ROW_MS = 220
+    @Composable
+    fun <T> rise(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
+        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(ROW_MS, easing = ::riseEase)
 
     /**
      * The close of the menu drawer: the push spring with no overshoot. It takes the speed of a fling as its start speed, so the
@@ -671,7 +684,7 @@ data class UiTab(val id: String, val label: String, val icon: ImageVector)
  * Back from another page goes there. The chats have no page: they are in the drawer.
  */
 internal val GLASS_TABS = listOf(
-    UiTab("home", "Home", UiIcons.Chat),
+    UiTab("home", "Chat", UiIcons.Chat),
     UiTab("servers", "Servers", UiIcons.Servers),
     UiTab("settings", "Settings", UiIcons.Settings),
 )
@@ -888,7 +901,7 @@ internal fun UiShell(
             ) {
                 Row(Modifier.clip(Corners.pill).background(p.menu).border(UiTokens.sheetBorderWidth, p.edge, Corners.pill).padding(horizontal = UiTokens.margin, vertical = UiTokens.gap), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
                     UiSpinner()
-                    Text("Waking ${waking.orEmpty()}", Modifier.weight(1f, fill = false), style = UiTokens.subhead, color = p.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text("Opening ${waking.orEmpty()}", Modifier.weight(1f, fill = false), style = UiTokens.subhead, color = p.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
             androidx.compose.animation.AnimatedVisibility(
@@ -1291,10 +1304,10 @@ internal val MENU_TOP = 10.dp
 fun UiMenuIconButton(label: String, news: ChatStatus?, onHold: (() -> Unit)? = null, onClick: () -> Unit) {
     val p = uiPaletteOf()
     val dot = news?.let { statusColor(it) }
-    val words = when (news) { ChatStatus.NeedsYou -> ", a chat needs you"; ChatStatus.Failed -> ", a chat stopped with an error"; ChatStatus.Done -> ", a chat is done"; else -> "" }
+    val words = when (news) { ChatStatus.NeedsYou -> ", a chat needs you"; ChatStatus.Failed -> ", a chat failed"; ChatStatus.Done -> ", a chat is done"; else -> "" }
     Box(
         Modifier.pressScale().size(UiTokens.hit).clip(RoundedCornerShape(UiTokens.buttonRadius))
-            .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onHold, onLongClickLabel = onHold?.let { "Change the chat" }).semantics { contentDescription = label + words },
+            .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onHold, onLongClickLabel = onHold?.let { "Switch chat" }).semantics { contentDescription = label + words },
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.foundation.Canvas(Modifier.size(UiTokens.barIcon)) {

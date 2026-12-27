@@ -218,8 +218,8 @@ internal fun AccessReminder(onOpen: () -> Unit) {
         onDismissRequest = { done() },
         title = { Text("Allow app installs") },
         text = { Text("Agents can install the apps they build. Android asks on its own page.") },
-        confirmButton = { UiAlertButton("Open the list", main = true) { done(); onOpen() } },
-        dismissButton = { UiAlertButton("Not now") { done() } },
+        confirmButton = { UiAlertButton("Open Settings", main = true) { done(); onOpen() } },
+        dismissButton = { UiAlertButton("Not Now") { done() } },
     )
 }
 
@@ -237,7 +237,7 @@ internal fun childLimitOff(context: Context): Boolean =
 @Composable
 private fun Install(steps: List<Step>, log: List<String>, running: Boolean, onRetry: () -> Unit) {
     val failed = steps.any { it.state == Step.State.Failed }
-    SetupFrame(if (failed && !running) "Try again" else null, onAction = onRetry) {
+    SetupFrame(if (failed && !running) "Try Again" else null, onAction = onRetry) {
         Title("Installing")
         Body("This takes 5 to 20 minutes. You can leave the app: the install goes on.")
         Spacer(Modifier.height(Space.lg))

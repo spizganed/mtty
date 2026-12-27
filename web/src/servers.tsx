@@ -62,7 +62,7 @@ function Row(p: { s: () => Service | undefined }) {
           <button type="button" class="switch" role="switch" aria-checked={on()} aria-label={s()!.label} disabled={busy()} onClick={() => run(on() ? "stop" : "start")}><i /></button>
         </div>
         <Show when={error() || s()!.error}><p class="server-error bad">{error() || s()!.error}</p></Show>
-        <Fold open={open()}><div class="details"><div class="server-tools"><b class="grow">Log</b><CopyButton text={() => (log() ?? []).join("\n")} label="Copy the log" /><Show when={on()}><Button disabled={busy()} onClick={() => run("restart")}>Restart</Button></Show></div><pre ref={box} class="result" tabindex="0">{log() ? log()!.join("\n") || "The log is empty." : "Reading…"}</pre></div></Fold>
+        <Fold open={open()}><div class="details"><div class="server-tools"><b class="grow">Log</b><CopyButton text={() => (log() ?? []).join("\n")} label="Copy log" /><Show when={on()}><Button disabled={busy()} onClick={() => run("restart")}>Restart</Button></Show></div><pre ref={box} class="result" tabindex="0">{log() ? log()!.join("\n") || "The log is empty." : "Reading…"}</pre></div></Fold>
       </div>
     </Show>
   )

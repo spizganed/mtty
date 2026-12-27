@@ -44,7 +44,6 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
@@ -84,6 +83,8 @@ internal fun UiChatRows(
     mttyd: Mttyd, state: SessionScreenState, attached: String?, shownItems: List<ChatItem>, current: Boolean, working: Working?, busy: Boolean,
     topBar: androidx.compose.ui.unit.Dp, bottomBar: androidx.compose.ui.unit.Dp, window: String? = null,
     pendingApproval: Boolean = false, workingSubagents: Int = 0, onOpenSubagents: (() -> Unit)? = null,
+    /** Where the working row draws while the list rests and no switch of the chat runs ([switching]). Null: always in the list. */
+    lift: LiftedRow? = null, switching: () -> Boolean = { false },
 ) {
     val name = state.name
     // The agent of the chat, when mttyd has a sign-in page for it: a "not signed in" error then gets a Sign In button.
@@ -230,22 +231,23 @@ internal fun UiChatRows(
         verticalArrangement = Arrangement.spacedBy(UiTokens.gap),
     ) {
         items(rows, key = { it.key }, contentType = { if (it.key in runs) "toolRun" else it::class }) { item ->
+            // Once for each row: the answer stays while the row is on screen, and firstPop is false when it comes back.
+            val popped = remember(item.key) { item.id == items.lastOrNull()?.id && item.id in liveIds && ChatMotionMemory.firstPop(name, item.key) }
+            // A new row rises, with its own fade. Any other row that comes only fades.
             // No fade out or placement glide (placementSpec = null, fadeOutSpec = null): placement gliding caused shifted rows
             // to ghost over neighboring thinking/tool blocks when rows inserted, collapsed, or changed key on a loaded phone.
-            Box(Modifier.animateItem(fadeInSpec = UiMotion.fade(Motion.SCREEN), placementSpec = null, fadeOutSpec = null)) {
+            Box(Modifier.animateItem(fadeInSpec = if (popped) null else UiMotion.fade(Motion.SCREEN), placementSpec = null, fadeOutSpec = null).rise(popped, end = item is ChatItem.User)) {
                 traceBegin("UiChat:row")
                 val run = runs[item.key]
-                // Once for each row: the answer stays while the row is on screen, and firstPop is false when it comes back.
-                val popped = remember(item.key) { item.id == items.lastOrNull()?.id && item.id in liveIds && ChatMotionMemory.firstPop(name, item.key) }
                 if (item is ChatItem.Image) UiUserImages(imageRuns[item.key].orEmpty(), mttyd)
                 else if (run != null) UiToolRun(run, p, held = pendingApproval && item.key == lastTool)
                 else if (item is ChatItem.Failure && signInAgent != null && needsSignIn(item.text)) {
                     Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
-                        UiChatItem(item, p, mttyd, popped = popped)
+                        UiChatItem(item, p, mttyd)
                         UiButton("Sign In", icon = Icons.AutoMirrored.Rounded.Login, prominent = true) { signingIn = true }
                     }
                 } else Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) { UiChatItem(
-                    item, p, mttyd, held = pendingApproval && item.key == lastTool, popped = popped, reaction = reactions[item.key], images = bubbleImages[item.key].orEmpty(),
+                    item, p, mttyd, held = pendingApproval && item.key == lastTool, reaction = reactions[item.key], images = bubbleImages[item.key].orEmpty(),
                     queuedNow = queuedFor[item.key], canRewind = item is ChatItem.User && item.id in rewinds,
                     thinkingLive = busy && item.id == items.lastOrNull()?.id,
                     collapseThinking = collapseThinking,
@@ -256,7 +258,7 @@ internal fun UiChatRows(
             }
         }
         item(key = "working", contentType = "working") {
-            UiWorkingRow(items, working, busy, Modifier.fillMaxWidth(), pendingApproval, workingSubagents, onOpenSubagents)
+            UiWorkingRow(items, working, busy, Modifier.fillMaxWidth().liftFromBlur(lift) { !switching() && !list.isScrollInProgress }, pendingApproval, workingSubagents, onOpenSubagents)
         }
     }
     }
@@ -291,7 +293,7 @@ internal fun UiWorkingRow(
         ) {
             Row(
                 Modifier.fillMaxWidth()
-                    .let { m -> if (showSubagents && onOpenSubagents != null) m.clickable(role = Role.Button, onClickLabel = "Show the helpers") { onOpenSubagents() } else m }
+                    .let { m -> if (showSubagents && onOpenSubagents != null) m.clickable(role = Role.Button, onClickLabel = "Subagents") { onOpenSubagents() } else m }
                     .padding(vertical = 4.dp)
                     .semantics(mergeDescendants = true) {}, // TalkBack reads the words of the row: the retry reason too
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -302,7 +304,7 @@ internal fun UiWorkingRow(
                     .takeWhile { it !is ChatItem.User || it.id.startsWith(PENDING) }
                     .any { it is ChatItem.Tool && isMonitorTool(it) }
                 if (waiting) {
-                    Icon(Icons.Rounded.HourglassTop, "Waiting", Modifier.size(20.dp), tint = p.accent)
+                    HourglassMark(22.dp)
                 } else {
                     WorkingMark(22.dp)
                 }
@@ -319,7 +321,7 @@ internal fun UiWorkingRow(
                         key.startsWith("why:") -> Text(key.removePrefix("why:"), style = UiTokens.footnote, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         key.startsWith("sub:") -> {
                             val n = key.removePrefix("sub:").toIntOrNull() ?: workingSubagents
-                            val label = if (n == 1) "1 helper works" else "$n helpers work"
+                            val label = if (n == 1) "1 subagent working" else "$n subagents working"
                             ShimmerText(label, style = UiTokens.subhead, color = p.accent)
                         }
                         key == "waiting" -> ShimmerText("Waiting", style = UiTokens.subhead, color = p.secondary)
@@ -343,7 +345,7 @@ private const val QUIET_S = 60L
 
 @Composable
 internal fun UiChatItem(
-    item: ChatItem, p: UiTokens.Palette, mttyd: Mttyd, held: Boolean = false, popped: Boolean = false, reaction: String? = null, images: List<String> = emptyList(),
+    item: ChatItem, p: UiTokens.Palette, mttyd: Mttyd, held: Boolean = false, reaction: String? = null, images: List<String> = emptyList(),
     queuedNow: Queued? = null, thinkingLive: Boolean = false, canRewind: Boolean = false, collapseThinking: Boolean? = null,
 ) {
     CountRedraws("UiChatItem")
@@ -356,8 +358,8 @@ internal fun UiChatItem(
             Column(
                 Modifier.fillMaxWidth().let { m ->
                     when {
-                        failed -> m.clickable(role = Role.Button, onClickLabel = "Send again") { mttyd.retry(item) }
-                        queuedNow != null -> m.clickable(role = Role.Button, onClickLabel = "Edit the queued message") { mttyd.takeBack(queuedNow) }
+                        failed -> m.clickable(role = Role.Button, onClickLabel = "Retry") { mttyd.retry(item) }
+                        queuedNow != null -> m.clickable(role = Role.Button, onClickLabel = "Edit queued message") { mttyd.takeBack(queuedNow) }
                         else -> m
                     }
                 },
@@ -370,7 +372,7 @@ internal fun UiChatItem(
             // On the accent tint the default accent wash of a selection would vanish: a wash of the label colour shows.
             androidx.compose.runtime.CompositionLocalProvider(LocalTextSelectionColors provides TextSelectionColors(p.label, p.label.copy(alpha = 0.3f))) {
                 if (text.isNotBlank()) {
-                    Box(Modifier.widthIn(max = 300.dp).popIn(popped).clip20().background(p.bubble).animateContentSize(UiMotion.settle())) {
+                    Box(Modifier.widthIn(max = 300.dp).clip20().background(p.bubble).animateContentSize(UiMotion.settle())) {
                         SelectionContainer {
                             Text(
                                 text, Modifier.padding(horizontal = UiTokens.margin, vertical = 10.dp),
@@ -380,7 +382,7 @@ internal fun UiChatItem(
                     }
                 }
                 // The text first, the pictures under it (the user asked).
-                if (pics.isNotEmpty()) Box(Modifier.padding(top = if (text.isNotBlank()) 6.dp else 0.dp).popIn(popped)) { UiImageRow(pics, mttyd) }
+                if (pics.isNotEmpty()) Box(Modifier.padding(top = if (text.isNotBlank()) 6.dp else 0.dp)) { UiImageRow(pics, mttyd) }
             }
             // A clock while the message is on its way, a check when the window or its queue has it, then the time.
             // A failed message is red and a tap sends it again.
@@ -389,21 +391,22 @@ internal fun UiChatItem(
             // The reaction of the agent leads this line: it covers no text and moves nothing when it comes.
             Row(Modifier.padding(top = 2.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (reaction != null) ReactionMark(reaction, reactionKey(item.key), p)
-                if (text.isNotBlank() && !failed && queuedNow == null) MessageActions(text, md = false, "Copy your message", item.id.takeIf { !it.startsWith(PENDING) }, rewind = canRewind)
+                if (text.isNotBlank() && !failed && queuedNow == null) MessageActions(text, md = false, "Copy", item.id.takeIf { !it.startsWith(PENDING) }, rewind = canRewind)
                 Icon(
                     when { failed -> Icons.Rounded.ErrorOutline; sending -> UiIcons.Clock; else -> Icons.Rounded.Done },
                     null, Modifier.size(12.dp), tint = if (failed) error else p.secondary,
                 )
-                Text(
-                    when {
-                        failed -> "Not sent · tap to send again" + (item.error?.let { " · $it" } ?: "")
-                        queuedNow != null -> "Queued · tap to edit"
-                        sending -> "Sending"
-                        item.send == Send.Sent -> "Sent"
-                        else -> item.ts?.let { formatTime(it) } ?: "Delivered"
-                    },
-                    style = UiTokens.caption1, color = when { failed -> error; queuedNow != null -> p.accentText; else -> p.secondary },
-                )
+                val status = when {
+                    failed -> "Not sent · tap to send again" + (item.error?.let { " · $it" } ?: "")
+                    queuedNow != null -> "Queued · tap to edit"
+                    sending -> "Sending"
+                    item.send == Send.Sent -> "Sent"
+                    else -> item.ts?.let { formatTime(it) } ?: "Delivered"
+                }
+                val tint = when { failed -> error; queuedNow != null -> p.accentText; else -> p.secondary }
+                // The words swap only under a message that was sent while it is on screen: a row of history costs a plain text.
+                val swaps = remember { item.id.startsWith(PENDING) }
+                if (swaps) UiSwapText(status, UiTokens.caption1, tint, maxLines = Int.MAX_VALUE) else Text(status, style = UiTokens.caption1, color = tint)
             }
             }
         }
@@ -419,23 +422,23 @@ internal fun UiChatItem(
             // Text goes in bubbles. Images go in their own row between them, with no bubble around them.
             val parts = remember(shown, item.pics) { replyParts(shown).map { part -> if (part is ReplyPart.Pictures) ReplyPart.Pictures(part.srcs.map { item.pics[it] ?: it }) else part } }
             parts.forEachIndexed { i, part -> when (part) {
-                is ReplyPart.Pictures -> Box(Modifier.popIn(popped)) { UiImageRow(part.srcs, mttyd, start = true) }
+                is ReplyPart.Pictures -> UiImageRow(part.srcs, mttyd, start = true)
                 // Plain: the text gets the whole width. Bubble: as wide as its text (Settings, Look, Replies).
-                is ReplyPart.Text -> Box(Modifier.popIn(popped).then(if (AppTheme.replyStyle == ReplyStyle.Bubble) Modifier.clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp) else Modifier)) {
+                is ReplyPart.Text -> Box(if (AppTheme.replyStyle == ReplyStyle.Bubble) Modifier.clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp) else Modifier) {
                     // Inline code, file names and links take p.accentText directly without a per-bubble MaterialTheme wrapper.
                     SelectionContainer { Markdown(part.md, live = live && i == parts.lastIndex, selectable = false, codeColor = p.accentText) }
                 }
             } }
             // Copy, the speaker, More and the time, under a finished reply.
             if (item.id != "live") Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                MessageActions(body, md = true, "Copy the reply", item.id, afterCopy = {
+                MessageActions(body, md = true, "Copy", item.id, afterCopy = {
                     val speakingId by com.spizganed.mtty.platform.DooshaSpeaker.speakingId.collectAsState()
                     val speakingThis = speakingId == item.id
                     val ctx = androidx.compose.ui.platform.LocalContext.current
                     Box(
-                        Modifier.pressScale().size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (speakingThis) "Stop reading" else "Read reply aloud") {
+                        Modifier.pressScale().size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (speakingThis) "Stop reading" else "Read aloud") {
                             com.spizganed.mtty.platform.DooshaSpeaker.toggle(ctx, item.id, body)
-                        }.semantics { contentDescription = if (speakingThis) "Stop reading" else "Read reply aloud" },
+                        }.semantics { contentDescription = if (speakingThis) "Stop reading" else "Read aloud" },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -456,22 +459,22 @@ internal fun UiChatItem(
                 val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
                 rememberPref(prefs, COLLAPSE_THINKING) { it.getBoolean(COLLAPSE_THINKING, false) }
             }
-            if (fold) Box(Modifier.popIn(popped)) { UiThinkingCapsule(item, thinkingLive || item.id == "live-think", p) }
-            else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp)) {
+            if (fold) UiThinkingCapsule(item, thinkingLive || item.id == "live-think", p)
+            else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(Modifier.clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp)) {
                 // Trimmed: the thinking text can end in blank lines.
-                SelectionContainer { Text(item.text.trim().ifBlank { "Thinking" }, style = UiTokens.subhead, color = p.secondary) }
+                val rising = rememberRisingText()
+                SelectionContainer { Text(item.text.trim().ifBlank { "Thinking" }, Modifier.risingText(rising), style = UiTokens.subhead, color = p.secondary, onTextLayout = { rising?.laidOut(it) }) }
             } }
         }
-        // A new call pops in, as a new bubble does.
-        is ChatItem.Tool -> Box(Modifier.popIn(popped)) { planSteps(item)?.let { UiPlanCard(it, p) } ?: if (item.subagent) HandOverCard(item) else UiToolCapsule(item, p, held) }
+        is ChatItem.Tool -> planSteps(item)?.let { UiPlanCard(it, p) } ?: if (item.subagent) HandOverCard(item) else UiToolCapsule(item, p, held)
         is ChatItem.Failure -> SelectionContainer { Text(item.text, style = UiTokens.subhead, color = MaterialTheme.colorScheme.error) }
         // A system line (a recap, a finished task, a scheduled prompt): a full message, in grey text, so it reads whole.
         // A short line (a finished task) is a small grey caption, not a bubble. A recap or a long text reads whole, as below.
         // A reaction of the agent to the line comes under it.
         is ChatItem.Notice -> Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-            if (item.task) UiTaskNotice(item, Modifier.popIn(popped), p)
-            else if (item.text.length <= 110) Text(item.text, Modifier.popIn(popped).padding(horizontal = 4.dp), style = UiTokens.caption1, color = p.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(Modifier.popIn(popped).clip20().background(p.label.copy(alpha = 0.06f)).padding(horizontal = UiTokens.margin, vertical = 10.dp)) {
+            if (item.task) HelperEndCard(item) { UiTaskNotice(item, p) }
+            else if (item.text.length <= 110) Text(item.text, Modifier.padding(horizontal = 4.dp), style = UiTokens.caption1, color = p.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(Modifier.clip20().background(p.label.copy(alpha = 0.06f)).padding(horizontal = UiTokens.margin, vertical = 10.dp)) {
                 Text(item.text, style = UiTokens.subhead, color = p.secondary)
             } }
             if (reaction != null) ReactionMark(reaction, reactionKey(item.key), p)
@@ -499,7 +502,7 @@ internal fun UiThinkingCapsule(item: ChatItem.Thinking, live: Boolean, p: UiToke
     ) {
         // Only the header folds the capsule: the open text takes a long press to select it.
         Row(
-            Modifier.fillMaxWidth().foldTap(if (open) "Close the thinking" else "Open the thinking") { open = !open }
+            Modifier.fillMaxWidth().foldTap(if (open) "Hide thinking" else "Show thinking") { open = !open }
                 .semantics { contentDescription = if (open) "Thinking, open" else "Thinking, folded" },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
@@ -523,7 +526,7 @@ private const val THINK_LIVE_LINES = 2
  * (green done, red failed, grey stopped, a bell for an event), the summary, and the event text in a code box.
  */
 @Composable
-private fun UiTaskNotice(item: ChatItem.Notice, modifier: Modifier, p: UiTokens.Palette) {
+private fun UiTaskNotice(item: ChatItem.Notice, p: UiTokens.Palette) {
     val (icon, tint, said) = when (item.status) {
         null, "" -> Triple(Icons.Rounded.Notifications, p.accent, "Event")
         "completed" -> Triple(Icons.Rounded.CheckCircle, p.green, "Done")
@@ -531,7 +534,7 @@ private fun UiTaskNotice(item: ChatItem.Notice, modifier: Modifier, p: UiTokens.
         else -> Triple(Icons.Rounded.Stop, p.secondary, "Stopped")
     }
     Row(
-        modifier.fillMaxWidth(LocalCardWidth.current).clip(RoundedCornerShape(UiTokens.fieldRadius)).background(p.label.copy(alpha = 0.06f))
+        Modifier.fillMaxWidth(LocalCardWidth.current).clip(RoundedCornerShape(UiTokens.fieldRadius)).background(p.label.copy(alpha = 0.06f))
             .semantics(mergeDescendants = true) {}.padding(horizontal = UiTokens.gap, vertical = Space.sm),
         horizontalArrangement = Arrangement.spacedBy(Space.sm),
     ) {
@@ -556,7 +559,7 @@ private fun ReactionMark(reaction: String, key: String, p: UiTokens.Palette) {
     Text(
         reaction,
         Modifier.popIn(pop, from = 0.3f).clip(Corners.pill).background(p.bubble).padding(horizontal = Space.sm, vertical = Space.xxs)
-            .semantics { contentDescription = "The agent reacted $reaction" },
+            .semantics { contentDescription = "Agent reacted $reaction" },
         style = UiTokens.body,
     )
 }
@@ -565,11 +568,31 @@ private fun ReactionMark(reaction: String, key: String, p: UiTokens.Palette) {
 private fun reactionKey(rowKey: String) = "$rowKey:reaction"
 
 /**
- * A new bubble grows in from 92 % ([from]) with a small overshoot (a spring). With Reduce Motion it just appears. [newest] must be true
- * only once for a row (ChatMotionMemory.firstPop): this state goes when the row leaves the screen.
+ * A new row of the chat rises to its place and fades in, as the text of a sent message lifts off ([FluidText]). [end]: it grows from
+ * its right edge (your message). [newest] must be true only once for a row (ChatMotionMemory.firstPop): this state goes when the row
+ * leaves the screen.
  */
 @Composable
-private fun Modifier.popIn(newest: Boolean, from: Float = 0.92f): Modifier {
+private fun Modifier.rise(newest: Boolean, end: Boolean): Modifier {
+    if (!newest || Motion.reduced()) return this
+    val shown = remember { androidx.compose.animation.core.Animatable(0f) }
+    val spec = UiMotion.rise<Float>()
+    LaunchedEffect(Unit) { shown.animateTo(1f, spec) }
+    return this.graphicsLayer {
+        val at = shown.value
+        alpha = at
+        // The alpha goes to each part: a long reply needs no buffer of its whole size.
+        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+        translationY = (1f - at) * UiMotion.rowRise.toPx()
+        scaleX = UiMotion.ROW_SCALE + (1f - UiMotion.ROW_SCALE) * at
+        scaleY = scaleX
+        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (end) 1f else 0f, 1f)
+    }
+}
+
+/** A reaction springs in from [from] with a small overshoot, only once ([newest], as in [rise]). With Reduce Motion it just appears. */
+@Composable
+private fun Modifier.popIn(newest: Boolean, from: Float): Modifier {
     val reduced = Motion.reduced()
     val scale = remember { androidx.compose.animation.core.Animatable(if (newest && !reduced) from else 1f) }
     LaunchedEffect(Unit) { if (scale.value != 1f) scale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 500f)) }
@@ -609,14 +632,14 @@ internal fun UiImageRow(srcs: List<String>, mttyd: Mttyd, start: Boolean = false
             shown.forEachIndexed { i, src ->
                 val thumb = srcs.size > 1
                 val more = if (i == shown.lastIndex && rest > 0) rest + 1 else 0
-                val label = when { more > 0 -> "Open the images, $more more"; start -> "Image from the agent"; else -> "Image you sent" }
-                val tap = Modifier.clip(corner).clickable(role = Role.Button, onClickLabel = "Open the image") { open(src) }.semantics { contentDescription = label }
+                val label = when { more > 0 -> "Open images, $more more"; start -> "Agent image"; else -> "Your image" }
+                val tap = Modifier.clip(corner).clickable(role = Role.Button, onClickLabel = "Open image") { open(src) }.semantics { contentDescription = label }
                 Box(if (thumb) Modifier.size(Sizes.thumbnail) else Modifier.sizeIn(maxWidth = single, maxHeight = single), contentAlignment = Alignment.Center) {
                     val pic = rememberPic(mttyd, src)
                     val box = if (thumb) Modifier.fillMaxSize() else picBox(mttyd, src, single)
                     when (pic) {
                         Pic.Loading -> Box((box ?: Modifier.width(single).aspectRatio(SINGLE_IMAGE_ASPECT)).clip(corner).background(p.label.copy(alpha = 0.08f)))
-                        is Pic.Failed -> Text("Cannot show the image", style = UiTokens.footnote, color = p.secondary)
+                        is Pic.Failed -> Text("Cannot load image", style = UiTokens.footnote, color = p.secondary)
                         is Pic.Ready -> androidx.compose.foundation.Image(
                             pic.bitmap, null, (box ?: Modifier).then(tap),
                             contentScale = if (thumb) androidx.compose.ui.layout.ContentScale.Crop else androidx.compose.ui.layout.ContentScale.Fit,

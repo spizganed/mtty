@@ -38,14 +38,14 @@ import java.util.zip.ZipException
 object TarExtract {
     /**
      * Reads a whole backup and writes nothing: a damaged or cut one throws. Returns the most free bytes that an unpack into
-     * [root] needs at one time: a file that replaces another one frees the old one first. [onEntry] gets the place of each entry.
+     * [root] needs at one time: a file that replaces another one frees the old one first. [onEntry] gets the place of each entry, and true for a folder.
      */
-    fun check(input: InputStream, root: File, onEntry: (File) -> Unit = {}): Long {
+    fun check(input: InputStream, root: File, onEntry: (File, Boolean) -> Unit = { _, _ -> }): Long {
         var grown = 0L
         var most = 0L
         try {
-            extract(input, root, emptyList(), dry = { f, size ->
-                onEntry(f)
+            extract(input, root, emptyList(), dry = { f, size, folder ->
+                onEntry(f, folder)
                 val old = runCatching { Files.readAttributes(f.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS) }.getOrNull()
                 grown += onDisk(size) - (old?.let { onDisk(if (it.isRegularFile) it.size() else 0L) } ?: 0L)
                 most = maxOf(most, grown)
@@ -69,7 +69,7 @@ object TarExtract {
 
     private fun isDatabase(f: File) = f.inputStream().use { s -> ByteArray(16).also { s.read(it) } }.contentEquals("SQLite format 3\u0000".toByteArray())
 
-    fun extract(input: InputStream, root: File, skip: List<String>, lenient: Boolean = false, linkTarget: (String) -> String = { it }, owners: Boolean = false, fixModes: Boolean = false, dry: ((File, Long) -> Unit)? = null, onFixed: (Boolean) -> Unit = {}, onEntry: () -> Unit = {}): List<String> {
+    fun extract(input: InputStream, root: File, skip: List<String>, lenient: Boolean = false, linkTarget: (String) -> String = { it }, owners: Boolean = false, fixModes: Boolean = false, dry: ((File, Long, Boolean) -> Unit)? = null, onFixed: (Boolean) -> Unit = {}, onEntry: () -> Unit = {}): List<String> {
         val failed = mutableListOf<String>()
         val rootPath = root.canonicalPath
         val safe = HashSet<String>()
@@ -133,7 +133,7 @@ object TarExtract {
             if (leave) { skipFully(input, buf, data + pad(data)); continue }
 
             val f = File(root, rel)
-            if (dry != null) { dry(f, data); skipFully(input, buf, data + pad(data)); continue }
+            if (dry != null) { dry(f, data, type == '5'); skipFully(input, buf, data + pad(data)); continue }
             if (fixModes) {
                 skipFully(input, buf, data + pad(data))
                 try {

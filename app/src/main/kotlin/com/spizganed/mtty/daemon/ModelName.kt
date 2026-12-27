@@ -25,7 +25,10 @@ internal fun modelName(id: String): String {
         return bare.replace(Regex("^gemini-", RegexOption.IGNORE_CASE), "")
             .split("-").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
     }
-    if (!Regex("^claude-|^(opus|sonnet|haiku|fable)\\b", RegexOption.IGNORE_CASE).containsMatchIn(bare)) return bare
+    if (!Regex("^claude-|^(opus|sonnet|haiku|fable)\\b", RegexOption.IGNORE_CASE).containsMatchIn(bare)) {
+        // Only words ("big-pickle"): a name, as the model list of the chat writes it.
+        return if (Regex("[a-z]+(-[a-z]+)+").matches(bare)) bare.split("-").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } } else bare
+    }
     return bare.replace(Regex("^claude-", RegexOption.IGNORE_CASE), "")
         .replace(Regex("-(\\d+)-(\\d+)(?:-\\d{8})?(?:-(low|medium|high|xhigh))?$")) { m ->
             " ${m.groupValues[1]}.${m.groupValues[2]}" + m.groupValues[3].let { e -> if (e.isEmpty()) "" else " " + e.replaceFirstChar { c -> c.uppercase() } }

@@ -146,7 +146,7 @@ fun UiUsageButton(usage: Usage?, onClick: () -> Unit) {
 }
 
 /** What a screen reader says for the ring of [first]. */
-internal fun usageWords(first: UsageBar?) = first?.let { "Usage: ${it.label} ${it.percent.toInt()} %" } ?: "Usage"
+internal fun usageWords(first: UsageBar?) = first?.let { "Usage: ${it.label} ${it.percent.toInt()}%" } ?: "Usage"
 
 /** The first limit of the Usage screen that is not hidden: the one that the usage ring shows. Null: nothing to show yet. */
 @Composable
@@ -290,7 +290,7 @@ fun UiUsage(usage: Usage?, window: String? = null, onClose: (() -> Unit)? = null
                                 )
                             }
                             .semantics {
-                                contentDescription = "${b.label} ${b.value ?: "${b.percent.toInt()} %"}"
+                                contentDescription = "${b.label} ${b.value ?: "${b.percent.toInt()}%"}"
                                 // The drag has buttons for TalkBack.
                                 if (editing) customActions = listOfNotNull(
                                     if (i > 0) CustomAccessibilityAction("Move up") { move(i, i - 1); true } else null,
@@ -315,7 +315,7 @@ fun UiUsage(usage: Usage?, window: String? = null, onClose: (() -> Unit)? = null
                                 }
                                 Spacer(Modifier.width(UiTokens.gap))
                                 if (editing) ShowEye(b.label, b.key !in hidden) { UsageLook.toggle(context, b.key) }
-                                else Text(b.value ?: "${b.percent.toInt()} %", style = UiTokens.headline, color = fill, maxLines = 1, softWrap = false)
+                                else Text(b.value ?: "${b.percent.toInt()}%", style = UiTokens.headline, color = fill, maxLines = 1, softWrap = false)
                             }
                             if (editing) return@UsageLive
                             Spacer(Modifier.height(8.dp))
@@ -362,7 +362,7 @@ fun UiUsage(usage: Usage?, window: String? = null, onClose: (() -> Unit)? = null
 /** The pace of a limit in words, with the forecast: null when its window is not known. */
 internal fun paceWords(b: UsageBar, now: Long): String? = b.pace?.let { pace ->
     val ahead = b.percent - pace
-    val rate = when { ahead > 5 -> "${ahead.toInt()} % ahead of an even rate"; ahead < -5 -> "${(-ahead).toInt()} % under an even rate"; else -> "On an even rate" }
+    val rate = when { ahead > 5 -> "${ahead.toInt()}% ahead of an even rate"; ahead < -5 -> "${(-ahead).toInt()}% under an even rate"; else -> "On an even rate" }
     rate + (b.runsOut?.let { " · runs out ${forecastClock(it, now)}" } ?: "")
 }
 
@@ -386,7 +386,7 @@ private fun UsageRings(bars: List<UsageBar>, usage: Usage?, waiting: List<UsageB
     bars.firstOrNull()?.let { first ->
         UsageLive(first, usage.takeIf { first !in waiting }, memory) { b, tick ->
             Column(
-                Modifier.fillMaxWidth().padding(vertical = UiTokens.margin).semantics(mergeDescendants = true) { contentDescription = "${b.label} ${b.value ?: "${b.percent.toInt()} %"}" },
+                Modifier.fillMaxWidth().padding(vertical = UiTokens.margin).semantics(mergeDescendants = true) { contentDescription = "${b.label} ${b.value ?: "${b.percent.toInt()}%"}" },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 ring(b, 148.dp, 12.dp, UiTokens.title2)
@@ -465,8 +465,8 @@ internal fun ColdCacheDialog(context: Long, onFresh: () -> Unit, onResume: () ->
         onDismiss = onDismiss,
         title = { Text("This chat went idle") },
         text = { Text("It is long (~${tokens(context)} tokens), so the next message uses more of your plan than usual.", softWrap = true) },
-        confirm = { UiAlertButton("Go On Here", main = true, onClick = onResume) },
-        dismiss = { UiAlertButton("Start a New Chat", onClick = onFresh) },
+        confirm = { UiAlertButton("Continue Here", main = true, onClick = onResume) },
+        dismiss = { UiAlertButton("New Chat", onClick = onFresh) },
     )
 }
 

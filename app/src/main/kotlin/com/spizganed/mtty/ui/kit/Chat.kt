@@ -53,7 +53,6 @@ import androidx.compose.foundation.background
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.border
-import android.os.SystemClock
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableLongStateOf
@@ -291,35 +290,6 @@ internal fun smoothReveal(key: String, text: String, live: Boolean): String {
         ChatMotionMemory.reveal(key, shown.intValue)
     }
     return if (shown.intValue >= text.length) text else text.substring(0, shown.intValue)
-}
-
-/** New characters of a streaming reply fade in over [Motion.FADE_IN] ms. Text that was there at the first frame does not fade. */
-@Composable
-private fun fadeIn(text: AnnotatedString, color: Color): AnnotatedString {
-    val still = Motion.reduced()
-    class Mark(val start: Int, val end: Int, val at: Long)
-    val marks = remember { ArrayList<Mark>() }
-    val last = remember { intArrayOf(text.length) }
-    var now by remember { mutableLongStateOf(0L) }
-    if (text.length > last[0]) marks.add(Mark(last[0], text.length, SystemClock.uptimeMillis()))
-    last[0] = text.length
-    LaunchedEffect(text.length) {
-        while (marks.isNotEmpty()) {
-            delay(32L)
-            withFrameMillis { }
-            now = SystemClock.uptimeMillis()
-            marks.removeAll { now - it.at >= Motion.FADE_IN }
-        }
-    }
-    if (still || marks.isEmpty()) return text
-    val t = maxOf(now, marks.last().at)
-    return buildAnnotatedString {
-        append(text)
-        for (m in marks) {
-            val a = ((t - m.at).toFloat() / Motion.FADE_IN).coerceIn(0f, 1f)
-            if (a < 1f && m.start < m.end && m.end <= text.length) addStyle(SpanStyle(color = color.copy(alpha = a)), m.start, m.end)
-        }
-    }
 }
 
 /** The agent answers "[react: 👍]" when a message needs no full answer (Settings, Look, Quick reactions). */
@@ -614,27 +584,31 @@ internal fun Markdown(
     CountRedraws("Markdown")
     val color = MaterialTheme.colorScheme.onSurface
     val cache = remember { IncrementalBlocks() }
+    val blocks = remember { RisingBlocks() }
+    val rising = blocks.takeIf { !Motion.reduced() }
     val (sealed, tail) = if (live) cache.update(md) else remember(md) { BlockList(blocks(md)) to BlockList(emptyList()) }
     val wrap: @Composable (@Composable () -> Unit) -> Unit = { if (selectable) SelectionContainer { it() } else it() }
     wrap {
         Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-            if (sealed.items.isNotEmpty()) MarkdownBlockList(sealed, color, codeColor, live = false)
-            if (tail.items.isNotEmpty()) MarkdownBlockList(tail, color, codeColor, live = live)
+            if (sealed.items.isNotEmpty()) MarkdownBlockList(sealed, color, codeColor, live = false, rising, 0, live)
+            if (tail.items.isNotEmpty()) MarkdownBlockList(tail, color, codeColor, live = live, rising, sealed.items.size, live)
         }
     }
+    androidx.compose.runtime.SideEffect { blocks.started = true }
 }
 
 @Composable
-private fun MarkdownBlockList(parts: BlockList, color: Color, codeColor: Color, live: Boolean) {
+private fun MarkdownBlockList(parts: BlockList, color: Color, codeColor: Color, live: Boolean, rising: RisingBlocks?, first: Int, grows: Boolean) {
     val list = parts.items
     for (i in list.indices) {
         val b = list[i]
         val isLiveTail = live && i == list.lastIndex
+        val rise = rising?.of(first + i, grows)
         when (b) {
-            is Block.Code -> CodeBlock(b.text, b.lang, live = isLiveTail)
+            is Block.Code -> CodeBlock(b.text, b.lang, live = isLiveTail, rise = rise)
             is Block.Heading -> LinkText(
                 inline(b.text, codeColor), color = color, fontWeight = FontWeight.SemiBold,
-                fontSize = if (b.level <= 2) TextSize.heading else TextSize.reading,
+                fontSize = if (b.level <= 2) TextSize.heading else TextSize.reading, rise = rise,
             )
             is Block.Item -> Row(Modifier.padding(start = (b.indent * 16).dp)) {
                 if (b.done != null) Icon(
@@ -642,16 +616,16 @@ private fun MarkdownBlockList(parts: BlockList, color: Color, codeColor: Color, 
                     Modifier.padding(top = Space.xxs, end = Space.xs).size(18.dp), tint = if (b.done) uiPaletteOf().green else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 else Text(if (b.marker[0].isDigit()) b.marker else "•", Modifier.width(22.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.reading)
-                LinkText(if (isLiveTail) fadeIn(inline(b.text, codeColor), color) else inline(b.text, codeColor), color = color, fontSize = TextSize.reading)
+                LinkText(inline(b.text, codeColor), color = color, fontSize = TextSize.reading, rise = rise)
             }
             is Block.Quote -> LinkText(
-                if (isLiveTail) fadeIn(inline(b.text, codeColor), MaterialTheme.colorScheme.onSurfaceVariant) else inline(b.text, codeColor),
+                inline(b.text, codeColor),
                 uiPaletteOf().accent.let { bar -> Modifier.fillMaxWidth().drawBehind { drawRoundRect(bar, size = Size(3.dp.toPx(), size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx())) } }
                     .padding(start = Space.md, top = Space.xxs, bottom = Space.xxs),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.reading,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = TextSize.reading, rise = rise,
             )
             is Block.Table -> TableBlock(b, color, codeColor)
-            is Block.Para -> LinkText(if (isLiveTail) fadeIn(inline(b.text, codeColor), color) else inline(b.text, codeColor), color = color, fontSize = TextSize.reading, lineHeight = 22.sp)
+            is Block.Para -> LinkText(inline(b.text, codeColor), color = color, fontSize = TextSize.reading, lineHeight = 22.sp, rise = rise)
             Block.Rule -> Box(Modifier.fillMaxWidth().height(0.5.dp).background(uiPaletteOf().separator))
             is Block.Picture -> ChatImage(b.src, b.alt.ifBlank { b.src })
         }
@@ -818,6 +792,7 @@ private fun LinkText(
     fontWeight: FontWeight? = null,
     lineHeight: TextUnit = TextUnit.Unspecified,
     textAlign: TextAlign? = null,
+    rise: RisingText? = null,
 ) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val currentText by androidx.compose.runtime.rememberUpdatedState(text)
@@ -839,9 +814,9 @@ private fun LinkText(
                 view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                 Toast.makeText(view.context, if (url.startsWith(FILE_SCHEME)) "Path copied" else "Link copied", Toast.LENGTH_SHORT).show()
             }
-        },
+        }.risingText(rise),
         color = color, fontSize = fontSize, fontWeight = fontWeight, lineHeight = lineHeight, textAlign = textAlign,
-        onTextLayout = { layout = it },
+        onTextLayout = { layout = it; rise?.laidOut(it) },
     )
 }
 
@@ -1151,12 +1126,12 @@ private fun saveImage(context: android.content.Context, bitmap: ImageBitmap, src
             if (!ok) uri?.let { at -> Logs.tryLog("Chat", "removal of the empty picture") { resolver.delete(at, null, null) } }
             ok
         }
-        Toast.makeText(app, if (saved) "Saved to Pictures/mtty" else "Could not save the image", Toast.LENGTH_SHORT).show()
+        Toast.makeText(app, if (saved) "Saved to Pictures/mtty" else "Could not save image", Toast.LENGTH_SHORT).show()
     }
 }
 
 @Composable
-internal fun CodeBlock(code: String, lang: String, live: Boolean = false) {
+internal fun CodeBlock(code: String, lang: String, live: Boolean = false, rise: RisingText? = null) {
     Column(Modifier.fillMaxWidth().clip(Corners.medium).background(MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().padding(start = Space.md), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.foundation.text.selection.DisableSelection {
@@ -1180,11 +1155,12 @@ internal fun CodeBlock(code: String, lang: String, live: Boolean = false) {
         }
         Text(
             styledCode,
-            Modifier.horizontalScroll(rememberScrollState()).padding(start = Space.md, end = Space.md, bottom = Space.md),
+            Modifier.horizontalScroll(rememberScrollState()).padding(start = Space.md, end = Space.md, bottom = Space.md).risingText(rise),
             color = MaterialTheme.colorScheme.onSurface,
             fontFamily = FontFamily.Monospace,
             fontSize = TextSize.small,
             softWrap = false,
+            onTextLayout = { rise?.laidOut(it) },
         )
     }
 }
@@ -1246,10 +1222,10 @@ internal fun usageBars(u: Usage, now: Long, memory: Pair<Long, Long>? = null): L
     u.cache?.let { c ->
         val remaining = (c.expiresAt - now).coerceAtLeast(0)
         val warm = remaining > 0
-        val hits = c.hitRatio?.let { " · ${(it * 100).toInt()} % read from cache" }.orEmpty()
+        val hits = c.hitRatio?.let { " · ${(it * 100).toInt()}% cached" }.orEmpty()
         val detail = when {
-            warm -> "cheap rate until it ends$hits"
-            else -> c.coldTokens?.let { "next message caches ${tokens(it)} again" } ?: "next message caches again"
+            warm -> "cached rate$hits"
+            else -> c.coldTokens?.let { "next message re-caches ${tokens(it)}" } ?: "next message re-caches"
         }
         add(UsageBar("cache", if (warm) "Cache warm" else "Cache cold", (100f * remaining / (if (c.ttl == "1h") 3600f else 300f)).coerceAtMost(100f), detail, "%d:%02d".format(remaining / 60, remaining % 60), warm))
     }

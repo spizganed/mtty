@@ -131,11 +131,11 @@ internal fun SignInSheet(
 
 /** The line under the title: what the user does now. */
 private fun statusLine(step: SignInStep) = when (step) {
-    SignInStep.Starting -> "Starting the sign-in"
-    is SignInStep.Link -> if (step.code != null) "Open the page and type the code there" else "Open the page and sign in"
-    is SignInStep.Key -> "This agent has no sign-in: it uses an API key"
+    SignInStep.Starting -> "Starting sign-in"
+    is SignInStep.Link -> if (step.code != null) "Open the page and enter the code" else "Open the page and sign in"
+    is SignInStep.Key -> "This agent uses an API key"
     SignInStep.Done -> "Signed in on this phone"
-    is SignInStep.Failed -> "The sign-in stopped"
+    is SignInStep.Failed -> "Sign-in stopped"
 }
 
 @Composable
@@ -148,17 +148,17 @@ private fun StepBody(s: SignInStep, p: UiTokens.Palette, onOpen: (SignInStep.Lin
             s.code?.let { code ->
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(UiTokens.fieldRadius)).background(trayColor())
-                        .clickable(onClickLabel = "Copy the code") { copyText(context, code) }.padding(vertical = Space.md),
+                        .clickable(onClickLabel = "Copy code") { copyText(context, code) }.padding(vertical = Space.md),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(code, style = UiTokens.title2.copy(fontFamily = FontFamily.Monospace, letterSpacing = 2.sp), color = p.label, textAlign = TextAlign.Center)
                     Text("Tap to copy", style = UiTokens.caption1, color = p.secondary)
                 }
             }
-            UiButton("Open Sign-In Page", Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Rounded.OpenInNew, prominent = true) { onOpen(s) }
+            UiButton("Open Sign-In", Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Rounded.OpenInNew, prominent = true) { onOpen(s) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 WorkingSpinner(14)
-                Text("Waiting for you in the browser. This sheet goes on by itself.", style = UiTokens.footnote, color = p.secondary)
+                Text("Waiting for browser sign-in.", style = UiTokens.footnote, color = p.secondary)
             }
             s.field?.let { SignInField(it, s.secret, onSend) }
         }
@@ -169,7 +169,7 @@ private fun StepBody(s: SignInStep, p: UiTokens.Palette, onOpen: (SignInStep.Lin
             }
             if (s.saving) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { WorkingSpinner() } else SignInField("API key", true, onSend)
             s.error?.let { Text(it, style = UiTokens.footnote, color = MaterialTheme.colorScheme.error) }
-            Text("The key stays in the Linux system of this app, readable only by you.", style = UiTokens.footnote, color = p.secondary)
+            Text("Stored in your Linux system, readable only by you.", style = UiTokens.footnote, color = p.secondary)
         }
         SignInStep.Done -> Column(Modifier.fillMaxWidth().padding(vertical = Space.md), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Rounded.CheckCircle, null, Modifier.size(48.dp), tint = p.green)

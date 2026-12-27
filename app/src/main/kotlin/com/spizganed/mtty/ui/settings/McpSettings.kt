@@ -240,7 +240,7 @@ internal fun McpEditPage(mttyd: Mttyd, harness: String, name: String, onDone: ()
     }
     if (old != null) UiGroup { row { UiActionRow("Remove Server", icon = Icons.Rounded.Delete, destructive = true) { removing = true } } }
     if (removing) UiAlert(
-        { removing = false }, { Text("Remove ${old?.name}?") }, { Text("The agent loses its tools. Its saved keys and values are deleted.") },
+        { removing = false }, { Text("Remove ${old?.name}?") }, { Text("The agent loses these tools. Saved keys and values are deleted.") },
         { UiAlertButton("Remove", destructive = true, main = true) { removing = false; change { mttyd.removeMcp(harness, name) } } },
         { UiAlertButton("Cancel") { removing = false } },
     )

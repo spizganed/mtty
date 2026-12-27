@@ -200,11 +200,11 @@ object SpeechModel {
                 }
             } finally { c.disconnect() }
         }
-        if (part.length() != p.bytes) { part.delete(); throw java.io.IOException("The file came damaged. Try again.") }
+        if (part.length() != p.bytes) { part.delete(); throw java.io.IOException("The downloaded file is damaged. Try again.") }
         if (p.sha.isNotEmpty()) {
             val hash = MessageDigest.getInstance("SHA-256")
             part.inputStream().use { i -> val b = ByteArray(128 * 1024); while (true) { val n = i.read(b); if (n < 0) break; hash.update(b, 0, n) } }
-            if (hash.digest().joinToString("") { "%02x".format(it) } != p.sha) { part.delete(); throw java.io.IOException("The file came damaged. Try again.") }
+            if (hash.digest().joinToString("") { "%02x".format(it) } != p.sha) { part.delete(); throw java.io.IOException("The downloaded file is damaged. Try again.") }
         }
         if (target.exists() && !target.delete()) throw java.io.IOException("The old file could not be replaced.")
         if (!part.renameTo(target)) throw java.io.IOException("The file could not be saved.")

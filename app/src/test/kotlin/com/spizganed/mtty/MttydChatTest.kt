@@ -187,4 +187,12 @@ class MttydChatTest {
         ).put("reset", true).put("session", "s"))
         assertEquals(listOf("u1", "t1", "u2", "${PENDING}q1"), link.chat.value.map { it.id })
     }
+
+    /** A picture with no size has no shape: a 0 in the box of a row ended the app. */
+    @Test fun aPictureOfSizeZeroHasNoSize() {
+        val link = Mttyd("ws://127.0.0.1:1")
+        link.keepSizes(JSONObject().put("session", "s").put("sizes", JSONObject().put("/a.png", JSONArray(listOf(0, 40))).put("/b.png", JSONArray(listOf(30, 40)))))
+        assertEquals(null, link.picSize(picKey("/a.png", "s")))
+        assertEquals(androidx.compose.ui.unit.IntSize(30, 40), link.picSize(picKey("/b.png", "s")))
+    }
 }

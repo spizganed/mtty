@@ -14,8 +14,8 @@ import org.junit.Test
 /** The two lines of the top bar of a chat: the title on top ([chatTitle]), the folder under it ([chatSubtitle]). */
 class ChatSubtitleTest {
     @Test fun aChatWithNoTitleSaysNewChat() {
-        assertEquals("New chat", chatTitle(null))
-        assertEquals("New chat", chatTitle(" "))
+        assertEquals("New Chat", chatTitle(null))
+        assertEquals("New Chat", chatTitle(" "))
         assertEquals("Fix the pill", chatTitle("Fix the pill"))
     }
 

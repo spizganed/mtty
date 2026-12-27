@@ -126,6 +126,9 @@ internal fun ChatList(
     }
 }
 
+/** The longest wait for the messages of an earlier chat, also a long one, before the picker says that they did not come. */
+private const val PEEK_WAIT_MS = 15_000L
+
 /**
  * The agent picker of "Continue with": a tap starts a new chat of that agent in the folder of [e], with the messages of [e] as its
  * first message ([handoffPrompt]). It asks mttyd for the messages first (`history-peek`). [onDone] gets true when a chat started.
@@ -136,11 +139,13 @@ private fun ContinueIn(mttyd: Mttyd, e: HistoryEntry, agents: List<String>, onDo
     val launch = remember { LaunchPrefs(context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)) }
     val peek by mttyd.peek.collectAsState()
     var picked by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(e.id) { if (mttyd.peek.value?.id != e.id) { mttyd.peek.value = null; mttyd.send("history-peek", "harness" to e.harness, "id" to e.id) } }
+    var failed by remember { mutableStateOf(false) }
+    val ask = { mttyd.send("history-peek", "harness" to e.harness, "id" to e.id) }
+    LaunchedEffect(e.id) { if (mttyd.peek.value?.id != e.id) { mttyd.peek.value = null; ask() } }
     val messages = peek?.takeIf { it.id == e.id }?.messages
     LaunchedEffect(picked, messages) {
         val to = picked ?: return@LaunchedEffect
-        val list = messages ?: return@LaunchedEffect
+        val list = messages ?: run { kotlinx.coroutines.delay(PEEK_WAIT_MS); picked = null; failed = true; return@LaunchedEffect }
         val items = list.mapIndexed { i, m -> if (m.user) ChatItem.User("p$i", m.text) else ChatItem.Reply("p$i", m.text) }
         mttyd.send("new", "cwd" to e.cwd, "harness" to to, "text" to handoffPrompt(agentLabel(e.harness), items), *(if (launch.headlessFor(to)) arrayOf("headless" to true) else emptyArray()))
         onDone(true)
@@ -155,8 +160,9 @@ private fun ContinueIn(mttyd: Mttyd, e: HistoryEntry, agents: List<String>, onDo
                         harnessLabel(a), copy = false, enabled = picked == null,
                         leading = brandOfHarness(a)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, uiPaletteOf().label, 22.dp) } },
                         trailing = if (picked == a) ({ UiSpinner() }) else null,
-                    ) { picked = a }
+                    ) { if (failed) { failed = false; if (messages == null) ask() }; picked = a }
                 }
+                if (failed) Text("Could not load messages. No chat started. Tap an agent to try again.", style = UiTokens.footnote, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
             }
         },
         confirm = { UiAlertButton("Cancel") { onDone(false) } }, dismiss = null,

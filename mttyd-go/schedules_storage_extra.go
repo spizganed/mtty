@@ -1939,7 +1939,7 @@ func (h *Hub) ssHandleDelegateNotify(m Msg) {
 			}
 			agent, role := meta.Str("harness"), meta.Str("role")
 			h.ssSendNoteToSession(target, fmt.Sprintf("[Automated event from mtty-delegate — not user input]\n[mtty-delegate %s %s '%s'] waiting: %s", id, agent, role, waiting))
-			title := "Delegate " + agent
+			title := "Subagent " + agent
 			if role != "" {
 				title += ": " + role
 			}

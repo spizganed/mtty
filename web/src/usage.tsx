@@ -24,7 +24,7 @@ export default function UsagePage(p: { menu: () => void }) {
     onCleanup(() => { clearInterval(poll); clearInterval(tick) })
   })
   return (
-    <Page title="Usage" detail="Every account and agent" menu={p.menu}>
+    <Page title="Usage" detail="All agents and accounts" menu={p.menu}>
       <Show when={data.accounts} fallback={<p class="note"><span class="spin" /> Asking each account…</p>}>
         <div class="accounts"><For each={data.accounts!} fallback={<p class="note">No account reports limits. Claude Code, Antigravity and Codex do, after you sign in on the phone.</p>}>{a => <AccountCard a={a} now={now()} />}</For></div>
       </Show>
@@ -55,7 +55,7 @@ function AccountCard(p: { a: Account; now: number }) {
 function LimitRow(p: { l: Limit & { label: string; length?: number }; now: number }) {
   const pace = () => (p.l.length && p.l.resets_at ? Math.min(100, Math.max(0, (100 * (p.l.length - (p.l.resets_at - p.now))) / p.l.length)) : null)
   return (
-    <div class="limit"><p><b>{p.l.label}</b><span classList={{ bad: p.l.used_percentage >= 90 }}>{Math.floor(p.l.used_percentage)} %</span></p>
+    <div class="limit"><p><b>{p.l.label}</b><span classList={{ bad: p.l.used_percentage >= 90 }}>{Math.floor(p.l.used_percentage)}%</span></p>
       <div class="meter"><i style={{ width: `${Math.min(100, p.l.used_percentage)}%` }} classList={{ high: p.l.used_percentage >= 90 }} /><Show when={pace() !== null}><em style={{ left: `${pace()}%` }} title="An even rate would be here" /></Show></div>
       <small>{limitWords(p.l, p.now, p.l.length)}</small></div>
   )
@@ -92,13 +92,13 @@ function Stats() {
       <div class="group">
         <Choice title="Show" list={["Days", "Weeks", "Hours"]} now={chart()} onPick={setChart} />
         <Show when={bars()} keyed>{b => <Bars list={b} first={chart() === "Hours" ? b.reduce((m, x, i) => (x.value > b[m].value ? i : m), 0) : b.length - 1} />}</Show>
-        <div class="set-row"><span class="grow"><b>From the cache</b><small>Cheap and fast input, last {h().days.length} days</small></span><span>{cached()} %</span></div>
+        <div class="set-row"><span class="grow"><b>From the cache</b><small>Cheap and fast input, last {h().days.length} days</small></span><span>{cached()}%</span></div>
       </div>
       <h2>Where they went</h2>
       <div class="group">
         <Choice title="By" list={["Agents", "Models", "Folders"]} now={by()} onPick={v => { setBy(v); setAll(false) }} />
         <For each={all() ? rows() : rows().slice(0, TOP)}>{r => <div class="set-row"><Show when={r.agent}><Mark agent={r.agent!} size={20} /></Show><span class="grow"><b title={r.key}>{by() === "Folders" ? r.key.replace(/\/+$/, "").split("/").pop() || r.key : r.key}</b><small>{r.t.turns} replies{dollars(r.t)}</small></span><span>{tokens(fresh(r.t))}</span></div>}</For>
-        <Show when={rows().length > TOP}><Button kind="row" onClick={() => setAll(!all())}>{all() ? "Show Fewer" : `Show All ${rows().length}`}</Button></Show>
+        <Show when={rows().length > TOP}><Button kind="row" onClick={() => setAll(!all())}>{all() ? "Show Less" : `Show All ${rows().length}`}</Button></Show>
       </div>
     </Show>
   )

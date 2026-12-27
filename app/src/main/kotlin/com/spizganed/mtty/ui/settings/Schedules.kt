@@ -150,21 +150,21 @@ fun SchedulesSettings(mttyd: Mttyd) {
     ) { editorShown ->
     if (editorShown) lastEdit?.let { e -> Column { ScheduleEditor(e, installed, sending != null, refused, onSave = { refused = null; sending = it }) { editing = null } } }
     else Column {
-        UiGroup(footer = if (exact) "A scheduled chat runs on time also when mtty is closed. After a restart of the phone, open mtty once. A run that was missed runs once when the app is back."
-            else "Without exact alarms a scheduled chat can wait for you when mtty is closed: a notification asks you to open the app. After a restart of the phone, open mtty once.") {
+        UiGroup(footer = if (exact) "Runs on time even when mtty is closed. Open mtty once after a phone restart."
+            else "Without exact alarms, a notification asks you to open mtty. Open mtty once after a phone restart.") {
             row {
-                UiActionRow("Schedule a Chat", icon = UiIcons.Clock, enabled = installed.isNotEmpty()) {
+                UiActionRow("New Schedule", icon = UiIcons.Clock, enabled = installed.isNotEmpty()) {
                     editing = Schedule("", "", "/root/projects", installed.firstOrNull()?.id ?: "claude", "", "daily", "08:00", null, true, 0, null)
                 }
             }
             if (!exact) row {
-                UiActionRow("Allow Exact Alarms", icon = Icons.Rounded.Alarm) {
+                UiActionRow("Exact Alarms", icon = Icons.Rounded.Alarm) {
                     runCatching { context.startActivity(ScheduleAlarm.settingsIntent(context)) }
                 }
             }
         }
         androidx.compose.animation.Crossfade(if (installed.isEmpty()) 0 else if (list?.isEmpty() == true) 1 else 2, animationSpec = UiMotion.fade(), label = "schedule-empty") { state ->
-        if (state == 0) UiNote("Install an agent first (Settings, Agents).")
+        if (state == 0) UiNote("Install an agent first (Settings, Agents and accounts).")
         else if (state == 1) UiNote("No scheduled chats yet. A scheduled chat sends a prompt to an agent at the time you pick: for example a check of your repos each morning, or a summary every 3 hours.")
         else if (!list.isNullOrEmpty()) UiGroup(header = "Scheduled") {
             list!!.forEach { s ->
@@ -178,7 +178,7 @@ fun SchedulesSettings(mttyd: Mttyd) {
                         ) { menu = s.id }
                         UiDropdownMenu(menu == s.id, { menu = null }) {
                             UiMenuItem("Run Now", Icons.Rounded.PlayArrow) { menu = null; mttyd.send("schedule-run", "id" to s.id) }
-                            UiMenuItem("Edit…", UiIcons.Pen) { menu = null; editing = s }
+                            UiMenuItem("Edit", UiIcons.Pen) { menu = null; editing = s }
                             UiMenuItem("Remove", Icons.Rounded.Delete, destructive = true) { menu = null; removing = s }
                         }
                     }
@@ -225,7 +225,7 @@ private fun ScheduleEditor(start: Schedule, agents: List<Agent>, sending: Boolea
         row { UiField(s.cwd, { s = s.copy(cwd = it.trim()) }, field, placeholder = { Text("Folder, for example /root/projects") }, singleLine = true, isError = s.cwd.isNotEmpty() && !s.cwd.startsWith("/")) }
         row { UiField(s.prompt, { s = s.copy(prompt = it) }, field, placeholder = { Text("Prompt") }, minLines = 3) }
     }
-    UiGroup(header = "When", footer = "It runs only while mtty runs. A missed run runs once when the app is back.") {
+    UiGroup(header = "When", footer = "Missed runs happen once when mtty opens.") {
         row {
             UiChoiceRow("Repeat", Icons.Rounded.Repeat, repeats.map { it.second }, (repeats.firstOrNull { it.first == s.repeat } ?: repeats[1]).second) { label ->
                 val r = repeats.first { it.second == label }.first
@@ -235,7 +235,7 @@ private fun ScheduleEditor(start: Schedule, agents: List<Agent>, sending: Boolea
         when (s.repeat) {
             "hours" -> row {
                 val n = s.every ?: 3
-                UiRow("Every", icon = UiIcons.Clock, value = "$n hours", trailing = {
+                UiRow("Every", icon = UiIcons.Clock, value = if (n == 1) "1 hour" else "$n hours", trailing = {
                     UiStepper(canDown = n > 1, canUp = n < 168, onDown = { s = s.copy(every = n - 1) }, onUp = { s = s.copy(every = n + 1) })
                 })
             }

@@ -11,6 +11,7 @@ import com.spizganed.mtty.daemon.ChatItem
 import com.spizganed.mtty.daemon.Mttyd
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicInteger
@@ -316,7 +317,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         work?.cancel()
         work = scope.launch {
             launch { voice.speaking.collect { ears.guard = VoicePrefs.interrupt(context); ears.guarded = it; note(if (it) "voice" else "still"); show() } }
-            launch { voice.loadError.collect { if (it != null) error.value = "The voice does not load. Replies stay silent." } }
+            launch { voice.loadError.collect { if (it != null) error.value = "Voice failed to load. Replies stay silent." } }
             launch { mttyd.working.collect { if (it != null) sent = false; show() } }
             follow(voice)
         }
@@ -467,7 +468,12 @@ object DooshaSpeaker {
         speakingId.value = id
         watchJob?.cancel()
         watchJob = scope.launch {
-            p.ready.first { it }
+            combine(p.ready, p.loadError) { ok, error -> ok || error != null }.first { it }
+            if (!p.ready.value) {
+                reload() // the next tap loads it again
+                android.widget.Toast.makeText(context, "Voice failed to load.", android.widget.Toast.LENGTH_SHORT).show()
+                return@launch
+            }
             p.nextReply()
             p.flush(text)
             // Wait until playback starts then finishes.

@@ -16,8 +16,30 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * True while the agents need the CPU: with the link up, while one works. With the link down nobody knows, so for [downMs] only.
+ * [busy] turns true while it is down (the alarm of a schedule): [downMs] again from there. The first message of a new link sets [busy].
+ */
+internal fun agentsNeedCpu(connected: StateFlow<Boolean>, busy: MutableStateFlow<Boolean>, downMs: Long): Flow<Boolean> = channelFlow {
+    connected.collectLatest { up ->
+        if (up) busy.collect { send(it) }
+        else while (true) {
+            send(true)
+            do { busy.value = false } while (withTimeoutOrNull(downMs) { busy.first { it } } != null)
+            send(false)
+            busy.first { it }
+        }
+    }
+}
 
 /**
  * Keeps the app process alive in the background: the mttyd link (so alerts reach the user), the install, and
@@ -64,21 +86,21 @@ class LinkService : Service() {
             // is down (mttyd starts; for a few minutes, not for ever when it cannot start). With all idle for WAKE_GRACE_MS the lock goes, so an idle phone can sleep.
             val app = application as App
             wakeJob = app.scope.launch {
-                val starts = kotlinx.coroutines.flow.channelFlow { app.mttyd.connected.collectLatest { up -> send(!up); if (!up) { kotlinx.coroutines.delay(LINK_DOWN_MS); send(false) } } }
-                kotlinx.coroutines.flow.combine(app.mttyd.agentsBusy, starts, app.services.states) { busy, starting, st ->
-                    busy || starting || st.values.any { it == SvcState.Running || it == SvcState.Starting }
+                kotlinx.coroutines.flow.combine(agentsNeedCpu(app.mttyd.connected, app.mttyd.agentsBusy, LINK_DOWN_MS), app.services.states) { agents, st ->
+                    agents || st.values.any { it == SvcState.Running || it == SvcState.Starting }
                 }.collectLatest { need ->
                     if (need) { if (!wake.isHeld) wake.acquire(); multicast(true) }
                     else { kotlinx.coroutines.delay(WAKE_GRACE_MS); if (wake.isHeld) wake.release(); multicast(false) }
                 }
             }
         }
-        // The nightly small backup: every 30 minutes, check if the phone charges and the last backup is old (see SmallBackup).
+        // The nightly small backup: every 30 minutes, check if the phone charges and the last backup is old (see SmallBackup). The same check runs the new backup (PhoneBackup.tick).
         if (nightly == null) nightly = Thread {
             while (alive) {
                 // A failed backup says why in a notification. The next try is hours later: the cause (a folder that is gone) stays, and so would the alerts.
                 val error = runCatching { if (SmallBackup.due(this)) SmallBackup.run(this) else null }.getOrElse { it.message ?: it.toString() }
                 error?.let { Notify.backupFailed(this, it) }
+                runCatching { PhoneBackup.tick(application as App) }.onFailure { Logs.w("Backup", "nightly check", it) }
                 runCatching { Thread.sleep(if (error == null) 30 * 60 * 1000L else 6 * 3600 * 1000L) }
             }
         }.apply { isDaemon = true; start() }

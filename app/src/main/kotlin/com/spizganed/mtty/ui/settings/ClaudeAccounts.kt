@@ -42,7 +42,7 @@ fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
     var name by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf<ClaudeAccount?>(null) }
     var signing by remember { mutableStateOf<ClaudeAccount?>(null) }
-    UiGroup(footer = "More Claude subscriptions. Pick one in New chat. Sign In opens the Claude sign-in page in your browser.") {
+    UiGroup(footer = "More Claude subscriptions. Pick one in New Chat. Sign In opens the Claude sign-in page in your browser.") {
         accounts.forEach { a ->
             row {
                 UiRow(
@@ -72,7 +72,7 @@ fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${a.name}?") },
-            text = { Text("This signs the account out of this phone and deletes its chats here. Your subscription stays. Close its sessions first.") },
+            text = { Text("Signs this account out and deletes its chats on this phone. Close its chats first.") },
             confirmButton = {
                 UiAlertButton("Remove", destructive = true) { mttyd.accountSetup.removeClaude(a.id); removing = null }
             },

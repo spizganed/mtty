@@ -63,7 +63,7 @@ export function toolPhrase(t: Tool, now = running(t)): string {
     case "Grep": case "Glob": case "ToolSearch": return say("Searching the files", "Searched the files", "Could not search the files")
     case "WebSearch": return say("Searching the web", "Searched the web", "Could not search the web")
     case "WebFetch": return `${say("Reading", "Read", "Could not read")} ${host(input(t, "url")) ?? "a web page"}`
-    case "Task": case "Agent": return say("A helper works", "A helper worked", "A helper failed")
+    case "Task": case "Agent": return say("Subagent working", "Subagent finished", "Subagent failed")
     case "Skill": return `${say("Using", "Used", "Could not use")} ${input(t, "skill") ?? "a skill"}`
     case "TodoWrite": return say("Planning", "Updated the plan", "Could not plan")
     case "Bash":
@@ -89,7 +89,7 @@ export function runPhrase(tools: Tool[]): [string, string] {
   const known = shell.length + edits.length + reads.length + searches + web + helpers
   const parts: string[] = []
   if (edits.length) parts.push(files(edits) === 1 ? `edited ${base(filePath(edits[0])) ?? "a file"}` : `edited ${files(edits)} files`)
-  if (helpers) parts.push(count(helpers, "asked a helper", "helpers worked"))
+  if (helpers) parts.push(count(helpers, "ran a subagent", "subagents"))
   if (tests) parts.push("ran the tests")
   if (builds) parts.push("ran the build")
   if (commands) parts.push(`ran ${count(commands, "a command", "commands")}`)
@@ -158,8 +158,8 @@ export function chatStatus(s: Session, unread: boolean): Status {
 export function statusWords(s: Session, status: Status): string {
   switch (status) {
     case "needs": return s.prompt ? "Needs you" : s.login ? "Sign in on the phone" : "Paused"
-    case "working": return s.busy ? "Working" : s.helpers === 1 ? "1 helper works" : `${s.helpers} helpers work`
-    case "failed": return "Stopped with an error"
+    case "working": return s.busy ? "Working" : s.helpers === 1 ? "1 subagent working" : `${s.helpers} subagents working`
+    case "failed": return "Failed"
     case "done": return "Done"
     case "limit": return "At the limit"
     default: return "Ready"

@@ -43,8 +43,8 @@ internal fun SoundBar(session: String?) {
         ) {
             Icon(if (s.on) UiIcons.Volume else UiIcons.VolumeOff, null, Modifier.size(UiTokens.compactMark), tint = p.secondary)
             Column(Modifier.weight(1f)) {
-                Text("${s.name} plays sound", style = UiTokens.subhead, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                UiSwapText(if (s.on) "You hear it" else if (here.size > 1) "Muted, and ${here.size - 1} more" else "Muted", UiTokens.caption1, p.secondary)
+                Text("${s.name} playing audio", style = UiTokens.subhead, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                UiSwapText(if (s.on) "Playing" else if (here.size > 1) "Muted, +${here.size - 1} more" else "Muted", UiTokens.caption1, p.secondary)
             }
             UiButton(if (s.on) "Mute" else "Unmute", small = true, prominent = !s.on) { sound.hear(s, !s.on) }
         }

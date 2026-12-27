@@ -1,0 +1,345 @@
+package com.spizganed.mtty
+import com.spizganed.mtty.backup.*
+import com.spizganed.mtty.userland.TarExtract
+
+import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.attribute.FileTime
+import java.util.zip.GZIPInputStream
+
+/** The new backup ([PhoneBackup]) without a phone: the rules, the tar, the zip, and a round trip that real tools open. */
+class PhoneBackupTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val pass = "correct horse 7".toCharArray()
+
+    /** Os.lstat is a stub in unit tests. */
+    private fun stat(f: File): Stat? = runCatching {
+        val a = Files.readAttributes(f.toPath(), "unix:mode,size,lastModifiedTime,nlink,ino,dev", LinkOption.NOFOLLOW_LINKS)
+        Stat(a["mode"] as Int, a["size"] as Long, (a["lastModifiedTime"] as FileTime).toMillis() / 1000, if (a["nlink"] as Int > 1 && !f.isDirectory) "${a["dev"]}:${a["ino"]}" else null)
+    }.getOrNull()
+
+    private fun put(root: File, path: String, text: String = "x"): File = File(root, path).apply { parentFile!!.mkdirs(); writeText(text) }
+
+    private class Made(val bytes: ByteArray, val entries: Int, val notes: List<String>, val scan: BackupWalk.Scan)
+
+    private fun make(root: File, password: CharArray? = null, rules: BackupRules = BackupRules(false), snapshots: Map<String, File> = emptyMap(), stat: (File) -> Stat? = ::stat): Made {
+        val walk = BackupWalk(root, rules, stat)
+        val scan = walk.scan()
+        val m = Manifest("3.9.0", 1_800_000_000_000, "Ubuntu", rules.signIns, scan.files, scan.bytes, scan.workLeft, scan.left)
+        val out = ByteArrayOutputStream()
+        val (n, notes) = BackupArchive.write(out, password, m, walk, mapOf(Manifest.PREFS to "{}".toByteArray()), snapshots, stat) {}
+        return Made(out.toByteArray(), n, notes, scan)
+    }
+
+    private fun names(b: ByteArray): List<String> {
+        val base = File("/b")
+        return ArrayList<String>().also { l -> TarExtract.check(GZIPInputStream(b.inputStream()), base) { f, _ -> l += f.path.removePrefix("/b/") } }
+    }
+
+    private fun has(tool: String) = System.getenv("PATH").orEmpty().split(':').any { File(it, tool).canExecute() }
+    private fun sh(dir: File, vararg cmd: String): Pair<Int, String> {
+        val p = ProcessBuilder(*cmd).directory(dir).redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        return p.waitFor() to out
+    }
+
+    /** A home with one of everything. */
+    private fun home(): File {
+        val root = tmp.newFolder()
+        put(root, "root/projects/app/src/main.kt", "fun main() {}")
+        put(root, "root/projects/app/run.sh", "#!/bin/sh").setExecutable(true)
+        put(root, "root/projects/app/žluťoučký kůň 🐈.txt", "cat")
+        put(root, "root/projects/" + "long-folder-name/".repeat(12) + "file with a long name.md", "deep")
+        File(root, "root/projects/app/empty").mkdirs()
+        Files.createSymbolicLink(File(root, "root/projects/app/link").toPath(), java.nio.file.Paths.get("src/main.kt"))
+        Files.createLink(File(root, "root/projects/app/twin.kt").toPath(), File(root, "root/projects/app/src/main.kt").toPath())
+        put(root, "root/.claude/projects/-root-projects-my-token-app/5e2f.jsonl", "chat")
+        return root
+    }
+
+    @Test fun realTarGetsEverythingBack() {
+        assumeTrue(has("tar"))
+        val root = home()
+        val made = make(root)
+        val dir = tmp.newFolder()
+        val file = File(dir, "b.tar.gz").apply { writeBytes(made.bytes) }
+        val (code, list) = sh(dir, "tar", "-tzf", file.path)
+        assertEquals(list, 0, code)
+        assertTrue(list.startsWith("mtty-backup/manifest.json"))
+        assertEquals("", sh(dir, "tar", "-xpzf", file.path).second)
+        val app = File(dir, "ubuntu/root/projects/app")
+        assertEquals("cat", File(app, "žluťoučký kůň 🐈.txt").readText())
+        assertEquals("deep", File(dir, "ubuntu/root/projects/" + "long-folder-name/".repeat(12) + "file with a long name.md").readText())
+        assertTrue(File(app, "empty").isDirectory)
+        assertEquals("src/main.kt", Files.readSymbolicLink(File(app, "link").toPath()).toString())
+        assertEquals(stat(File(app, "twin.kt"))!!.node, stat(File(app, "src/main.kt"))!!.node)
+        for (p in listOf("run.sh", "src/main.kt", "empty")) assertEquals(p, stat(File(root, "root/projects/app/$p"))!!.mode, stat(File(app, p))!!.mode)
+        assertEquals(stat(File(root, "root/projects/app/run.sh"))!!.mtime, stat(File(app, "run.sh"))!!.mtime)
+    }
+
+    @Test fun ourExtractGetsTheFilesBack() {
+        val made = make(home(), pass)
+        val dir = tmp.newFolder()
+        // Os is a stub here, so TarExtract makes no symbolic link and sets no mode: realTarGetsEverythingBack looks at those.
+        TarExtract.extract(BackupArchive.open(made.bytes.inputStream(), pass).tar, dir, emptyList(), lenient = true)
+        assertEquals("fun main() {}", File(dir, "ubuntu/root/projects/app/twin.kt").readText())
+        assertEquals("cat", File(dir, "ubuntu/root/projects/app/žluťoučký kůň 🐈.txt").readText())
+        assertTrue(File(dir, "ubuntu/root/projects/app/empty").isDirectory)
+    }
+
+    @Test fun sevenZipOpensTheLockedBackup() {
+        assumeTrue(has("7z"))
+        val made = make(home(), pass)
+        val dir = tmp.newFolder()
+        val file = File(dir, "b.zip").apply { writeBytes(made.bytes) }
+        val (code, said) = sh(dir, "7z", "t", "-p" + String(pass), file.path)
+        assertTrue(said, code == 0 && "Everything is Ok" in said)
+        assertTrue(sh(dir, "7z", "l", "-slt", file.path).second.contains("AES-256"))
+        assertTrue(sh(dir, "7z", "t", "-pwrong", file.path).first != 0)
+        assertEquals(0, sh(dir, "7z", "x", "-p" + String(pass), file.path).first)
+        assertTrue(names(File(dir, "mtty-backup.tar.gz").readBytes()).contains("ubuntu/root/projects/app/src/main.kt"))
+        if (has("python3")) assertEquals("mtty-backup.tar.gz", sh(dir, "python3", "-I", "-c", "import zipfile,sys; print(zipfile.ZipFile(sys.argv[1]).namelist()[0])", file.path).second.trim())
+    }
+
+    @Test fun proveFindsEveryDamage() {
+        for (p in listOf(null, pass)) {
+            val made = make(home(), p)
+            fun prove(b: ByteArray, n: Int = made.entries) = BackupArchive.prove(b.inputStream(), p, "ubuntu", false, n)
+            prove(made.bytes)
+            assertThrows(IOException::class.java) { prove(made.bytes, made.entries + 1) }
+            for (cut in listOf(1, 5, 200, made.bytes.size / 2)) assertThrows("cut $cut", IOException::class.java) { prove(made.bytes.copyOf(made.bytes.size - cut)) }
+            for (at in listOf(made.bytes.size / 3, made.bytes.size / 2)) assertThrows("bit $at", IOException::class.java) { prove(made.bytes.copyOf().also { it[at] = (it[at] + 1).toByte() }) }
+        }
+        val locked = make(home(), pass).bytes
+        assertEquals("Wrong password.", assertThrows(IOException::class.java) { BackupArchive.open(locked.inputStream(), "not this one".toCharArray()) }.message)
+    }
+
+    @Test fun kindsAndManifest() {
+        val open = make(home()); val locked = make(home(), pass)
+        assertEquals(PhoneBackup.Kind.New, PhoneBackup.kind { open.bytes.inputStream() })
+        assertEquals(PhoneBackup.Kind.Locked, PhoneBackup.kind { locked.bytes.inputStream() })
+        assertEquals(PhoneBackup.Kind.OldLocked, PhoneBackup.kind { "MEOWBAK2....".byteInputStream() })
+        assertEquals(PhoneBackup.Kind.OldPlain, PhoneBackup.kind { "MTTYPLN1....".byteInputStream() })
+        assertEquals(PhoneBackup.Kind.Unknown, PhoneBackup.kind { "hi".byteInputStream() })
+        val small = ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { TarWriter(it).run { bytes(".cache/mtty-small/RESTORE.txt", ByteArray(3)); finish() } } }.toByteArray()
+        assertEquals(PhoneBackup.Kind.Small, PhoneBackup.kind { small.inputStream() })
+        val m = Manifest.read(BackupArchive.open(locked.bytes.inputStream(), pass).tar)!!
+        assertEquals("Ubuntu", m.system); assertEquals(1, m.format); assertFalse(m.signIns)
+        assertEquals(m.json().toString(), Manifest.of(JSONObject(m.json().toString())).json().toString())
+    }
+
+    /** 4.1 GB of zeros in both layers, with no file and little memory. The sizes need zip64 and more than 32 bits. */
+    @Test fun moreThan4GbGoesThroughBothLayers() {
+        val size = (4L shl 30) + (100 shl 20)
+        class Zeros(var left: Long) : InputStream() {
+            override fun read() = if (left-- > 0) 0 else -1
+            override fun read(b: ByteArray, off: Int, len: Int): Int { if (left <= 0) return -1; val n = minOf(len.toLong(), left).toInt(); b.fill(0, off, off + n); left -= n; return n }
+        }
+        val pipeIn = java.io.PipedInputStream(1 shl 20)
+        val pipeOut = java.io.PipedOutputStream(pipeIn)
+        var tail = ByteArray(0)
+        val writer = Thread {
+            val spy = object : OutputStream() {
+                override fun write(b: Int) = pipeOut.write(b)
+                override fun write(b: ByteArray, off: Int, len: Int) { pipeOut.write(b, off, len); tail = b.copyOfRange(off, off + len) }
+                override fun close() = pipeOut.close()
+            }
+            AesZipOutput(spy, pass, "x").use { zip -> TarWriter(zip).run { assertTrue(file("big", Stat(0x8000 or 420, size, 1), Zeros(size))); finish() } }
+        }.apply { start() }
+        val zip = AesZipInput(pipeIn, pass)
+        var seen = 0L
+        TarExtract.extract(zip, File("/b"), emptyList(), dry = { _, n, _ -> seen = n })
+        val rest = ByteArray(1 shl 16); while (zip.read(rest) >= 0) { }
+        writer.join()
+        assertTrue(zip.proven)
+        assertEquals(size, seen)
+        // The zip64 end record says where the directory starts: behind 4 GB.
+        val end = java.nio.ByteBuffer.wrap(tail).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        assertTrue(end.getLong(tail.size - 22 - 20 - 8) > size)
+    }
+
+    @Test fun moreThan8GbHasTheRightHeader() {
+        val out = ByteArrayOutputStream()
+        class Stop : RuntimeException()
+        val size = 20L shl 30
+        assertThrows(Stop::class.java) { TarWriter(out).file("big", Stat(0x8000, size, 1), object : InputStream() { override fun read(): Int = throw Stop() }) }
+        var seen = 0L
+        runCatching { TarExtract.extract(out.toByteArray().inputStream(), File("/b"), emptyList(), dry = { _, n, _ -> seen = n }) }
+        assertEquals(size, seen)
+    }
+
+    @Test fun aFileThatChangesWhileItIsReadKeepsTheArchiveWhole() {
+        val root = tmp.newFolder()
+        put(root, "root/projects/a", "12345"); put(root, "root/projects/b", "12345"); put(root, "root/projects/c", "last")
+        val lie = { f: File -> stat(f)?.let { s -> when (f.name) { "a" -> Stat(s.mode, 9, s.mtime); "b" -> Stat(s.mode, 2, s.mtime); else -> s } } }
+        val made = make(root, stat = lie)
+        assertEquals(2, made.notes.size)
+        BackupArchive.prove(made.bytes.inputStream(), null, "ubuntu", false, made.entries)
+        val dir = tmp.newFolder()
+        TarExtract.extract(GZIPInputStream(made.bytes.inputStream()), dir, emptyList(), lenient = true)
+        assertArrayEquals("12345".toByteArray() + ByteArray(4), File(dir, "ubuntu/root/projects/a").readBytes())
+        assertEquals("12", File(dir, "ubuntu/root/projects/b").readText())
+        assertEquals("last", File(dir, "ubuntu/root/projects/c").readText())
+        assertTrue(File(dir, "mtty-backup/changed.txt").readText().contains("root/projects/a"))
+    }
+
+    @Test fun foldersThatToolsMakeAgainStayOut() {
+        val root = tmp.newFolder()
+        for (p in listOf("node_modules/x.js", ".venv/a", "sub/__pycache__/a.pyc", ".gradle/a", "myenv/pyvenv.cfg", "target/debug/a", "ui/dist/a")) put(root, "root/projects/a/$p")
+        put(root, "root/projects/a/Cargo.toml"); put(root, "root/projects/a/ui/package.json")
+        put(root, "root/projects/a/wintarget/CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55\n# cargo"); put(root, "root/projects/a/wintarget/big")
+        put(root, "root/projects/a/notes/CACHEDIR.TAG", "my own text"); put(root, "root/projects/a/notes/n")
+        // The same names with no build file beside them, and no repo: they are the user's.
+        for (n in BackupRules.BUILD_NAMES) put(root, "root/projects/b/$n/own.txt")
+        val made = make(root)
+        val got = names(made.bytes).map { it.removePrefix("ubuntu/root/projects/") }
+        for (n in BackupRules.BUILD_NAMES) assertTrue(n, "b/$n/own.txt" in got)
+        assertTrue("a/notes/n" in got)
+        for (n in listOf("node_modules", ".venv", "__pycache__", ".gradle", "myenv", "target", "dist", "wintarget")) {
+            assertFalse(n, got.any { it.startsWith("a/") && "/$n" in it })
+            assertTrue("$n is in the list of what is left out", made.scan.left.any { it.first.endsWith("/$n") })
+        }
+    }
+
+    @Test fun gitDecidesOverABuildFolderInARepo() {
+        fun out(g: GitSays?, siblings: Set<String> = emptySet()) = BackupRules(false, git = { g }).why("root/projects/a/build", setOf("x"), siblings, true) == Why.Rebuild
+        assertTrue(out(GitSays(tracked = false, ignored = true, parentIgnored = false)))
+        assertFalse(out(GitSays(tracked = true, ignored = true, parentIgnored = false)))
+        assertFalse(out(GitSays(tracked = false, ignored = false, parentIgnored = false), setOf("package.json")))
+        // In the private notes of a project all is ignored: that proves nothing.
+        assertFalse(out(GitSays(tracked = false, ignored = true, parentIgnored = true)))
+        assertTrue(out(GitSays(tracked = false, ignored = true, parentIgnored = true), setOf("Cargo.toml")))
+        assertFalse(out(null, setOf("Cargo.toml"))) // git cannot run
+        // A branch of that name.
+        assertNull(BackupRules(false).why("root/projects/a/.git/refs/heads/build", setOf("x"), setOf("package.json"), true))
+    }
+
+    @Test fun cachesProgramsAndUntickedFolders() {
+        val r = BackupRules(true, setOf("root/projects/nyxov/local/tmp"))
+        fun why(p: String) = r.why(p, emptySet(), emptySet(), false)
+        for (p in listOf("root/.cache", "root/.npm", "root/.cargo/registry", "root/.claude-second/telemetry")) assertEquals(p, Why.Cache, why(p))
+        for (p in listOf("root/.rustup", "root/android-sdk", "root/ndk", "root/go/pkg", "root/.local/share/claude", "home/me/.nvm")) assertEquals(p, Why.Program, why(p))
+        assertEquals(Why.You, why("root/projects/nyxov/local/tmp"))
+        assertEquals(Why.System, r.why("root/.config/mtty/token", null, emptySet(), false))
+        for (p in listOf("root", "root/projects", "root/.config", "root/.claude/projects", "root/projects/app/ndk", "root/go", "root/.ssh")) assertNull(p, why(p))
+    }
+
+    private val logins = listOf(
+        ".claude/.credentials.json", ".claude.json", ".codex/auth.json", ".gemini/oauth_creds.json", ".config/mtty/omp.env", ".config/mtty/web.json", ".config/mtty/pi-agent/models.json",
+        ".local/share/opencode/auth.json", ".hermes/.env", ".ssh/id_ed25519", ".ssh/work", ".gnupg/pubring.kbx", ".npmrc", ".pypirc", ".netrc", ".config/gh/hosts.yml", ".config/rclone/rclone.conf",
+        ".docker/config.json", ".local/share/tailscale/tailscaled.state", ".aws/config", ".kube/config", ".config/mtty-release/keystore.properties", ".config/mtty-release/release.jks", ".modal.toml",
+        ".config/lenny-keys/a", ".git-credentials", ".android/adbkey", ".mozilla/firefox/x/cookies.sqlite", ".claude/projects/-root-x/token.txt",
+        "projects/app/.env", "projects/app/.env.local", "projects/app/prod.env", "projects/app/release.keystore", "projects/app/server.pem", "projects/app/id_rsa", "projects/app/client_secret.json",
+        "projects/app/token", "projects/app/.ssh/deploy", "projects/app/credentials.json",
+    )
+    private val kept = listOf(
+        ".ssh/config", ".ssh/known_hosts", ".ssh/id_ed25519.pub", ".gitconfig", ".bashrc", ".config/mtty/services.toml", ".codex/config.toml", ".claude/settings.json",
+        ".claude/projects/-root-projects-my-token-app/5e2f.jsonl", ".claude/skills/auth/SKILL.md", ".claude/commands/login.md", ".codex/sessions/2026/token-fix.jsonl", ".local/share/opencode/opencode.db",
+        "projects/app/tokens.css", "projects/app/secret_test.go", "projects/app/src/TokenStore.kt", "projects/app/tokenizer.json", "projects/app/.env.example", "projects/app/env.ts", "projects/app/src/credentials.ts",
+        "projects/app/secrets/readme.md", "projects/app/.git/refs/heads/fix-token", "projects/app/.git/refs/heads/secrets", "projects/bare.git/refs/heads/token", "projects/app/id_rsa.pub",
+    )
+
+    @Test fun signInsStayOutUnlessTheSwitchIsOn() {
+        val root = tmp.newFolder()
+        (logins + kept).forEach { put(root, "root/$it") }
+        put(root, "root/projects/app/.git/config", "url = https://me:abc@github.com/x"); put(root, "root/projects/ok/.git/config", "url = git@github.com:x\nurl = https://github.com/x")
+        put(root, "etc/shadow"); put(root, "etc/my.conf"); put(root, "etc/ssh/ssh_host_ed25519_key")
+        val off = make(root)
+        val got = names(off.bytes).toSet()
+        for (p in logins) assertFalse(p, "ubuntu/root/$p" in got)
+        for (p in kept) assertTrue(p, "ubuntu/root/$p" in got)
+        assertFalse("ubuntu/root/projects/app/.git/config" in got); assertTrue("ubuntu/root/projects/ok/.git/config" in got)
+        assertFalse("ubuntu/etc/shadow" in got); assertFalse("ubuntu/etc/ssh/ssh_host_ed25519_key" in got); assertTrue("ubuntu/etc/my.conf" in got)
+        // The user sees how many of the projects are missing: those of the list, the chat file, and the git config.
+        assertEquals(logins.count { it.startsWith("projects/") || it.startsWith(".claude/projects/") } + 1, off.scan.workLeft)
+        // Each one is in the list, by itself or by its folder.
+        for (p in logins) assertTrue(p, off.scan.left.any { (l, _) -> "root/$p" == l || "root/$p".startsWith("$l/") })
+        BackupArchive.prove(off.bytes.inputStream(), null, "ubuntu", false, off.entries)
+
+        val on = make(root, rules = BackupRules(true))
+        val all = names(on.bytes).toSet()
+        for (p in logins + kept) assertTrue(p, "ubuntu/root/$p" in all)
+        // The check of the finished file finds each leak: here the file of the other switch.
+        assertThrows(IOException::class.java) { BackupArchive.prove(on.bytes.inputStream(), null, "ubuntu", false, on.entries) }
+        for (p in logins) {
+            val leak = ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { TarWriter(it).run { bytes("ubuntu/root/$p", ByteArray(1)); finish() } } }.toByteArray()
+            assertThrows(p, IOException::class.java) { BackupArchive.prove(leak.inputStream(), null, "ubuntu", false, 1) }
+        }
+    }
+
+    @Test fun everyLoginOfTheSmallBackupIsOneHereToo() {
+        for (n in SmallBackup.SECRETS.map { it.replace("*", "x") }) assertTrue(n, BackupRules.isSignIn("root/.config/tool/$n", false))
+    }
+
+    @Test fun onlyChangedFilesOfEtc() {
+        val root = tmp.newFolder()
+        fun md5(s: String) = java.security.MessageDigest.getInstance("MD5").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+        put(root, "etc/same.conf", "a"); put(root, "etc/changed.conf", "b2"); put(root, "etc/mine.conf"); put(root, "etc/plain", "p"); put(root, "etc/plain2", "edited"); put(root, "etc/ld.so.cache")
+        put(root, "etc/alternatives/vi"); put(root, "etc/apt/sources.list.d/x.list"); put(root, "usr/share/keyrings/x.gpg"); put(root, "usr/share/keyrings/ubuntu.gpg")
+        put(root, "var/lib/dpkg/status", "Package: x\nConffiles:\n /etc/same.conf ${md5("a")}\n /etc/changed.conf ${md5("b")}\nDescription: y\n /etc/no\n")
+        put(root, "var/lib/dpkg/info/x.list", "/etc\n/etc/same.conf\n/etc/changed.conf\n/etc/plain\n/etc/plain2\n/usr/share/keyrings/ubuntu.gpg\n")
+        put(root, "var/lib/dpkg/info/x.md5sums", "${md5("p")}  etc/plain\n${md5("q")}  etc/plain2\n")
+        assertEquals(listOf("etc/apt/sources.list.d/x.list", "etc/changed.conf", "etc/mine.conf", "etc/plain2", "usr/share/keyrings/x.gpg"), BackupRules.changedEtc(root))
+    }
+
+    @Test fun aDatabaseGoesInAsItsSnapshot() {
+        val root = tmp.newFolder()
+        val head = "SQLite format 3\u0000".padEnd(600, 'x')
+        put(root, "root/.local/share/opencode/opencode.db", head + "live"); put(root, "root/.local/share/opencode/opencode.db-wal", "wal"); put(root, "root/.local/share/opencode/opencode.db-shm", "shm")
+        put(root, "root/projects/a/notes.db", "no database")
+        val snap = put(tmp.newFolder(), "0", head + "snapshot")
+        val db = "root/.local/share/opencode/opencode.db"
+        val made = make(root, snapshots = mapOf(db to snap))
+        assertEquals(listOf(db), made.scan.databases)
+        val dir = tmp.newFolder()
+        TarExtract.extract(GZIPInputStream(made.bytes.inputStream()), dir, emptyList(), lenient = true)
+        assertTrue(File(dir, "ubuntu/$db").readText().endsWith("snapshot"))
+        assertFalse(File(dir, "ubuntu/$db-wal").exists()); assertFalse(File(dir, "ubuntu/$db-shm").exists())
+        // With no snapshot (Linux does not run) the journals go with it: the newest rows are in them.
+        assertTrue("ubuntu/$db-wal" in names(make(root).bytes))
+    }
+
+    @Test fun aHardLinkOfFastrootIsAFile() {
+        // Only the text of the link: when the tests run under fastroot itself, it hides such links.
+        assertEquals(File("/u/.l2s/.l2s.i42"), BackupWalk.store("../../.l2s/.l2s.i42", File("/u/root/projects")))
+        assertEquals(File("/data/x/.l2s.a0001"), BackupWalk.store("/data/x/.l2s.a0001", File("/u/root")))
+        assertNull(BackupWalk.store("../lib/tool.js", File("/u/root")))
+    }
+
+    @Test fun bigFoldersShowOnceAsDeepAsTheySitTogether() {
+        val g = 1L shl 30
+        val rows = BackupArchive.rows(mapOf("root" to 20 * g, "root/projects" to 12 * g, "root/projects/nyxov" to 11 * g, "root/projects/nyxov/local" to 10 * g, "root/projects/nyxov/local/tmp" to 10 * g, "root/projects/a" to 5L, "root/.claude" to 4 * g, "root/none" to 0L))
+        assertEquals(listOf("root/projects/nyxov", "root/projects/nyxov/local/tmp", "root/.claude", "root/projects/a"), rows.map { it.first })
+    }
+
+    @Test fun troubleOfACopySaysWhatToDoAndNamesNoTool() {
+        assertEquals("Waits for your PC", PhoneBackup.pcTrouble("ssh: connect to host pc port 22: No route to host\nConnection closed"))
+        assertEquals("Your PC does not know the key yet", PhoneBackup.pcTrouble("me@pc: Permission denied (publickey)."))
+        assertEquals("Google Drive is full", PhoneBackup.driveTrouble("googleapi: Error 403: storageQuotaExceeded"))
+        assertEquals("Waits for the internet", PhoneBackup.driveTrouble("rclone: dial tcp: lookup www.googleapis.com: no such host"))
+        for (bad in listOf("-oProxyCommand=x", "a b", "", "pc;ls")) assertNull(PhoneBackup.pcCommand(bad, "me", "f", "a", "b"))
+        for (l in listOf("-y", "--config=x", "a b", "")) assertFalse(PhoneBackup.PACKAGE.matches(l))
+        for (l in listOf("git", "@openai/codex@0.1.2", "libstdc++6", "foo:arm64", "black==24.1")) assertTrue(PhoneBackup.PACKAGE.matches(l))
+        val c = PhoneBackup.pcCommand("pc", "me", "back up/it's", "x.zip", "x.tar.gz")!!.replace(Regex("\\| sftp.*"), "")
+        assumeTrue(has("bash"))
+        assertEquals(listOf("-mkdir \"back up\"", "-mkdir \"back up/it's\"", "put \"/mnt/mtty-backup/x.zip\" \"back up/it's/x.zip.part\"", "-rm \"back up/it's/x.zip\"", "rename \"back up/it's/x.zip.part\" \"back up/it's/x.zip\"", "-rm \"back up/it's/x.tar.gz\""),
+            sh(tmp.root, "bash", "-c", c).second.trim().lines())
+    }
+}

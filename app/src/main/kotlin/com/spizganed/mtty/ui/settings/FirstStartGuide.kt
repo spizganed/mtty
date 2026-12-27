@@ -61,7 +61,7 @@ private val GUIDE_NEEDS = mapOf(
     "codex" to "You have a ChatGPT plan, or an OpenAI key.",
     "opencode" to "You have nothing yet: it has free models.",
     "antigravity" to "You have a Google account.",
-    "pimono" to "You have an API key of any service.",
+    "pimono" to "You have an API key for any provider.",
 )
 
 /** The agent for a user who has no plan and no key. */
@@ -216,7 +216,7 @@ private fun GuideSignIn(mttyd: Mttyd) {
                 actions = if (a != null && !a.installed && a.busy == null && asked) listOf(RowAction("Install Again", Icons.Rounded.Download) { mttyd.agentSetup.install(id) }) else emptyList(),
             )
         }
-        if (a?.installed == true && !signed && !free && (a.login || a.key != null)) row { UiActionRow(if (a.key != null) "Add an API Key" else "Sign In", icon = UiIcons.Lock) { signing = true } }
+        if (a?.installed == true && !signed && !free && (a.login || a.key != null)) row { UiActionRow(if (a.key != null) "Add API Key" else "Sign In", icon = UiIcons.Lock) { signing = true } }
     }
     if (a != null && a.log.isNotEmpty() && (a.busy != null || a.error != null)) LogBox(a.log, Modifier.padding(vertical = UiTokens.gap))
     if (a != null) AgentSignInSheet(mttyd, signing, a.id, a.name, keyName = a.key, onDone = { mttyd.agentSetup.refreshTools(fresh = true) }, onDismiss = { signing = false })

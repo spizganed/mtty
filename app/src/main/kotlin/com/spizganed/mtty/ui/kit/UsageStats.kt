@@ -106,7 +106,7 @@ private fun Stats(h: UsageHistory) {
         listOfNotNull(
             "Replies" to "%,d".format(Locale.US, all.turns),
             "New tokens" to tokens(all.fresh),
-            ("From the cache" to "${100 * all.cacheRead / read.coerceAtLeast(1)} %").takeIf { read > 0 },
+            ("From the cache" to "${100 * all.cacheRead / read.coerceAtLeast(1)}%").takeIf { read > 0 },
             ("Saved by the cache" to dollars(all.saved)).takeIf { all.saved > 0 },
             "Biggest day" to dayName(h.days[best].day),
             "Days in a row" to "${streak(days.map { it.turns })}",
@@ -298,6 +298,6 @@ private fun Places(h: UsageHistory) {
                 }
             }
         }
-        if (rows.size > TOP_ROWS) row { UiActionRow(if (open) "Show Fewer" else "Show All ${rows.size}") { open = !open } }
+        if (rows.size > TOP_ROWS) row { UiActionRow(if (open) "Show Less" else "Show All ${rows.size}") { open = !open } }
     }
 }

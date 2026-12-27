@@ -125,7 +125,7 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                         Box(Modifier.padding(start = UiTokens.margin, bottom = UiTokens.gap)) {
                             UiButton("Fix file modes", small = true, enabled = !running && !CopyJob.busy) {
                                 fixing = d; fixDone = null
-                                scope.launch { val n = userland.fixModes(d); if (n != null) { fixDone = d to "Fixed $n files. New sessions use the new modes."; fixing = null }; changes++ }
+                                scope.launch { val n = userland.fixModes(d); if (n != null) { fixDone = d to "Fixed $n files. New chats use the new modes."; fixing = null }; changes++ }
                             }
                         }
                     } }
@@ -169,13 +169,13 @@ internal fun ColumnScope.LinuxSystemsPanel() {
             )
             is DistroAsk.Use -> Triple(
                 "Use ${a.d.label}?",
-                "All sessions end, and the app starts again on ${a.d.label}. Its files, agents and logins are its own: copy them here first if you need them.",
+                "All chats stop, and the app restarts on ${a.d.label}. Its files, agents and sign-ins are separate: copy them here first if needed.",
                 "Use and restart",
             )
             is DistroAsk.Remove -> Triple("Remove ${a.d.label}?", "All its files are deleted, also the projects in it.", "Remove")
             is DistroAsk.Copy -> Triple(
                 when (a.what) { CopyWhat.Everything -> "Copy the whole setup?"; CopyWhat.Projects -> "Copy the projects?"; CopyWhat.Logins -> "Copy the agent logins?" },
-                "From ${a.from.label} into ${inUse?.label}. Files with the same name in ${inUse?.label} are replaced. Close the sessions first: an agent that runs can write over a copied file." +
+                "From ${a.from.label} into ${inUse?.label}. Files with the same name in ${inUse?.label} are replaced. Close chats first: a running agent can overwrite a copied file." +
                     // A login refreshes its token on use, and the old token stops working: two systems with one login sign each other out.
                     if (a.what != CopyWhat.Projects) " After the copy, use the agents only in ${inUse?.label}: the same login in two systems signs the other one out." else "",
                 "Copy",
@@ -216,13 +216,13 @@ internal fun ColumnScope.LinuxSystemsPanel() {
                                 CopyJob.busy = false
                                 CopyJob.line = if (error != null) "Failed: $error" else {
                                     // Check the result: does Claude start in the target, and how new is its newest session?
-                                    CopyJob.line = "Copied $CopyJob.files files. Checking…"
+                                    CopyJob.line = "Copied ${CopyJob.files} files. Checking…"
                                     val check = withContext(Dispatchers.IO) {
                                         val out = StringBuilder()
                                         userland.runIn(to, "claude --version 2>&1 | head -1; ls -t .claude/projects/*/*.jsonl 2>/dev/null | head -1 | xargs -r stat -c 'Newest session: %y' | cut -c1-35") { out.appendLine(it) }
                                         out.toString().trim()
                                     }
-                                    "Done: $CopyJob.files files.\n" + (if (check.isBlank()) "Claude does not start in ${to.label}." else "Claude: $check")
+                                    "Done: ${CopyJob.files} files.\n" + (if (check.isBlank()) "Claude does not start in ${to.label}." else "Claude: $check")
                                 }
                             }
                         }

@@ -69,7 +69,7 @@ export default function LookPage(p: { menu: () => void }) {
         {row("font", "Chat font", ["Normal", "Monospace"])}
         {row("width", "Chat width", ["Normal", "Wide"])}
         {row("replies", "Replies", ["Plain", "Bubble"])}
-        {row("steps", "Tool steps", ["Compact", "Full"], "Compact shows a run of steps as one line.")}
+        {row("steps", "Steps", ["Compact", "Full"], "Compact shows a run of steps as one line.")}
         {row("words", "Step names", ["Plain words", "Tool names"])}
         {row("thinking", "Thinking", ["One row", "Full"])}
         {row("effort", "Effort", ["Tag", "Bars", "Hidden"], "How the model button shows it.")}

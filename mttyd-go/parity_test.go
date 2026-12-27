@@ -376,4 +376,11 @@ func TestParityTheChatHearsOfItsHiddenScreen(t *testing.T) {
 	screen(true)
 	_ = os.Remove(filepath.Join(dir, "view"))
 	screen(false)
+	// The agent gave its screen a name of its own.
+	other := filepath.Join(os.TempDir(), "pp-look")
+	_ = os.Rename(dir, other)
+	_ = os.MkdirAll(dir, 0o700)
+	writeText(t, filepath.Join(other, "view"), "ppview-2\n")
+	writeText(t, filepath.Join(dir, "chat.screen"), "look\n")
+	screen(true)
 }

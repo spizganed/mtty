@@ -376,13 +376,14 @@ private val HELPER_NOTE = Regex("""^\[Automated event from mtty-delegate[^\n]*\n
 /** The note of mttyd that a helper ended or waits: a quiet line, not a message of the user. Null: any other text. */
 internal fun helperNote(id: String, text: String, ts: Long?): ChatItem.Notice? {
     val m = HELPER_NOTE.find(text) ?: return null
-    val (_, agent, role, event, state, time) = m.destructured
-    val who = "${harnessLabel(agent)} helper" + if (role.isBlank()) "" else " “$role”"
+    val (run, agent, role, event, state, time) = m.destructured
+    val who = "${harnessLabel(agent)} subagent" + if (role.isBlank()) "" else " “$role”"
     val words = when {
-        event == "waiting" -> "$who waits for a permission"
-        state == "ok" -> "$who is done" + if (time.isBlank()) "" else " after $time"
-        state == "stopped" -> "$who was stopped"
+        event == "waiting" -> "$who needs permission"
+        state == "ok" -> "$who finished" + if (time.isBlank()) "" else " in $time"
+        state == "stopped" -> "$who stopped"
         else -> "$who failed"
     }
-    return ChatItem.Notice(id, words, ts, task = true, status = if (event == "waiting") null else if (state == "ok") "completed" else if (state == "stopped") "stopped" else "failed")
+    return ChatItem.Notice(id, words, ts, task = true, status = if (event == "waiting") null else if (state == "ok") "completed" else if (state == "stopped") "stopped" else "failed",
+        helper = ChatItem.HelperNote(agent, role, run, event == "waiting", time.takeIf { event != "waiting" && it.isNotBlank() }))
 }

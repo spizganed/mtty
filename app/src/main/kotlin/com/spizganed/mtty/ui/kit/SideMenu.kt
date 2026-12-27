@@ -280,7 +280,7 @@ private fun QuickList(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
     val spec = UiMotion.drawerClose<Float>()
     LaunchedEffect(Unit) { grow.animateTo(1f, spec) }
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = grow.value * PAGE_DIM }.background(androidx.compose.ui.graphics.Color.Black)
-        .clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { menu.quick = false; menu.under = null }.semantics { contentDescription = "Close the list" })
+        .clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { menu.quick = false; menu.under = null }.semantics { contentDescription = "Close list" })
     Column(
         Modifier.statusBarsPadding().padding(start = UiTokens.margin, top = MENU_TOP + UiTokens.hit).width(QUICK_WIDTH)
             .graphicsLayer { alpha = grow.value; scaleX = 0.8f + 0.2f * grow.value; scaleY = scaleX; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f) }
@@ -299,7 +299,7 @@ private fun QuickList(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
                     val status = chatStatus(s, s.name in unread)
                     ChatFace(s.window, s.path.takeIf { s.window != SHELL }, status, size = UiTokens.composerButton)
                     Column {
-                        Text(s.title.ifBlank { if (s.window == SHELL) s.name else "New chat" }, style = UiTokens.subhead, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s.title.ifBlank { if (s.window == SHELL) s.name else "New Chat" }, style = UiTokens.subhead, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(listOfNotNull(statusWords(s, status), folderName(s.path)).joinToString(" · "), style = UiTokens.caption1, color = if (status == ChatStatus.Idle) p.secondary else statusColor(status), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 } else {
@@ -399,7 +399,7 @@ private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
                     LaunchedEffect(Unit) { field.requestFocus() }
                 }
             }
-            UiIconButton(if (searching) UiIcons.Close else Icons.Rounded.Search, if (searching) "Close the search" else "Search chats", { search(!searching) })
+            UiIconButton(if (searching) UiIcons.Close else Icons.Rounded.Search, if (searching) "Close search" else "Search chats", { search(!searching) })
             // A pen on a sheet and no word: the sign for a new chat in every chat app.
             Box(
                 Modifier.pressScale(UiMotion.PRESS_PILL).size(UiTokens.hit).uiButtonSurface(Corners.pill, accent = true)
@@ -453,7 +453,7 @@ private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () ->
     ) {
         if (edit) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Shown in the menu", Modifier.weight(1f), style = UiTokens.footnote, color = p.secondary)
+                Text("Pinned Tools", Modifier.weight(1f), style = UiTokens.footnote, color = p.secondary)
                 UiButton("Done", small = true, prominent = true) { edit = false }
             }
             FlowRow(Modifier.padding(vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -489,7 +489,7 @@ private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () ->
             }
             MenuButton("Settings", named, page == "settings", { close(); if (page != "settings") nav.page("settings") }) { Icon(UiIcons.Settings, null, Modifier.size(UiTokens.barIcon), tint = it) }
             Box(Modifier.weight(1f)) {
-                Row { MenuButton("More", named, false, { more = true }, "More tools") { Icon(Icons.Rounded.MoreHoriz, null, Modifier.size(UiTokens.barIcon), tint = it) } }
+                Row { MenuButton("More", named, false, { more = true }, "More") { Icon(Icons.Rounded.MoreHoriz, null, Modifier.size(UiTokens.barIcon), tint = it) } }
                 UiDropdownMenu(more, { more = false }) {
                     all.filter { it.id !in pins }.forEach { t -> UiMenuItem(t.label, t.icon) { more = false; close(); t.go() } }
                     UiMenuItem("Edit Tools", UiIcons.Pen) { more = false; edit = true }

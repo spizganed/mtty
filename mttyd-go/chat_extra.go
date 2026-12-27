@@ -170,7 +170,7 @@ func ceStrVal(m Msg, k string) string {
 
 // ---- answer ----
 
-const ceAgentGone = "The agent is not running. Close the chat and resume it from History."
+const ceAgentGone = "The agent is not running. Close the chat and open it again."
 
 // pendingRequest finds the open permission request of a chat-only run: the one with this id, or with no id the oldest one.
 // nil: the request is gone.

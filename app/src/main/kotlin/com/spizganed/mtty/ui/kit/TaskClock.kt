@@ -55,6 +55,21 @@ internal fun sleepDurationMs(command: String): Long? {
 internal fun isMonitorTool(t: ChatItem.Tool): Boolean =
     t.name == "Monitor" || t.name == "ScheduleWakeup" || (t.name == "Bash" && sleepDurationMs(t.input["command"].orEmpty()) != null)
 
+/** A tool that waits for a task, a monitor or a helper, in any agent: "wait", "delegate_wait", "wait_agent", "browser_wait_for". */
+private val WAIT_TOOL = Regex("""^(?:Monitor|ScheduleWakeup|TaskOutput|BashOutput|AgentOutputTool)$|(?:^|_)wait(?:_|$)""")
+/** What may stand before a wait: a time limit, a shell. */
+private val WAIT_LEAD = Regex("""^(?:timeout\s+(?:-\S+\s+)*\S+\s+)?(?:(?:ba)?sh\s+-l?c\s+["'])?\s*""")
+/** A sleep, `wait`, a loop that sleeps until something is true, the end of a process, a helper. */
+private val WAIT_COMMAND = Regex("""^(?:sleep\s+[^\s;&|]+\s*["']?$|wait(?=[\s;&|]|$)|until\b[\s\S]*\bsleep\b|while\b[^\n;]*[\n;]\s*do\s+sleep\b|tail\s[^\n;&|]*--pid\b|mtty-delegate\s+wait\b)""")
+
+/** A step that only waits: its mark is the hourglass, not the hammer. A pause before work ("sleep 2; make") is work. */
+internal fun waits(t: ChatItem.Tool): Boolean {
+    if (t.name != "Bash") return WAIT_TOOL.containsMatchIn(t.name.substringAfterLast("__"))
+    if (isTests(t) || isBuild(t)) return false
+    val command = shellParts(t.input["command"].orEmpty()).second.replace(WAIT_LEAD, "")
+    return WAIT_COMMAND.containsMatchIn(command) || sleepDurationMs(command) != null
+}
+
 /** Expiry timestamp in ms of [t] when stated in its arguments, or null. */
 internal fun taskExpiryMs(t: ChatItem.Tool, now: Long, zone: ZoneId = ZoneId.systemDefault()): Long? = when (t.name) {
     "Monitor" -> t.ts?.let { ts -> t.input["timeout_ms"]?.toLongOrNull()?.takeIf { it > 0 }?.let { ts + it } }

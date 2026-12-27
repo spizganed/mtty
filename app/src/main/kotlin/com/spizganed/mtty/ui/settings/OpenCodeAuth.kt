@@ -77,35 +77,35 @@ fun OpenCodeAccounts(mttyd: Mttyd) {
         val current = target
         // Connect or sign out of one service: the sign-in sheet over this page. "Get a Key" opens the key page of the service.
         AgentSignInSheet(
-            mttyd, current != null, "opencode", current.orEmpty(), title = "Connect ${current.orEmpty()}",
+            mttyd, current != null, "opencode", current.orEmpty(), title = "Sign In: ${current.orEmpty()}",
             target = current, action = if (signOut) "logout" else "login",
             onDone = { mttyd.ocAuth.listAccounts() }, onDismiss = { target = null },
             extra = SERVICES.firstOrNull { it.name == current }?.keyPage?.takeIf { !signOut }?.let { page -> {
                 val context = androidx.compose.ui.platform.LocalContext.current
-                UiButton("Get a Key for $current", androidx.compose.ui.Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Rounded.OpenInNew) { openLink(context, page) }
+                UiButton("Get API Key", androidx.compose.ui.Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Rounded.OpenInNew) { openLink(context, page) }
             } },
         )
         val list = accounts
         val none = list != null && (list.isEmpty() || list.all { it.startsWith("No authenticated") })
-        UiGroup(header = "Connected", footer = "Free models need no account. Connect a service for its models.") {
+        UiGroup(header = "Signed In", footer = "Free models need no account. Sign in to a provider for its models.") {
             when {
-                list == null -> row { UiEnter { UiRow("Looking for services", trailing = { WorkingSpinner() }) } }
-                none -> row { UiRow("Nothing is connected yet", enabled = false) }
+                list == null -> row { UiEnter { UiRow("Loading providers", trailing = { WorkingSpinner() }) } }
+                none -> row { UiRow("Not signed in to any provider", enabled = false) }
                 else -> list.forEach { line ->
                     val cols = line.split(Regex("\\s{2,}"))
-                    row { UiRow(cols.first(), copy = false, leading = brandMark(cols.first()), detail = cols.drop(1).joinToString(" · ").ifBlank { null }, trailing = { UiButton("Sign out", destructive = true, small = true) { start(cols.first(), out = true) } }) }
+                    row { UiRow(cols.first(), copy = false, leading = brandMark(cols.first()), detail = cols.drop(1).joinToString(" · ").ifBlank { null }, trailing = { UiButton("Sign Out", destructive = true, small = true) { start(cols.first(), out = true) } }) }
                 }
             }
         }
-        UiGroup(header = "Connect") {
+        UiGroup(header = "Sign In") {
             SERVICES.forEach { sv -> row { UiRow(sv.name, leading = brandMark(sv.name), detail = sv.about, chevron = true) { start(sv.name) } } }
         }
-        UiGroup(header = "Another service", footer = "OpenCode knows about 300 services. Type the name, for example Groq or Mistral.") {
+        UiGroup(header = "Other Provider", footer = "OpenCode supports ~300 providers. Type a name, such as Groq or Mistral.") {
             row {
                 Row(Modifier.padding(horizontal = UiTokens.gap, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { UiField(other, { other = it }, Modifier.fillMaxWidth(), placeholder = { Text("Service name") }, singleLine = true) }
+                    Box(Modifier.weight(1f)) { UiField(other, { other = it }, Modifier.fillMaxWidth(), placeholder = { Text("Provider name") }, singleLine = true) }
                     Spacer(Modifier.width(8.dp))
-                    UiButton("Connect", enabled = other.isNotBlank()) { start(other.trim()) }
+                    UiButton("Sign In", enabled = other.isNotBlank()) { start(other.trim()) }
                 }
             }
         }

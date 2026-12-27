@@ -43,10 +43,10 @@ class SubagentMarksTest {
         assertEquals("{\"resumedAgentId\":\"a1\"}", marked.result)
     }
 
-    @Test fun subagentMetaFormatsHarnessModelAndEffort() {
-        assertEquals("Claude Code · Sonnet 5.5 · medium", subagentMeta("claude", "claude-sonnet-5-5", "medium"))
-        assertEquals("Antigravity · flash", subagentMeta("antigravity", "flash", "default"))
-        assertEquals("Codex", subagentMeta("codex", null, null))
+    @Test fun subagentModelLineNamesModelAndEffort() {
+        assertEquals("Sonnet 5.5 · medium", subagentModelLine("claude-sonnet-5-5", "medium"))
+        assertEquals("flash", subagentModelLine("flash", "default"))
+        assertEquals("", subagentModelLine(null, null))
     }
 
     @Test fun sessionSubagentsKeepsFinishedAndOrdersWorkingFirst() {
@@ -71,5 +71,10 @@ class SubagentMarksTest {
         assertEquals(1, all.size)
         assertEquals("Sonnet 5.5", all[0].tool.model)
         assertTrue(all[0].working)
+    }
+
+    @Test fun anExpiredDelegateHasNoPage() {
+        val call = ChatItem.Tool("t", "Bash", mapOf("command" to "mtty-delegate codex \"x\""), result = "ok", subagent = true, harness = "codex", delegateId = "del-old")
+        assertEquals(true, sessionSubagents(listOf(call), emptyList()).single().gone)
     }
 }

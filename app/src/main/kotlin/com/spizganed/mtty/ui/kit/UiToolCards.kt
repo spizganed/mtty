@@ -35,24 +35,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Checklist
-import androidx.compose.material.icons.rounded.Construction
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.HourglassTop
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.NoteAdd
-import androidx.compose.material.icons.rounded.QuestionAnswer
 import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -80,7 +66,7 @@ internal fun Modifier.foldTap(label: String, onClick: () -> Unit): Modifier = co
 }
 
 /**
- * A tool call: a capsule with the icon of the tool, its name and first argument, and its state at the end (a spinner while it
+ * A tool call: a capsule with its name and first argument, and its state at the end (a hammer or an hourglass while it
  * runs, a green check when done, a red mark on an error) with a chevron. A tap opens it in place and shows what ran, what came
  * back and the facts ([ToolDetails]). A second tap closes it. The height change is animated. [flat]: a plain row of an open run.
  * The picture that it read is under it ([StepPictures]); the run shows the ones of its flat rows.
@@ -113,12 +99,11 @@ private fun ToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean,
         // Only the header row folds the capsule: the open content below takes a long press to select its text.
         Row(
             Modifier.then(if (open || flat) Modifier.fillMaxWidth() else Modifier)
-                .foldTap(if (open) "Close the tool call" else "Open the tool call") { open = !open }.heightIn(min = UiTokens.capsuleMin).padding(vertical = Space.sm),
+                .foldTap(if (open) "Hide step" else "Show step") { open = !open }.heightIn(min = UiTokens.capsuleMin).padding(vertical = Space.sm),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ToolBadge(taskIcon(item), p, !held && toolRunning(item))
             val plain = AppTheme.stepWords == StepWords.Plain
-            val title = if (plain || serviceStep(item) != null) (if (held) "Waits for you" else toolPhrase(item)) else item.name
+            val title = if (plain || serviceStep(item) != null) (if (held) "Needs you" else toolPhrase(item)) else item.name
             val collapsed = if (plain) plainDetail(item) else summary(item, null)
             // The words may be long ("Reading a_long_name.kt"): they give way before the state mark.
             // When open, the title spans the full header bar on top of the expanded tool details.
@@ -148,7 +133,7 @@ private fun ToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean,
                 }
             }
             if (!held && toolRunning(item) && (monitorOrCron || longRunning)) UiTaskClock(item, p)
-            ToolState(toolRunning(item), item.error, open, p, held)
+            ToolState(toolRunning(item), item.error, open, p, held, waits(item))
         }
         if (open) {
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(p.label.copy(alpha = 0.08f)))
@@ -159,50 +144,21 @@ private fun ToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean,
 }
 
 /**
- * The icon of a tool call (the tool kind, not its state). It moves only while the step runs ([running]): the hourglass turns over
- * and rests, every other icon breathes. The motion lives in the draw layer, so it composes nothing.
- * The terminal icon of a plain command stays still: the hammer at the end moves already (the user asked).
- */
-@Composable
-private fun ToolBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, p: UiTokens.Palette, running: Boolean = false) {
-    val turns = icon == Icons.Rounded.HourglassTop
-    val clock = if (running && icon != UiIcons.Terminal && !Motion.reduced()) rememberMarkClock(true, if (turns) 2200 else 1100) else null
-    val tint by androidx.compose.animation.animateColorAsState(if (running) p.accent else p.label, UiMotion.fade(), label = "toolBadgeTint")
-    Box(
-        Modifier.size(UiTokens.toolBadge).graphicsLayer {
-            val t = clock?.value ?: return@graphicsLayer
-            if (turns) {
-                val q = t * 4
-                rotationZ = when { q < 1 -> 0f; q < 2 -> 180f * (q - 1); q < 3 -> 180f; else -> 180f * (q - 2) }
-            } else {
-                val wave = kotlin.math.sin(t * 2f * Math.PI.toFloat())
-                val pulse = 0.5f - 0.5f * kotlin.math.cos(t * 2f * Math.PI.toFloat())
-                alpha = 0.65f + 0.35f * (1f - pulse)
-                scaleX = 0.88f + 0.24f * pulse
-                scaleY = scaleX
-                rotationZ = wave * 11f
-            }
-        }, contentAlignment = Alignment.Center,
-    ) {
-        androidx.compose.animation.Crossfade(icon, animationSpec = UiMotion.fade(), label = "toolIcon") { Icon(it, null, Modifier.size(UiTokens.toolGlyph), tint = tint) }
-    }
-}
-
-/**
- * The state of a tool call or a run, at the end of its capsule: a spinner while it runs, a green check when done, a red mark on
+ * The state of a tool call or a run, at the end of its capsule: a hammer while it runs, an hourglass while it only waits ([waits]), a green check when done, a red mark on
  * an error (the color rule), then a chevron that turns when it is [open]. The state changes cross-fade.
  */
 @Composable
-private fun ToolState(running: Boolean, error: Boolean, open: Boolean, p: UiTokens.Palette, held: Boolean = false) {
+private fun ToolState(running: Boolean, error: Boolean, open: Boolean, p: UiTokens.Palette, held: Boolean = false, waiting: Boolean = false) {
     val red = MaterialTheme.colorScheme.error
     val spec = UiMotion.fade<Float>()
     var wasRunning by remember { mutableStateOf(running) }
     if (running) wasRunning = true
-    androidx.compose.animation.Crossfade(when { held -> 3; running -> 0; error -> 2; else -> 1 }, animationSpec = spec, label = "toolState") { st ->
+    androidx.compose.animation.Crossfade(when { held -> 3; running -> if (waiting) 4 else 0; error -> 2; else -> 1 }, animationSpec = spec, label = "toolState") { st ->
         when (st) {
             0 -> ToolHammerMark(UiTokens.toolIcon)
             1 -> AnimatedCheckMark(UiTokens.toolIcon, p.green, animate = wasRunning)
-            3 -> Icon(UiIcons.Ask, "Waits for you", Modifier.size(UiTokens.toolIcon), tint = p.accent)
+            4 -> HourglassMark(UiTokens.toolIcon)
+            3 -> Icon(UiIcons.Ask, "Needs you", Modifier.size(UiTokens.toolIcon), tint = p.accent)
             else -> AnimatedErrorXMark(UiTokens.toolIcon, red, animate = wasRunning)
         }
     }
@@ -232,7 +188,7 @@ private fun ToolDetails(item: ChatItem.Tool, p: UiTokens.Palette) {
     Column(Modifier.fillMaxWidth().padding(bottom = Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         parts.about?.let { Text(it, style = UiTokens.footnote, color = p.secondary) }
         Column(Modifier.fillMaxWidth().clip(Corners.medium).background(p.content.copy(alpha = UiTokens.INSET))) {
-            parts.asked?.let { ToolText((if (item.name == "Bash") "$ " else "") + it, it, "Copy what ran", mono, p.label) }
+            parts.asked?.let { ToolText((if (item.name == "Bash") "$ " else "") + it, it, "Copy input", mono, p.label) }
             parts.long.forEach { (k, v) -> ToolText("$k: ${v.take(TOOL_TEXT_MAX)}", v, "Copy $k", mono, p.label) }
             // The answer to an edit says only that it worked: the diff below tells more. A picture is under the step.
             if (!(edit != null || pictureOf(item) != null) || item.error || result == null) {
@@ -265,13 +221,13 @@ private fun ToolOutput(text: String, tail: Boolean, style: androidx.compose.ui.t
     val shown = if (cut && !all) (if (tail) lines.takeLast(TOOL_LINES) else lines.take(TOOL_LINES)).joinToString("\n") else text
     val more: @Composable () -> Unit = {
         if (cut) Text(
-            if (all) "Show less" else "Show all ${lines.size} lines",
+            if (all) "Show Less" else "Show All ${lines.size} Lines",
             Modifier.fillMaxWidth().foldTap(if (all) "Show less" else "Show all lines") { all = !all }.padding(horizontal = Space.md, vertical = Space.md),
             style = UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.accentText,
         )
     }
     if (tail) more()
-    ToolText(if (tail) shown.takeLast(TOOL_ALL_MAX) else shown.take(TOOL_ALL_MAX), text, "Copy the output", style, color)
+    ToolText(if (tail) shown.takeLast(TOOL_ALL_MAX) else shown.take(TOOL_ALL_MAX), text, "Copy output", style, color)
     if (!tail) more()
 }
 
@@ -326,7 +282,7 @@ internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette, sessi
     val shape = RoundedCornerShape(UiTokens.fieldRadius)
     Column(Modifier.fillMaxWidth().clip(shape).background(p.group).border(UiTokens.sheetBorderWidth, p.edge, shape).animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse())) {
         Row(
-            Modifier.fillMaxWidth().foldTap(if (open) "Hide the changes" else "Show the changes") { open = !open }
+            Modifier.fillMaxWidth().foldTap(if (open) "Hide changes" else "Show changes") { open = !open }
                 .heightIn(min = UiTokens.rowHeight).padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
         ) {
@@ -337,7 +293,7 @@ internal fun UiTurnChanges(changes: List<FileChange>, p: UiTokens.Palette, sessi
         if (open) changes.take(if (all) changes.size else TURN_FILES).forEach { c ->
             var diff by remember(c.path) { mutableStateOf(changes.size == 1) }
             if (changes.size > 1) Row(
-                Modifier.fillMaxWidth().foldTap(if (diff) "Hide the change" else "Show the change") { diff = !diff }
+                Modifier.fillMaxWidth().foldTap(if (diff) "Hide change" else "Show change") { diff = !diff }
                     .heightIn(min = UiTokens.rowHeight).padding(horizontal = UiTokens.margin),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
             ) {
@@ -377,24 +333,6 @@ private fun ChangeCount(added: Int, removed: Int, p: UiTokens.Palette, cut: Bool
 
 /** Ours: the widest the title of a run gets when more words follow it. */
 private val RUN_TITLE_MAX = 200.dp
-
-/** The icon of a tool by its name (tools.js maps every agent to the Claude Code names). */
-internal fun toolIcon(name: String) = when (name) {
-    "Bash", "BashOutput", "KillShell", "KillBash" -> UiIcons.Terminal
-    "Read" -> Icons.Rounded.Description
-    "Edit", "MultiEdit", "NotebookEdit" -> UiIcons.Pen
-    "Write" -> Icons.Rounded.NoteAdd
-    "Grep", "Glob", "ToolSearch" -> Icons.Rounded.Search
-    "WebFetch", "WebSearch" -> Icons.Rounded.Language
-    "Task", "Agent" -> UiIcons.Helper
-    "SendMessage" -> UiIcons.Chat
-    "AskUserQuestion" -> Icons.Rounded.QuestionAnswer
-    "TodoWrite", "EnterPlanMode", "ExitPlanMode" -> Icons.Rounded.Checklist
-    "Monitor" -> Icons.Rounded.Sensors
-    "CronCreate", "CronDelete", "CronList" -> UiIcons.Clock
-    "Skill" -> Icons.Rounded.AutoAwesome
-    else -> if (name.startsWith("mcp__")) Icons.Rounded.Extension else UiIcons.Tools
-}
 
 /** The input fields that the diff of an edit card replaces. */
 private val EDIT_FIELDS = setOf("old_string", "new_string", "content", "edits")
@@ -500,9 +438,9 @@ internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette, held: Boolean =
 
 @Composable
 private fun ToolRun(run: List<ChatItem>, tools: List<ChatItem.Tool>, p: UiTokens.Palette, held: Boolean) {
-    var open by remember(run.first().key) { mutableStateOf(false) }
+    var open by androidx.compose.runtime.saveable.rememberSaveable(run.first().key) { mutableStateOf(false) }
     val plain = AppTheme.stepWords == StepWords.Plain
-    val (title, more) = remember(run, plain, held) { if (plain) (if (held) "Waits for you" to runPhrase(tools.filter { it.result != null }.ifEmpty { tools }).first else runPhrase(tools)) else (if (tools.size == 1) "1 step" else "${tools.size} steps") to runNames(tools) }
+    val (title, more) = remember(run, plain, held) { if (plain) (if (held) "Needs you" to runPhrase(tools.filter { it.result != null }.ifEmpty { tools }).first else runPhrase(tools)) else (if (tools.size == 1) "1 step" else "${tools.size} steps") to runNames(tools) }
     // It opens with the settle spring and closes faster, with no overshoot.
     // Open, the steps are plain rows on the one card of the run.
     Column(
@@ -511,13 +449,12 @@ private fun ToolRun(run: List<ChatItem>, tools: List<ChatItem.Tool>, p: UiTokens
     ) {
         Row(
             Modifier.then(if (open) Modifier.fillMaxWidth() else Modifier)
-                .foldTap(if (open) "Close the tool calls" else "Open the tool calls") { open = !open }.heightIn(min = UiTokens.capsuleMin).padding(vertical = Space.sm),
+                .foldTap(if (open) "Hide steps" else "Show steps") { open = !open }.heightIn(min = UiTokens.capsuleMin).padding(vertical = Space.sm),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ToolBadge(runIcon(tools), p, !held && tools.any(::toolRunning))
             UiSwapText(title, UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), p.label, if (open && more.isEmpty()) Modifier.weight(1f) else if (more.isEmpty()) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = RUN_TITLE_MAX))
             if (more.isNotEmpty()) Text(more, if (open) Modifier.weight(1f) else Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            ToolState(tools.any(::toolRunning), tools.any { it.error }, open, p, held)
+            ToolState(tools.any(::toolRunning), tools.any { it.error }, open, p, held, tools.lastOrNull(::toolRunning)?.let(::waits) == true)
         }
         if (open) run.forEach { item ->
             when (item) {
@@ -602,16 +539,6 @@ internal fun taskTitle(t: ChatItem.Tool) = when (t.name) {
     else -> t.name
 }
 
-internal fun taskIcon(t: ChatItem.Tool) = when {
-    serviceStep(t) != null -> if (serviceStep(t)?.second == "tailscale") UiIcons.Tunnel else UiIcons.Servers
-    isBuild(t) -> Icons.Rounded.Construction
-    isMonitorTool(t) -> Icons.Rounded.HourglassTop // it waits
-    else -> toolIcon(t.name)
-}
-
-/** The icon of a run of steps: the step that its words name first ([runPhrase]). */
-internal fun runIcon(tools: List<ChatItem.Tool>) = taskIcon(leadStep(tools))
-
 /** The look of what runs now, under the title bar at the start ([RunningPill], [ScreenPill]): a mark that moves, then words. */
 @Composable
 internal fun TopPill(action: String, onClick: () -> Unit, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
@@ -641,7 +568,7 @@ internal fun RunningPill(tasks: List<ChatItem.Tool>, onClick: () -> Unit, modifi
     ) {
         val first = shown.firstOrNull() ?: return@AnimatedVisibility
         val now by rememberNow(true)
-        TopPill("Show what runs", onClick) {
+        TopPill("Running tasks", onClick) {
             val end = if (shown.size == 1 && first.name != "CronCreate") taskExpiryMs(first, now * 1000) else null
             val from = first.ts
             if (end != null && from != null && end > from) androidx.compose.material3.CircularProgressIndicator(
@@ -656,8 +583,8 @@ internal fun RunningPill(tasks: List<ChatItem.Tool>, onClick: () -> Unit, modifi
 }
 
 /**
- * The background tasks, in a sheet, each on its own card. Each one: its icon badge, name, what it is, its timer ([taskClock]), a
- * spinner and a chevron, and the command (a shell without the leading `cd`, a monitor) or the prompt (a scheduled job) in an
+ * The background tasks, in a sheet, each on its own card. Each one: its name, what it is, its timer ([taskClock]), a
+ * mark that moves and a chevron, and the command (a shell without the leading `cd`, a monitor) or the prompt (a scheduled job) in an
  * inset box. A tap opens the whole text and the facts.
  * The note of Claude Code ("Command running in background with ID ...") does not show: the output file is the part of it that helps.
  */
@@ -667,7 +594,7 @@ internal fun UiShells(shells: List<ChatItem.Tool>) {
     val mono = UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
     val now by rememberNow(shells.isNotEmpty())
     Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
-        if (shells.isEmpty()) UiNote("No task runs in the background.")
+        if (shells.isEmpty()) UiNote("No background tasks.")
         else UiGroup(separate = true) {
             shells.forEach { t ->
                 row {
@@ -685,13 +612,12 @@ internal fun UiShells(shells: List<ChatItem.Tool>) {
                         else -> "Tool · running"
                     }
                     Column(
-                        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Show less" else "Show the whole text") { open = !open }
+                        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Show less" else "Show all") { open = !open }
                             .animateContentSize(UiMotion.drawerClose()).padding(UiTokens.margin),
                         verticalArrangement = Arrangement.spacedBy(Space.sm),
                     ) {
-                        // The head keeps one shape open or closed: the badge, two lines of title, the kind, the timer and the state.
+                        // The head keeps one shape open or closed: two lines of title, the kind, the timer and the state.
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
-                            ToolBadge(taskIcon(t), p, running = true)
                             Column(Modifier.weight(1f)) {
                                 Text(taskTitle(t), style = UiTokens.body.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(what, style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -708,7 +634,7 @@ internal fun UiShells(shells: List<ChatItem.Tool>) {
                                     color = if (timed) p.accent else p.secondary, maxLines = 1,
                                 )
                             }
-                            ToolState(running = true, error = false, open = open, p = p)
+                            ToolState(running = true, error = false, open = open, p = p, waiting = waits(t))
                         }
                         // Every text is in the same inset box; open, each one is selectable and wraps in its box.
                         if (command.isNotBlank()) {
@@ -797,7 +723,6 @@ internal fun UiPlanCard(steps: List<PlanStep>, p: UiTokens.Palette) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Rounded.Checklist, null, Modifier.size(18.dp), tint = p.secondary)
             Text("Plan", style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
             Text("$done of ${steps.size} done", style = UiTokens.footnote, color = p.secondary)
         }

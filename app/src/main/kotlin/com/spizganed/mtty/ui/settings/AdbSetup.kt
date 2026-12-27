@@ -99,7 +99,7 @@ class AdbSetup(private val app: App) {
         pairPort = null; connectPort = null
         // The code goes into a notification: with notifications off there is no place to type it.
         if (!app.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
-            step.value = Step.Failed("Notifications are off for mtty, and you type the code into one. Turn them on, then tap Start.")
+            step.value = Step.Failed("Notifications are off for mtty. Turn them on to enter the pairing code, then tap Start.")
             openSystemPage(context, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName))
             return
         }
@@ -197,8 +197,7 @@ internal fun AdbSettings() {
     ResumeCheck { devOn = adb.developerOptions() }
     fun open(action: String) = Logs.tryLog("adb", "open $action") { context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     val working = step == AdbSetup.Step.Waiting || step == AdbSetup.Step.Code || step == AdbSetup.Step.Pairing || step == AdbSetup.Step.Connecting
-    UiGroup(footer = "ADB lets agents install, test and read logs of Android apps on this phone, with no PC and no cable (pp of agentADB). " +
-        "It uses port 5555 on the phone itself: no Wi-Fi needed after the setup. Only a restart of the phone stops it.") {
+    UiGroup(footer = "ADB lets agents install, test and read logs of apps on this phone, with no PC or cable. Uses local port 5555 until the phone restarts.") {
         row {
             UiRow("ADB", value = when (connected) { true -> "Connected"; false -> "Not connected"; null -> "Checking" },
                 trailing = if (connected == true) ({ InstalledMark() }) else null)
@@ -222,9 +221,9 @@ internal fun AdbSettings() {
         AdbSetup.Step.Done -> "Done. ADB stays on until the phone restarts."
         is AdbSetup.Step.Failed -> s.why
     }
-    UiGroup(header = "Set Up", footer = "After a restart of the phone, turn on Wireless debugging again. pp then connects by itself.") {
+    UiGroup(header = "Set Up", footer = "After a restart, turn on Wireless debugging again. ADB reconnects automatically.") {
         row {
-            UiRow(if (connected == true) "Pair Again" else "Pair and Connect", detail = detail, icon = androidx.compose.material.icons.Icons.Rounded.Link,
+            UiRow(if (connected == true) "Pair Again" else "Pair", detail = detail, icon = androidx.compose.material.icons.Icons.Rounded.Link,
                 trailing = {
                     when {
                         working -> { UiSpinner(); Spacer(Modifier.width(Space.sm)); UiButton("Cancel", icon = UiIcons.Close, small = true) { adb.cancel() } }

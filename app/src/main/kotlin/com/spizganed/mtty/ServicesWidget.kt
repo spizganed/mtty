@@ -59,7 +59,7 @@ class ServicesWidget : AppWidgetProvider() {
                 activeOrder(app.mttyd.sessions.value, unread).map { it to chatStatus(it, it.name in unread) }.filter { it.second != ChatStatus.Idle }.take(CHATS).forEach { (s, status) ->
                     items.addItem(s.name.hashCode().toLong(), line(context, "${statusWords(s, status)} · ${chatName(s, s.name)}", if (status == ChatStatus.NeedsYou) R.color.widget_accent else R.color.widget_text, "chat", s.name))
                 }
-                items.addItem(0L, line(context, "New chat", R.color.widget_text, "new", ""))
+                items.addItem(0L, line(context, "New Chat", R.color.widget_text, "new", ""))
                 list.forEach { s -> items.addItem(s.id.hashCode().toLong(), row(context, s, services.state(s.id))) }
                 views.setRemoteAdapter(R.id.widget_list, items.build())
             } else {

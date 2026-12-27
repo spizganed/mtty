@@ -144,10 +144,10 @@ func (h *Hub) sendToDelegate(session, id, text string) error {
 	root := h.delegatesRoot()
 	home, m := dlgFind(root, session, id)
 	if m == nil {
-		return errors.New("This helper is gone")
+		return errors.New("This subagent is gone")
 	}
 	if truthyVal(m["done"]) {
-		return errors.New("This helper has ended")
+		return errors.New("This subagent has ended")
 	}
 	line, err := json.Marshal(text)
 	if err != nil {
@@ -388,7 +388,7 @@ func (h *Hub) startBackgroundDelegate(ctx context.Context, session string, args 
 	marker, _, _ = strings.Cut(first, "]")
 	rest, ok := strings.CutPrefix(marker, "[mtty-delegate:")
 	if err != nil || !ok {
-		for _, text := range []string{errOut.String(), out.String(), "The helper did not start"} {
+		for _, text := range []string{errOut.String(), out.String(), "The subagent did not start"} {
 			if text = strings.TrimSpace(text); text != "" {
 				return "", "", errors.New(text)
 			}

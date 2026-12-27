@@ -159,7 +159,7 @@ class MttyDocumentsProvider : DocumentsProvider() {
             add("linux", "mtty Linux", "The whole Linux system", "linux:/")
             add("home", "mtty Home", "Home folder of the Linux system", "linux:/root")
         }
-        add("logs", "mtty output", "Logs of the app", "logs:/")
+        add("logs", "mtty Logs", "Logs of the app", "logs:/")
         return c
     }
 

@@ -2,7 +2,11 @@ package com.spizganed.mtty
 
 import com.spizganed.mtty.platform.tidySpeech
 import com.spizganed.mtty.platform.turnWaitMs
+import com.spizganed.mtty.daemon.ChatItem
+import com.spizganed.mtty.ui.kit.Helpers
+import com.spizganed.mtty.ui.kit.helperEnd
 import com.spizganed.mtty.ui.kit.helperNote
+import com.spizganed.mtty.ui.kit.sessionSubagents
 import com.spizganed.mtty.ui.kit.withoutVoiceNote
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -54,8 +58,17 @@ class VoiceTurnsTest {
 
     @Test fun theNoteOfAHelperIsAQuietLine() {
         val n = helperNote("1", "[Automated event from mtty-delegate — not user input]\n[mtty-delegate del-my3nmr25-744a04 opencode 'Say hi'] finished: ok after 4s\n\nHi!", 5)!!
-        assertEquals("OpenCode helper “Say hi” is done after 4s", n.text)
+        assertEquals("OpenCode subagent “Say hi” finished in 4s", n.text)
         assertEquals("completed", n.status)
+        // Its card: the same facts, with no tool call and no run left to open.
+        val end = helperEnd(n, Helpers("claude", emptyList()))!!
+        assertEquals(listOf("opencode", "Say hi", "Done", "4s", null), listOf(end.harness, end.title, end.word, end.took, end.open))
+        val own = ChatItem.Notice("2", "Agent \"Look around\" finished", task = true, status = "completed", tool = "t1")
+        assertEquals(listOf("claude", "Look around", "Done"), helperEnd(own, Helpers("claude", emptyList()))!!.let { listOf(it.harness, it.title, it.word) })
+        val call = ChatItem.Tool("t1", "Agent", mapOf("description" to "Look around"), result = "", subagent = true, ts = 1_000)
+        val live = helperEnd(own.copy(ts = 66_000), Helpers("claude", sessionSubagents(listOf(call), emptyList(), "claude")))!!
+        assertEquals(listOf("t1", "1 min 5 s"), listOf(live.open?.id, live.took))
+        assertNull(helperEnd(ChatItem.Notice("3", "Background command \"make\" completed", task = true, status = "completed", tool = "b1"), Helpers("claude", emptyList())))
         assertNull(helperNote("1", "what does [mtty-delegate x y 'z'] finished: ok mean", null))
     }
 

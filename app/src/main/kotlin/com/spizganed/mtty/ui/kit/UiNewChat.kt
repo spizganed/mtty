@@ -279,7 +279,7 @@ internal fun newChat(
         val folderLabel = when (cwd) {
             "/" -> "Linux System"
             "/sdcard" -> "Phone Storage"
-            "/root" -> "Home folder"
+            "/root" -> "Home Folder"
             else -> folderName(cwd) ?: "Folder"
         }
         val folderIcon = when (cwd) {
@@ -318,8 +318,8 @@ internal fun newChat(
                 Text(greeting, style = UiTokens.title2, color = p.label, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 // Nothing can start without an agent: say it, with the one thing to do.
                 if (noAgent) {
-                    Text("Install an agent first. It does the work.", Modifier.padding(top = Space.sm, bottom = UiTokens.margin), style = UiTokens.subhead, color = p.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    nav?.settings?.let { go -> UiButton("Pick an Agent", icon = UiIcons.Helper, prominent = true) { go("Agents") } }
+                    Text("Install an agent to start.", Modifier.padding(top = Space.sm, bottom = UiTokens.margin), style = UiTokens.subhead, color = p.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    nav?.settings?.let { go -> UiButton("Install Agent", icon = UiIcons.Helper, prominent = true) { go("Agents") } }
                 }
             }
             }
@@ -346,7 +346,7 @@ internal fun newChat(
             val shortList = !allFolders && projects.size > FOLDERS_SHORT + 1
             val pickedProject = projects.firstOrNull { pr -> !other && (pr.path == project || pr.repos.any { it.path == project }) }
             val listed = if (shortList) (projects.take(FOLDERS_SHORT) + listOfNotNull(pickedProject)).distinct() else projects
-            UiGroup(header = "Folder", footer = "Hold a folder to move it to the trash, or to take a saved folder off the list.") {
+            UiGroup(header = "Folder", footer = "Hold a folder to remove or trash it.") {
                 listed.forEach { pr ->
                     row {
                         val repo = pr.repos.firstOrNull { !other && it.path == project }
@@ -369,7 +369,7 @@ internal fun newChat(
                     }
                 }
                 if (projects.size > FOLDERS_SHORT + 1) row {
-                    UiActionRow(if (allFolders) "Show Fewer" else "Show All ${projects.size} Folders", icon = if (allFolders) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore) { allFolders = !allFolders }
+                    UiActionRow(if (allFolders) "Show Less" else "Show All ${projects.size} Folders", icon = if (allFolders) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore) { allFolders = !allFolders }
                 }
                 row { PickRow("Phone Storage", null, !other && project == "/sdcard", null, icon = Icons.Rounded.PhoneAndroid) { project = "/sdcard"; other = false; sheet = null } }
                 row { PickRow("Linux System", null, !other && project == "/", null, icon = UiIcons.Terminal) { project = "/"; other = false; sheet = null } }
@@ -378,7 +378,7 @@ internal fun newChat(
             AnimatedVisibility(other, enter = fadeIn(UiMotion.fade()) + expandVertically(UiMotion.settle()), exit = fadeOut(UiMotion.fade()) + shrinkVertically(UiMotion.settle())) {
                 Column(Modifier.padding(bottom = UiTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     UiField(otherPath, { otherPath = it }, Modifier.fillMaxWidth(), placeholder = { Text("Folder path") }, singleLine = true, isError = cwd == null)
-                    UiButton("Keep in the List", enabled = cwd != null) { mttyd.send("workspace-add", "path" to cwd); mttyd.send("projects") }
+                    UiButton("Save Folder", enabled = cwd != null) { mttyd.send("workspace-add", "path" to cwd); mttyd.send("projects") }
                 }
             }
             // The ways to get a new folder: one line of buttons, not three rows in the list.
@@ -388,7 +388,7 @@ internal fun newChat(
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 UiButton("New Project", icon = Icons.Rounded.CreateNewFolder, small = true) { creating = !creating }
-                UiButton("Get from GitHub", icon = androidx.compose.material.icons.Icons.Rounded.CloudDownload, small = true) { cloning = true }
+                UiButton("From GitHub", icon = androidx.compose.material.icons.Icons.Rounded.CloudDownload, small = true) { cloning = true }
                 UiButton("Find Projects", icon = androidx.compose.material.icons.Icons.Rounded.Search, small = true) { finding = true; mttyd.foundRepos.value = null; mttyd.send("workspace-find") }
             }
             AnimatedVisibility(creating, enter = fadeIn(UiMotion.fade()) + expandVertically(UiMotion.settle()), exit = fadeOut(UiMotion.fade()) + shrinkVertically(UiMotion.settle())) {
@@ -466,7 +466,7 @@ internal fun newChat(
                     when {
                         pr.saved -> "The folder stays where it is. Only the list forgets it."
                         busy -> "A chat runs in this folder. Close the chat first."
-                        else -> "The folder moves to ~/.local/share/mtty/trash. Nothing is deleted. You can move it back from there."
+                        else -> "Moves to ~/.local/share/mtty/trash. Nothing is deleted."
                     },
                 )
             },
@@ -864,8 +864,8 @@ private fun StartingChat(text: String, images: List<String>, harness: String, mt
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("This takes longer than usual. Your message is safe.", style = UiTokens.footnote, color = p.secondary)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    UiButton("Stop Waiting", small = true) { onStop() }
-                    UiButton("Restart the Engine", small = true) { app.scope.launch { app.userland.restartMttyd()?.let { mttyd.open(it) } } }
+                    UiButton("Stop", small = true) { onStop() }
+                    UiButton("Restart Engine", small = true) { app.scope.launch { app.userland.restartMttyd()?.let { mttyd.open(it) } } }
                     nav?.settings?.let { go -> UiButton("Check mtty", small = true) { go("SelfCheck") } }
                 }
             }

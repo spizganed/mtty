@@ -96,10 +96,10 @@ private fun FindBar(term: Term) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f).heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-            if (query.isEmpty()) Text("Search the terminal", style = UiTokens.body, color = p.secondary)
+            if (query.isEmpty()) Text("Search terminal", style = UiTokens.body, color = p.secondary)
             BasicTextField(
                 query, { query = it },
-                Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Search the terminal" },
+                Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Search terminal" },
                 singleLine = true,
                 textStyle = UiTokens.body.copy(color = p.label),
                 cursorBrush = SolidColor(p.accent),
@@ -114,8 +114,8 @@ private fun FindBar(term: Term) {
             style = UiTokens.caption1, color = if (count == 0) cs.error else p.secondary,
         )
         val moveAlpha by androidx.compose.animation.core.animateFloatAsState(if (count > 1) 1f else 0.4f, UiMotion.fade(), label = "findMove")
-        UiIconButton(Icons.Rounded.KeyboardArrowUp, "Older match", { if (count > 1) step(false) }, Modifier.alpha(moveAlpha))
-        UiIconButton(Icons.Rounded.KeyboardArrowDown, "Newer match", { if (count > 1) step(true) }, Modifier.alpha(moveAlpha))
+        UiIconButton(Icons.Rounded.KeyboardArrowUp, "Previous match", { if (count > 1) step(false) }, Modifier.alpha(moveAlpha))
+        UiIconButton(Icons.Rounded.KeyboardArrowDown, "Next match", { if (count > 1) step(true) }, Modifier.alpha(moveAlpha))
         UiIconButton(UiIcons.Close, "Close search", ::close)
     }
 }

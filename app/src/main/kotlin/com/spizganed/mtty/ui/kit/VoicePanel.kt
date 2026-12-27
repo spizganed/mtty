@@ -83,10 +83,11 @@ internal fun VoicePanel(voice: VoiceMode) {
     Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
         // What the user says now, where the sent message will be.
         UiReveal(words.isNotBlank()) {
+            val rising = rememberRisingText()
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                 Text(
-                    words, Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(UiTokens.groupRadius)).background(p.bubble).padding(horizontal = UiTokens.margin, vertical = 10.dp),
-                    style = UiTokens.subhead, color = p.label.copy(alpha = if (state == VoiceState.HEARING) UiTokens.LIVE_WORDS else 1f),
+                    words, Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(UiTokens.groupRadius)).background(p.bubble).padding(horizontal = UiTokens.margin, vertical = 10.dp).risingText(rising),
+                    style = UiTokens.subhead, color = p.label.copy(alpha = if (state == VoiceState.HEARING) UiTokens.LIVE_WORDS else 1f), onTextLayout = { rising?.laidOut(it) },
                 )
             }
         }
@@ -131,7 +132,7 @@ internal fun VoiceCard(
             UiIconButton(if (micOff) UiIcons.MicOff else UiIcons.Mic, if (micOff) "Unmute" else "Mute", onMic, tint = if (micOff) p.accentText else p.secondary)
             UiIconButton(volumeIcon(volume), "Volume", { slider = !slider }, tint = if (slider || volume == 0) p.accentText else p.secondary)
             Box(
-                Modifier.padding(start = Space.xs).pressScale().size(UiTokens.composerButton).uiButtonSurface(Corners.pill, accent = true, tint = red).clickable(role = Role.Button, onClick = onEnd).semantics { contentDescription = "End voice mode" },
+                Modifier.padding(start = Space.xs).pressScale().size(UiTokens.composerButton).uiButtonSurface(Corners.pill, accent = true, tint = red).clickable(role = Role.Button, onClick = onEnd).semantics { contentDescription = "End" },
                 contentAlignment = Alignment.Center,
             ) { Icon(UiIcons.Close, null, Modifier.size(UiTokens.rowIcon), tint = red) }
         }
@@ -145,9 +146,9 @@ private fun VoiceUpdate() {
     val app = LocalContext.current.applicationContext as App
     val next = SpeechModel.voiceUpdate.collectAsState().value
     val part = SpeechModel.voiceUpdating.collectAsState().value
-    if (part != null) Text("Updating the voice ${(part * 100).toInt()} %", Modifier.padding(top = Space.xs), style = UiTokens.caption1, color = p.accentText)
+    if (part != null) Text("Updating voice ${(part * 100).toInt()}%", Modifier.padding(top = Space.xs), style = UiTokens.caption1, color = p.accentText)
     else if (next != null) Text(
-        "Update the voice",
+        "Update Voice",
         Modifier.padding(top = Space.sm).clip(Corners.pill).background(p.control).clickable(role = Role.Button) { SpeechModel.updateVoice(app) }.padding(horizontal = Space.md, vertical = Space.xs),
         style = UiTokens.caption1, color = p.accentText,
     )
@@ -188,14 +189,14 @@ internal fun UiVolume(volume: Int, onChange: (Int) -> Unit, modifier: Modifier =
                 drawLine(p.label.copy(alpha = 0.4f), Offset(x, size.height - h * 1.8f), Offset(x, size.height - h * 0.8f), 2.dp.toPx(), StrokeCap.Round)
             }
             .semantics {
-                contentDescription = "Volume of the voice"
+                contentDescription = "Volume"
                 progressBarRangeInfo = ProgressBarRangeInfo(volume.toFloat(), 0f..100f)
                 setProgress { set(it.roundToInt().coerceIn(0, 100)); true }
             },
     ) {
         Box(
             Modifier.align(Alignment.CenterStart).size(UiTokens.hit).clip(Corners.pill)
-                .then(if (onMute != null) Modifier.clickable(role = Role.Button, onClickLabel = if (volume == 0) "Turn the voice on" else "Turn the voice off", onClick = onMute) else Modifier),
+                .then(if (onMute != null) Modifier.clickable(role = Role.Button, onClickLabel = if (volume == 0) "Voice on" else "Voice off", onClick = onMute) else Modifier),
             contentAlignment = Alignment.Center,
         ) { Icon(volumeIcon(volume), null, Modifier.size(UiTokens.rowIcon), tint = p.label) }
         Text("$volume", Modifier.align(Alignment.CenterEnd).padding(end = UiTokens.margin), style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
@@ -211,10 +212,10 @@ private fun ModelAsk(voice: VoiceMode) {
     val now = model
     Text("Voice needs a speech model", style = UiTokens.headline, color = p.label)
     Text(
-        if (now is SpeechModel.State.Failed) now.why else "${SpeechModel.megabytes} MB, once. It understands English and works on the phone: your voice is not sent anywhere.",
+        if (now is SpeechModel.State.Failed) now.why else "${SpeechModel.megabytes} MB, once. English. Your voice stays on this phone.",
         style = UiTokens.footnote, color = if (now is SpeechModel.State.Failed) MaterialTheme.colorScheme.error else p.secondary, textAlign = TextAlign.Center,
     )
-    if (now is SpeechModel.State.Loading) { UiBar(now.part, color = p.accent); Text("${(now.part * 100).toInt()} %", style = UiTokens.footnote, color = p.secondary) }
+    if (now is SpeechModel.State.Loading) { UiBar(now.part, color = p.accent); Text("${(now.part * 100).toInt()}%", style = UiTokens.footnote, color = p.secondary) }
     Row(horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
         UiButton("Not Now") { voice.stop() }
         if (now !is SpeechModel.State.Loading) UiButton(if (now is SpeechModel.State.Failed) "Try Again" else "Download", prominent = true) { SpeechModel.download(app) }

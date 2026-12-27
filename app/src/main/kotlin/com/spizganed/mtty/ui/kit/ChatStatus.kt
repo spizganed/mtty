@@ -73,8 +73,8 @@ fun chatStatus(s: Session, unread: Boolean): ChatStatus = when {
 /** The words of a status. An idle chat has none: it shows its time. */
 fun statusWords(s: Session, status: ChatStatus): String? = when (status) {
     ChatStatus.NeedsYou -> if (s.prompt != null) "Needs you" else if (s.login != null) "Sign in" else "Paused"
-    ChatStatus.Working -> if (s.busy) "Working" else if (s.helpers == 1) "1 helper works" else "${s.helpers} helpers work"
-    ChatStatus.Failed -> "Stopped with an error"
+    ChatStatus.Working -> if (s.busy) "Working" else if (s.helpers == 1) "1 subagent working" else "${s.helpers} subagents working"
+    ChatStatus.Failed -> "Failed"
     ChatStatus.Done -> "Done"
     ChatStatus.Limit -> "At the limit"
     ChatStatus.Idle -> null
@@ -176,7 +176,7 @@ internal fun OpenChatCard(
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                 if (pinned) Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(UiTokens.detailIcon), tint = p.secondary)
-                Text(s.title.ifBlank { if (shell) s.name else "New chat" }, style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = if (current) p.accentText else p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(s.title.ifBlank { if (shell) s.name else "New Chat" }, style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = if (current) p.accentText else p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val strong = status != ChatStatus.Idle

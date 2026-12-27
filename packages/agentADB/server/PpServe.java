@@ -198,7 +198,10 @@ public class PpServe {
         Integer known = UIDS.get(pkg);
         if (known != null) return known;
         Object pm = service("package", "android.content.pm.IPackageManager");
-        int u = (int) pm.getClass().getMethod("getPackageUid", String.class, long.class, int.class).invoke(pm, pkg, 0L, 0);
+        // Android 13 made the flags a long.
+        int u = (int) (SDK >= 33
+                ? pm.getClass().getMethod("getPackageUid", String.class, long.class, int.class).invoke(pm, pkg, 0L, 0)
+                : pm.getClass().getMethod("getPackageUid", String.class, int.class, int.class).invoke(pm, pkg, 0, 0));
         UIDS.put(pkg, u);
         return u;
     }

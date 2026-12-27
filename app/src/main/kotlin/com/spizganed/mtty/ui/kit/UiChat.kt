@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -262,11 +263,11 @@ internal fun UiChat(
     Box(Modifier.fillMaxSize().background(p.content).imePadding()) {
         // The helpers of this chat: native subagents and the agents of mtty-delegate.
         val delegates by mttyd.delegates.collectAsState()
-        val subagents = remember(done, delegates) { sessionSubagents(done, delegates) }
+        val subagents = remember(done, delegates, session?.window) { sessionSubagents(done, delegates, session?.window) }
         val helpers = remember(subagents, session?.window) { Helpers(session?.window, subagents) }
         val workingSubagents = remember(subagents) { subagents.count { it.working } }
         var subagentsOpen by remember(name) { mutableStateOf(false) }
-        val openHelpers = { if (subagents.size == 1) subagentOpen = subagents.first().tool else subagentsOpen = true }
+        val openHelpers = { if (subagents.size == 1 && !subagents.first().gone) subagentOpen = subagents.first().tool else subagentsOpen = true }
         // One bar and one composer for every chat: a switch slides only the list. Streaming tokens only recompose ChatListSlot.
         ChatListSlot(
             mttyd = mttyd, state = state, name = name, attached = attached,
@@ -275,22 +276,12 @@ internal fun UiChat(
             workingSubagents = workingSubagents, subagentsNotEmpty = subagents.isNotEmpty(),
             onOpenSubagents = openHelpers, helpers = helpers, textActions = textActions,
             reducedMotion = reducedMotion, fresh = { lastFresh[0]?.body?.invoke(topBar, bottomBar) },
-            modifier = Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m },
+            haze = haze,
         )
         // Scrolled up: a button above the composer goes back to the newest message and pins the chat again.
         val canScrollForward by remember(list) { androidx.compose.runtime.derivedStateOf { list.canScrollForward } }
-        AnimatedVisibility(
-            !pinned && canScrollForward, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomBar + 8.dp),
-            enter = fadeIn(UiMotion.fade()) + androidx.compose.animation.scaleIn(UiMotion.settle(), 0.6f),
-            exit = fadeOut(UiMotion.fade()) + androidx.compose.animation.scaleOut(UiMotion.fade(), 0.6f),
-        ) {
-            UiIconButton(Icons.Rounded.ArrowDownward, "Back to the newest message", { pinned = true; scrollScope.launch { list.animateScrollToItem(Int.MAX_VALUE) } })
-        }
-        // The text that scrolls away fades under the bar and the message box.
-        val topFade = remember(p.content) { Brush.verticalGradient(0f to p.content, 0.8f to p.content, 1f to p.content.copy(alpha = 0f)) }
-        val bottomFade = remember(p.content) { Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content.copy(alpha = 0.85f))) }
-        Box(Modifier.fillMaxWidth().height(topBar + UiTokens.gap).align(Alignment.TopCenter).background(topFade))
-        Box(Modifier.fillMaxWidth().height(bottomBar + UiTokens.gap).align(Alignment.BottomCenter).background(bottomFade))
+        ScrollToNewest(!pinned && canScrollForward, bottomBar) { pinned = true; scrollScope.launch { list.animateScrollToItem(Int.MAX_VALUE) } }
+        ChatEdges(topBar, bottomBar)
         // Local servers: ports of this chat and registered services that answer now. Fed settled items so streaming never re-scans.
         val localServers = rememberLocalServers(done)
         val liveServers = remember(localServers) { localServers.filter { it.running } }
@@ -339,7 +330,7 @@ internal fun UiChat(
                         UiMenuItem("Close Chat", UiIcons.Close, onClick = pick { mttyd.kill(name); onClosed() })
                     }
                 }
-                else LocalSessionNav.current?.let { nav -> UiIconButton(UiIcons.Terminal, "New terminal", { nav.newShell() }) }
+                else LocalSessionNav.current?.let { nav -> UiIconButton(UiIcons.Terminal, "New Terminal", { nav.newShell() }) }
             }
             traceEnd()
         }
@@ -355,7 +346,7 @@ internal fun UiChat(
             Box(
                 Modifier.pressScale().size(UiTokens.hit).clip(androidx.compose.foundation.shape.CircleShape).background(p.menu).border(UiTokens.sheetBorderWidth, p.edge, androidx.compose.foundation.shape.CircleShape)
                     .clickable(role = Role.Button, onClick = openHelpers)
-                    .semantics { contentDescription = if (workingSubagents > 0) "Helpers: $workingSubagents working" else "Helpers: ${subagents.size} done" },
+                    .semantics { contentDescription = if (workingSubagents > 0) "Subagents: $workingSubagents working" else "Subagents: ${subagents.size} done" },
                 contentAlignment = Alignment.Center,
             ) { StatusRing(helperStatus(first), UiTokens.hit) { SubagentMark(first.tool.harness, p.label, UiTokens.compactMark) } }
             if (subagents.size > 1) Box(Modifier.size(UiTokens.hit)) { UiCountBadge(if (workingSubagents > 0) workingSubagents else subagents.size) }
@@ -387,14 +378,14 @@ internal fun UiChat(
             UiReveal(!online) {
                 Row(Modifier.fillMaxWidth().clip(cardShape).background(p.group, cardShape).border(1.dp, cardBorder, cardShape).padding(UiTokens.margin), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
                     Icon(Icons.Rounded.CloudOff, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
-                    Text("No internet. Agents that use a cloud service wait until the phone is online again.", style = UiTokens.footnote, color = p.label)
+                    Text("No internet. Cloud agents wait until you are back online.", style = UiTokens.footnote, color = p.label)
                 }
             }
             // The last update stays drawn while the banner closes (the update is gone, or Not Now).
             var shownUpdate by remember { mutableStateOf(update) }
             if (update != null) shownUpdate = update
             UiReveal(update != null && !updateHidden) { shownUpdate?.let { update -> Column(Modifier.fillMaxWidth().clip(cardShape).background(p.group, cardShape).border(1.dp, cardBorder, cardShape).padding(UiTokens.margin), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${update.name} ${update.version} Is Ready", style = UiTokens.headline, color = p.label)
+                Text("${update.name} ${update.version} Ready", style = UiTokens.headline, color = p.label)
                 Text(
                     if (updating) "Updating. The next chat uses the new version." else "This chat runs ${update.have}. The update applies to the next chat.",
                     style = UiTokens.footnote, color = p.secondary,
@@ -518,6 +509,28 @@ internal fun UiChat(
     }
 }
 
+/** The text that scrolls away fades under the bar and what lies at the bottom. The chat and the page of a helper share it. */
+@Composable
+internal fun BoxScope.ChatEdges(topBar: androidx.compose.ui.unit.Dp, bottomBar: androidx.compose.ui.unit.Dp) {
+    val p = uiPaletteOf()
+    val topFade = remember(p.content) { Brush.verticalGradient(0f to p.content, 0.8f to p.content, 1f to p.content.copy(alpha = 0f)) }
+    val bottomFade = remember(p.content) { Brush.verticalGradient(listOf(p.content.copy(alpha = 0f), p.content.copy(alpha = 0.85f))) }
+    Box(Modifier.fillMaxWidth().height(topBar + UiTokens.gap).align(Alignment.TopCenter).background(topFade))
+    Box(Modifier.fillMaxWidth().height(bottomBar + UiTokens.gap).align(Alignment.BottomCenter).background(bottomFade))
+}
+
+/** The button back to the newest message, above what lies at the bottom. */
+@Composable
+internal fun BoxScope.ScrollToNewest(visible: Boolean, bottomBar: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+    AnimatedVisibility(
+        visible, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomBar + 8.dp),
+        enter = fadeIn(UiMotion.fade()) + androidx.compose.animation.scaleIn(UiMotion.settle(), 0.6f),
+        exit = fadeOut(UiMotion.fade()) + androidx.compose.animation.scaleOut(UiMotion.fade(), 0.6f),
+    ) {
+        UiIconButton(Icons.Rounded.ArrowDownward, "Latest", onClick)
+    }
+}
+
 /**
  * Isolated message-list slot for [UiChat]: collects live [Mttyd.chat] emissions here so streaming tokens only recompose
  * the message list, never [UiSessionTop] or [UiComposer]. Merges the live streaming tail onto [stoppedSettled].
@@ -531,7 +544,7 @@ private fun ChatListSlot(
     helpers: Helpers, textActions: ChatTextActions, reducedMotion: Boolean,
     /** The rows of the chat with no name ([NewChat.body]). */
     fresh: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
+    haze: dev.chrisbanes.haze.HazeState?,
 ) {
     val live by mttyd.chat.collectAsState()
     var kept by remember(name) { mutableStateOf(live) }
@@ -547,8 +560,9 @@ private fun ChatListSlot(
     }
     val order = sessions.map { it.name }
     val menu = LocalSideMenu.current
+    val lift = remember(haze) { if (haze != null) LiftedRow() else null }
     androidx.compose.animation.AnimatedContent(
-        state, modifier,
+        state, Modifier.fillMaxSize().let { m -> if (haze != null) m.hazeSource(haze) else m },
         transitionSpec = {
             // The page comes back from the menu with the new chat on it: one motion. A new chat turns into its chat in place.
             if (menu?.shown == true) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
@@ -569,9 +583,11 @@ private fun ChatListSlot(
                 pendingApproval = shownSession?.prompt != null,
                 workingSubagents = if (attached == shown.name) workingSubagents else 0,
                 onOpenSubagents = onOpenSubagents.takeIf { attached == shown.name && subagentsNotEmpty },
+                lift = lift, switching = { transition.isRunning },
             )
         }
     }
+    if (lift != null) Box(Modifier.fillMaxSize().drawLifted(lift))
 }
 
 /**

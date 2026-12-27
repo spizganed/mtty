@@ -101,6 +101,7 @@ internal fun UiSessionTop(
     active: Boolean = true,
     menu: @Composable () -> Unit = {},
     leading: @Composable RowScope.() -> Unit = {},
+    subMark: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val p = uiPaletteOf()
@@ -139,8 +140,9 @@ internal fun UiSessionTop(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 menu()
                 FadeText(title, "title", active, Modifier) { Text(it, style = UiTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                if (sub.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (sub.isNotEmpty() || subMark != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     ProjectIconAt(tabs.firstOrNull { it.name == current }?.path, UiTokens.detailIcon)
+                    subMark?.invoke()
                     val ink by androidx.compose.animation.animateColorAsState(subColor, UiMotion.fade(), label = "subInk")
                     FadeText(sub, "sub", active, Modifier.weight(1f, fill = false)) { Text(it, style = UiTokens.caption1, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
@@ -279,7 +281,7 @@ internal fun UiTerminalBar(
         ) {
             UiIconButton(Icons.Rounded.TextDecrease, "Smaller text", { onZoom(-1) })
             UiIconButton(Icons.Rounded.TextIncrease, "Larger text", { onZoom(1) })
-            if (onNewTab != null) UiIconButton(Icons.Rounded.Add, "New terminal", onNewTab)
+            if (onNewTab != null) UiIconButton(Icons.Rounded.Add, "New Terminal", onNewTab)
             // A bubble: the cat opens the app on this session (as in the bubble chat), before the usage ring.
             if (onOpenApp != null) UiOpenAppButton(onOpenApp)
             // A shell window has no chat and no usage: no usage button.

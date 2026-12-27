@@ -21,7 +21,7 @@ Where things are in the big files. `ARCHITECTURE.md` says how the parts connect 
 Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest lives in 8 subpackages (`ui/kit`, `ui/viewer`, `ui/desktop`, `ui/settings`, `daemon`, `userland`, `backup`, `platform`).
 
 - **Root entrypoints**:
-  - `App.kt`, `LinkService.kt`, `BubbleActivity.kt`, `NotifyReceiver.kt`: process owner, foreground service, bubble, alert buttons. `LinkService.kt` checks every 30 min if the nightly small backup is due.
+  - `App.kt`, `LinkService.kt`, `BubbleActivity.kt`, `NotifyReceiver.kt`: process owner, foreground service, bubble, alert buttons. `LinkService.kt` checks every 30 min if the nightly small backup or `PhoneBackup.tick` has work.
   - `MainActivity.kt`: `Main` (holds all screens; `Screen.Main` is the terminal screen), `Motion`, keys.
   - `MttyDocumentsProvider.kt`: the files of the app in the system Files app, and `openSystemFiles`.
   - `ShareActivity.kt`: the target of Share in other apps.
@@ -46,7 +46,7 @@ Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest live
   - `Screens.kt`: screens above Main (`Screen` enum, `ScreenFrame`, `SettingsScreen`, `AboutScreen`, settings pages).
   - `Agents.kt` (install and remove agents), `ClaudeAccounts.kt` (Claude Code accounts), `OpenCodeAuth.kt` (OpenCode accounts), `Appearance.kt` (Look), `VoiceSettings.kt` (Voice), `Guides.kt` (`AskAgentRows`), `Skills.kt` (Skills row, list and page of an agent), `McpSettings.kt` (MCP and agent settings pages), `Schedules.kt` (Settings, Chats and alerts, Scheduled chats), `UsageAll.kt` (`UsageAllPage`), `AdbSetup.kt` (always-on ADB), `PpSettings.kt` (the limits of agentADB).
   - `Services.kt`, `ServicesScreen.kt`, `LocalServers.kt` (Servers button and dialog of the chat).
-  - `BrowserSettings.kt` (mtty on your PC), `BackupScreen.kt`, `LogsScreen.kt` (logs viewer and Share Logs), `Setup.kt` (first setup: the distro install, `KeepAliveItems`), `FirstStartGuide.kt` (the 4-page setup guide, `FirstStartGuideAuto`), `SelfCheck.kt` ("Check mtty"), `OwnProviders.kt` (own OpenAI-compatible providers; `ProviderClient.kt`, `agents_providers_extra.go`).
+  - `BrowserSettings.kt` (mtty on your PC), `PhoneBackupPage.kt` (the backup page of the debug build), `BackupScreen.kt` (the older page, and `BackupJob` for both), `LogsScreen.kt` (logs viewer and Share Logs), `Setup.kt` (first setup: the distro install, `KeepAliveItems`), `FirstStartGuide.kt` (the 4-page setup guide, `FirstStartGuideAuto`), `SelfCheck.kt` ("Check mtty"), `OwnProviders.kt` (own OpenAI-compatible providers; `ProviderClient.kt`, `agents_providers_extra.go`).
   - `FormGuard.kt` (Back asks before it drops typed text).
   - `Storage.kt` (Free up space, `StorageSpace`: free space, Clean Up with Clean All, Auto Clean).
 - **`daemon/`**:
@@ -62,7 +62,9 @@ Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest live
   - `TailscaleHost.kt`: Tailscale install, daemon and `status`.
   - `Distros.kt`, `TarExtract.kt`, `Pgp.kt`, `Migration.kt` (renames earlier app folders once), `Tunnel.kt`.
 - **`backup/`**:
-  - `Backup.kt`, `CloudBackup.kt`, `SmallBackup.kt`.
+  - `PhoneBackup.kt` (the new backup, page in the debug build only): settings, the place of the file, the run, the nightly `tick`, the copies to a PC and Google Drive, the restore of every form, the packages after it.
+  - `BackupRules.kt` (what stays out and why, sign-ins by name, changed files of `/etc`), `BackupArchive.kt` (`TarWriter`, `AesZipOutput`, `AesZipInput`, `Manifest`, `BackupWalk`, the check of the finished file). Both run without Android: `PhoneBackupTest`.
+  - The older backup: `Backup.kt`, `CloudBackup.kt`, `SmallBackup.kt`.
 - **`platform/`**:
   - `ChildLimit.kt` (phantom process killer), `Crashes.kt`, `FrameRate.kt`, `Links.kt` (`openLink`, `openSystemPage`), `Logs.kt` (writes and rotates `files/logs/*.log`), `LowMemory.kt`, `NetworkState.kt` (online or not), `SerialQueue.kt`, `Owners.kt` (fastroot file owners), `Perf.kt` (redraw counts in Dev build), `PipeAudio.kt` (plays the PulseAudio pipe of the desktop and of `LinuxSound.kt`, through `Limiter`), `LinuxSound.kt` (sound of the Linux system), `Voice.kt` (`Dictation`), `VoiceMode.kt`, `VoicePrefs.kt` (what Settings, Voice sets), `VoiceLog.kt` (the log of spoken turns), `Ears.kt` (`turnWaitMs`, `VoiceGate`), `Recognizer.kt` (`Moonshine`, `SharedModel`), `Stt.kt` and `Parakeet.kt` (debug build), `SpeechModel.kt`, `ScreenSurfaces.kt` (gives a view of the chat to a hidden screen).
 

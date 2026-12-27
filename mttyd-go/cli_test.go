@@ -784,7 +784,7 @@ func TestCLIDelegateSend(t *testing.T) {
 		// The error of another chat comes first: it is not the answer.
 		other := `{"t":"error","session":"s2","error":"other"}`
 		if m.Str("id") == "del-old" {
-			return []string{other, `{"t":"error","id":"del-old","error":"This helper has ended"}`}
+			return []string{other, `{"t":"error","id":"del-old","error":"This subagent has ended"}`}
 		}
 		return []string{other, `{"t":"delegate-sent","session":"s1","id":"del-1"}`}
 	})
@@ -795,7 +795,7 @@ func TestCLIDelegateSend(t *testing.T) {
 	eq(t, "message", m.Str("t")+"|"+m.Str("session")+"|"+m.Str("id")+"|"+m.Str("text"), "delegate-send|s1|del-1|also --help the tests")
 	code, _, errOut := cli(t, "delegate", "send", "del-old", "hi")
 	eq(t, "ended", code, 1)
-	has(t, "ended", errOut, "This helper has ended")
+	has(t, "ended", errOut, "This subagent has ended")
 }
 
 func TestCLIDelegateStopEndsTheGroup(t *testing.T) {

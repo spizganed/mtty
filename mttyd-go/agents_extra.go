@@ -189,7 +189,7 @@ func (h *Hub) switchAccount(name, to string) error {
 		return nil
 	}
 	if !s.Headless {
-		return errors.New("Only a chat-only window can switch its account")
+		return errors.New("Only a chat-only chat can switch accounts")
 	}
 	if m := h.outsideMark(&s); m != nil {
 		if m.runs(h) {

@@ -207,7 +207,7 @@ internal fun UiComposer(
                     .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 12.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (draft.isEmpty()) Text(if (session?.external == true) OUTSIDE_LABEL else if (fresh != null) "Ask an agent..." else if (commands.isNotEmpty()) "Type / for commands" else "Message...", style = UiTokens.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (draft.isEmpty()) Text(if (session?.external == true) OUTSIDE_LABEL else if (fresh != null) "Ask an agent…" else if (commands.isNotEmpty()) "Type / for commands" else "Message…", style = UiTokens.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // Text that does not come from the keyboard (a picked command or helper, dictation, a message taken back): the cursor goes after it.
                 // One field for each chat: a late write of the keyboard must not land in the chat that opens next.
                 androidx.compose.runtime.key(state) {
@@ -235,7 +235,7 @@ internal fun UiComposer(
             ) {
                 ModelAgentPill(
                     harness = window, name = modelLabel.orEmpty(), effort = if (fresh != null) fresh.effort else usage?.effort,
-                    label = "Change agent, model or effort", maxWidth = Dp.Infinity, onClick = onOpenModel,
+                    label = "Model and agent", maxWidth = Dp.Infinity, onClick = onOpenModel,
                 )
             } }
             // The permission mode shield sits on the right side of the agent/model pill and opens permissions directly.
@@ -266,7 +266,7 @@ internal fun UiComposer(
                         androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED -> listen()
                         else -> askMic()
                     }
-                }.semantics { contentDescription = if (listening) "Stop listening" else "Speak a message" },
+                }.semantics { contentDescription = if (listening) "Stop listening" else "Dictate" },
                 contentAlignment = Alignment.Center,
             ) {
                 // While it listens: an accent disc behind the mic that grows with the voice.
@@ -371,7 +371,7 @@ internal fun rememberAttachPicker(mttyd: Mttyd, to: String? = null, onPending: (
                 }
                 if (!ok) {
                     pending(-1)
-                    android.widget.Toast.makeText(context, "The file could not be attached (512 MB at most).", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context, "Could not attach file (512 MB max).", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -418,14 +418,14 @@ private fun UiAttachedImage(path: String, mttyd: Mttyd, onOpen: (() -> Unit)?, o
     // The picture is asked from mttyd (rememberPic): nothing else loads a draft image, so it stayed Loading (a blank square).
     val pic = rememberPic(mttyd, path)
     Box(Modifier.padding(top = 6.dp, end = 6.dp)) {
-        Box(Modifier.size(56.dp).clip(Corners.medium).background(p.label.copy(alpha = 0.12f)).then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open the image", onClick = onOpen) else Modifier)) {
+        Box(Modifier.size(56.dp).clip(Corners.medium).background(p.label.copy(alpha = 0.12f)).then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open image", onClick = onOpen) else Modifier)) {
             if (pic is Pic.Ready) androidx.compose.foundation.Image(pic.bitmap, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         }
         Box(
             Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-6).dp).size(22.dp).clip(CircleShape).background(p.content)
-                .clickable(role = Role.Button, onClickLabel = "Remove the image", onClick = onRemove),
+                .clickable(role = Role.Button, onClickLabel = "Remove image", onClick = onRemove),
             contentAlignment = Alignment.Center,
-        ) { Icon(UiIcons.Close, "Remove the image", Modifier.size(12.dp), tint = p.label) }
+        ) { Icon(UiIcons.Close, "Remove image", Modifier.size(12.dp), tint = p.label) }
     }
 }
 

@@ -166,6 +166,7 @@ func (a *app) startLocked(size string) {
 		if v := viewRe.FindStringSubmatch(said); v != nil {
 			a.save("size", size)
 			a.save("view", v[1])
+			a.tellChat()
 		}
 		a.watchIdle(m[1])
 		a.displayReady(m[1], name)

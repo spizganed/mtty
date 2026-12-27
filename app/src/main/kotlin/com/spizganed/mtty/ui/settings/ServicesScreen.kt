@@ -197,8 +197,8 @@ private fun ServiceList(
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = uiFoot() + bottomBarHeight)) {
             androidx.compose.animation.Crossfade(list.isEmpty(), animationSpec = UiMotion.fade(), label = "services-empty") { empty ->
             if (empty) Column {
-                UiNote("Nothing here yet. A server is a program that keeps running: a website, a bot, a sync tool. It runs while the app runs, also with the screen off. You can ask an agent to set one up.")
-                UiGroup { row { UiActionRow("Add a Server", icon = Icons.Rounded.Add, onClick = onAdd) } }
+                UiNote("No servers yet. A server is a background program like a website or bot. Ask an agent to set one up.")
+                UiGroup { row { UiActionRow("Add Server", icon = Icons.Rounded.Add, onClick = onAdd) } }
             } else Column {
                 if (broken.isNotEmpty()) UiGroup(header = "Needs a look") {
                     broken.forEach { sv -> service(sv, sv.error ?: reasons[sv.id] ?: "It stopped with an error. Tap for the log.", red = true, lines = 2) }
@@ -312,7 +312,7 @@ private fun ServiceDetail(
                         }
                     }
                 }
-                if (state == SvcState.Failed || s.error != null) row { UiActionRow("Ask an Agent to Fix It", icon = Icons.Rounded.AutoAwesome) { askToFix(context.applicationContext as App, s) } }
+                if (state == SvcState.Failed || s.error != null) row { UiActionRow("Fix with Agent", icon = Icons.Rounded.AutoAwesome) { askToFix(context.applicationContext as App, s) } }
                 if (s.port != null && on) row { UiActionRow("Open in Browser", icon = Icons.Rounded.OpenInBrowser) { openLink(context, "http://127.0.0.1:${s.port}/") } }
             }
             // The newest lines of the log, live.
@@ -335,8 +335,8 @@ private fun ServiceDetail(
                 row { UiToggleRow("Start with the app", checked = s.autostart, icon = Icons.Rounded.RocketLaunch) { services.save(s.copy(autostart = it)) } }
                 if (!s.feature) row { UiToggleRow("Start again when it stops", "After a crash it waits longer each time.", s.restart, icon = Icons.Rounded.Refresh) { services.save(s.copy(restart = it)) } }
             }
-            if (!s.feature) UiGroup(footer = "The service stops. Its entry leaves services.toml and its log is deleted.") {
-                row { UiActionRow("Remove Service", icon = Icons.Rounded.Delete, destructive = true) { removing = true } }
+            if (!s.feature) UiGroup(footer = "Stops the server, removes it from services.toml and deletes its log.") {
+                row { UiActionRow("Remove Server", icon = Icons.Rounded.Delete, destructive = true) { removing = true } }
             }
             Spacer(Modifier.height(Space.xxl))
         }
@@ -344,7 +344,7 @@ private fun ServiceDetail(
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
         title = { Text("Remove ${s.label}?") },
-        text = { Text("The service stops and its entry leaves services.toml.") },
+        text = { Text("Stops the server and removes it from services.toml.") },
         confirmButton = { UiAlertButton("Remove", destructive = true) { services.remove(s.id); removing = false; onRemoved() } },
         dismissButton = { UiAlertButton("Cancel") { removing = false } },
     )
@@ -360,7 +360,7 @@ private fun PresetPicker(onPick: (SvcEntry) -> Unit, onClose: () -> Unit, onFeat
     val hermes = SvcEntry("hermes-gateway", "Hermes gateway", "/root/.local/bin/hermes gateway run", "/root", null, false, true, emptyMap())
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Add a Server") },
+        title = { Text("Add Server") },
         text = {
             Column {
                 UiRow("Tunnel", icon = UiIcons.Tunnel, detail = "$TUNNEL_WHAT, with Tailscale.", chevron = true) { onFeature("tailscale") }
@@ -418,12 +418,12 @@ private fun ServiceEditScreen(
     val leave = discardGuard(changed, onBack)
     ScreenFrame(if (isNew) "New Server" else "Edit Server", leave, action = { UiButton("Save", prominent = true, small = true, enabled = why == null, onClick = ::save) }) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin)) {
-            UiGroup(header = "Service", footer = "The command runs in bash in the Linux system, in the folder.") {
+            UiGroup(header = "Server", footer = "The command runs in bash in the Linux system, in the folder.") {
                 row { UiField(label, { label = it }, field, placeholder = { Text("Name") }, singleLine = true) }
                 row { UiField(command, { command = it }, field, textStyle = mono, placeholder = { Text("Command, for example python3 -m http.server 8080") }, minLines = 2, isError = command.isBlank() && !isNew) }
                 row { UiField(cwd, { cwd = it }, field, textStyle = mono, placeholder = { Text("Folder, /root when empty") }, singleLine = true) }
             }
-            UiGroup(header = "Port", footer = portError ?: "Optional. With a port, the page of the service has an Open button for http://127.0.0.1:<port>/.") {
+            UiGroup(header = "Port", footer = portError ?: "Optional. Adds an Open button for http://127.0.0.1:<port>/.") {
                 row {
                     UiField(port, { port = it.filter { c -> c.isDigit() }.take(5) }, field, placeholder = { Text("Port, for example 8080") }, singleLine = true,
                         isError = portError != null, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
@@ -437,8 +437,8 @@ private fun ServiceEditScreen(
                 row { UiField(env, { env = it }, field, textStyle = mono, placeholder = { Text("PORT=8080") }, minLines = 3) }
             }
             why?.let { UiNote(it, error = !(isNew && command.isBlank())) }
-            if ("0.0.0.0" in command || env.contains("0.0.0.0")) UiNote("0.0.0.0 opens the service to every device on the network. Use 127.0.0.1 to keep it on this phone.", error = true)
-            if (running && !isNew) UiNote("The service runs now. A new command, folder, port or variable counts after a restart.")
+            if ("0.0.0.0" in command || env.contains("0.0.0.0")) UiNote("0.0.0.0 exposes the server to your network. Use 127.0.0.1 for this phone only.", error = true)
+            if (running && !isNew) UiNote("Server is running. Changes apply after restart.")
             Spacer(Modifier.height(Space.xxl))
         }
     }
@@ -469,17 +469,17 @@ private fun ServiceLogs(services: Services, s: SvcEntry, onBack: () -> Unit) {
     val text = lines.joinToString("\n")
     ScreenFrame("Log of ${s.label}", onBack, action = {
         Row {
-            UiIconButton(Icons.Rounded.ContentCopy, "Copy the log", {
+            UiIconButton(Icons.Rounded.ContentCopy, "Copy", {
                 context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("log", text))
             })
             Spacer(Modifier.width(Space.sm))
-            UiIconButton(Icons.Rounded.Share, "Share the log", {
+            UiIconButton(Icons.Rounded.Share, "Share", {
                 val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, Logs.redact(text))
                 context.startActivity(android.content.Intent.createChooser(send, "Log of ${s.label}").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             })
         }
     }) {
-        if (lines.isEmpty()) UiNote("No lines yet. A service writes here what it prints.")
+        if (lines.isEmpty()) UiNote("No log lines yet.")
         else Box(Modifier.fillMaxSize().padding(horizontal = UiTokens.margin).padding(bottom = Space.lg).clip(Corners.large).background(LocalAppColors.current.terminal)) {
             Text(
                 text, Modifier.fillMaxSize().verticalScroll(scroll).horizontalScroll(rememberScrollState()).padding(Space.md),

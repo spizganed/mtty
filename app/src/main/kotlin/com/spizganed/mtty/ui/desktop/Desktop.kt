@@ -263,7 +263,7 @@ class RfbClient(private val port: Int, private val token: String) : DesktopLink 
                 if (screenId >= 0 && wantW > 0 && x == 0) setSize()
                 return y == 0 && w > 0 && h > 0 && resize(w, h)
             }
-            else -> error("Unknown picture encoding $enc")
+            else -> error("Unknown image encoding $enc")
         }
         return false
     }
@@ -444,10 +444,10 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
         scope.launch { error = userland.installDesktop(k) { line -> busy = line; log.value = (log.value + line).takeLast(LOG_LINES) }; installed = userland.desktopInstalled(k); busy = "" }
     }
     fun start(k: DesktopDef) {
-        error = null; busy = "Starting the desktop…"
+        error = null; busy = "Starting desktop…"
         scope.launch {
             if (userland.startDesktop(k)) { open = true; log.value = emptyList() }
-            else { error = "The desktop did not start. The log is below."; log.value = userland.desktopLog().lines().takeLast(LOG_LINES) }
+            else { error = "Desktop did not start. See log below."; log.value = userland.desktopLog().lines().takeLast(LOG_LINES) }
             busy = ""
         }
     }
@@ -482,7 +482,7 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
             UiReveal(lines.isNotEmpty()) { LogBox(lines, Modifier.padding(bottom = UiTokens.margin)) }
         }
         }
-        UiNote("A Linux desktop on this phone. It opens in landscape. More desktops: ~/.config/mtty/desktops (see README.txt).")
+        UiNote("A Linux desktop on this phone. Opens in landscape.")
     }
     if (open) {
         var link by remember { mutableStateOf<DesktopLink?>(null) }
@@ -743,10 +743,10 @@ private fun DesktopScreen(client: DesktopLink, onClose: () -> Unit) {
                     Modifier.align(Alignment.CenterEnd).padding(Space.xs),
                     verticalArrangement = Arrangement.spacedBy(Space.sm),
                 ) {
-                    SideButton(UiIcons.Close, "Close the desktop", false, close)
-                    SideButton(Icons.Rounded.Keyboard, "Android keyboard", keyboard) { keyboard = !keyboard; if (keyboard) showKeyboard++ }
-                    SideButton(Icons.Rounded.Dialpad, if (keysShown) "Hide the keys row" else "Show the keys row", keysShown) { keysShown = !keysShown }
-                    SideButton(Icons.Rounded.SportsEsports, if (padShown) "Hide the gamepad" else "Show the gamepad", padShown) { padShown = !padShown }
+                    SideButton(UiIcons.Close, "Close desktop", false, close)
+                    SideButton(Icons.Rounded.Keyboard, "Keyboard", keyboard) { keyboard = !keyboard; if (keyboard) showKeyboard++ }
+                    SideButton(Icons.Rounded.Dialpad, if (keysShown) "Hide keys" else "Show keys", keysShown) { keysShown = !keysShown }
+                    SideButton(Icons.Rounded.SportsEsports, if (padShown) "Hide gamepad" else "Show gamepad", padShown) { padShown = !padShown }
                 }
             }
         }

@@ -176,10 +176,10 @@ class Userland(internal val context: Context) {
 
     /**
      * Runs [command] with bash inside [d] and sends each output line to [onLine]. [started] gets the process,
-     * so the caller can stop it. Returns the exit code, or -1 when the process did not start.
+     * so the caller can stop it. [extra]: more "host:guest" folders. Returns the exit code, or -1 when the process did not start.
      */
-    fun runIn(d: Distro, command: String, started: (Process) -> Unit = {}, onLine: (String) -> Unit): Int = runCatching {
-        val p = nativeEnv(ProcessBuilder(linuxCmd(d, "/bin/bash", "-c", command))).redirectErrorStream(true).start()
+    fun runIn(d: Distro, command: String, started: (Process) -> Unit = {}, extra: List<String> = emptyList(), onLine: (String) -> Unit): Int = runCatching {
+        val p = nativeEnv(ProcessBuilder(linuxCmd(d, "/bin/bash", "-c", command, extra = extra))).redirectErrorStream(true).start()
         started(p)
         // [onLine] throws to cancel: the program must end with it.
         try { p.inputStream.bufferedReader().forEachLine { onLine(it) } } catch (e: Exception) { killTree(p); throw e }
@@ -281,7 +281,7 @@ class Userland(internal val context: Context) {
             }
             script.delete()
             invalidateLibCache(d)
-            if (p.waitFor() != 0) last.ifBlank { "The install failed." } + " (see the log)" else null
+            if (p.waitFor() != 0) last.ifBlank { "Install failed" } + " (see log)." else null
         }.getOrElse { it.message ?: it.toString() }
     }
 
@@ -356,18 +356,8 @@ class Userland(internal val context: Context) {
             if (v) { f.parentFile?.mkdirs(); f.createNewFile() } else f.delete()
         }
 
-    /** The lines of `errors.log` of mttyd (a line starts with an ISO time), newest last. */
     /** The file of [com.spizganed.mtty.platform.VoiceLog] in the Linux system in use. */
     fun voiceLog(): File? = installed.value?.let { File(root(it), com.spizganed.mtty.platform.VoiceLog.PATH) }
-
-    fun errorLines(): List<String> = installed.value?.let { File(root(it), "root/.config/mtty/errors.log") }
-        ?.takeIf { it.exists() }?.readLines()?.filter { it.length > 24 && it[4] == '-' }.orEmpty()
-
-    /** The lines of the last [hours] hours. */
-    fun recentErrors(hours: Int = 24): List<String> {
-        val from = System.currentTimeMillis() - hours * 3_600_000L
-        return errorLines().filter { runCatching { java.time.Instant.parse(it.substringBefore(' ')).toEpochMilli() >= from }.getOrDefault(false) }
-    }
 
     /** The loader of a glibc system, relative to its root: Debian and Ubuntu, Fedora (usr/lib), or usr/lib64. */
     private fun loader(d: Distro) = listOf("usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", "usr/lib/ld-linux-aarch64.so.1", "usr/lib64/ld-linux-aarch64.so.1")
