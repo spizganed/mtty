@@ -1,7 +1,7 @@
 // Starts an isolated mttyd and gives a small client for its WebSocket protocol.
 // The mttyd gets a new empty HOME, its own port and its own tmux socket (MTTY_SOCK), so it never touches a real mttyd or its sessions.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -35,13 +35,12 @@ export async function startMttyd({ dir, port = 20000 + Math.floor(Math.random() 
   for (const [path, text] of Object.entries(files)) { mkdirSync(dirname(join(home, path)), { recursive: true }); writeFileSync(join(home, path), text); }
   const sock = `litterbox-${port}`;
   // ~/bin of the new home comes first: a test can put a stand-in for an agent there.
-  // MTTY_LINK_DIR: the Rust mttyd puts its mtty-* links there, not in the real /usr/local/bin of this system.
+  // MTTY_LINK_DIR: mttyd puts its mtty-* links there, not in the real /usr/local/bin of this system.
   const env = { ...process.env, HOME: home, PATH: `${home}/bin:${process.env.PATH}`, MTTY_PORT: String(port), MTTY_SOCK: sock, MTTY_LINK_DIR: `${home}/bin` };
-  // MTTYD_BIN: the Rust mttyd binary in place of `node server.js`. It finds its shell hooks and helpers in MTTYD_DIR.
-  // With no server.js (mtty 2.0 and later) the Rust binary of the repo is the default.
-  const bin = process.env.MTTYD_BIN || (existsSync(join(dir, 'server.js')) ? null : join(dir, '..', 'mttyd-rs', 'target', 'debug', 'mttyd'));
-  const child = bin ? spawn(bin, [], { cwd: dir, env: { ...env, MTTYD_DIR: dir }, stdio: ['ignore', 'pipe', 'pipe'] })
-    : spawn('node', ['server.js'], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  // MTTYD_BIN: the mttyd binary (go build -C mttyd-go). It finds its shell hooks and helpers in MTTYD_DIR.
+  const bin = process.env.MTTYD_BIN;
+  if (!bin) throw new Error('Set MTTYD_BIN to a build of mttyd-go');
+  const child = spawn(bin, [], { cwd: dir, env: { ...env, MTTYD_DIR: dir }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   const gone = () => { child.kill('SIGKILL'); rmSync(home, { recursive: true, force: true }); };
   await new Promise((resolve, reject) => {

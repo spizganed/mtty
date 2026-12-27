@@ -90,7 +90,6 @@ rclone sync "$REPO_ROOT" "$REMOTE/repo" \
   --exclude "build/**" \
   --exclude "app/build/**" \
   --exclude ".gradle/**" \
-  --exclude "mttyd-rs/target/**" \
   --exclude "node_modules/**" \
   --exclude "*.apk" \
   --exclude "*.aab"

@@ -68,7 +68,7 @@ Root package (`com.spizganed.mtty`) holds the Android entrypoints; the rest live
 
 ## mttyd (`mttyd-go/`, Go)
 
-One package (`main`), one static binary. The tests are the `_test.go` files: `CGO_ENABLED=0 go test -C mttyd-go ./...`. `mttyd-rs/` is the old reference daemon; the app does not ship it.
+One package (`main`), one static binary. The tests are the `_test.go` files: `CGO_ENABLED=0 go test -C mttyd-go ./...`.
 
 Core:
 

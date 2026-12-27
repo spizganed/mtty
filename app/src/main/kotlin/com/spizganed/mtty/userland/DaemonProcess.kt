@@ -19,7 +19,7 @@ import java.io.File
 /**
  * Starts, monitors, restarts, and stops the mttyd daemon inside the userland.
  */
-/** The daemon binary in the userland (`mttyd-rs`, packed by setup/pack-mttyd.sh). */
+/** The daemon binary in the userland (`mttyd-go`, packed by setup/pack-mttyd.sh). */
 private const val DAEMON = "/opt/mtty/mttyd/mttyd"
 /** The pkill pattern of the daemon: the end of its command line. */
 private const val DAEMON_PATTERN = "$DAEMON$"

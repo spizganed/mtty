@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	maxTextFileBytes = 1024 * 1024 // 1 MiB, matches mttyd-rs MAX_FILE
+	maxTextFileBytes = 1024 * 1024 // 1 MiB
 	iconMaxDepth     = 6
 	iconMaxEntries   = 4000
 	iconMaxBytes     = 4 * 1024 * 1024
