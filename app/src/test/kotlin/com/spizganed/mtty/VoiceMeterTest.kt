@@ -1,6 +1,7 @@
 package com.spizganed.mtty
 
-import com.spizganed.mtty.platform.VoiceBands
+import com.spizganed.mtty.platform.SpeechLevel
+import com.spizganed.mtty.platform.VoiceLoudness
 import com.spizganed.mtty.platform.VoiceMeter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -9,39 +10,22 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 class VoiceMeterTest {
-    private fun tone(hz: Double, loud: Int) = ShortArray(16_000) { if (it < 4_000) 0 else (sin(2 * PI * hz * it / 16_000) * loud).toInt().toShort() }
-    private fun bands(pcm: ShortArray): List<FloatArray> = buildList { VoiceBands(16_000).feed(pcm, pcm.size) { _, b -> add(b) } }
+    private fun loud(amp: Int, user: SpeechLevel?) = buildList { VoiceLoudness(16_000, user).feed(ShortArray(8_000) { (sin(2 * PI * 420 * it / 16_000) * amp).toInt().toShort() }, 8_000) { _, l -> add(l) } }
 
-    @Test fun eachToneHasItsBand() {
-        val low = bands(tone(170.0, 6_000))
-        assertTrue(low.size in 85..95)
-        assertTrue(low.take(20).all { b -> b.all { it == 0f } })
-        val b = low[30]
-        assertTrue("${b.toList()}", b[0] > 0.8f)
-        // A quiet voice fills the range too.
-        assertTrue(bands(tone(950.0, 700))[30][2] > 0.8f)
+    @Test fun louderIsLarger() {
+        assertTrue(loud(1800, SpeechLevel()).size in 42..48)
+        val (breath, soft, normal, shout) = listOf(120, 600, 1400, 5000).map { loud(it, SpeechLevel())[20] }
+        assertTrue("$breath $soft $normal $shout", breath < 0.18f && soft in 0.2f..0.45f && normal in 0.45f..0.75f && shout > 0.9f)
+        // A quiet microphone that it knows gives the same picture.
+        val quiet = SpeechLevel().also { l -> repeat(6) { List(60) { 0.006f }.forEach(l::frame); l.lineEnd(true) } }
+        assertEquals(normal, loud(280, quiet)[20], 0.03f)
     }
 
     @Test fun meterWaitsForTheSound() {
-        val m = VoiceMeter(); val out = FloatArray(1)
-        m.put(100, floatArrayOf(0.4f)); m.put(110, floatArrayOf(0.9f)); m.put(120, floatArrayOf(0.2f)); m.put(300, floatArrayOf(1f))
-        m.read(50, out); assertEquals(0f, out[0])
-        m.read(125, out); assertEquals(0.9f, out[0])
-        m.read(130, out); assertEquals(0.2f, out[0])
-        m.read(250, out); assertEquals(0f, out[0])
-        m.clear(); m.read(400, out); assertEquals(0f, out[0])
-    }
-
-    private fun loud(vararg parts: Pair<Int, Int>) = parts.flatMap { (ms, amp) -> List(ms * 16) { i -> (sin(2 * PI * 420 * i / 16_000) * amp).toInt().toShort() } }.toShortArray()
-    private fun size(pcm: ShortArray) = buildList { VoiceBands(16_000, com.spizganed.mtty.platform.SpeechLevel()).feed(pcm, pcm.size) { _, b -> add(b.average().toFloat()) } }
-
-    @Test fun theUserIsAsLargeAsLoud() {
-        // Speech, a hole as the noise filter makes it, a breath, soft speech, loud speech.
-        val s = size(loud(500 to 1800, 300 to 0, 200 to 90, 400 to 450, 400 to 3600))
-        fun at(ms: Int) = s[ms * 90 / 1000]
-        assertTrue("breath ${at(950)}", at(950) < 0.15f)
-        assertEquals(0f, at(700))
-        assertTrue("soft ${at(1200)} normal ${at(400)} loud ${at(1700)}", at(1200) in 0.12f..0.6f && at(400) > at(1200) && at(1700) > at(1200) + 0.2f)
+        val m = VoiceMeter()
+        m.put(100, 0.4f); m.put(110, 0.9f); m.put(120, 0.2f); m.put(300, 1f)
+        assertEquals(listOf(0f, 0.9f, 0.2f, 0f), listOf(50L, 125L, 130L, 250L).map(m::read))
+        m.clear(); assertEquals(0f, m.read(400))
     }
 
     @Test fun talkingOverTheVoice() {

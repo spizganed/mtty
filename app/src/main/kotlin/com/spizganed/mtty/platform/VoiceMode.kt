@@ -182,7 +182,7 @@ class DooshaStreamPlayer(private val context: Context) {
         if (Build.VERSION.SDK_INT >= 31) track.setStartThresholdInFrames(2 * FRAME - 256)
         activeTrack = track
         val volume = VoicePrefs.volume(context)
-        val bands = VoiceBands(SR)
+        val loudness = VoiceLoudness(SR)
         var gain = -1f
 
         var samples = 0L
@@ -205,7 +205,7 @@ class DooshaStreamPlayer(private val context: Context) {
                     // When each slice is heard: what is written before it still has to play.
                     val ahead = samples - (track.playbackHeadPosition.toLong() and 0xffffffffL)
                     val now = SystemClock.elapsedRealtime()
-                    bands.feed(pcm, n) { k, b -> if (myGen == gen.get()) meter.put(now + (ahead + k) * 1000 / SR, b) }
+                    loudness.feed(pcm, n) { k, b -> if (myGen == gen.get()) meter.put(now + (ahead + k) * 1000 / SR, b) }
                     val want = (volume.value ?: VoicePrefs.VOLUME_NORMAL) / VoicePrefs.VOLUME_NORMAL.toFloat()
                     if (want != gain) { gain = want; track.setVolume(min(1f, gain)) }
                     if (gain > 1f) boost(pcm, n, gain)
@@ -256,8 +256,8 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     val quiet = MutableStateFlow(false)
     val ears = Ears(context)
     private var player: DooshaStreamPlayer? = null
-    /** Fills [into] with the sound of who talks now: the user, or Doosha while it speaks. */
-    fun hear(now: Long, into: FloatArray) { (if (state.value == VoiceState.SPEAKING) player?.meter else ears.meter)?.read(now, into) ?: into.fill(0f) }
+    /** The loudness of who talks now: the user, or Doosha while it speaks. */
+    fun hear(now: Long): Float = (if (state.value == VoiceState.SPEAKING) player?.meter else ears.meter)?.read(now) ?: 0f
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var work: Job? = null

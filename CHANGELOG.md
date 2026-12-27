@@ -7,7 +7,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 ## Next
 
 New
-- Voice mode has a new look: a wave of liquid light that follows the sound of the voice, syllable by syllable, in your colour when you talk and in pink when Doosha does.
+- The bars of voice mode are as wide as the card and twice as high, and move in time with the voice.
 - Start a new chat with voice mode: the button is in the message box of a new chat too.
 - The voice has its own volume, in voice mode and in Settings, Voice. 50 is the normal loudness, 100 is twice as loud. It no longer changes the volume of your phone.
 - Settings, Voice: pick the microphone, and turn the noise filter off. Voice mode learns how loud you are at each one.

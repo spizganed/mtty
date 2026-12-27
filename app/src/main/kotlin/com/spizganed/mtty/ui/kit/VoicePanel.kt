@@ -1,7 +1,6 @@
 package com.spizganed.mtty.ui.kit
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,7 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -32,22 +31,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -65,7 +54,6 @@ import androidx.compose.ui.unit.dp
 import com.spizganed.mtty.App
 import com.spizganed.mtty.Motion
 import com.spizganed.mtty.platform.SpeechModel
-import com.spizganed.mtty.platform.VoiceBands
 import com.spizganed.mtty.platform.VoiceMode
 import com.spizganed.mtty.platform.VoicePrefs
 import com.spizganed.mtty.platform.VoiceState
@@ -74,11 +62,9 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.math.sqrt
-import kotlin.random.Random
 
 /**
- * Voice mode in the place of the message box: the words of the user as they come, a wave of light in the colour of who talks, and three
+ * Voice mode in the place of the message box: the words of the user as they come, a wave in the colour of who talks, and three
  * buttons. The chat over it stays readable. On the first use it asks for the speech model.
  */
 @Composable
@@ -117,10 +103,10 @@ internal fun VoicePanel(voice: VoiceMode) {
     }
 }
 
-/** The card of voice mode. [volume] is 0 while the voice is silent. [hear] fills the bands of the sound at a time ([VoiceMode.hear]), once in each frame. */
+/** The card of voice mode. [volume] is 0 while the voice is silent. [hear] gives the loudness at a time ([VoiceMode.hear]), once in each frame. */
 @Composable
 internal fun VoiceCard(
-    state: VoiceState, error: String?, micOff: Boolean, volume: Int, hear: (Long, FloatArray) -> Unit,
+    state: VoiceState, error: String?, micOff: Boolean, volume: Int, hear: (Long) -> Float,
     onMic: () -> Unit, onEnd: () -> Unit, onVolume: (Int) -> Unit, onMute: () -> Unit,
 ) {
     val p = uiPaletteOf()
@@ -235,164 +221,53 @@ private fun ModelAsk(voice: VoiceMode) {
     }
 }
 
-/** One ribbon of light of [VoiceWave]: the [band] of the voice that moves it, how many waves it has, how fast it runs, and how high and bright it is. */
-private class Ribbon(val band: Int, val waves: Float, val speed: Float, val start: Float, val height: Float, val alpha: Float, val deep: Boolean)
-
-/** Ours: a vowel lifts the wide ones, a consonant the fine ones. The last one is in front, with the bright edge. */
-private val RIBBONS = listOf(
-    Ribbon(1, 1.0f, 1.1f, 0.6f, 0.95f, 0.26f, true), Ribbon(4, 4.6f, -4.4f, 1.3f, 0.55f, 0.34f, false), Ribbon(3, 3.3f, 3.5f, 4.0f, 0.68f, 0.32f, true),
-    Ribbon(2, 2.2f, -2.4f, 2.1f, 0.85f, 0.34f, false), Ribbon(0, 1.5f, 1.9f, 5.2f, 1f, 0.46f, false),
-)
-private const val WAVE_POINTS = 72
-
-/**
- * What the wave remembers between two frames. A syllable starts in the middle and runs to both ends: [past] keeps the bands of the last
- * moments, and a point far from the middle shows an older one. A loud start throws [sparks][spark].
- */
-private class WaveState {
-    val now = FloatArray(VoiceBands.BANDS)
-    val band = FloatArray(VoiceBands.BANDS)
-    val past = Array(PAST) { FloatArray(VoiceBands.BANDS) }
-    var head = 0
-    var run = 0f
-    var clock = 0f
-    var loud = 0f
-    var slow = 0f
-    var hit = 0f
-    /** x, y (-1 to 1 of the half height), their speeds, and the life left. */
-    val spark = Array(SPARKS) { FloatArray(5) }
-    private var nextSpark = 0
-    private var rest = 0f
-    private var wait = 0f
-
-    /** [soft]: the user talks. Their sound has holes between the words, so it goes down slower. */
-    fun step(dt: Float, still: Boolean, soft: Boolean) {
-        var sum = 0f
-        for (b in band.indices) {
-            // Up with the syllable, down softly after it.
-            band[b] += (now[b] - band[b]) * (1f - exp(-dt * if (now[b] > band[b]) (if (soft) 34f else 48f) else if (soft) 5.5f else 9f))
-            sum += band[b]
-        }
-        loud = (sum / band.size * 1.5f).coerceAtMost(1f)
-        slow += (loud - slow) * (1f - exp(-dt * 4f))
-        val kick = ((loud - slow) * 3f - 0.25f).coerceIn(0f, 1f)
-        hit = maxOf(hit * exp(-dt * 7f), kick)
-        rest += dt
-        while (rest >= PAST_STEP) { rest -= PAST_STEP; head = (head + 1) % PAST; band.copyInto(past[head]) }
-        if (still) return
-        run += dt * (0.8f + 3.6f * loud)
-        clock += dt
-        wait -= dt
-        if (kick > 0.3f && wait <= 0f) { wait = 0.09f; repeat(3 + (kick * 4).toInt()) { throwSpark(kick) } }
-        for (s in spark) if (s[4] > 0f) { s[0] += s[2] * dt; s[1] += s[3] * dt; s[3] *= 1f - 1.8f * dt; s[4] -= dt * 1.5f }
-    }
-
-    private fun throwSpark(kick: Float) {
-        val s = spark[nextSpark]; nextSpark = (nextSpark + 1) % SPARKS
-        val side = if (Random.nextBoolean()) 1f else -1f
-        s[0] = 0.5f + (Random.nextFloat() - 0.5f) * 0.5f
-        s[1] = side * 0.15f
-        s[2] = (s[0] - 0.5f) * 0.7f
-        s[3] = side * (0.6f + 1.1f * Random.nextFloat()) * (0.6f + kick)
-        s[4] = 1f
-    }
-
-    /** The band [b] at [far] (0 the middle, 1 an end). */
-    fun at(b: Int, far: Float): Float {
-        // Between two moments it blends, so the line has no corners.
-        val back = far * (PAST - 2) + rest / PAST_STEP
-        val i = back.toInt().coerceAtMost(PAST - 2)
-        val part = (back - i).coerceIn(0f, 1f)
-        val soft = part * part * (3f - 2f * part)
-        return past[(head - i + PAST) % PAST][b] * (1f - soft) + past[(head - i - 1 + PAST) % PAST][b] * soft
-    }
-
-    /** The top edge of ribbon [b] at [x] (0 to 1), from -1 to 1. */
-    fun height(b: Ribbon, x: Float): Float {
-        val far = abs(2f * x - 1f)
-        val hill = 1f - far * far
-        val e = 0.07f + 0.93f * at(b.band, far) * (1f + 0.25f * hit)
-        // The hiss of the voice trembles on every ribbon.
-        val fine = sin(x * b.waves * 4.3f * TAU - run * b.speed * 2.1f) * at(4, far) * 0.22f
-        return (sin(x * b.waves * TAU + run * b.speed + b.start) * e + fine) * hill * sqrt(hill) * b.height * 0.9f
-    }
-
-    private companion object {
-        const val PAST = 32
-        const val PAST_STEP = 0.009f
-        const val SPARKS = 40
-    }
-}
-
-/**
- * Who talks, as light. The accent is the user, pink is Doosha. While the agent thinks the ribbons sink to a line, and a spark runs along it.
- * Only the draw layer reads the clock and the sound. From Android 13 on the ribbons are liquid light ([LiquidWave]), else they are flat.
- */
+/** Bars over the whole width of the card that ripple out from the middle with every syllable. */
 @Composable
-private fun VoiceWave(state: VoiceState, micOff: Boolean, hear: (Long, FloatArray) -> Unit) {
+private fun VoiceWave(state: VoiceState, micOff: Boolean, hear: (Long) -> Float) {
     val p = uiPaletteOf()
-    val busy = state == VoiceState.THINKING || state == VoiceState.LOADING
-    val deaf = micOff && state == VoiceState.LISTENING
+    if (state == VoiceState.THINKING || state == VoiceState.LOADING) {
+        Box(Modifier.height(UiTokens.voiceWave), contentAlignment = Alignment.Center) { WorkingMark(UiTokens.voiceWave / 3) }
+        return
+    }
+    val deaf = micOff && state != VoiceState.SPEAKING
+    val color by animateColorAsState(if (state == VoiceState.SPEAKING) p.label else if (deaf) p.secondary else p.accent, UiMotion.fade(), label = "voiceInk")
     val still = Motion.reduced()
-    val fade = UiMotion.fade<Color>(Motion.SCREEN)
-    val light = animateColorAsState(if (state == VoiceState.SPEAKING) UiTokens.dooshaLight else if (deaf) p.secondary else p.accent, fade, label = "voiceLight")
-    val deep = animateColorAsState(if (state == VoiceState.SPEAKING) UiTokens.dooshaDeep else if (deaf) p.secondary else lerp(p.accent, UiTokens.dooshaDeep, 0.35f), fade, label = "voiceDeep")
-    val think = animateFloatAsState(if (busy) 1f else 0f, UiMotion.settle(), label = "voiceThink")
-    val wave = remember { WaveState() }
-    val frame = remember { mutableLongStateOf(0L) }
-    val listen by rememberUpdatedState { if (busy || deaf) wave.now.fill(0f) else hear(android.os.SystemClock.elapsedRealtime(), wave.now) }
-    val mine by rememberUpdatedState(state != VoiceState.SPEAKING)
-    LaunchedEffect(still) {
+    // The loudness of the last moments: a bar far from the middle shows an older one.
+    val trail = remember { FloatArray(TRAIL) }
+    val level = remember { mutableFloatStateOf(0f) }
+    val clock = remember { mutableFloatStateOf(0f) }
+    val sound by rememberUpdatedState { if (deaf) 0f else hear(android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(Unit) {
         var last = withFrameNanos { it }
+        var shift = 0f
         while (true) withFrameNanos { now ->
-            listen()
-            wave.step(((now - last) / 1e9f).coerceIn(0f, 0.05f), still, mine)
+            val dt = ((now - last) / 1e9f).coerceIn(0f, 0.05f)
             last = now
-            frame.longValue = now
+            val to = sound()
+            level.floatValue += (to - level.floatValue) * (1f - exp(-dt * if (to > level.floatValue) 40f else 14f))
+            shift += dt
+            while (shift >= TRAIL_STEP) { shift -= TRAIL_STEP; trail.copyInto(trail, 1, 0, TRAIL - 1); trail[0] = level.floatValue }
+            if (!still) clock.floatValue = (clock.floatValue + dt) % 60f
         }
     }
-    val liquid = remember { if (android.os.Build.VERSION.SDK_INT >= 33) LiquidWave.make() else null }
-    val path = remember { Path() }
-    val blend = if (p.content.luminance() < 0.5f) BlendMode.Plus else BlendMode.SrcOver
-    Canvas(Modifier.fillMaxWidth().height(UiTokens.voiceWave).fastAlways()) {
-        frame.longValue
-        val mid = size.height / 2
-        val rest = think.value.coerceIn(0f, 1f)
-        val live = (1f - rest) * if (deaf) 0.3f else 1f
-        fun glow(at: Offset, w: Float, h: Float, c: Color, alpha: Float) = withTransform({ scale(1f, h / w, at) }) {
-            drawCircle(Brush.radialGradient(listOf(c.copy(alpha = alpha.coerceIn(0f, 1f)), Color.Transparent), at, w), w, at)
-        }
-        fun across(c: Color, alpha: Float) = Brush.horizontalGradient(0f to Color.Transparent, 0.16f to c.copy(alpha = alpha * 0.8f), 0.5f to c.copy(alpha = alpha), 0.84f to c.copy(alpha = alpha * 0.8f), 1f to Color.Transparent)
-        val center = Offset(size.width / 2, mid)
-        glow(center, size.width * 0.5f, mid, deep.value, 0.07f + live * (0.24f * wave.loud + 0.22f * wave.hit))
-        glow(center, size.width * (0.18f + 0.14f * wave.hit), mid * 0.8f, light.value, live * 0.34f * wave.hit)
-        if (android.os.Build.VERSION.SDK_INT >= 33 && liquid != null) {
-            liquid.draw(
-                drawContext.canvas.nativeCanvas, size.width, size.height, light.value.toArgb(), deep.value.toArgb(), wave.run, wave.loud * live, wave.hit * live, rest,
-                (2.2f + 1.6f * wave.hit).dp.toPx(), if (blend == BlendMode.Plus) android.graphics.BlendMode.PLUS else android.graphics.BlendMode.SRC_OVER,
-            ) { r, x -> wave.height(RIBBONS[r], x) * live }
-        } else RIBBONS.forEachIndexed { r, b ->
-            val c = if (b.deep) deep.value else light.value
-            fun y(i: Int) = wave.height(b, i / WAVE_POINTS.toFloat()) * live * mid
-            path.rewind()
-            path.moveTo(0f, mid)
-            for (i in 1..WAVE_POINTS) path.lineTo(size.width * i / WAVE_POINTS, mid - y(i))
-            if (r == RIBBONS.lastIndex) drawPath(path, across(lerp(c, Color.White, 0.35f + 0.5f * wave.hit), 0.95f - 0.6f * rest), style = Stroke((2.2f + 1.6f * wave.hit).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round), blendMode = blend)
-            for (i in WAVE_POINTS downTo 0) path.lineTo(size.width * i / WAVE_POINTS, mid + y(i) * 0.45f)
-            path.close()
-            drawPath(path, across(c, b.alpha), blendMode = blend)
-        }
-        for (s in wave.spark) if (s[4] > 0f && live > 0f) {
-            val at = Offset(size.width * s[0], mid - s[1] * mid * 0.85f)
-            drawCircle(light.value.copy(alpha = 0.22f * s[4] * live), 4.dp.toPx(), at, blendMode = blend)
-            drawCircle(lerp(light.value, Color.White, 0.5f).copy(alpha = s[4] * live), 1.3.dp.toPx(), at, blendMode = blend)
-        }
-        if (rest > 0.01f) {
-            val at = Offset(size.width * (0.5f + 0.34f * sin(wave.clock * 2.6f)), mid)
-            glow(at, 64.dp.toPx(), 26.dp.toPx(), light.value, 0.55f * rest)
-            glow(at, 22.dp.toPx(), 3.dp.toPx(), lerp(light.value, Color.White, 0.6f), rest)
+    Canvas(Modifier.fillMaxWidth().height(UiTokens.voiceWave).padding(horizontal = UiTokens.margin, vertical = Space.sm).fastAlways()) {
+        val w = 5.dp.toPx(); val step = w * 2
+        // An odd number, so one bar is the middle.
+        val half = ((size.width / step - 1) / 2).toInt()
+        for (i in -half..half) {
+            val far = abs(i) / half.toFloat()
+            val at = far * (TRAIL - 1)
+            val older = trail[at.toInt()] + (trail[minOf(at.toInt() + 1, TRAIL - 1)] - trail[at.toInt()]) * (at % 1f)
+            val energy = (0.5f * level.floatValue + 0.5f * older).coerceIn(0f, 1f)
+            val ripple = 0.65f + 0.35f * sin(clock.floatValue * 14f - far * 7f + i * 0.35f)
+            // Uneven, as a voice is, and lower to the ends.
+            val shape = (1f - 0.75f * far * far) * (0.82f + 0.18f * sin(i * 2.4f))
+            val h = w + (size.height - w) * (energy * (0.4f + 0.85f * shape) * shape * ripple * 2.1f).coerceIn(0f, 1f)
+            drawRoundRect(color, Offset(size.width / 2 + i * step - w / 2, (size.height - h) / 2), Size(w, h), CornerRadius(w / 2))
         }
     }
 }
 
-private const val TAU = 6.2831855f
+/** Ours: the loudness of the last 0.25 s, from the middle to the ends. */
+private const val TRAIL = 20
+private const val TRAIL_STEP = 0.0125f

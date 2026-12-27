@@ -175,9 +175,6 @@ object UiTokens {
     val hit: Dp = 44.dp
     /** Voice mode: its wave, and the words that can still change. */
     val voiceWave = 116.dp
-    /** The light of Doosha while it speaks: the two pinks of its logo. */
-    val dooshaLight = Color(0xFFF7B6D2)
-    val dooshaDeep = Color(0xFFE0488F)
     val voiceLogo = 72.dp
     const val LIVE_WORDS = 0.7f
     /** The room of the chat title over the items of its menu. */

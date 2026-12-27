@@ -274,7 +274,7 @@ class Ears(private val context: Context) {
                 val before = ArrayDeque<FloatArray>()
                 var open = true
                 val gate = VoiceGate(speech)
-                val bands = VoiceBands(RATE, speech)
+                val loudness = VoiceLoudness(RATE, speech)
                 while (live) {
                     var got = 0
                     while (got < raw.size && live) {
@@ -292,7 +292,7 @@ class Ears(private val context: Context) {
                     log?.frame(rms, at)
                     if (startedLine) speech.frame(rms)
                     // The frame shows over the next 32 ms, slice by slice.
-                    if (!muted) bands.feed(raw, raw.size) { i, b -> meter.put(at + i * 1000L / RATE, b) }
+                    if (!muted) loudness.feed(raw, raw.size) { i, b -> meter.put(at + i * 1000L / RATE, b) }
                     level.value = min(1f, Math.pow((rms * 12.0).coerceAtLeast(0.0), 0.65).toFloat())
                     if (cut) {
                         cut = false
