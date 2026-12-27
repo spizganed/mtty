@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,7 +34,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.Icon
@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -56,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -68,6 +70,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import com.spizganed.mtty.App
 import com.spizganed.mtty.LogoHead
 import com.spizganed.mtty.folderName
+import com.spizganed.mtty.daemon.Mttyd
 import com.spizganed.mtty.daemon.Session
 import com.spizganed.mtty.ui.settings.*
 import kotlinx.coroutines.CoroutineScope
@@ -293,7 +298,7 @@ private fun QuickList(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
                         Text(listOfNotNull(statusWords(s, status), folderName(s.path)).joinToString(" · "), style = UiTokens.caption1, color = if (status == ChatStatus.Idle) p.secondary else statusColor(status), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 } else {
-                    Box(Modifier.size(UiTokens.composerButton), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, null, Modifier.size(UiTokens.barIcon), tint = p.accentText) }
+                    Box(Modifier.size(UiTokens.composerButton), contentAlignment = Alignment.Center) { Icon(UiIcons.NewChat, null, Modifier.size(UiTokens.barIcon), tint = p.accentText) }
                     Text("New Chat", style = UiTokens.subhead, color = p.accentText)
                 }
             }
@@ -370,21 +375,16 @@ private fun MenuPanel(menu: SideMenu, nav: SessionNav, sessions: List<Session>, 
         ) {
             LogoHead(UiTokens.compactMark.value.toInt(), p.label)
             Text("mtty", Modifier.weight(1f), style = UiTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(
-                Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.composerButton)
-                    .uiButtonSurface(Corners.pill, accent = true)
-                    .clickable(role = Role.Button) { menu.close(); nav.newChat(null) }
-                    .semantics { contentDescription = "New Chat" }
-                    .padding(horizontal = Space.md),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs),
-            ) {
-                Icon(Icons.Rounded.Add, null, Modifier.size(UiTokens.pillIcon), tint = p.accentText)
-                Text("New", style = UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.accentText, maxLines = 1)
-            }
+            // A pen on a sheet and no word: the sign for a new chat in every chat app.
+            Box(
+                Modifier.pressScale(UiMotion.PRESS_PILL).size(UiTokens.hit).uiButtonSurface(Corners.pill, accent = true)
+                    .clickable(role = Role.Button) { menu.close(); nav.newChat(null) }.semantics { contentDescription = "New Chat" },
+                contentAlignment = Alignment.Center,
+            ) { Icon(UiIcons.NewChat, null, Modifier.size(UiTokens.barIcon), tint = p.accentText) }
         }
         UiSearchField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.sm), placeholder = "Search chats")
         ChatList(mttyd, nav, sessions, current, query, onTab, menu::close, Modifier.weight(1f), list)
-        MenuTools(nav, page, menu::close)
+        MenuTools(mttyd, nav, page, menu::close)
     }
 }
 
@@ -395,12 +395,12 @@ private class MenuTool(val id: String, val label: String, val icon: ImageVector,
 private const val MENU_TOOLS = "drawer_tiles"
 
 /**
- * The foot of the menu, the one place of the tools: the pinned ones, Settings and More. A tool that the bottom bar shows is not
+ * The foot of the menu, the one place of the tools: the pinned ones, More, and Settings at the end, each with its name under it. A tool that the bottom bar shows is not
  * here a second time. More holds the others, and Edit, which pins and unpins.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MenuTools(nav: SessionNav, page: String?, close: () -> Unit) {
+private fun MenuTools(mttyd: Mttyd, nav: SessionNav, page: String?, close: () -> Unit) {
     val p = uiPaletteOf()
     val prefs: SharedPreferences = LocalContext.current.getSharedPreferences("mtty", Context.MODE_PRIVATE)
     val desktop = rememberPref(prefs, TABBAR_DESKTOP) { it.getBoolean(TABBAR_DESKTOP, false) }
@@ -418,7 +418,7 @@ private fun MenuTools(nav: SessionNav, page: String?, close: () -> Unit) {
         )
     }
     var pinned by remember { mutableStateOf(prefs.getString(MENU_TOOLS, null)?.split(',')?.filter { it.isNotBlank() }) }
-    val pins = pinned ?: listOf("terminal", "usage", "servers", if (desktop) "desktop" else "scheduled")
+    val pins = pinned ?: listOf("terminal", "usage", "servers") + listOfNotNull("desktop".takeIf { desktop })
     var edit by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     Column(
@@ -452,18 +452,51 @@ private fun MenuTools(nav: SessionNav, page: String?, close: () -> Unit) {
                 }
             }
         } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            all.filter { it.id in pins }.forEach { t ->
-                UiIconButton(t.icon, t.label, { close(); t.go() }, tint = if (page == t.id) p.accent else null)
+            val shown = all.filter { it.id in pins }
+            // More than six in a row leave no room for the names.
+            val named = shown.size <= 4
+            shown.forEach { t ->
+                if (t.id == "usage") {
+                    val first = rememberMenuUsage(mttyd, prefs)
+                    MenuButton(t.label, named, page == t.id, { close(); t.go() }, usageWords(first)) { ink ->
+                        if (first == null) Icon(t.icon, null, Modifier.size(UiTokens.barIcon), tint = ink) else UsageDial(first, UiTokens.barIcon, p.accentText, number = true)
+                    }
+                } else MenuButton(t.label, named, page == t.id, { close(); t.go() }) { Icon(t.icon, null, Modifier.size(UiTokens.barIcon), tint = it) }
             }
-            UiIconButton(UiIcons.Settings, "Settings", { close(); if (page != "settings") nav.page("settings") }, tint = if (page == "settings") p.accent else null)
-            Box {
-                UiIconButton(Icons.Rounded.MoreHoriz, "More tools", { more = true })
+            Box(Modifier.weight(1f)) {
+                Row { MenuButton("More", named, false, { more = true }, "More tools") { Icon(Icons.Rounded.MoreHoriz, null, Modifier.size(UiTokens.barIcon), tint = it) } }
                 UiDropdownMenu(more, { more = false }) {
                     all.filter { it.id !in pins }.forEach { t -> UiMenuItem(t.label, t.icon) { more = false; close(); t.go() } }
                     UiMenuItem("Edit Tools", UiIcons.Pen) { more = false; edit = true }
                     UiMenuItem("Quit", UiIcons.Quit) { more = false; quitAsk = true }
                 }
             }
+            MenuButton("Settings", named, page == "settings", { close(); if (page != "settings") nav.page("settings") }) { Icon(UiIcons.Settings, null, Modifier.size(UiTokens.barIcon), tint = it) }
         }
     }
+}
+
+/** One button of the foot: its icon, and its name under it when [named]. */
+@Composable
+private fun RowScope.MenuButton(label: String, named: Boolean, here: Boolean, onClick: () -> Unit, words: String = label, icon: @Composable (ink: Color) -> Unit) {
+    val p = uiPaletteOf()
+    Column(
+        Modifier.weight(1f).pressScale().heightIn(min = UiTokens.rowHeight).clip(RoundedCornerShape(UiTokens.buttonRadius))
+            .clickable(role = Role.Button, onClick = onClick).clearAndSetSemantics { contentDescription = words; role = Role.Button; onClick { onClick(); true } }
+            .padding(vertical = Space.xs),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterVertically),
+    ) {
+        icon(if (here) p.accentText else p.label)
+        if (named) Text(label, style = UiTokens.caption2, color = if (here) p.accentText else p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** What the usage ring of the menu shows: the chat that was on screen last, else the account of the last new chat. */
+@Composable
+private fun rememberMenuUsage(mttyd: Mttyd, prefs: SharedPreferences): UsageBar? {
+    LaunchedEffect(mttyd) { if (mttyd.usage.value == null) mttyd.send("usage-all") }
+    val chat by mttyd.usage.collectAsState()
+    val accounts by mttyd.usageAll.collectAsState()
+    val last = remember { LaunchPrefs(prefs).lastHarness }
+    return rememberFirstUsage(chat ?: accounts?.firstOrNull { it.harness == last }?.usage?.live(System.currentTimeMillis() / 1000))
 }

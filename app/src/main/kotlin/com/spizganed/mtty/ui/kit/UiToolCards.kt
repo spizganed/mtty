@@ -82,12 +82,27 @@ internal fun Modifier.foldTap(label: String, onClick: () -> Unit): Modifier = co
  * A tool call: a capsule with the icon of the tool, its name and first argument, and its state at the end (a spinner while it
  * runs, a green check when done, a red mark on an error) with a chevron. A tap opens it in place and shows what ran, what came
  * back and the facts ([ToolDetails]). A second tap closes it. The height change is animated. [flat]: a plain row of an open run.
+ * The picture that it read is under it ([StepPictures]); the run shows the ones of its flat rows.
  */
 @Composable
 internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean = false, flat: Boolean = false) {
-    val pic = pictureOf(item)
-    // A Read of a picture starts open, so the picture shows at once (the user asked); closed, a thumbnail stays.
-    var open by androidx.compose.runtime.saveable.rememberSaveable(item.id) { mutableStateOf(pic != null) }
+    if (flat) ToolCapsule(item, p, held, true) else StepPictures(listOf(item)) { ToolCapsule(item, p, held, false) }
+}
+
+/** [content] (a step or a run) with the pictures that [tools] read under it, as the pictures of a message. */
+@Composable
+private fun StepPictures(tools: List<ChatItem.Tool>, content: @Composable () -> Unit) {
+    val mttyd = LocalMttyd.current
+    val pics = tools.filter { !it.error }.mapNotNull(::pictureOf).distinct()
+    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        content()
+        if (pics.isNotEmpty() && mttyd != null) UiImageRow(pics, mttyd, start = true)
+    }
+}
+
+@Composable
+private fun ToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boolean, flat: Boolean) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable(item.id) { mutableStateOf(false) }
     val error = MaterialTheme.colorScheme.error
     Column(
         Modifier.animateContentSize(if (open) UiMotion.settle() else UiMotion.collapse())
@@ -108,7 +123,6 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
             // When open, the title spans the full header bar on top of the expanded tool details.
             UiSwapText(title, UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), p.label, if (open) Modifier.weight(1f) else if (collapsed.isEmpty()) Modifier.weight(1f, fill = false) else Modifier)
             if (!open && collapsed.isNotEmpty()) Text(collapsed, Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!open && pic != null) ToolThumb(pic, p)
             if (!open) editTexts(item)?.let { (a, b) ->
                 val counts by androidx.compose.runtime.produceState<Pair<Int, Int>?>(null, a, b) {
                     value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
@@ -138,7 +152,7 @@ internal fun UiToolCapsule(item: ChatItem.Tool, p: UiTokens.Palette, held: Boole
         if (open) {
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(p.label.copy(alpha = 0.08f)))
             Box(Modifier.height(Space.xs))
-            ToolDetails(item, pic, p)
+            ToolDetails(item, p)
         }
     }
 }
@@ -208,27 +222,25 @@ private fun ToolInset(text: String, style: androidx.compose.ui.text.TextStyle, c
  * of facts (the time, how long it took, the lines, the small arguments). A long output shows [TOOL_LINES] lines and opens with a tap.
  */
 @Composable
-private fun ToolDetails(item: ChatItem.Tool, pic: String?, p: UiTokens.Palette) {
+private fun ToolDetails(item: ChatItem.Tool, p: UiTokens.Palette) {
     val mono = UiTokens.footnote.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
     val error = MaterialTheme.colorScheme.error
     val edit = editTexts(item)
     val parts = remember(item.input, item.name) { toolParts(item) }
     val result = item.result?.trim('\n')
-    val mttyd = LocalMttyd.current
     Column(Modifier.fillMaxWidth().padding(bottom = Space.md), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         parts.about?.let { Text(it, style = UiTokens.footnote, color = p.secondary) }
         Column(Modifier.fillMaxWidth().clip(Corners.medium).background(p.content.copy(alpha = UiTokens.INSET))) {
             parts.asked?.let { ToolText((if (item.name == "Bash") "$ " else "") + it, it, "Copy what ran", mono, p.label) }
             parts.long.forEach { (k, v) -> ToolText("$k: ${v.take(TOOL_TEXT_MAX)}", v, "Copy $k", mono, p.label) }
-            // The answer to an edit says only that it worked: the diff below tells more. A picture shows itself.
-            if (!(edit != null || pic != null) || item.error || result == null) {
+            // The answer to an edit says only that it worked: the diff below tells more. A picture is under the step.
+            if (!(edit != null || pictureOf(item) != null) || item.error || result == null) {
                 if (parts.asked != null || parts.long.isNotEmpty()) Box(Modifier.fillMaxWidth().height(1.dp).background(p.edge))
                 if (result.isNullOrBlank()) Text(if (result == null) "Running" else "No output", Modifier.padding(horizontal = Space.md, vertical = Space.sm), style = mono, color = p.secondary)
                 else ToolOutput(result, tail = item.name == "Bash", mono, if (item.error) error else p.secondary, p)
             }
         }
         if (edit != null) EditDiff(edit.first, edit.second, item.input["file_path"].orEmpty())
-        if (pic != null && mttyd != null) UiImageRow(listOf(pic), mttyd, start = true)
         val facts = toolFacts(item, parts)
         if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = UiTokens.caption1, color = p.secondary)
     }
@@ -344,26 +356,6 @@ private fun ChangeCount(added: Int, removed: Int, p: UiTokens.Palette, cut: Bool
 /** Ours: the widest the title of a run gets when more words follow it. */
 private val RUN_TITLE_MAX = 200.dp
 
-/** Ours: the most thumbnails in the pill of a run of steps. */
-private const val RUN_THUMBS = 3
-
-/** A small picture in a tool capsule: a tap opens it in the image viewer. Grey while it loads; nothing when it cannot load. */
-@Composable
-private fun ToolThumb(src: String, p: UiTokens.Palette) {
-    val mttyd = LocalMttyd.current ?: return
-    val open = LocalOpenImage.current
-    val shape = Corners.small
-    when (val pic = rememberPic(mttyd, src)) {
-        Pic.Loading -> Box(Modifier.size(UiTokens.toolThumb).clip(shape).background(p.label.copy(alpha = UiTokens.TINT)))
-        is Pic.Failed -> {}
-        is Pic.Ready -> androidx.compose.foundation.Image(
-            pic.bitmap, "Picture the agent read",
-            Modifier.pressScale().size(UiTokens.toolThumb).clip(shape).clickable(role = Role.Button, onClickLabel = "Open the image") { open(src) },
-            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-        )
-    }
-}
-
 /** The icon of a tool by its name (tools.js maps every agent to the Claude Code names). */
 internal fun toolIcon(name: String) = when (name) {
     "Bash", "BashOutput", "KillShell", "KillBash" -> UiIcons.Terminal
@@ -477,11 +469,16 @@ private const val TOOL_TEXT_MAX = 4000
 /** A file name that mttyd pastes as an image. */
 internal val GLASS_IMAGE = Regex("""\.(png|jpe?g|gif|webp)$""", RegexOption.IGNORE_CASE)
 
-/** A run of tool calls and interleaved thinking in Compact mode: one capsule with the step count. A tap opens it and shows each item in order. */
+/** A run of tool calls and interleaved thinking in Compact mode: one capsule with the step count. A tap opens it and shows each item in order. The pictures that its steps read are under it. */
 @Composable
 internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette, held: Boolean = false) {
-    var open by remember(run.first().key) { mutableStateOf(false) }
     val tools = run.filterIsInstance<ChatItem.Tool>()
+    StepPictures(tools) { ToolRun(run, tools, p, held) }
+}
+
+@Composable
+private fun ToolRun(run: List<ChatItem>, tools: List<ChatItem.Tool>, p: UiTokens.Palette, held: Boolean) {
+    var open by remember(run.first().key) { mutableStateOf(false) }
     val plain = AppTheme.stepWords == StepWords.Plain
     val (title, more) = remember(run, plain, held) { if (plain) (if (held) "Waits for you" to runPhrase(tools.filter { it.result != null }.ifEmpty { tools }).first else runPhrase(tools)) else (if (tools.size == 1) "1 step" else "${tools.size} steps") to runNames(tools) }
     // It opens with the settle spring and closes faster, with no overshoot.
@@ -498,14 +495,12 @@ internal fun UiToolRun(run: List<ChatItem>, p: UiTokens.Palette, held: Boolean =
             ToolBadge(runIcon(tools), p, !held && tools.any(::toolRunning))
             UiSwapText(title, UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), p.label, if (open && more.isEmpty()) Modifier.weight(1f) else if (more.isEmpty()) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = RUN_TITLE_MAX))
             if (more.isNotEmpty()) Text(more, if (open) Modifier.weight(1f) else Modifier.weight(1f, fill = false), style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // The pictures that the steps read, as thumbnails: they show without a tap.
-            if (!open) tools.mapNotNull(::pictureOf).take(RUN_THUMBS).forEach { ToolThumb(it, p) }
             ToolState(tools.any(::toolRunning), tools.any { it.error }, open, p, held)
         }
         if (open) run.forEach { item ->
             when (item) {
                 // One step: the head of the run says its name already.
-                is ChatItem.Tool -> if (tools.size == 1) ToolDetails(item, pictureOf(item), p) else UiToolCapsule(item, p, flat = true)
+                is ChatItem.Tool -> if (tools.size == 1) ToolDetails(item, p) else UiToolCapsule(item, p, flat = true)
                 is ChatItem.Thinking -> UiThinkingCapsule(item, item.id == "live-think", p, flat = true)
                 else -> {}
             }
@@ -651,11 +646,7 @@ internal fun UiShells(shells: List<ChatItem.Tool>) {
     val now by rememberNow(shells.isNotEmpty())
     val hasMonitor = shells.any { isMonitorTool(it) || it.name == "CronCreate" }
     Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
-        Text(if (hasMonitor) "Monitors & Tasks" else "In the Background", style = UiTokens.headline, color = p.label)
-        Text(
-            if (shells.size == 1) "1 task runs now. Tap it for the whole text." else "${shells.size} tasks run now. Tap one for the whole text.",
-            Modifier.padding(top = Space.xxs, bottom = UiTokens.gap), style = UiTokens.footnote, color = p.secondary,
-        )
+        Text(if (hasMonitor) "Monitors & Tasks" else "In the Background", Modifier.padding(bottom = UiTokens.gap), style = UiTokens.headline, color = p.label)
         if (shells.isEmpty()) UiNote("No task runs in the background.")
         else UiGroup(separate = true) {
             shells.forEach { t ->

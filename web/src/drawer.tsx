@@ -38,7 +38,7 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
         <Show when={terminals().length}><h2 class="quiet">Terminals</h2><For each={terminals()}>{s => <TermRow s={s} onPick={() => { go(s.name); p.onDone() }} />}</For></Show>
         <Show when={past().length}><h2 class="quiet">Earlier</h2>
           <For each={all() || needle() ? past() : past().slice(0, SHORT)}>{h => (
-            <button type="button" class="past" onClick={() => pick(h)}><Mark agent={h.harness} size={18} quiet /><span class="grow">{h.title}</span><small>{h.project ? `${h.project} · ` : ""}{when(h.modified)}</small></button>
+            <button type="button" class="past" onClick={() => pick(h)}><Mark agent={h.harness} size={18} /><span class="grow">{h.title}</span><small>{h.project ? `${h.project} · ` : ""}<span classList={{ fresh: new Date(h.modified).toDateString() === new Date().toDateString() }}>{when(h.modified)}</span></small></button>
           )}</For>
           <Show when={!all() && !needle() && past().length > SHORT}><button type="button" class="past more" onClick={() => setAll(true)}><Icon name="Down" size={16} /><span>Show all</span></button></Show>
         </Show>
@@ -46,7 +46,7 @@ export function Drawer(p: { onDone: () => void; close: () => void }) {
       </div>
       <footer>
         <label class="search"><Icon name="Search" size={18} /><input value={q()} onInput={e => setQ(e.currentTarget.value)} onKeyDown={e => e.key === "Escape" && setQ("")} placeholder="Search chats" /></label>
-        <Button kind="main" class="square" label="New chat" onClick={() => { go(null); p.onDone() }}><Icon name="Pen" size={20} /></Button>
+        <Button kind="main" class="square" label="New chat" onClick={() => { go(null); p.onDone() }}><Icon name="NewChat" size={20} /></Button>
       </footer>
       <Show when={big()}>{b => (
         <Dialog title="Open this big chat?" onClose={() => setBig(null)} buttons={<><Button onClick={() => setBig(null)}>Cancel</Button><Button kind="main" onClick={() => { wake(b().chat, () => {}, true); setBig(null) }}>Open It</Button></>}>

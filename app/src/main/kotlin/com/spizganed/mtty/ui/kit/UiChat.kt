@@ -503,7 +503,7 @@ internal fun UiChat(
         // The usage lies over the chat, as every quick look: the chat stays where it is.
         UiSheet(usageOpen, onDismiss = { usageOpen = false }) { _ ->
             UiUsage(
-                usage, session?.title?.ifBlank { null } ?: name, window = session?.window,
+                usage, window = session?.window,
                 history = mttyd.usageHistory.collectAsState().value,
                 sheet = true,
             )

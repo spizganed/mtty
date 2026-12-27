@@ -56,12 +56,7 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
                     list == null -> UiSkeletonRows(3, "Asking each account")
                     list!!.isEmpty() -> UiNote("No account reports limits. Claude Code, Antigravity and Codex do, after you sign in.")
                     else -> list!!.forEach { a ->
-                        // A kept limit whose window ended since says nothing now: it has reset. resetsAt == 0 means untouched quota (no active timer).
-                        val live = a.usage.copy(
-                            fiveHour = a.usage.fiveHour?.takeIf { it.resetsAt == 0L || it.resetsAt > now },
-                            sevenDay = a.usage.sevenDay?.takeIf { it.resetsAt == 0L || it.resetsAt > now },
-                            windows = a.usage.windows.filter { it.limit.resetsAt == 0L || it.limit.resetsAt > now },
-                        )
+                        val live = a.usage.live(now)
                         val expired = listOfNotNull(a.usage.fiveHour, a.usage.sevenDay).size + a.usage.windows.size - (listOfNotNull(live.fiveHour, live.sevenDay).size + live.windows.size)
                         val bars = usageBars(live, now).filter { it.key != "context" }
                         val footer = when {
@@ -87,6 +82,13 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
         }
     }
 }
+
+/** The limits that still count at [now] (epoch s). A kept one whose window ended has reset. resetsAt == 0 means untouched quota (no active timer). */
+internal fun Usage.live(now: Long) = copy(
+    fiveHour = fiveHour?.takeIf { it.resetsAt == 0L || it.resetsAt > now },
+    sevenDay = sevenDay?.takeIf { it.resetsAt == 0L || it.resetsAt > now },
+    windows = windows.filter { it.limit.resetsAt == 0L || it.limit.resetsAt > now },
+)
 
 /** One limit of an account: its icon, name, reset, the percent, and a bar with the even-rate mark. Red at a high use. */
 @Composable

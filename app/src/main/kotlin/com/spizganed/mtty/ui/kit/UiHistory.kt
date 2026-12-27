@@ -206,6 +206,10 @@ internal fun groupTime(at: Long, now: Long, zone: java.time.ZoneId = java.time.Z
     return if (days == 1L) "Yesterday" else historyTime(at, now, zone)
 }
 
+/** [at] is on the day of [now]. */
+internal fun isToday(at: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()) =
+    java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate() == java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+
 /** One earlier chat, with its folder and its time. */
 @Composable
 private fun androidx.compose.foundation.lazy.LazyItemScope.HistoryRow(
@@ -213,8 +217,9 @@ private fun androidx.compose.foundation.lazy.LazyItemScope.HistoryRow(
 ) {
     // A run that never ran a turn says so in red; a tap opens it read only (T-29).
     PastChatRow(
-        e.harness, e.title, "${historyFolder(e.cwd)} · ${if (e.failed != null) "Failed" else time}", uiItem(),
+        e.harness, e.title, if (e.failed != null) "${historyFolder(e.cwd)} · Failed" else historyFolder(e.cwd), uiItem(),
         noteColor = if (e.failed != null) MaterialTheme.colorScheme.error else null, onLongClick = { onHold(e) },
+        time = time.takeIf { e.failed == null }, fresh = !e.external && isToday(e.modified, System.currentTimeMillis()),
     ) { onResume(e) }
 }
 

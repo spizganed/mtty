@@ -438,7 +438,7 @@ private fun ChatSheetHead(s: Session) {
                 Column(Modifier.weight(1f)) {
                     Text(s.title.ifBlank { s.name }, style = UiTokens.headline, color = p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
-                        listOfNotNull(agentLabel(s.window), s.path.substringAfterLast('/').ifEmpty { "root" }, if (s.headless) "Chat only" else null).joinToString(" · "),
+                        listOfNotNull(agentLabel(s.window), s.path.substringAfterLast('/').ifEmpty { "root" }.takeIf { it != s.title }).joinToString(" · "),
                         style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -500,7 +500,7 @@ internal fun UiModels(
                     window,
                     Modifier.padding(bottom = 6.dp),
                 ) { onMove(it) }
-                Text("Another agent starts a new chat with the messages of this one. This one stays.", Modifier.padding(start = UiTokens.margin, end = UiTokens.margin, bottom = UiTokens.gap), style = UiTokens.caption1, color = p.secondary)
+                Text("Another agent goes on in a new chat.", Modifier.padding(start = UiTokens.margin, end = UiTokens.margin, bottom = UiTokens.gap), style = UiTokens.caption1, color = p.secondary)
             }
             if (models == null) {
                 UiNote("Loading")
@@ -538,7 +538,7 @@ internal fun UiModels(
                     val next = (idx + delta).coerceIn(0, levels.lastIndex)
                     if (next != idx) pick = levels[next]
                 }
-                UiGroup(footer = "The next message reads the whole chat again at the new level. That uses more of your limit.".takeIf { claude && pick != effort }) {
+                UiGroup(footer = "The next message reads the whole chat again: it uses more of your limit.".takeIf { claude && pick != effort }) {
                     row {
                         Row(
                             Modifier.fillMaxWidth()
@@ -565,8 +565,7 @@ internal fun UiModels(
             return@Column
         }
         if (showAccount) UiGroup(
-            header = "This chat",
-            footer = "The chat goes on with its history under the other account. It waits until the answer ends.".takeIf { part == "account" },
+            footer = "The chat moves when the answer ends.".takeIf { part == "account" },
         ) {
             // Claude Code with more than one account: the same chat goes on under another account (mttyd switchAccount).
             row {
@@ -582,7 +581,7 @@ internal fun UiModels(
         }
         // Go on with another installed agent: the new chat gets this chat as its first message (Handoff.kt).
         if (onMove != null && others.isNotEmpty()) {
-            UiGroup(footer = "A new chat starts in this folder with the messages of this one. This one stays.".takeIf { part == "move" }) {
+            UiGroup(footer = "Starts a new chat with these messages. This one stays.".takeIf { part == "move" }) {
                 row {
                     UiExpandRow("Continue with another agent", null, part == "move", { toggle("move") }, Icons.Rounded.SwapHoriz) {
                         others.forEach { a ->

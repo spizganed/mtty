@@ -119,11 +119,12 @@ internal fun ChatList(
         if (pinnedLive.size + pinnedEarlier.size > 0) item(key = "pinned") { ChatsHeader("Pinned") }
         items(pinnedLive, key = { "pin-${it.name}" }) { row(it, true, uiItem()) }
         items(pinnedEarlier, key = { "pin-${it.harness}:${it.id}" }) { e ->
-            PastChatRow(e.harness, e.title, "${historyFolder(e.cwd)} · ${groupTime(e.modified, System.currentTimeMillis())}", uiItem(), pinned = true, onLongClick = { held = e }) { reopen(e) }
+            val now = System.currentTimeMillis()
+            PastChatRow(e.harness, e.title, historyFolder(e.cwd), uiItem(), pinned = true, time = groupTime(e.modified, now), fresh = isToday(e.modified, now), onLongClick = { held = e }) { reopen(e) }
         }
         if (shown.isNotEmpty()) item(key = "open") { ChatsHeader("Active", shown.size) }
         items(shown, key = { "live-${it.name}" }) { row(it, false, uiItem()) }
-        if (sessions.isEmpty() && history?.isEmpty() == true && q.isEmpty()) item(key = "none") { UiNote("No chats yet. Tap New above.") }
+        if (sessions.isEmpty() && history?.isEmpty() == true && q.isEmpty()) item(key = "none") { UiNote("No chats yet. Tap the pen above.") }
         historyItems(search, history, cq.text, limit, p, onMore = { limit += HISTORY_PAGE }, onResume = reopen, onHold = { held = it }, pinned = pins, openHits = live.isNotEmpty(),
             all = all, onAll = { all = !all })
     }

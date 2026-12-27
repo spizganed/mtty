@@ -134,29 +134,41 @@ private fun rememberClockPct(): Boolean {
  */
 @Composable
 fun UiUsageButton(usage: Usage?, onClick: () -> Unit) {
-    val p = uiPaletteOf()
+    val showPct = rememberClockPct()
+    val first = rememberFirstUsage(usage)
+    val shape = RoundedCornerShape(UiTokens.buttonRadius)
+    Box(
+        Modifier.pressScale().size(UiTokens.hit).clip(shape).clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = usageWords(first) },
+        contentAlignment = Alignment.Center,
+    ) { UsageDial(first, if (showPct) 28.dp else 22.dp, uiPaletteOf().label, showPct) }
+}
+
+/** What a screen reader says for the ring of [first]. */
+internal fun usageWords(first: UsageBar?) = first?.let { "Usage: ${it.label} ${it.percent.toInt()} %" } ?: "Usage"
+
+/** The first limit of the Usage screen that is not hidden: the one that the usage ring shows. Null: nothing to show yet. */
+@Composable
+internal fun rememberFirstUsage(usage: Usage?): UsageBar? {
     // The clock runs while a cache bar counts down.
     val now by rememberNow(usage?.cache != null)
     val order = rememberUsageOrder()
-    val showPct = rememberClockPct()
     val hidden = rememberUsageHidden()
     // RAM is a bar too: read it only when it can be the first bar: first in the order, or the only bar because the agent reports
     // nothing yet or no limit and no context (OpenCode).
     val memory by rememberMemory(order.firstOrNull() == "memory" || usage == null || usageBars(usage, now).isEmpty())
     // RAM needs no report of the agent: with no usage yet the button still shows it when it is first.
-    val first = UsageOrder.sort(usageBars(usage ?: Usage.EMPTY, now, memory), order).firstOrNull { it.key !in hidden }?.takeIf { usage != null || it.key == "memory" }
+    return UsageOrder.sort(usageBars(usage ?: Usage.EMPTY, now, memory), order).firstOrNull { it.key !in hidden }?.takeIf { usage != null || it.key == "memory" }
+}
+
+/** The ring of [first], in [ink] or red near the limit. [number]: the percent is inside it. */
+@Composable
+internal fun UsageDial(first: UsageBar?, size: androidx.compose.ui.unit.Dp, ink: Color, number: Boolean) {
     val percent = first?.percent ?: 0f
-    val color = if (percent >= GLASS_USAGE_HIGH) MaterialTheme.colorScheme.error else p.label
+    val color = if (percent >= GLASS_USAGE_HIGH) MaterialTheme.colorScheme.error else ink
     val fill by androidx.compose.animation.core.animateFloatAsState((percent / 100f).coerceIn(0f, 1f), UiMotion.settle(), label = "usageFill")
-    val shape = RoundedCornerShape(UiTokens.buttonRadius)
-    Box(
-        Modifier.pressScale().size(UiTokens.hit).clip(shape).clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = first?.let { "Usage: ${it.label} ${percent.toInt()} %" } ?: "Usage" },
-        contentAlignment = Alignment.Center,
-    ) {
-        UsageRing(fill, color, if (showPct) 28.dp else 22.dp, 2.5.dp) {
-            if (showPct && first != null) UiCountText(percent.toInt(), UiTokens.caption2.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color)
-        }
+    UsageRing(fill, color, size, 2.5.dp) {
+        if (number && first != null) UiCountText(percent.toInt(), UiTokens.caption2.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color)
     }
 }
 
@@ -189,7 +201,7 @@ internal fun UsageRing(fraction: Float, color: Color, size: androidx.compose.ui.
  * a list with bars ([UsageLook.bars]). Then the cost and the history. The edit icon moves, hides and shows each part.
  */
 @Composable
-fun UiUsage(usage: Usage?, chat: String, window: String? = null, history: UsageHistory? = null, onClose: (() -> Unit)? = null, sheet: Boolean = false) {
+fun UiUsage(usage: Usage?, window: String? = null, history: UsageHistory? = null, onClose: (() -> Unit)? = null, sheet: Boolean = false) {
     val p = uiPaletteOf()
     // The structure (which bars, their order) does not change with the clock: the 1 s tick lives in [UsageLive].
     val now = System.currentTimeMillis() / 1000
@@ -217,7 +229,7 @@ fun UiUsage(usage: Usage?, chat: String, window: String? = null, history: UsageH
     val shownBars = if (editing) bars else bars.filter { it.key !in hidden }
     // [onClose]: the terminal screen shows this screen in its own window: the back arrow closes it. In the Glass chat the arrow is the system Back.
     UsageFrame(
-        sheet, "Usage", subtitle = listOfNotNull(chat.ifBlank { null }, usage?.model).joinToString(" · ").ifBlank { null },
+        sheet, "Usage",
         onBack = onClose,
         actions = {
             UiIconButton(
@@ -402,15 +414,12 @@ private fun UsageRings(bars: List<UsageBar>, usage: Usage?, waiting: List<UsageB
 
 /** Over a chat the usage is a [sheet]: the chat stays under it. Over the terminal it is a page of its own window. */
 @Composable
-private fun UsageFrame(sheet: Boolean, title: String, subtitle: String?, onBack: (() -> Unit)?, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    if (!sheet) { UiPage(title, subtitle = subtitle, onBack = onBack, actions = actions, content = content); return }
+private fun UsageFrame(sheet: Boolean, title: String, onBack: (() -> Unit)?, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    if (!sheet) { UiPage(title, onBack = onBack, actions = actions, content = content); return }
     val p = uiPaletteOf()
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.gap).padding(bottom = UiTokens.margin)) {
         Row(Modifier.fillMaxWidth().padding(start = UiTokens.gap, bottom = UiTokens.gap), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, Modifier.semantics { heading() }, style = UiTokens.title2, color = p.label)
-                subtitle?.let { Text(it, style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
-            }
+            Text(title, Modifier.weight(1f).semantics { heading() }, style = UiTokens.title2, color = p.label)
             actions()
         }
         content()

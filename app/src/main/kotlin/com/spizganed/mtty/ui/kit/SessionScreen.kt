@@ -437,8 +437,7 @@ internal fun SessionSheets(link: Mttyd, window: SessionWindow, name: String?) {
     val usage = link.usage.collectAsState().value.takeIf { current != null && name != null }
     LaunchedEffect(window.usageOpen) { if (window.usageOpen) { link.send("usage-refresh"); link.send("usage-history", "days" to USAGE_HISTORY_DAYS) } }
     if (window.usageOpen) UsageScreen(
-        usage, if (name == null) "" else current?.title?.ifBlank { null } ?: current?.name ?: name,
-        window = current?.window.takeIf { name != null }, history = link.usageHistory.collectAsState().value,
+        usage, window = current?.window.takeIf { name != null }, history = link.usageHistory.collectAsState().value,
     ) { window.usageOpen = false }
 }
 

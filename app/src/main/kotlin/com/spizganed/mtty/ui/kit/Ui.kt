@@ -155,8 +155,6 @@ object UiTokens {
     val toolGlyph: Dp = 20.dp
     /** The least height of a folded capsule row (a tool call, a collapsed thinking). */
     val capsuleMin: Dp = 40.dp
-    /** A picture that a tool call read, in its closed capsule. */
-    val toolThumb: Dp = 28.dp
     /** Ours: the wash of the label colour over a row or a menu item while it is touched ([UiPressIndication]). */
     const val PRESS_ALPHA = 0.10f
     /** Ours: the height of a small button under a row ([UiButton] small): lower than [hit]; the touch area stays 48 dp. */

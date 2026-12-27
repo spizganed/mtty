@@ -186,11 +186,12 @@ internal fun OpenChatCard(
     }
 }
 
-/** A past chat in a list: one quiet line with no card, so it never looks like an open chat. A tap wakes it. [note]: the folder or the time at the end. */
+/** A past chat in a list: one quiet line with no card, so it never looks like an open chat. A tap wakes it. [note]: the words at the end, then [time], in the accent when it is of today ([fresh]). */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PastChatRow(
     harness: String, title: String, note: String, modifier: Modifier = Modifier, noteColor: Color? = null, pinned: Boolean = false, detail: String? = null,
+    time: String? = null, fresh: Boolean = false,
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) {
     val p = uiPaletteOf()
@@ -199,13 +200,16 @@ internal fun PastChatRow(
             .heightIn(min = UiTokens.rowHeight).padding(horizontal = Space.md),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md),
     ) {
-        AgentMark(harness, p.secondary, UiTokens.pillIcon, useTint = true)
+        AgentMark(harness, p.secondary, UiTokens.pillIcon)
         if (pinned) Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(UiTokens.detailIcon), tint = p.secondary)
         Column(Modifier.weight(1f)) {
             Text(title.ifBlank { "Chat" }, style = UiTokens.subhead, color = p.label.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             detail?.let { Text(it, style = UiTokens.caption1, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
-        Text(note, style = UiTokens.caption1, color = noteColor ?: p.secondary, maxLines = 1)
+        Row {
+            Text(note, style = UiTokens.caption1, color = noteColor ?: p.secondary, maxLines = 1)
+            time?.let { Text(" · ", style = UiTokens.caption1, color = p.secondary); Text(it, style = UiTokens.caption1, color = if (fresh) p.accentText else p.secondary, maxLines = 1) }
+        }
     }
 }
 

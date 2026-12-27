@@ -306,7 +306,9 @@ function Run(p: { tools: Row[] }) {
   const words = createMemo(() => (look.words === "Tool names" ? runTools : runPhrase)(p.tools))
   const on = () => p.tools.some(running)
   const waits = () => p.tools.some(held)
-  return (
+  // The pictures that the steps read are under the capsule, as the pictures of a message.
+  const pics = () => p.tools.flatMap(t => t.images ?? [])
+  return (<>
     <div class="capsule" classList={{ open: open() }}>
       <button type="button" class="capsule-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
         <Icon name={toolIcon(leadStep(p.tools))} size={20} class={on() && !waits() ? "swing" : ""} />
@@ -316,7 +318,8 @@ function Run(p: { tools: Row[] }) {
       </button>
       <Fold open={open()}><Show when={p.tools.length > 1} fallback={<Details t={p.tools[0]} />}><div class="steps"><For each={p.tools}>{t => <Step t={t} />}</For></div></Show></Fold>
     </div>
-  )
+    <Show when={pics().length}><div class="pics"><For each={pics()}>{src => <Picture src={src} />}</For></div></Show>
+  </>)
 }
 
 function Step(p: { t: Row }) {
@@ -343,7 +346,6 @@ function Details(p: { t: Row }) {
         <Match when={isEdit(p.t) && (str("new_string") || str("content"))}><p class="path-line">{filePath(p.t)}</p><Diff before={str("old_string")} after={str("new_string") || str("content")} /></Match>
       </Switch>
       <Show when={p.t.result?.trim()}><pre class="result" classList={{ bad: p.t.error }} tabindex="0">{p.t.result!.trim()}</pre></Show>
-      <Show when={p.t.images?.length}><div class="pics"><For each={p.t.images}>{src => <Picture src={src} />}</For></div></Show>
     </div>
   )
 }

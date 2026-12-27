@@ -18,9 +18,11 @@ internal object UiIcons {
     val Usage: ImageVector by lazy { lines("Usage", "M6 18.5a9 9 0 1 1 12 0", "M12 13l3.5-4") }
     /** A terminal: the window of the cat, with no ears. */
     val Terminal: ImageVector by lazy { lines("Terminal", "M6 5h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", "M8 9.5l2.5 2.5L8 14.5M13 14.5h3") }
-    /** Settings: two sliders, in line with the menu button. */
-    val Settings: ImageVector by lazy { lines("Settings", "M4 8h8M17 8h3M4 16h3M12 16h8", "M12 8a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0z", "M7 16a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0z") }
-    /** New chat, edit. */
+    /** Settings: a gear, the sign that everyone knows. */
+    val Settings: ImageVector by lazy { lines("Settings", "M10.3 5.5L10.6 3.1L13.4 3.1L13.7 5.5L15.4 6.2L17.3 4.7L19.3 6.7L17.8 8.6L18.5 10.3L20.9 10.6L20.9 13.4L18.5 13.7L17.8 15.4L19.3 17.3L17.3 19.3L15.4 17.8L13.7 18.5L13.4 20.9L10.6 20.9L10.3 18.5L8.6 17.8L6.7 19.3L4.7 17.3L6.2 15.4L5.5 13.7L3.1 13.4L3.1 10.6L5.5 10.3L6.2 8.6L4.7 6.7L6.7 4.7L8.6 6.2z", "M9.3 12a2.7 2.7 0 1 0 5.4 0a2.7 2.7 0 1 0-5.4 0z") }
+    /** A new chat: a sheet and a pen, as in other chat apps. */
+    val NewChat: ImageVector by lazy { lines("NewChat", "M11 5H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4", "M10 14l.6-3.1 7.1-7.1a1.75 1.75 0 0 1 2.5 2.5L13.1 13.4z") }
+    /** Edit. */
     val Pen: ImageVector by lazy { lines("Pen", "M5 19l1-4.5L16 4.5l3.5 3.5L9.5 18z", "M13.5 7l3.5 3.5") }
     /** One chat. */
     val Chat: ImageVector by lazy { lines("Chat", "M6 5h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-6.5L7 19.5V16H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z") }

@@ -21,12 +21,12 @@ export function Icon(p: { name: IconName; size?: number; class?: string }) {
 }
 
 /** The brand mark of an agent. White marks take the text color, so they show in the light theme too. */
-export function Mark(p: { agent: string; size?: number; quiet?: boolean }) {
+export function Mark(p: { agent: string; size?: number }) {
   const m = () => (MARKS as Record<string, { viewBox: number; path: string; color: string; evenOdd?: boolean }>)[p.agent.startsWith("claude_") ? "claude" : p.agent]
   return (
     <Show when={m()} fallback={<Icon name="Terminal" size={p.size ?? 20} />}>
       {b => (
-        <svg class="mark" width={p.size ?? 20} height={p.size ?? 20} viewBox={`0 0 ${b().viewBox} ${b().viewBox}`} aria-hidden="true" fill={p.quiet || b().color === "#ffffff" ? "currentColor" : b().color}>
+        <svg class="mark" width={p.size ?? 20} height={p.size ?? 20} viewBox={`0 0 ${b().viewBox} ${b().viewBox}`} aria-hidden="true" fill={b().color === "#ffffff" ? "currentColor" : b().color}>
           <path d={b().path} fill-rule={b().evenOdd ? "evenodd" : "nonzero"} />
         </svg>
       )}

@@ -84,6 +84,7 @@ aside { position: relative; z-index: 2; flex: none; width: 0; }
 .st-needs, .st-limit { color: var(--accent-text); } .st-working { color: var(--accent-text); } .st-done { color: var(--green); } .st-failed { color: var(--error); } .face { color: var(--label); }
 .past { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 10px; border-radius: var(--r-medium); color: var(--secondary); font: var(--t-subhead) system-ui, sans-serif; transition: background var(--fade), scale var(--press); }
 .past small { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.past .fresh { color: var(--accent-text); }
 .past:active { scale: var(--press-card); }
 @media (hover: hover) { .past:hover { background: color-mix(in srgb, var(--label) 8%, transparent); color: var(--label); } }
 .drawer footer { display: flex; align-items: center; gap: 8px; padding: 10px; }

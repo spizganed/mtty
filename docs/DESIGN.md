@@ -41,7 +41,7 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - The app opens on a new chat. It is the chat screen itself (`UiChat`) with no session: the same bar, list and message box. `newChat` (`UiNewChat.kt`) gives only what a start needs: a greeting and up to three chats that need you in the place of the messages, and the folder and branch pills. After Send the same screen goes on as the chat. No example, preset or recent chips: the side menu has the chats.
 - `UiFrame` is the frame of a page: a top page has the menu button, any other page a back button, with the title next to it.
 - The menu button (`UiMenuIconButton`) is two lines in the top start corner of every bar. It opens the side menu, and it always looks the same: no X. A dot shows the most urgent news of the other chats (`menuNews`), in its status colour.
-- The side menu (`SideMenu.kt`) is one surface with the page: both follow one value, from the finger, the button, Back or a pick. The menu slides over the page, and the page sinks back (7 % smaller, half as bright, round corners), as in the Claude app. It is the one list of chats (`ChatList`): search and New on top, pinned and open chats, then the earlier ones with one "Show all". The foot (`MenuTools`) is the one place of the tools: the pinned ones, Settings and More. A tool that the bottom bar shows is not there a second time. There is no Chats page.
+- The side menu (`SideMenu.kt`) is one surface with the page: both follow one value, from the finger, the button, Back or a pick. The menu slides over the page, and the page sinks back (7 % smaller, half as bright, round corners), as in the Claude app. It is the one list of chats (`ChatList`): search and New Chat (a pen on a sheet, no word) on top, pinned and open chats, then the earlier ones with one "Show all". The foot (`MenuTools`) is the one place of the tools: the pinned ones, More, and Settings (a gear) at the end. Each has its name under its icon, up to six buttons; with more, the icons stand alone. Usage is not an icon but its live ring: the first limit of the last chat, with the number. A tool that the bottom bar shows is not there a second time. There is no Chats page.
 - New Chat stays with the work: it takes the folder of the chat on screen, and New Chat Here in the menu of a chat takes the folder of that chat. The home shows the chats of the picked folder.
 - A closed chat that opens again opens over the place on screen. The place never changes first.
 - The bottom bar (`UiBottomBar`) is off by default (Settings, Look). The keyboard, Settings, sheets and full screens hide it (`CoversBottomBar`).
@@ -66,7 +66,8 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - `UiMotion` has a spec for each role. A spring moves what a finger moves, a fade changes what is read.
 - A text that changes on screen is a `UiSwapText`, a number a `UiCountText`, a part that comes and goes a `UiReveal`. A button cross-fades its own label.
 - One spring (`UiMotion.settle`) opens, one short curve (`collapse`) closes. Both start at full speed: a tap has an answer in the first frame.
-- A sheet follows the finger, from the grabber or from the top of its list.
+- A sheet, its dim part and the finger share one value (`SheetMove`). It follows the finger, from the grabber or from the top of its list, and a tap opens or closes it on the spring of the side menu, at full speed from the first frame (about 120 ms). One spring moves its height.
+- A sheet has a title at most, no line under it that tells what the sheet is.
 - A part that only folds (a step, thinking, changes) shows nothing on a touch (`foldTap`): a scroll that starts there moves nothing.
 - `Motion.reduced()` is true with the system animations off or Calm motion on. Then nothing slides or loops.
 - `pp motion` measures a change frame by frame. Goal on a release build: no change in one frame, the biggest frame at most 25 % of the change, no pause over 50 ms.
@@ -80,13 +81,14 @@ The rules of the look and feel. A change of a token, a sheet, the navigation or 
 - Thinking is a full block, or one row with Collapse thinking (`UiThinkingCapsule`).
 - How much to show (Simple, Detailed) sets the tool steps, the thinking and the effort. Each can be changed alone after it.
 - A step starts with the icon of what it does (`taskIcon`), with no ground behind it. A run of steps shows the icon of its main step (`runIcon`). The icon moves only while the step runs.
+- The pictures that a step or a run read are under its capsule, as the pictures of a message (`StepPictures`), never in it: one large, more as a row of thumbnails.
 - The image viewer is black in every theme. Its buttons are white on a dark disc (`UiTokens.viewerDisc`), so they show on any picture. One tap hides them, one tap brings them back.
 - A step that starts, stops or restarts a service or the tunnel is a row of its own, never part of a run (`serviceStep`).
 
 ## Chats and their state
 - One status for each open chat (`ChatStatus`): Needs you, Working, Failed, Done (not seen), At the limit, Idle. The side menu, a new chat, the bar of the chat, a bubble and an alert all take it from there. Never word a state in a screen.
 - The row that shows the rest of a list is as quiet as the chats over it: a small arrow and words, no box.
-- An open chat is a card (`OpenChatCard`) with a round face and a status ring. A past chat is one quiet line (`PastChatRow`). They never look alike.
+- An open chat is a card (`OpenChatCard`) with a round face and a status ring. A past chat is one line with no card (`PastChatRow`): its agent mark has its own colour, and the time of a chat of today is in the accent. They never look alike.
 - There is one list of chats, and a tap on any of them opens it. "Close Chat" ends its agent, and the chat stays in the list. Say "close" and "open", never "sleep", "wake", "history" or "resume": the process does not wait in memory.
 - A bubble is a main way to use the app: its icon carries the same status ring, its words are the state now.
 - An alert comes when no window in front shows the chat. It goes when it is not true any more, and with each `mtty-api notify` of a chat once the end of that chat was on screen (`Notify.seen`). A turn that leaves helpers at work, or a queued message next, is not done.
