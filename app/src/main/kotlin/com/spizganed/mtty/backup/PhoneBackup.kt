@@ -17,6 +17,7 @@ import com.spizganed.mtty.App
 import com.spizganed.mtty.BuildConfig
 import com.spizganed.mtty.LinkService
 import com.spizganed.mtty.Notify
+import com.spizganed.mtty.daemon.Agent
 import com.spizganed.mtty.devApp
 import com.spizganed.mtty.platform.Logs
 import com.spizganed.mtty.platform.Owners
@@ -24,6 +25,9 @@ import com.spizganed.mtty.ui.settings.BackupJob
 import com.spizganed.mtty.userland.Distro
 import com.spizganed.mtty.userland.Step
 import com.spizganed.mtty.userland.TarExtract
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -202,21 +206,65 @@ object PhoneBackup {
     // Back up ---------------------------------------------------------------------------------------------------
 
     private fun stat(f: File): Stat? = try {
-        Os.lstat(f.path).let { Stat(it.st_mode, it.st_size, it.st_mtime, if (it.st_nlink > 1 && it.st_mode and 0xF000 == BackupWalk.FILE) "${it.st_dev}:${it.st_ino}" else null) }
+        Os.lstat(f.path).let { 
+            // A file with a stored owner has the shared group of the app and not its own (Owners). Only then the slow look at the attribute.
+            val owner = if (it.st_gid != it.st_uid && it.st_mode and 0xF000 != BackupWalk.LINK) try { String(Os.getxattr(f.path, "user.fr.owner")) } catch (_: ErrnoException) { null } else null
+            Stat(it.st_mode, it.st_size, it.st_mtime, if (it.st_nlink > 1 && it.st_mode and 0xF000 == BackupWalk.FILE) "${it.st_dev}:${it.st_ino}" else null, owner)
+        }
     } catch (_: ErrnoException) { null }
 
     private fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
-    private fun walk(app: App, d: Distro, unticked: Set<String>): BackupWalk {
-        val rules = BackupRules(signIns(app), unticked) { rel ->
-            val said = HashSet<String>()
-            val name = q(rel.substringAfterLast('/'))
-            val code = app.userland.runIn(d, "cd ${q("/" + rel.substringBeforeLast('/'))} && g='git -c core.fsmonitor=false' && \$g rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 9\n" +
-                "[ -z \"\$(\$g ls-files -- $name | head -c 1)\" ] || echo tracked\n\$g check-ignore -q -- $name && echo ignored\n\$g check-ignore -q . && echo parent\nexit 0") { said += it }
-            if (code == 0) GitSays("tracked" in said, "ignored" in said, "parent" in said) else null
-        }
-        return BackupWalk(app.userland.root(d), rules, ::stat)
+    private fun walk(app: App, d: Distro, unticked: Set<String>) =
+        BackupWalk(app.userland.root(d), BackupRules(signIns(app), unticked) { askGit(app, d, it) }, ::stat)
+
+    /** One program in Linux asks git about all of [folders]. A repo that git cannot read gives no answer. */
+    private fun askGit(app: App, d: Distro, folders: Map<String, String>): Map<String, GitSays> {
+        val began = System.nanoTime()
+        val list = File(app.userland.root(d), "$GIT_WORK.json").apply { parentFile!!.mkdirs(); writeText(gitQuestion(folders)) }
+        val script = File(list.path.removeSuffix("json") + "py").apply { writeText(ASK_GIT) }
+        var said = emptyMap<String, GitSays>()
+        try { app.userland.runIn(d, "python3 -I /$GIT_WORK.py /$GIT_WORK.json 2>/dev/null") { l -> if (l.startsWith("{")) said = gitAnswer(l) } }
+        finally { list.delete(); script.delete() }
+        Logs.i("Backup", "git: ${folders.size} folders, ${said.size} answers, ${(System.nanoTime() - began) / 1_000_000} ms")
+        return said
     }
+    private const val GIT_WORK = "root/.cache/mtty-backup-git"
+
+    internal fun gitQuestion(folders: Map<String, String>) = JSONObject().also { o ->
+        folders.entries.groupBy({ it.value }, { it.key }).forEach { (top, all) -> o.put("/$top", JSONArray(all.map { "/$it" })) }
+    }.toString()
+
+    internal fun gitAnswer(line: String): Map<String, GitSays> = JSONObject(line).let { o ->
+        o.keys().asSequence().associate { k -> k.removePrefix("/") to o.getString(k).let { GitSays('t' in it, 'i' in it, 'p' in it) } }
+    }
+
+    /** Reads {top: [folder]} and prints {folder: letters}: t holds files of the repo, i ignored itself, p the folder over it is ignored. */
+    internal val ASK_GIT = """
+        import json, os, subprocess, sys
+        said = {}
+        for top, dirs in json.load(open(sys.argv[1])).items():
+            def git(*a, **k):
+                r = subprocess.run(['git', '-c', 'core.fsmonitor=false', '-C', top, *a], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **k)
+                if r.returncode > 1: raise OSError
+                return set(os.fsdecode(r.stdout).split('\0')[:-1])
+            try:
+                rel = {d: os.path.relpath(d, top) for d in dirs}
+                asked = set(rel.values()) | {os.path.dirname(r) for r in rel.values()} - {''}
+                ignored = git('check-ignore', '-z', '--stdin', input=os.fsencode(''.join(r + '\0' for r in asked)))
+                tracked = set()
+                names = list(rel.values())
+                for i in range(0, len(names), 500):
+                    for f in git('--literal-pathspecs', 'ls-files', '-z', '--', *names[i:i + 500]):
+                        while '/' in f:
+                            f = os.path.dirname(f)
+                            if f in tracked: break
+                            tracked.add(f)
+                for d, r in rel.items():
+                    said[d] = 't' * (r in tracked) + 'i' * (r in ignored) + 'p' * (os.path.dirname(r) in ignored)
+            except OSError: pass
+        print(json.dumps(said))
+    """.trimIndent() + "\n"
 
     /** What is in the backup now, for "What's inside": the unticked folders have their size too. */
     fun look(app: App): BackupWalk.Scan = walk(app, system(app), emptySet()).scan()
@@ -238,15 +286,19 @@ object PhoneBackup {
         try {
             place.clean()
             BackupJob.progress("Looking at your files")
-            Owners.save(root)
+            val began = System.nanoTime()
             val walk = walk(app, d, unticked(app))
             val scan = walk.scan { if (it % 5000 == 0) BackupJob.progress("Looking at your files · $it") }
+            Logs.i("Backup", "looked at ${scan.files} files in ${(System.nanoTime() - began) / 1_000_000} ms")
             work.deleteRecursively()
             val snapshots = prepare(app, d, work, scan.databases)
             val ours = HashMap<String, ByteArray>()
             ours[Manifest.PREFS] = Backup.prefsToJson(prefs(app), all = true).toString().toByteArray()
             File(work, "packages").listFiles()?.filter { it.length() > 0 }?.forEach { ours["${Manifest.PACKAGES}/${it.name}"] = it.readBytes() }
             File(app.filesDir, "fonts").listFiles()?.filter { it.isFile }?.forEach { ours["fonts/${it.name}"] = it.readBytes() }
+            if (Owners.modesFile(root).exists()) ours["${d.name.lowercase()}/${BackupWalk.OWNERS}"] = scan.owners.toString().toByteArray()
+            val agents = agents(app)?.filter { it.installed }?.map { it.id }.orEmpty()
+            if (agents.isNotEmpty()) ours[AGENTS] = agents.joinToString("\n", postfix = "\n").toByteArray()
             val signIns = signIns(app)
             val manifest = Manifest(BuildConfig.VERSION_NAME, System.currentTimeMillis(), d.name, signIns, scan.files, scan.bytes, scan.workLeft, scan.left)
 
@@ -268,7 +320,8 @@ object PhoneBackup {
                 "The backup is done and checked.",
                 if (notes.isEmpty()) null else "${notes.size} files changed while it ran. The list is in the backup.",
                 if (scan.databases.size > snapshots.size) "${scan.databases.size - snapshots.size} databases were in use and are plain copies." else null,
-                if (ours.keys.none { it.startsWith(Manifest.PACKAGES) }) "The list of your programs is missing: Linux did not answer." else null,
+                if (ours.keys.none { it.startsWith(Manifest.PACKAGES) && it != AGENTS }) "The list of your programs is missing: Linux did not answer." else null,
+                if (agents.isEmpty()) "No agent is in the list of programs." else null,
             ).joinToString(" ")
         } finally {
             password?.fill('\u0000')
@@ -530,21 +583,55 @@ object PhoneBackup {
     private fun packages(c: Context) = File(c.filesDir, Manifest.PACKAGES)
 
     /** After a restore and a restart: installs what the lists name. A program that fails never fails the restore: [notInstalled] names it. */
-    private fun installPackages(app: App): String {
+    private suspend fun installPackages(app: App): String {
         val d = system(app)
         val lists = packages(app)
         val work = File(app.userland.root(d), WORK).apply { deleteRecursively(); mkdirs() }
-        lists.listFiles()?.forEach { f -> File(work, f.name).writeText(f.readLines().filter { PACKAGE.matches(it) }.joinToString("") { "$it\n" }) }
+        lists.listFiles()?.filter { it.name != File(AGENTS).name }?.forEach { f -> File(work, f.name).writeText(f.readLines().filter { PACKAGE.matches(it) }.joinToString("") { "$it\n" }) }
         File(work, "run.sh").writeText(INSTALL)
         val failed = ArrayList<String>()
         app.userland.runIn(d, "bash /$WORK/run.sh", BackupJob::started) { l ->
             if (l.startsWith("failed: ")) failed += l.substring(8)
             if (l.startsWith("now: ")) BackupJob.progress("Installing your programs · ${l.substring(5)}")
         }
+        val agents = File(app.filesDir, AGENTS).takeIf { it.isFile }?.readLines()?.filter { it.isNotBlank() }.orEmpty()
+        if (agents.isNotEmpty()) failed += installAgents(app, agents)
         prefs(app).edit().apply { if (failed.isEmpty()) remove("phoneBackup.notInstalled") else putString("phoneBackup.notInstalled", failed.joinToString(", ")) }.commit()
         work.deleteRecursively()
         lists.parentFile!!.deleteRecursively()
         return if (failed.isEmpty()) "Your programs are back." else "Your programs are back, but not ${failed.size} of them."
+    }
+
+    /** The ids of the agents that were installed. Their installers are in mttyd (apAgentDefs), and npm, apt and pip do not know most of them. */
+    private const val AGENTS = "${Manifest.PACKAGES}/agents.txt"
+
+    /** The agents of mttyd as they are now, or null when it does not answer. */
+    private fun agents(app: App, seconds: Int = 10): List<Agent>? = runBlocking {
+        val setup = app.mttyd.agentSetup
+        withTimeoutOrNull(seconds * 1000L) {
+            app.mttyd.connected.first { it }
+            val seen = setup.agentLists.value
+            setup.refreshAgents()
+            setup.agentLists.first { it > seen }
+            setup.agents.value
+        }
+    }
+
+    /** Lets mttyd install each of [ids] that is missing, one after the other, as Settings, Agents does. Returns the names of those that failed. */
+    private suspend fun installAgents(app: App, ids: List<String>): List<String> {
+        // Before the lists are deleted: the next check tries again.
+        val there = agents(app, 180) ?: throw IOException("Your agents are not back yet. mtty tries again.")
+        val setup = app.mttyd.agentSetup
+        return ids.filter { id ->
+            val a = there.firstOrNull { it.id == id } ?: return@filter true
+            if (a.installed) return@filter false
+            BackupJob.progress("Installing your programs · ${a.name}")
+            setup.install(id)
+            fun now(l: List<Agent>) = l.firstOrNull { it.id == id }
+            withTimeoutOrNull(15_000) { setup.agents.first { now(it)?.busy != null } }
+            val end = withTimeoutOrNull(30 * 60_000L) { setup.agents.first { l -> now(l)?.let { it.busy == null } == true } }
+            end?.let(::now)?.installed != true
+        }.map { id -> there.firstOrNull { it.id == id }?.name ?: id }
     }
 
     /** A package name, with a version for npm, pip and cargo. No option can look like one. */

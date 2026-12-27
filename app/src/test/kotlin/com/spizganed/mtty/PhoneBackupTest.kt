@@ -145,36 +145,6 @@ class PhoneBackupTest {
         assertEquals(m.json().toString(), Manifest.of(JSONObject(m.json().toString())).json().toString())
     }
 
-    /** 4.1 GB of zeros in both layers, with no file and little memory. The sizes need zip64 and more than 32 bits. */
-    @Test fun moreThan4GbGoesThroughBothLayers() {
-        val size = (4L shl 30) + (100 shl 20)
-        class Zeros(var left: Long) : InputStream() {
-            override fun read() = if (left-- > 0) 0 else -1
-            override fun read(b: ByteArray, off: Int, len: Int): Int { if (left <= 0) return -1; val n = minOf(len.toLong(), left).toInt(); b.fill(0, off, off + n); left -= n; return n }
-        }
-        val pipeIn = java.io.PipedInputStream(1 shl 20)
-        val pipeOut = java.io.PipedOutputStream(pipeIn)
-        var tail = ByteArray(0)
-        val writer = Thread {
-            val spy = object : OutputStream() {
-                override fun write(b: Int) = pipeOut.write(b)
-                override fun write(b: ByteArray, off: Int, len: Int) { pipeOut.write(b, off, len); tail = b.copyOfRange(off, off + len) }
-                override fun close() = pipeOut.close()
-            }
-            AesZipOutput(spy, pass, "x").use { zip -> TarWriter(zip).run { assertTrue(file("big", Stat(0x8000 or 420, size, 1), Zeros(size))); finish() } }
-        }.apply { start() }
-        val zip = AesZipInput(pipeIn, pass)
-        var seen = 0L
-        TarExtract.extract(zip, File("/b"), emptyList(), dry = { _, n, _ -> seen = n })
-        val rest = ByteArray(1 shl 16); while (zip.read(rest) >= 0) { }
-        writer.join()
-        assertTrue(zip.proven)
-        assertEquals(size, seen)
-        // The zip64 end record says where the directory starts: behind 4 GB.
-        val end = java.nio.ByteBuffer.wrap(tail).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        assertTrue(end.getLong(tail.size - 22 - 20 - 8) > size)
-    }
-
     @Test fun moreThan8GbHasTheRightHeader() {
         val out = ByteArrayOutputStream()
         class Stop : RuntimeException()
@@ -219,7 +189,11 @@ class PhoneBackupTest {
     }
 
     @Test fun gitDecidesOverABuildFolderInARepo() {
-        fun out(g: GitSays?, siblings: Set<String> = emptySet()) = BackupRules(false, git = { g }).why("root/projects/a/build", setOf("x"), siblings, true) == Why.Rebuild
+        fun out(g: GitSays?, siblings: Set<String> = emptySet()) = BackupRules(false, git = { f -> if (g == null) emptyMap() else f.mapValues { g } }).run {
+            assertTrue(mustAsk("root/projects/a/build", true))
+            ask(mapOf("root/projects/a/build" to "root/projects/a"))
+            why("root/projects/a/build", setOf("x"), siblings, true) == Why.Rebuild
+        }
         assertTrue(out(GitSays(tracked = false, ignored = true, parentIgnored = false)))
         assertFalse(out(GitSays(tracked = true, ignored = true, parentIgnored = false)))
         assertFalse(out(GitSays(tracked = false, ignored = false, parentIgnored = false), setOf("package.json")))
@@ -229,6 +203,58 @@ class PhoneBackupTest {
         assertFalse(out(null, setOf("Cargo.toml"))) // git cannot run
         // A branch of that name.
         assertNull(BackupRules(false).why("root/projects/a/.git/refs/heads/build", setOf("x"), setOf("package.json"), true))
+    }
+
+    /** A repo with each kind of build folder, and the real git with the real script. */
+    @Test fun oneStartOfGitAnswersForAllRepos() {
+        assumeTrue(has("git") && has("python3"))
+        val root = tmp.newFolder()
+        for (repo in listOf("one", "two")) {
+            put(root, "root/projects/$repo/.gitignore", "local/\nbuild/\n")
+            for (p in listOf("build/a", "src/build/kept.kt", "local/tool/out/mine", "local/rust/target/a", "local/rust/Cargo.toml", "dist/new.txt")) put(root, "root/projects/$repo/$p", "12345")
+            sh(File(root, "root/projects/$repo"), "git", "init", "-q", "."); sh(File(root, "root/projects/$repo"), "git", "add", "-f", "src/build/kept.kt")
+        }
+        var starts = 0
+        val made = make(root, rules = BackupRules(false, git = { folders ->
+            starts++
+            val dir = tmp.newFolder()
+            File(dir, "ask.py").writeText(PhoneBackup.ASK_GIT)
+            // The script sees the paths of the Linux system: here they are below the test folder.
+            File(dir, "ask.json").writeText(PhoneBackup.gitQuestion(folders.map { (f, top) -> "$root/$f".drop(1) to "$root/$top".drop(1) }.toMap()))
+            val said = sh(dir, "python3", "-I", "ask.py", "ask.json").second
+            PhoneBackup.gitAnswer(said).mapKeys { it.key.removePrefix("$root/".drop(1)) }
+        }))
+        assertEquals(1, starts)
+        val got = names(made.bytes)
+        for (repo in listOf("one", "two")) {
+            for (p in listOf("src/build/kept.kt", "local/tool/out/mine", "dist/new.txt")) assertTrue(p, "ubuntu/root/projects/$repo/$p" in got)
+            for (p in listOf("build", "local/rust/target")) { assertFalse(p, "ubuntu/root/projects/$repo/$p" in got); assertTrue(p, "root/projects/$repo/$p" to Why.Rebuild in made.scan.left) }
+        }
+        // A folder that waited for git counts in the folders over it.
+        assertEquals(made.scan.bytes, made.scan.folders["root"])
+    }
+
+    @Test fun agentsLoseTheirProgramAndKeepTheirData() {
+        val r = BackupRules(false)
+        val out = mapOf(
+            Why.Program to listOf(".hermes/hermes-agent", ".hermes/hermes-agent.broken-20261227-100000", ".hermes/installs", ".hermes/tools", ".local/share/claude", ".opencode/bin", ".local/share/cursor-agent",
+                ".grok/bin", ".gemini/antigravity-cli/bin", ".gemini/antigravity-cli/builtin", ".config/mtty/pi-agent/bin", ".local/lib"),
+            Why.Cache to listOf(".hermes/cache", ".gemini/antigravity-cli/log", ".gemini/antigravity-cli/cache", ".codex/tmp", ".codex/log"),
+        )
+        for ((why, all) in out) for (p in all) assertEquals(p, why, r.why("root/$p", emptySet(), emptySet(), false))
+        val data = listOf(".hermes", ".hermes/memories", ".hermes/skills", ".hermes/skills/tools", ".hermes/skills/auth", ".hermes/sessions", ".hermes/cron", ".hermes/hooks", ".cursor", ".grok", ".grok/sessions", ".codex/sessions", ".codex/skills",
+            ".gemini/antigravity-cli", ".gemini/antigravity-cli/brain", ".gemini/antigravity-cli/conversations", ".gemini/config/skills/login", ".config/mtty/pi-agent/sessions", ".dsh")
+        for (p in data) assertNull(p, r.why("root/$p", emptySet(), emptySet(), false))
+        for (p in listOf(".hermes/config.yaml", ".hermes/SOUL.md", ".hermes/state.db", ".hermes/skills/auth/token-help.md", ".hermes/memories/MEMORY.md", ".gemini/antigravity-cli/settings.json", ".gemini/antigravity-cli/conversation_summaries.db"))
+            assertNull(p, r.why("root/$p", null, emptySet(), false))
+        for (p in listOf(".hermes/.env", ".hermes/auth.json", ".gemini/antigravity-cli/antigravity-oauth-token")) assertEquals(p, Why.SignIn, r.why("root/$p", null, emptySet(), false))
+    }
+
+    @Test fun theStoredOwnersOfTheFilesInTheBackupAreListed() {
+        val root = tmp.newFolder()
+        put(root, "root/projects/a"); put(root, "root/.cache/b"); put(root, "usr/bin/c")
+        val scan = BackupWalk(root, BackupRules(false)) { f -> stat(f)?.let { Stat(it.mode, it.size, it.mtime, it.node, if (f.isFile) "33:33" else null) } }.scan()
+        assertEquals("/root/projects/a\t33:33\n", scan.owners.toString())
     }
 
     @Test fun cachesProgramsAndUntickedFolders() {

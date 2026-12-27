@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"net"
 	"net/http"
@@ -823,6 +824,20 @@ func (l *apOutputLog) last() string {
 	return strings.TrimSpace(lines[len(lines)-1])
 }
 
+// apDropDeadLinks removes the commands that are links to nothing. A restored home has them (the program is not in a backup),
+// and an installer can stop at one or write through it.
+func apDropDeadLinks(files []string) {
+	for _, f := range files {
+		st, err := os.Lstat(f)
+		if err != nil || st.Mode()&os.ModeSymlink == 0 {
+			continue
+		}
+		if _, err := os.Stat(f); errors.Is(err, fs.ErrNotExist) {
+			_ = os.Remove(f)
+		}
+	}
+}
+
 func (h *Hub) apAgentRun(id, what string) error {
 	var def *apAgentDef
 	for _, a := range h.apAgentDefs() {
@@ -864,6 +879,9 @@ func (h *Hub) apAgentRun(id, what string) error {
 	apJobLogs[id] = []string{}
 	apJobsMu.Unlock()
 
+	if what == "install" {
+		apDropDeadLinks(def.installed.exe)
+	}
 	body := def.install
 	if what != "install" {
 		body = def.remove

@@ -57,6 +57,8 @@ data class SystemUpdate(
  */
 class AgentSetupClient(private val mttyd: Mttyd) {
     val agents = MutableStateFlow<List<Agent>>(emptyList())
+    /** Counts the lists that came: a new one can be equal to the last. */
+    val agentLists = MutableStateFlow(0)
     val system = MutableStateFlow(SystemUpdate())
     val agyUsage = MutableStateFlow<AgyUsage?>(null)
     val agyLoading = MutableStateFlow(false)
@@ -140,6 +142,7 @@ class AgentSetupClient(private val mttyd: Mttyd) {
                     Agent(o.getString("id"), o.getString("name"), o.getString("about"), o.getBoolean("installed"), o.text("busy"), o.optString("line"), o.text("error"),
                         o.optJSONArray("log")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(), Caps.from(o.optJSONObject("caps")), o.optBoolean("login"), o.text("key"), o.optBoolean("hasKey"))
                 }
+                agentLists.value++
             }
             else -> return false
         }

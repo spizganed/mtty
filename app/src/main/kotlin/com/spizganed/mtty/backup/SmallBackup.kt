@@ -43,13 +43,13 @@ object SmallBackup {
         "*.pem", "*.key", "id_rsa*", "id_ed25519*", "id_ecdsa*", "agent.db", "models.json", "models.yml", ".claude.json",
     )
     private val PROJECT_NAME = Regex("""\.claude[^/]*/projects/(.*/)?|\.cache/mtty-small/git/[^/]+""")
-    private val SECRET_RES = SECRETS.map { g -> Regex(g.split('*').joinToString("[^/]*") { Regex.escape(it) }, RegexOption.IGNORE_CASE) }
+    private val SECRET_RE = Regex(SECRETS.joinToString("|") { g -> g.split('*').joinToString("[^/]*") { Regex.escape(it) } }, RegexOption.IGNORE_CASE)
 
     /** True when the last part of [path] (a name in the archive) is a secret by [SECRETS]. */
     fun isSecret(path: String): Boolean {
         if (PROJECT_NAME.matches(path)) return false // the name of a project, not of a key
         val name = path.trimEnd('/').substringAfterLast('/')
-        return SECRET_RES.any { it.matches(name) }
+        return SECRET_RE.matches(name)
     }
 
     private fun prefs(c: Context) = c.getSharedPreferences("mtty", Context.MODE_PRIVATE)

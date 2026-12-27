@@ -28,8 +28,8 @@ import javax.crypto.spec.SecretKeySpec
  * No password: a .tar.gz. With one: a ZIP with that .tar.gz in it, stored and encrypted with AES-256 (WinZip AE-2).
  */
 
-/** What the walk reads of a file. [mode]: all of st_mode. [node]: the same for all names of one hard link, null for a file with one name. */
-class Stat(val mode: Int, val size: Long, val mtime: Long, val node: Any? = null) {
+/** What the walk reads of a file. [mode]: all of st_mode. [node]: the same for all names of one hard link, null for a file with one name. [owner]: the "uid:gid" that fastroot stored. */
+class Stat(val mode: Int, val size: Long, val mtime: Long, val node: Any? = null, val owner: String? = null) {
     val type get() = mode and 0xF000
 }
 
@@ -296,8 +296,8 @@ class Manifest(val app: String, val made: Long, val system: String, val signIns:
 
 /** One walk over the files of a Linux system that belong in the backup. The scan and the writing use the same walk. */
 class BackupWalk(private val root: File, private val rules: BackupRules, private val stat: (File) -> Stat?) {
-    /** What a scan finds. [folders]: the bytes of each folder that counts for "What's inside". [databases]: the SQLite files. */
-    class Scan { var files = 0; var bytes = 0L; var workLeft = 0; val left = ArrayList<Pair<String, Why>>(); val folders = HashMap<String, Long>(); val databases = ArrayList<String>() }
+    /** What a scan finds. [folders]: the bytes of each folder that counts for "What's inside". [databases]: the SQLite files. [owners]: the list for Owners.restore. */
+    class Scan { val owners = StringBuilder(); var files = 0; var bytes = 0L; var workLeft = 0; val left = ArrayList<Pair<String, Why>>(); val folders = HashMap<String, Long>(); val databases = ArrayList<String>() }
 
     /** [beside]: the names in its folder. */
     fun interface Visit { fun on(rel: String, file: File, st: Stat, beside: Set<String>) }
@@ -307,6 +307,7 @@ class BackupWalk(private val root: File, private val rules: BackupRules, private
         walk({ rel, f, st, beside ->
             s.files++
             if (st.type == FILE) { s.bytes += st.size; if (isDatabase(rel, f, st, beside)) s.databases += rel }
+            if (st.owner != null && '\n' !in rel && '\t' !in rel) s.owners.append('/').append(rel).append('\t').append(st.owner).append('\n')
             progress(s.files)
         }, { rel, why -> s.left += rel to why; if (why == Why.SignIn && BackupRules.isWork(rel)) s.workLeft++ }, { rel, n -> if (n >= BIG || rel.count { it == '/' } <= 2) s.folders[rel] = n })
         // Not a silent gap: the rest of the system comes back with its packages.
@@ -315,15 +316,21 @@ class BackupWalk(private val root: File, private val rules: BackupRules, private
     }
 
     fun walk(on: Visit, left: (String, Why) -> Unit, folder: (String, Long) -> Unit = { _, _ -> }) {
-        fun visit(rel: String, siblings: Set<String>, repo: Boolean): Long {
+        class Later(val rel: String, val siblings: Set<String>, val repo: String)
+        /** The folders that git must judge. They wait, so one start of git answers for all of them. */
+        var later = ArrayList<Later>()
+        val sums = HashMap<String, Long>()
+        /** [repo]: the top of the repo around it. */
+        fun visit(rel: String, siblings: Set<String>, repo: String?): Long {
             var f = File(root, rel)
             var st = stat(f) ?: run { left(rel, Why.Unread); return 0 }
             if (st.type == LINK) store(Files.readSymbolicLink(f.toPath()).toString(), f.parentFile!!)?.let { real -> // fastroot keeps a hard link as a link to its store
-                f = real; st = stat(real)?.let { Stat(it.mode, it.size, it.mtime, real.path) } ?: run { left(rel, Why.Unread); return 0 }
+                f = real; st = stat(real)?.let { Stat(it.mode, it.size, it.mtime, real.path, it.owner) } ?: run { left(rel, Why.Unread); return 0 }
             }
             if (st.type != FOLDER && st.type != FILE && st.type != LINK) return 0 // a socket or a pipe lives only while its program runs
             val names = if (st.type == FOLDER) f.list()?.toSortedSet() ?: run { left(rel, Why.Unread); return 0 } else null
-            val why = rules.why(rel, names, siblings, repo) ?: when {
+            if (names != null && repo != null && rules.mustAsk(rel, true)) { later += Later(rel, siblings, repo); return 0 }
+            val why = rules.why(rel, names, siblings, repo != null) ?: when {
                 names != null && "CACHEDIR.TAG" in names && isCacheTag(File(f, "CACHEDIR.TAG")) -> Why.Cache
                 !rules.signIns && st.type == FILE && BackupRules.mayHoldUrlLogin(rel) && runCatching { BackupRules.holdsUrlLogin(f) }.getOrDefault(true) -> Why.SignIn
                 st.type == FILE && rel.contains("/.local/bin/") && isProgram(f) -> Why.Program
@@ -333,12 +340,23 @@ class BackupWalk(private val root: File, private val rules: BackupRules, private
             on.on(rel, f, st, siblings)
             if (names == null) return if (st.type == FILE) st.size else 0
             var sum = 0L
-            for (n in names) sum += visit("$rel/$n", names, repo || ".git" in names)
-            folder(rel, sum)
+            for (n in names) sum += visit("$rel/$n", names, if (".git" in names) rel else repo)
+            sums[rel] = sum
             return sum
         }
-        for (top in listOf("root", "home")) if (stat(File(root, top))?.type == FOLDER) visit(top, emptySet(), false)
-        for (rel in BackupRules.changedEtc(root) + OWNERS) {
+        for (top in listOf("root", "home")) if (stat(File(root, top))?.type == FOLDER) visit(top, emptySet(), null)
+        while (later.isNotEmpty()) {
+            val now = later
+            later = ArrayList()
+            rules.ask(now.associate { it.rel to it.repo })
+            for (l in now) {
+                val n = visit(l.rel, l.siblings, l.repo)
+                var over = l.rel.substringBeforeLast('/', "")
+                while (over.isNotEmpty()) { sums[over] = (sums[over] ?: 0) + n; over = over.substringBeforeLast('/', "") }
+            }
+        }
+        sums.forEach(folder)
+        for (rel in BackupRules.changedEtc(root)) {
             val f = File(root, rel)
             val st = stat(f) ?: continue
             if (st.type != FILE && st.type != LINK) continue
@@ -356,7 +374,7 @@ class BackupWalk(private val root: File, private val rules: BackupRules, private
         const val FOLDER = 0x4000
         const val LINK = 0xA000
         const val BIG = 200L shl 20
-        /** The list of the stored owners (Owners.save). */
+        /** The list that Owners.restore reads. */
         const val OWNERS = "var/lib/fastroot/owners"
         private val DB = setOf("db", "sqlite", "sqlite3", "db3", "vscdb")
         val JOURNALS = listOf("-wal", "-shm", "-journal")

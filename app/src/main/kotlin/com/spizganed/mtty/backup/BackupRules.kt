@@ -19,11 +19,20 @@ class GitSays(val tracked: Boolean, val ignored: Boolean, val parentIgnored: Boo
 
 /**
  * What goes into the backup ([PhoneBackup]). Every path is relative to the root of the Linux system ("root/projects/app").
- * [git] answers for a folder in a repo, or null when git cannot run: then the folder stays in.
+ * [git] answers for many folders in repos at once: the folder to the top of its repo gives the folder to what git says. A folder with no
+ * answer (git cannot run) stays in.
+ *
+ * It runs for each of some 500,000 files, and a regex is slow on Android: a cheap look at the text comes before each one.
  */
-class BackupRules(val signIns: Boolean, private val unticked: Set<String> = emptySet(), private val git: (String) -> GitSays? = { null }) {
+class BackupRules(val signIns: Boolean, private val unticked: Set<String> = emptySet(), private val git: (Map<String, String>) -> Map<String, GitSays> = { emptyMap() }) {
     /** The answers of [git]: the scan and the writing decide the same. */
     private val asked = HashMap<String, GitSays?>()
+
+    /** True when only git can say if the folder [rel] of a repo is build output, and it was not asked yet: [ask] comes before [why]. */
+    fun mustAsk(rel: String, inRepo: Boolean) = inRepo && rel.substringAfterLast('/') in BUILD_NAMES && rel !in asked && rel !in unticked && !inGitDir(rel)
+
+    /** Asks git for all of [folders] (each with the top of its repo). One start of a program in Linux takes as long as thousands of files. */
+    fun ask(folders: Map<String, String>) { val said = git(folders); for (f in folders.keys) asked[f] = said[f] }
 
     /**
      * The reason to leave [rel] out, or null. [names]: what is in it when it is a folder, else null. [siblings]: the names beside it.
@@ -39,8 +48,8 @@ class BackupRules(val signIns: Boolean, private val unticked: Set<String> = empt
             if (name in REBUILD || "pyvenv.cfg" in names) return Why.Rebuild
             if (name in BUILD_NAMES && isBuildOutput(rel, siblings, inRepo)) return Why.Rebuild
             if (h != null && h.isNotEmpty()) {
-                if (h in PROGRAMS || SDK.matches(h)) return Why.Program
-                if (h in CACHES || CLAUDE_CACHE.matches(h)) return Why.Cache
+                if (h in PROGRAMS || '/' !in h && SDK.matches(h) || h.startsWith(".hermes/") && HERMES_PROGRAM.matches(h)) return Why.Program
+                if (h in CACHES || h.startsWith(".claude") && CLAUDE_CACHE.matches(h)) return Why.Cache
             }
         }
         // The folders over it were asked before: the walk does not enter one that stays out.
@@ -51,7 +60,7 @@ class BackupRules(val signIns: Boolean, private val unticked: Set<String> = empt
     private fun isBuildOutput(rel: String, siblings: Set<String>, inRepo: Boolean): Boolean {
         val beside = siblings.any { it in BUILD_FILES }
         if (!inRepo) return beside
-        val g = asked.getOrPut(rel) { git(rel) } ?: return false
+        val g = asked[rel] ?: return false
         // Below an ignored folder (the private notes of a project) "ignored" says nothing about this one.
         return !g.tracked && if (g.parentIgnored) beside else g.ignored
     }
@@ -69,11 +78,18 @@ class BackupRules(val signIns: Boolean, private val unticked: Set<String> = empt
             ".rustup", ".cargo/bin", ".nvm", ".volta", ".bun", ".deno", ".pyenv", ".sdkman", ".fnm", "go/pkg", "go/bin", "Android/Sdk", ".local/lib",
             ".local/pipx", ".local/share/pipx", ".local/share/uv", ".local/share/pnpm", ".local/share/claude", ".opencode/bin", ".omp/natives",
             ".vscode-server", ".cursor-server", ".local/share/mtty/lfm3",
+            // The agents that mtty installs (apAgentDefs in mttyd): what their installers and updaters bring back. npm has the others.
+            ".local/share/cursor-agent", ".grok/bin", ".grok/downloads", ".codex/packages", ".local/share/opencode/bin",
+            ".gemini/antigravity-cli/bin", ".gemini/antigravity-cli/builtin", ".gemini/antigravity-cli/updater",
+            ".config/mtty/omp-agent/natives", ".config/mtty/omp-agent/bin", ".config/mtty/pi-agent/bin", ".omp/agent/bin", ".pi/agent/bin",
         )
+        /** Its program, its Python and its tools. Settings, memories, skills, sessions and state.db stay in. */
+        private val HERMES_PROGRAM = Regex("""\.hermes/(hermes-agent(\.broken-.*)?|installs|tools)""")
         private val SDK = Regex("android-(sdk|ndk)[^/]*|ndk")
         private val CACHES = setOf(
             ".cache", ".npm", ".cargo/registry", ".cargo/git", ".m2/repository", ".pnpm-store", ".yarn/cache", ".local/share/Trash", ".local/share/mtty/cache",
-            ".config/mtty/logs", ".omp/logs",
+            ".config/mtty/logs", ".omp/logs", ".hermes/cache", ".codex/tmp", ".codex/.tmp", ".codex/log", ".local/share/opencode/log",
+            ".gemini/antigravity-cli/cache", ".gemini/antigravity-cli/log", ".gemini/antigravity-cli/crashes",
         )
         private val CLAUDE_CACHE = Regex("""\.claude[^/]*/(cache|downloads|telemetry|shell-snapshots|paste-cache|session-env)""")
 
@@ -86,21 +102,24 @@ class BackupRules(val signIns: Boolean, private val unticked: Set<String> = empt
         }
 
         /** In the folder of a git repo: .git, or a bare one (app.git). Its names are branches and hashes, never logins. */
-        internal fun inGitDir(rel: String) = rel.split('/').let { p -> p.indices.any { p[it] == ".git" || it < p.lastIndex && p[it].endsWith(".git") } }
+        internal fun inGitDir(rel: String) = ".git/" in rel || rel.endsWith("/.git") || rel == ".git"
 
         /** The files of people, where a name with "token" in it is mostly code: every folder of the home without a dot, and the texts of the agents. */
         internal fun isWork(rel: String): Boolean {
             val h = homePath(rel) ?: return false
             return h.isNotEmpty() && !h.startsWith(".") || AGENT_TEXTS.containsMatchIn(h)
         }
-        private val AGENT_TEXTS = Regex("""^\.(claude[^/]*|codex|gemini|omp|pi|opencode|config/opencode)/(projects|skills|plugins|agents|commands|prompts|rules)/.|^\.(omp|pi|codex|hermes|config/mtty/(omp|pi)-agent)/(agent/)?sessions/.""")
+        private val AGENT_TEXTS = Regex("""^\.(claude[^/]*|codex|gemini(/config)?|omp|pi|opencode|hermes|agents|config/opencode|config/mtty/(omp|pi)-agent)/(agent/)?(projects|skills|plugins|agents|commands|prompts|rules|sessions|memories)/.""")
 
         /** Names that hold a login or a key in every folder. */
         private val LOGIN_FILES = setOf(
             ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".claude.json", "auth.json", "auth.json.lock", "agent.db", "keystore.properties", ".htpasswd",
             ".dev.vars", ".vault-token", ".pgpass", ".modal.toml", "oauth_creds.json",
         )
-        private val PRIVATE_KEY = Regex("""id_(rsa|dsa|ecdsa|ed25519)[^.]*(\.(bak|old))?|.+\.(pem|key|p8|p12|pfx|jks|keystore|ppk|kdbx)""", RegexOption.IGNORE_CASE)
+        private val SSH_KEY = Regex("""id_(rsa|dsa|ecdsa|ed25519)[^.]*(\.(bak|old))?""")
+        private val KEY_FILES = setOf("pem", "key", "p8", "p12", "pfx", "jks", "keystore", "ppk", "kdbx")
+        /** [name] in small letters. */
+        private fun isPrivateKey(name: String) = name.lastIndexOf('.') > 0 && name.substringAfterLast('.') in KEY_FILES || name.startsWith("id_") && SSH_KEY.matches(name)
         private val ENV = Regex("""\.env(\..+)?|.+\.env""", RegexOption.IGNORE_CASE)
         private val ENV_SAMPLE = Regex(""".*\.(example|sample|template|dist)""", RegexOption.IGNORE_CASE)
         private val LOGIN_FOLDERS = setOf(".gnupg", ".aws", ".azure", ".kube", ".password-store")
@@ -135,20 +154,30 @@ class BackupRules(val signIns: Boolean, private val unticked: Set<String> = empt
         private fun named(rel: String, dir: Boolean): Boolean {
             val name = rel.substringAfterLast('/')
             val h = homePath(rel)
-            if (h == null) return rel.startsWith("etc/") && (ETC_LOGINS.matches(rel.substring(4)) || !dir && (PRIVATE_KEY.matches(name) || SmallBackup.isSecret(name)))
+            if (h == null) return rel.startsWith("etc/") && (ETC_LOGINS.matches(rel.substring(4)) || !dir && (isPrivateKey(name.lowercase()) || SmallBackup.isSecret(name)))
             if (h.isEmpty() || rel == "home") return false
             // Of .ssh only what is no key by its name: a private key can have any name.
-            if (h.split('/').dropLast(1).lastOrNull() == ".ssh") return !(name == "config" || name.startsWith("known_hosts") || name == "authorized_keys" || name.endsWith(".pub"))
+            if (rel.regionMatches(rel.length - name.length - 6, "/.ssh/", 0, 6)) return !(name == "config" || name.startsWith("known_hosts") || name == "authorized_keys" || name.endsWith(".pub"))
             if (dir && name in LOGIN_FOLDERS) return true
-            if (!dir && (name.lowercase() in LOGIN_FILES || PRIVATE_KEY.matches(name) || ENV.matches(name) && !ENV_SAMPLE.matches(name))) return true
-            val words = name.lowercase().split(NO_WORD)
-            if (isWork(rel)) return !dir && name.substringAfterLast('.', "").lowercase() in DATA && words.any { it in WORK_WORDS }
-            return LOGIN_PATHS.matches(h) || words.any { it in HOME_WORDS } || SmallBackup.isSecret(if (dir) "$h/" else h)
+            val small = name.lowercase()
+            if (!dir && (small in LOGIN_FILES || isPrivateKey(small) || ".env" in small && ENV.matches(small) && !ENV_SAMPLE.matches(small))) return true
+            if (isWork(rel)) return !dir && small.substringAfterLast('.', "") in DATA && hasWord(small, WORK_WORDS)
+            return LOGIN_PATHS.matches(h) || hasWord(small, HOME_WORDS) || SmallBackup.isSecret(if (dir) "$h/" else h)
         }
-        private val NO_WORD = Regex("[^a-z0-9]+")
+
+        /** True when one of the parts of [name] between other signs than a-z and 0-9 is in [words]. */
+        private fun hasWord(name: String, words: Set<String>): Boolean {
+            var from = 0
+            for (i in 0..name.length) {
+                if (i < name.length && (name[i] in 'a'..'z' || name[i] in '0'..'9')) continue
+                if (i > from && name.substring(from, i) in words) return true
+                from = i + 1
+            }
+            return false
+        }
 
         /** A git config can hold a login in the address of a remote (https://me:token@host) or in a header. */
-        internal fun mayHoldUrlLogin(rel: String) = rel.endsWith("/.gitconfig") || rel.endsWith("/.config/git/config") || inGitDir(rel) && rel.endsWith("/config")
+        internal fun mayHoldUrlLogin(rel: String) = rel.endsWith("/.gitconfig") || rel.endsWith("/.config/git/config") || rel.endsWith("/config") && inGitDir(rel)
         private val URL_LOGIN = Regex("""https?://[^/\s@]+@|extraheader""", RegexOption.IGNORE_CASE)
         internal fun holdsUrlLogin(f: File) = f.length() < 1 shl 20 && URL_LOGIN.containsMatchIn(f.readText())
 
