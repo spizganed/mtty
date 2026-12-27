@@ -127,6 +127,9 @@ internal fun UiComposer(
     val micOn = rememberPref(composerPrefs, LaunchPrefs.VOICE) { it.getBoolean(LaunchPrefs.VOICE, true) }
     val voiceModeOn = rememberPref(composerPrefs, LaunchPrefs.VOICE_MODE) { it.getBoolean(LaunchPrefs.VOICE_MODE, true) }
     val listening by dictation.listening.collectAsState()
+    val hears by dictation.ready.collectAsState()
+    val view = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(hears) { if (hears) Haptic.confirm(view) }
     val voiceLevel by dictation.level.collectAsState()
     fun listen() {
         val before = draft
@@ -266,13 +269,13 @@ internal fun UiComposer(
                         androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED -> listen()
                         else -> askMic()
                     }
-                }.semantics { contentDescription = if (listening) "Stop listening" else "Dictate" },
+                }.semantics { contentDescription = if (listening && !hears) "Getting ready, stop" else if (listening) "Stop listening" else "Dictate" },
                 contentAlignment = Alignment.Center,
             ) {
                 // While it listens: an accent disc behind the mic that grows with the voice.
-                val pulse by androidx.compose.animation.core.animateFloatAsState(if (listening) 0.7f + 0.5f * voiceLevel else 0f, UiMotion.fade(), label = "voice")
+                val pulse by androidx.compose.animation.core.animateFloatAsState(if (listening && hears) 0.7f + 0.5f * voiceLevel else 0f, UiMotion.fade(), label = "voice")
                 if (listening) Box(Modifier.size(UiTokens.composerButton).graphicsLayer { scaleX = pulse; scaleY = pulse; alpha = if (pulse > 0f) 1f else 0f }.clip(CircleShape).background(p.accent.copy(alpha = 0.25f)))
-                Icon(UiIcons.Mic, null, Modifier.size(20.dp), tint = if (listening) p.accent else p.secondary)
+                if (listening && !hears) UiSpinner() else Icon(UiIcons.Mic, null, Modifier.size(20.dp), tint = if (listening) p.accent else p.secondary)
             }
             if (voiceModeOn && onVoice != null) AnimatedVisibility(
                 draft.isBlank() && attachments.isEmpty(),

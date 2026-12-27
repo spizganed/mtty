@@ -91,6 +91,10 @@ internal fun VoicePanel(voice: VoiceMode) {
     val hear = remember(voice) { VoiceHear(voice::hear) }
 
     LaunchedEffect(Unit) { SpeechModel.checkVoiceUpdate(app) }
+    // A short tap in the hand: it hears you from now on.
+    val view = LocalView.current
+    var waited by remember { mutableStateOf(false) }
+    LaunchedEffect(state) { if (state == VoiceState.LOADING) waited = true else if (waited && state == VoiceState.LISTENING) { waited = false; Haptic.confirm(view) } }
 
     Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
         // What the user says now, where the sent message will be.
@@ -135,7 +139,7 @@ internal fun VoiceCard(
                 error ?: when {
                     state == VoiceState.SPEAKING -> "Talk to interrupt"
                     state == VoiceState.THINKING -> "Thinking"
-                    state == VoiceState.LOADING -> "One moment"
+                    state == VoiceState.LOADING -> "Getting ready"
                     micOff -> "Microphone off"
                     else -> "Listening"
                 },
@@ -375,7 +379,7 @@ internal fun voiceBarHalf(widthPx: Float, stepPx: Float): Int =
 
 /** Accessibility description of the visualizer for TalkBack. */
 internal fun voiceWaveDescription(state: VoiceState, micOff: Boolean, quiet: Boolean): String = when (state) {
-    VoiceState.LOADING -> "Voice mode loading"
+    VoiceState.LOADING -> "Getting ready"
     VoiceState.THINKING -> "Thinking"
     VoiceState.SPEAKING -> if (micOff) "Doosha speaking, microphone muted" else "Doosha speaking, talk to interrupt"
     VoiceState.HEARING -> "Listening to you"

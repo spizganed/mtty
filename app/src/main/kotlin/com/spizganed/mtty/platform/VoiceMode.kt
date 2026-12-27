@@ -322,6 +322,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         work?.cancel()
         work = scope.launch {
             launch { voice.speaking.collect { ears.guard = VoicePrefs.interrupt(context); ears.guarded = it; note(if (it) "voice" else "still"); show() } }
+            launch { ears.open.collect { show() } }
             launch { voice.loadError.collect { if (it != null) error.value = "Voice failed to load. Replies stay silent." } }
             launch { mttyd.working.collect { if (it != null) sent = false; show() } }
             follow(voice)
@@ -394,6 +395,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
     private fun show() {
         if (state.value == VoiceState.OFF || state.value == VoiceState.MODEL) return
         state.value = when {
+            !ears.open.value -> VoiceState.LOADING
             hearing -> VoiceState.HEARING
             player?.speaking?.value == true -> VoiceState.SPEAKING
             sent || mttyd.working.value != null -> VoiceState.THINKING

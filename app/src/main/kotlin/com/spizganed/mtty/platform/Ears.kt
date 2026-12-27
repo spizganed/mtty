@@ -158,6 +158,7 @@ class Ears(private val context: Context) {
 
     /** The loudness of the microphone, 0 to 1. */
     val level = MutableStateFlow(0f)
+    /** The microphone and the model are ready: what the user says now is heard. The model takes a moment to load. */
     val open = MutableStateFlow(false)
     /** What the microphone hears, for the wave of voice mode. */
     val meter = VoiceMeter()
@@ -185,7 +186,6 @@ class Ears(private val context: Context) {
     fun start(listener: Listener) {
         stop()
         run = Run(listener).also { it.start() }
-        open.value = true
     }
 
     /** Ends the turn now: its words still come ([Listener.onTurn]). */
@@ -249,6 +249,7 @@ class Ears(private val context: Context) {
             try {
                 val tape = Ears.tape
                 if (tape == null) rec.startRecording()
+                main.post { if (live) this@Ears.open.value = true }
                 mic = rec.routedDevice?.let { "${it.type}:${it.address}:${it.productName}" }
                 val before = ArrayDeque<FloatArray>()
                 var open = true

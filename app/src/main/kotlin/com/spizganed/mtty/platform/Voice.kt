@@ -41,6 +41,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
  */
 class Dictation(private val context: Context) {
     val listening = MutableStateFlow(false)
+    /** It hears the user now. False while the speech model loads. */
+    val ready = MutableStateFlow(false)
     /** The loudness of the voice, 0 to 1: the mic button pulses with it. */
     val level = MutableStateFlow(0f)
     private var recognizer: SpeechRecognizer? = null
@@ -61,13 +63,13 @@ class Dictation(private val context: Context) {
                 override fun onError(why: String) { destroy(); onError(why) }
             })
             listening.value = true
-            loud = kotlinx.coroutines.MainScope().also { s -> s.launch { e.level.collect { level.value = it } } }
+            loud = kotlinx.coroutines.MainScope().also { s -> s.launch { e.level.collect { level.value = it } }; s.launch { e.open.collect { ready.value = it } } }
             return
         }
         val r = SpeechRecognizer.createSpeechRecognizer(context)
         recognizer = r
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) { listening.value = true }
+            override fun onReadyForSpeech(params: Bundle?) { listening.value = true; ready.value = true }
             override fun onBeginningOfSpeech() {}
             // The value goes from about -2 (quiet) to 10 (loud).
             override fun onRmsChanged(rmsdB: Float) { level.value = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f) }
@@ -107,6 +109,7 @@ class Dictation(private val context: Context) {
     fun destroy() {
         loud?.cancel(); loud = null
         ears?.stop(); ears = null
+        ready.value = false
         recognizer?.destroy()
         recognizer = null
         listening.value = false

@@ -11,6 +11,7 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 New
 - Voice mode understands you much better: a new speech model (NVIDIA Parakeet) makes about half the mistakes, also outdoors and with an accent, and knows names such as Claude, OpenCode and Codex. The next voice chat asks to download it (139 MB). Your voice still stays on the phone.
 - Voice mode shows both voices in one picture: you below the line, Doosha above it. You see who talks, and when you talk over her.
+- Voice mode and the microphone button say when they are getting ready. A short buzz tells you that they hear you now.
 - The noise filter is off by itself with headphones, where it only costs words. Your own choice stays.
 - A new backup: one file in Download/mtty that any PC opens, by hand or every night. It holds your projects, chats and settings, without caches and programs, so it is small and takes seconds to minutes. mtty reads the whole file back before the old one goes. With a password it is a zip that 7-Zip opens. Sign-ins stay out until you turn them on.
 - Backup: What's Inside shows the big folders and lets you leave some out. A copy can go to your PC or to Google Drive by itself.
