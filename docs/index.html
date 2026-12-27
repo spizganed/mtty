@@ -11,7 +11,8 @@
 <meta property="og:image" content="https://spizganed.github.io/mtty/img/social-preview.png">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="img/icon.png">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/icon.png">
 <style>
   :root { --bg: #fff; --fg: #1a1a1a; --muted: #5a5a5a; --accent: #c4841a; --card: #f4f4f4; }
   @media (prefers-color-scheme: dark) { :root { --bg: #0b0b0b; --fg: #f0f0f0; --muted: #a8a8a8; --card: #1a1a1a; } }
@@ -23,6 +24,8 @@
   .btn { display: inline-block; background: var(--accent); color: #000; padding: 14px 22px; border-radius: 999px; font-weight: 600; text-decoration: none; min-height: 24px; }
   .shots { display: flex; gap: 10px; overflow-x: auto; padding: 16px 0; align-items: flex-start; }
   .shots img, .shots video { height: 420px; width: auto; border-radius: 16px; background: #000; flex: 0 0 auto; }
+  .side { display: flex; gap: 24px; align-items: flex-start; } .side img { width: 220px; height: auto; border-radius: 16px; flex: 0 0 auto; } .side > div > :first-child { margin-top: 0; }
+  @media (max-width: 600px) { .side { flex-direction: column; } .side img { width: 100%; max-width: 300px; } }
   ul { padding-left: 1.2rem; }
   a { color: var(--accent); }
   footer { color: var(--muted); font-size: .9rem; margin-top: 3rem; }
@@ -30,24 +33,57 @@
 </head>
 <body>
 <main>
-  <img src="img/icon.png" width="96" height="96" alt="mtty: gunmetal cat-ear terminal with orange prompt on OLED black">
+  <img src="img/icon.svg" width="96" height="96" alt="The mtty icon: a terminal window with cat ears and an orange prompt">
   <h1>A real Linux computer for AI coding agents, on your phone.</h1>
   <p class="lead">Ask in a chat or talk hands-free. The agent reads files, runs commands, installs tools and builds apps in a full Linux system on your Android phone. No PC. No root.</p>
   <p><a class="btn" href="https://github.com/spizganed/mtty/releases/latest">Download for Android</a></p>
   <div class="shots">
-    <video src="img/demo.mp4" poster="img/chat.png" autoplay loop muted playsinline controls aria-label="Walkthrough demo of mtty running OpenCode, connected side menu, and Look customization"></video>
-    <img src="img/chat.png" alt="Real agent chat session with live Plan card, command and web search steps, and Voice Mode">
-    <img src="img/newchat.png" alt="Unified New Chat screen with glass composer, folder chip, and model picker">
-    <img src="img/drawer.png" alt="Connected OLED side menu with active chats, sleep toggles, and tools">
+    <video src="img/demo.mp4" poster="img/newchat.png" autoplay loop muted playsinline controls aria-label="Walkthrough demo of mtty running OpenCode, connected side menu, and Look customization"></video>
+    <img src="img/chat.png" alt="An agent tests the calculator app on a hidden screen, then shows the picture it took">
+    <img src="img/drawer.png" alt="The side menu: search, open and earlier chats of every agent, and the tools">
     <img src="img/appearance.png" alt="Highly customizable Look settings with live chat preview, themes, accents, corners, and thinking animations">
   </div>
   <h2>What you get</h2>
   <ul>
     <li><strong>10+ coding agents:</strong> Claude Code, Antigravity, Codex, OpenCode, pi, Hermes, Cursor, Grok, DeepSeek and more, each with its own sign-in. Message or stop running helpers live.</li>
     <li><strong>Highly customizable UI:</strong> OLED, Dark, Light or System themes, Soft Black, accent swatches + full color wheel, Sharp/Rounded/Round corners, UI scale (85–115%), Glass Blur, Calm Motion, 7 thinking animations with a live preview card, and 3 chat-switching gestures.</li>
-    <li><strong>On-device voice mode:</strong> Talk, see your words live, and hear 48 kHz spoken replies (Doosha, under 100 MB) with barge-in—100% on the phone, English with one voice today and swappable in-app voice updates.</li>
+    <li><strong>agentADB:</strong> Your agent opens the Android app it builds on a hidden screen and tests it, while you keep using the phone. <a href="#agentadb">How it works</a>.</li>
+    <li><strong>Voice mode:</strong> Talk with your agent hands-free. Speech and voice run on the phone. <a href="#voice">How it works</a>.</li>
     <li><strong>Real Linux &amp; desktop:</strong> Ubuntu, Debian, Arch or Fedora via <code>fastroot</code> with <code>apt</code>, <code>git</code>, <code>node</code>, compilers, background servers, Linux sound with built-in loudness limiter, PC browser companion, and a one-tap KDE Plasma desktop.</li>
     <li><strong>Works in the background:</strong> Several chats at once keep working with the screen off, with notifications and Android Chat Bubbles when one finishes.</li>
+  </ul>
+  <h2 id="agentadb">agentADB: your agent tests its own app</h2>
+  <div class="side">
+    <img src="img/agentadb.png" loading="lazy" alt="The agentADB settings: which screen and which apps agents may use">
+    <div>
+      <p>An agent that writes an Android app cannot see it. It says "done", and you find the broken button. With agentADB the agent finds it first, on the real phone.</p>
+      <ul>
+        <li><strong>A screen of its own.</strong> The app opens on a hidden display. Your screen stays yours, also while the phone is locked.</li>
+        <li><strong>Peek any time.</strong> The chat says what the agent tests. A tap shows its screen live.</li>
+        <li><strong>It stays in its app.</strong> The phone checks that the app under test is on top before each tap. Your other apps get none, and the agent never answers a permission dialog for you.</li>
+        <li><strong>You set the limits.</strong> Hidden screen only or yours too, the apps of the project or any app. The strict ones are the default.</li>
+      </ul>
+      <p>It is part of mtty and needs Always-on ADB: the debug bridge of the phone to itself, with no PC and no cable.</p>
+    </div>
+  </div>
+  <h2 id="voice">Voice mode</h2>
+  <div class="side">
+    <img src="img/voice.png" loading="lazy" alt="The voice settings: Doosha, the volume, and how long mtty waits before it sends">
+    <div>
+      <p>Put the phone down and talk. Your words show while you speak, and the agent answers aloud.</p>
+      <ul>
+        <li><strong>On the phone.</strong> Moonshine understands you, <a href="https://github.com/spizganed/doosha">Doosha</a> speaks in 48 kHz. With both downloaded (224 MB), no audio leaves the phone.</li>
+        <li><strong>It lets you finish.</strong> mtty waits longer when your sentence is not over. You pick faster, normal or more patient.</li>
+        <li><strong>Talk over it.</strong> Start to speak and the voice stops.</li>
+      </ul>
+      <p>English, with one voice for now.</p>
+    </div>
+  </div>
+  <h2>Under the hood</h2>
+  <ul>
+    <li><strong>The app</strong> is native Android: Kotlin and Jetpack Compose.</li>
+    <li><strong>mttyd</strong>, the daemon that runs your agents, is one static Go program. The terminals live in a small C program beside it, so they go on when the daemon restarts.</li>
+    <li><strong><a href="https://github.com/spizganed/fastroot">fastroot</a></strong> runs the Linux system with no root, many times faster than proot on file work.</li>
   </ul>
   <h2>Private by design</h2>
   <p>No account and no telemetry. Your chats and files stay on the phone. <a href="https://github.com/spizganed/mtty/blob/main/docs/PRIVACY.md">What leaves the phone</a>.</p>

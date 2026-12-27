@@ -9,8 +9,8 @@
 `mtty` runs a real Linux userland on Android (no root required) paired with a fast Go daemon (`mttyd`) and a native Jetpack Compose OLED interface. Launch, manage, and delegate work across multiple CLI coding agents—Claude Code, Antigravity, Codex, OpenCode, Oh My Pi, pi, Cursor, Grok, Hermes, and DeepSeek—from one place.
 
 <p align="center">
-  <img src="docs/img/chat.png" width="24%" alt="Real agent chat session in mtty with Plan card, tool steps, and Voice Mode">
-  <img src="docs/img/newchat.png" width="24%" alt="Unified New Chat screen with glass composer">
+  <img src="docs/img/chat.png" width="24%" alt="An agent tests the calculator app on a hidden screen">
+  <img src="docs/img/voice.png" width="24%" alt="Voice settings: speech and voice run on the phone">
   <img src="docs/img/drawer.png" width="24%" alt="Connected OLED side menu">
   <img src="docs/img/appearance.png" width="24%" alt="Highly customizable Look settings with live chat preview">
 </p>
@@ -26,7 +26,7 @@
 
 *   **Multi-Agent ACP Harness & Live Helpers:** Drive Claude Code, Antigravity, Codex, OpenCode, Oh My Pi, pi, Cursor, Grok, Hermes, and DeepSeek natively over ACP/CLI. Spin up cross-harness helpers, watch their steps live, stop them, or message them while they work.
 *   **Highly Customizable UI:** Tailor almost every part of the interface in **Settings → Look** with a live chat preview card—OLED, Dark, Light, or System themes, Soft Black, accent swatches + full color wheel, Sharp/Rounded/Round corners, UI scale (85–115%), Glass Blur, Calm Motion, 7 thinking animations (**Wave**, Sphere, Yarn, Laser, Knot, Cube, Lattice), Simple/Detailed density, compact/full tool steps, plain-word or tool-name labels, optional bottom bar, and 3 chat-switching styles (hold-and-slide menu, swipe title, or face strip over the composer).
-*   **On-Device Voice Mode & Dictation:** Talk to your agents, watch your words appear live (Moonshine v2 Streaming), and hear 48 kHz spoken replies (Doosha, ~82 MB) with barge-in—running 100% on your phone. Ships with one English voice today, with unpinned in-app voice updates so newer models/voices swap right in from Settings.
+*   **On-Device Voice Mode & Dictation:** Talk to your agents, watch your words appear live (Moonshine v2 Streaming), and hear 48 kHz spoken replies (Doosha, ~82 MB) with barge-in—running 100% on your phone. See [below](#voice-mode). Ships with one English voice today, with unpinned in-app voice updates so newer models/voices swap right in from Settings.
 *   **Agents That Test Your App (`agentADB`):** Your agent builds an Android app, opens it on a **hidden second screen**, taps through it, reads it and takes pictures, while you keep using the phone. See [below](#agentadb-agents-that-use-the-phone).
 *   **Native Linux Userland (`fastroot`):** Run Ubuntu, Debian, Fedora, or Arch Linux directly on your phone with full terminal access, grouped background servers/services, Tailscale tunnels, Linux Sound routing (auto-muted non-agent apps with an inline unmute bar and built-in loudness limiter), and one-tap KDE Plasma desktop.
 *   **Unified Chat, Connected Drawer & PC Companion:** Starting a new chat stays on the same screen when you send, paired with a finger-driven OLED side menu and a matching browser companion on your PC.
@@ -57,7 +57,23 @@ An agent that writes an Android app cannot see it. It builds, says "done", and y
 *   **It stays in its app.** The phone checks before each tap that the app under test is on top at that very spot. Your chats and your bank app get no tap, and it never answers a permission dialog for you.
 *   **You set the limits.** Settings → agentADB: only the hidden screen or yours too, only the apps of the project or any app. The strict ones are the default. An agent that reaches for plain `adb` is sent to `pp`, or to you.
 
+<p align="center">
+  <img src="docs/img/agentadb.png" width="30%" alt="Settings, agentADB: which screen and which apps agents may use">
+</p>
+
 It is part of mtty: nothing to install. **It needs Always-on ADB once** (Settings → Always-on ADB): the debug bridge of the phone to itself (`localhost:5555`), with no PC and no cable. After a restart of the phone, turn on Wireless debugging again.
+
+---
+
+## Voice mode
+
+Put the phone down and talk to your agent. Your words show while you speak, and the answer comes aloud.
+
+*   **On the phone.** [Moonshine](https://github.com/moonshine-ai/moonshine) turns speech into text, [Doosha](https://github.com/spizganed/doosha) speaks. With both models downloaded (224 MB, Settings → Voice), no audio leaves the phone.
+*   **It lets you finish.** mtty waits longer when your sentence is not over. Settings → Voice has Faster, Normal and More Patient.
+*   **Talk over it.** Start to speak and the voice stops.
+*   **It says when it works.** A short "Let me check" when the agent starts a longer job without a word.
+*   **Dictation** is the microphone in the message box: the same speech model, with no spoken answer.
 
 ---
 
@@ -66,7 +82,8 @@ It is part of mtty: nothing to install. **It needs Always-on ADB once** (Setting
 | Layer | Tech | Responsibility |
 | :--- | :--- | :--- |
 | **Android App** | Kotlin, Jetpack Compose, Haze (`ui/kit`) | OLED UI, Chat, home composer, live Look preview, Usage analytics, Chat Bubbles |
-| **Daemon (`mttyd`)** | Go (`mttyd-go/`) | Agent process lifecycle, ACP bridge, cross-harness delegation, usage/cache tracking, background services |
+| **Daemon (`mttyd`)** | Go (`mttyd-go/`) | One static program: agent processes, ACP bridge, cross-harness delegation, usage/cache tracking, the page for your PC |
+| **PTY host** | C, libghostty (`tools/ptyhost/`) | Owns the terminals, so they go on when the daemon restarts or updates |
 | **Linux Userland** | `fastroot` | Isolated ARM64 Linux environment hosting agent CLIs, Git, compilers, and dev servers |
 
 ---
