@@ -868,6 +868,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                 if (webSocket !== ws) return@post
                 connected.value = true
                 refused = false
+                screens.value = emptyMap() // mttyd tells a new link only of the screens that are there
                 lastDrop = null
                 if (!visible) send("visible", "on" to false)
                 send("list")
