@@ -838,20 +838,7 @@ func (h *Hub) cePeekOpenCode(id string) []cePeekMsg {
 	}
 	rows.Close()
 
-	parts := make(map[string][]any)
-	if prows, err := db.Query("SELECT message_id, data FROM session_part WHERE session_id = ? ORDER BY message_id, ordinal", id); err == nil {
-		for prows.Next() {
-			var mid, data string
-			if err := prows.Scan(&mid, &data); err != nil {
-				continue
-			}
-			var v any
-			if err := json.Unmarshal([]byte(data), &v); err == nil {
-				parts[mid] = append(parts[mid], v)
-			}
-		}
-		prows.Close()
-	}
+	parts := openCodeParts(db, id)
 
 	var out []cePeekMsg
 	for _, rm := range msgs {
@@ -869,6 +856,27 @@ func (h *Hub) cePeekOpenCode(id string) []cePeekMsg {
 		}
 	}
 	return out
+}
+
+// openCodeParts gives the content of the messages of a chat that OpenCode keeps in a table of its own, by message.
+func openCodeParts(db *sql.DB, id string) map[string][]any {
+	parts := make(map[string][]any)
+	rows, err := db.Query("SELECT message_id, data FROM session_part WHERE session_id = ? ORDER BY message_id, ordinal", id)
+	if err != nil {
+		return parts
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var mid, data string
+		if err := rows.Scan(&mid, &data); err != nil {
+			continue
+		}
+		var v any
+		if err := json.Unmarshal([]byte(data), &v); err == nil {
+			parts[mid] = append(parts[mid], v)
+		}
+	}
+	return parts
 }
 
 func (h *Hub) cePeekHermes(id string) []cePeekMsg {
@@ -989,7 +997,11 @@ func (h *Hub) ceHandleSubagent(c *Client, m Msg) {
 	} else if sess != nil && ceToolIDRe.MatchString(tool) {
 		switch {
 		case sess.Window == "opencode":
-			res = h.ceOpenCodeSubagent(tool)
+			// A chat only has the transcript of the bridge, a terminal only the database.
+			info, _ := h.chat.sessionCopy(session)
+			if res = h.ceClaudeSubagent(info, tool); res["found"] != true {
+				res = h.ceOpenCodeSubagent(tool)
+			}
 		case sess.Window == "hermes":
 			res = h.ceHermesSubagent(tool)
 		case sess.Window == "codex":
@@ -1014,7 +1026,7 @@ func (h *Hub) ceHandleSubagent(c *Client, m Msg) {
 
 var ceResumedRe = regexp.MustCompile(`\\?"resumedAgentId\\?":\s*\\?"([0-9A-Za-z_-]{1,100})`)
 
-// ceClaudeSubagent reads the steps of a Claude Code subagent: <chat>/subagents/agent-<id>.jsonl, and agent-<id>.meta.json
+// ceClaudeSubagent reads the steps of a subagent of Claude Code, or of OpenCode over ACP (acp_opencode.go): <chat>/subagents/agent-<id>.jsonl, and agent-<id>.meta.json
 // names the tool call that started it. A SendMessage that resumed one names the agent in its result.
 func (h *Hub) ceClaudeSubagent(sess SessionInfo, tool string) Msg {
 	base, ok := strings.CutSuffix(sess.JSONLFile, ".jsonl")

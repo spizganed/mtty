@@ -22,10 +22,12 @@ Changed
 - New messages, steps and the text of a reply rise in, as in the message box.
 - Steps have no icon at the start any more. A subagent looks as any other step, at its start and at its end, with its agent, model and effort.
 - The page of a subagent looks as the chat: black bar, Back, pictures, Select Text.
+- Settings, Look: a real chat stays in view and changes with each setting, and the settings have a better order. Quick reactions, Linux sound and project icons are in Chats and alerts.
 - One word for each thing in the whole app, and less text: subagent, step, folder, server, password.
 
 Fixed
 - Battery: mtty could keep the phone awake all night when its engine had stopped.
+- OpenCode: its own subagents show as subagents, with their page and their end, and their thoughts no longer mix into the chat.
 - Two crashes: many subagents at once, and a broken picture of size 0.
 - Programs in Linux could see the files of a wrong folder when they reused a file handle.
 - Another app could reach the picture of the Linux desktop.

@@ -252,6 +252,8 @@ func (b *acpBridge) dropAgyLocked() {
 		b.endTaskLocked(b.tasks[0].id, "stopped", "")
 	}
 	clear(b.subs)
+	b.stopKidsLocked()
+	clear(b.kids)
 }
 
 func (b *acpBridge) watchAgyLocked() {

@@ -833,6 +833,8 @@ func acpToolOf(call map[string]any) acpTool {
 	switch {
 	case strings.HasPrefix(title, "delegate_task"): // Hermes
 		return acpTool{"Task", map[string]any{"description": strings.TrimSpace(strings.TrimPrefix(title, "delegate_task:"))}}
+	case isOpenCodeSub(call):
+		return acpTool{"Task", map[string]any{"description": cmp.Or(jstr(raw["description"]), "Subagent"), "prompt": jstr(raw["prompt"])}}
 	case agyQuestions(call) != nil:
 		return acpTool{"AskUserQuestion", map[string]any{"questions": agyQuestions(call)}}
 	case isAgyTool(call, "invoke_subagent"):
@@ -1427,6 +1429,7 @@ const (
 type acpPendingPerm struct {
 	rpcID   any // as the agent sent it: "1" is not 1
 	options []map[string]any
+	kid     string // the subagent of OpenCode that asks, or ""
 }
 
 // acpAsk is a question or a plan that Antigravity left open. It ends its turn then: the answer goes back as a message.
@@ -1530,6 +1533,10 @@ type acpBridge struct {
 	tasks    []agyTask       // open background tasks and timers of Antigravity
 	subs     map[string]bool // the calls whose subagent works on
 	watching bool
+
+	kids     map[string]*acpKid // the subagents of OpenCode
+	kidWatch bool
+	ownTurn  bool // the agent works with no message of the user
 
 	done  chan struct{} // closed at the end of the bridge
 	ended bool
@@ -1730,6 +1737,13 @@ func (b *acpBridge) noTurnLocked() {
 
 func (b *acpBridge) onUpdateLocked(u map[string]any) {
 	kind := jstr(u["sessionUpdate"])
+	if b.preset.Key == "opencode" && u != nil {
+		u["mttyAgent"] = "opencode"
+		if b.loading && mapOf(u["_meta"])[acpChildMeta] != nil { // its page comes from the database
+			b.lastReplay = time.Now()
+			return
+		}
+	}
 	if b.loading { // the replay of a resumed chat is no live text
 		if strings.HasSuffix(kind, "_chunk") || strings.HasPrefix(kind, "tool_call") || kind == "plan" {
 			b.lastReplay = time.Now()
@@ -1738,6 +1752,13 @@ func (b *acpBridge) onUpdateLocked(u map[string]any) {
 			}
 		}
 		return
+	}
+	if k := b.kidOfLocked(u); k != nil {
+		b.kidUpdateLocked(k, u)
+		return
+	}
+	if !b.busy && !b.ownTurn && (kind == "tool_call" || (strings.HasSuffix(kind, "_chunk") && jstr(mapOf(u["content"])["text"]) != "")) {
+		b.ownTurnLocked()
 	}
 	switch kind {
 	case "agent_message_chunk":
@@ -1814,6 +1835,7 @@ func (b *acpBridge) onUpdateLocked(u map[string]any) {
 			defer b.mu.Unlock()
 			if b.idleTimer == timer { // no result: no turn ended, and it would drop the open cards
 				b.flushLocked()
+				b.ownTurn = false
 			}
 		})
 		b.idleTimer = timer
@@ -1859,6 +1881,9 @@ func (b *acpBridge) onToolLocked(u map[string]any) {
 		delete(b.tools, id)
 		return
 	}
+	if isOpenCodeSub(call) && prev == nil && len(acpRaw(call)) == 0 && !acpDone(call) {
+		return // its task comes with the next update: the card needs it from the start
+	}
 	b.flushLocked()
 	// An update can bring the input after the first event: the same id again updates the card.
 	t := acpToolOf(call)
@@ -1881,10 +1906,16 @@ func (b *acpBridge) onToolLocked(u map[string]any) {
 			text = "Async agent launched: " + jstr(t.input["description"])
 		}
 		b.endToolLocked(id)
+		if isOpenCodeSub(call) {
+			text = b.kidCallLocked(id, call, true, text)
+		}
 		if !failed {
 			b.agyLeftLocked(id, call, !acpDone(prev))
 		}
 		b.toolResultLocked(id, text, failed)
+	}
+	if !ended && isOpenCodeSub(call) {
+		b.kidCallLocked(id, call, false, "")
 	}
 	if changed || ended {
 		b.endLiveLocked()
@@ -1899,6 +1930,9 @@ func (b *acpBridge) closeToolsLocked(why string) {
 		}
 		b.endToolLocked(id)
 		b.toolResultLocked(id, why, true)
+		if k := b.kidOfCallLocked(id); k != nil {
+			b.endKidLocked(k, "stopped", id)
+		}
 		b.quiet[id] = true
 	}
 	clear(b.tools)
@@ -2024,7 +2058,11 @@ func (b *acpBridge) onRequestLocked(id any, method string, p map[string]any) {
 	}
 	// toolCall can hold only what changed: the card needs the whole call.
 	tc := mapOf(p["toolCall"])
-	call := acpMerge(b.tools[jstr(tc["toolCallId"])], tc)
+	open, kid := b.tools, b.kidOfLocked(tc, p)
+	if kid != nil {
+		open = kid.tools
+	}
+	call := acpMerge(open[jstr(tc["toolCallId"])], tc)
 	t := acpToolOf(call)
 	// A standing option of the agent is the "always" button of the app: a suggestion that the answer sends back.
 	suggestions := []any{}
@@ -2032,15 +2070,21 @@ func (b *acpBridge) onRequestLocked(id any, method string, p map[string]any) {
 		suggestions = append(suggestions, map[string]any{"type": "addRules", "behavior": "allow", "destination": "session", "rules": []any{map[string]any{"toolName": t.name}}})
 	}
 	key := "perm-" + jstr(id)
-	b.perms[key] = acpPendingPerm{rpcID: id, options: options}
-	b.emit(map[string]any{
-		"type": "control_request", "request_id": key,
-		"request": map[string]any{"subtype": "can_use_tool", "tool_name": t.name, "input": permissionInput(call, options), "permission_suggestions": suggestions},
-	})
+	perm := acpPendingPerm{rpcID: id, options: options}
+	req := map[string]any{"subtype": "can_use_tool", "tool_name": t.name, "input": permissionInput(call, options), "permission_suggestions": suggestions}
+	if kid != nil { // the card names it, and it can wait after the turn
+		perm.kid, req["agent_id"] = kid.id, kid.id
+	}
+	b.perms[key] = perm
+	b.emit(map[string]any{"type": "control_request", "request_id": key, "request": req})
 }
 
-func (b *acpBridge) cancelPermsLocked() {
+// cancelPermsLocked takes back the requests that wait. which: only those (nil: all).
+func (b *acpBridge) cancelPermsLocked(which func(acpPendingPerm) bool) {
 	for key, p := range b.perms {
+		if which != nil && !which(p) {
+			continue
+		}
 		b.replyLocked(p.rpcID, map[string]any{"result": permissionOutcome(nil)})
 		b.emit(map[string]any{"type": "control_cancel_request", "request_id": key})
 		delete(b.perms, key)
@@ -2220,7 +2264,7 @@ func (b *acpBridge) newSession() bridgeRPCResult {
 	if old != "" {
 		b.closed = append(b.closed, old)
 		if b.busy {
-			b.cancelPermsLocked()
+			b.cancelPermsLocked(nil)
 			b.stopTermsLocked()
 			b.proc.send(map[string]any{"jsonrpc": "2.0", "method": "session/cancel", "params": map[string]any{"sessionId": old}})
 		}
@@ -2299,6 +2343,7 @@ func (b *acpBridge) loadSession(id string) bridgeRPCResult {
 	b.openSession(mapOf(r.result), true)
 	b.mu.Lock()
 	b.writeReplayLocked(replay)
+	b.lostKidsLocked()
 	b.mu.Unlock()
 	b.reopenAgy()
 	return r
@@ -2805,7 +2850,7 @@ func (b *acpBridge) sendLocked(message map[string]any) {
 		return
 	}
 	steering := b.busy
-	b.busy, b.sent = true, true
+	b.busy, b.sent, b.ownTurn = true, true, false
 	b.inFlight++
 	if b.idleTimer != nil {
 		b.idleTimer.Stop()
@@ -2863,7 +2908,7 @@ func (b *acpBridge) endPromptLocked(gen int, r bridgeRPCResult) {
 	}
 	last := b.text.String()
 	b.flushLocked()
-	b.cancelPermsLocked()
+	b.cancelPermsLocked(func(p acpPendingPerm) bool { return p.kid == "" }) // a background subagent works on
 	res := mapOf(r.result)
 	reason := jstr(res["stopReason"])
 	switch {
@@ -2871,6 +2916,9 @@ func (b *acpBridge) endPromptLocked(gen int, r bridgeRPCResult) {
 		b.closeToolsLocked("The turn failed before this ended")
 	case stopped || reason == "cancelled":
 		b.closeToolsLocked("Stopped")
+	}
+	if stopped || reason == "cancelled" {
+		b.stopKidsLocked()
 	}
 	b.busy = false
 	if r.err != "" {
@@ -2936,6 +2984,10 @@ func (b *acpBridge) emitTurnLocked(res map[string]any, reason string) {
 // stopLocked cancels the turn. An agent that does not end it in time is ended, else the chat works for ever.
 func (b *acpBridge) stopLocked() {
 	if !b.busy {
+		if len(b.backgroundKidsLocked()) > 0 {
+			b.proc.send(map[string]any{"jsonrpc": "2.0", "method": "session/cancel", "params": map[string]any{"sessionId": b.session}})
+			b.stopKidsLocked()
+		}
 		b.dropMessagesLocked()
 		return
 	}
@@ -2943,7 +2995,7 @@ func (b *acpBridge) stopLocked() {
 		return
 	}
 	b.proc.send(map[string]any{"jsonrpc": "2.0", "method": "session/cancel", "params": map[string]any{"sessionId": b.session}})
-	b.cancelPermsLocked()
+	b.cancelPermsLocked(nil)
 	b.stopTermsLocked()
 	gen := b.turnGen
 	b.cancelTimer = time.AfterFunc(envDuration(b.env, "MTTY_ACP_CANCEL_TIMEOUT_MS", acpCancelTimeout), func() {
@@ -3284,6 +3336,7 @@ func acpBridgeMain(env map[string]string, cwd string, in io.Reader, out, errw io
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		b.flushLocked() // the text of a turn that the end cut off
+		b.stopKidsLocked()
 		if b.transcript != nil {
 			_ = b.transcript.Close()
 			b.transcript = nil

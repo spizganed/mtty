@@ -397,7 +397,7 @@ func (cm *ChatManager) sync(st *sessionTail, sess SessionInfo, joiner *Client) b
 			st.items = slices.Concat(st.items[:max(len(st.items)-len(items), 0)], fresh)
 		}
 		// A helper writes its own transcript after the call: its card comes again with what it really runs on.
-		if base, ok := strings.CutSuffix(sess.JSONLFile, ".jsonl"); ok && isClaudeHarness(sess.Window) {
+		if base, ok := strings.CutSuffix(sess.JSONLFile, ".jsonl"); ok && (isClaudeHarness(sess.Window) || sess.Window == "opencode") {
 			if changed := st.helpers.apply(filepath.Join(base, "subagents"), st.items); len(changed) > 0 {
 				fresh = append(slices.Clip(fresh), changed...)
 			}
