@@ -114,7 +114,7 @@ private fun ModelRows(app: App, model: SpeechModel.State) {
     val update by SpeechModel.voiceUpdate.collectAsState()
     val updating by SpeechModel.voiceUpdating.collectAsState()
     val ready = model is SpeechModel.State.Ready
-    UiGroup(header = "Models", footer = "Moonshine understands your speech, Doosha speaks. English. Without them the microphone uses the speech service of the phone.") {
+    UiGroup(header = "Models", footer = "${SpeechModel.recognizer} understands your speech, Doosha speaks. English. Without them the microphone uses the speech service of the phone.") {
         when (model) {
             is SpeechModel.State.Ready -> row { UiActionRow("Delete Models (${SpeechModel.megabytes} MB)", icon = Icons.Rounded.Delete, destructive = true) { SpeechModel.remove(app) } }
             is SpeechModel.State.Loading -> row { UiRow("Downloading", "${(model.part * 100).toInt()} %", icon = Icons.Rounded.Download, copy = false) }

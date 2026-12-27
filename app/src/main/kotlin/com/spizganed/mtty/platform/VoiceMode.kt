@@ -242,7 +242,7 @@ class DooshaStreamPlayer(private val context: Context) {
 }
 
 /**
- * Voice mode of one chat: the user talks ([Ears], Moonshine on the phone), the words go to the agent as a message, and the reply is spoken
+ * Voice mode of one chat: the user talks ([Ears], on the phone), the words go to the agent as a message, and the reply is spoken
  * while it streams (Doosha). The microphone stays open the whole time: talking over the voice stops it. [state] follows from what the
  * ears, the agent and the voice do. Works for every agent: it only sends messages and reads the chat.
  */
@@ -443,7 +443,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         private const val HOW = com.spizganed.mtty.ui.kit.VOICE_NOTE + "reply in 1-3 short, natural spoken sentences. Start with a short one. " +
             "Before you use tools, say in one short sentence what you will do. " +
             "Put code, diffs, paths and links in the chat, and say in words what they are. " +
-            "The words come from speech to text: read over small mistakes.]\n"
+            "The words come from speech to text: read over small mistakes, and take names by their sound (Cloud is Claude, get hub is GitHub).]\n"
     }
 }
 

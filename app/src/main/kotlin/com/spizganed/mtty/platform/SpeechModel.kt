@@ -13,8 +13,8 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * Speech models of voice mode: Moonshine Base for English (MIT) + unpinned Doosha 48 kHz voice
- * (resolved via latest.json on Hugging Face so voice updates ship without hardcoding versions).
+ * The speech models of voice mode: the recognizer of this build ([Stt], English) and the Doosha 48 kHz voice, whose newest version
+ * comes from latest.json on Hugging Face.
  */
 object SpeechModel {
     sealed interface State {
@@ -33,24 +33,14 @@ object SpeechModel {
         val url: String,
     )
 
-    private class Part(val name: String, val bytes: Long, val sha: String, val url: String = BASE + name)
+    internal class Part(val name: String, val bytes: Long, val sha: String, val url: String)
 
-    private const val BASE = "https://download.moonshine.ai/model/small-streaming-en/quantized_26_11_02/"
     private const val DOOSHA_BASE = "https://huggingface.co/spizganed/doosha/resolve/main/"
     private const val DOOSHA_FORMAT = "DSH4"
     private const val VOICE_APPROX_BYTES = 82_475_768L
 
-    private val STT_PARTS = listOf(
-        Part("adapter.ort", 2_870_320L, ""),
-        Part("cross_kv.ort", 5_356_496L, ""),
-        Part("decoder_kv.ort", 82_043_616L, ""),
-        Part("encoder.ort", 44_148_536L, ""),
-        Part("frontend.model.ort", 26_992L, ""),
-        Part("frontend.weights.ort", 7_769_416L, ""),
-        Part("streaming_config.json", 512L, ""),
-        Part("tokenizer.bin", 249_974L, ""),
-    )
-    val megabytes = ((STT_PARTS.sumOf { it.bytes } + VOICE_APPROX_BYTES) / 1_000_000).toInt()
+    val recognizer = Stt.NAME
+    val megabytes = ((Stt.parts.sumOf { it.bytes } + VOICE_APPROX_BYTES) / 1_000_000).toInt()
 
     val state = MutableStateFlow<State>(State.Missing)
     val voiceUpdate = MutableStateFlow<VoiceRelease?>(null)
@@ -61,10 +51,12 @@ object SpeechModel {
     private var updateJob: Job? = null
     private var lastCheckMs = 0L
 
-    fun dir(context: Context) = File(context.filesDir, "speech/moonshine-streaming-small-en")
+    fun dir(context: Context) = File(context.filesDir, "speech/${Stt.FOLDER}")
     fun file(context: Context, name: String) = File(dir(context), name).path
-    fun voiceFile(context: Context) = File(dir(context), "model.bin")
-    private fun voiceMetaFile(context: Context) = File(dir(context), "voice_meta.json")
+    /** The voice stays in one folder, whatever recognizer the build has. */
+    private fun voiceDir(context: Context) = File(context.filesDir, "speech/moonshine-streaming-small-en")
+    fun voiceFile(context: Context) = File(voiceDir(context), "model.bin")
+    private fun voiceMetaFile(context: Context) = File(voiceDir(context), "voice_meta.json")
 
     private fun readVoiceMeta(context: Context): Pair<String, String>? = runCatching {
         val f = voiceMetaFile(context)
@@ -84,7 +76,7 @@ object SpeechModel {
     /** Looks at the files. Cheap: names and sizes only, the hash was checked at the download. */
     fun look(context: Context): Boolean {
         if (state.value is State.Loading) return false
-        val sttOk = STT_PARTS.all { File(dir(context), it.name).length() == it.bytes }
+        val sttOk = Stt.parts.all { File(dir(context), it.name).length() == it.bytes }
         val voiceOk = voiceFile(context).length() > 1_000_000L
         val ok = sttOk && voiceOk
         if (ok) {
@@ -130,16 +122,16 @@ object SpeechModel {
         state.value = State.Loading(0f)
         job = app.scope.launch(Dispatchers.IO) {
             state.value = try {
-                dir(app).mkdirs()
+                dir(app).mkdirs(); voiceDir(app).mkdirs()
                 val latest = fetchLatestVoice()
                     ?: throw java.io.IOException("Could not check the latest voice model. Check the internet and try again.")
                 val voicePart = Part("model.bin", latest.bytes, latest.sha, latest.url)
-                val parts = STT_PARTS + voicePart
+                val parts = Stt.parts + voicePart
                 val all = parts.sumOf { it.bytes }
                 var before = 0L
                 for (p in parts) {
                     val forceReplace = p === voicePart && readVoiceMeta(app)?.second != latest.sha
-                    fetch(p, dir(app), forceReplace) { state.value = State.Loading((before + it).toFloat() / all) }
+                    fetch(p, if (p === voicePart) voiceDir(app) else dir(app), forceReplace) { state.value = State.Loading((before + it).toFloat() / all) }
                     before += p.bytes
                 }
                 writeVoiceMeta(app, latest)
@@ -152,17 +144,17 @@ object SpeechModel {
         }
     }
 
-    /** Downloads and swaps in the latest Doosha voice model in-place without redownloading Moonshine. */
+    /** Downloads and swaps in the latest Doosha voice model in-place without the recognizer. */
     fun updateVoice(app: App) {
         if (updateJob?.isActive == true || job?.isActive == true) return
         voiceUpdating.value = 0f
         updateJob = app.scope.launch(Dispatchers.IO) {
             try {
-                dir(app).mkdirs()
+                voiceDir(app).mkdirs()
                 val latest = voiceUpdate.value ?: fetchLatestVoice()
                     ?: throw java.io.IOException("Could not reach Hugging Face.")
                 val voicePart = Part("model.bin", latest.bytes, latest.sha, latest.url)
-                fetch(voicePart, dir(app), forceReplace = true) { voiceUpdating.value = (it.toFloat() / latest.bytes).coerceIn(0f, 1f) }
+                fetch(voicePart, voiceDir(app), forceReplace = true) { voiceUpdating.value = (it.toFloat() / latest.bytes).coerceIn(0f, 1f) }
                 writeVoiceMeta(app, latest)
                 voiceUpdate.value = null
                 VoiceMode.reloadVoice()
@@ -182,7 +174,7 @@ object SpeechModel {
     }
 
     /** Goes on where an earlier download stopped. */
-    private fun fetch(p: Part, dir: File, forceReplace: Boolean = false, onBytes: (Long) -> Unit) {
+    private fun fetch(p: Part, dir: File, forceReplace: Boolean, onBytes: (Long) -> Unit) {
         val target = File(dir, p.name)
         if (!forceReplace && target.length() == p.bytes) return
         val part = File(dir, p.name + ".part")

@@ -159,7 +159,7 @@ class App : Application() {
         super.onTrimMemory(level)
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) android.os.Handler(mainLooper).post {
             mttyd.trimMemory()
-            com.spizganed.mtty.platform.Moonshine.releaseIfIdle()
+            com.spizganed.mtty.platform.Stt.releaseIfIdle()
             com.spizganed.mtty.platform.VoiceMode.releaseIfIdle()
         }
     }
@@ -347,7 +347,7 @@ object Notify {
     fun backupFailed(context: Context, error: String) {
         val target = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
         val tap = PendingIntent.getActivity(context, BACKUP_FAILED_ID, target, PendingIntent.FLAG_IMMUTABLE)
-        post(context, BACKUP_FAILED_ID, builder(context, ALERTS).setContentTitle("The small backup failed")
+        post(context, BACKUP_FAILED_ID, builder(context, ALERTS).setContentTitle("The backup failed")
             .setContentText(error).setStyle(Notification.BigTextStyle().bigText(error)).setContentIntent(tap).setAutoCancel(true).setOnlyAlertOnce(true))
     }
 

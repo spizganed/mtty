@@ -8,6 +8,23 @@ internal class VoiceLoudness(rate: Int, private val user: SpeechLevel? = null) {
     private val slice = rate / 90
     private var count = 0
     private var sum = 0f
+    private var tail = 0f
+
+    /**
+     * [x]: 1 is a loud syllable of this user. The noise of the room is under [ROOM] and shows nothing. It falls softly: the noise filter
+     * of Android makes the gaps between words fully silent, and the bars would drop to nothing in the middle of a sentence.
+     */
+    private fun ofUser(x: Float): Float {
+        val now = (((x - ROOM) / (1f - ROOM)).coerceAtLeast(0f) * 0.7f).pow(0.55f).coerceAtMost(1f)
+        tail = maxOf(now, tail * FALL)
+        return tail
+    }
+
+    private companion object {
+        const val ROOM = 0.12f
+        /** For each slice of 11 ms: to a third in 0.11 s. */
+        const val FALL = 0.9f
+    }
 
     /** [out] gets each finished slice with the sample of [pcm] that ends it. */
     fun feed(pcm: ShortArray, n: Int, out: (at: Int, loud: Float) -> Unit) {
@@ -16,7 +33,7 @@ internal class VoiceLoudness(rate: Int, private val user: SpeechLevel? = null) {
             sum += x * x
             if (++count < slice) continue
             val rms = sqrt(sum / slice)
-            out(i, (if (user != null) (rms * 12f * SpeechLevel.NORMAL / user.usual).pow(0.65f) else (rms * 9.5f).pow(0.58f)).coerceAtMost(1f))
+            out(i, if (user != null) ofUser(rms / user.usual) else (rms * 9.5f).pow(0.58f).coerceAtMost(1f))
             count = 0; sum = 0f
         }
     }

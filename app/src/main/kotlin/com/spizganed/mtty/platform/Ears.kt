@@ -1,9 +1,5 @@
 package com.spizganed.mtty.platform
 
-import ai.moonshine.voice.JNI
-import ai.moonshine.voice.Transcriber
-import ai.moonshine.voice.TranscriberOption
-import ai.moonshine.voice.TranscriptEvent
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioFormat
@@ -84,10 +80,10 @@ internal class SpeechLevel {
     private val line = ArrayList<Float>()
 
     /** One frame while the recognizer hears speech. */
-    fun frame(rms: Float) { if (line.size < LONGEST) line += rms }
+    @Synchronized fun frame(rms: Float) { if (line.size < LONGEST) line += rms }
 
     /** The line ended. [words]: it was speech, not a noise. */
-    fun lineEnd(words: Boolean) {
+    @Synchronized fun lineEnd(words: Boolean) {
         val l = line.sorted()
         line.clear()
         if (!words || l.size < SHORTEST) return
@@ -147,8 +143,8 @@ internal class TalkOver(private val level: SpeechLevel = SpeechLevel()) {
 }
 
 /**
- * The ears of voice mode and of the microphone button: one open microphone with Android hardware AEC,
- * feeding true 80 ms incremental Moonshine v2 Streaming (`small-streaming-en`) directly on the phone.
+ * The ears of voice mode and of the microphone button: one open microphone with the echo canceller of Android and the recognizer of
+ * this build ([Stt]).
  */
 class Ears(private val context: Context) {
     interface Listener {
@@ -200,8 +196,8 @@ class Ears(private val context: Context) {
     private inner class Run(val listener: Listener) {
         @Volatile var live = true
         @Volatile var cut = false
-        @Volatile private var startedLine = false
-        @Volatile private var lastText = ""
+        /** The recognizer is in a line. */
+        @Volatile private var inLine = false
 
         fun start() {
             Thread(::hear, "mtty-ears").apply { isDaemon = true }.start()
@@ -217,18 +213,15 @@ class Ears(private val context: Context) {
         @SuppressLint("MissingPermission")
         private fun hear() {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-            val engine = try { Moonshine.take(context) } catch (e: Throwable) {
-                return fail("The speech model did not open.", e)
-            }
             val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             val picked = Microphones.picked(context)
             val filter = VoicePrefs.filter(context)
             Microphones.open(context, picked)
             // VOICE_COMMUNICATION has the noise filter of a phone call in it, VOICE_RECOGNITION has none.
             val source = if (filter) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
-            val rec = try { AudioRecord(source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE)) } catch (_: Exception) { null }
+            val rec = try { AudioRecord(source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, BUFFER)) } catch (_: Exception) { null }
             if (rec?.state != AudioRecord.STATE_INITIALIZED) {
-                rec?.release(); Microphones.release(context, picked); Moonshine.giveBack()
+                rec?.release(); Microphones.release(context, picked)
                 return fail("The microphone is in use or not allowed.")
             }
             if (picked != null && !picked.call) rec.preferredDevice = picked.device
@@ -238,45 +231,31 @@ class Ears(private val context: Context) {
             val noise = if (filter) runCatching { NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } }.getOrNull() else null
             val raw = ShortArray(FRAME)
             val silence = FloatArray(FRAME)
-            val stream = try { engine.openStream() } catch (e: Throwable) {
-                rec.release(); echo?.release(); noise?.release(); Microphones.release(context, picked); Moonshine.giveBack()
-                return fail("Voice does not work on this phone.", e)
+            val recognizer = try {
+                Stt.open(context, object : Heard {
+                    override fun onStart() { inLine = true; tell { onStart() } }
+                    override fun onWords(words: String) = tell { onWords(words) }
+                    override fun onLine(words: String) {
+                        inLine = false
+                        speech.lineEnd(words.any { it.isLetterOrDigit() })
+                        tell { onTurn(words) }
+                    }
+                    override fun onFail(why: String, e: Throwable?) { if (live) fail(why, e) }
+                })
+            } catch (e: Throwable) {
+                rec.release(); echo?.release(); noise?.release(); Microphones.release(context, picked)
+                return fail("The speech model did not open.", e)
             }
-            val onEvent = java.util.function.Consumer<TranscriptEvent> { ev ->
-                if (!live) return@Consumer
-                when (ev) {
-                    is TranscriptEvent.LineStarted -> {
-                        startedLine = true; lastText = ""
-                        tell { onStart() }
-                    }
-                    is TranscriptEvent.LineTextChanged -> {
-                        val w = tidySpeech(ev.line.text.orEmpty())
-                        if (w.isNotEmpty() && w != lastText) {
-                            if (!startedLine) { startedLine = true; tell { onStart() } }
-                            lastText = w
-                            tell { onWords(w) }
-                        }
-                    }
-                    is TranscriptEvent.LineCompleted -> {
-                        val w = tidySpeech(ev.line.text.orEmpty())
-                        startedLine = false; lastText = ""
-                        speech.lineEnd(w.any { it.isLetterOrDigit() })
-                        tell { onTurn(w) }
-                    }
-                    is TranscriptEvent.Error -> fail("Voice recognition error.", ev.cause)
-                }
-            }
-            engine.addListener(onEvent)
             try {
-                engine.startStream(stream)
-                rec.startRecording()
+                val tape = Ears.tape
+                if (tape == null) rec.startRecording()
                 mic = rec.routedDevice?.let { "${it.type}:${it.address}:${it.productName}" }
                 val before = ArrayDeque<FloatArray>()
                 var open = true
                 val gate = VoiceGate(speech)
                 val loudness = VoiceLoudness(RATE, speech)
                 while (live) {
-                    var got = 0
+                    var got = if (tape != null) tape(raw) else 0
                     while (got < raw.size && live) {
                         val n = rec.read(raw, got, raw.size - got)
                         if (n < 0) return fail("The microphone stopped.")
@@ -290,81 +269,35 @@ class Ears(private val context: Context) {
                     val at = android.os.SystemClock.elapsedRealtime()
                     if (gate.feed(rms)) voiceAt = at
                     log?.frame(rms, at)
-                    if (startedLine) speech.frame(rms)
+                    if (inLine) speech.frame(rms)
                     // The frame shows over the next 32 ms, slice by slice.
                     if (!muted) loudness.feed(raw, raw.size) { i, b -> meter.put(at + i * 1000L / RATE, b) }
                     level.value = min(1f, Math.pow((rms * 12.0).coerceAtLeast(0.0), 0.65).toFloat())
                     if (cut) {
                         cut = false
-                        engine.stopStream(stream)
-                        if (startedLine && lastText.isNotEmpty()) {
-                            val w = lastText; startedLine = false; lastText = ""
-                            tell { onTurn(w) }
-                        } else if (!startedLine) {
-                            tell { onTurn("") }
-                        }
-                        if (live) engine.startStream(stream)
+                        recognizer.cut()
                         continue
                     }
                     // While Doosha speaks, only a user who talks over it gets through, with the start of the first word.
-                    val pass = !guarded || startedLine || talkOver.feed(rms, guard)
-                    if (pass && !open) while (before.isNotEmpty()) engine.addAudio(stream, before.removeFirst(), RATE)
+                    val pass = !guarded || inLine || talkOver.feed(rms, guard)
+                    if (pass && !open) while (before.isNotEmpty()) recognizer.feed(before.removeFirst())
                     open = pass
                     if (pass) before.clear() else { if (before.size >= TalkOver.BEFORE) before.removeFirst(); before.addLast(frame) }
-                    engine.addAudio(stream, if (pass) frame else silence, RATE)
+                    recognizer.feed(if (pass) frame else silence)
                 }
             } finally {
-                engine.removeListener(onEvent)
-                runCatching { engine.stopStream(stream) }
-                runCatching { engine.freeStream(stream) }
-                Moonshine.giveBack()
+                recognizer.close()
                 runCatching { rec.stop() }; rec.release(); echo?.release(); noise?.release()
                 Microphones.release(context, picked)
             }
         }
     }
 
-    private companion object {
+    internal companion object {
         const val RATE = 16_000
-    }
-}
-
-/** The loaded Moonshine v2 Streaming model (`small-streaming-en`). Shared across voice mode and dictation; auto-releases after [KEEP_MS] idle. */
-internal class Moonshine private constructor(context: Context) {
-    private val transcriber = Transcriber(
-        listOf(
-            TranscriberOption("identify_speakers", "false"),
-            TranscriberOption("vad_threshold", "0.5"),
-            TranscriberOption("vad_window_duration", "0.45"),
-        ),
-    ).apply {
-        setUpdateInterval(0.15)
-        loadFromFiles(SpeechModel.dir(context).path, JNI.MOONSHINE_MODEL_ARCH_SMALL_STREAMING)
-    }
-
-    @Synchronized fun openStream(): Int = transcriber.createStream()
-    @Synchronized fun startStream(stream: Int) = transcriber.startStream(stream)
-    @Synchronized fun stopStream(stream: Int) = transcriber.stopStream(stream)
-    @Synchronized fun freeStream(stream: Int) = transcriber.freeStream(stream)
-    @Synchronized fun addAudio(stream: Int, pcm: FloatArray, rate: Int) = transcriber.addAudioToStream(stream, pcm, rate)
-    fun addListener(l: java.util.function.Consumer<TranscriptEvent>) = transcriber.addListener(l)
-    fun removeListener(l: java.util.function.Consumer<TranscriptEvent>) = transcriber.removeListener(l)
-
-    companion object {
-        private const val KEEP_MS = 120_000L
-        private var one: Moonshine? = null
-        private var users = 0
-        private val main = Handler(Looper.getMainLooper())
-        private val tidy = Runnable { synchronized(this) { if (users == 0) { runCatching { one?.transcriber?.close() }; one = null } } }
-
-        fun take(context: Context): Moonshine = synchronized(this) {
-            main.removeCallbacks(tidy)
-            (one ?: Moonshine(context.applicationContext).also { one = it }).also { users++ }
-        }
-
-        fun giveBack() = synchronized(this) { users--; main.removeCallbacks(tidy); main.postDelayed(tidy, KEEP_MS); Unit }
-
-        /** Releases the Moonshine recognizer immediately if no voice session is using it. */
-        fun releaseIfIdle() = synchronized(this) { if (users == 0) { main.removeCallbacks(tidy); runCatching { one?.transcriber?.close() }; one = null } }
+        /** 2 s, in bytes: a phone that is busy for a moment loses no word. */
+        private const val BUFFER = 2 * 2 * RATE
+        /** Tests only: fills a frame in place of the microphone, at the pace of real sound, and gives its size. */
+        @Volatile var tape: ((ShortArray) -> Int)? = null
     }
 }

@@ -15,10 +15,17 @@ class VoiceMeterTest {
     @Test fun louderIsLarger() {
         assertTrue(loud(1800, SpeechLevel()).size in 42..48)
         val (breath, soft, normal, shout) = listOf(120, 600, 1400, 5000).map { loud(it, SpeechLevel())[20] }
-        assertTrue("$breath $soft $normal $shout", breath < 0.18f && soft in 0.2f..0.45f && normal in 0.45f..0.75f && shout > 0.9f)
+        assertTrue("$breath $soft $normal $shout", breath < 0.18f && soft in 0.3f..0.55f && normal in 0.7f..0.9f && shout > 0.9f)
         // A quiet microphone that it knows gives the same picture.
         val quiet = SpeechLevel().also { l -> repeat(6) { List(60) { 0.006f }.forEach(l::frame); l.lineEnd(true) } }
         assertEquals(normal, loud(280, quiet)[20], 0.03f)
+    }
+
+    @Test fun aGapBetweenWordsFallsSoftly() {
+        val pcm = ShortArray(16_000) { if (it < 8_000) (sin(2 * PI * 420 * it / 16_000) * 1400).toInt().toShort() else 0 }
+        val l = buildList { VoiceLoudness(16_000, SpeechLevel()).feed(pcm, pcm.size) { _, x -> add(x) } }
+        assertTrue(l[49] in 0.3f..0.7f) // 0.05 s after the word
+        assertTrue(l.last() < 0.05f)
     }
 
     @Test fun meterWaitsForTheSound() {
