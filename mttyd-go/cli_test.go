@@ -809,7 +809,10 @@ func TestCLIDelegateStopEndsTheGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	child := func() int {
-		b, _ := os.ReadFile(filepath.Join(home, "child"))
+		b, err := os.ReadFile(filepath.Join(home, "child"))
+		if err != nil {
+			return 0 // no Remove: the file can come right now, and it would go unread
+		}
 		_ = os.Remove(filepath.Join(home, "child"))
 		n, _ := strconv.Atoi(strings.TrimSpace(string(b)))
 		return n
