@@ -30,6 +30,8 @@ sh scripts/check.sh
 # A call that the oldest Android of the app does not have crashes only on that phone.
 sh gradlew -q :app:lintDebug -PmttyNewApi
 sh gradlew assembleRelease
+# Files that git ignores can get into the APK: an unused voice model of 82 MB was in 3.5.2 to 3.6.0.
+[ "$(wc -c < app/build/outputs/apk/release/mtty-release.apk)" -lt 40000000 ] || { echo "The APK is over 40 MB: look for a file in it that does not belong there" >&2; exit 1; }
 APK="app/build/outputs/apk/release/mtty-$V.apk"
 cp app/build/outputs/apk/release/mtty-release.apk "$APK"
 DMS=$(sh scripts/dex-metadata.sh "${APK%.apk}")

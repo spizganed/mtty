@@ -17,6 +17,7 @@ Changed
 - Voice mode sends fast after a whole sentence, waits when you stop in the middle of one, and never sends while the microphone hears you. Your pauses stay in one message.
 - With headphones, talking stops the voice easily. On the loudspeaker, only clear speech does.
 - The voice plays on the media volume of the phone, not on the call volume.
+- The download is 23 MB, not 105 MB: a voice model that nothing used was in it.
 - The effort of a chat changes only when you tap Apply.
 - The title bar shows the project, with no agent icon. The terminal icon of a command step no longer moves, and tests have no lab glass.
 - Under a reply: Copy, the speaker, then More.
