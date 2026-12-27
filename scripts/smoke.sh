@@ -3,15 +3,14 @@
 # (docs/RELEASES.md). It installs the build under an id of its own beside the real app, lets it load what is found by name
 # (app/src/smoke), opens it, and removes it. A crash or an empty screen stops the release.
 # Usage: sh scripts/smoke.sh [--keep]   --keep leaves the app installed, for a longer test by hand.
-# Needs: adb to this phone, pp (agentADB), aapt2, the release key. It leaves the smoke build in app/build: build the real APK after it.
+# Needs: adb to this phone, pp (agentADB), an aapt2 that runs here, the release key. It leaves the smoke build in app/build: build the real APK after it.
 set -eu
 cd "$(dirname "$0")/.."
 ID=com.spizganed.mtty.smoke
 APK=app/build/outputs/apk/release/mtty-release.apk
 export PP_PKG=$ID PP_SESSION=smoke
 sh gradlew -q assembleRelease -PmttySmoke
-AAPT=$(ls "${ANDROID_HOME:-$HOME/android-sdk}"/build-tools/*/aapt2 | tail -1)
-[ "$("$AAPT" dump packagename "$APK")" = "$ID" ] || { echo "smoke: $APK is not the smoke build" >&2; exit 1; }
+[ "$(aapt2 dump packagename "$APK")" = "$ID" ] || { echo "smoke: $APK is not the smoke build" >&2; exit 1; }
 adb install -r "$APK" >/dev/null
 end() {
   pp display off >/dev/null 2>&1 || true
