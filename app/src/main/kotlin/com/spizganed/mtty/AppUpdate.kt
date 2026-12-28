@@ -51,7 +51,7 @@ object AppUpdate {
     const val KEY_CHANNEL = "updateChannel"
     private const val KEY_LAST = "updateLastCheck"
     private const val KEY_ANNOUNCED = "updateAnnounced"
-    private const val INTERVAL_MS = 6 * 60 * 60 * 1000L
+    private const val INTERVAL_MS = 30 * 60 * 1000L
 
     /** [code]: the version code of the release ([versionCode]). [beta]: a pre-release of the Beta channel. */
     data class Release(val tag: String, val apkUrl: String, val notes: String, val code: Long, val beta: Boolean, val dmUrl: String? = null) {
@@ -127,7 +127,7 @@ object AppUpdate {
         }
     }
 
-    /** True when the start check may run now: a release build, the switch on, the last check older than 6 h. */
+    /** True when the update check may run now: a release build, the switch on, the last check older than 30 min. */
     fun due(context: Context, now: Long = System.currentTimeMillis()): Boolean {
         if (devApp) return false
         val prefs = context.getSharedPreferences("mtty", Context.MODE_PRIVATE)
@@ -240,12 +240,22 @@ private class UpdateUi {
     var error by mutableStateOf<String?>(null)
 }
 
-/** The check of the app start and its dialog: "mtty 1.2.0 Is Ready", the notes, Download or Not Now. */
+/** The update check when the app comes to the front, and its dialog: "mtty 1.2.0 Is Ready", the notes, Download or Not Now. */
 @Composable
 fun AppUpdateOnStart() {
     val context = LocalContext.current
     val ui = remember { UpdateUi() }
-    LaunchedEffect(Unit) { ui.release = AppUpdate.startCheck(context.applicationContext) }
+    val scope = rememberCoroutineScope()
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) {
+                scope.launch { AppUpdate.startCheck(context.applicationContext)?.let { ui.release = it } }
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     UpdateDialog(ui)
 }
 
@@ -316,7 +326,7 @@ fun UiGroupScope.appUpdateRows() {
         val context = LocalContext.current
         val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
         var auto by remember { mutableStateOf(prefs.getBoolean(AppUpdate.KEY_AUTO, true)) }
-        UiToggleRow("Check for Updates on Start", detail = "Asks GitHub every 6 hours at most. Nothing else is sent.", checked = auto, icon = Icons.Rounded.Update) {
+        UiToggleRow("Check for Updates", detail = "Asks GitHub every 30 minutes at most when the app opens. Nothing else is sent.", checked = auto, icon = Icons.Rounded.Update) {
             auto = it
             prefs.edit().putBoolean(AppUpdate.KEY_AUTO, it).apply()
         }

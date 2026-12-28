@@ -850,7 +850,7 @@ func (h *Hub) cePeekOpenCode(id string) []cePeekMsg {
 			}
 			text = joinContentText(content)
 		}
-		text = strings.TrimSpace(text)
+		text = strings.TrimSpace(hideVoice(text))
 		if text != "" {
 			out = append(out, cePeekMsg{role: rm.typ, text: text})
 		}
@@ -898,7 +898,7 @@ func (h *Hub) cePeekHermes(id string) []cePeekMsg {
 		if err := rows.Scan(&role, &content); err != nil {
 			continue
 		}
-		t := strings.TrimSpace(content.String)
+		t := strings.TrimSpace(hideVoice(content.String))
 		if t != "" {
 			out = append(out, cePeekMsg{role: role, text: t})
 		}
@@ -922,7 +922,8 @@ func ceLineMessage(line string) (string, string, bool) {
 			return "", "", false
 		}
 		if role == "user" {
-			return "user", text, true
+			text = hideVoice(text)
+			return "user", text, text != ""
 		}
 		return "assistant", text, true
 	}
@@ -1660,7 +1661,12 @@ func (h *Hub) ceHermesSubagent(tool string) Msg {
 // ---- usage-all ----
 
 func (h *Hub) ceHandleUsageAll(c *Client) {
-	h.refreshPlans()
+	c.usageAll.Store(true)
+	h.refreshPlans(true)
+	_ = c.SendJSON(Msg{"t": "usage-all", "list": h.usageRows()})
+}
+
+func (h *Hub) usageRows() []Msg {
 	kept := ceReadJSONMap(filepath.Join(h.cacheDir, "limits.json"))
 	accounts := h.loadClaudeAccounts()
 	list := make([]Msg, 0, len(accounts)+1)
@@ -1714,7 +1720,8 @@ func (h *Hub) ceHandleUsageAll(c *Client) {
 		}
 	}
 
-	_ = c.SendJSON(Msg{"t": "usage-all", "list": list})
+	h.noteReset(list, time.Now())
+	return list
 }
 
 // ceCodexUsage gives the plan limits of a Codex rollout. Codex names each limit by its window in minutes: 300 is 5 hours,
@@ -1745,6 +1752,9 @@ func ceCodexUsage(path string) (Msg, bool) {
 				continue
 			}
 			limit := Msg{"used_percentage": w["used_percent"], "resets_at": w["resets_at"]}
+			if at, _ := ceAsFloat(w["resets_at"]); at > 0 && int64(at) <= time.Now().Unix() { // the window ended after that chat
+				limit = Msg{"used_percentage": 0, "resets_at": nil}
+			}
 			mins, _ := ceAsFloat(w["window_minutes"])
 			switch {
 			case mins > 0 && mins <= 360:

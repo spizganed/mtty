@@ -37,7 +37,7 @@ internal class LogTerm(context: Context) : TermView.Client {
             if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) v.parent?.requestDisallowInterceptTouchEvent(true)
             false
         }
-        Fonts.faces(context, Fonts.picked)?.let { view.setFaces(it.regular, it.bold) } ?: view.setTypeface(Typeface.MONOSPACE)
+        view.setTypeface(Typeface.MONOSPACE)
         view.setTextSize(textSize)
     }
 

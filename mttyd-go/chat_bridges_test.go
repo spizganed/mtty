@@ -745,14 +745,15 @@ func TestChatExtraHandlers(t *testing.T) {
 
 	// The limits of Codex by window size, and a refresh that does not empty the page.
 	id := "11111111-2222-3333-4444-555555555555"
+	soon := time.Now().Add(time.Hour).Unix()
 	chatWrite(t, filepath.Join(h.home, ".codex/sessions/2026/01/02/rollout-x-"+id+".jsonl"), Msg{"type": "event_msg", "payload": Msg{"type": "token_count",
 		"info":        Msg{"model_context_window": 1000, "last_token_usage": Msg{"total_tokens": 90}},
-		"rate_limits": Msg{"primary": Msg{"used_percent": 12.5, "window_minutes": 300, "resets_at": 100}, "secondary": Msg{"used_percent": 5, "window_minutes": 43200, "resets_at": 300}}}})
+		"rate_limits": Msg{"primary": Msg{"used_percent": 12.5, "window_minutes": 300, "resets_at": soon}, "secondary": Msg{"used_percent": 5, "window_minutes": 43200, "resets_at": 300}}}})
 	for _, ask := range []string{"usage-all", "usage-refresh"} {
 		rows := listOf(l.ask(Msg{"t": ask}, "usage-all")["list"])
 		codex := mapOf(rows[len(rows)-1])
 		same(t, ask, []any{codex["harness"], codex["fiveHour"], codex["sevenDay"], codex["windows"]}, []any{"codex",
-			map[string]any{"used_percentage": 12.5, "resets_at": 100.0}, nil, []any{map[string]any{"label": "30 days", "used_percentage": 5.0, "resets_at": 300.0}}})
+			map[string]any{"used_percentage": 12.5, "resets_at": float64(soon)}, nil, []any{map[string]any{"label": "30 days", "used_percentage": 0.0, "resets_at": nil}}})
 	}
 	size := l.ask(Msg{"t": "chat-size", "harness": "codex", "id": id}, "chat-size")
 	same(t, "chat size", []any{size["tokens"], size["exact"], size["window"]}, []any{90.0, true, 1000.0})

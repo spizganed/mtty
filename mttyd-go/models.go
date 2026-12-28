@@ -3,6 +3,7 @@ package main
 // The model lists of the agents as the app shows them (`models`): the port of agents/modellist.rs.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -25,6 +26,8 @@ var (
 	ocVariants    = []string{"default", "none", "low", "medium", "high", "xhigh", "max"}
 	piEfforts     = []string{"off", "minimal", "low", "medium", "high", "xhigh"}
 )
+
+var modelsDevURL = "https://models.dev/api.json"
 
 var acpModelInfo = map[string]string{
 	"opencode":    "The models of the accounts you connected, and the free models. Connect more in Settings, OpenCode accounts.",
@@ -97,6 +100,81 @@ func cachedModels(key string, ttl time.Duration, load func() []Msg) []Msg {
 }
 
 func (h *Hub) modelsForHarness(harness string) Msg {
+	return h.withDefaultEffort(harness, h.modelList(harness))
+}
+
+var codexEffortRe = regexp.MustCompile(`^\s*(model_reasoning_effort|profile)\s*=\s*["']([^"']*)["']`)
+
+// withDefaultEffort adds the level that a chat runs at when it names none: `defaultEffort` of the answer from the settings of
+// the agent, that of a row from its model. Only what the files say; Oh My Pi mixes its setting with its models, so it has none.
+func (h *Hub) withDefaultEffort(harness string, m Msg) Msg {
+	perModel := map[string]string{}
+	own, known := "", true
+	switch {
+	case h.isClaude(harness):
+		var set struct {
+			EffortLevel, MaxEffortLevel string
+			Env                         map[string]any
+			ModelSettings               map[string]struct{ MaxEffortLevel string }
+		}
+		ceReadJSON(filepath.Join(h.claudeDir(harness), "settings.json"), &set)
+		env, _ := set.Env["CLAUDE_CODE_EFFORT_LEVEL"].(string)
+		own = cmp.Or(env, os.Getenv("CLAUDE_CODE_EFFORT_LEVEL"), set.EffortLevel)
+		known = set.MaxEffortLevel == "" // a cap changes the level
+		for _, s := range set.ModelSettings {
+			known = known && s.MaxEffortLevel == ""
+		}
+	case harness == "codex":
+		b, _ := os.ReadFile(filepath.Join(h.home, ".codex/config.toml"))
+		for line := range strings.Lines(string(b)) {
+			if strings.HasPrefix(strings.TrimSpace(line), "[") {
+				break // the keys of a table
+			}
+			if f := codexEffortRe.FindStringSubmatch(line); f != nil && f[1] == "profile" {
+				known = false // a profile can have a level of its own
+			} else if f != nil {
+				own = f[2]
+			}
+		}
+	case harness == "pimono":
+		var set struct {
+			DefaultThinkingLevel string
+			ModelThinkingLevels  map[string]string
+		}
+		ceReadJSON(filepath.Join(h.apPiDir(), "settings.json"), &set)
+		own, perModel = set.DefaultThinkingLevel, set.ModelThinkingLevels
+	case harness == "opencode":
+		// "provider/model#variant" is the model of a new chat with its variant.
+		model, _ := apReadJSONSilent(h.apOpenCodeFile())["model"].(string)
+		if id, variant, ok := strings.Cut(model, "#"); ok {
+			perModel[id] = variant
+		}
+	default:
+		return m
+	}
+	list, _ := m["list"].([]Msg)
+	out := slices.Clone(list)
+	for i, row := range out {
+		level := perModel[row.Str("id")]
+		if len(perModel) > 0 {
+			level = cmp.Or(level, own) // the app puts the level of the answer first: here the rows have it
+		}
+		if level != "" || !known {
+			out[i] = maps.Clone(row)
+			delete(out[i], "defaultEffort")
+			if known {
+				out[i]["defaultEffort"] = level
+			}
+		}
+	}
+	m["list"] = out
+	if own != "" && known && len(perModel) == 0 {
+		m["defaultEffort"] = own
+	}
+	return m
+}
+
+func (h *Hub) modelList(harness string) Msg {
 	list, efforts, ready, info := []Msg{}, []string{}, true, ""
 	preset := slices.IndexFunc(acpPresets, func(p acpPreset) bool { return p.Key == harness })
 	switch {
@@ -117,7 +195,10 @@ func (h *Hub) modelsForHarness(harness string) Msg {
 			bin, script, info = "pi", "pimono.sh", "pi uses the keys of Settings, section Pi providers."
 		}
 		if pathExists(filepath.Join(h.home, ".local/bin", bin)) {
-			list = cachedModels(h.home+"/"+harness, 10*time.Minute, func() []Msg { return piModels(harness, filepath.Join(h.configDir, script)) })
+			list = h.withPiEfforts(cachedModels(h.home+"/"+harness, 10*time.Minute, func() []Msg {
+				h.spawn("model catalog", func() { h.goModels() }) // the picker does not wait for it
+				return piModels(harness, filepath.Join(h.configDir, script))
+			}))
 		}
 		ready = len(list) > 0
 	case harness == "codex":
@@ -176,7 +257,8 @@ func claudeModels(dir string) []Msg {
 					ID, Name, Section, Description string
 					Badge                          struct{ Message string }
 					Runtime                        struct {
-						Levels []string `json:"effort_levels"`
+						Levels  []string `json:"effort_levels"`
+						Default string   `json:"default_effort"`
 					}
 				}
 			}
@@ -214,7 +296,11 @@ func claudeModels(dir string) []Msg {
 		if levels == nil {
 			levels = []string{}
 		}
-		out = append(out, Msg{"id": m.ID, "name": m.Name, "group": group, "note": strings.Join(note, " · "), "efforts": levels})
+		row := Msg{"id": m.ID, "name": m.Name, "group": group, "note": strings.Join(note, " · "), "efforts": levels}
+		if m.Runtime.Default != "" {
+			row["defaultEffort"] = m.Runtime.Default
+		}
+		out = append(out, row)
 	}
 	return out
 }
@@ -226,6 +312,7 @@ func codexModels(home string) []Msg {
 			Slug, Visibility string
 			DisplayName      string                    `json:"display_name"`
 			Levels           []struct{ Effort string } `json:"supported_reasoning_levels"`
+			Default          string                    `json:"default_reasoning_level"`
 		}
 	}
 	ceReadJSON(filepath.Join(home, ".codex/models_cache.json"), &cache)
@@ -244,7 +331,11 @@ func codexModels(home string) []Msg {
 		if name == "" {
 			name = m.Slug
 		}
-		out = append(out, Msg{"id": m.Slug, "name": name, "group": "Codex", "note": "", "usable": true, "efforts": efforts})
+		row := Msg{"id": m.Slug, "name": name, "group": "Codex", "note": "", "usable": true, "efforts": efforts}
+		if m.Default != "" {
+			row["defaultEffort"] = m.Default
+		}
+		out = append(out, row)
 	}
 	return out
 }
@@ -269,6 +360,63 @@ type devModel struct {
 	Cost     struct{ Input, Output *float64 }
 	Limit    struct{ Context float64 }
 	Provider struct{ Npm string }
+
+	Reasoning bool
+	Options   []struct {
+		Type   string
+		Values []any
+	} `json:"reasoning_options"`
+}
+
+// The kept levels of a model that reasons but names no levels.
+const (
+	effortBudget = "budget" // a token budget: OpenCode names two variants
+	effortFixed  = "fixed"
+)
+
+// budgetPackages: for these OpenCode makes the variants "high" and "max" from a token budget (packages/core/src/variant.ts).
+var budgetPackages = map[string]bool{
+	"@ai-sdk/anthropic": true, "@ai-sdk/google": true, "@ai-sdk/google-vertex/anthropic": true, "@ai-sdk/amazon-bedrock": true,
+	"@ai-sdk/gateway": true, "@ai-sdk/cohere": true, "@openrouter/ai-sdk-provider": true,
+}
+
+// levels gives the reasoning levels as models.dev names them. Empty: no reasoning. nil: it does not tell.
+func (m devModel) levels(npm string) []string {
+	if !m.Reasoning {
+		return []string{}
+	}
+	if m.Options == nil {
+		return nil
+	}
+	kind := effortFixed
+	for _, o := range m.Options {
+		var values []string
+		for _, v := range o.Values {
+			if s, _ := v.(string); s != "" && s != "default" {
+				values = append(values, s)
+			}
+		}
+		if o.Type == "effort" && len(values) > 0 {
+			return values
+		}
+		if o.Type == "budget_tokens" && budgetPackages[cmp.Or(m.Provider.Npm, npm)] {
+			kind = effortBudget
+		}
+	}
+	return []string{kind}
+}
+
+// setOpenCodeEfforts gives a row the variants of its model. "default" goes back to no variant.
+func setOpenCodeEfforts(row Msg, levels []string) {
+	switch {
+	case levels == nil: // not known: the app takes the list of the harness
+	case len(levels) == 0 || levels[0] == effortFixed:
+		row["efforts"] = []string{}
+	case levels[0] == effortBudget:
+		row["efforts"] = []string{"default", "high", "max"}
+	default:
+		row["efforts"] = append([]string{"default"}, levels...)
+	}
 }
 
 func (m devModel) free() bool {
@@ -282,17 +430,25 @@ func contextNote(n float64) string {
 	return fmt.Sprintf("%.0fK context", n/1000)
 }
 
+type goModelFile struct {
+	At      int64               `json:"at"`
+	List    []Msg               `json:"list"`
+	Efforts map[string][]string `json:"efforts"`
+}
+
+func (h *Hub) keptGoModels() (saved goModelFile) {
+	ceReadJSON(filepath.Join(h.cacheDir, "go-models.json"), &saved)
+	return saved
+}
+
 // goModels is the live catalog of models.dev, the source OpenCode itself uses, kept 1 h and on disk. "Go plan": the
 // models of the Go subscription. "Free": models with no price. A route of "anthropic" or "chat" is usable by Claude Code.
-func (h *Hub) goModels() []Msg {
-	file := filepath.Join(h.cacheDir, "go-models.json")
-	var saved struct {
-		At   int64
-		List []Msg
-	}
-	ceReadJSON(file, &saved)
-	if len(saved.List) > 0 && nowMs()-saved.At < 3_600_000 {
-		return saved.List
+// The second result has the levels of the models of all providers, by provider/id; nil in a file of an older mttyd,
+// which counts as old.
+func (h *Hub) goModels() ([]Msg, map[string][]string) {
+	saved := h.keptGoModels()
+	if len(saved.List) > 0 && saved.Efforts != nil && nowMs()-saved.At < 3_600_000 {
+		return saved.List, saved.Efforts
 	}
 	type provider struct {
 		Npm    string
@@ -300,8 +456,17 @@ func (h *Hub) goModels() []Msg {
 	}
 	var api map[string]json.RawMessage
 	var goPlan, zen provider
-	list := []Msg{}
-	if fetchModelJSON("https://models.dev/api.json", 8*time.Second, &api) {
+	list, efforts := []Msg{}, map[string][]string{}
+	if fetchModelJSON(modelsDevURL, 8*time.Second, &api) {
+		for name, raw := range api {
+			var p provider
+			_ = json.Unmarshal(raw, &p)
+			for id, m := range p.Models {
+				if l := m.levels(p.Npm); l != nil {
+					efforts[name+"/"+id] = l
+				}
+			}
+		}
 		_ = json.Unmarshal(api["opencode-go"], &goPlan)
 		_ = json.Unmarshal(api["opencode"], &zen)
 		row := func(id string, m devModel, group, prov string) Msg {
@@ -365,16 +530,16 @@ func (h *Hub) goModels() []Msg {
 			return n
 		}
 		slices.SortStableFunc(list, func(a, b Msg) int { return rank(a) - rank(b) })
-		_ = ceWriteJSONAtomic(file, map[string]any{"at": nowMs(), "list": list})
-		return list
+		_ = ceWriteJSONAtomic(filepath.Join(h.cacheDir, "go-models.json"), goModelFile{nowMs(), list, efforts})
+		return list, efforts
 	}
 	if len(saved.List) > 0 {
-		return saved.List
+		return saved.List, saved.Efforts
 	}
 	for _, m := range [][2]string{{"qwen3.8-max", "Qwen3.8 Max"}, {"qwen3.8-flash", "Qwen3.8 Flash"}, {"minimax-m3", "MiniMax-M3"}, {"claude-haiku-5-5", "Haiku 5.5"}} {
 		list = append(list, Msg{"id": m[0], "name": m[1], "group": "Go plan", "note": "", "usable": true, "route": "anthropic"})
 	}
-	return list
+	return list, nil
 }
 
 var (
@@ -395,7 +560,8 @@ func (h *Hub) openCodeModels() Msg {
 		return list
 	})
 	// Only the rows of the catalog have a provider; the fallback rows do not.
-	catalog := slices.DeleteFunc(slices.Clone(h.goModels()), func(m Msg) bool { return m.Str("provider") == "" })
+	rows, efforts := h.goModels()
+	catalog := slices.DeleteFunc(slices.Clone(rows), func(m Msg) bool { return m.Str("provider") == "" })
 	list := []Msg{}
 	if len(ids) == 0 {
 		for _, m := range catalog {
@@ -403,7 +569,9 @@ func (h *Hub) openCodeModels() Msg {
 			for k, v := range m {
 				r[k] = v
 			}
-			r["id"], r["usable"] = m.Str("provider")+"/"+m.Str("id"), true
+			id := m.Str("provider") + "/" + m.Str("id")
+			r["id"], r["usable"] = id, true
+			setOpenCodeEfforts(r, efforts[id])
 			list = append(list, r)
 		}
 		return Msg{"harness": "opencode", "list": list, "efforts": ocEfforts, "ready": h.apEnvKey("OPENCODE_API_KEY") != "",
@@ -427,7 +595,9 @@ func (h *Hub) openCodeModels() Msg {
 		if n := m.Str("name"); n != "" {
 			name = n
 		}
-		list = append(list, Msg{"id": id, "name": name, "group": group, "note": m.Str("note"), "usable": true, "provider": prov})
+		r := Msg{"id": id, "name": name, "group": group, "note": m.Str("note"), "usable": true, "provider": prov}
+		setOpenCodeEfforts(r, efforts[id])
+		list = append(list, r)
 	}
 	slices.SortStableFunc(list, func(a, b Msg) int {
 		x, y := a.Str("group"), b.Str("group")
@@ -541,6 +711,8 @@ func piModels(harness, script string) []Msg {
 		Models []struct {
 			Kind, Provider, ID, Selector, Name string
 			ContextWindow                      float64
+			Reasoning                          *bool
+			Thinking                           []string // the levels, without "off"
 		}
 	}
 	if !ok || json.Unmarshal([]byte(out), &data) != nil {
@@ -557,9 +729,67 @@ func piModels(harness, script string) []Msg {
 		if name == "" {
 			name = m.ID
 		}
-		list = append(list, Msg{"id": id, "name": name, "group": piGroup(m.Provider), "note": contextNote(m.ContextWindow)})
+		row := Msg{"id": id, "name": name, "group": piGroup(m.Provider), "note": contextNote(m.ContextWindow)}
+		if m.Reasoning != nil {
+			row["efforts"] = piLevelList(*m.Reasoning && len(m.Thinking) > 0, func(l string) bool { return l == "off" || slices.Contains(m.Thinking, l) })
+		}
+		list = append(list, row)
 	}
 	return list
+}
+
+func piLevelList(reasoning bool, has func(string) bool) []string {
+	out := []string{}
+	for _, l := range append(slices.Clone(piEfforts), "max") {
+		if reasoning && has(l) {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// withPiEfforts gives the rows of pi their levels: from the catalog that pi keeps, else from models.dev. A row that Oh My Pi
+// gave its levels keeps them, and a model that neither names has none: the app takes the list of the harness.
+func (h *Hub) withPiEfforts(list []Msg) []Msg {
+	if !slices.ContainsFunc(list, func(m Msg) bool { return m["efforts"] == nil }) {
+		return list
+	}
+	known := map[string][]string{}
+	for id, levels := range h.keptGoModels().Efforts {
+		// pi turns its levels into a budget itself: such a model takes them all.
+		if len(levels) == 0 || levels[0] != effortBudget && levels[0] != effortFixed {
+			known[id] = piLevelList(len(levels) > 0, func(l string) bool {
+				return slices.Contains(levels, l) || l == "off" && slices.Contains(levels, "none")
+			})
+		}
+	}
+	for _, dir := range []string{h.apOmpDir(), h.apPiDir()} {
+		var store map[string]struct {
+			Models []struct {
+				ID        string
+				Reasoning bool
+				Map       map[string]any `json:"thinkingLevelMap"`
+			}
+		}
+		ceReadJSON(filepath.Join(dir, "models-store.json"), &store)
+		for provider, p := range store {
+			for _, m := range p.Models {
+				// The rule of pi (getSupportedThinkingLevels): null is not supported, a missing key is, but for the top two.
+				known[provider+"/"+m.ID] = piLevelList(m.Reasoning, func(l string) bool {
+					v, named := m.Map[l]
+					return v != nil || !named && l != "xhigh" && l != "max"
+				})
+			}
+		}
+	}
+	out := slices.Clone(list)
+	for i, m := range out {
+		if levels, ok := known[m.Str("id")]; ok && m["efforts"] == nil {
+			out[i] = maps.Clone(m) // the kept list is shared
+			out[i]["efforts"] = levels
+		}
+	}
+	return out
 }
 
 var (

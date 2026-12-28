@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -79,6 +80,7 @@ type Client struct {
 	attached string
 	followed map[string]bool
 	mu       sync.Mutex
+	usageAll atomic.Bool // it asked for usage-all: it gets a new one after a reset
 
 	writeMu    sync.Mutex // guards the fields below; never held during a socket write
 	closed     bool

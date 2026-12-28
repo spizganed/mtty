@@ -23,6 +23,9 @@ The `caps` behind the cells are in `apCapsFor`.
 | Chat only | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Skills page (Settings) | Yes, with "only by /name" | List (`~/.codex/skills`, `~/.agents/skills`), Claude skills by `/name` | List (`~/.config/opencode/skills`), Claude skills by `/name` | List (`~/.config/mtty/omp-agent/skills`, `~/.config/mtty/pi-agent/skills`) | List (`~/.hermes/skills`, in categories) | List (`~/.gemini/config/skills`, `~/.agents/skills`) | No | No |
 | Default model and effort (Settings) | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| Remove a skill (`skill-remove`) | Yes | Yes | Yes | Yes | Yes | Yes | No | No |
+| Sign-in state (`signedIn` of `agents`, `ssToolSignedIn`) | Yes | Yes | Yes | Yes | Unknown | Yes | Yes | Yes |
+| Effort levels for each model | Yes (its catalog) | Yes (`models_cache.json`) | Yes (models.dev) | Yes (Oh My Pi: `omp models`; pi: `models-store.json`, else models.dev) | No | Yes | No | No |
 | Agent MCP and Settings | Yes (`.claude.json` of each account, `~/.claude/settings.json`) | No | No | No | No | Yes (`agy-mcp.json`, programs only, `~/.gemini`) | No | No |
 | Phone tools (MCP `phone`) | Yes (`POST /mcp`) | Chat only (ACP MCP) | Chat only (ACP MCP) | No | Chat only (ACP MCP) | Chat only (ACP MCP) | Chat only (ACP MCP) | Chat only (ACP MCP) |
 | Image attach | Terminal paste, chat base64 | Terminal mention, chat path | Terminal mention, chat path | Terminal mention, chat path | Terminal mention, chat path | Terminal mention, chat path | Terminal mention, chat path | Chat path |
@@ -67,6 +70,8 @@ Images: see Attachments in `docs/PROTOCOL-CHAT.md`. A done alert comes from the 
 
 **OpenCode** (`opencode`): runs as a plain terminal (`opencode`) or chat only through `opencode acp` in the ACP bridge (`acpPresets`).
 - Subagents (`acp_opencode.go`): the updates of a subagent come in the session of the parent with `_meta["opencode/child-session"]`. The bridge writes them to `<chat>/subagents/agent-<id>.jsonl`, as Claude Code does, and keeps them out of the parent. ACP sends no end of a background subagent, and none of its steps after the turn of the parent. The bridge reads those in `opencode.db` every 3 s while one works. With no answer there, a turn that the parent starts by itself ends the subagent. A Stop, `/new` and the end of the bridge end it as stopped.
+
+**pi, Oh My Pi** (`pimono`, `pi`): Sign In opens the agent in a terminal and types `/login` when its input box stands still (`typeLogin` in `agents_providers_extra.go`). With a question on the screen, or not ready in 60 s, it types nothing.
 
 **Grok** (`grok`, `@xai-official/grok`): runs as a plain terminal (`grok`) or chat only via `grok agent stdio` in the ACP bridge. Runs shell commands through bridge `terminal/create` calls.
 

@@ -119,12 +119,6 @@ class TermView(context: Context, private val client: Client) : View(context) {
         measureCells()
     }
 
-    /** Sets the faces of a font that has its own bold. Italic is a slant of each face. */
-    fun setFaces(regular: Typeface, bold: Typeface) {
-        faces = arrayOf(regular, bold, Typeface.create(regular, Typeface.ITALIC), Typeface.create(bold, Typeface.ITALIC))
-        measureCells()
-    }
-
     fun setTypeface(base: Typeface) {
         faces = arrayOf(
             Typeface.create(base, Typeface.NORMAL), Typeface.create(base, Typeface.BOLD),

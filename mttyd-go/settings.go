@@ -52,7 +52,7 @@ func (h *Hub) handleSettingsMsg(c *Client, t string, m Msg) bool {
 		h.spawn("self check", func() { h.selfCheck(c) })
 	case "sound", "sound-enable", "sound-set":
 		h.handleSound(c, t, m)
-	case "skills", "skill-text", "skill-command-only":
+	case "skills", "skill-text", "skill-command-only", "skill-remove":
 		h.handleSkills(c, t, m)
 	case "mcp":
 		r := h.mcpRequest(m)
@@ -351,11 +351,7 @@ func (h *Hub) selfCheck(c *Client) {
 			if v := ssFirstVersion(ssShellCapture("timeout 8 " + ssToolBin(id) + " --version 2>&1 | head -1")); v != "" {
 				version = v
 			}
-			signedIn := ssToolSignedIn(h.home, id)
-			if id == "claude" {
-				signedIn = slices.ContainsFunc(h.loadClaudeAccounts(), func(a claudeAccount) bool { return a.SignedIn })
-			}
-			send("agent", Msg{"id": id, "version": version, "signedIn": signedIn})
+			send("agent", Msg{"id": id, "version": version, "signedIn": h.agentSignedIn(id)})
 		})
 	}
 	wg.Wait()
@@ -495,6 +491,35 @@ func setCommandOnly(file string, on bool) error {
 	return writeUserFile(file, []byte(text))
 }
 
+// removeSkill deletes the folder of a skill. Only a skill that the list shows can go: that leaves out the built-in ones
+// (.system of Codex) and the folders that Claude Code syncs. A linked skill loses its link only.
+func (h *Hub) removeSkill(harness, file string) error {
+	dir := filepath.Dir(file)
+	if !h.isSkillFile(file) || !slices.ContainsFunc(h.listSkills(harness), func(s Msg) bool { return s.Str("path") == file }) {
+		return errors.New("Not a skill of this agent.")
+	}
+	parent, err := filepath.EvalSymlinks(filepath.Dir(dir))
+	if err != nil {
+		return err
+	}
+	inside := false
+	for _, rel := range skillDirs[skillAgent(harness)] {
+		root := filepath.Join(h.home, rel)
+		if real, err := filepath.EvalSymlinks(root); err == nil && strings.HasPrefix(dir, root+"/") {
+			inside = inside || parent == real || strings.HasPrefix(parent, real+"/") // not through a linked category
+		}
+	}
+	if !inside {
+		return errors.New("This skill is in a linked folder.")
+	}
+	if st, err := os.Lstat(dir); err != nil {
+		return err
+	} else if st.Mode()&os.ModeSymlink != 0 {
+		return os.Remove(dir)
+	}
+	return os.RemoveAll(dir)
+}
+
 // writeUserFile writes a file of the user: through a link to the file it names, with the mode of the old file.
 func writeUserFile(path string, data []byte) error {
 	perm := os.FileMode(0o600)
@@ -526,6 +551,11 @@ func (h *Hub) handleSkills(c *Client, t string, m Msg) {
 		if !h.isSkillFile(file) {
 			r["error"] = "Not a skill file."
 		} else if err := setCommandOnly(file, isTruthy(m["on"])); err != nil {
+			r["error"] = err.Error()
+		}
+	}
+	if t == "skill-remove" {
+		if err := h.removeSkill(harness, file); err != nil {
 			r["error"] = err.Error()
 		}
 	}

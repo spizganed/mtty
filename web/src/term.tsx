@@ -15,7 +15,7 @@ export default function Term(p: { name: string; menu: () => void }) {
   const [size, setSize] = createSignal(Number(localStorage.getItem("mtty.term")) || 14)
   let grow = (_: number) => {}
   onMount(() => {
-    const term = new Terminal({ fontFamily: "Cascadia, ui-monospace, Consolas, monospace", fontSize: size(), theme: TERM, cursorBlink: true, scrollback: 10_000, macOptionIsMeta: true, rightClickSelectsWord: true })
+    const term = new Terminal({ fontFamily: "ui-monospace, Consolas, monospace", fontSize: size(), theme: TERM, cursorBlink: true, scrollback: 10_000, macOptionIsMeta: true, rightClickSelectsWord: true })
     const fit = new FitAddon(), text = new TextEncoder()
     term.loadAddon(fit)
     term.loadAddon(new WebLinksAddon((e, url) => { if (/^https?:/i.test(url)) { e.preventDefault(); window.open(url, "_blank", "noopener,noreferrer") } }))
@@ -36,8 +36,7 @@ export default function Term(p: { name: string; menu: () => void }) {
     })
     const attach = () => { term.reset(); fit.fit(); send("attach", { session: p.name, cols: term.cols, rows: term.rows }) }
     screen({ bytes: b => term.write(b), attach })
-    // The cells need the size of the real font.
-    void document.fonts.load(`${size()}px Cascadia`).catch(() => {}).then(() => { term.open(box); attach(); term.focus() })
+    term.open(box); attach(); term.focus()
     const o = new ResizeObserver(() => term.element && fit.fit())
     o.observe(box)
     grow = by => {

@@ -573,9 +573,9 @@ func (h *Hub) apAgentLogin(id string) string {
 	case "hermes":
 		return "hermes model"
 	case "pi":
-		return fmt.Sprintf(`echo 'Type /login and press Enter.'; cd "%s" && sh "%s"`, usage, filepath.Join(h.configDir, "omp.sh"))
+		return fmt.Sprintf(`cd "%s" && sh "%s"`, usage, filepath.Join(h.configDir, "omp.sh"))
 	case "pimono":
-		return fmt.Sprintf(`echo 'Type /login and press Enter.'; cd "%s" && sh "%s"`, usage, filepath.Join(h.configDir, "pimono.sh"))
+		return fmt.Sprintf(`cd "%s" && sh "%s"`, usage, filepath.Join(h.configDir, "pimono.sh"))
 	case "opencode":
 		return "opencode auth"
 	default:
@@ -674,7 +674,85 @@ func (h *Hub) apAgentLoginStart(id, target, action string) (string, error) {
 		return "", err
 	}
 	h.BroadcastSessions()
+	h.spawn("sign-in", func() { h.watchSignIn(id, name, gen) })
+	if id == "pi" || id == "pimono" {
+		h.spawn("sign-in command", func() { h.typeLogin(name, gen) })
+	}
 	return name, nil
+}
+
+const (
+	loginTick  = 300 * time.Millisecond
+	loginRest  = 1500 * time.Millisecond // the screen stands still this long
+	loginLimit = time.Minute
+)
+
+var (
+	apReInputLine = regexp.MustCompile(`[─━]{20}`) // the frame of the input box of pi and Oh My Pi
+	apReDialog    = regexp.MustCompile(`(?i)\b(enter|return)\b.{0,12}(select|confirm|continue)|\(y/n\)|do you trust|project trust`)
+	apReToolLoad  = regexp.MustCompile(`(?i)downloading`)
+	apReToolDone  = regexp.MustCompile(`(?i)installed|failed to download`)
+)
+
+// loginReady: pi or Oh My Pi shows its input box, with no question, and the tools of its first start are there. pi refuses a
+// command before that.
+func loginReady(screen string) bool {
+	return apReInputLine.MatchString(screen) && !apReDialog.MatchString(screen) &&
+		len(apReToolLoad.FindAllString(screen, -1)) <= len(apReToolDone.FindAllString(screen, -1))
+}
+
+// waitLoginReady looks at the screen until it is ready and stands still. false: the session ended (look says so) or the time is up.
+func waitLoginReady(look func() (screen string, alive bool), tick, rest, limit time.Duration) bool {
+	last, since := "", time.Now()
+	for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(tick) {
+		screen, alive := look()
+		if !alive {
+			return false
+		}
+		if screen != last {
+			last, since = screen, time.Now()
+		} else if loginReady(screen) && time.Since(since) >= rest {
+			return true
+		}
+	}
+	return false
+}
+
+// typeLogin types /login once into the terminal of a sign-in: pi has no command for it.
+func (h *Hub) typeLogin(session string, gen int) {
+	alive := func() bool { s := h.sessionByName(session); return s != nil && s.Gen == gen }
+	if !waitLoginReady(func() (string, bool) { text, _ := h.pty.ScreenText(session); return text, alive() }, loginTick, loginRest, loginLimit) {
+		return
+	}
+	if h.pty.WriteSession(session, []byte("/login")) {
+		time.Sleep(pasteRest) // a Return in the same read can count as pasted text
+		if alive() {
+			h.pty.WriteSession(session, []byte("\r"))
+		}
+	}
+}
+
+const signInWatch = time.Hour
+
+// watchSignIn tells the apps when a sign-in worked. Its terminal stays open after the login command, so the login files tell.
+func (h *Hub) watchSignIn(id, session string, gen int) {
+	if h.isClaude(id) {
+		id = "claude"
+	}
+	was := h.agentSignedIn(id)
+	for end := time.Now().Add(signInWatch); time.Now().Before(end); {
+		time.Sleep(2 * time.Second)
+		if now := h.agentSignedIn(id); now != was {
+			was = now
+			clearModelCache()
+			h.apTellAgents()
+		}
+		if s := h.sessionByName(session); s == nil || s.Gen != gen {
+			break
+		}
+	}
+	clearModelCache()
+	h.apTellAgents()
 }
 
 func apCapsFor(kind string) Msg {
@@ -741,6 +819,7 @@ func (h *Hub) apAgentList() []Msg {
 			"caps":      apCapsFor(kind),
 			"login":     h.apAgentLogin(a.id) != "" && a.id != "opencode",
 			"installed": installed,
+			"signedIn":  h.agentSignedIn(a.id),
 			"busy":      busy,
 			"line":      line,
 			"error":     errVal,
@@ -1196,6 +1275,9 @@ func (h *Hub) apAgyUsage(force bool) map[string]any {
 	defer apAgyMu.Unlock()
 	apAgyPoll.busy = false
 	apAgyPoll.next = now + apActivePollMs
+	if at := nextReset(parsed, time.UnixMilli(now)); !at.IsZero() {
+		apAgyPoll.next = min(apAgyPoll.next, at.Add(resetGrace).UnixMilli())
+	}
 	if ok, _ := parsed["ok"].(bool); ok {
 		apAgyPoll.data = map[string]any{
 			"fiveHour": parsed["fiveHour"],

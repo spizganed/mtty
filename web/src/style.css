@@ -1,7 +1,6 @@
 /* The look of the app. Colors, sizes, corners and motion come from gen.css: write none of them here. */
-@font-face { font-family: Cascadia; src: url("../../app/src/main/assets/fonts/CascadiaMono.ttf"); font-display: swap; }
 :root { --chat-width: 800px; --chat-scale: 1; --chat-font: system-ui, "Segoe UI", Roboto, sans-serif; }
-:root[data-wide] { --chat-width: 1200px; } :root[data-mono] { --chat-font: Cascadia, ui-monospace, Consolas, monospace; }
+:root[data-wide] { --chat-width: 1200px; } :root[data-mono] { --chat-font: ui-monospace, Consolas, monospace; }
 * { box-sizing: border-box; margin: 0; }
 html { -webkit-tap-highlight-color: transparent; }
 body { background: var(--content); color: var(--label); font: var(--t-body) system-ui, "Segoe UI", Roboto, sans-serif; overflow: hidden; transition: background var(--fade); }
@@ -9,7 +8,7 @@ button, input, textarea { font: inherit; color: inherit; background: none; borde
 button { cursor: pointer; text-align: start; }
 b, h1, h2, h3 { font-weight: 600; }
 small { font: var(--t-caption1) system-ui, sans-serif; color: var(--secondary); }
-pre, code, .mono { font-family: Cascadia, ui-monospace, Consolas, monospace; font-variant-ligatures: none; }
+pre, code, .mono { font-family: ui-monospace, Consolas, monospace; font-variant-ligatures: none; }
 ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
 * { scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -182,7 +181,7 @@ blockquote { padding-left: 14px; border-left: 3px solid var(--edge); color: var(
 /* home and pairing */
 .hello { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; } .hello h1 { font: 700 28px/36px system-ui, sans-serif; text-align: center; padding: 0 20px; } .home .dock { padding-bottom: clamp(12px, 14dvh, 140px); }
 .alone { height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; } .pair { width: min(420px, 100vw - 32px); display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 32px 28px; border-radius: 28px; background: var(--group); border: 1px solid var(--edge); text-align: center; } .pair h1 { font: 700 22px/28px system-ui, sans-serif; } .pair p { color: var(--secondary); font: var(--t-subhead) system-ui, sans-serif; } .pair p b { color: var(--label); } .pair .bad { color: var(--error); min-height: 20px; } .cat { color: var(--accent); }
-.code-field { width: 100%; height: 64px; border-radius: var(--r-medium); background: var(--control); border: 1px solid var(--edge); text-align: center; color: var(--accent-text); font: 600 30px/40px Cascadia, ui-monospace, monospace; letter-spacing: 4px; transition: border-color var(--fade); } .code-field:focus { border-color: var(--accent); outline: none; } .code-field::placeholder { color: var(--edge); }
+.code-field { width: 100%; height: 64px; border-radius: var(--r-medium); background: var(--control); border: 1px solid var(--edge); text-align: center; color: var(--accent-text); font: 600 30px/40px ui-monospace, monospace; letter-spacing: 4px; transition: border-color var(--fade); } .code-field:focus { border-color: var(--accent); outline: none; } .code-field::placeholder { color: var(--edge); }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; } }
 :root[data-calm] :is(*, *::before, *::after) { transition-duration: 1ms !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; }

@@ -45,6 +45,19 @@ class ChatTableTest {
         assertEquals(listOf(100, 100, 100), w.toList())
     }
 
+    @Test fun fourColumnsFitWithoutSplittingWordsWhenPossible() {
+        val w = intArrayOf(80, 260, 80, 200)
+        val words = intArrayOf(80, 100, 60, 90)
+        fitColumnsToWords(w, words, 360)
+        assertEquals(360, w.sum())
+        for (i in w.indices) assert(w[i] >= words[i]) { "col $i (${w[i]}) < word floor (${words[i]})" }
+
+        // Only a column whose own word is too wide shrinks below its word floor.
+        val longWord = intArrayOf(40, 280, 60, 60)
+        fitColumnsToWords(longWord, intArrayOf(40, 280, 60, 60), 360)
+        assertEquals(listOf(40, 200, 60, 60), longWord.toList())
+    }
+
     @Test fun aBreakIsANewLineAndTheMiddleIsCentred() {
         val t = table(listOf("| a |", "|:---:|", "| x<br>y |")) as Block.Table
         assertEquals(listOf(TextAlign.Center), t.align)

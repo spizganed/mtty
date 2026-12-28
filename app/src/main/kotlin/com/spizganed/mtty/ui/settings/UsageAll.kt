@@ -52,6 +52,11 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
     FadeDialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false), page = true) { close ->
         val p = uiPaletteOf()
         val now by rememberNow(true)
+        // A limit whose window ended: ask for the new numbers at that moment, once for each such end.
+        val ended = list.orEmpty().flatMap { a ->
+            (listOfNotNull(a.usage.fiveHour, a.usage.sevenDay) + a.usage.windows.map { it.limit }).filter { it.resetsAt in 1..now }.map { a.harness to it.resetsAt }
+        }
+        LaunchedEffect(ended) { if (ended.isNotEmpty()) mttyd.send("usage-all") }
         // The skeleton shows while it loads; the content fades in.
         val shown by androidx.compose.animation.core.animateFloatAsState(if (list != null) 1f else 0f, UiMotion.fade(), label = "usageIn")
         UiFrame("Usage", onBack = close) {
@@ -60,9 +65,9 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
                     list == null -> UiSkeletonRows(3, "Checking accounts")
                     list!!.isEmpty() -> UiNote("No limits reported yet.")
                     else -> list!!.forEach { a ->
-                        val live = a.usage.live(now)
-                        val expired = listOfNotNull(a.usage.fiveHour, a.usage.sevenDay).size + a.usage.windows.size - (listOfNotNull(live.fiveHour, live.sevenDay).size + live.windows.size)
-                        val bars = usageBars(live, now).filter { it.key != "context" }
+                        val bars = usageBars(a.usage, now).filter { it.key != "context" }
+                        // The keys of the limits that still count; a signed-out account gets no new numbers, so its ended ones go.
+                        val live = usageBars(a.usage.live(now), now).mapTo(HashSet()) { it.key }
                         val footer = when {
                             !a.signedIn -> "Not signed in."
                             a.at == 0L -> "No data until first chat."
@@ -72,10 +77,15 @@ fun UsageAllPage(mttyd: Mttyd, onClose: () -> Unit) {
                         }
                         val agentName = agentLabel(a.harness)
                         val header = if (a.name.isBlank() || a.name.equals(agentName, ignoreCase = true)) agentName else "$agentName · ${a.name}"
-                        UiGroup(header = header, footer = footer) {
-                            if (bars.isEmpty()) row { UiRow(if (expired > 0) "Limits reset" else "No limits reported", copy = false, leading = { BrandIcon(a.agent, p.secondary, 24.dp) }) }
-                            else if (expired > 0) row { UiRow("Some limits reset", copy = false) }
-                            bars.forEach { b -> row { LimitRow(b, now) } }
+                        val shownBars = bars.filter { it.key in live || a.signedIn }
+                        // The header of UiGroup with the mark of the agent in its line.
+                        Row(Modifier.padding(start = UiTokens.margin, top = Space.xs, bottom = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                            if (hasBrandIcon(a.agent)) { BrandIcon(a.agent, p.secondary, UiTokens.pillIcon); Spacer(Modifier.width(Space.xs)) }
+                            Text(uiTitle(header), style = UiTokens.footnote, color = p.secondary)
+                        }
+                        UiGroup(footer = footer) {
+                            if (shownBars.isEmpty()) row { UiRow("No limits reported", copy = false) }
+                            shownBars.forEach { b -> row { if (b.key in live) LimitRow(b, now) else LoadingLimitRow(b) } }
                         }
                     }
                 }
@@ -92,6 +102,17 @@ internal fun Usage.live(now: Long) = copy(
     sevenDay = sevenDay?.takeIf { it.resetsAt == 0L || it.resetsAt > now },
     windows = windows.filter { it.limit.resetsAt == 0L || it.limit.resetsAt > now },
 )
+
+/** A limit whose window ended, until its new numbers come. An account that gives none in time says so. */
+@Composable
+private fun LoadingLimitRow(b: UsageBar) {
+    var late by remember(b.key) { mutableStateOf(false) }
+    LaunchedEffect(b.key) { kotlinx.coroutines.delay(LOADING_MS); late = true }
+    UiRow(b.label, detail = if (late) "No new numbers yet" else "Loading", leading = { Icon(usageIcon(b.key), null, Modifier.size(UiTokens.rowIcon), tint = uiPaletteOf().secondary) }, trailing = { if (!late) UiSpinner() })
+}
+
+/** Ours: longer than mttyd waits for the answers of the accounts (8 s). */
+private const val LOADING_MS = 15_000L
 
 /** One limit of an account: its icon, name, reset, the percent, and a bar with the even-rate mark. Red at a high use. */
 @Composable

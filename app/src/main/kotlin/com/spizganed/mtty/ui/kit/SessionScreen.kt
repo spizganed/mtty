@@ -292,21 +292,19 @@ internal fun Modifier.sessionInsets(terminal: Boolean): Modifier =
     windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
         .then(if (terminal) Modifier.windowInsetsPadding(WindowInsets.imeAnimationTarget) else Modifier.imePadding())
 
-/** The look of the terminal view: the accent for links and the cursor, and the picked font (read off the main thread). */
+/** True from the moment the keyboard starts to open until it starts to close. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun keyboardOpen(): Boolean = WindowInsets.imeAnimationTarget.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+
+/** The look of the terminal view: the accent for links and the cursor, and the glide. */
 @Composable
 internal fun TermLookEffects(term: Term) {
-    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
     // The cursor and the links take the Glass accent (orange is "you" and "act now", docs/DESIGN.md).
     val linkColor = uiPaletteOf().accent.toArgb()
     LaunchedEffect(linkColor) { term.view.linkColor = linkColor; term.view.cursorColor = linkColor; term.view.invalidate() }
     val calm = Motion.reduced()
     LaunchedEffect(calm) { term.view.glide = !calm }
-    // A font that is not downloaded yet leaves the system font in place. A finished download or a new pick comes here too.
-    LaunchedEffect(Fonts.picked, Fonts.loading.size) {
-        val faces = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Fonts.faces(context, Fonts.picked) }
-            ?: Fonts.faces(context, TermFont.System)!!
-        term.view.setFaces(faces.regular, faces.bold)
-    }
 }
 
 /**

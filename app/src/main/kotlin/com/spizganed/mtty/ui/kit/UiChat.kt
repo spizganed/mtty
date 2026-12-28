@@ -283,7 +283,7 @@ internal fun UiChat(
             workingSubagents = workingSubagents, subagentsNotEmpty = subagents.isNotEmpty(),
             onOpenSubagents = openHelpers, helpers = helpers, textActions = textActions,
             reducedMotion = reducedMotion, fresh = { lastFresh[0]?.body?.invoke(topBar, bottomBar) },
-            haze = haze,
+            haze = haze, onStarted = onStarted,
         )
         // Scrolled up: a button above the composer goes back to the newest message and pins the chat again.
         val canScrollForward by remember(list) { androidx.compose.runtime.derivedStateOf { list.canScrollForward } }
@@ -444,7 +444,7 @@ internal fun UiChat(
             if (fresh == null) SoundBar(name)
             val strip = rememberPref(remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, SwitchWays.STRIP) { SwitchWays.on(it, SwitchWays.STRIP) }
             if (strip && onSwitch != null && sessions.any { it.name != name }) ChatStrip(sessions, name, ::switchTo)
-            if (talking) VoicePanel(voice) else UiComposer(
+            if (talking) VoicePanel(voice) else CompositionLocalProvider(LocalMotionSpeed provides AppTheme.chatSpeed) { UiComposer(
                 mttyd = mttyd, state = state, session = session, working = working,
                 commands = commands, usage = usage, models = models, dictation = dictation, p = p,
                 fresh = fresh?.box, onVoice = if (fresh != null) ({ VoiceFirst.ask(); fresh.box.start() }).takeIf { fresh.box.ready } else startVoice.takeIf { session?.ready == true && session.window != SHELL },
@@ -455,7 +455,7 @@ internal fun UiChat(
                     val cold = coldCacheTokens(usage, System.currentTimeMillis() / 1000)
                     if (cold != null && usage?.cache?.expiresAt != coldAsked) coldResume = ColdResume(cold, text, files, send) else send()
                 },
-            )
+            ) }
         }
         // The errors of the agent show over the composer.
         snackbar?.let { UiSnackbarHost(it, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomBar)) }
@@ -549,7 +549,7 @@ private fun ChatListSlot(
     helpers: Helpers, textActions: ChatTextActions, reducedMotion: Boolean,
     /** The rows of the chat with no name ([NewChat.body]). */
     fresh: @Composable () -> Unit,
-    haze: dev.chrisbanes.haze.HazeState?,
+    haze: dev.chrisbanes.haze.HazeState?, onStarted: () -> Unit,
 ) {
     val live by mttyd.chat.collectAsState()
     var kept by remember(name) { mutableStateOf(live) }
@@ -588,7 +588,7 @@ private fun ChatListSlot(
                 pendingApproval = shownSession?.prompt != null,
                 workingSubagents = if (attached == shown.name) workingSubagents else 0,
                 onOpenSubagents = onOpenSubagents.takeIf { attached == shown.name && subagentsNotEmpty },
-                lift = lift, switching = { transition.isRunning },
+                lift = lift, switching = { transition.isRunning }, onStarted = onStarted,
             )
         }
     }

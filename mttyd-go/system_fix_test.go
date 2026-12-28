@@ -176,12 +176,12 @@ func TestSystemPlanLimits(t *testing.T) {
 	planUsageURL = srv.URL
 	t.Cleanup(func() { planUsageURL = was })
 
-	h.refreshPlans()
+	h.refreshPlans(true)
 	same(t, "no account, no call", calls.Load(), int32(0))
 
 	login := filepath.Join(h.home, ".claude/.credentials.json")
 	writeText(t, login, `{"claudeAiOauth":{"accessToken":"fake"}}`)
-	h.refreshPlans()
+	h.refreshPlans(true)
 	file := filepath.Join(h.cacheDir, "limits.json")
 	five := map[string]any{"used_percentage": 76.0, "resets_at": 1794925799.0}
 	kept := mapOf(ceReadJSONMap(file)["claude"])
@@ -198,11 +198,11 @@ func TestSystemPlanLimits(t *testing.T) {
 	_ = os.Chtimes(file, old, old)
 	h.askPlans(false)
 	same(t, "not due", calls.Load(), int32(1))
-	h.refreshPlans()
+	h.refreshPlans(true)
 	st, _ := os.Stat(file)
 	same(t, "the same numbers: no write", []any{calls.Load(), st.ModTime().Equal(old)}, []any{int32(2), true})
 	status.Store(302)
-	h.refreshPlans()
+	h.refreshPlans(true)
 	same(t, "one call", calls.Load(), int32(3))
 	same(t, "the login file stays", readText(t, login), `{"claudeAiOauth":{"accessToken":"fake"}}`)
 }

@@ -43,7 +43,7 @@ internal fun modelsFor(models: Map<String, Models>, harness: String?): Models? =
     harness?.let { models[it] ?: if (it.startsWith("claude_")) models["claude"] else if (it == "claude") models.entries.firstOrNull { e -> e.key.startsWith("claude_") }?.value else null }
 
 internal fun effortsFor(harness: String, model: String?, models: Map<String, Models>): List<String> = when (if (harness.startsWith("claude_")) "claude" else harness) {
-    "claude" -> if (takesEffort(model)) modelsFor(models, harness)?.efforts.orEmpty() else emptyList()
+    "claude" -> if (takesEffort(model)) modelsFor(models, harness)?.let { m -> m.list.firstOrNull { it.id == model && it.hasEfforts }?.efforts ?: m.efforts }.orEmpty() else emptyList()
     "codex" -> models["codex"]?.let { m -> m.list.firstOrNull { it.id == model }?.efforts?.takeIf { it.isNotEmpty() } ?: m.efforts }.orEmpty()
     // pi, OpenCode and the ACP agents (Grok, Antigravity): respect explicit per-model efforts when present (empty list for
     // fixed-effort models like Antigravity Orchestrator hides the picker), else fall back to the harness list.

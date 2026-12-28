@@ -159,6 +159,8 @@ object UiTokens {
     val stepLine: Dp = 20.dp
     /** Ours: the small icons in the strip of a step (state, chevron). */
     val toolIcon: Dp = 16.dp
+    /** The hourglass of a step, and the room of its check and X, which are [toolIcon]. */
+    val stepMark: Dp = 20.dp
     /** The least height of the head of a strip (a step, folded thinking, a subagent). */
     val capsuleMin: Dp = 40.dp
     /** Ours: the wash of the label colour over a row or a menu item while it is touched ([UiPressIndication]). */
@@ -318,6 +320,9 @@ object UiTokens {
     }
 }
 
+/** How fast the motion of a part runs: the chat has the speed of the user ([AppTheme.chatSpeed]), all else 1. */
+internal val LocalMotionSpeed = androidx.compose.runtime.compositionLocalOf { 1f }
+
 /** Glass motion. Springs for touch, tweens for fades. With the system animations off (Reduce Motion) nothing moves: every spec snaps. */
 object UiMotion {
     /** Ours: the size a part sinks to while it is pressed ([pressScale]): a small button, a pill, a wide card. */
@@ -325,22 +330,30 @@ object UiMotion {
     const val PRESS_PILL = 0.96f
     const val PRESS_CARD = 0.98f
 
+    /** The speed here ([LocalMotionSpeed]): a time is divided by it, a stiffness takes its square. Less motion keeps 1. */
+    @Composable
+    fun speed(): Float = if (Motion.reduced()) 1f else LocalMotionSpeed.current
+    @Composable
+    private fun time(ms: Int) = (ms / speed()).toInt()
+    @Composable
+    private fun stiff(stiffness: Float) = speed().let { stiffness * it * it }
+
     @Composable
     fun <T> press(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
         if (Motion.off()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 700f)
     @Composable
     fun <T> fade(ms: Int = Motion.SMALL): androidx.compose.animation.core.FiniteAnimationSpec<T> =
-        if (Motion.off()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(ms)
+        if (Motion.off()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(time(ms))
     @Composable
     fun <T> settle(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
-        if (Motion.off()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 850f)
+        if (Motion.off()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = stiff(850f))
     /** A button that joins or leaves the dock of a chat ([SideDock]): the capsule grows and shrinks with it. */
     @Composable fun dockIn() = androidx.compose.animation.fadeIn(fade()) + androidx.compose.animation.expandVertically(settle())
     @Composable fun dockOut() = androidx.compose.animation.fadeOut(fade()) + androidx.compose.animation.shrinkVertically(collapse())
     /** A close: shorter than [settle], no overshoot, at full speed from the first frame, so the tap has an answer at once. */
     @Composable
     fun <T> collapse(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
-        if (Motion.off()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(Motion.SMALL, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
+        if (Motion.off()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(time(Motion.SMALL), easing = androidx.compose.animation.core.LinearOutSlowInEasing)
 
     /**
      * The rise: letters in the message box and in a reply, a new row of the chat, a sent message that lifts off. All leave at full
@@ -354,7 +367,10 @@ object UiMotion {
     const val ROW_MS = 220
     @Composable
     fun <T> rise(): androidx.compose.animation.core.FiniteAnimationSpec<T> =
-        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(ROW_MS, easing = ::riseEase)
+        if (Motion.reduced()) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(time(ROW_MS), easing = ::riseEase)
+    /** The chat glides to its newest row ([glideToEnd]): the spring of a list scroll. */
+    fun follow(): androidx.compose.animation.core.AnimationSpec<Float> =
+        androidx.compose.animation.core.spring(stiffness = androidx.compose.animation.core.Spring.StiffnessMedium * AppTheme.chatSpeed * AppTheme.chatSpeed)
 
     /**
      * The close of the menu drawer: the push spring with no overshoot. It takes the speed of a fling as its start speed, so the
@@ -1284,7 +1300,8 @@ fun UiDropdownMenu(
         popupPositionProvider = provider, onDismissRequest = onDismissRequest,
         properties = androidx.compose.ui.window.PopupProperties(focusable = true),
     ) {
-        androidx.compose.animation.AnimatedVisibility(
+        // A menu keeps its speed, also over the chat.
+        androidx.compose.runtime.CompositionLocalProvider(LocalMotionSpeed provides 1f) { androidx.compose.animation.AnimatedVisibility(
             state,
             enter = androidx.compose.animation.fadeIn(UiMotion.fade()) + androidx.compose.animation.scaleIn(UiMotion.drawerClose(), initialScale = 0.6f, transformOrigin = corner),
             exit = androidx.compose.animation.fadeOut(UiMotion.fade()) + androidx.compose.animation.scaleOut(UiMotion.drawerClose(), targetScale = 0.8f, transformOrigin = corner),
@@ -1297,7 +1314,7 @@ fun UiDropdownMenu(
                     content = content,
                 )
             }
-        }
+        } }
     }
 }
 

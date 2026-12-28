@@ -21,6 +21,10 @@ const (
 	planSlow = time.Minute      // after a 401, and from the first 429 on
 	planMax  = 5 * time.Minute  // the longest wait after 429s in a row
 	planWait = 8 * time.Second  // the Usage page waits this long for an answer
+
+	resetGrace = 2 * time.Second // after the reset time of a limit, before the next request
+	resetRetry = time.Minute     // the first wait when the old limit is still there; it doubles
+	resetMax   = 16 * time.Minute
 )
 
 var (
@@ -44,6 +48,38 @@ type planPolls struct {
 	fileMu   sync.Mutex // over each change of limits.json
 	mu       sync.Mutex
 	accounts map[string]*planState
+	due      time.Time // the next reset of the rows that the Usage page got; zero: none
+	retries  int
+}
+
+// resets calls fn for the reset time of each limit in a row of the Usage page, or in an answer of an account.
+func resets(row Msg, fn func(at time.Time)) {
+	windows, _ := row["windows"].([]any)
+	for _, v := range append([]any{row["fiveHour"], row["sevenDay"]}, windows...) {
+		w, ok := v.(Msg)
+		if !ok {
+			w = mapOf(v)
+		}
+		if at, _ := ceAsFloat(w["resets_at"]); at > 0 {
+			fn(time.Unix(int64(at), 0))
+		}
+	}
+}
+
+// nextReset is the first reset after now; zero: none.
+func nextReset(row Msg, now time.Time) (next time.Time) {
+	resets(row, func(at time.Time) {
+		if at.After(now) && (next.IsZero() || at.Before(next)) {
+			next = at
+		}
+	})
+	return next
+}
+
+// resetPassed: a limit of the row ended, so its number is old.
+func resetPassed(row Msg, now time.Time) (passed bool) {
+	resets(row, func(at time.Time) { passed = passed || !at.After(now) })
+	return passed
 }
 
 func planWindow(v any) Msg {
@@ -110,6 +146,9 @@ func (s *planState) step(status int, data Msg, now time.Time) {
 		wait = planSlow
 	}
 	s.next = now.Add(wait)
+	if at := nextReset(data, now); !s.slow && !at.IsZero() && at.Add(resetGrace).Before(s.next) {
+		s.next = at.Add(resetGrace)
+	}
 }
 
 // fetchPlanUsage asks the API with the login of the config folder dir.
@@ -219,9 +258,62 @@ func (h *Hub) pollPlans(ctx context.Context) {
 		case <-tick.C:
 			if len(h.clientList(func(*Client) bool { return true })) > 0 {
 				h.askPlans(false)
+				h.tellReset(time.Now())
 			}
 		}
 	}
+}
+
+// noteReset plans the next usage-all from the rows that go out now.
+func (h *Hub) noteReset(list []Msg, now time.Time) {
+	var next time.Time
+	old := false
+	for _, row := range list {
+		if row["signedIn"] != true { // nobody can ask for this account
+			continue
+		}
+		if at := nextReset(row, now); !at.IsZero() && (next.IsZero() || at.Before(next)) {
+			next = at
+		}
+		old = old || resetPassed(row, now)
+	}
+	if !next.IsZero() {
+		next = next.Add(resetGrace)
+	}
+	p := &h.plans
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !old {
+		p.retries = 0
+	} else {
+		retry := now.Add(min(resetRetry<<min(p.retries, 4), resetMax))
+		if p.retries++; next.IsZero() || retry.Before(next) {
+			next = retry
+		}
+	}
+	p.due = next
+}
+
+// tellReset sends a new usage-all to the links that asked for one, when a limit that it showed has reset.
+func (h *Hub) tellReset(now time.Time) {
+	asked := h.clientList(func(c *Client) bool { return c.usageAll.Load() })
+	p := &h.plans
+	p.mu.Lock()
+	due := len(asked) > 0 && !p.due.IsZero() && !now.Before(p.due)
+	if due {
+		p.due = time.Time{} // usageRows sets the next one
+	}
+	p.mu.Unlock()
+	if !due {
+		return
+	}
+	h.spawn("usage after a reset", func() {
+		h.refreshPlans(false)
+		m := Msg{"t": "usage-all", "list": h.usageRows()}
+		for _, c := range asked {
+			_ = c.SendJSON(m)
+		}
+	})
 }
 
 func (h *Hub) askPlans(force bool) (running []<-chan struct{}) {
@@ -235,14 +327,14 @@ func (h *Hub) askPlans(force bool) (running []<-chan struct{}) {
 	return running
 }
 
-// refreshPlans asks for the limits of all accounts now and waits for the answers, 8 s at most.
-func (h *Hub) refreshPlans() {
+// refreshPlans asks for the limits of all accounts and waits for the answers, 8 s at most. force: also those not due yet.
+func (h *Hub) refreshPlans(force bool) {
 	end := time.After(planWait)
-	running := h.askPlans(true)
+	running := h.askPlans(force)
 	if h.apAgySignedIn() { // a kept answer shows at once
 		done := make(chan struct{})
 		h.spawn("Antigravity usage", func() { defer close(done); h.apAgyUsage(false) })
-		if row := h.apAgyPlan(); row == nil || row["at"] == int64(0) {
+		if row := h.apAgyPlan(); row == nil || row["at"] == int64(0) || resetPassed(row, time.Now()) {
 			running = append(running, done)
 		}
 	}

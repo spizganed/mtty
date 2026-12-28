@@ -185,7 +185,6 @@ private fun GuideSignIn(mttyd: Mttyd) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("mtty", Context.MODE_PRIVATE) }
     val agents by mttyd.agentSetup.agents.collectAsState()
-    val tools by mttyd.agentSetup.tools.collectAsState()
     val p = uiPaletteOf()
     val id = remember { prefs.getString(GUIDE_AGENT, null) ?: FREE_AGENT }
     val a = agents.firstOrNull { it.id == id }
@@ -194,13 +193,12 @@ private fun GuideSignIn(mttyd: Mttyd) {
     LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents() }
     LaunchedEffect(a) {
         if (a == null || a.busy != null) return@LaunchedEffect
-        if (a.installed) mttyd.agentSetup.refreshTools(fresh = true)
-        else if (!asked) { asked = true; mttyd.agentSetup.install(id) }
+        if (!a.installed && !asked) { asked = true; mttyd.agentSetup.install(id) }
     }
     // The sign-in runs in a terminal: look again when the user comes back from it.
-    ResumeCheck { if (a?.installed == true) mttyd.agentSetup.refreshTools(fresh = true) }
+    ResumeCheck { mttyd.agentSetup.refreshAgents() }
     val name = a?.name ?: agentLabel(id)
-    val signed = tools[id]?.signedIn == true
+    val signed = a?.signedIn == true
     val free = id == FREE_AGENT
     UiGroup(footer = if (a?.installed != true) "Shows in New Chat when ready." else null) {
         row {
@@ -214,5 +212,5 @@ private fun GuideSignIn(mttyd: Mttyd) {
         if (a?.installed == true && !signed && !free && (a.login || a.key != null)) row { UiActionRow(if (a.key != null) "Add API Key" else "Sign In", icon = UiIcons.Lock) { signing = true } }
     }
     if (a != null && a.log.isNotEmpty() && (a.busy != null || a.error != null)) LogBox(a.log, Modifier.padding(vertical = UiTokens.gap))
-    if (a != null) AgentSignInSheet(mttyd, signing, a.id, a.name, keyName = a.key, onDone = { mttyd.agentSetup.refreshTools(fresh = true) }, onDismiss = { signing = false })
+    if (a != null) AgentSignInSheet(mttyd, signing, a.id, a.name, keyName = a.key, onDone = { mttyd.agentSetup.refreshAgents() }, onDismiss = { signing = false })
 }

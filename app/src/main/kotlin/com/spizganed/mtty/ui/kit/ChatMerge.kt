@@ -368,7 +368,10 @@ private const val NOTICE_LOOKBACK = 6
 
 /** How a message of voice mode starts: a note to the agent on one line, which the chat does not show ([com.spizganed.mtty.platform.VoiceMode]). */
 internal const val VOICE_NOTE = "[Voice mode: "
-internal fun withoutVoiceNote(text: String) = if (text.startsWith(VOICE_NOTE)) text.substringAfter("]\n", text) else text
+/** The later messages: spoken, and the first typed one after a spoken one. */
+internal const val VOICE_ON = "[voice mode-on]\n"
+internal const val VOICE_OFF = "[voice mode-off]\n"
+internal fun withoutVoiceNote(text: String) = if (text.startsWith(VOICE_NOTE)) text.substringAfter("]\n", text) else text.removePrefix(VOICE_ON).removePrefix(VOICE_OFF)
 
 /** "[mtty-delegate del-1 opencode 'Say hi'] finished: ok after 4s", under a line that says that mttyd wrote it (mttyd, `format_bg_completion_note`). */
 private val HELPER_NOTE = Regex("""^\[Automated event from mtty-delegate[^\n]*\n\[mtty-delegate (\S+) (\S+) '(.*?)'] (finished|waiting)(?:: (\w+))?(?: after (\S+(?: \S+)?))?""")

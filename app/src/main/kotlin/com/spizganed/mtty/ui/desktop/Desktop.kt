@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.ZoomIn
 import kotlinx.coroutines.flow.update
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TouchApp
@@ -402,8 +403,11 @@ class RfbClient(private val port: Int, private val token: String) : DesktopLink 
     }
 }
 
-/** "KDE Plasma" of the side menu: the page starts and opens the desktop at once when this is true. */
-internal object DesktopLaunch { val request = kotlinx.coroutines.flow.MutableStateFlow(false) }
+/** "KDE Plasma" of the side menu: the page starts and opens the desktop at once when this is true and [START_ON_OPEN] is on. */
+internal object DesktopLaunch {
+    val request = kotlinx.coroutines.flow.MutableStateFlow(false)
+    const val START_ON_OPEN = "desktop.startOnOpen"
+}
 
 /** The download of a desktop. It belongs to the app: it goes on when the page closes, and the page shows it again. */
 internal object DesktopDownload {
@@ -442,6 +446,7 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
     val scope = rememberCoroutineScope()
     val p = uiPaletteOf()
     var open by remember { mutableStateOf(false) }
+    var startOnOpen by remember { mutableStateOf(prefs.getBoolean(DesktopLaunch.START_ON_OPEN, false)) }
     // The first read of the desktops writes files: it runs off the main thread.
     var defs by remember { mutableStateOf(emptyList<DesktopDef>()) }
     var kind by remember { mutableStateOf<DesktopDef?>(null) }
@@ -477,12 +482,12 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
         }
     }
     fun set(v: DesktopLook) { look = v; scope.launch(Dispatchers.IO) { userland.setDesktopLook(v) } }
-    // Opened from the side menu: an installed desktop starts at once. Not installed: the page shows the download.
+    // Opened from the side menu with "Start when opened": an installed desktop starts at once. Not installed: the page shows the download.
     val wanted by DesktopLaunch.request.collectAsState()
     LaunchedEffect(wanted, loaded) {
         if (!wanted || !loaded) return@LaunchedEffect
         DesktopLaunch.request.value = false
-        kind?.takeIf { installed }?.let(::start)
+        if (startOnOpen) kind?.takeIf { installed }?.let(::start)
     }
     androidx.compose.animation.Crossfade(loaded, animationSpec = UiMotion.fade(), label = "desktopLoaded") { ready ->
         val k = kind
@@ -506,6 +511,7 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
             UiEnabled(installed) {
                 UiGroup {
                     row { UiToggleRow("Show in side menu", null, "desktop" in rememberPins(prefs), icon = UiIcons.Desktop) { pinTool(prefs, "desktop", it) } }
+                    row { UiToggleRow("Start when opened", null, startOnOpen, icon = Icons.Rounded.PlayArrow) { startOnOpen = it; prefs.edit().putBoolean(DesktopLaunch.START_ON_OPEN, it).apply() } }
                 }
                 UiGroup(header = "Screen", footer = "Applies on next start.") {
                     row { UiChoiceRow("Size", Icons.Rounded.ZoomIn, DesktopLook.SIZES.map { it.first }, DesktopLook.SIZES.first { it.second == look.size }.first) { l -> set(look.copy(size = DesktopLook.SIZES.first { it.first == l }.second)) } }

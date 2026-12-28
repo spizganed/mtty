@@ -295,7 +295,6 @@ object PhoneBackup {
             val ours = HashMap<String, ByteArray>()
             ours[Manifest.PREFS] = Backup.prefsToJson(prefs(app), all = true).toString().toByteArray()
             File(work, "packages").listFiles()?.filter { it.length() > 0 }?.forEach { ours["${Manifest.PACKAGES}/${it.name}"] = it.readBytes() }
-            File(app.filesDir, "fonts").listFiles()?.filter { it.isFile }?.forEach { ours["fonts/${it.name}"] = it.readBytes() }
             if (Owners.modesFile(root).exists()) ours["${d.name.lowercase()}/${BackupWalk.OWNERS}"] = scan.owners.toString().toByteArray()
             val agents = agents(app)?.filter { it.installed }?.map { it.id }.orEmpty()
             if (agents.isNotEmpty()) ours[AGENTS] = agents.joinToString("\n", postfix = "\n").toByteArray()
@@ -549,7 +548,7 @@ object PhoneBackup {
         val d = Distro.entries.firstOrNull { it.name == m.system } ?: throw IOException("This mtty has no ${m.system}. Update the app first.")
         // It holds the homes and changed files of /etc, not a whole system: it needs the same system under it.
         if (d != Distro.Ubuntu && !app.userland.isInstalled(d)) throw IOException("This backup needs ${d.label}, and mtty installs only Ubuntu now. Nothing changed. Open the file on a PC to copy your files out of it.")
-        val tops = setOf(d.name.lowercase(), Manifest.OURS, "fonts")
+        val tops = setOf(d.name.lowercase(), Manifest.OURS, "fonts") // fonts: in backups of 3.10.0 and older
         open().use { s ->
             val o = BackupArchive.open(Backup.Counting.reader(s) { BackupJob.progress("Checking the backup · ${it shr 20} MB") }, password)
             Backup.check(o.tar, dir) { if (it.path.removePrefix(dir.path + "/").substringBefore('/') !in tops) throw IOException("The backup file is damaged.") }

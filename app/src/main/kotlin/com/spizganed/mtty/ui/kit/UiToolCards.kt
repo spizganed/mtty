@@ -225,12 +225,14 @@ internal fun StepMark(running: Boolean, error: Boolean, p: UiTokens.Palette, hel
     var wasRunning by remember { mutableStateOf(running) }
     if (running) wasRunning = true
     androidx.compose.animation.Crossfade(when { held -> 3; running -> 4; stopped -> 5; error -> 2; else -> 1 }, animationSpec = spec, label = "toolState") { st ->
+        Box(Modifier.size(UiTokens.stepMark), contentAlignment = Alignment.Center) {
         when (st) {
             1 -> AnimatedCheckMark(UiTokens.toolIcon, p.green, animate = wasRunning)
-            4 -> HourglassMark(UiTokens.toolIcon, label = if (waiting) "Waiting" else "Running step")
+            4 -> HourglassMark(UiTokens.stepMark, label = if (waiting) "Waiting" else "Running step")
             5 -> Icon(Icons.Rounded.Stop, "Stopped", Modifier.size(UiTokens.toolIcon), tint = p.secondary)
             3 -> Icon(UiIcons.Ask, "Needs you", Modifier.size(UiTokens.toolIcon), tint = p.accent)
             else -> AnimatedErrorXMark(UiTokens.toolIcon, red, animate = wasRunning)
+        }
         }
     }
 }

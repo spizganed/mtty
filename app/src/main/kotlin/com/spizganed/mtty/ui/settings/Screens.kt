@@ -331,12 +331,12 @@ fun SettingsScreen(
     fun entry(group: SettingsPage, to: SettingsPage, title: String, words: String, detail: String? = null, value: String? = null) =
         SettingsEntry(group, title, detail, to.icon, words, value) { if (page == group) openFrom(group, to) else { forward = true; page = to } }
     val entries = buildList {
-        add(entry(SettingsPage.Appearance, SettingsPage.Appearance, "Look", "appearance theme dark oled black light accent font blur motion animation calm simple detailed bottom bar effort bubbles colours"))
+        add(entry(SettingsPage.Appearance, SettingsPage.Appearance, "Look", "appearance theme dark oled black light accent blur motion animation calm simple detailed bottom bar effort bubbles colours changed files diff chat speed"))
         add(entry(SettingsPage.Agents, SettingsPage.Agents, "Agents & accounts", "agents and accounts claude codex opencode pi hermes antigravity cursor grok deepseek account key login model skills mcp helper"))
         add(entry(SettingsPage.ChatsHub, SettingsPage.Notifications, "Alerts & bubbles", "alerts and bubbles notification sound bubble"))
         add(entry(SettingsPage.ChatsHub, SettingsPage.Schedules, "Scheduled chats", "cron daily timer repeat"))
         add(entry(SettingsPage.Voice, SettingsPage.Voice, "Voice", "doosha parakeet speech microphone dictate speak volume pause noise model"))
-        add(entry(SettingsPage.LinuxHub, SettingsPage.Windows, "Terminal", "shell keys font fish bash keyboard"))
+        add(entry(SettingsPage.LinuxHub, SettingsPage.Windows, "Terminal", "shell keys fish bash keyboard"))
         add(entry(SettingsPage.LinuxHub, SettingsPage.Desktop, "KDE Plasma", "linux desktop environment window menu shortcut scale resolution"))
         add(entry(SettingsPage.LinuxHub, SettingsPage.Linux, "Linux System", "ubuntu distro", value = system?.label?.substringBefore(' ')))
         add(SettingsEntry(SettingsPage.RemoteHub, "Servers", null, UiIcons.Servers, "service web port log autostart", open = onServices))
@@ -493,7 +493,7 @@ fun SettingsScreen(
                     )
                 }
                 SettingsPage.Skills -> agentId?.let { id -> SkillsPage(mttyd, id) { k -> skillPath = k.path; openFrom(SettingsPage.Skills, SettingsPage.Skill) } }
-                SettingsPage.Skill -> { val id = agentId; val path = skillPath; if (id != null && path != null) SkillPage(mttyd, id, path) }
+                SettingsPage.Skill -> { val id = agentId; val path = skillPath; if (id != null && path != null) SkillPage(mttyd, id, path, onRemoved = { back() }) }
                 SettingsPage.Mcp -> agentId?.let { id -> McpListPage(mttyd, id) { n -> mcpName = n; openFrom(SettingsPage.Mcp, SettingsPage.McpServer) } }
                 SettingsPage.McpServer -> agentId?.let { id -> McpEditPage(mttyd, id, mcpName) { back() } }
                 SettingsPage.AgentConfig -> agentId?.let { id -> AgentConfigPage(mttyd, id) }
@@ -513,7 +513,6 @@ fun SettingsScreen(
                         row { UiRow("Edit keys row", icon = androidx.compose.material.icons.Icons.Rounded.Keyboard, chevron = true, onClick = onKeys) }
                         row { Box(Modifier.padding(UiTokens.gap)) { KeysTray(launch.keys.keys.collectAsState().value) { onKeys() } } }
                     }
-                    UiGroup(header = "Font") { row { Box(Modifier.padding(UiTokens.gap)) { TermFontList() } } }
                 }
                 SettingsPage.Notifications -> NotificationSettings(launch)
                 SettingsPage.Schedules -> SchedulesSettings(mttyd)
@@ -544,7 +543,7 @@ fun SettingsScreen(
                 SettingsPage.Backup -> PhoneBackupPage { openFrom(SettingsPage.Backup, SettingsPage.OldBackup) }
                 SettingsPage.OldBackup -> BackupSettings()
                 SettingsPage.Pp -> PpSettings { openFrom(SettingsPage.Pp, SettingsPage.Adb) }
-                SettingsPage.Adb -> { AdbSettings(); AskAgentRows("Always-on ADB") }
+                SettingsPage.Adb -> AdbSettings()
                 SettingsPage.Tunnel -> TunnelSettings()
                 SettingsPage.Browser -> BrowserSettings(mttyd)
                 SettingsPage.Desktop -> DesktopSettings()
@@ -588,14 +587,13 @@ fun AboutScreen(onBack: () -> Unit) {
     ScreenFrame("About", onBack, icon = UiIcons.Info) {
         Column(Modifier.padding(horizontal = Space.lg).scrollFaded().padding(bottom = Space.xxl), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(Space.lg))
-            // The mark of the app as on the launcher, with a glow of the accent behind it. It pops in once when the screen opens.
+            // The mark of the app as on the launcher. It pops in once when the screen opens.
             val reduced = Motion.reduced()
             val pop = remember { androidx.compose.animation.core.Animatable(if (reduced) 1f else 0.6f) }
             val settle = UiMotion.settle<Float>()
             LaunchedEffect(Unit) { pop.animateTo(1f, settle) }
             Box(
-                Modifier.size(200.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }
-                    .background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(p.accent.copy(alpha = 0.28f), androidx.compose.ui.graphics.Color.Transparent))),
+                Modifier.size(200.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value },
                 contentAlignment = Alignment.Center,
             ) { androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.splash_head), null, Modifier.fillMaxSize()) }
             Text("mtty", style = UiTokens.title2, color = p.label)

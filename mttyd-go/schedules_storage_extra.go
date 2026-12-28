@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1709,8 +1710,41 @@ func ssClaudeSignedIn(configDir string) bool {
 	return ssFileExists(filepath.Join(configDir, ".credentials.json"))
 }
 
+// hasLogin: a login file with something in it. It looks at the size only: a file that a sign-out empties is `{}`.
+func hasLogin(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.Size() >= 10
+}
+
+// ssToolSignedIn: true, false, or nil when only the agent itself knows. Files only, no process: the agent list asks often.
 func ssToolSignedIn(home, id string) any {
+	conf := filepath.Join(home, ".config/mtty")
 	switch id {
+	case "pi", "pimono":
+		dir := filepath.Join(conf, map[string]string{"pi": "omp-agent", "pimono": "pi-agent"}[id])
+		if hasLogin(filepath.Join(dir, "auth.json")) || hasLogin(filepath.Join(conf, "omp.env")) {
+			return true
+		}
+		// A provider of the user, a key of OpenCode or the database of Oh My Pi can hold a login too.
+		models, err := os.Stat(filepath.Join(dir, "models.json"))
+		if hasLogin(filepath.Join(conf, "opencode.env")) || err == nil && models.Size() != int64(len(emptyPiModels)) || id == "pi" && ssFileExists(filepath.Join(dir, "agent.db")) {
+			return nil
+		}
+		return false
+	case "cursor":
+		dir := os.Getenv("XDG_CONFIG_HOME")
+		if dir == "" {
+			dir = filepath.Join(home, ".config")
+		}
+		return os.Getenv("CURSOR_API_KEY") != "" || hasLogin(filepath.Join(dir, "cursor/auth.json"))
+	case "grok":
+		if os.Getenv("XAI_API_KEY") != "" || hasLogin(filepath.Join(home, ".grok/auth.json")) {
+			return true
+		}
+		if hasLogin(filepath.Join(conf, "omp.env")) { // it can hold XAI_API_KEY
+			return nil
+		}
+		return false
 	case "claude":
 		return ssClaudeSignedIn(filepath.Join(home, ".claude"))
 	case "deepseek":
@@ -1727,15 +1761,29 @@ func ssToolSignedIn(home, id string) any {
 		}
 		return false
 	case "codex":
-		return ssFileExists(filepath.Join(home, ".codex/auth.json"))
+		return hasLogin(filepath.Join(home, ".codex/auth.json"))
 	case "opencode":
-		return ssFileExists(filepath.Join(home, ".local/share/opencode/auth.json"))
+		if hasLogin(filepath.Join(home, ".local/share/opencode/auth.json")) {
+			return true
+		}
+		if hasLogin(filepath.Join(conf, "opencode.env")) { // its keys can be those of another agent
+			return nil
+		}
+		return false
 	case "antigravity":
 		fi, err := os.Stat(filepath.Join(home, ".gemini/antigravity-cli/antigravity-oauth-token"))
 		return err == nil && fi.Size() > 0
 	default:
 		return nil
 	}
+}
+
+// agentSignedIn is ssToolSignedIn, but one signed-in account of Claude Code is enough.
+func (h *Hub) agentSignedIn(id string) any {
+	if id == "claude" && slices.ContainsFunc(h.loadClaudeAccounts(), func(a claudeAccount) bool { return a.SignedIn }) {
+		return true
+	}
+	return ssToolSignedIn(h.home, id)
 }
 
 func ssInstalledAgents(home string) []string {
@@ -1782,8 +1830,9 @@ func ssShellCapture(cmd string) string {
 func (h *Hub) ssToolAgentInfo(id string, fresh bool) Msg {
 	ssToolMu.Lock()
 	if memo, ok := ssToolMemo[id]; ok && !fresh && time.Now().UnixMilli()-memo.At < ssToolTTL {
-		info := memo.Info
+		info := maps.Clone(memo.Info)
 		ssToolMu.Unlock()
+		info["signedIn"] = h.agentSignedIn(id)
 		return info
 	}
 	ssToolMu.Unlock()
@@ -1830,7 +1879,7 @@ func (h *Hub) ssToolAgentInfo(id string, fresh bool) Msg {
 		"version":  verVal,
 		"latest":   latestVal,
 		"update":   ssIsNewer(latest, ver),
-		"signedIn": ssToolSignedIn(h.home, id),
+		"signedIn": h.agentSignedIn(id),
 		"bytes":    bytes,
 	}
 	ssToolMu.Lock()

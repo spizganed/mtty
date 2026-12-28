@@ -7,6 +7,7 @@ import com.spizganed.mtty.ui.kit.Helpers
 import com.spizganed.mtty.ui.kit.helperEnd
 import com.spizganed.mtty.ui.kit.helperNote
 import com.spizganed.mtty.ui.kit.sessionSubagents
+import com.spizganed.mtty.platform.VoiceNotes
 import com.spizganed.mtty.ui.kit.withoutVoiceNote
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -88,5 +89,28 @@ class VoiceTurnsTest {
     @Test fun theVoiceNoteStaysOutOfTheChat() {
         assertEquals("Fix [this] now", withoutVoiceNote("[Voice mode: reply short.]\nFix [this] now"))
         assertEquals("[Voice mode: what is that", withoutVoiceNote("[Voice mode: what is that"))
+        assertEquals("Fix it", withoutVoiceNote("[voice mode-on]\nFix it"))
+        assertEquals("Fix it", withoutVoiceNote("[voice mode-off]\nFix it"))
+        assertEquals("Fix it", withoutVoiceNote(VoiceNotes.HOW + "Fix it"))
+        assertEquals(1, VoiceNotes.HOW.count { it == ']' })
+    }
+
+    @Test fun theVoiceNoteGoesOnce() {
+        val key = VoiceNotes.key("s", null)
+        assertEquals("", VoiceNotes.before(key, spoken = false))
+        assertEquals(VoiceNotes.HOW, VoiceNotes.before(key, spoken = true))
+        // The chat id comes after the first message.
+        val chat = VoiceNotes.key("s", "chat-1")
+        assertEquals("[voice mode-on]\n", VoiceNotes.before(chat, spoken = true))
+        assertEquals("[voice mode-off]\n", VoiceNotes.before(chat, spoken = false))
+        assertEquals("", VoiceNotes.before(chat, spoken = false))
+        assertEquals("[voice mode-on]\n", VoiceNotes.before(chat, spoken = true))
+        // A compacted chat uses much less of its context.
+        VoiceNotes.context(chat, 80f); VoiceNotes.context(chat, 78f)
+        assertEquals("[voice mode-on]\n", VoiceNotes.before(chat, spoken = true))
+        VoiceNotes.context(chat, 12f)
+        assertEquals(VoiceNotes.HOW, VoiceNotes.before(chat, spoken = true))
+        VoiceNotes.lost(chat, VoiceNotes.HOW + "Hello")
+        assertEquals(VoiceNotes.HOW, VoiceNotes.before(chat, spoken = true))
     }
 }

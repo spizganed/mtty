@@ -9,6 +9,9 @@ import android.os.SystemClock
 import com.spizganed.doosha.Engine
 import com.spizganed.mtty.daemon.ChatItem
 import com.spizganed.mtty.daemon.Mttyd
+import com.spizganed.mtty.ui.kit.VOICE_NOTE
+import com.spizganed.mtty.ui.kit.VOICE_OFF
+import com.spizganed.mtty.ui.kit.VOICE_ON
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -389,7 +392,7 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
         // The words belong to the chat that voice mode started in, never to another one.
         if (mttyd.wanted.value != session) { stop(); return }
         sent = true; silent = true
-        mttyd.sendMessage(HOW + text, emptyList(), text)
+        mttyd.sendMessage(text, emptyList(), text, spoken = true)
     }
 
     private fun show() {
@@ -446,13 +449,54 @@ class VoiceMode(private val context: Context, private val mttyd: Mttyd) {
 
         /** Reloads the Doosha engine after a voice model update. */
         fun reloadVoice() { voiceReload?.invoke(); DooshaSpeaker.reload() }
-
-        /** Goes with each spoken message; the chat shows only the words. */
-        private const val HOW = com.spizganed.mtty.ui.kit.VOICE_NOTE + "reply in 1-3 short, natural spoken sentences. Start with a short one. " +
-            "Before you use tools, say in one short sentence what you will do. " +
-            "Put code, diffs, paths and links in the chat, and say in words what they are. " +
-            "The words come from speech to text: read over small mistakes, and take names by their sound (Cloud is Claude, get hub is GitHub).]\n"
     }
+}
+
+/**
+ * What the agent of each chat knows of voice mode: the whole note goes with the first spoken message, then a short tag marks each change.
+ * In memory only: after a restart of the app the note goes again. The main thread only.
+ */
+internal object VoiceNotes {
+    /** [on]: the last message was spoken. [context]: the most of its context that the chat used since the note, in percent. */
+    private class Told(var on: Boolean = true, var context: Float = 0f)
+    private val chats = HashMap<String, Told>()
+
+    internal const val HOW = VOICE_NOTE + "on. The user speaks and hears your replies read aloud: reply in 1 to 3 short, natural sentences, a short one first. " +
+        "Before you use tools, say in one short sentence what you do. Code, diffs, paths and links stay in the chat: say in words what they are. " +
+        "Later messages start with the tag voice mode-on (spoken) or voice mode-off (typed: reply as usual). Speech to text can get words wrong.]\n"
+
+    /** The key of a chat. A new session has no chat id yet: its name stands in until the id comes. */
+    fun key(session: String, chat: String?): String {
+        if (chat == null) return session
+        chats.remove(session)?.let { if (chat !in chats) chats[chat] = it }
+        return chat
+    }
+
+    /** What goes before the next message of the chat [key]. */
+    fun before(key: String, spoken: Boolean): String {
+        val told = chats[key]
+        return when {
+            spoken && told == null -> { chats[key] = Told(); HOW }
+            spoken -> { told!!.on = true; VOICE_ON }
+            told?.on == true -> { told.on = false; VOICE_OFF }
+            else -> ""
+        }
+    }
+
+    /** The message [text] did not reach the agent: what it said goes again. */
+    fun lost(key: String, text: String) {
+        if (text.startsWith(VOICE_NOTE)) chats.remove(key) else if (text.startsWith(VOICE_OFF)) chats[key]?.on = true
+    }
+
+    /** The chat uses [percent] of its context now. Much less than before: it was compacted, and the note is gone. */
+    fun context(key: String, percent: Float) {
+        val told = chats[key] ?: return
+        if (percent < told.context * COMPACTED) chats.remove(key) else told.context = maxOf(told.context, percent)
+    }
+
+    fun forget(key: String) { chats.remove(key) }
+
+    private const val COMPACTED = 0.75f
 }
 
 /** Standalone on-demand Doosha reader for per-message speaker buttons in chat. */

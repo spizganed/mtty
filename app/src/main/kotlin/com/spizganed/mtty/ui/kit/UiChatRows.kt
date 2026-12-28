@@ -85,14 +85,16 @@ internal fun UiChatRows(
     pendingApproval: Boolean = false, workingSubagents: Int = 0, onOpenSubagents: (() -> Unit)? = null,
     /** Where the working row draws while the list rests and no switch of the chat runs ([switching]). Null: always in the list. */
     lift: LiftedRow? = null, switching: () -> Boolean = { false },
+    /** A sign-in opens its terminal, and there is no [LocalSessionNav] to show it (a bubble): the app opens it. */
+    onStarted: () -> Unit = {},
 ) {
     val name = state.name
-    // The agent of the chat, when mttyd has a sign-in page for it: a "not signed in" error then gets a Sign In button.
+    // A "not signed in" error gets a Sign In button, for every agent.
     val agents by mttyd.agentSetup.agents.collectAsState()
-    val signInAgent = agents.firstOrNull { it.id == window && (it.login || it.key != null) }
     var signingIn by remember { mutableStateOf(false) }
-    signInAgent?.let { a ->
-        AgentSignInSheet(mttyd, signingIn, a.id, a.name, keyName = a.key, onDone = { mttyd.agentSetup.refreshAgents() }, onDismiss = { signingIn = false })
+    if (window != null && window != SHELL) {
+        val agent = agents.firstOrNull { it.id == window }
+        AgentSignInSheet(mttyd, signingIn, window, agent?.name ?: agentLabel(window), keyName = agent?.key, onStart = onStarted, onDone = { mttyd.agentSetup.refreshAgents() }, onDismiss = { signingIn = false })
     }
     val p = uiPalette()
     // [shownItems] already went through steadyItems in UiChat.
@@ -155,7 +157,7 @@ internal fun UiChatRows(
     val marks by mttyd.rewind.marks.collectAsState()
     val rewinds = marks?.takeIf { it.first == name }?.second.orEmpty()
     val compared = mttyd.rewind.changes.collectAsState().value?.takeIf { it.first == name }?.second.orEmpty()
-    val changes = remember(settled, busy, compared, rewinds) { turnChanges(settled, busy, compared, rewinds) }
+    val changes = remember(settled, busy, compared, rewinds) { turnChanges(settled, busy, compared, rewinds) }.takeIf { AppTheme.diffSummary }.orEmpty()
     // Read once for the list, not in each row: the queued message of each pending bubble.
     val queue by mttyd.queue.collectAsState()
     val queuedFor = remember(queue, items) {
@@ -198,10 +200,11 @@ internal fun UiChatRows(
     }
     // A new message (yours or the agent's) glides into view; a bulk load (more than 3 rows) jumps.
     var count by remember { mutableStateOf(rows.size) }
+    val still = Motion.reduced()
     LaunchedEffect(rows.size) {
         val added = rows.size - count
         count = rows.size
-        if (pinned && added in 1..3) list.animateScrollToItem(rows.size)
+        if (pinned && added in 1..3) { if (still) list.animateScrollToItem(rows.size) else list.glideToEnd() }
     }
     val density = androidx.compose.ui.platform.LocalDensity.current
     // The keyboard opens: the composer rises, and the list rises with it, so the message you answer stays in view.
@@ -224,7 +227,7 @@ internal fun UiChatRows(
         fresh.mapTo(seenIds) { it.id }
     }
     traceBegin("UiChat:list")
-    androidx.compose.runtime.CompositionLocalProvider(LocalChatSession provides name) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalChatSession provides name, LocalMotionSpeed provides AppTheme.chatSpeed) {
     ChatTextScale {
     LazyColumn(
         Modifier.fillMaxSize().markInFrame("switch:$name", "rows in a frame (${items.size})", attached == name && items.isNotEmpty()), list,
@@ -242,7 +245,7 @@ internal fun UiChatRows(
                 val run = runs[item.key]
                 if (item is ChatItem.Image) UiUserImages(imageRuns[item.key].orEmpty(), mttyd)
                 else if (run != null) UiToolRun(run, p, held = pendingApproval && item.key == lastTool)
-                else if (item is ChatItem.Failure && signInAgent != null && needsSignIn(item.text)) {
+                else if (item is ChatItem.Failure && window != null && window != SHELL && needsSignIn(item.text)) {
                     Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
                         UiChatItem(item, p, mttyd)
                         UiButton("Sign In", icon = Icons.AutoMirrored.Rounded.Login, prominent = true) { signingIn = true }
@@ -560,6 +563,21 @@ private fun ReactionMark(reaction: String, key: String, p: UiTokens.Palette) {
     )
 }
 
+/** Glides to the end of the list. A last row that is not on screen yet gets a glide of its own. */
+private suspend fun androidx.compose.foundation.lazy.LazyListState.glideToEnd() = scroll {
+    // One scroll from the start on: the jump that follows the end waits for it.
+    androidx.compose.runtime.withFrameNanos { } // the new row has its place
+    while (true) {
+        val info = layoutInfo
+        val last = info.visibleItemsInfo.lastOrNull() ?: break
+        val way = (last.offset + last.size + info.afterContentPadding - info.viewportEndOffset).toFloat()
+        if (way < 1f) break
+        var at = 0f
+        androidx.compose.animation.core.animate(0f, way, animationSpec = UiMotion.follow()) { v, _ -> at += scrollBy(v - at) }
+        if (at < 1f || last.index == info.totalItemsCount - 1) break
+    }
+}
+
 /** The ChatMotionMemory key of the reaction on the bubble of [rowKey]. */
 private fun reactionKey(rowKey: String) = "$rowKey:reaction"
 
@@ -590,8 +608,9 @@ private fun Modifier.rise(newest: Boolean, end: Boolean): Modifier {
 @Composable
 private fun Modifier.popIn(newest: Boolean, from: Float): Modifier {
     val reduced = Motion.reduced()
+    val speed = UiMotion.speed()
     val scale = remember { androidx.compose.animation.core.Animatable(if (newest && !reduced) from else 1f) }
-    LaunchedEffect(Unit) { if (scale.value != 1f) scale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 500f)) }
+    LaunchedEffect(Unit) { if (scale.value != 1f) scale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 500f * speed * speed)) }
     return this.graphicsLayer { scaleX = scale.value; scaleY = scale.value; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f) }
 }
 

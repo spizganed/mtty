@@ -1,7 +1,7 @@
 import solid from "vite-plugin-solid"
 
 // `npm run dev` on the phone talks to the mttyd of mtty dev. Its page is another origin for mttyd, so the proxy sets the header.
-const target = "http://127.0.0.1:18768"
+const target = "http://127.0.0.1:17777"
 const proxy = { target, changeOrigin: true, headers: { origin: target } }
 
 export default {

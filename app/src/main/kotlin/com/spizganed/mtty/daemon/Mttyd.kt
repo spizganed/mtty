@@ -315,7 +315,7 @@ data class Usage(
 
 /** [group] and [note] are for the Settings list; an unusable model is on a route the harness cannot use. */
 @Immutable
-data class Model(val id: String, val name: String, val group: String = "", val note: String = "", val usable: Boolean = true, val efforts: List<String> = emptyList(), val hasEfforts: Boolean = false)
+data class Model(val id: String, val name: String, val group: String = "", val note: String = "", val usable: Boolean = true, val efforts: List<String> = emptyList(), val hasEfforts: Boolean = false, /** The level it runs at when a chat names none. Null: mttyd cannot tell. */ val defaultEffort: String? = null)
 
 
 /**
@@ -395,7 +395,7 @@ data class Queued(val id: String, val text: String, val cid: String? = null, val
     /** The pictures that the message attaches: the bubble shows them while it waits. */
     val images: List<String> get() = (IMAGE_TAG.findAll(text).map { it.value.trim().removePrefix("@") } + files.filter { GLASS_IMAGE.containsMatchIn(it) }).distinct().toList()
     /** The words of the message. With files alone mttyd puts their names there. */
-    val words: String get() = if (files.isNotEmpty() && text == files.joinToString(" ") { it.substringAfterLast('/') }) "" else text
+    val words: String get() = if (files.isNotEmpty() && text == files.joinToString(" ") { it.substringAfterLast('/') }) "" else withoutVoiceNote(text)
 }
 
 /** The id prefix of a message shown at send time, before the transcript has it. */
@@ -432,7 +432,7 @@ internal var liveSeq = 0
 
 /** The models of one harness. [ready] is false while the harness has no login, for example no OpenCode Go key. */
 @Immutable
-data class Models(val list: List<Model>, val efforts: List<String>, val ready: Boolean, val info: String = "")
+data class Models(val list: List<Model>, val efforts: List<String>, val ready: Boolean, val info: String = "", /** The level in the settings of the agent: it wins over that of the model. */ val defaultEffort: String? = null)
 
 /** A slash command for the chat box hints. */
 @Immutable
@@ -1065,10 +1065,11 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         return DecodedPayload.ModelList(
             m.getString("harness"),
             Models(
-                (0 until list.length()).map { list.getJSONObject(it).let { o -> Model(o.getString("id"), o.getString("name"), o.optString("group"), o.optString("note"), o.optBoolean("usable", true), o.optJSONArray("efforts")?.let { e -> (0 until e.length()).map { i -> e.getString(i) } }.orEmpty(), o.has("efforts")) } },
+                (0 until list.length()).map { list.getJSONObject(it).let { o -> Model(o.getString("id"), o.getString("name"), o.optString("group"), o.optString("note"), o.optBoolean("usable", true), o.optJSONArray("efforts")?.let { e -> (0 until e.length()).map { i -> e.getString(i) } }.orEmpty(), o.has("efforts"), o.text("defaultEffort")) } },
                 (0 until efforts.length()).map { efforts.getString(it) },
                 m.getBoolean("ready"),
                 m.optString("info"),
+                m.text("defaultEffort"),
             ),
         )
     }
@@ -1224,7 +1225,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                 applyChat(list, reset, if (m.has("available")) m.getBoolean("available") else null)
             }
             "wake" -> agentsBusy.value = m.optBoolean("busy", true)
-            "taken-back" -> takenBack.value = m.getString("text")
+            "taken-back" -> m.getString("text").let { wanted.value?.let { s -> VoiceNotes.lost(voiceKey(s), it) }; takenBack.value = withoutVoiceNote(it) }
             "queue" -> {
                 // The queue of a chat that this screen left can still be on the way: it must not show in the next chat.
                 if (m.has("session") && m.optString("session") != wanted.value) return
@@ -1258,7 +1259,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
                             c.takeIf { it.has("coldTokens") && !it.isNull("coldTokens") }?.getLong("coldTokens"))
                     } ?: usage.value?.cache, // A status line with no cache data keeps the last clock: the bar must not vanish.
                 )
-            })
+            }).also { u -> u?.context?.let { c -> wanted.value?.let { VoiceNotes.context(voiceKey(it), c.percent) } } }
             "shells" -> m.getJSONArray("list").let { l -> shells.value = (0 until l.length()).map { l.getString(it) } }
             "models" -> {
                 val parsed = (decoded as? DecodedPayload.ModelList) ?: decodeModels(m)
@@ -1451,14 +1452,23 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
      * Sends a message of the user to the open chat. Its bubble ([shown]) shows at once and says Sending; the answer of mttyd
      * makes it Sent, or a red Failed that a tap sends again ([retry]). The transcript line replaces the bubble later.
      */
-    fun sendMessage(text: String, files: List<String>, shown: String, images: List<String> = emptyList()) {
+    fun sendMessage(text: String, files: List<String>, shown: String, images: List<String> = emptyList(), spoken: Boolean = false) {
         takenBackText = null
         val cid = java.util.UUID.randomUUID().toString()
         val bubble = if (shown.isBlank() && images.isEmpty()) null else ChatItem.User("$PENDING$cid", shown, System.currentTimeMillis(), cid = cid, send = Send.Sending, images = images)
         if (bubble != null) setChat(chat.value + bubble)
         pruneOutbox()
-        outbox[cid] = Outgoing(text, files, wanted.value, bubble)
+        outbox[cid] = Outgoing(voiceTag(text, spoken) + text, files, wanted.value, bubble)
         deliver(cid)
+    }
+
+    private fun voiceKey(session: String) = VoiceNotes.key(session, sessions.value.firstOrNull { it.name == session }?.chat)
+
+    /** The note of voice mode before [text] ([VoiceNotes]). A slash command must stay first, and files alone have no words: the next message has it. */
+    private fun voiceTag(text: String, spoken: Boolean): String {
+        val key = voiceKey(wanted.value ?: return "")
+        if (!spoken && text.startsWith("/compact")) VoiceNotes.forget(key)
+        return if (!spoken && (text.isBlank() || text.startsWith("/"))) "" else VoiceNotes.before(key, spoken)
     }
 
     /** A failed message stays in [outbox] for a retry. Above [OUTBOX_MAX] the oldest failed ones go, and their bubbles say [EXPIRED_ERROR]. */
@@ -1525,6 +1535,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
 
     /** Sets the way of the bubble of [cid]. A message with no bubble (files only) that fails shows its error as an event. */
     private fun sendState(cid: String, send: Send, error: String?) {
+        if (send == Send.Failed) outbox[cid]?.let { o -> o.session?.let { VoiceNotes.lost(voiceKey(it), o.text) } }
         if (send == Send.Sent) outbox.remove(cid)
         else outbox[cid]?.let { it.failedAt = if (send == Send.Failed) System.currentTimeMillis() else 0L; it.bubble = it.bubble?.copy(send = send, error = error) }
         var found = false
@@ -1573,7 +1584,8 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     val sendResults = kotlinx.coroutines.flow.MutableSharedFlow<Pair<String, String?>>(extraBufferCapacity = 16)
 
     private fun tookBack(q: Queued) {
-        takenBackText = q.text
+        wanted.value?.let { VoiceNotes.lost(voiceKey(it), q.text) }
+        takenBackText = withoutVoiceNote(q.text)
         q.cid?.let { outbox.remove(it) }
         setChat(chat.value.filterNot { it is ChatItem.User && ((q.cid != null && it.cid == q.cid) || it.id == "$QUEUED${q.id}") })
         backToBox.tryEmit(q)
@@ -1625,6 +1637,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         closedHere.add(session)
         chatCache.remove(session)
         rowKeys.remove(session)
+        VoiceNotes.forget(session)
         sessions.value = sessions.value.filter { it.name != session }
         send("kill", "session" to session)
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({

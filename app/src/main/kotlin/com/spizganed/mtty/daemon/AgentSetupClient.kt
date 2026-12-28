@@ -13,8 +13,8 @@ import org.json.JSONObject
 
 /** An agent (harness) that a person can install or remove. [busy] is "install" or "remove" while a job runs; [line] is its last output line. */
 /** [login]: mttyd has a sign-in page for the agent (a device code: AgentSignInCard). */
-/** [key]: the env var of the API key of an agent with no sign-in (DeepSeek Harness), [hasKey]: it is set. */
-data class Agent(val id: String, val name: String, val about: String, val installed: Boolean, val busy: String?, val line: String, val error: String?, val log: List<String> = emptyList(), val caps: Caps? = null, val login: Boolean = false, val key: String? = null, val hasKey: Boolean = false)
+/** [key]: the env var of the API key of an agent with no sign-in (DeepSeek Harness), [hasKey]: it is set. [signedIn] is null when mttyd cannot tell. */
+data class Agent(val id: String, val name: String, val about: String, val installed: Boolean, val busy: String?, val line: String, val error: String?, val log: List<String> = emptyList(), val caps: Caps? = null, val login: Boolean = false, val key: String? = null, val hasKey: Boolean = false, val signedIn: Boolean? = null)
 
 /**
  * What mttyd knows about an installed agent or module, for Settings, Agents and Developer Tools. [version] and [latest] are null when unknown;
@@ -140,7 +140,8 @@ class AgentSetupClient(private val mttyd: Mttyd) {
                 agents.value = (0 until list.length()).map {
                     val o = list.getJSONObject(it)
                     Agent(o.getString("id"), o.getString("name"), o.getString("about"), o.getBoolean("installed"), o.text("busy"), o.optString("line"), o.text("error"),
-                        o.optJSONArray("log")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(), Caps.from(o.optJSONObject("caps")), o.optBoolean("login"), o.text("key"), o.optBoolean("hasKey"))
+                        o.optJSONArray("log")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(), Caps.from(o.optJSONObject("caps")), o.optBoolean("login"), o.text("key"), o.optBoolean("hasKey"),
+                        if (o.isNull("signedIn")) null else o.optBoolean("signedIn"))
                 }
                 agentLists.value++
             }

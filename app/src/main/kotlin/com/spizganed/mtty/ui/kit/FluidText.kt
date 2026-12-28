@@ -103,8 +103,8 @@ internal class RisingLetters(private val ms: Int) {
 
     companion object {
         const val MOST = 12
-        /** The seconds since the last frame. The first frame after a rest counts as a short one. */
-        fun since(last: Long, now: Long) = ((now - last) / 1e9f).let { if (it !in 0f..0.05f) 0.008f else it }
+        /** The seconds since the last frame, at the speed of the chat. The first frame after a rest counts as a short one. */
+        fun since(last: Long, now: Long) = ((now - last) / 1e9f).let { if (it !in 0f..0.05f) 0.008f else it } * AppTheme.chatSpeed
     }
 }
 

@@ -23,7 +23,7 @@ import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.SettingsBackupRestore
-import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -111,7 +111,7 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
         else if (app.userland.halted) row { UiActionRow("Restart App", icon = Icons.Rounded.RestartAlt) { restartApp(context) } }
         else {
             row { UiActionRow("Back Up Now", icon = Icons.Rounded.Save, enabled = distro != null) { start() } }
-            if (last > 0) row { UiActionRow("Share", icon = Icons.Rounded.Share) { PhoneBackup.shareIntent(context)?.let { context.startActivity(it) } } }
+            if (last > 0) row { UiActionRow("Send", icon = Icons.AutoMirrored.Rounded.Send) { PhoneBackup.shareIntent(context)?.let { context.startActivity(it) } } }
         }
         if (!job.busy && !app.userland.halted && unfinished) row { UiRow("Last restore unfinished", icon = Icons.Rounded.ErrorOutline, detail = "Restore again to fix mixed files.") }
         PhoneBackup.notInstalled(context)?.let { names ->

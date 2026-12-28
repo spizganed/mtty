@@ -130,7 +130,7 @@ enum class UiScale(val label: String, val factor: Float) { XSmall("85%", 0.85f),
 /** The look the user picks. System follows the phone: OLED in dark mode, Light in light mode. */
 enum class ThemeMode(val label: String) { Oled("OLED"), Dark("Dark"), Light("Light"), System("System") }
 
-/** The defaults of the app. A list of choices shows the default first, with "(default)". */
+/** The defaults of the app. */
 object Defaults {
     val theme = ThemeMode.Oled
     val chatText = ChatText.Compact
@@ -138,11 +138,13 @@ object Defaults {
     val effortStyle = EffortStyle.Ring
     val uiScale = UiScale.Normal
     const val SHELL = "fish"
-    val termFont = TermFont.CascadiaMono
+    const val CHAT_SPEED = 1.4f
+    /** 1.0 is the speed of 3.10 and older. */
+    val chatSpeeds = 0.8f..2.5f
 }
 
-/** The label of a choice in a list: the default gets "(default)". */
-fun choiceLabel(label: String, isDefault: Boolean) = if (isDefault) "$label (default)" else label
+/** The order of a picker: the default is the first from the left, the others keep their order. */
+fun <T> List<T>.defaultFirst(default: T) = sortedBy { it != default }
 
 /** The cat orange (art/icons.py PALETTE): the accent of the Material scheme under the Glass palette. */
 const val DEFAULT_ACCENT = 0xFFC88814.toInt()
@@ -172,6 +174,12 @@ object AppTheme {
         private set
     var motion by mutableStateOf(MotionLevel.Full)
         private set
+    /** The list of changed files under a turn. */
+    var diffSummary by mutableStateOf(true)
+        private set
+    /** How fast the chat text comes in. */
+    var chatSpeed by mutableStateOf(Defaults.CHAT_SPEED)
+        private set
     val bottomBar = mutableStateOf(false)
     private var prefs: SharedPreferences? = null
 
@@ -179,6 +187,9 @@ object AppTheme {
         if (prefs != null) return
         val p = context.getSharedPreferences("mtty", Context.MODE_PRIVATE)
         prefs = p
+        // The terminal fonts that 3.10 and older downloaded, and the pick.
+        java.io.File(context.filesDir, "fonts").deleteRecursively()
+        if (p.contains("term.font")) p.edit().remove("term.font").apply()
         mode = ThemeMode.entries.firstOrNull { it.name == p.getString(MODE, null) } ?: Defaults.theme
         chatText = ChatText.entries.firstOrNull { it.name == p.getString(CHAT_TEXT, null) } ?: Defaults.chatText
         toolSteps = ToolSteps.entries.firstOrNull { it.name == p.getString(TOOL_STEPS, null) } ?: Defaults.toolSteps
@@ -193,6 +204,8 @@ object AppTheme {
         softBlack = p.getBoolean(SOFT_BLACK, false)
         // calm_motion: the switch of 3.9.0 and older.
         motion = MotionLevel.entries.firstOrNull { it.name == p.getString(MOTION, null) } ?: if (p.getBoolean("calm_motion", false)) MotionLevel.Off else MotionLevel.Full
+        diffSummary = p.getBoolean(DIFF_SUMMARY, true)
+        chatSpeed = p.getFloat(CHAT_SPEED, Defaults.CHAT_SPEED).coerceIn(Defaults.chatSpeeds)
     }
 
     fun pickMode(m: ThemeMode) { mode = m; prefs?.edit()?.putString(MODE, m.name)?.apply() }
@@ -205,13 +218,15 @@ object AppTheme {
     fun pickSoftBlack(on: Boolean) { softBlack = on; prefs?.edit()?.putBoolean(SOFT_BLACK, on)?.apply() }
     fun pickMotion(m: MotionLevel) { motion = m; prefs?.edit()?.putString(MOTION, m.name)?.apply() }
 
-    /** Sets the starting values of the level: the tool steps and their words, the thinking and the effort in the model pill. */
+    fun pickDiffSummary(on: Boolean) { diffSummary = on; prefs?.edit()?.putBoolean(DIFF_SUMMARY, on)?.apply() }
+    fun pickChatSpeed(v: Float) { chatSpeed = v.coerceIn(Defaults.chatSpeeds); prefs?.edit()?.putFloat(CHAT_SPEED, chatSpeed)?.apply() }
+
+    /** Sets the starting values of the level: the tool steps and their words, and the thinking. */
     fun pickDetail(d: DetailLevel) {
         detail = d
         prefs?.edit()?.putString(DETAIL, d.name)?.putBoolean(COLLAPSE_THINKING, d == DetailLevel.Simple)?.apply()
         pickToolSteps(if (d == DetailLevel.Simple) ToolSteps.Compact else ToolSteps.Full)
         pickStepWords(if (d == DetailLevel.Simple) StepWords.Plain else StepWords.Tools)
-        pickEffortStyle(if (d == DetailLevel.Simple) EffortStyle.Hidden else EffortStyle.Ring)
     }
 
     private const val ACCENT = "theme.accent"
@@ -220,6 +235,8 @@ object AppTheme {
     private const val DETAIL = "detail"
     private const val SOFT_BLACK = "theme.softBlack"
     private const val MOTION = "motion"
+    private const val DIFF_SUMMARY = "chat.diffSummary"
+    private const val CHAT_SPEED = "chat.speed"
     private const val MODE = "theme.mode"
     private const val CHAT_TEXT = "chat.text"
     private const val TOOL_STEPS = "chat.toolSteps"
@@ -323,7 +340,7 @@ internal fun schemeFor(style: Style, accentArgb: Int): ColorScheme {
 @Composable
 fun MeowTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
-    remember { AppTheme.load(context); Fonts.load(context) }
+    remember { AppTheme.load(context) }
     val systemDark = isSystemInDarkTheme()
     val black = if (AppTheme.softBlack) Style.Soft else Style.Oled
     val style = when (AppTheme.mode) {

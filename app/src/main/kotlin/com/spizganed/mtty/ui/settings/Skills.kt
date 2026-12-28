@@ -12,6 +12,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,14 +61,19 @@ internal fun SkillsPage(mttyd: Mttyd, harness: String, onSkill: (SkillInfo) -> U
 
 /**
  * One skill: who starts it (a choice of two where the agent reads the switch), when it changed, and its SKILL.md as a
- * document. Edit opens the file in the file viewer.
+ * document. Edit opens the file in the file viewer. Remove deletes its folder; [onRemoved] runs when the skill left the list.
  */
 @Composable
-internal fun SkillPage(mttyd: Mttyd, harness: String, path: String) {
+internal fun SkillPage(mttyd: Mttyd, harness: String, path: String, onRemoved: () -> Unit) {
     LaunchedEffect(harness) { mttyd.send("skills", "harness" to harness) }
     val all by mttyd.skills.collectAsState()
     val s = all?.takeIf { it.harness == harness }
-    val k = s?.list?.firstOrNull { it.path == path } ?: run { if (s == null) UiSkeletonRows() else UiNote("This skill is gone."); return }
+    var asking by remember(path) { mutableStateOf(false) }
+    var removed by remember(path) { mutableStateOf(false) }
+    val k = s?.list?.firstOrNull { it.path == path } ?: run {
+        if (s == null) UiSkeletonRows() else if (removed) LaunchedEffect(Unit) { onRemoved() } else UiNote("This skill is gone.")
+        return
+    }
     LaunchedEffect(path, k.modified) { mttyd.send("skill-text", "path" to path) }
     val text by mttyd.skillText.collectAsState()
     if (k.description.isNotBlank()) UiNote(k.description)
@@ -75,7 +86,15 @@ internal fun SkillPage(mttyd: Mttyd, harness: String, path: String) {
     } else UiNote("Type /${k.name} to start it yourself. Changed ${ago(k.modified)}.")
     UiGroup {
         row { UiActionRow("Edit file", icon = UiIcons.Pen) { mttyd.events.tryEmit(Event.Opened(path, false)) } }
+        row { UiActionRow("Remove", icon = Icons.Rounded.Delete, destructive = true) { asking = true } }
     }
+    if (asking) AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text("Remove ${k.name}?") },
+        text = { Text("Its folder is deleted." + if ("/.agents/skills/" in path) " Several agents read ~/.agents/skills: all of them lose it." else "") },
+        confirmButton = { UiAlertButton("Remove", destructive = true) { mttyd.send("skill-remove", "harness" to harness, "path" to path); removed = true; asking = false } },
+        dismissButton = { UiAlertButton("Cancel") { asking = false } },
+    )
     val body = text?.takeIf { it.first == path }
     androidx.compose.animation.Crossfade(body, animationSpec = UiMotion.fade(), label = "skillBody") { b ->
         when {

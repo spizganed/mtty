@@ -409,6 +409,22 @@ func readChatHead(f chatFile) (historyEntry, bool) {
 	return e, true
 }
 
+// hideVoice removes the line that mtty puts before a message for voice mode: the note to the agent of the first spoken one,
+// and the marks of a later change.
+func hideVoice(text string) string {
+	for _, mark := range []string{"[voice mode-on]\n", "[voice mode-off]\n"} {
+		if rest, ok := strings.CutPrefix(text, mark); ok {
+			return rest
+		}
+	}
+	if strings.HasPrefix(text, "[Voice mode: ") {
+		if note, rest, ok := strings.Cut(text, "]\n"); ok && !strings.Contains(note, "\n") {
+			return rest
+		}
+	}
+	return text
+}
+
 func firstUserText(kind string, v, payload map[string]any) string {
 	msg, _ := v["message"].(map[string]any)
 	switch kind {
@@ -416,14 +432,7 @@ func firstUserText(kind string, v, payload map[string]any) string {
 		if v["type"] != "user" || isTruthy(v["isSidechain"]) || isTruthy(v["isMeta"]) {
 			return ""
 		}
-		text := cleanSearchText(joinContentText(msg["content"]))
-		// A message of voice mode starts with a note to the agent on one line.
-		if rest, ok := strings.CutPrefix(text, "[Voice mode: "); ok {
-			if _, words, ok := strings.Cut(rest, "]\n"); ok {
-				text = words
-			}
-		}
-		return cleanClaudeUserText(text)
+		return cleanClaudeUserText(hideVoice(cleanSearchText(joinContentText(msg["content"]))))
 	case kindCodex:
 		if v["type"] != "response_item" || payload["type"] != "message" || payload["role"] != "user" {
 			return ""
@@ -440,10 +449,10 @@ func firstUserText(kind string, v, payload map[string]any) string {
 		if reCodexHidden.MatchString(text) {
 			return ""
 		}
-		return text
+		return hideVoice(text)
 	case kindPi:
 		if v["type"] == "message" && msg["role"] == "user" {
-			return joinContentText(msg["content"])
+			return hideVoice(joinContentText(msg["content"]))
 		}
 	}
 	return ""
@@ -518,7 +527,7 @@ func (h *Hub) hermesChats() []historyEntry {
 		if rows.Scan(&id, &cwd, &title, &at, &first) != nil {
 			continue
 		}
-		if t := oneLine(cmp.Or(title.String, first.String), 120); t != "" {
+		if t := oneLine(hideVoice(cmp.Or(title.String, first.String)), 120); t != "" {
 			out = append(out, historyEntry{id: id, harness: "hermes", cwd: cwd, title: t, modified: at.Float64 * 1000})
 		}
 	}
@@ -548,7 +557,7 @@ func (h *Hub) scanOpenCodeHistory() []historyEntry {
 		if rows.Scan(&id, &dir, &title, &up, &cr) != nil || !reOCSessionID.MatchString(id) || dir.String == "" || title.String == "" {
 			continue
 		}
-		out = append(out, historyEntry{id: id, harness: "opencode", cwd: dir.String, title: oneLine(title.String, 120), modified: cmp.Or(up.Float64, cr.Float64)})
+		out = append(out, historyEntry{id: id, harness: "opencode", cwd: dir.String, title: oneLine(hideVoice(title.String), 120), modified: cmp.Or(up.Float64, cr.Float64)})
 	}
 	return out
 }
@@ -707,8 +716,11 @@ func (h *Hub) searchHermes(q string, add func(historyEntry, string, int)) {
 		var id string
 		var cwd, title, content sql.NullString
 		var at sql.NullFloat64
-		if rows.Scan(&id, &cwd, &title, &at, &content) == nil {
-			add(historyEntry{id: id, harness: "hermes", cwd: cwd.String, title: title.String, modified: at.Float64 * 1000}, makeSnippet(content.String, q, 90), 1)
+		if rows.Scan(&id, &cwd, &title, &at, &content) != nil {
+			continue
+		}
+		if snip := makeSnippet(hideVoice(content.String), q, 90); snip != "" {
+			add(historyEntry{id: id, harness: "hermes", cwd: cwd.String, title: hideVoice(title.String), modified: at.Float64 * 1000}, snip, 1)
 		}
 	}
 }
@@ -744,13 +756,13 @@ func (h *Hub) searchOpenCode(q string, add func(historyEntry, string, int)) {
 				var v map[string]any
 				_ = json.Unmarshal([]byte(data.String), &v)
 				text, _ := v["text"].(string)
-				if snip = makeSnippet(cmp.Or(text, joinContentText(v["content"])), q, 90); snip == "" {
+				if snip = makeSnippet(hideVoice(cmp.Or(text, joinContentText(v["content"]))), q, 90); snip == "" {
 					continue
 				}
 			}
 			seen[id] = true
 			n++
-			add(historyEntry{id: id, harness: "opencode", cwd: dir.String, title: title.String, modified: at.Float64}, snip, 1)
+			add(historyEntry{id: id, harness: "opencode", cwd: dir.String, title: hideVoice(title.String), modified: at.Float64}, snip, 1)
 		}
 		rows.Close()
 	}
@@ -1083,7 +1095,7 @@ func (h *Hub) agyChats() (out []historyEntry) {
 		if rows.Scan(&id, &title, &preview, &uris, &at) != nil || !ceToolIDRe.MatchString(id) || pathExists(h.transcriptPath("antigravity", "", id)) {
 			continue
 		}
-		e := historyEntry{id: id, harness: "antigravity", cwd: agyFolder(uris.String), title: oneLine(cmp.Or(title.String, preview.String), 120)}
+		e := historyEntry{id: id, harness: "antigravity", cwd: agyFolder(uris.String), title: oneLine(hideVoice(cmp.Or(title.String, preview.String)), 120)}
 		if e.title == "" || e.cwd == "" {
 			continue
 		}

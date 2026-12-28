@@ -11,7 +11,6 @@ import com.spizganed.mtty.platform.*
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.RoundedCorner
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.selection.selectable
@@ -20,17 +19,15 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MotionPhotosOn
 import androidx.compose.material.icons.rounded.Psychology
 
-import androidx.compose.material.icons.rounded.ExpandLess
-
 import androidx.compose.material.icons.rounded.EmojiEmotions
 
 import androidx.compose.material.icons.rounded.Reorder
 
-import androidx.compose.material.icons.rounded.FontDownload
-
 import androidx.compose.material.icons.rounded.FormatSize
 
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Difference
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.CallToAction
 
 import androidx.compose.material.icons.rounded.Contrast
@@ -39,7 +36,6 @@ import androidx.compose.material.icons.rounded.DataUsage
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,13 +52,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -84,82 +78,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
-
-/** The sample line that each font row shows in its own font, when the font is here. */
-private const val FONT_SAMPLE = "~/projects \u276F git status  0O 1lI {}"
-
-/**
- * The fonts of the terminal. A row shows its name and a sample in the font. A tap on a font that is not here
- * downloads it first; the font becomes the terminal font when the download ends.
- */
-@Composable
-internal fun TermFontList() {
-    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var failed by remember { mutableStateOf<String?>(null) }
-    var version by remember { mutableStateOf(0) } // changes after a download, so the rows read the files again
-    var all by remember { mutableStateOf(false) } // the list shows the font in use; a button shows the others
-    val p = uiPaletteOf()
-    Column(Modifier.animateContentSize(UiMotion.settle())) {
-        TermFont.entries.forEach { f ->
-          // A font that is not in use comes and goes with the button below.
-          UiReveal(all || Fonts.picked == f) {
-            val here = remember(f, version) { Fonts.has(context, f) }
-            val busy = Fonts.loading[f] == true
-            val family = remember(f, here) {
-                if (!here) null else Fonts.faces(context, f)?.let { androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Typeface(it.regular)) }
-            }
-            val picked = Fonts.picked == f
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = UiTokens.rowHeight).clip(Corners.medium).clickable(enabled = !busy) {
-                    if (here) { Fonts.pick(context, f); return@clickable }
-                    failed = null
-                    Fonts.loading[f] = true
-                    scope.launch {
-                        // Leaving the page cancels this: the row must not stay loading.
-                        try {
-                            val error = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                runCatching { Fonts.download(context, f) }.exceptionOrNull()
-                            }
-                            version++
-                            if (error == null) Fonts.pick(context, f) else failed = "${f.label}: ${error.message ?: "download failed"}"
-                        } finally {
-                            Fonts.loading.remove(f)
-                        }
-                    }
-                }.padding(horizontal = Space.sm, vertical = Space.xs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(choiceLabel(f.label, f == Defaults.termFont), style = UiTokens.body, color = p.label)
-                    Text(
-                        if (family != null) FONT_SAMPLE else "Tap to download",
-                        style = UiTokens.footnote, color = p.secondary,
-                        fontFamily = family ?: androidx.compose.ui.text.font.FontFamily.Monospace, maxLines = 1,
-                    )
-                }
-                androidx.compose.animation.Crossfade(if (busy) 1 else if (picked) 2 else 0, animationSpec = UiMotion.fade(), label = "fontState") { st ->
-                    when (st) {
-                        1 -> UiSpinner()
-                        2 -> Icon(Icons.Rounded.Check, "In use", tint = uiPaletteOf().accent)
-                        else -> Spacer(Modifier.size(20.dp))
-                    }
-                }
-            }
-          }
-        }
-        val failedText = rememberKept(failed)
-        UiReveal(failed != null) { UiNote(failedText, error = true) }
-        UiActionRow(if (all) "Show Less" else "Change Font", icon = if (all) Icons.Rounded.ExpandLess else Icons.Rounded.FontDownload) { all = !all }
-        UiReveal(all) {
-            Text(
-                "70 to 700 KB each.",
-                Modifier.padding(top = Space.sm), style = UiTokens.footnote, color = p.secondary,
-            )
-        }
-    }
-}
 
 /**
  * Settings, Look. A real chat with made-up messages ([LookPreview]) stays in place, and the settings scroll beside it: under it, or next to it
@@ -220,10 +138,13 @@ private fun LookRows() {
             }
         }
         row {
-            UiChoiceRow("Effort style", Icons.Rounded.DataUsage, EffortStyle.entries.map { it.label }, AppTheme.effortStyle.label) { l ->
+            UiChoiceRow("Effort style", Icons.Rounded.DataUsage, EffortStyle.entries.defaultFirst(Defaults.effortStyle).map { it.label }, AppTheme.effortStyle.label) { l ->
                 EffortStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickEffortStyle)
             }
         }
+        row { UiToggleRow("Changed files", null, AppTheme.diffSummary, icon = Icons.Rounded.Difference, onChange = AppTheme::pickDiffSummary) }
+        // Temporary: the slider stays until the user settles on a speed, then the value becomes fixed.
+        row { ChatSpeedRow() }
     }
     UiGroup {
         row {
@@ -245,6 +166,26 @@ private fun LookRows() {
         row { way(SwitchWays.HOLD, "Hold menu button", "Slide to switch chats.", Icons.Rounded.TouchApp) }
         row { way(SwitchWays.TITLE, "Swipe title", icon = Icons.Rounded.Swipe) }
         row { way(SwitchWays.STRIP, "Chat strip", "Above the message box.", UiIcons.Chats) }
+    }
+}
+
+/** Temporary (see the row that calls it): how fast the chat text comes in, in steps of 0.1. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatSpeedRow() {
+    val p = uiPaletteOf()
+    val range = Defaults.chatSpeeds
+    Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
+        Row(Modifier.heightIn(min = UiTokens.rowHeight - UiTokens.rowPad * 2), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Speed, null, Modifier.size(UiTokens.rowIcon), tint = p.secondary)
+            Spacer(Modifier.width(UiTokens.gap))
+            Text("Chat speed", Modifier.weight(1f), style = UiTokens.body, color = p.label)
+            Text(String.format(java.util.Locale.US, "%.1fx", AppTheme.chatSpeed), style = UiTokens.subhead, color = p.secondary)
+        }
+        androidx.compose.material3.Slider(
+            AppTheme.chatSpeed, { AppTheme.pickChatSpeed(kotlin.math.round(it * 10) / 10) }, Modifier.fillMaxWidth().semantics { contentDescription = "Chat speed" }, valueRange = range,
+            colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = p.accent, activeTrackColor = p.accent, inactiveTrackColor = p.control),
+        )
     }
 }
 

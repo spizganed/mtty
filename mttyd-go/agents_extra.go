@@ -318,7 +318,7 @@ func (h *Hub) handleBridgesAgentsMsg(c *Client, t string, m Msg) bool {
 		if level == "" {
 			level = strings.TrimSpace(m.Str("effort"))
 		}
-		if !validEffort[level] {
+		if !validEffort[level] && !slices.Contains(ocVariants, level) {
 			c.SendError("unknown effort: " + level)
 			return true
 		}

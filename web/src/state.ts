@@ -240,7 +240,9 @@ const stale = (rows: Row[], at: number) => rows.slice(at + 1).some(r => (r.kind 
 
 const NOTICE_LOOKBACK = 6
 const VOICE_NOTE = "[Voice mode: "
+const VOICE_TAGS = ["[voice mode-on]\n", "[voice mode-off]\n"]
 const withoutVoiceNote = (text: string) => {
+  for (const tag of VOICE_TAGS) if (text.startsWith(tag)) return text.slice(tag.length)
   if (!text.startsWith(VOICE_NOTE)) return text
   const end = text.indexOf("]\n")
   return end >= 0 ? text.slice(end + 2) : text

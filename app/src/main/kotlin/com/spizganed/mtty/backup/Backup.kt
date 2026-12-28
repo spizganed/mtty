@@ -28,7 +28,7 @@ import javax.crypto.spec.SecretKeySpec
 
 /**
  * Backup and restore of everything in the app, in one file: each Linux system (programs, projects, agent chats,
- * logins, keys), the fonts and the app settings. A fresh install restores it and needs no download.
+ * logins, keys), and the app settings. A fresh install restores it and needs no download.
  * The file holds the logins, so the user picks: encrypted with a passphrase, or plain (anyone with the file can read it).
  *
  * Encrypted file: MAGIC, salt, PBKDF2 iterations, then chunks of AES-256-GCM. Inside: gzip of a tar.

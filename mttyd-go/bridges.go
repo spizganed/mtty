@@ -150,7 +150,11 @@ var piLevels = map[string]bool{
 }
 
 var (
-	reLoginErr = regexp.MustCompile(`(?i)no api key|api key (is )?(missing|not (set|found)|required)|not (logged|signed) in|please (log|sign).?in|(log|sign).?in (is )?required|unauthori[sz]ed|\b401\b|no credentials|invalid (api )?key|authenticat`)
+	// These say it for sure. reLoginMaybe does too, but not in a line about the network, a certificate or a proxy.
+	reLoginSure  = regexp.MustCompile(`(?i)not (logged|signed) in|no api key|\b401\W{0,3}unauthori[sz]ed|\b(http|status|code|error)\W{0,4}(code\W{0,3})?401\b`)
+	reLoginMaybe = regexp.MustCompile(`(?i)api key (is )?(missing|not (set|found)|required)|please (log|sign).?in|(log|sign).?in (is )?required|unauthori[sz]ed|\b401\b|no credentials|invalid (api )?key|` +
+		`not authenticated|unauthenticated|authentication[ _](is )?(required|failed|failure|error|expired)|invalid authentication|(failed|unable|need|have|must) to (re-?)?authenticate|(not|cannot|please|re-?) ?(re-?)?authenticate\b`)
+	reNetErr   = regexp.MustCompile(`(?i)certificate|x509|\b(tls|ssl)\b|handshake|proxy|time[d ]*.?out|deadline exceeded|ETIMEDOUT|ECONN|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|EAI_AGAIN|network|no such host|resolve host|connection (refused|reset|closed|error)|fetch failed|socket hang up|offline|\b\d+ ?ms\b`)
 	reSlashCmd = regexp.MustCompile(`^/([A-Za-z0-9_][A-Za-z0-9_:-]*)(?:\s+(?s:(.*)))?$`)
 	reAuthErr  = regexp.MustCompile(`(?i)auth|sign.?in|log.?in|api key`)
 	reSGR      = regexp.MustCompile(`\x1b\[[0-9;]*m`)
@@ -177,8 +181,18 @@ func acpSignInText(kind string) string {
 	return "The agent is not signed in. Tap Sign In."
 }
 
+// signedOut: the text of an error says that the login is missing or refused.
+func signedOut(text string) bool {
+	for line := range strings.Lines(text) {
+		if reLoginSure.MatchString(line) || reLoginMaybe.MatchString(line) && !reNetErr.MatchString(line) {
+			return true
+		}
+	}
+	return false
+}
+
 func signInError(text, who string) string {
-	if reLoginErr.MatchString(text) {
+	if signedOut(text) {
 		return who + " is not signed in. Tap Sign In.\n" + text
 	}
 	return text
@@ -3407,7 +3421,7 @@ func (b *acpBridge) busyNow() bool {
 
 // acpStartError: the Sign In button of the app shows under the text about a missing login.
 func acpStartError(p acpPreset, r bridgeRPCResult, tail string) string {
-	if r.code == acpAuthRequired || reLoginErr.MatchString(r.err+"\n"+tail) {
+	if r.code == acpAuthRequired || signedOut(r.err+"\n"+tail) {
 		return strings.TrimSpace(acpSignInText(p.Key) + "\n" + r.err + "\n" + tail)
 	}
 	msg := p.Name + " did not start: " + r.err

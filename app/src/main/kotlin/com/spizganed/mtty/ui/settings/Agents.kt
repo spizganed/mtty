@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun AgentsPanel(mttyd: Mttyd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
     val system by mttyd.agentSetup.system.collectAsState()
-    LaunchedEffect(Unit) { mttyd.agentSetup.refreshSystem() }
+    LaunchedEffect(Unit) { mttyd.agentSetup.refreshSystem(); mttyd.agentSetup.refreshAgents() }
     var removing by remember { mutableStateOf<Agent?>(null) }
     UiAgents(mttyd, agents, system, onOpen, onRemove = { removing = it })
     removing?.let { a ->
@@ -166,7 +166,7 @@ private fun UiAgents(mttyd: Mttyd, agents: List<Agent>, system: SystemUpdate, on
     system.error?.let { UiNote(it, error = true) }
     UiReveal(system.log.isNotEmpty() && (system.running || showLog || system.error != null)) { LogBox(system.log, Modifier.padding(bottom = UiTokens.margin)) }
     val (full, extra) = agents.partition { it.id in FULL_AGENTS }
-    AgentGroup(mttyd, null, full, onOpen, onRemove)
+    AgentGroup(mttyd, "Fully tested", full, onOpen, onRemove)
     if (extra.isNotEmpty()) AgentGroup(mttyd, "Not fully tested", extra, onOpen, onRemove)
 }
 
@@ -175,13 +175,13 @@ internal val FULL_AGENTS = setOf("claude", "codex", "opencode", "antigravity", "
 
 /** One group of agents, each with its state and its action. */
 @Composable
-private fun AgentGroup(mttyd: Mttyd, header: String?, agents: List<Agent>, onOpen: (Agent) -> Unit, onRemove: (Agent) -> Unit) {
+private fun AgentGroup(mttyd: Mttyd, header: String, agents: List<Agent>, onOpen: (Agent) -> Unit, onRemove: (Agent) -> Unit) {
     UiGroup(header = header) {
         agents.forEach { a ->
             row {
                 Column {
                     UiRow(
-                        a.name, detail = if (a.installed) null else a.about.substringBefore(". ").trimEnd('.'), detailLines = 1, copy = false,
+                        a.name, detail = when { !a.installed -> a.about.substringBefore(". ").trimEnd('.'); a.signedIn == false -> "Not signed in"; else -> null }, detailLines = 1, copy = false,
                         leading = brandOfHarness(a.id)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, uiPaletteOf().label, 24.dp) } },
                         chevron = a.installed && a.busy == null,
                         onLongClick = if (a.installed && a.busy == null) ({ onRemove(a) }) else null,
@@ -219,7 +219,8 @@ private fun UiAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version: St
         UiGroup {
             if (onAccounts != null) row { UiRow("Accounts and keys", icon = Icons.Rounded.Key, chevron = true, onClick = onAccounts) }
             else row {
-                UiActionRow(
+                if (a.signedIn == true) UiRow("Signed in", icon = Icons.Rounded.Check, copy = false, onClick = { signing = true })
+                else UiActionRow(
                     when { a.key == null -> "Sign In"; a.hasKey -> "Change Key"; else -> "Add API Key" },
                     icon = if (a.key != null) Icons.Rounded.Key else Icons.AutoMirrored.Rounded.Login,
                 ) { signing = true }

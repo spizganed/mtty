@@ -241,14 +241,14 @@ internal fun newChat(
         mttyd.firstMessage = if (shown.isNotEmpty() || images.isNotEmpty()) Mttyd.FirstMessage(shown, images) else null
         onStart()
     }
+    // Claude models run on the account that the pick names. The Go and OpenRouter sources have their own login.
+    val source = choice.modelSource ?: realHarness(harness, choice.model, models)
+    val real = if (source == "claude") choice.account else source
     fun startChat(at: String?) {
         if (starting != null) return
         Haptic.confirm(view)
         launch.saveLast(if (other) cwd else project, harness, choice.model, choice.effort, choice.modelSource)
         if (harness == "claude") launch.saveAccount(choice.account)
-        // Claude models run on the account that the pick names. The Go and OpenRouter sources have their own login.
-        val source = choice.modelSource ?: realHarness(harness, choice.model, models)
-        val real = if (source == "claude") choice.account else source
         val level = choice.effort?.takeIf { it in effortsFor(real, choice.model, models) }
         start(real, "cwd" to at, "model" to choice.model, "effort" to level)
     }
@@ -504,10 +504,20 @@ internal fun newChat(
     }
     return NewChat(
         folderLabel + branchSuffix, onFolder = { sheet = "folder" }, onModel = { sheet = "model" },
-        box = ChatStart(harness, modelLabel ?: harnessLabel(harness), choice.effort, newChatEfforts(realHarness(harness, choice.model, models), choice.model, models), mode.takeIf { supportsMode }, ready, ::startPicked),
+        box = ChatStart(harness, modelLabel ?: harnessLabel(harness), startEffort(real, choice.model, choice.effort, models), newChatEfforts(real, choice.model, models), mode.takeIf { supportsMode }, ready, ::startPicked),
         body = body, pills = pills, sheets = sheets,
     )
 }
+
+/** The level that a new chat runs at: the [picked] one when the model has it, else the default that mttyd knows. Null: nobody can tell. */
+internal fun startEffort(harness: String, model: String?, picked: String?, models: Map<String, Models>): String? {
+    val levels = newChatEfforts(harness, model, models)
+    return picked?.takeIf { it in levels } ?: agentEffort(harness, model, models)?.takeIf { it in levels }
+}
+
+/** The level of the agent itself, when a chat names none. */
+private fun agentEffort(harness: String, model: String?, models: Map<String, Models>): String? =
+    modelsFor(models, harness)?.let { m -> m.defaultEffort ?: m.list.firstOrNull { it.id == model }?.defaultEffort }
 
 /** The last chat in [pr]: in its folder, its group folder or one of its repos. Null: no chat there yet. */
 internal fun lastChatOf(pr: Project, lastChat: Map<String, Long>): Long? =
@@ -790,7 +800,10 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
             uiTitle(if (isPiHarness(owner)) "Thinking" else if (owner == "opencode" || owner == "codex") "Reasoning" else "Effort"),
             Modifier.padding(start = UiTokens.margin, top = UiTokens.gap, bottom = 8.dp), style = UiTokens.footnote, color = p.secondary,
         )
-        UiSegmented(listOf("Default") + levels, choice.effort ?: "Default", copy = false) { choice.effort = it.takeIf { l -> l != "Default" } }
+        // "Default" only when nobody can tell which level that is.
+        val real = if (owner == "claude") choice.account else owner
+        val own = startEffort(real, model, null, models)
+        UiSegmented(if (own == null) listOf("Default") + levels else levels, startEffort(real, model, choice.effort, models) ?: "Default", copy = false) { choice.effort = it.takeIf { l -> l != "Default" && l != own } }
         Spacer(Modifier.height(UiTokens.margin + UiTokens.gap))
     }
     // No Model header (no model list): the reset stays a row here.

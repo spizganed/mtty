@@ -883,7 +883,8 @@ func (h *Hub) ownTitle(s SessionInfo, id string) string {
 			return t
 		}
 		for _, it := range readChatStart(path) {
-			if text, _ := it["text"].(string); it["kind"] == "user" && !strings.HasPrefix(text, "/") {
+			raw, _ := it["text"].(string)
+			if text := hideVoice(raw); it["kind"] == "user" && !strings.HasPrefix(text, "/") {
 				h.makeTitles([]Msg{{"id": id, "harness": s.Window, "title": plainText(text)}})
 				first, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
 				return cutDots(plainText(first), 80)

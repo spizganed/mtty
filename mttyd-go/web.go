@@ -74,6 +74,7 @@ type WebServer struct {
 	conf     webConf
 	code     *webCode
 	lastErr  string
+	bound    int // the port that ln has
 	srv      *http.Server
 	ln       net.Listener
 	saveMu   sync.Mutex
@@ -123,12 +124,21 @@ func (w *WebServer) confPath() string {
 	return filepath.Join(w.h.configDir, "web.json")
 }
 
-func (w *WebServer) port() int {
-	return (w.h.port + 1) & 0xffff
+// webPorts: a port that is easy to type, for the release app and the Dev app.
+var webPorts = map[int]int{8767: 7777, 18767: 17777}
+
+// ports are the ports to try, the wanted one first.
+func (w *WebServer) ports() []int {
+	next := (w.h.port + 1) & 0xffff
+	if p := webPorts[w.h.port]; p != 0 {
+		return []int{p, next}
+	}
+	return []int{next}
 }
 
+// cookieName keeps the number of the port after h.port, whatever port the page has: a paired PC stays paired.
 func (w *WebServer) cookieName() string {
-	return fmt.Sprintf("mtty_pc_%d", w.port())
+	return fmt.Sprintf("mtty_pc_%d", (w.h.port+1)&0xffff)
 }
 
 func webHash(key string) string {
@@ -292,10 +302,14 @@ func (w *WebServer) view() Msg {
 	if w.lastErr != "" {
 		errVal = w.lastErr
 	}
+	port := w.ports()[0]
+	if w.ln != nil {
+		port = w.bound
+	}
 	out := Msg{
 		"t":     "web",
 		"on":    w.conf.On,
-		"port":  w.port(),
+		"port":  port,
 		"error": errVal,
 		"pcs":   pcs,
 
@@ -332,7 +346,14 @@ func (w *WebServer) startListener() bool {
 		return false
 	}
 	old := w.lastErr
-	ln, err := net.Listen("tcp4", fmt.Sprintf("0.0.0.0:%d", w.port()))
+	var ln net.Listener
+	var err error
+	for _, p := range w.ports() {
+		if ln, err = net.Listen("tcp4", fmt.Sprintf("0.0.0.0:%d", p)); err == nil {
+			w.bound = p
+			break
+		}
+	}
 	if err != nil {
 		w.lastErr = err.Error()
 		return w.lastErr != old
@@ -340,7 +361,7 @@ func (w *WebServer) startListener() bool {
 	srv := newHTTPServer(http.HandlerFunc(w.serve))
 	w.ln, w.srv, w.lastErr = ln, srv, ""
 	go func() { _ = srv.Serve(ln) }()
-	return old != ""
+	return old != "" || w.bound != w.ports()[0]
 }
 
 func (w *WebServer) stopListener() {

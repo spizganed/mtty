@@ -440,7 +440,7 @@ private fun Main(
     // The user asked for the terminal: one choice for the window (SessionWindow), so a tab switch keeps the terminal.
     var terminalWanted by window::terminalWanted
     val models by mttyd.models.collectAsState()
-    // The accent and the font of the terminal: the same effect as in a bubble.
+    // The accent of the terminal: the same effect as in a bubble.
     TermLookEffects(term)
     // The home is the Glass shell: Welcome first, then Chats, Storage and Settings.
     // An old "app_style" pref ("classic") is not read.
@@ -479,7 +479,7 @@ private fun Main(
             confirmButton = { UiAlertButton("Close", main = true) { userland.startProblem.value = null } },
         )
     }
-    // A newer release on GitHub: offered once, at most every 6 hours (AppUpdate). The Dev build does not check.
+    // A newer release on GitHub: offered once, when the app comes to the front, at most every 30 minutes (AppUpdate). The Dev build does not check.
     AppUpdateOnStart()
     // The place in the Settings list: it stays while About or another screen covers Settings.
     val settingsScroll = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.foundation.ScrollState.Saver) { androidx.compose.foundation.ScrollState(0) }
@@ -587,7 +587,7 @@ private fun Main(
             },
             openNew = { start -> onStarted(); start(); screen = Screen.Glass },
             page = { id -> uiChat = null; uiNewChat.value = false; uiTab = uiTabIndex(id); screen = Screen.Glass },
-            // Settings, Advanced, KDE Plasma starts it.
+            // Settings, Advanced, KDE Plasma. It starts there with "Start when opened".
             desktop = {
                 DesktopLaunch.request.value = true
                 showSettings("Desktop")
@@ -617,7 +617,7 @@ private fun Main(
     SideMenuHost(
         rememberSideMenu(), swipe = screen == Screen.Glass || screen == Screen.Main, sessionNav, sessions, current = if (onMain) wanted else uiChat,
         page = if (onMain || uiChat != null || uiNewChat.value) null else GLASS_TABS[uiTab].id,
-        bar = AppTheme.bottomBar.value && !onMain,
+        bar = AppTheme.bottomBar.value,
         onTab = { s -> if (onMain) onTerminalTab(s) else openChat(s.name) },
     ) {
     var terminalEver by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -626,12 +626,17 @@ private fun Main(
     if (!terminalEver) Box(Modifier.fillMaxSize().sessionInsets(false)) { UiTheme(keepAccent = true) { UiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter)) } }
     else androidx.compose.runtime.CompositionLocalProvider(LocalSessionNav provides sessionNav) {
     UiTheme(keepAccent = true) {
-    Column(Modifier.fillMaxSize().then(if (screen != Screen.Main) Modifier.clearAndSetSemantics { } else Modifier).background(MaterialTheme.colorScheme.background).sessionInsets(terminalOnScreen)) {
+    // The bottom bar, as in a chat. The keyboard takes its place, and the terminal gets one new size for both.
+    val bar = AppTheme.bottomBar.value && !keyboardOpen()
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().then(if (screen != Screen.Main) Modifier.clearAndSetSemantics { } else Modifier).background(MaterialTheme.colorScheme.background).sessionInsets(terminalOnScreen).padding(bottom = if (bar) UI_BOTTOM_BAR_HEIGHT else 0.dp)) {
         SessionColumnContent(
             mttyd, term, launch, window, wanted, terminal, snackbar, host,
             onTab = onTerminalTab,
             covered = covered,
         )
+    }
+    if (bar && !covered) UiBottomBar(mttyd, null, sessionNav, onLeave = {}, Modifier.align(Alignment.BottomCenter))
     }
     }
     }

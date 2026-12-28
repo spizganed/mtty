@@ -192,7 +192,7 @@ private fun StepBody(s: SignInStep, p: UiTokens.Palette, onOpen: (SignInStep.Lin
 @Composable
 internal fun AgentSignInSheet(
     mttyd: Mttyd, visible: Boolean, id: String, name: String, keyName: String? = null, title: String = if (keyName != null) "API Key for $name" else "Sign In to $name",
-    target: String? = null, action: String? = null, onDone: () -> Unit = {}, onDismiss: () -> Unit, extra: (@Composable () -> Unit)? = null,
+    target: String? = null, action: String? = null, /** Before the terminal opens, where no [LocalSessionNav] shows it (a bubble). */ onStart: () -> Unit = {}, onDone: () -> Unit = {}, onDismiss: () -> Unit, extra: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val nav = LocalSessionNav.current
@@ -208,7 +208,7 @@ internal fun AgentSignInSheet(
         started = false
         failed = null
         if (nav != null) nav.openNew { mttyd.agentSetup.startLogin(id, target, action) }
-        else mttyd.agentSetup.startLogin(id, target, action)
+        else { onStart(); mttyd.agentSetup.startLogin(id, target, action) }
         started = true
     }
     LaunchedEffect(visible, id, target) { if (visible && keyName == null) start() }
@@ -277,5 +277,6 @@ private fun copyText(context: android.content.Context, text: String) {
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Code", text))
 }
 
-/** True when a failed turn says that the agent is not signed in (the bridges write "<agent> is not signed in. Tap Sign In."). */
-internal fun needsSignIn(text: String) = text.contains("is not signed in", ignoreCase = true)
+/** True when a failed turn says that the agent is not signed in: the words of the bridges, of DeepSeek and of Claude Code. */
+internal fun needsSignIn(text: String) = NO_SIGN_IN.containsMatchIn(text)
+private val NO_SIGN_IN = Regex("is not signed in|not logged in|run /login|has no key|invalid api key|failed to authenticate|authentication_(error|failed)|oauth token (has expired|revoked)", RegexOption.IGNORE_CASE)

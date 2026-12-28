@@ -6,6 +6,28 @@ Beta builds have no section: their notes are the commit subjects (`docs/RELEASES
 
 ## Next
 
+## 3.11.0
+
+New
+- Effort shows only the levels that the model really has. A new chat shows the level it will start with.
+- Agents say if you are signed in. When a chat fails because you are not, every agent has a Sign In button.
+- Skills can be removed.
+- The motion of the chat is faster, with a Chat speed slider in Look. The summary of changed files can be turned off there.
+- The bottom bar shows on terminals too.
+
+Changed
+- The hourglass of a running step is bigger and as bold as the check and the X.
+- Tables with up to 4 columns always fit the screen.
+- KDE Plasma waits for you to press Open. "Start when opened" on its page brings the old way back.
+- Voice mode explains itself to the agent once per chat, not with every message.
+- The terminal uses the monospace font of the phone. The other fonts are gone, and the app is smaller.
+- mtty on your PC has an easier address: http://mtty.local:7777.
+- mtty looks for updates each time you open it, at most every 30 minutes.
+
+Fixed
+- Antigravity and other agents showed Sign In although you were signed in. A network error no longer counts as signed out.
+- Usage loads the new numbers after a reset.
+
 ## 3.10.0
 
 New

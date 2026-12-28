@@ -121,8 +121,7 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
     private var sink: ((ByteArray) -> Unit)? = null
 
     init {
-        // The default font at once, so the first layout measures the cells of the right font. MainActivity sets the pick.
-        Fonts.faces(context, Fonts.picked)?.let { view.setFaces(it.regular, it.bold) } ?: view.setTypeface(Typeface.MONOSPACE)
+        view.setTypeface(Typeface.MONOSPACE)
         view.setTextSize(textSize)
         view.isFocusable = true
         view.isFocusableInTouchMode = true

@@ -103,33 +103,31 @@ fun HourglassMark(size: Dp, modifier: Modifier = Modifier, label: String = "Wait
         val turn = 180f * (1f + 2.4f * back * back * back + 1.4f * back * back)
         val s = this.size.minDimension
         val c = center
-        val stroke = (s * 0.12f).coerceAtLeast(1.6f)
-        val rail = Color(0xFF6E7681)
-        val slope = 0.72f // the half width of the glass at a distance from its neck
-        val deep = s * 0.32f
+        val stroke = (s * 0.13f).coerceAtLeast(1.8f) // as bold as the check and the X
+        val slope = 0.74f // the half width of the glass at a distance from its neck
+        val deep = s * 0.38f
         val level = deep * sqrt(1f - run) // both halves: the area goes with the square of the height
-        fun sandBetween(a: Float, b: Float) {
+        fun fill(a: Float, b: Float, color: Color) {
             sand.rewind()
             sand.moveTo(c.x - a * slope, c.y + a); sand.lineTo(c.x + a * slope, c.y + a)
             sand.lineTo(c.x + b * slope, c.y + b); sand.lineTo(c.x - b * slope, c.y + b)
             sand.close()
-            drawPath(sand, p.accent)
+            drawPath(sand, color)
         }
         rotate(turn) {
-            if (run < 1f) sandBetween(-level, 0f)
-            if (run > 0f) sandBetween(level, deep)
-            val y = s * 0.38f
-            val x = y * slope
-            drawLine(rail, Offset(c.x - x, c.y - y), Offset(c.x + x, c.y + y), strokeWidth = stroke * 0.8f, cap = StrokeCap.Round)
-            drawLine(rail, Offset(c.x + x, c.y - y), Offset(c.x - x, c.y + y), strokeWidth = stroke * 0.8f, cap = StrokeCap.Round)
-            for (side in floatArrayOf(-y, y)) drawLine(rail, Offset(c.x - x, c.y + side), Offset(c.x + x, c.y + side), strokeWidth = stroke, cap = StrokeCap.Round)
-            if (run > 0f && run < 1f) drawLine(p.accent, c, Offset(c.x, c.y + deep - stroke * 0.3f), strokeWidth = stroke * 0.6f, cap = StrokeCap.Round)
+            // No thin lines: the glass is a quiet shape in the accent, the sand and the two ends are solid.
+            for (half in floatArrayOf(-deep, deep)) fill(half, 0f, p.accent.copy(alpha = GLASS))
+            if (run < 1f) fill(-level, 0f, p.label)
+            if (run > 0f) fill(level, deep, p.label)
+            if (run > 0f && run < 1f) drawLine(p.label, c, Offset(c.x, c.y + deep), strokeWidth = stroke * 0.5f, cap = StrokeCap.Round)
+            for (end in floatArrayOf(-deep, deep)) drawLine(p.accent, Offset(c.x - deep * slope, c.y + end), Offset(c.x + deep * slope, c.y + end), strokeWidth = stroke, cap = StrokeCap.Round)
         }
     }
 }
 
 /** The part of the loop of [HourglassMark] in which the sand runs. In the rest the glass turns. */
 private const val HOURGLASS_RUN = 0.74f
+private const val GLASS = 0.3f
 
 /** Animated green checkmark that draws itself left -> corner -> right once when [animate] is true. */
 @Composable

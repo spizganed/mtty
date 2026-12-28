@@ -45,7 +45,6 @@ add("mtty-xvfb (spizganed)", open(f"{ROOT}/packages/xvfb/LICENSE").read())
 add("SolidJS (Ryan Carniato)", open(f"{ROOT}/web/node_modules/solid-js/LICENSE").read())
 add("xterm.js", open(f"{ROOT}/web/node_modules/@xterm/xterm/LICENSE").read())
 add("Marked (Christopher Jeffrey, MarkedJS)", open(f"{ROOT}/web/node_modules/marked/LICENSE").read())
-add("Cascadia Mono (Microsoft)", open(f"{ROOT}/app/src/main/assets/fonts/CascadiaMono-OFL.txt").read())
 add("Unicode Character Database (BoxTable.kt)", get("https://www.unicode.org/license.txt").decode("utf-8-sig"))
 
 # The X server: the archives of its build script, with their pinned hashes.

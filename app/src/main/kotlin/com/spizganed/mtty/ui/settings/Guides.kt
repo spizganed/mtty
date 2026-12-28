@@ -18,12 +18,6 @@ import androidx.compose.runtime.setValue
 
 /** What an agent is told to set a thing up together with the user. */
 private val SETUP_PROMPTS = mapOf(
-    "Always-on ADB" to
-        "Set up always-on ADB for the phone that runs this app. Install the Android platform tools in this Linux system if they are missing. " +
-            "I have Developer options, Wireless debugging, Pair device with pairing code open. Ask me for the pairing address, port and code, then run adb pair. " +
-            "Then ask me for the address and port on the main Wireless debugging screen (it differs from the pairing port) and run adb connect. " +
-            "Then run adb tcpip 5555, run adb connect localhost:5555 and check adb devices. Never guess an address or a code. " +
-            "At the end, tell me in two lines that it works on any network and that only a restart of the phone stops it.",
     "Tailscale" to
         "Check that Tailscale works between this Linux system and my other device. Ask me for the Tailscale address (100.x.x.x) of the other device, " +
             "then test the link with ping and with a TCP connection to port 22. If it fails, list the likely causes one by one: " +
