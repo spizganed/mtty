@@ -31,6 +31,13 @@ New
 - mtty Remote (was: mtty on your PC) has a short address, https://mtty.local:7777, and one with no port when Tailscale runs. It is encrypted now, also on your Wi-Fi: the browser warns once, because mtty makes its own certificate. Paired a PC on a Wi-Fi that you do not trust? Remove it and pair it again. It shows your usage.
 - mtty Remote follows the app: the message box is at the bottom, with the same words and the effort ring. On a touch screen the keyboard stays down until you tap, and lists stay open when it hides.
 - Skills can be removed. The setup guide shows voice mode, mtty Remote and the look, and which permissions are needed.
+- MCP & Skills (Settings, Agents): add a server or a skill once and pick which agents get it. What your agents have already is there.
+- Type @ and a part of a name in the message box to pick a file of the project.
+- Under "3 files changed" a tap opens a file, and each has a share button.
+- A command step has Run Again in its menu. One that hangs gets a Skip button: the agent goes on without it.
+- mtty Remote pairs with a QR code.
+- Your own providers can speak the Anthropic format, and Groq, OpenRouter, Mistral, DeepSeek, Ollama and LM Studio fill in their address.
+- An agent that works for another agent starts no subagents of its own. Settings, Agent tools, Subagents in Delegates allows it.
 
 Changed
 - Each open chat always says its state in one colored word: Needs you, Working, Done, Failed or Ready.

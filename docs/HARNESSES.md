@@ -24,6 +24,7 @@ The `caps` behind the cells are in `apCapsFor`.
 | Skills page (Settings) | Yes, with "only by /name" | List (`~/.codex/skills`, `~/.agents/skills`), Claude skills by `/name` | List (`~/.config/opencode/skills`), Claude skills by `/name` | List (`~/.config/mtty/omp-agent/skills`, `~/.config/mtty/pi-agent/skills`) | List (`~/.hermes/skills`, in categories) | List (`~/.gemini/config/skills`, `~/.agents/skills`) | No | No |
 | A new chat starts with the last model and effort of the agent | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Remove a skill (`skill-remove`) | Yes | Yes | Yes | Yes | Yes | Yes | No | No |
+| MCP & Skills, one page for all (`mcphub.go`) | Yes | Yes | Yes | Yes | Yes | Yes (programs only) | Yes | Yes (names up to 32 characters) |
 | Sign-in state (`signedIn` of `agents`, `ssToolSignedIn`) | Yes | Yes | Yes | Yes | Unknown | Yes | Yes | Yes |
 | Effort levels for each model | Yes (its catalog) | Yes (`models_cache.json`) | Yes (`opencode api`; before version 2 models.dev) | Yes (Oh My Pi: `omp models`; pi: rpc `get_available_models`) | If its ACP session reports them | Yes (its ACP session) | If its ACP session reports them | If its ACP session reports them |
 | Agent MCP and Settings | Yes (`.claude.json` of each account, `~/.claude/settings.json`) | No | No | No | No | Yes (`agy-mcp.json`, programs only, `~/.gemini`) | No | No |
@@ -47,6 +48,7 @@ The `caps` behind the cells are in `apCapsFor`.
 | Real model and effort on a native subagent | Yes (`helperfacts.go`) | No | Chat only (`helperfacts.go`) | No | No | No | No | No |
 | End card for a native subagent | Yes (its task notice) | No | Chat only (`acp_opencode.go`) | No | No | No | No | No |
 | Cross-harness delegates | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | Yes (`cli_extra.go`) | No | No |
+| Subagents of a delegate, off by default (`dlgCommand`) | `--disallowedTools` | `--disable multi_agent`, `multi_agent_v2` | `permission` in `OPENCODE_CONFIG_CONTENT` | pi: `--exclude-tools`; Oh My Pi: `--tools` without `task` | `HERMES_TUI_TOOLSETS`, not when a shared Hermes gateway runs | `PreToolUse` hook in `~/.gemini/config/hooks.json` | No delegates | No delegates |
 | `@Agent` in a message hands work over | Yes (notes) | Yes (notes) | Yes (notes) | Yes (notes) | Yes (notes) | Yes (notes) | Chat only (`delegate` tool) | Chat only (`delegate` tool) |
 | Open a closed chat again | Both modes | Both modes (`codex resume`, ACP) | Both modes (`opencode --session`, ACP) | Both modes (`-c`) | Both modes (`hermes chat -r`, ACP) | Both modes (`agy --conversation`, ACP) | Chat only (ACP) | Chat only (ACP) |
 | Slash hints | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
@@ -56,6 +58,10 @@ The `caps` behind the cells are in `apCapsFor`.
 | Usage limit card and auto-wait | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
 | New Chat from Here (`handoffPrompt`) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
 | Rewind Files (`checkpoints.go`) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
+| Files with `@` in the message box (`project-files`) | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| Open and share the files of a turn (`UiTurnChanges`) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
+| Run Again on a command step (a message to the agent) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only |
+| Skip a command that runs 10 s or more (`skipstep.go`: ends its process when it is certain which one) | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only | Chat only (Grok: its terminal in the bridge) | Chat only |
 | Step limit (own calls; helpers do not count) | Chat only (`tool_use`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) | Chat only (`tool_started`) |
 | Usage history (Usage Stats) | Yes | Yes | Yes | Yes | Yes | Yes | No | No |
 
@@ -63,6 +69,8 @@ Images: see Attachments in `docs/PROTOCOL-CHAT.md`. A done alert comes from the 
 
 ## Notes per agent
 
+- **MCP & Skills**: the files of the agents hold the truth. SSE only in Claude Code, Oh My Pi, Hermes and Cursor. `${NAME}` not in Antigravity; in Codex only as a whole value or a Bearer token. Skills are links for Claude Code, Codex, OpenCode, Hermes and DeepSeek, copies for the others: a later edit does not reach a copy. A skill that an agent reads from the folder of another agent ("Shared folder") cannot be off for it alone. Grok also loads the servers of Claude Code and Cursor by itself.
+- **Own providers** (OpenAI or Anthropic format): OpenCode, pi, Oh My Pi.
 **Hermes** (`hermes`): runs as a plain terminal (`hermes` / `hermes chat -r`) or chat only over ACP (`acpPresets`). Installer: `hermes-agent.nousresearch.com/install.sh` with `--skip-computer-use`. Both modes share `~/.hermes/state.db`. A new chat with no picked model takes the model of the last Hermes chat, unless `~/.hermes/config.yaml` changed after it (`hermesModel` in `resume.go`). A failed turn answers only `admitted_turn_failed`: the bridge shows the text that Hermes streamed last (`failedTurnText`).
 
 **Antigravity** (`agy`): runs as a plain terminal (`agy.sh` / `agy --conversation`) or chat only through the ACP bridge (`mttyd acp-bridge`). Details: `docs/ANTIGRAVITY.md`.
