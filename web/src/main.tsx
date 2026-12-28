@@ -3,7 +3,7 @@ import { Dynamic, render } from "solid-js/web"
 import { Chat } from "./chat"
 import { Drawer } from "./drawer"
 import LookPage from "./look"
-import { connect, current, data, go, link, listed, look, page, pair, send, setLook, setToast, starting, terminal, toast } from "./state"
+import { connect, current, data, go, link, listed, look, page, pair, pairError, send, setLook, setPairError, setToast, starting, terminal, toast } from "./state"
 import { Button, Dialog, Icon, TOUCH, Wave, move, enter } from "./ui"
 import "./gen.css"
 import "./style.css"
@@ -13,11 +13,12 @@ const Terminal = lazy(() => import("./term"))
 const PAGES = { usage: lazy(() => import("./usage")), servers: lazy(() => import("./servers")), look: LookPage }
 
 function Pair() {
-  const [error, setError] = createSignal<string | null>(null)
+  const [error, setError] = createSignal<string | null>(pairError())
   const [busy, setBusy] = createSignal(false)
   let field!: HTMLInputElement
   const check = async () => {
     setError(null)
+    setPairError(null)
     const code = field.value.replace(/\D/g, "")
     if (code.length !== 6 || busy()) return
     setBusy(true)

@@ -46,6 +46,7 @@ export type Link = "checking" | "unpaired" | "connecting" | "open"
 interface Item { id: string; kind: string; [k: string]: any }
 
 const [link, setLink] = createSignal<Link>("checking")
+const [pairError, setPairError] = createSignal<string | null>(null)
 const [current, setCurrent] = createSignal<string | null>(null)
 const PAGES = ["usage", "servers", "look"] as const
 export type PageName = (typeof PAGES)[number]
@@ -78,7 +79,7 @@ const [data, set] = createStore({
   usageHistory: null as History | null,
   services: null as Service[] | null,
 })
-export { page, current, data, found, link, look, setFound, setLook, setToast, starting, toast }
+export { page, current, data, found, link, look, pairError, setFound, setLook, setPairError, setToast, starting, toast }
 
 export const session = () => data.sessions.find(s => s.name === current())
 export const terminal = () => data.terminals.find(s => s.name === current())
@@ -111,7 +112,17 @@ export async function connect(): Promise<void> {
   clearTimeout(retry)
   const me = await fetch("/me").catch(() => null)
   if (mine !== tries) return // a later call has the link
-  if (me?.status === 401) return void setLink("unpaired")
+  if (me?.status === 401) {
+    if (pairCode) {
+      const code = pairCode
+      pairCode = null
+      const err = await pair(code)
+      if (err) { setPairError(err); setLink("unpaired") }
+      return
+    }
+    return void setLink("unpaired")
+  }
+  pairCode = null
   if (!me?.ok) return again()
   if (ws) { ws.onopen = ws.onmessage = ws.onclose = null; ws.close() }
   const s = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`)
@@ -407,10 +418,18 @@ export function show(name: PageName, push = true) {
 }
 export const leave = () => go(under && [...data.sessions, ...data.terminals].some(s => s.name === under) ? under : null)
 const open = (name: string) => go(name)
+function takePairCode(): string | null {
+  const raw = location.hash.slice(1)
+  if (!raw.startsWith("pair=")) return null
+  history.replaceState(null, "", location.pathname + location.search)
+  const m = raw.match(/^pair=([0-9]{6})$/)
+  return m ? m[1] : null
+}
+let pairCode: string | null = takePairCode()
 const fromAddress = () => { try { return decodeURIComponent(location.hash.slice(1)) || null } catch { return null } }
 const pageOf = (address: string | null) => PAGES.find(p => address === `/${p}`)
 addEventListener("popstate", () => { const a = fromAddress(), p = pageOf(a); if (p) show(p, false); else go(a, false) })
-{ const a = fromAddress(), p = pageOf(a); if (p) setPage(p); else setCurrent(a) }
+if (!pairCode) { const a = fromAddress(), p = pageOf(a); if (p) setPage(p); else setCurrent(a) }
 
 document.addEventListener("visibilitychange", () => {
   send("visible", { on: !document.hidden })
