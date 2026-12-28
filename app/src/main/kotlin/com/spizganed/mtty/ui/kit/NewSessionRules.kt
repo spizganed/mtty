@@ -20,7 +20,7 @@ internal fun sourceLabel(harness: String, m: Model) = when (harness) {
     else -> m.group.ifEmpty { harnessLabel(harness) }
 }
 
-/** pi and Oh My Pi: the same bridge, so the same thinking levels and model sheet. */
+/** pi and Oh My Pi: the same bridge, so the same thinking levels and model dialog. */
 internal fun isPiHarness(h: String?) = h == "pi" || h == "pimono"
 
 /** The harness that mttyd starts: the chip names the agent, the model says which source runs it. */
@@ -33,7 +33,7 @@ internal fun realHarness(chip: String, model: String?, models: Map<String, Model
 
 /**
  * The model list of [harness]. Each Claude Code account ("claude_b") has the list of Claude Code: the app asks with the window
- * name, New chat asks for "claude". A bubble had only the first and its sheet showed no effort (user bug, 2026-11-26).
+ * name, New chat asks for "claude". A bubble had only the first and its dialog showed no effort (user bug, 2026-11-26).
  */
 internal fun modelsFor(models: Map<String, Models>, harness: String?): Models? =
     harness?.let { models[it] ?: if (it.startsWith("claude_")) models["claude"] else if (it == "claude") models.entries.firstOrNull { e -> e.key.startsWith("claude_") }?.value else null }
@@ -55,7 +55,7 @@ private fun modelRow(list: List<Model>, id: String): Model? {
 
 /**
  * The levels that New chat lists after its own "Default" choice. OpenCode names its own default level "default" (the
- * session sheet uses it to go back to no variant): New chat leaves it out.
+ * session dialog uses it to go back to no variant): New chat leaves it out.
  */
 internal fun newChatEfforts(harness: String, model: String?, models: Map<String, Models>) = effortsFor(harness, model, models).filter { it != "default" }
 

@@ -37,6 +37,9 @@ Changed
 - Tap the title of a chat for every action: pin, rename, servers, terminal, summarize, account and close. A chevron marks it. The More button is gone.
 - Colors tell things apart: the permission modes, running tasks and the keys of the terminal.
 - Subagents and the hidden screen sit in a bigger dock with a status ring. Drag it to either side and any height.
+- No more sheets from the bottom: usage, model, folder, tasks and sign-in are dialogs in the middle, and long ones (folder browser, Select Text, GitHub repos) have a page.
+- Permissions are only at the shield, also in a new chat.
+- Each agent remembers the last model and effort you used with it. There is no default to set any more.
 - Chat tabs (off by default) are under the title bar, with titles.
 - Running tasks show an icon and color for their kind: shell, monitor or timer.
 - Terminal keys: one even grid, colored by what they do. A double tap locks Ctrl, Alt or Shift. The key editor shows the tray and lets you move a key.
@@ -47,7 +50,7 @@ Changed
 - One look everywhere: steps, chats, cards, code, dialogs, menus and bars all have the line, the corners and the color of the message box.
 - OLED has a switch, Outlines (Settings, Look): on, everything is a thin line on clear black. Off, boxes are dark grey, as the message box was.
 - OpenCode chats show their context right after you open them again, and how much of it came from the cache.
-- The usage sheet has no title, and its edit button is a small pen in the corner.
+- The usage dialog has no title, and its edit button is a small pen in the corner.
 - Usage Stats keeps counting chats that their agent has deleted (Claude Code does so after 30 days), and shows up to a year.
 - mtty deletes no records of chats or subagents by itself any more. Your agents decide how long they keep their chats.
 - Menus line up with their button and the page, and grow out of the button.
@@ -415,7 +418,7 @@ Fixed
 ## 2.2.6
 
 - Navigation & icons: floating glass pill bar with 4 real tabs (Chats, Projects, Servers, Settings) and consistent icons across screens, sheets, and rows.
-- Usage limits & cache: usage-limit pill above the composer with `LimitSheet` (auto-resume, handoff mode, account switching), cache-aware resume prompt when prompt cache is cold, and Antigravity quota detection.
+- Usage limits & cache: usage-limit pill above the composer with `LimitDialog` (auto-resume, handoff mode, account switching), cache-aware resume prompt when prompt cache is cold, and Antigravity quota detection.
 - Background subagents: permission prompts with inline Allow/Deny notifications, monitors pill in chat and subagent views, and `mtty-delegate --bg` notifications across CLI and MCP.
 - Bridges & polish: T3 Code ACP and Claude bridge hardening, plus `"New chat"` title fallback for untitled chats.
 

@@ -1147,7 +1147,7 @@ internal fun CodeBlock(code: String, lang: String, live: Boolean = false, rise: 
 }
 
 /**
- * One bar of the usage sheet. [warm] is set for the prompt cache only. [pace] is the part of the limit window that is over, in
+ * One bar of the usage dialog. [warm] is set for the prompt cache only. [pace] is the part of the limit window that is over, in
  * percent: at an even rate the bar is at this mark. Null when the window length is not known.
  */
 internal data class UsageBar(

@@ -1,7 +1,7 @@
 #!/bin/sh
 # ui-lint: Glass screens use the shared parts. Run it from a git repo. It changes nothing. Exit 1 when it finds a problem.
 # Fails when a Kotlin file outside the shared files uses ModalBottomSheet(, the Material TextButton(, OutlinedTextField, OutlinedButton,
-# DropdownMenu or CircularProgressIndicator, or a literal fontSize =. Use UiSheet, UiButton, UiField, UiDropdownMenu,
+# DropdownMenu or CircularProgressIndicator, or a literal fontSize =. Use UiDialog, UiButton, UiField, UiDropdownMenu,
 # UiSpinner and the UiTokens styles.
 # One shape language (docs/DESIGN.md, "Shape and size"): RoundedCornerShape( stands only in Theme.kt (Corners), and only Modifier.glass (Ui.kt)
 # draws a box: no .background(p.group/sheet/menu) and no .border(... p.edge ...) elsewhere.
@@ -12,7 +12,7 @@ problems=0
 say() { echo "ui-lint: $*"; problems=$((problems + 1)); }
 
 # The shared files define these parts.
-shared="UiKit.kt Ui.kt UiSheet.kt"
+shared="UiKit.kt Ui.kt UiDialog.kt"
 # Left on purpose: Theme.kt holds TextSize; Chat.kt and the previews of Appearance.kt scale the text of replies; Keys.kt and MainActivity.kt draw the key caps.
 fontok="Theme.kt Chat.kt Keys.kt MainActivity.kt Appearance.kt"
 

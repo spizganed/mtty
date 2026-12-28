@@ -90,12 +90,12 @@ internal fun newChat(
     val branchInfo by mttyd.branchInfo.collectAsState()
     val mode by launch.mode.collectAsState()
     val chips = agentChips(mttyd)
-    val choice = remember { AgentChoice(launch.lastHarness ?: "claude", launch.lastAccount ?: "claude", launch.lastModel, launch.lastSource, launch.lastEffort) }
+    val choice = remember { (launch.lastHarness ?: "claude").let { h -> launch.lastPick(h).let { AgentChoice(h, launch.lastAccount ?: "claude", it.model, it.source, it.effort) } } }
     val harness = choice.harness
     // No agent installed (mttyd has answered): no chat can start. A shell starts from New Shell in the menu drawer.
     val noAgent = agents.isNotEmpty() && chips.isEmpty()
     // A pick that is gone (an agent removed, or "shell" from before New Chat lost its Shell row) moves to the first agent.
-    LaunchedEffect(chips) { if (chips.isNotEmpty() && harness !in chips) choice.pickAgent(chips.first(), launch.agentDefault(chips.first())) }
+    LaunchedEffect(chips) { if (chips.isNotEmpty() && harness !in chips) choice.pickAgent(chips.first(), launch.lastPick(chips.first())) }
     LaunchedEffect(claudeAccounts) { if (claudeAccounts.isNotEmpty() && claudeAccounts.none { it.harness == choice.account }) choice.account = "claude" }
 
     // Folder. The last folder stays picked while it exists; a folder outside ~/projects shows as "Other Folder".
@@ -210,7 +210,7 @@ internal fun newChat(
     fun startChat(at: String?) {
         if (starting != null) return
         Haptic.confirm(view)
-        launch.saveLast(if (other) cwd else project, harness, choice.model, choice.effort, choice.modelSource)
+        launch.saveLast(if (other) cwd else project, harness, LastPick(choice.model, choice.modelSource, choice.effort))
         if (harness == "claude") launch.saveAccount(choice.account)
         val level = choice.effort?.takeIf { it in effortsFor(real, choice.model, models) }
         start(real, "cwd" to at, "model" to choice.model, "effort" to level)
@@ -290,15 +290,13 @@ internal fun newChat(
                 }
     }
     val sheets: @Composable () -> Unit = {
-        UiSheet(sheet == "folder", onDismiss = { sheet = null }) { _ ->
+        // A folder of the browser: one of the list is picked there, any other one stands for itself.
+        fun take(path: String) {
+            if (path == "/" || path == "/sdcard" || choices.any { it.path == path }) { project = path; otherPath = null } else otherPath = path
+            sheet = null
+        }
+        UiDialog(sheet == "folder" && !browse, onDismiss = { sheet = null }) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = UiTokens.margin)) {
-            // A folder of the browser: one of the list is picked there, any other one stands for itself.
-            fun take(path: String) {
-                if (path == "/" || path == "/sdcard" || choices.any { it.path == path }) { project = path; otherPath = null } else otherPath = path
-                sheet = null
-            }
-            if (browse) FolderBrowser(cwd, ::take, onSave = { take(it); mttyd.send("workspace-add", "path" to it); mttyd.send("projects") })
-            else {
             // Folder first: where the chat works is the pick that changes most.
             FolderList(
                 projects, lastChat, project, other, allFolders,
@@ -324,14 +322,13 @@ internal fun newChat(
                 }
             }
             }
-            }
         }
-        UiSheet(sheet == "model", onDismiss = { sheet = null }) { _ ->
+        UiCover(sheet == "folder" && browse, "Choose Folder", onDismiss = { browse = false }) {
+            FolderBrowser(cwd, ::take, onSave = { take(it); mttyd.send("workspace-add", "path" to it); mttyd.send("projects") })
+        }
+        UiDialog(sheet == "model", onDismiss = { sheet = null }) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = UiTokens.margin)) {
                 AgentPicker(mttyd, choice, chips, launch)
-                if (harness == "claude" || harness == "antigravity" || harness == "opencode") UiGroup(header = "Permission mode", footer = PERMISSION_HELP[mode]) {
-                    PERMISSION_MODES.filter { harness != "antigravity" || it.first != "auto" }.forEach { (id, label) -> row { PickRow(label, null, mode == id, null, icon = modeIcon(id), hue = modeHue(id)) { launch.setMode(id); if (id == "bypassPermissions") launch.setBypass(true) } } }
-                }
             }
         }
     if (branchOpen && branches != null) {
@@ -403,11 +400,11 @@ internal fun newChat(
             confirm = { UiAlertButton("Done", main = true) { finding = false } }, dismiss = null, wide = true,
         )
     }
-    if (cloning) RepoSheet(mttyd, projects.map { it.name }.toSet()) { cloning = false }
+    if (cloning) RepoPage(mttyd, projects.map { it.name }.toSet()) { cloning = false }
     }
     return NewChat(
         folderTitle(cwd) + branchSuffix, onFolder = { browse = false; sheet = "folder" }, onModel = { sheet = "model" },
-        box = ChatStart(harness, modelLabel ?: harnessLabel(harness), startEffort(real, choice.model, choice.effort, models), newChatEfforts(real, choice.model, models), mode.takeIf { supportsMode }, ready, ::startPicked),
+        box = ChatStart(harness, modelLabel ?: harnessLabel(harness), startEffort(real, choice.model, choice.effort, models), newChatEfforts(real, choice.model, models), mode.takeIf { supportsMode }, ready, ::startPicked) { launch.setMode(it); if (it == "bypassPermissions") launch.setBypass(true) },
         body = body, pills = pills, sheets = sheets,
     )
 }

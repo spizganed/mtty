@@ -344,7 +344,7 @@ fun MenuLine() = Box(Modifier.fillMaxWidth().padding(horizontal = UiTokens.chatM
 
 /**
  * A row that opens in place (Apple: an inline picker in a list). Closed, it shows the [title] and the current [value]; a tap opens
- * its [content] under it, and the chevron turns down. The caller keeps one row open at a time, so a sheet stays short.
+ * its [content] under it, and the chevron turns down. The caller keeps one row open at a time, so a dialog stays short.
  */
 @Composable
 fun UiExpandRow(title: String, value: String?, open: Boolean, onToggle: () -> Unit, icon: ImageVector? = null, content: @Composable () -> Unit) {
@@ -925,7 +925,7 @@ fun ModelAgentPill(
 internal data class AgentChipItem(val id: String, val name: String, val brand: String? = brandOfHarness(id))
 
 /**
- * Compact horizontal row of selectable agent chips for the unified agent/model/effort sheet.
+ * Compact horizontal row of selectable agent chips for the unified agent/model/effort dialog.
  * Shows only the agent's own brand icon and name.
  */
 @Composable
@@ -1058,13 +1058,13 @@ fun UiSkeletonRows(count: Int = 4, header: String? = null) {
 
 /** What the pages of an activity tell its bottom bar. */
 internal class OverlayHost {
-    /** How many sheets and full screens cover the page now ([CoversBottomBar]). */
+    /** How many dialogs and full screens cover the page now ([CoversBottomBar]). */
     var covers by androidx.compose.runtime.mutableIntStateOf(0)
 }
 
 internal val LocalOverlay = androidx.compose.runtime.staticCompositionLocalOf<OverlayHost?> { null }
 
-/** While it is composed, the bottom bar hides: a sheet or a full screen inside a page is under the bar in the draw order. */
+/** While it is composed, the bottom bar hides: a dialog or a full screen inside a page is under the bar in the draw order. */
 @Composable
 internal fun CoversBottomBar() {
     val host = LocalOverlay.current ?: return

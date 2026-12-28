@@ -534,11 +534,7 @@ private fun ServiceEditScreen(
             Spacer(Modifier.height(Space.xxl))
         }
     }
-    UiSheet(picking, onDismiss = { picking = false }) { _ ->
-        Column(Modifier.verticalScroll(rememberScrollState()).fillMaxWidth().padding(horizontal = Space.sm).padding(bottom = UiTokens.margin)) {
-            FolderBrowser(cwd.ifBlank { "/root" }, { cwd = it; picking = false })
-        }
-    }
+    UiCover(picking, "Choose Folder", onDismiss = { picking = false }) { FolderBrowser(cwd.ifBlank { "/root" }, { cwd = it; picking = false }) }
     }
 }
 

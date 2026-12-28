@@ -423,8 +423,8 @@ fun SubagentScreen(tool: ChatItem.Tool, onClose: () -> Unit) {
                 HelperBox { mttyd.sayToHelper(to, subagentTitle(tool).ifBlank { steps?.title.orEmpty() }, it) }
             }
             }
-            UiSheet(shellsOpen, onDismiss = { shellsOpen = false }) { UiShells(shells) }
-            UiSheet(picking, onDismiss = { picking = false }) { PickTextSheet(picked, textActions.quote) }
+            UiDialog(shellsOpen, onDismiss = { shellsOpen = false }) { UiShells(shells) }
+            UiCover(picking, "Select Text", onDismiss = { picking = false }) { PickText(picked, textActions.quote) }
         }
         }
     }

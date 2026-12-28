@@ -61,8 +61,8 @@ fun OpenCodeAccounts(mttyd: Mttyd) {
     // The Settings page scrolls: this column does not.
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         val current = target
-        // Connect or sign out of one service: the sign-in sheet over this page. "Get a Key" opens the key page of the service.
-        AgentSignInSheet(
+        // Connect or sign out of one service: the sign-in dialog over this page. "Get a Key" opens the key page of the service.
+        AgentSignInDialog(
             mttyd, current != null, "opencode", current.orEmpty(), title = "Sign In: ${current.orEmpty()}",
             target = current, action = if (signOut) "logout" else "login",
             onDone = { mttyd.ocAuth.listAccounts() }, onDismiss = { target = null },

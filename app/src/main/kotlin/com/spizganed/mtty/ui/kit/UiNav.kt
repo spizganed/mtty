@@ -247,7 +247,7 @@ internal class PageSlide(private val scope: CoroutineScope, first: String) {
     /** The pages of the set in view. */
     var pages = listOf(first)
     var spec: AnimationSpec<Float> = spring()
-    /** False: a drag stays with the page (a page inside it, a sheet, marked text). */
+    /** False: a drag stays with the page (a page inside it, a dialog, marked text). */
     var can: () -> Boolean = { false }
     /** A finger takes the pages: the keyboard goes. */
     var onHold: () -> Unit = {}

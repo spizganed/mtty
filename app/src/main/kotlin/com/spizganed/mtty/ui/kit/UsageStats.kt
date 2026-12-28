@@ -72,7 +72,7 @@ internal fun streak(turns: List<Int>): Int = (if (turns.lastOrNull() == 0) turns
 
 /**
  * The statistics of all chats: what the tokens would cost at the public API prices (mttyd, `prices.go`), then the days, some facts, the
- * hours, and where it went. It opens from the Usage sheet, which has only the limits.
+ * hours, and where it went. It opens from the Usage dialog, which has only the limits.
  */
 @Composable
 internal fun UsageStatsPage(mttyd: Mttyd, onClose: () -> Unit) {

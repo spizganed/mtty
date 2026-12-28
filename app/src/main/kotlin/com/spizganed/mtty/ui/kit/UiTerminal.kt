@@ -263,7 +263,7 @@ internal fun UiTerminalBar(
             // A shell window has no chat and no usage: no usage button.
             if (harness != null && (headless || usage != null)) UiUsageButton(usage, onUsage)
         }
-        // One terminal needs no strip: its chat is in the sheet of the title.
+        // One terminal needs no strip: its chat is in the menu of the title.
         if (shellTabs.size > 1) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = Space.sm),
             horizontalArrangement = Arrangement.spacedBy(6.dp),

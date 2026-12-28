@@ -145,7 +145,7 @@ internal fun UiChat(
     val sessions by mttyd.sessions.collectAsState()
     val session = sessions.firstOrNull { it.name == name }
     KeepDraft(state, if (fresh != null) NEW_CHAT_DRAFT else session?.chat)
-    // Select Text and Quote of a message. The picked text stays while its sheet slides out.
+    // Select Text and Quote of a message. The picked text stays while its dialog slides out.
     var picked by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf(false) }
     // The state of the chat and its rows come in separate messages: the chat counts as idle after a moment, and at once when it opens idle.
@@ -161,7 +161,7 @@ internal fun UiChat(
     // The draft, the files, the scroll place and the open subagent live in the session state: a re-host keeps them.
     var subagentOpen by state::subagentOpen
     fun switchTo(target: Session) { if (target.name != name) onSwitch?.invoke(target.name, sessions.indexOf(target) < here) }
-    // A move to another agent (the chat sheet): the new chat starts with this chat as its first message.
+    // A move to another agent (the chat dialog): the new chat starts with this chat as its first message.
     val moveContext = androidx.compose.ui.platform.LocalContext.current
     val moveLaunch = remember { LaunchPrefs(moveContext.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)) }
     fun moveTo(harness: String, items: List<ChatItem>) {
@@ -324,7 +324,7 @@ internal fun UiChat(
                 sub = fresh?.folder ?: chatSubtitle(folderName(session?.path), session?.let { statusWords(it, status) }),
                 subColor = statusColor(status),
                 titleLabel = if (fresh != null) "Change folder" else "Chat options", onTitle = fresh?.onFolder ?: { menuOpen = true },
-                // Everything to do with this chat. The model, the effort and another agent are in the sheet at the message box.
+                // Everything to do with this chat. The model, the effort and another agent are in the dialog at the message box.
                 menu = {
                     UiDropdownMenu(menuOpen, { menuOpen = false }) {
                         val pick = { go: () -> Unit -> { menuOpen = false; go() } }
@@ -351,7 +351,7 @@ internal fun UiChat(
                 subMark = if (liveServers.isEmpty()) null else ({ Box(Modifier.size(6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(p.green)) }),
                 tabs = sessions, current = name, onTab = if (onSwitch != null) ::switchTo else null, active = fresh != null || attached == name,
             ) {
-                // A bubble: the cat opens the app on this chat, before the usage ring (the user asked). Every other action is in the sheet of the title.
+                // A bubble: the cat opens the app on this chat, before the usage ring (the user asked). Every other action is in the menu of the title.
                 if (onOpenApp != null) UiOpenAppButton(onOpenApp)
                 if (fresh == null) UiUsageButton(usage, onClick = { usageOpen = true })
                 if (fresh != null) LocalSessionNav.current?.let { nav -> UiIconButton(UiIcons.Terminal, "New Terminal", { nav.newShell() }) }
@@ -387,8 +387,8 @@ internal fun UiChat(
                 .windowInsetsPadding(WindowInsets.navigationBars.add(WindowInsets(bottom = bottomBarHeight))).padding(horizontal = UiTokens.margin, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(UiTokens.gap),
         ) {
-            // The sign-in of the agent (the Claude Code login screen, or an ACP agent over ACP): the sign-in sheet opens by itself.
-            ChatSignInSheet(mttyd, session)
+            // The sign-in of the agent (the Claude Code login screen, or an ACP agent over ACP): the sign-in dialog opens by itself.
+            ChatSignInDialog(mttyd, session)
             // A newer agent (chat only: the terminal asks on its own screen). Update runs the install of the agent; the
             // chat goes on with the old version until it starts again. Not Now hides it until the next version.
             val update = session?.update
@@ -491,21 +491,21 @@ internal fun UiChat(
             )
         }
         LaunchedEffect(session?.limit == null) { if (session?.limit == null) limitSheetOpen = false }
-        UiSheet(limitSheetOpen && session?.limit != null, onDismiss = { limitSheetOpen = false }) { _ ->
-            val s = session ?: return@UiSheet
-            val l = s.limit ?: return@UiSheet
-            LimitSheet(l, s, mttyd) { limitSheetOpen = false }
+        UiDialog(limitSheetOpen && session?.limit != null, onDismiss = { limitSheetOpen = false }) {
+            val s = session ?: return@UiDialog
+            val l = s.limit ?: return@UiDialog
+            LimitDialog(l, s, mttyd) { limitSheetOpen = false }
         }
-        UiSheet(picking, onDismiss = { picking = false }) { _ -> PickTextSheet(picked, textActions.quote) }
-        UiSheet(shellsOpen, onDismiss = { shellsOpen = false }) { _ -> UiShells(shells) }
-        UiSheet(modelOpen, onDismiss = { modelOpen = false }) { _ ->
+        UiCover(picking, "Select Text", onDismiss = { picking = false }) { PickText(picked, textActions.quote) }
+        UiDialog(shellsOpen, onDismiss = { shellsOpen = false }) { UiShells(shells) }
+        UiDialog(modelOpen, onDismiss = { modelOpen = false }) {
             UiModels(
                 mttyd, session?.window.orEmpty(), usage, modelsFor(models, session?.window), sessionEfforts(session?.window, session?.caps, usage?.modelId, models, usage?.efforts),
                 agents = mttyd.agentSetup.agents.collectAsState().value, onMove = { h -> modelOpen = false; moveTo(h, done) },
             ) { modelOpen = false }
         }
         // The usage lies over the chat, as every quick look: the chat stays where it is.
-        UiSheet(usageOpen, onDismiss = { usageOpen = false }) { _ ->
+        UiDialog(usageOpen, onDismiss = { usageOpen = false }) {
             UiUsage(
                 usage, window = session?.window,
                 sheet = true,

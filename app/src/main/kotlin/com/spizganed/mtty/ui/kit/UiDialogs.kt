@@ -93,11 +93,11 @@ internal fun limitCountdown(at: Long, nowSec: Long): String? {
 private val LIMIT_MODES = listOf("auto" to "Auto", "same" to "Same chat", "new" to "New chat")
 
 /**
- * On-demand sheet for an active usage limit (opened from the compact limit pill above the composer).
+ * On-demand dialog for an active usage limit (opened from the compact limit pill above the composer).
  * Controls auto-resume, same-chat vs new-chat handoff mode, account switching (Claude Code), and Try Now / Dismiss.
  */
 @Composable
-internal fun LimitSheet(limit: UsageLimit, session: Session, mttyd: Mttyd, onDismiss: () -> Unit) {
+internal fun LimitDialog(limit: UsageLimit, session: Session, mttyd: Mttyd, onDismiss: () -> Unit) {
     val p = uiPalette()
     val now by rememberNow(true)
     val warn = p.accent
@@ -447,7 +447,7 @@ internal fun formAnswers(questions: List<String>, picks: Map<String, Set<String>
     }
 
 /**
- * The sheet of the model pill over the message box: the agent strip, the model list and the effort. Hidden models stay out, a long list gets
+ * The dialog of the model pill over the message box: the agent strip, the model list and the effort. Hidden models stay out, a long list gets
  * a search field, effort shows only where the harness has it.
  */
 @Composable
@@ -460,9 +460,10 @@ internal fun UiModels(
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
     val hidden by remember { HiddenModels(prefs) }.map.collectAsState()
+    val launch = remember { LaunchPrefs(prefs) }
     var query by remember { mutableStateOf("") }
     var allModels by remember { mutableStateOf(false) }
-    // The list can be older than the chat (see SessionLinkEffects): the open sheet asks for the current one.
+    // The list can be older than the chat (see SessionLinkEffects): the open dialog asks for the current one.
     LaunchedEffect(window) { mttyd.send("models", "harness" to window) }
     if (onMove != null) LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents() }
     val others = agents.filter { it.installed && it.caps?.has("chat") != false && brandOfHarness(it.id) != brandOfHarness(window) }
@@ -477,7 +478,6 @@ internal fun UiModels(
         fun toggle(k: String) { part = if (part == k) null else k }
         val claude = window == "claude" || window.startsWith("claude_")
         if (onMove != null && others.isNotEmpty()) {
-            Text(uiTitle("Agent"), Modifier.padding(start = UiTokens.margin, top = UiTokens.gap, bottom = 8.dp), style = UiTokens.footnote, color = p.secondary)
             AgentStrip(
                 listOf(AgentChipItem(window, agentLabel(window))) + others.map { AgentChipItem(it.id, it.name) },
                 window,
@@ -504,7 +504,7 @@ internal fun UiModels(
                         short.forEach { m ->
                             val on = selected(m, usage?.modelId)
                             UiRow(modelName(m.name), detail = m.note.ifBlank { null }, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
-                                if (!on) { mttyd.send("model", "model" to m.id); onDone() }
+                                if (!on) { launch.usedInChat(window, model = m.id); mttyd.send("model", "model" to m.id); onDone() }
                             }
                         }
                     }
@@ -542,7 +542,7 @@ internal fun UiModels(
                         UiIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Higher $effortTitle", { step(1) }, tint = if (idx < levels.lastIndex) p.label else p.secondary.copy(alpha = 0.35f))
                     }
                 }
-                if (pick != effort) row { UiActionRow("Apply", icon = Icons.Rounded.Check) { mttyd.send("effort", "level" to pick); onDone() } }
+                if (pick != effort) row { UiActionRow("Apply", icon = Icons.Rounded.Check) { launch.usedInChat(window, effort = pick); mttyd.send("effort", "level" to pick); onDone() } }
             }
         }
     }

@@ -542,7 +542,7 @@ private fun ToolRun(run: List<ChatItem>, tools: List<ChatItem.Tool>, p: UiTokens
     }
 }
 
-/** The name of a Bash tool in one line, for the chip and the sheet: its description, else its command without a leading `cd`. */
+/** The name of a Bash tool in one line, for the chip and the dialog: its description, else its command without a leading `cd`. */
 internal fun shellName(t: ChatItem.Tool) =
     (t.input["description"] ?: shellParts(t.input["command"].orEmpty()).second).lineSequence().firstOrNull()?.trim().orEmpty().ifBlank { "Bash" }
 
@@ -605,7 +605,7 @@ internal fun cronJob(result: String?): Pair<String, Boolean>? =
 private fun cronSchedule(t: ChatItem.Tool) =
     t.result?.let { Regex("""job \w+ \(([^)]*)\)""").find(it)?.groupValues?.get(1) } ?: t.input["cron"].orEmpty()
 
-/** The name of a background task or monitor in one line, for the chip and the sheet. */
+/** The name of a background task or monitor in one line, for the chip and the dialog. */
 internal fun taskTitle(t: ChatItem.Tool) = when (t.name) {
     "Monitor" -> t.input["description"]?.lineSequence()?.firstOrNull()?.trim()?.ifBlank { null } ?: "Monitor"
     "ScheduleWakeup" -> t.input["reason"]?.lineSequence()?.firstOrNull()?.trim()?.ifBlank { null } ?: "Monitor"
@@ -662,7 +662,7 @@ private fun TaskMark(t: ChatItem.Tool, nowMs: Long, alone: Boolean = true) {
 
 /**
  * What runs for long ([backgroundTasks]), under the title bar at the start, across from the helpers button: a ring, the name and
- * the time. The ring fills when the end is known, else it turns. A tap opens the sheet with all of them.
+ * the time. The ring fills when the end is known, else it turns. A tap opens the dialog with all of them.
  */
 @Composable
 internal fun RunningPill(tasks: List<ChatItem.Tool>, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -687,7 +687,7 @@ internal fun RunningPill(tasks: List<ChatItem.Tool>, onClick: () -> Unit, modifi
 }
 
 /**
- * The background tasks, in a sheet, each on its own card. Each one: its name, what it is, its timer ([taskClock]), a
+ * The background tasks, in a dialog, each on its own card. Each one: its name, what it is, its timer ([taskClock]), a
  * mark that moves and a chevron, and the command (a shell without the leading `cd`, a monitor) or the prompt (a scheduled job) in an
  * inset box. A tap opens the whole text and the facts.
  * The note of Claude Code ("Command running in background with ID ...") does not show: the output file is the part of it that helps.

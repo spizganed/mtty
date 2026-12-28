@@ -987,7 +987,7 @@ internal fun UiShell(
             slide != null && (LocalOverlay.current?.covers ?: 0) == 0, Modifier.align(Alignment.BottomCenter),
             enter = androidx.compose.animation.fadeIn(UiMotion.fade()), exit = androidx.compose.animation.fadeOut(UiMotion.fade()),
         ) { bar() }
-        UiSheet(failedRun != null, onDismiss = { failedRun = null }) { _ -> failedRun?.let { UiFailedRun(it) } }
+        UiDialog(failedRun != null, onDismiss = { failedRun = null }) { failedRun?.let { UiFailedRun(it) } }
         // The first-start guide, once, over every page (Settings, Phone access opens it again).
         FirstStartGuideAuto(mttyd)
     }

@@ -16,6 +16,6 @@ The harness id is `pi` (pi itself is `pimono`). In the code both are the kind `p
 
 ## Open
 
-- Logins: omp does not read `auth.json`. It keeps credentials in `agent.db` (SQLite). API keys work through environment variables. Subscription logins (Claude, ChatGPT) go through `/login` in the omp TUI; the sign-in sheet of the app drives it (`docs/ARCHITECTURE.md`, Agent sign-in).
+- Logins: omp does not read `auth.json`. It keeps credentials in `agent.db` (SQLite). API keys work through environment variables. Subscription logins (Claude, ChatGPT) go through `/login` in the omp TUI; the sign-in dialog of the app drives it (`docs/ARCHITECTURE.md`, Agent sign-in).
 - Warning on each start: "SQLite lock protection is unavailable with this Bun build". omp warns that tools that read `~/.omp` databases can corrupt them.
 - Not tested: resume of a chat of the old pi package.

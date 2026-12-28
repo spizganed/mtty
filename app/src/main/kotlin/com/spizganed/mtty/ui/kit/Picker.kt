@@ -8,6 +8,7 @@ import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import android.content.ClipboardManager
@@ -26,7 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,18 +68,7 @@ internal fun modelShownName(id: String?, list: List<Model>?): String? {
 /** True when [id] from the status line is the model [m]. Claude Code aliases ("opus") match their full id. */
 internal fun selected(m: Model, id: String?) = id != null && (id == m.id || id.startsWith("claude-${m.id}-") || m.id.endsWith("/$id")) // pi lists "provider/model" and reports "model"
 
-/** What each permission mode does, in one line. */
-internal val PERMISSION_HELP get() = MODE_HELP
-
-private val MODE_HELP = mapOf(
-    "manual" to "Asks before each edit and each command.",
-    "acceptEdits" to "Edits files with no question. Asks before commands.",
-    "plan" to "Plans first. Changes nothing until you approve the plan.",
-    "auto" to "Runs what is safe and asks about the rest.",
-    "bypassPermissions" to "Runs every command with no question.",
-)
-
-/** The models the user hides from the model sheet, by harness. Kept in the app preferences. */
+/** The models the user hides from the model dialog, by harness. Kept in the app preferences. */
 class HiddenModels(private val prefs: SharedPreferences) {
     val map = MutableStateFlow(
         prefs.all.filterKeys { it.startsWith(PREFIX) }
@@ -101,14 +90,14 @@ class HiddenModels(private val prefs: SharedPreferences) {
 /** Claude Code permission modes, with the names the app shows. */
 val PERMISSION_MODES = listOf(
     "manual" to "Ask every time",
-    "acceptEdits" to "Edit freely, ask for commands",
+    "acceptEdits" to "Ask for commands only",
     "plan" to "Plan first",
     "auto" to "Ask when risky",
     "bypassPermissions" to "Never ask",
 )
 
-/** The model, the source (the harness that serves it) and the effort of an agent default. */
-data class AgentDefault(val model: String, val source: String?, val effort: String?)
+/** What an agent ran with last: the model, the source (the harness that serves it) and the effort. Null: the agent picks. */
+data class LastPick(val model: String?, val source: String?, val effort: String?)
 
 /** A new install asks when it is risky. An install from before this rule keeps what it had: no question. Runs at each start, writes once. */
 internal fun seedMode(prefs: SharedPreferences, newInstall: Boolean) {
@@ -117,6 +106,15 @@ internal fun seedMode(prefs: SharedPreferences, newInstall: Boolean) {
 
 /** How new Claude Code windows start: the permission mode, and if bypass permissions is in the Shift+Tab cycle. */
 class LaunchPrefs(private val prefs: SharedPreferences) {
+    init {
+        // Before 4.0.0 there was one last pick for all agents: it goes to the agent that it was for.
+        if (prefs.contains("last.model") || prefs.contains("last.effort")) {
+            val h = lastHarness ?: "claude"
+            if (lastPick(h) == LastPick(null, null, null)) savePick(h, LastPick(prefs.getString("last.model", null), prefs.getString("last.source", null), prefs.getString("last.effort", null)))
+            prefs.edit().remove("last.model").remove("last.source").remove("last.effort").apply()
+        }
+    }
+
     /** The keys row of the terminal tab. */
     val keys = KeysPrefs(prefs)
 
@@ -144,13 +142,6 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
     /** The choices of the last session started: the New session screen opens with them. Null: no choice yet. */
     val lastProject: String? get() = prefs.getString(LAST_PROJECT, null)
     val lastHarness: String? get() = prefs.getString(LAST_HARNESS, null)
-    val lastModel: String? get() = lastDefault.let { if (it != null) it.model else prefs.getString(LAST_MODEL, null) }
-    /** The harness that served the last model: Claude Code and its Go variant list the same ids. */
-    val lastSource: String? get() = lastDefault.let { if (it != null) it.source else prefs.getString(LAST_SOURCE, null) }
-    val lastEffort: String? get() = lastDefault.let { if (it != null) it.effort else prefs.getString(LAST_EFFORT, null) }
-    /** The default of the last agent wins over the model of the last chat. */
-    private val lastDefault get() = agentDefault(lastHarness ?: "claude")
-
     /** The Claude Code account of the last session: its harness ("claude", "claude_<id>"). The New session screen opens with it. */
     val lastAccount: String? get() = prefs.getString(LAST_ACCOUNT, null)
 
@@ -161,25 +152,28 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
 
     fun saveSession(name: String) { prefs.edit().putString(LAST_SESSION, name).apply() }
 
-    fun saveLast(project: String?, harness: String, model: String?, effort: String?, source: String? = null) {
-        prefs.edit().putString(LAST_PROJECT, project).putString(LAST_HARNESS, harness).putString(LAST_MODEL, model)
-            .putString(LAST_EFFORT, effort).putString(LAST_SOURCE, source).apply()
+    fun saveLast(project: String?, harness: String, pick: LastPick) {
+        prefs.edit().putString(LAST_PROJECT, project).putString(LAST_HARNESS, harness).apply()
+        savePick(harness, pick)
     }
 
-    /** The default model of an agent: a new session of it starts with it. Null: no default, the agent picks. */
-    fun agentDefault(harness: String): AgentDefault? =
-        prefs.getString("default.$harness.model", null)?.let { AgentDefault(it, prefs.getString("default.$harness.source", null), prefs.getString("default.$harness.effort", null)) }
-
-    fun setAgentDefault(harness: String, d: AgentDefault?) {
-        prefs.edit().apply {
-            if (d == null) { remove("default.$harness.model"); remove("default.$harness.source"); remove("default.$harness.effort") }
-            else { putString("default.$harness.model", d.model); putString("default.$harness.source", d.source); putString("default.$harness.effort", d.effort) }
-        }.apply()
-        defaultsChanged.value++
+    /** What [harness] ran with last: its next new chat starts with it. The keys say "default" from the time when a button set them. */
+    fun lastPick(harness: String): LastPick {
+        fun at(k: String) = prefs.getString("default.$harness.$k", null)
+        return LastPick(at("model"), at("source"), at("effort"))
     }
 
-    /** Counts the changes of the agent defaults, so a screen that shows them updates. */
-    val defaultsChanged = MutableStateFlow(0)
+    private fun savePick(harness: String, d: LastPick) {
+        prefs.edit().putString("default.$harness.model", d.model).putString("default.$harness.source", d.source).putString("default.$harness.effort", d.effort).apply()
+    }
+
+    /** A change of the model or the effort in an open chat of [window] counts as used too. [window]: the harness that serves it, or an account of Claude Code. */
+    fun usedInChat(window: String, model: String? = null, effort: String? = null) {
+        val source = if (window.startsWith("claude_")) "claude" else window
+        val agent = if (source in modelSources("claude")) "claude" else source
+        val last = lastPick(agent)
+        savePick(agent, LastPick(model ?: last.model, if (model != null) source else last.source, if (effort != null) effort.takeIf { it != "default" } else last.effort))
+    }
 
     fun setShell(s: String) {
         shell.value = s
@@ -211,10 +205,7 @@ class LaunchPrefs(private val prefs: SharedPreferences) {
         const val VOICE_MODE = "voice_mode"
         private const val LAST_PROJECT = "last.project"
         private const val LAST_HARNESS = "last.harness"
-        private const val LAST_MODEL = "last.model"
-        private const val LAST_SOURCE = "last.source"
         private const val LAST_ACCOUNT = "last.account"
-        private const val LAST_EFFORT = "last.effort"
         private const val LAST_SESSION = "last.session"
 
     }
@@ -243,7 +234,7 @@ internal fun agentChips(mttyd: Mttyd): List<String> {
     }
 }
 
-/** The sheet body for the agent, the Claude Code account, the model and the effort. */
+/** The dialog body for the agent, the Claude Code account, the model and the effort. */
 @Composable
 internal fun androidx.compose.foundation.layout.ColumnScope.AgentPicker(mttyd: Mttyd, choice: AgentChoice, chips: List<String>, launch: LaunchPrefs) {
     val p = uiPaletteOf()
@@ -253,10 +244,9 @@ internal fun androidx.compose.foundation.layout.ColumnScope.AgentPicker(mttyd: M
     val models by mttyd.models.collectAsState()
     val claudeAccounts by mttyd.accountSetup.claudeAccounts.collectAsState()
     val harness = choice.harness
-    Text(uiTitle("Agent"), Modifier.padding(start = UiTokens.margin, top = UiTokens.gap, bottom = 8.dp), style = UiTokens.footnote, color = p.secondary)
     // No agent installed (mttyd has answered).
     if (agents.isNotEmpty() && chips.isEmpty()) UiNote("No agent installed. Add one in Settings.")
-    else AgentStrip(chips.map { AgentChipItem(it, harnessLabel(it)) }, harness, Modifier.padding(bottom = UiTokens.gap)) { choice.pickAgent(it, launch.agentDefault(it)) }
+    else AgentStrip(chips.map { AgentChipItem(it, harnessLabel(it)) }, harness, Modifier.padding(bottom = UiTokens.gap)) { choice.pickAgent(it, launch.lastPick(it)) }
     if (harness == "claude" && claudeAccounts.size > 1) {
         UiGroup(header = "Account") {
             claudeAccounts.forEach { a ->
@@ -293,7 +283,7 @@ internal fun folderMark(cwd: String?) = when (cwd) {
 }
 
 /**
- * The folder list of a sheet. One row for each project: the branch and the other repos of a group are pills in the row, not rows of
+ * The folder list of a dialog. One row for each project: the branch and the other repos of a group are pills in the row, not rows of
  * their own (the user asked). The newest projects show; the rest are one tap away. [picked]: the folder in use; [other]: it is
  * none of the list. [branch]: the pill of the picked row. [onHold]: a hold on a project.
  */
@@ -433,7 +423,7 @@ internal fun PickRow(
     )
 }
 
-/** The model list, the effort and the default of the agent. */
+/** The model list and the effort of the agent. */
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: AgentChoice, harness: String, models: Map<String, Models>, hidden: Map<String, Set<String>>, launch: LaunchPrefs) {
     val p = uiPaletteOf()
@@ -444,42 +434,26 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
         UiNote("No model yet. Add a provider key in Settings.")
     }
     val model = choice.model
-    // The default of the agent: "Reset default" at the end of the Model header while the pick is the default; else a row
-    // under the section makes it the default.
-    val changes by launch.defaultsChanged.collectAsState()
-    val saved = remember(harness, changes) { launch.agentDefault(harness) }
-    val isDefault = model != null && saved != null && saved.model == model && saved.source == choice.modelSource && saved.effort == choice.effort
     var query by remember { mutableStateOf("") }
     var allModels by remember(harness) { mutableStateOf(false) }
     if (picks.isNotEmpty()) {
         val pickedSource = (picks.firstOrNull { it.second.id == model && it.first == choice.modelSource } ?: picks.firstOrNull { it.second.id == model })?.first
-        Row(Modifier.fillMaxWidth().padding(start = UiTokens.margin), verticalAlignment = Alignment.Bottom) {
-            Text(uiTitle("Model"), Modifier.weight(1f).padding(top = UiTokens.gap, bottom = 8.dp), style = UiTokens.footnote, color = p.secondary)
-            if (isDefault) Text(
-                "Reset default",
-                Modifier.clip(Corners.pill).clickable(role = Role.Button) { launch.setAgentDefault(harness, null) }
-                    // The same padding as the title, so the header keeps its height when the reset shows or goes.
-                    .padding(start = UiTokens.margin, end = UiTokens.margin, top = UiTokens.gap, bottom = 8.dp),
-                style = UiTokens.footnote, color = p.accentText,
-            )
-        }
-        Column {
-            if (picks.size > 10) {
-                UiField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search models") }, singleLine = true)
-                Spacer(Modifier.height(UiTokens.gap))
-            }
-            val found = picks.filter { (_, m) -> query.isBlank() || m.id == model || m.name.contains(query, true) || m.id.contains(query, true) }
-            UiGroup {
-                row { PickRow("Default", "The model the agent picks", model == null, null) { choice.pickModel(null, null) } }
-                val multi = found.map { (h, m) -> sourceLabel(h, m) }.distinct().size > 1
-                // Hundreds of models (OpenRouter) made the sheet open slowly: the first ones, the picked one, then all on a tap or a search.
-                val short = if (allModels || query.isNotBlank() || found.size <= MODELS_SHORT + 1) found else found.filterIndexed { i, (_, m) -> i < MODELS_SHORT || m.id == model }
-                short.forEach { (h, m) ->
-                    row {
-                        PickRow(modelName(m.name), if (multi) sourceLabel(h, m) else null, m.id == model && h == pickedSource, null) { choice.pickModel(m.id, h) }
-                    }
+        // Folded, as in an open chat: the dialog stays short with any number of models.
+        var open by remember(harness) { mutableStateOf(false) }
+        fun pick(id: String?, source: String?) { choice.pickModel(id, source); open = false; query = "" }
+        val current = picks.firstOrNull { it.second.id == model && it.first == pickedSource }?.second?.let { modelName(it.name) } ?: model?.let(::modelName) ?: "Default"
+        UiGroup {
+            row {
+                UiExpandRow("Model", current, open, { open = !open }, Icons.Rounded.AutoAwesome) {
+                    if (picks.size > 10) UiField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = Space.xs), placeholder = { Text("Search models") }, singleLine = true)
+                    val found = picks.filter { (_, m) -> query.isBlank() || m.id == model || m.name.contains(query, true) || m.id.contains(query, true) }
+                    PickRow("Default", "The model the agent picks", model == null, null) { pick(null, null) }
+                    val multi = found.map { (h, m) -> sourceLabel(h, m) }.distinct().size > 1
+                    // Hundreds of models (OpenRouter) open slowly: the first ones, the picked one, then all on a tap or a search.
+                    val short = if (allModels || query.isNotBlank() || found.size <= MODELS_SHORT + 1) found else found.filterIndexed { i, (_, m) -> i < MODELS_SHORT || m.id == model }
+                    short.forEach { (h, m) -> PickRow(modelName(m.name), if (multi) sourceLabel(h, m) else null, m.id == model && h == pickedSource, null) { pick(m.id, h) } }
+                    if (short.size < found.size) UiActionRow("Show All ${found.size} Models", icon = Icons.Rounded.ExpandMore) { allModels = true }
                 }
-                if (short.size < found.size) row { UiActionRow("Show All ${found.size} Models", icon = Icons.Rounded.ExpandMore) { allModels = true } }
             }
         }
     }
@@ -496,15 +470,6 @@ private fun androidx.compose.foundation.layout.ColumnScope.ModelSection(choice: 
         val real = if (owner == "claude") choice.account else owner
         val own = startEffort(real, model, null, models)
         UiSegmented(if (own == null) listOf("Default") + levels else levels, startEffort(real, model, choice.effort, models) ?: "Default", copy = false) { choice.effort = it.takeIf { l -> l != "Default" && l != own } }
-        Spacer(Modifier.height(UiTokens.margin + UiTokens.gap))
-    }
-    // No Model header (no model list): the reset stays a row here.
-    if (model != null && (!isDefault || picks.isEmpty())) UiGroup {
-        row {
-            UiActionRow(if (isDefault) "Reset default" else "Make this the default of ${harnessLabel(harness)}") {
-                launch.setAgentDefault(harness, if (isDefault) null else AgentDefault(model, choice.modelSource, choice.effort))
-            }
-        }
     }
 }
 
@@ -521,11 +486,12 @@ internal class AgentChoice(harness: String, account: String, model: String?, mod
     var effort by androidx.compose.runtime.mutableStateOf(effort)
 
     /** A tap on an agent chip: the model and the effort of the agent before do not carry over, its [default] comes. */
-    fun pickAgent(h: String, default: AgentDefault?) {
+    /** Another agent brings what it ran with last. */
+    fun pickAgent(h: String, last: LastPick) {
         harness = h
-        model = default?.model
-        modelSource = default?.source
-        effort = default?.effort
+        model = last.model
+        modelSource = last.source
+        effort = last.effort
     }
 
     /** The harness that mttyd starts. Claude models run on the account that the pick names; Go and OpenRouter have their own login. */

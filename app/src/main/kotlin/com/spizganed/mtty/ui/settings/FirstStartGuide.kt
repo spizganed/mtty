@@ -316,5 +316,5 @@ private fun GuideSignIn(mttyd: Mttyd) {
         if (a?.installed == true && !signed && !free && (a.login || a.key != null)) row { UiActionRow(if (a.key != null) "Add API Key" else "Sign In", icon = UiIcons.Lock) { signing = true } }
     }
     if (a?.error != null && a.busy == null) UiGroup { row { UiFailedRow("${a.name} Log", logOf(a.error, a.log), again = "Install") { mttyd.agentSetup.install(a.id) } } }
-    if (a != null) AgentSignInSheet(mttyd, signing, a.id, a.name, keyName = a.key, onDone = { mttyd.agentSetup.refreshAgents() }, onDismiss = { signing = false })
+    if (a != null) AgentSignInDialog(mttyd, signing, a.id, a.name, keyName = a.key, onDone = { mttyd.agentSetup.refreshAgents() }, onDismiss = { signing = false })
 }

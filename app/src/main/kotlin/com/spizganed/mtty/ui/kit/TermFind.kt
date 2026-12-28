@@ -50,7 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 
 /**
- * Search in the terminal: a bar over the top of the terminal, opened from the sheet of the title. It finds the text in the history
+ * Search in the terminal: a bar over the top of the terminal, opened from the menu of the title. It finds the text in the history
  * and on the screen (TermView.find), shows "3 of 12", and goes to the newer or older hit. Back or Close ends the search.
  */
 @Composable

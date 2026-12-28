@@ -92,7 +92,7 @@ internal fun UiChatRows(
     var signingIn by remember { mutableStateOf(false) }
     if (window != null && window != SHELL) {
         val agent = agents.firstOrNull { it.id == window }
-        AgentSignInSheet(mttyd, signingIn, window, agent?.name ?: agentLabel(window), keyName = agent?.key, onStart = onStarted, onDone = { mttyd.agentSetup.refreshAgents() }, onDismiss = { signingIn = false })
+        AgentSignInDialog(mttyd, signingIn, window, agent?.name ?: agentLabel(window), keyName = agent?.key, onStart = onStarted, onDone = { mttyd.agentSetup.refreshAgents() }, onDismiss = { signingIn = false })
     }
     val p = uiPalette()
     // [shownItems] already went through steadyItems in UiChat.

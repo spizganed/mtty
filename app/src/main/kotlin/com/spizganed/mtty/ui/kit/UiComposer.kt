@@ -86,6 +86,8 @@ import kotlinx.coroutines.withContext
 /** The message box of a chat that has no session yet: its picks, and what Send does ([start]). [ready]: it can start now. */
 internal class ChatStart(
     val harness: String, val model: String, val effort: String?, val levels: List<String>, val mode: String?, val ready: Boolean, val start: () -> Unit,
+    /** Sets the permission mode of new chats. */
+    val setMode: (String) -> Unit,
 )
 
 /**
@@ -141,7 +143,7 @@ internal fun UiComposer(
     val askMic = rememberPermissionAsk(android.Manifest.permission.RECORD_AUDIO) { ok ->
         if (ok) listen() else android.widget.Toast.makeText(context, "Voice input needs the microphone permission.", android.widget.Toast.LENGTH_SHORT).show()
     }
-    // The model and the effort of the chat, first in the row: a tap opens the sheet on the model. The pill is icon first
+    // The model and the effort of the chat, first in the row: a tap opens the dialog on the model. The pill is icon first
     // (ModelAgentPill): the agent mark, the short name and the effort mark. No level set: no mark.
     val modelLabel = fresh?.model ?: session?.window?.takeIf { it != "shell" }?.let { w -> usage?.model?.let(::modelName) ?: agentName(w) }
     Column(verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
@@ -248,17 +250,15 @@ internal fun UiComposer(
             (if (fresh != null) fresh.mode else session?.mode)?.let { m -> PERMISSION_MODES.firstOrNull { it.first == m }?.second?.let { label ->
                 var modeMenu by remember { mutableStateOf(false) }
                 Box {
-                    ComposerButton("Permission mode: $label", { if (fresh != null) onOpenModel() else modeMenu = true }) {
+                    ComposerButton("Permission mode: $label", { modeMenu = true }) {
                         Icon(modeIcon(m), null, Modifier.size(20.dp), tint = modeHue(m).ink())
                     }
-                    if (fresh == null) {
-                        val bypassAllowed by remember { LaunchPrefs(context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)) }.bypass.collectAsState()
-                        UiDropdownMenu(modeMenu, { modeMenu = false }, offset = androidx.compose.ui.unit.DpOffset(0.dp, ATTACH_LIFT)) {
-                            PERMISSION_MODES.filter { (it.first != "bypassPermissions" || bypassAllowed || m == it.first) && (window != "antigravity" || it.first != "auto") }.forEach { (id, name) ->
-                                UiMenuItem(name, modeIcon(id), tint = modeHue(id).ink(), trailing = if (id == m) ({ Icon(androidx.compose.material.icons.Icons.Rounded.Check, "In use", Modifier.size(20.dp), tint = modeHue(id).ink()) }) else null) {
-                                    modeMenu = false
-                                    if (id != m) mttyd.send("mode", "mode" to id)
-                                }
+                    val bypassAllowed by remember { LaunchPrefs(context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)) }.bypass.collectAsState()
+                    UiDropdownMenu(modeMenu, { modeMenu = false }, offset = androidx.compose.ui.unit.DpOffset(0.dp, ATTACH_LIFT)) {
+                        PERMISSION_MODES.filter { (it.first != "bypassPermissions" || bypassAllowed || fresh != null || m == it.first) && (window != "antigravity" || it.first != "auto") }.forEach { (id, name) ->
+                            UiMenuItem(name, modeIcon(id), tint = modeHue(id).ink(), trailing = if (id == m) ({ Icon(androidx.compose.material.icons.Icons.Rounded.Check, "In use", Modifier.size(20.dp), tint = modeHue(id).ink()) }) else null) {
+                                modeMenu = false
+                                if (id != m) { if (fresh != null) fresh.setMode(id) else mttyd.send("mode", "mode" to id) }
                             }
                         }
                     }

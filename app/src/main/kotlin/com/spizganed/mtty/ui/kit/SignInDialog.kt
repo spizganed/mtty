@@ -80,18 +80,18 @@ internal sealed interface SignInStep {
 }
 
 /**
- * The sign-in sheet: a [UiSheet] (grabber, two detents, swipe down to close) in a window of its own; its content scrolls. The agent mark
- * and the title stay at the top; only the step card changes, with a cross fade. The keyboard pushes the sheet up.
+ * The sign-in dialog: a [UiDialog] (grabber, two detents, swipe down to close) in a window of its own; its content scrolls. The agent mark
+ * and the title stay at the top; only the step card changes, with a cross fade. The keyboard pushes the dialog up.
  */
 @Composable
-internal fun SignInSheet(
+internal fun SignInDialog(
     visible: Boolean, agent: String, title: String, step: SignInStep,
     onOpen: (SignInStep.Link) -> Unit, onSend: (String) -> Unit, onRetry: () -> Unit, onDismiss: () -> Unit,
     extra: (@Composable () -> Unit)? = null,
 ) {
     val p = uiPaletteOf()
-    // Its own window: the sheet shows over any screen, also from inside a scrolling page. The window stays until the exit
-    // animation of the sheet has run.
+    // Its own window: the dialog shows over any screen, also from inside a scrolling page. The window stays until the exit
+    // animation of the dialog has run.
     var open by remember { mutableStateOf(false) }
     var keep by remember { mutableStateOf(false) }
     val reduced = Motion.off()
@@ -102,7 +102,7 @@ internal fun SignInSheet(
     if (!visible && !keep) return
     androidx.compose.ui.window.Dialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
     (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f)
-    UiSheet(open, onDismiss = onDismiss) { _ ->
+    UiDialog(open, onDismiss = onDismiss) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.margin),
             verticalArrangement = Arrangement.spacedBy(UiTokens.gap),
@@ -185,11 +185,11 @@ private fun StepBody(s: SignInStep, p: UiTokens.Palette, onOpen: (SignInStep.Lin
 }
 
 /**
- * The sign-in of an agent: an API key uses this sheet, while a browser or CLI login opens a terminal window (`agent-login-start`).
+ * The sign-in of an agent: an API key uses this dialog, while a browser or CLI login opens a terminal window (`agent-login-start`).
  * [target] and [action]: an OpenCode service, and "login" or "logout".
  */
 @Composable
-internal fun AgentSignInSheet(
+internal fun AgentSignInDialog(
     mttyd: Mttyd, visible: Boolean, id: String, name: String, keyName: String? = null, title: String = if (keyName != null) "API Key for $name" else "Sign In to $name",
     target: String? = null, action: String? = null, /** Before the terminal opens, where no [LocalSessionNav] shows it (a bubble). */ onStart: () -> Unit = {}, onDone: () -> Unit = {}, onDismiss: () -> Unit, extra: (@Composable () -> Unit)? = null,
 ) {
@@ -200,7 +200,7 @@ internal fun AgentSignInSheet(
     val all by mttyd.agentSetup.login.collectAsState()
     val keyResult by mttyd.agentSetup.keyResult.collectAsState()
     var keySent by remember(visible, id) { mutableStateOf(false) }
-    // mttyd answers a sign-in or a key that it cannot start with a plain error: the sheet says it and stops its spinner.
+    // mttyd answers a sign-in or a key that it cannot start with a plain error: the dialog says it and stops its spinner.
     var failed by remember(visible, id, target) { mutableStateOf<String?>(null) }
     LaunchedEffect(visible, id, target) { if (visible) mttyd.events.collect { if (it is Event.Failed) failed = it.error } }
     fun start() {
@@ -228,7 +228,7 @@ internal fun AgentSignInSheet(
     LaunchedEffect(step) {
         if (step == SignInStep.Done) { onDone(); delay(Motion.SIGNED_IN_MS); onDismiss() }
     }
-    SignInSheet(
+    SignInDialog(
         visible, id, if (out) "Sign Out of $name" else title, step,
         onOpen = { l -> l.code?.let { copyText(context, it) }; openLink(context, l.url) },
         onSend = { if (keyName != null) { failed = null; keySent = true; mttyd.agentSetup.saveKey(id, it) } },
@@ -240,15 +240,15 @@ internal fun AgentSignInSheet(
 
 /**
  * The sign-in that a chat shows: the Claude Code login screen of a terminal window, or the sign-in of an ACP agent over ACP
- * ([login] of the session). Its text goes into the window; the sheet closes when mttyd no longer sends a login.
+ * ([login] of the session). Its text goes into the window; the dialog closes when mttyd no longer sends a login.
  */
 @Composable
-internal fun ChatSignInSheet(mttyd: Mttyd, session: Session?) {
+internal fun ChatSignInDialog(mttyd: Mttyd, session: Session?) {
     val context = LocalContext.current
     val login = session?.login
     var dismissed by remember(login?.url) { mutableStateOf(false) }
     val step = login?.url?.let { SignInStep.Link(it, login.shown, when { login.key -> "API key"; login.code -> "Code from the page"; else -> null }, login.key) }
-    SignInSheet(
+    SignInDialog(
         step != null && !dismissed, session?.window.orEmpty(), login?.title ?: "Sign In", step ?: SignInStep.Starting,
         onOpen = { l -> l.code?.let { copyText(context, it) }; openLink(context, l.url) },
         onSend = { mttyd.send("send", "text" to it) }, onRetry = {},

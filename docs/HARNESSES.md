@@ -22,7 +22,7 @@ The `caps` behind the cells are in `apCapsFor`.
 | Terminal mode | Plain terminal | Plain terminal | Plain terminal | Plain terminal | Plain terminal | Plain terminal | Plain terminal | No terminal |
 | Chat only | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Skills page (Settings) | Yes, with "only by /name" | List (`~/.codex/skills`, `~/.agents/skills`), Claude skills by `/name` | List (`~/.config/opencode/skills`), Claude skills by `/name` | List (`~/.config/mtty/omp-agent/skills`, `~/.config/mtty/pi-agent/skills`) | List (`~/.hermes/skills`, in categories) | List (`~/.gemini/config/skills`, `~/.agents/skills`) | No | No |
-| Default model and effort (Settings) | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| A new chat starts with the last model and effort of the agent | Yes | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Remove a skill (`skill-remove`) | Yes | Yes | Yes | Yes | Yes | Yes | No | No |
 | Sign-in state (`signedIn` of `agents`, `ssToolSignedIn`) | Yes | Yes | Yes | Yes | Unknown | Yes | Yes | Yes |
 | Effort levels for each model | Yes (its catalog) | Yes (`models_cache.json`) | Yes (`opencode api`; before version 2 models.dev) | Yes (Oh My Pi: `omp models`; pi: rpc `get_available_models`) | If its ACP session reports them | Yes (its ACP session) | If its ACP session reports them | If its ACP session reports them |

@@ -116,7 +116,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarHostState
@@ -178,7 +177,7 @@ internal object Motion {
     const val PAGE = 380 // a screen in or out (a push)
     const val JIGGLE = 140 // half a wobble of a row in an Edit (reorder) mode
     const val SEARCH_DEBOUNCE_MS = 300L // the pause in typing before a search goes to mttyd
-    const val SIGNED_IN_MS = 1000L // a finished sign-in sheet stays this long, then closes
+    const val SIGNED_IN_MS = 1000L // a finished sign-in dialog stays this long, then closes
     const val SIGNED_IN_READ_MS = 3500L // the same, when it names what the agent uses now: time to read it
     private var cachedReduced by mutableStateOf<Boolean?>(null)
     fun refreshReduced(context: android.content.Context) {
@@ -1047,11 +1046,11 @@ internal fun KeyCap(k: KeyDef, modifier: Modifier, lit: Boolean = false, locked:
 
 /** The user's GitHub repos from `gh repo list`. A tap clones the repo into ~/projects. */
 @Composable
-internal fun RepoSheet(mttyd: Mttyd, have: Set<String>, onDismiss: () -> Unit) {
+internal fun RepoPage(mttyd: Mttyd, have: Set<String>, onDismiss: () -> Unit) {
     val repos by mttyd.repos.collectAsState()
     var filter by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { mttyd.send("repos") }
-    // The sheet slides in once it is composed, and slides out before it leaves the composition.
+    // The page slides in once it is composed, and slides out before it leaves the composition.
     var shown by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
     val reduced = Motion.off()
@@ -1062,9 +1061,8 @@ internal fun RepoSheet(mttyd: Mttyd, have: Set<String>, onDismiss: () -> Unit) {
         kotlinx.coroutines.delay(if (reduced) 0L else Motion.SCREEN.toLong())
         onDismiss()
     }
-    UiSheet(shown, onDismiss = { closing = true }) { _ ->
-        Column(Modifier.padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.margin).verticalScroll(rememberScrollState())) {
-            Text("Clone from GitHub", Modifier.padding(bottom = UiTokens.gap), style = UiTokens.headline, color = uiPaletteOf().label)
+    UiCover(shown, "Clone from GitHub", onDismiss = { closing = true }) {
+        Column {
             UiField(filter, { filter = it }, Modifier.fillMaxWidth(), label = { Text("Filter") }, singleLine = true)
             Spacer(Modifier.height(UiTokens.gap))
             androidx.compose.animation.Crossfade(repos, animationSpec = UiMotion.fade(), label = "repos") { list ->

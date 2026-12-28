@@ -66,7 +66,7 @@ fun AgentsPanel(mttyd: Mttyd, agents: List<Agent>, onOpen: (Agent) -> Unit) {
  * when the agent has no accounts page (Codex): it signs in here. [onRemoved] runs after a remove starts.
  */
 @Composable
-fun AgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> Unit)?, onModels: () -> Unit, onSkills: () -> Unit, onMcp: () -> Unit, onConfig: () -> Unit, onRemoved: () -> Unit) {
+fun AgentPage(mttyd: Mttyd, a: Agent, onAccounts: (() -> Unit)?, onModels: () -> Unit, onSkills: () -> Unit, onMcp: () -> Unit, onConfig: () -> Unit, onRemoved: () -> Unit) {
     // The version comes from mttyd (tools-info), not from a shell. It is asked again after an install ends (busy goes to null).
     val tools by mttyd.agentSetup.tools.collectAsState()
     var removing by remember { mutableStateOf(false) }
@@ -74,7 +74,7 @@ fun AgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, onAccounts: (() -> Un
         if (a.busy == null && a.installed) mttyd.agentSetup.refreshTools()
     }
     val version = tools[a.id]?.let { it.version ?: "unknown" } ?: "…"
-    UiAgentPage(mttyd, a, launch, version, onAccounts, onModels, onSkills, onMcp, onConfig, onRemove = { removing = true })
+    UiAgentPage(mttyd, a, version, onAccounts, onModels, onSkills, onMcp, onConfig, onRemove = { removing = true })
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
         title = { Text("Remove ${a.name}?") },
@@ -184,7 +184,7 @@ private fun jobLine(a: Agent) = plainLogLine(a.line).ifBlank { if (a.busy == "in
 
 /** The page of one agent in the Glass style: about and version, then account and models, then Remove in red at the end. */
 @Composable
-private fun UiAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version: String, onAccounts: (() -> Unit)?, onModels: () -> Unit, onSkills: () -> Unit, onMcp: () -> Unit, onConfig: () -> Unit, onRemove: () -> Unit) {
+private fun UiAgentPage(mttyd: Mttyd, a: Agent, version: String, onAccounts: (() -> Unit)?, onModels: () -> Unit, onSkills: () -> Unit, onMcp: () -> Unit, onConfig: () -> Unit, onRemove: () -> Unit) {
     // What it costs to use it, before the install.
     UiGroup(footer = a.about.split(". ").firstOrNull { it.startsWith("Needs") }?.takeIf { !a.installed }) {
         row { UiRow("Version", value = if (a.installed) version else "Not installed") }
@@ -196,7 +196,7 @@ private fun UiAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version: St
     }
     if (!a.installed) return
     if (a.login || a.key != null || onAccounts != null) {
-        // The sign-in sheet (SignInSheet.kt), the same for every agent. An agent with no sign-in asks for its API key.
+        // The sign-in dialog (SignInDialog.kt), the same for every agent. An agent with no sign-in asks for its API key.
         var signing by remember(a.id) { mutableStateOf(false) }
         UiGroup {
             if (onAccounts != null) row { UiRow("Accounts and keys", icon = Icons.Rounded.Key, chevron = true, onClick = onAccounts) }
@@ -208,9 +208,9 @@ private fun UiAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version: St
                 ) { signing = true }
             }
         }
-        AgentSignInSheet(mttyd, signing, a.id, a.name, keyName = a.key, onDone = { mttyd.agentSetup.refreshAgents() }, onDismiss = { signing = false })
+        AgentSignInDialog(mttyd, signing, a.id, a.name, keyName = a.key, onDone = { mttyd.agentSetup.refreshAgents() }, onDismiss = { signing = false })
     }
-    DefaultModel(mttyd, a.id, launch, onModels)
+    UiGroup { row { UiRow("Visible models", icon = Icons.AutoMirrored.Rounded.ViewList, chevron = true, onClick = onModels) } }
     if (a.id == "antigravity") AntigravityCard(mttyd)
     val skills by mttyd.skills.collectAsState()
     val mcp by mttyd.mcpServers.collectAsState()
@@ -225,39 +225,4 @@ private fun UiAgentPage(mttyd: Mttyd, a: Agent, launch: LaunchPrefs, version: St
         }
     }
     UiGroup { row { UiActionRow("Remove ${a.name}", icon = androidx.compose.material.icons.Icons.Rounded.Delete, destructive = true, onClick = onRemove) } }
-}
-
-/** What a new chat of [agent] starts with ([LaunchPrefs.agentDefault]), from the models that New Chat lists, and the row of the hidden ones. */
-@Composable
-private fun DefaultModel(mttyd: Mttyd, agent: String, launch: LaunchPrefs, onModels: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val hidden by remember { HiddenModels(context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)) }.map.collectAsState()
-    val lists by mttyd.models.collectAsState()
-    val harnesses by mttyd.harness.collectAsState()
-    LaunchedEffect(agent, harnesses) { modelSources(agent).filter { it in harnesses }.forEach { mttyd.send("models", "harness" to it) } }
-    val changes by launch.defaultsChanged.collectAsState()
-    val d = remember(agent, changes) { launch.agentDefault(agent) }
-    val picks = modelSources(agent).flatMap { h -> lists[h]?.list.orEmpty().filter { it.usable && it.id !in hidden[h].orEmpty() }.map { h to it } }
-    // The source and the id: two sources can have the same id.
-    val picked = d?.let { (it.source ?: realHarness(agent, it.model, lists)) to it.model }
-    fun levels(source: String, id: String): List<String> =
-        (lists[source]?.list?.firstOrNull { it.id == id && it.hasEfforts && source == "claude" }?.efforts ?: newChatEfforts(source, id, lists)).filter { it != "default" }
-    val named = picks.map { (h, m) -> sourceLabel(h, m) }.distinct().size > 1
-    val options = listOf<Pair<Pair<String, String>?, String>>(null to "Last used") +
-        listOfNotNull(picked).filter { k -> picks.none { (h, m) -> h == k.first && m.id == k.second } }.map { it to (modelShownName(it.second, lists[it.first]?.list) ?: it.second) } +
-        picks.map { (h, m) -> (h to m.id) to modelName(m.name) + if (named) " · ${sourceLabel(h, m)}" else "" }
-    UiGroup(header = "Models", footer = lists[agent]?.takeIf { it.list.isEmpty() }?.info?.takeIf { it.isNotBlank() }) {
-        row {
-            PickListRow("Default model", options, picked, Icons.Rounded.Psychology) { k ->
-                launch.setAgentDefault(agent, k?.let { (h, id) -> AgentDefault(id, h, d?.effort?.takeIf { it in levels(h, id) }) })
-            }
-        }
-        val efforts = picked?.let { (h, id) -> levels(h, id) }.orEmpty()
-        if (d != null && efforts.isNotEmpty()) row {
-            PickListRow(
-                "Default effort", listOf<Pair<String?, String>>(null to "Default") + (listOfNotNull(d.effort) + efforts).distinct().map { it to it.replaceFirstChar { c -> c.uppercase() } }, d.effort, UiIcons.Settings,
-            ) { launch.setAgentDefault(agent, d.copy(effort = it)) }
-        }
-        row { UiRow("Visible models", icon = Icons.AutoMirrored.Rounded.ViewList, chevron = true, onClick = onModels) }
-    }
 }

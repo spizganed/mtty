@@ -467,7 +467,7 @@ fun SettingsScreen(
                 SettingsPage.AllAccounts -> {
                     // Every login in one place. A section shows only when its tool is installed.
                     val installedAgents = agents.filter { it.installed }.map { it.id }.toSet()
-                    // A hub, as the chat sheet: one row for each agent or service with its mark and its state; a tap opens its page.
+                    // A hub, as the chat dialog: one row for each agent or service with its mark and its state; a tap opens its page.
                     val ink = uiPaletteOf().label
                     fun mark(b: String): (@Composable () -> Unit)? = if (hasBrandIcon(b)) ({ BrandIcon(b, ink, 24.dp) }) else null
                     val claudeRow = "claude" in installedAgents || agents.isEmpty()
@@ -488,7 +488,7 @@ fun SettingsScreen(
                 SettingsPage.AgentTools -> AgentToolsPage(mttyd) { openFrom(SettingsPage.AgentTools, SettingsPage.Pp) }
                 SettingsPage.Agent -> agents.firstOrNull { it.id == agentId }?.let { a ->
                     AgentPage(
-                        mttyd, a, launch,
+                        mttyd, a,
                         onAccounts = when (a.id) {
                             "claude" -> { { openFrom(SettingsPage.Agent, SettingsPage.Claude) } }
                             "opencode" -> { { openFrom(SettingsPage.Agent, SettingsPage.OpenCode) } }
@@ -860,7 +860,7 @@ private fun ModelsGroup(harness: String, m: Models, hidden: Set<String>, shownAl
                 UiRow(
                     model.name, copy = false, detail = listOf(model.group, model.note, if (model.usable) "" else "OpenCode only").filter { it.isNotEmpty() }.joinToString(" · "), detailLines = 1,
                     enabled = model.usable || picked, onClick = { onToggle(model.id) },
-                    trailing = { if (picked) Icon(Icons.Rounded.Check, "In the model sheet", Modifier.size(UiTokens.rowChevron), tint = p.accent) },
+                    trailing = { if (picked) Icon(Icons.Rounded.Check, "In the model list", Modifier.size(UiTokens.rowChevron), tint = p.accent) },
                 )
             }
         }

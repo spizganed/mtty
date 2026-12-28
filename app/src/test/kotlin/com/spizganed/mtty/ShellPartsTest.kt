@@ -12,7 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** The background shells sheet: the folder of a leading `cd` and the output file of the Claude Code note. */
+/** The background shells dialog: the folder of a leading `cd` and the output file of the Claude Code note. */
 class ShellPartsTest {
     @Test fun aLeadingCdBecomesTheFolder() {
         assertEquals("/root/projects/QuickBuds" to "gh run watch 1 --exit-status", shellParts("cd /root/projects/QuickBuds; gh run watch 1 --exit-status"))

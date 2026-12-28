@@ -166,7 +166,7 @@ fun SchedulesSettings(mttyd: Mttyd) {
         row {
             UiActionRow("New Schedule", icon = UiIcons.Clock, enabled = chips.isNotEmpty()) {
                 val agent = launch.lastHarness?.takeIf { it in chips } ?: chips.first()
-                val c = AgentChoice(agent, launch.lastAccount ?: "claude", null, null, null).apply { pickAgent(agent, launch.agentDefault(agent)) }
+                val c = AgentChoice(agent, launch.lastAccount ?: "claude", null, null, null).apply { pickAgent(agent, launch.lastPick(agent)) }
                 editing = Schedule("", "", launch.lastProject ?: "/root/projects", c.real(mttyd.models.value), "", "daily", "08:00", null, true, 0, null, c.model, c.effort, c.modelSource)
             }
         }
@@ -223,7 +223,7 @@ private fun ScheduleEditor(
         var reposOf by remember { mutableStateOf<Project?>(null) }
         val allFolders = remember { mutableStateOf(false) }
         var choice by remember { mutableStateOf(choiceOf(s)) }
-        // What the sheet changed goes into the schedule when it closes. A look with no change keeps an old schedule as it is.
+        // What the dialog changed goes into the schedule when it closes. A look with no change keeps an old schedule as it is.
         fun takePick() {
             sheet = null
             val was = choiceOf(s)
@@ -306,18 +306,16 @@ private fun ScheduleEditor(
                 }
             }
             val sheetBody = Modifier.fillMaxWidth().padding(horizontal = Space.sm).padding(bottom = UiTokens.margin)
-            UiSheet(sheet == "folder", onDismiss = { sheet = null }) { _ ->
+            fun take(cwd: String) { s = s.copy(cwd = cwd); sheet = null; reposOf = null }
+            UiCover(sheet == "folder" && browse, "Choose Folder", onDismiss = { browse = false }) { FolderBrowser(s.cwd, ::take) }
+            UiDialog(sheet == "folder" && !browse, onDismiss = { sheet = null }) {
                 Column(Modifier.verticalScroll(rememberScrollState()).then(sheetBody)) {
-                    fun take(cwd: String) { s = s.copy(cwd = cwd); sheet = null; reposOf = null }
-                    if (browse) FolderBrowser(s.cwd, ::take)
-                    else {
-                        val other = s.cwd != "/" && s.cwd != "/sdcard" && projects.none { pr -> pr.path == s.cwd || pr.repos.any { it.path == s.cwd } }
-                        FolderList(projects, lastChat, s.cwd, other, allFolders, onPick = ::take, onOther = { browse = true }, onRepos = { reposOf = it })
-                    }
+                    val other = s.cwd != "/" && s.cwd != "/sdcard" && projects.none { pr -> pr.path == s.cwd || pr.repos.any { it.path == s.cwd } }
+                    FolderList(projects, lastChat, s.cwd, other, allFolders, onPick = ::take, onOther = { browse = true }, onRepos = { reposOf = it })
                     reposOf?.let { pr -> ReposAlert(pr, s.cwd, ::take) { reposOf = null } }
                 }
             }
-            UiSheet(sheet == "agent", onDismiss = ::takePick) { _ ->
+            UiDialog(sheet == "agent", onDismiss = ::takePick) {
                 Column(Modifier.verticalScroll(rememberScrollState()).then(sheetBody)) { AgentPicker(mttyd, choice, chips, launch) }
             }
         }

@@ -94,7 +94,7 @@ internal fun formatExpiry(expiryMs: Long, now: Long, zone: ZoneId = ZoneId.syste
 }
 
 /**
- * The time of a background task or monitor (the timer of the pill, card, and sheet). When an expiry is stated it uses the compact
+ * The time of a background task or monitor (the timer of the pill, card, and dialog). When an expiry is stated it uses the compact
  * `20/30s` (under a minute) or `01:10/02:10` (elapsed / total) form; else elapsed alone (`42 s`, `12:05`, `1 h 05 min`).
  * A recurring cron shows its next run.
  */

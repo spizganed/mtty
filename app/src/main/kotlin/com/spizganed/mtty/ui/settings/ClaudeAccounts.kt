@@ -59,8 +59,8 @@ fun ClaudeAccountsPanel(mttyd: Mttyd, accounts: List<ClaudeAccount>) {
         }
     }
 
-    // The sign-in of one account: the same sheet as the other agents, keyed by the harness of the account.
-    AgentSignInSheet(mttyd, signing != null, signing?.harness ?: "claude", "Claude", title = "Sign In: ${signing?.name.orEmpty()}",
+    // The sign-in of one account: the same dialog as the other agents, keyed by the harness of the account.
+    AgentSignInDialog(mttyd, signing != null, signing?.harness ?: "claude", "Claude", title = "Sign In: ${signing?.name.orEmpty()}",
         onDone = { mttyd.accountSetup.refreshClaude() }, onDismiss = { signing = null })
 
     removing?.let { a ->

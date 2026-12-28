@@ -41,7 +41,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 
 /**
- * What a message can do with its chat: [pick] opens the sheet that selects a part of a text, [quote] puts a text in the message box as a
+ * What a message can do with its chat: [pick] opens the dialog that selects a part of a text, [quote] puts a text in the message box as a
  * quote. By the id of the message: [startHere] starts a new chat with the messages up to it, [rewind] sets the files back to before it.
  */
 internal class ChatTextActions(
@@ -91,19 +91,19 @@ internal fun MessageActions(text: String, md: Boolean, label: String, id: String
     }
 }
 
-/** The sheet that selects a part of a message: one field of plain text, so the handles scroll and cross every paragraph. With no selection the buttons take all of it. */
+/** The dialog that selects a part of a message: one field of plain text, so the handles scroll and cross every paragraph. With no selection the buttons take all of it. */
 @Composable
-internal fun PickTextSheet(text: String, onQuote: ((String) -> Unit)?) {
+internal fun PickText(text: String, onQuote: ((String) -> Unit)?) {
     val p = uiPaletteOf()
     var field by remember(text) { mutableStateOf(TextFieldValue(text)) }
     val part = if (field.selection.collapsed) text else text.substring(field.selection.min, field.selection.max)
     val some = !field.selection.collapsed
-    Column(Modifier.fillMaxWidth().padding(horizontal = Space.lg).padding(bottom = Space.lg), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.md)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             Text(if (some) "${part.length} selected" else "Hold a word to select", Modifier.weight(1f), style = UiTokens.subhead, color = p.secondary)
             if (onQuote != null) UiButton(if (some) "Quote" else "Quote All", icon = Icons.Rounded.FormatQuote, small = true) { onQuote(part) }
             CopyText(if (some) "Copy" else "Copy All", part, small = true)
         }
-        BasicTextField(field, { if (it.text == text) field = it }, Modifier.weight(1f, fill = false).fillMaxWidth(), readOnly = true, textStyle = UiTokens.body.copy(color = p.label))
+        BasicTextField(field, { if (it.text == text) field = it }, Modifier.fillMaxWidth(), readOnly = true, textStyle = UiTokens.body.copy(color = p.label))
     }
 }
