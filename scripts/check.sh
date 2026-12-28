@@ -1,5 +1,5 @@
 #!/bin/sh
-# The gate of every release (release.sh, beta.sh): the lint, all tests, and the binaries that git does not hold, fetched and
+# The gate of every release (release.sh): the lint, all tests, and the binaries that git does not hold, fetched and
 # built. Exit 1 at the first problem.
 set -eu
 cd "$(dirname "$0")/.."

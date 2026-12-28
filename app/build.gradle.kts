@@ -18,10 +18,10 @@ val mttydTarSha = providers.fileContents(layout.projectDirectory.file("src/main/
 }.orEmpty()
 
 // The version: the file VERSION at the root (x.y.z), and the channel (docs/RELEASES.md). A stable build is "x.y.z"; a beta
-// build (-PmttyBeta=N, scripts/beta.sh) is "x.y.z-beta.N". The code always rises:
+// build (-PmttyBeta=N) is "x.y.z-beta.N". The code always rises:
 // (x * 10000 + y * 100 + z) * 10000 + n, with n = 9999 for stable and n = N (1 to 9998) for a beta.
 // AppUpdate.versionCode computes the same number from a release tag.
-// -PmttyVersion=x.y.z (scripts/beta.sh): the next version, when VERSION names a release that exists already.
+// -PmttyVersion=x.y.z: the next version, when VERSION names a release that exists already.
 val baseVersion = ((findProperty("mttyVersion") as String?)?.trim()?.takeIf { it.isNotEmpty() } ?: rootProject.file("VERSION").readText().trim())
     .also { require(Regex("""\d+\.\d+\.\d+""").matches(it)) { "The version is not x.y.z: $it" } }
 val betaNumber = (findProperty("mttyBeta") as String?)?.trim()?.takeIf { it.isNotEmpty() }

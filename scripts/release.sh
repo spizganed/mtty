@@ -1,6 +1,6 @@
 #!/bin/sh
-# Makes a stable release of mtty from HEAD of the branch `beta` (docs/RELEASES.md): moves `main` forward to that commit,
-# builds the release APK and creates the GitHub release that the in-app updater reads.
+# Makes a stable release of mtty from HEAD of `main` (docs/RELEASES.md): builds the release APK and creates the GitHub
+# release that the in-app updater reads. The tag marks the stable state.
 # Usage: sh scripts/release.sh [--publish]
 #   The version comes from VERSION; the notes come from its section in CHANGELOG.md.
 #   Without --publish the release is a draft: the updater does not see it until you publish it on GitHub.
@@ -19,11 +19,10 @@ NOTES=$(awk -v v="## $V" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGEL
 [ -n "$NOTES" ] || { echo "CHANGELOG.md has no section \"## $V\"" >&2; exit 1; }
 if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then echo "$REPO has $TAG already: raise VERSION" >&2; exit 1; fi
 [ -z "$(git status --porcelain)" ] || { echo "The work tree has changes: commit them first" >&2; exit 1; }
-[ "$(git rev-parse --abbrev-ref HEAD)" = beta ] || { echo "Not on beta" >&2; exit 1; }
+[ "$(git rev-parse --abbrev-ref HEAD)" = main ] || { echo "Not on main" >&2; exit 1; }
 # gh makes the tag on GitHub at this commit: GitHub must have it.
 git fetch -q origin
-git merge-base --is-ancestor HEAD origin/beta || { echo "HEAD is not on origin/beta: push it first" >&2; exit 1; }
-git merge-base --is-ancestor origin/main HEAD || { echo "origin/main has commits that beta has not: main takes only fast-forwards from beta" >&2; exit 1; }
+git merge-base --is-ancestor HEAD origin/main || { echo "HEAD is not on origin/main: push it first" >&2; exit 1; }
 
 # The lint, the tests, and the binaries that git does not hold.
 sh scripts/check.sh
@@ -41,8 +40,6 @@ cp app/build/outputs/apk/release/mtty-release.apk "$APK"
 DMS=$(sh scripts/dex-metadata.sh "${APK%.apk}")
 
 printf '%s\n' "$NOTES" > app/build/release-notes.md
-# main is the stable branch: it moves to the released commit, only forward.
-if [ -z "$DRAFT" ]; then git push -q origin HEAD:refs/heads/main && git branch -f main HEAD; fi
 # shellcheck disable=SC2086 # DMS holds one path a line, with no spaces
 gh release create "$TAG" "$APK" $DMS --repo "$REPO" --title "mtty $V" --notes-file app/build/release-notes.md --target "$(git rev-parse HEAD)" $DRAFT
 # fastroot and agentADB live in this repo; their own repos are read-only mirrors of the folders. Pushed after the release, so a mirror problem cannot stop it.

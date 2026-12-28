@@ -1,12 +1,12 @@
-# Builds and publishes a stable mtty release from beta (docs/RELEASES.md).
-# Trigger manually via Actions ("Run workflow") or `gh workflow run release.yml --ref beta`.
+# Builds and publishes a stable mtty release from main (docs/RELEASES.md).
+# Trigger manually via Actions ("Run workflow") or `gh workflow run release.yml --ref main`.
 # Uses VERSION and the matching "## <version>" section of CHANGELOG.md.
 name: release
 on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish release immediately and fast-forward main (false = draft)"
+        description: "Publish release immediately (false = draft)"
         type: boolean
         default: true
 
@@ -25,8 +25,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Only from beta
-        run: '[ "$GITHUB_REF" = refs/heads/beta ] || { echo "Run this on beta, not on $GITHUB_REF" >&2; exit 1; }'
+      - name: Only from main
+        run: '[ "$GITHUB_REF" = refs/heads/main ] || { echo "Run this on main, not on $GITHUB_REF" >&2; exit 1; }'
 
       - name: Validate version and changelog
         run: |
@@ -148,7 +148,6 @@ jobs:
           DRAFT=--draft
           if [ "$PUBLISH" = "true" ]; then
             DRAFT=
-            git push origin HEAD:refs/heads/main
           fi
           # shellcheck disable=SC2086
           gh release create "$TAG" "$APK" $DMS \

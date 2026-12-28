@@ -2,8 +2,8 @@
 
 mtty has two release channels in one app (package `com.spizganed.mtty`). The in-app updater reads both from the GitHub releases of `spizganed/mtty`.
 
-- **Stable**: tested releases. Tag `v<x.y.z>`, a normal GitHub release, on `main`. `.github/workflows/release.yml` builds and publishes it on GitHub Actions (`gh workflow run release.yml --ref beta`); `scripts/release.sh` is the local fallback.
-- **Beta**: the newest work, built by hand. Tag `v<x.y.z>-beta.<N>`, a GitHub pre-release, on `beta`. `scripts/beta.sh` makes it. x.y.z is the next stable version: `VERSION` when it has no release yet, else `VERSION` with z + 1. N counts up from 1 for each version.
+- **Stable**: tested releases. Tag `v<x.y.z>`, a normal GitHub release, on `main`. `.github/workflows/release.yml` builds and publishes it on GitHub Actions (`gh workflow run release.yml --ref main`); `scripts/release.sh` is the local fallback.
+- **Beta**: pre-release channel in the app. Tag `v<x.y.z>-beta.<N>`, a GitHub pre-release on `main`. x.y.z is the next stable version; N counts up from 1 for each version.
 
 No build runs on a schedule. Each release, stable or beta, starts by hand. While the app has almost no users, each batch ships as a stable release and no beta is made.
 
@@ -11,10 +11,7 @@ The version is `major.minor.patch`. Patch (the last number): small changes and b
 
 ## Branches
 
-The repo has two branches, never more:
-
-- `beta`: all work. Commit and push here. It is always up to date; a beta build of it is made only by hand.
-- `main`: stable releases only. Nobody commits on it. `.github/workflows/release.yml` (or `scripts/release.sh --publish`) moves it forward to the released commit of `beta`.
+The repo has one branch, `main`. All work commits and pushes here. The release tag (`v<x.y.z>`) marks the stable state.
 
 ## Version codes
 
@@ -44,34 +41,19 @@ Examples: 1.0.10 = 100,109,999. 1.0.11-beta.1 = 100,110,001. 1.0.11 = 100,119,99
 
 ## GitHub Actions release (`.github/workflows/release.yml`)
 
-`gh workflow run release.yml --ref beta -f publish=true` (or Actions -> `release` -> Run workflow).
+`gh workflow run release.yml --ref main -f publish=true` (or Actions -> `release` -> Run workflow).
 
-Runs only on `beta`, and only when `check.yml` passed for the commit. Builds static `mttyd` (Go, linux arm64) and `libmtty-vt.so` (cached) on `ubuntu-24.04-arm`. Then on `ubuntu-latest` it fetches `xvfb` and the speech engine, builds `fastroot`, signs `assembleRelease` with the repository Actions secrets (`MTTY_KEYSTORE_B64`, `MTTY_STORE_PASSWORD`, `MTTY_KEY_ALIAS`, `MTTY_KEY_PASSWORD`), fast-forwards `main` (when `publish=true`), and publishes `v<VERSION>` with the APK and `.dm` files.
-
-The Actions token cannot push a commit that changes a file in `.github/workflows`: GitHub refuses it without the `workflows` permission. When the release moves `main` over such a change, the publish step fails. Run `sh scripts/release.sh --publish` locally then; the `gh` login has the `workflow` scope.
+Runs only on `main`, and only when `check.yml` passed for the commit. Builds static `mttyd` (Go, linux arm64) and `libmtty-vt.so` (cached) on `ubuntu-24.04-arm`. Then on `ubuntu-latest` it fetches `xvfb` and the speech engine, builds `fastroot`, signs `assembleRelease` with the repository Actions secrets (`MTTY_KEYSTORE_B64`, `MTTY_STORE_PASSWORD`, `MTTY_KEY_ALIAS`, `MTTY_KEY_PASSWORD`), and publishes `v<VERSION>` with the APK and `.dm` files (or creates a draft when `publish=false`).
 
 ## scripts/release.sh
 
 `sh scripts/release.sh [--publish]`
 
-Local fallback on `beta`. Takes the version from `VERSION` and the notes from its section in `CHANGELOG.md`. Refuses a dirty work tree, a version that has a release, a HEAD that is not on `origin/beta`, and a `main` that is not behind HEAD. Runs `scripts/check.sh` first: the lint, all tests, and the binaries that git does not hold (it stops when `libmtty-vt.so` is missing or older than its source). Then lints for calls that Android 9 does not have (`lintDebug -PmttyNewApi`). Builds the release APK, pushes HEAD to `main` (with `--publish`), pushes the mirrors, and creates the release at HEAD (a draft without `--publish`).
+Local fallback on `main`. Takes the version from `VERSION` and the notes from its section in `CHANGELOG.md`. Refuses a dirty work tree, a version that has a release, and a HEAD that is not on `origin/main`. Runs `scripts/check.sh` first: the lint, all tests, and the binaries that git does not hold (it stops when `libmtty-vt.so` is missing or older than its source). Then lints for calls that Android 9 does not have (`lintDebug -PmttyNewApi`). Builds the release APK, creates the release at HEAD (a draft without `--publish`), and pushes the mirrors (with `--publish`). Builds locally with `~/.config/mtty-release/keystore.properties`; `.github/workflows/release.yml` uses the same key stored in GitHub Actions secrets.
 
 ## Mirrors
 
 `packages/fastroot/` and `packages/agentADB/` live in this repo. The repos `spizganed/fastroot` and `spizganed/agentADB` are read-only mirrors. With `--publish`, `scripts/release.sh` runs `git subtree split --prefix=<folder> HEAD` for each folder and pushes the result to `main` of its mirror. Only the local script does this: the Actions release pushes no mirrors, so run the script after an Actions release to update them. `packages/term/` has no mirror: `spizganed/mtty-term` is archived. `packages/xvfb/` has none either: its releases still come from `spizganed/mtty-xvfb`, which `tools/fetch-xvfb.sh` downloads.
-
-## scripts/beta.sh
-
-`sh scripts/beta.sh [--dry-run]`
-
-1. Refuses a dirty work tree and a branch other than `beta`. For a real run, HEAD must be on `origin/beta` (GitHub makes the tag at that commit).
-2. Stops when there is no commit since the newest release.
-3. Runs `scripts/check.sh`, then builds the release APK with `-PmttyBeta=<N>` and checks its version code.
-4. Publishes the pre-release with the APK, `<apk>.sha256` and the `.dm` files, then deletes the betas after the newest 5 (`MTTY_BETA_KEEP`), with their tags.
-
-`--dry-run` does steps 1 to 3 and prints the tag, the notes and the betas it would delete. It makes no release.
-
-`scripts/release.sh` and `scripts/beta.sh` build locally with `~/.config/mtty-release/keystore.properties`; `.github/workflows/release.yml` uses the same key stored in GitHub Actions secrets.
 
 ## Smoke test before a release
 
@@ -86,7 +68,7 @@ Settings, Agents shows two groups (`FULL_AGENTS` in `Agents.kt`). "Fully support
 - `CHANGELOG.md` has one section for each stable version, newest first. `scripts/release.sh` takes the section of `VERSION` as the notes.
 - Collect the lines of the coming release under "## Next". At the release, rename that heading to the version.
 - A beta has no section: its notes are the commit subjects. Write each commit subject as a line that a user can read.
-- After a stable release, raise `VERSION` before the next beta, or let `beta.sh` take z + 1.
+- After a stable release, raise `VERSION` for the next one.
 
 ## Licences
 

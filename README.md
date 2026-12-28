@@ -102,7 +102,7 @@ sh setup/pack-mttyd.sh                      # builds mttyd (Go, static) and pack
 sh gradlew assembleDebug                    # app/build/outputs/apk/debug/mtty-debug.apk
 ```
 
-*Development happens on the `beta` branch. See `docs/DESIGN.md` for UI rules and `docs/HARNESSES.md` for supported agent CLIs.*
+*Development happens on `main`. See `docs/DESIGN.md` for UI rules and `docs/HARNESSES.md` for supported agent CLIs.*
 
 ---
 
