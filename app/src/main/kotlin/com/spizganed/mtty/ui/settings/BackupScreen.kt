@@ -236,7 +236,7 @@ internal fun BackupSettings() {
         row {
             UiRow(
                 when { job.busy -> job.text ?: "Working…"; lastFull > 0 -> "Last backup ${backupTime(lastFull)}"; else -> "No backup yet" },
-                detail = when { distro == null -> "Install a Linux system first."; canWrite -> "To $folderName"; else -> "Pick a folder." },
+                detail = when { distro == null -> "Install Ubuntu first."; canWrite -> "To $folderName"; else -> "Pick a folder." },
                 icon = if (job.busy) Icons.Rounded.Sync else if (job.failed) Icons.Rounded.ErrorOutline else Icons.Rounded.SettingsBackupRestore,
                 copy = false,
                 trailing = if (job.busy) ({ UiSpinner() }) else null,
@@ -342,7 +342,7 @@ internal fun BackupSettings() {
     restoreUri?.let { uri ->
         val blocked = when {
             restoreKind == RestoreKind.Unreadable -> "Cannot read this file."
-            restoreKind == RestoreKind.Small && distro == null -> "Install a Linux system first."
+            restoreKind == RestoreKind.Small && distro == null -> "Install Ubuntu first."
             else -> null
         }
         AlertDialog(
@@ -370,7 +370,7 @@ internal fun BackupSettings() {
                     val typedPass = restorePass
                     restoreUri = null
                     if (kind == RestoreKind.Small) BackupJob.start(app, "Restoring…") {
-                        val d = distro ?: error("Install a Linux system first.")
+                        val d = distro ?: error("Install Ubuntu first.")
                         val warn = SmallBackup.restore(context, d, { context.contentResolver.openInputStream(uri)!! }) { stopForRestore() }
                         "Restored. Restart the app." + (warn?.let { " $it" } ?: "")
                     } else BackupJob.start(app, "Checking backup…") {

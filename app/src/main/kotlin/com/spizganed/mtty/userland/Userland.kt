@@ -271,7 +271,7 @@ class Userland(internal val context: Context) {
 
     /** Runs the script of [m] in the Linux system. [onLine] gets the output; /tmp/mtty-module-install.log keeps all of it. Returns an error text, or null. */
     suspend fun installModule(m: ModuleDef, onLine: (String) -> Unit): String? = withContext(Dispatchers.IO) {
-        val d = installed.value ?: return@withContext "No Linux system is installed."
+        val d = installed.value ?: return@withContext "Ubuntu is not installed."
         if (d !in m.distros) return@withContext "${m.label} needs ${m.distros.joinToString(" or ") { it.label }}."
         runCatching {
             val file = File(root(d), "tmp/mtty-module-install.log").apply { parentFile?.mkdirs(); writeText("") }
@@ -373,7 +373,7 @@ class Userland(internal val context: Context) {
      * [extra] are "host:guest" folders. Every system of [Distro] is glibc, so it has a loader.
      */
     internal fun linuxCmd(d: Distro, vararg cmd: String, extra: List<String> = emptyList()): List<String> {
-        if (halted) return listOf("/system/bin/sh", "-c", "echo 'The Linux system is stopped. Restart the app.'; exit 1")
+        if (halted) return listOf("/system/bin/sh", "-c", "echo 'Ubuntu is stopped. Restart the app.'; exit 1")
         val ld = loader(d) ?: error("${d.label} has no glibc loader: the system is broken. Restore a backup.")
         val r = root(d).canonicalPath // the kernel shows /data/data/..., not /data/user/0/...: fastroot compares strings
         // The shim starts after ld.so has found the libraries of a program, so an absolute RUNPATH such as /usr/lib/aarch64-linux-gnu/libproxy

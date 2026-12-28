@@ -211,9 +211,9 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
     Browser("mtty Remote", UiIcons.Laptop), Servers("Servers", UiIcons.Servers), Tunnel("Tunnels", UiIcons.Tunnel), Hermes("Hermes gateway", UiIcons.Chats),
     Files("Files", UiIcons.Folder), Space("Cleanup", Icons.Rounded.DeleteSweep), Backup("Backup", Icons.Rounded.Save), Keys("Keys", Icons.Rounded.Key),
     Permissions("Permissions & access", UiIcons.Lock), Safety("Safety", UiIcons.Ask), LinuxTools("Linux & Terminal", UiIcons.Terminal),
-    Updates("Updates", Icons.Rounded.Update), SelfCheck("Check & logs", Icons.Rounded.CheckCircle), About("About", UiIcons.Info),
+    Updates("Update mtty", Icons.Rounded.Update), SelfCheck("Check & logs", Icons.Rounded.CheckCircle), About("About", UiIcons.Info),
 
-    Windows("Terminal", UiIcons.Terminal), Desktop("KDE Plasma", UiIcons.Desktop), Linux("Linux system", UiIcons.Layers),
+    Windows("Terminal", UiIcons.Terminal), Desktop("KDE Plasma", UiIcons.Desktop), Linux("Update Ubuntu", UiIcons.Layers),
     Adb("Always-on ADB", Icons.Rounded.Adb), Pp("agentADB", Icons.Rounded.TouchApp), Tools("Android builds", UiIcons.Tools),
     Claude("Claude Code accounts", Icons.Rounded.Key), OpenCode("OpenCode accounts", Icons.Rounded.Key), AllAccounts("Accounts", Icons.Rounded.Key),
     Agent("Agent", UiIcons.Helper), Models("Models", Icons.Rounded.AutoAwesome), Skills("Skills", Icons.Rounded.AutoAwesome), Skill("Skill", Icons.Rounded.AutoAwesome),
@@ -223,7 +223,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector) {
 }
 
 /** One row of a list of settings, which the search finds too. [words]: what else a person may type for it, also its old names. */
-private class SettingsEntry(val title: String, val detail: String?, val icon: ImageVector, val words: String, val value: String? = null, val open: () -> Unit)
+private class SettingsEntry(val title: String, val detail: String?, val page: SettingsPage, val words: String, val value: String? = null, val open: () -> Unit)
 
 /** Starts a hung mttyd again. The sessions stay: they live in tmux and the PTY host, not in mttyd. */
 @Composable
@@ -257,7 +257,7 @@ internal fun QuitDialog(onDismiss: () -> Unit) {
     UiAlert(
         onDismiss = onDismiss,
         title = { Text("Quit mtty?") },
-        text = { Text("Ends all chats, servers, and the Linux system.") },
+        text = { Text("Ends all chats, servers, and Ubuntu.") },
         confirm = { UiAlertButton("Quit", destructive = true) { onDismiss(); LinkService.quit(app) } },
         dismiss = { UiAlertButton("Cancel", main = true, onClick = onDismiss) },
     )
@@ -337,7 +337,7 @@ fun SettingsScreen(
     val app = LocalContext.current.applicationContext as App
     val system = app.userland.installed.collectAsState().value
     val lastBackup = remember(page) { app.getSharedPreferences("mtty", Context.MODE_PRIVATE).getLong("phoneBackup.last", 0L) }
-    fun entry(to: SettingsPage, words: String, detail: String? = null, value: String? = null) = SettingsEntry(to.title, detail, to.icon, words, value) { go(to) }
+    fun entry(to: SettingsPage, words: String, detail: String? = null, value: String? = null) = SettingsEntry(to.title, detail, to, words, value) { go(to) }
     // The first page, group by group. The search reads the same lists.
     val groups = listOf(
         listOf(
@@ -368,20 +368,20 @@ fun SettingsScreen(
         ),
         listOf(
             entry(SettingsPage.Updates, "version channel beta stable release notes changelog new", value = BuildConfig.VERSION_NAME),
+            entry(SettingsPage.Linux, "ubuntu linux system distro packages apt upgrade", value = system?.label?.substringAfter(' ', "")?.ifEmpty { null }),
             entry(SettingsPage.SelfCheck, "troubleshooting check mtty doctor health test repair broken slow problem advanced"),
             entry(SettingsPage.About, "version license source github agpl"),
         ),
     )
     val linuxEntries = listOf(
-        entry(SettingsPage.Windows, "shell keys row fish bash keyboard"),
+        entry(SettingsPage.Windows, "shell keys row tray fish bash zsh keyboard text size font zoom cursor blink scrollback scroll-back history lines bell vibrate keep screen on awake"),
         entry(SettingsPage.Desktop, "linux desktop environment window menu shortcut scale resolution"),
-        entry(SettingsPage.Linux, "ubuntu distro", value = system?.label?.substringBefore(' ')),
         entry(SettingsPage.Adb, "debug wireless agentadb pp advanced developer"),
         entry(SettingsPage.Pp, "pp adb tap virtual display app test limits allow advanced developer"),
         entry(SettingsPage.Tools, "android app builds developer tools sdk module gradle jdk build advanced"),
     )
     // Single settings on a page: only the search lists them.
-    fun inside(page: SettingsPage, title: String, words: String) = SettingsEntry(title, "In ${page.title}", page.icon, words) { go(page) }
+    fun inside(page: SettingsPage, title: String, words: String) = SettingsEntry(title, "In ${page.title}", page, words) { go(page) }
     val inlineEntries = listOf(
         inside(SettingsPage.Safety, "Protect other folders", "guard safety delete protect sandbox project"),
         inside(SettingsPage.Safety, "File checkpoints", "undo rewind restore files git"),
@@ -402,7 +402,13 @@ fun SettingsScreen(
         inside(SettingsPage.SelfCheck, "Quit mtty", "exit stop close app advanced"),
     )
     val entryGroup: @Composable (List<SettingsEntry>) -> Unit = { list ->
-        UiGroup { list.forEach { e -> row { UiRow(e.title, e.detail, icon = e.icon, value = e.value, chevron = true, detailLines = 1, onClick = e.open) } } }
+        UiGroup { list.forEach { e -> row {
+            val ubuntu = e.page == SettingsPage.Linux
+            UiRow(
+                e.title, e.detail, icon = e.page.icon.takeIf { !ubuntu }, value = e.value, chevron = true, detailLines = 1, copy = "mtty" !in e.title, onClick = e.open,
+                leading = if (ubuntu) ({ BrandIcon("ubuntu", uiPaletteOf().secondary, 22.dp) }) else null,
+            )
+        } } }
     }
     // The list keeps its place while a page shows, also across About and the other screens ([listScroll] lives in Main).
     // Each page starts at its top. A page slides in from the right; Back slides it out.
@@ -452,7 +458,7 @@ fun SettingsScreen(
                     var missing by remember { mutableStateOf(false) }
                     UiGroup(header = "Open in the Files App", footer = if (missing) "No Files app found." else null) {
                         row { UiRow("Projects & notes", icon = Icons.Rounded.Home, chevron = true) { missing = !openSystemFiles(app, "home") } }
-                        row { UiRow("Linux system", icon = UiIcons.Layers, chevron = true) { missing = !openSystemFiles(app, "linux") } }
+                        row { UiRow("Ubuntu", icon = UiIcons.Layers, chevron = true) { missing = !openSystemFiles(app, "linux") } }
                     }
                 }
                 SettingsPage.Space -> StorageSpace(mttyd)
@@ -502,24 +508,10 @@ fun SettingsScreen(
                 SettingsPage.AgentConfig -> agentId?.let { id -> AgentConfigPage(mttyd, id) }
                 SettingsPage.Claude -> ClaudeAccountsPanel(mttyd, claudeAccounts)
                 SettingsPage.OpenCode -> OpenCodeAccounts(mttyd)
-                SettingsPage.Windows -> {
-                    val shell by launch.shell.collectAsState()
-                    if (shells.isNotEmpty()) UiGroup(header = "Shell") {
-                        row {
-                            Box(Modifier.padding(UiTokens.gap)) {
-                                val ordered = shells.sortedBy { it != Defaults.SHELL }
-                                UiSegmented(ordered, shell?.takeIf { it in shells } ?: ordered.first()) { launch.setShell(it) }
-                            }
-                        }
-                    }
-                    UiGroup(header = "Keys row") {
-                        row { UiRow("Edit keys row", icon = androidx.compose.material.icons.Icons.Rounded.Keyboard, chevron = true, onClick = onKeys) }
-                        row { Box(Modifier.padding(UiTokens.gap)) { KeysTray(launch.keys.keys.collectAsState().value) { onKeys() } } }
-                    }
-                }
+                SettingsPage.Windows -> TerminalSettings(launch, shells, onKeys)
                 SettingsPage.Alerts -> NotificationSettings(launch)
                 SettingsPage.Schedules -> SchedulesSettings(mttyd)
-                SettingsPage.Linux -> LinuxSystemsPanel()
+                SettingsPage.Linux -> UbuntuPage(mttyd)
                 SettingsPage.Permissions -> {
                     // Step 1 of the first-start guide shows the same items.
                     KeepAliveItems(childRow = false)
@@ -719,7 +711,7 @@ internal fun TailscaleSettings() {
         if (status?.state == "Running") loginUrl = null
     }
     val I = androidx.compose.material.icons.Icons.Rounded
-    if (distro == null) { UiNote("Install a Linux system first."); return }
+    if (distro == null) { UiNote("Install Ubuntu first."); return }
     if (!installedNow) {
         fun install() {
             busy = true; failed = false; line = "Installing…"; installLog = emptyList()

@@ -35,6 +35,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -618,10 +620,44 @@ internal fun TopPill(action: String, onClick: () -> Unit, content: @Composable a
     val p = uiPaletteOf()
     Row(
         Modifier.pressScale(UiMotion.PRESS_PILL).heightIn(min = UiTokens.hit).glass(Corners.pill)
-            .clickable(role = Role.Button, onClickLabel = action, onClick = onClick).padding(start = Space.md, end = UiTokens.margin)
+            .clickable(role = Role.Button, onClickLabel = action, onClick = onClick).padding(start = Space.xs, end = UiTokens.margin)
             .animateContentSize(UiMotion.settle()),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm), content = content,
     )
+}
+
+/** The kind of a background task: its icon and its color. */
+private fun taskKind(t: ChatItem.Tool) = when {
+    t.name == "CronCreate" || t.name == "ScheduleWakeup" -> UiIcons.Clock to Hue.Blue
+    isMonitorTool(t) -> Icons.Rounded.Visibility to Hue.Violet
+    else -> UiIcons.Terminal to Hue.Green
+}
+
+/** The mark of a task that runs: its kind in a ring. The ring fills when the end is known ([alone]: one task), else it turns. */
+@Composable
+private fun TaskMark(t: ChatItem.Tool, nowMs: Long, alone: Boolean = true) {
+    val (icon, hue) = taskKind(t)
+    val ink = hue.ink()
+    val end = if (alone && t.name != "CronCreate") taskExpiryMs(t, nowMs) else null
+    val from = t.ts
+    Box(Modifier.size(UiTokens.composerButton), contentAlignment = Alignment.Center) {
+        val ring = Modifier.fillMaxSize()
+        if (end != null && from != null && end > from) androidx.compose.material3.CircularProgressIndicator(
+            { ((nowMs - from).toFloat() / (end - from)).coerceIn(0f, 1f) }, ring, color = ink, trackColor = ink.copy(alpha = UiTokens.TINT), strokeWidth = Space.xxs,
+        )
+        else if (t.name == "CronCreate" || Motion.off()) Box(ring.clip(CircleShape).background(ink.copy(alpha = UiTokens.TINT)))
+        else {
+            val turn = rememberMarkClock(true, Motion.PULSE)
+            androidx.compose.foundation.Canvas(ring) {
+                val w = Space.xxs.toPx()
+                val at = androidx.compose.ui.geometry.Offset(w / 2, w / 2)
+                val area = androidx.compose.ui.geometry.Size(size.width - w, size.height - w)
+                drawArc(ink.copy(alpha = UiTokens.TINT), 0f, 360f, false, at, area, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+                drawArc(ink, turn.value * 360f, 100f, false, at, area, style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            }
+        }
+        Icon(icon, null, Modifier.size(UiTokens.menuMark), tint = ink)
+    }
 }
 
 /**
@@ -642,12 +678,7 @@ internal fun RunningPill(tasks: List<ChatItem.Tool>, onClick: () -> Unit, modifi
         val first = shown.firstOrNull() ?: return@AnimatedVisibility
         val now by rememberNow(true)
         TopPill("Running tasks", onClick) {
-            val end = if (shown.size == 1 && first.name != "CronCreate") taskExpiryMs(first, now * 1000) else null
-            val from = first.ts
-            if (end != null && from != null && end > from) androidx.compose.material3.CircularProgressIndicator(
-                { ((now * 1000 - from).toFloat() / (end - from)).coerceIn(0f, 1f) }, Modifier.size(UiTokens.compactMark),
-                color = p.accent, trackColor = p.label.copy(alpha = 0.12f), strokeWidth = 2.5.dp,
-            ) else UiSpinner(UiTokens.compactMark)
+            TaskMark(first, now * 1000, alone = shown.size == 1)
             val label = if (shown.size == 1) taskTitle(first) else if (shown.all(::isMonitorTool)) "${shown.size} monitors" else "${shown.size} tasks"
             Text(label, Modifier.weight(1f, fill = false).widthIn(max = UiTokens.menuTitle), style = UiTokens.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             UiTaskClock(shown.filter { it.ts != null }.minByOrNull { it.ts!! } ?: first, p)
@@ -691,20 +722,21 @@ internal fun UiShells(shells: List<ChatItem.Tool>) {
                     ) {
                         // The head keeps one shape open or closed: two lines of title, the kind, the timer and the state.
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                            TaskMark(t, now * 1000)
                             Column(Modifier.weight(1f)) {
                                 Text(taskTitle(t), style = UiTokens.body.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(what, style = UiTokens.footnote, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             // The timer: how long it runs, or the next run of a scheduled job. Tabular digits, so it does not jitter.
                             taskClock(t, now * 1000)?.let { clock ->
-                                val timed = isMonitorTool(t) || t.name == "CronCreate"
+                                val ink = taskKind(t).second.ink()
                                 Text(
                                     clock,
                                     Modifier.clip(Corners.pill)
-                                        .background((if (timed) p.accent else p.label).copy(alpha = 0.12f))
+                                        .background(ink.copy(alpha = UiTokens.TINT))
                                         .padding(horizontal = 8.dp, vertical = 2.dp),
                                     style = UiTokens.caption1.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Medium),
-                                    color = if (timed) p.accent else p.secondary, maxLines = 1,
+                                    color = ink, maxLines = 1,
                                 )
                             }
                             ToolState(running = true, error = false, open = open, p = p, waiting = waits(t))

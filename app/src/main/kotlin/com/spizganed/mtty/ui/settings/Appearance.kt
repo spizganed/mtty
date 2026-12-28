@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Psychology
 
 
@@ -133,6 +134,15 @@ private fun LookRows() {
         row {
             UiChoiceRow("Effort style", Icons.Rounded.DataUsage, EffortStyle.entries.defaultFirst(Defaults.effortStyle).map { it.label }, AppTheme.effortStyle.label) { l ->
                 EffortStyle.entries.firstOrNull { it.label == l }?.let(AppTheme::pickEffortStyle)
+            }
+        }
+        if (AppTheme.effortStyle == EffortStyle.Ring) row {
+            UiChoiceRow("Effort colors", Icons.Rounded.Palette, EffortColors.entries.map { it.label }, AppTheme.effortColors.label) { l ->
+                EffortColors.entries.firstOrNull { it.label == l }?.let(AppTheme::pickEffortColors)
+            }
+            // Every level of a model with six, side by side.
+            Row(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = UiTokens.gap), horizontalArrangement = Arrangement.SpaceBetween) {
+                repeat(EFFORT_SHOWN) { EffortRing(it + 1, EFFORT_SHOWN, "${it + 1}") }
             }
         }
         row { UiToggleRow("Changed files", null, AppTheme.diffSummary, icon = Icons.Rounded.Difference, onChange = AppTheme::pickDiffSummary) }
@@ -284,3 +294,6 @@ internal fun <T> rememberPref(prefs: android.content.SharedPreferences, key: Str
     }
     return value
 }
+
+/** The levels of the example rings under Effort Colors. */
+private const val EFFORT_SHOWN = 6

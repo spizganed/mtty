@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.History
@@ -73,15 +74,20 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
     val idle = !job.busy && !app.userland.halted
 
     fun backUp() { BackupJob.start(app, "Scanning files…", canCancel = true) { PhoneBackup.runAndCopy(app) } }
+    var folder by remember(job) { mutableStateOf(PhoneBackup.folderName(context)) }
+    /** The folder was asked for by Back Up Now, not by the row Folder. */
+    var runAfterPick by remember { mutableStateOf(false) }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }.onFailure { Logs.w("Backup", "no lasting access to the folder", it) }
-        context.getSharedPreferences("mtty", Context.MODE_PRIVATE).edit().putString("backupDir", uri.toString()).apply()
-        backUp()
+        PhoneBackup.setFolder(context, uri)
+        folder = PhoneBackup.folderName(context)
+        if (runAfterPick) backUp()
     }
     // Without "All files access" the user picks a folder, as on the old page.
     val askFiles = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { if (PhoneBackup.hasPlace(context)) backUp() else pickFolder.launch(null) }
     fun start() {
+        runAfterPick = true
         when {
             PhoneBackup.hasPlace(context) -> backUp()
             Build.VERSION.SDK_INT >= 30 -> runCatching { askFiles.launch(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))) }.onFailure { pickFolder.launch(null) }
@@ -103,7 +109,7 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
         row {
             UiRow(
                 when { job.busy -> job.text ?: "Working…"; last > 0 -> "Last backup ${backupTime(last)}"; else -> "No backup yet" },
-                detail = when { distro == null -> "Install a Linux system first."; last > 0 -> "${sizeText(PhoneBackup.size(context))} in " + if (PhoneBackup.allFiles()) "Download/${PhoneBackup.FOLDER}" else "your folder"; else -> null },
+                detail = when { distro == null -> "Install Ubuntu first."; last > 0 -> sizeText(PhoneBackup.size(context)); else -> null },
                 icon = Icons.Rounded.SettingsBackupRestore, copy = false, trailing = if (job.busy) ({ UiSpinner() }) else null,
             )
         }
@@ -134,6 +140,15 @@ internal fun PhoneBackupPage(onOld: () -> Unit) {
         signIns -> "No password: your sign-ins are exposed."
         keys.isNotEmpty() -> "No password: mtty keys are left out."
         else -> null
+    }
+    UiGroup {
+        row {
+            UiRow("Folder", icon = UiIcons.Folder, value = folder ?: "None", chevron = true, enabled = idle) { runAfterPick = false; pickFolder.launch(null) }
+        }
+        if (PhoneBackup.allFiles() && PhoneBackup.ownFolder(context)) row { UiActionRow("Use Download/${PhoneBackup.FOLDER}", icon = Icons.Rounded.RestartAlt, enabled = idle) { PhoneBackup.setFolder(context, null); folder = PhoneBackup.folderName(context) } }
+        row {
+            UiRow(PhoneBackup.fileName(context), icon = Icons.Rounded.FolderZip, copy = false, value = if (password) "Encrypted" else null, info = "One compressed archive with your projects, chats and settings. Each backup replaces the last one. With a password it is an encrypted ZIP, without one a tar.gz, and both open on a PC.")
+        }
     }
     UiGroup(footer = risk) {
         row { UiToggleRow("Every night, on charger", null, nightly, icon = Icons.Rounded.NightsStay, info = "Once a day, while the phone charges, mtty writes a new backup over the last one. It then copies it to the places that are on under Copy To.") { nightly = it; PhoneBackup.setNightly(context, it) } }

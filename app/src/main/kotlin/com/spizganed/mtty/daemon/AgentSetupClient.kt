@@ -95,8 +95,13 @@ class AgentSetupClient(private val mttyd: Mttyd) {
     fun install(id: String) = mttyd.send("agent-install", "id" to id)
     fun remove(id: String) = mttyd.send("agent-remove", "id" to id)
 
-    /** Updates the Linux system, then each installed agent. Progress comes as "system". */
-    fun updateAll() = mttyd.send("system-update")
+    /** The packages of Ubuntu with an update: null before the first answer. The second value is an error. */
+    val packages = MutableStateFlow<Pair<List<String>, String?>?>(null)
+    /** Asks for [packages]. [refresh] loads the package lists first. */
+    fun checkPackages(refresh: Boolean) { packages.value = null; mttyd.send("system-check", "refresh" to refresh) }
+    /** Updates the packages of Ubuntu, or each installed agent. Progress comes as "system". */
+    fun updatePackages() = mttyd.send("system-update", "what" to "packages")
+    fun updateAgents() = mttyd.send("system-update", "what" to "agents")
 
     /** Reads a message of mttyd. True when this client owns it. */
     fun handle(type: String, m: JSONObject): Boolean {
@@ -105,6 +110,7 @@ class AgentSetupClient(private val mttyd: Mttyd) {
                 m.getBoolean("running"), m.optString("line"), m.text("error"), m.optInt("step"), m.optInt("steps"),
                 m.optJSONArray("log")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(),
             )
+            "system-packages" -> packages.value = m.getJSONArray("list").let { a -> List(a.length()) { a.getString(it) } } to m.text("error")
             "agent-login" -> login.value = AgentLogin(
                 m.getString("id"), m.getString("kind"), m.text("url"), m.text("code"), m.text("text"), m.text("input"),
                 m.text("title"), m.optJSONArray("options")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty(), m.optInt("selected"), m.optBoolean("secret"),

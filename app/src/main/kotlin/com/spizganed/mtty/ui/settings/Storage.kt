@@ -10,8 +10,6 @@ import com.spizganed.mtty.platform.*
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -161,7 +159,7 @@ internal fun StorageSpace(mttyd: Mttyd) {
 
     if (asking) AlertDialog(
         onDismissRequest = { asking = false }, title = { Text("Delete ${bytesText(bytes)}?") }, text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column {
                 Text("${picked.joinToString("\n") { it.title }}\nCannot be undone.")
                 val files = picked.flatMap { it.files }
                 if (files.isNotEmpty()) Text(files.joinToString("\n", transform = ::shortPath), Modifier.padding(top = Space.sm), style = UiTokens.caption1, color = p.secondary)

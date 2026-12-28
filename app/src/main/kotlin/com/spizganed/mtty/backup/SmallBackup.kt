@@ -117,8 +117,8 @@ object SmallBackup {
      */
     fun pack(c: Context): Pair<File?, String?> {
         val userland = (c.applicationContext as App).userland
-        val distro = userland.installed.value ?: return null to "No Linux system yet."
-        if (userland.halted) return null to "The Linux system is stopped. Restart the app."
+        val distro = userland.installed.value ?: return null to "Ubuntu is not installed yet."
+        if (userland.halted) return null to "Ubuntu is stopped. Restart the app."
         val home = File(userland.root(distro), "root")
         File(home, ".cache/mtty-small").mkdirs()
         File(home, ".cache/mtty-small/run.sh").writeText(SCRIPT + "\n")

@@ -311,8 +311,8 @@ fun agentName(harness: String?): String = when (brandOfHarness(harness ?: "") ?:
     else -> "The agent"
 }
 
-/** The folder of a session as a name: "QuickBuds", or "Linux System" for "/". */
-fun projectName(path: String?): String? = path?.trimEnd('/')?.let { if (it.isEmpty()) "Linux System" else it.substringAfterLast('/') }
+/** The folder of a session as a name: "QuickBuds", or "Ubuntu" for "/". */
+fun projectName(path: String?): String? = path?.trimEnd('/')?.let { if (it.isEmpty()) "Ubuntu" else it.substringAfterLast('/') }
 
 /** "Claude Code · QuickBuds": the title of a session outside the app. Null when the harness is not known. */
 fun sessionTitle(harness: String?, path: String?): String? =
@@ -393,7 +393,7 @@ object Notify {
         val target = Intent(context, MainActivity::class.java).putExtra(EXTRA_SETTINGS_PAGE, ChildLimit.PAGE).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val tap = PendingIntent.getActivity(context, STOPPED_ID, target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
         val text = "mtty started it again. Tap to see how to lift the child process limit, so agents keep running."
-        post(context, STOPPED_ID, builder(context, STOPPED).setContentTitle("Android stopped the Linux system")
+        post(context, STOPPED_ID, builder(context, STOPPED).setContentTitle("Android stopped Ubuntu")
             .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(tap).setAutoCancel(true))
     }
 
@@ -415,7 +415,7 @@ object Notify {
                 NotificationChannel(OPENED, "Bubbles of open chats", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
                 NotificationChannel(SCRIPTS, "From your scripts", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(QUESTIONS, "Questions from your scripts", NotificationManager.IMPORTANCE_HIGH),
-                NotificationChannel(STOPPED, "Server or Linux system stopped", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(STOPPED, "Server or Ubuntu stopped", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(LINK, "Background service", NotificationManager.IMPORTANCE_MIN).apply {
                     setShowBadge(false)
                     lockscreenVisibility = Notification.VISIBILITY_SECRET
@@ -697,6 +697,8 @@ object Notify {
         // The same plain words as the card in the chat, then the command itself. A done alert shows the reply: the user reads and answers it from the shade.
         val body = when {
             permission -> askPhrase((a.agent ?: prompt?.agent)?.let { "$it, a subagent of $agent," } ?: agent, tool!!, detail) + detail.trim().let { if (it.isEmpty()) "" else "\n${it.take(ALERT_DETAIL)}" + if (cut) "…\nOpen the chat to see all of it and answer." else "" }
+            // A form with more than one question: the shade shows the first, the chat has all of them.
+            waiting && !prompt?.form.isNullOrEmpty() -> prompt.form.let { f -> f.first().question + if (f.size > 1) "\n+${f.size - 1} more" else "" }
             waiting -> listOf(a.title, detail).filter { it.isNotBlank() }.joinToString("\n").ifBlank { "Needs your answer" }
             status == ChatStatus.Failed -> a.reply?.let { "Failed\n$it" } ?: "Failed"
             else -> a.reply ?: "Done"
@@ -712,7 +714,7 @@ object Notify {
             .setStyle(Notification.BigTextStyle().bigText(body))
             .addExtras(android.os.Bundle().apply { putString(STATE, status.name + if (waiting) requestId.orEmpty() else "") })
         // The first and the last answer of a question (the rest are in the app). A typed reply only where text is an answer: not on an approval.
-        if (waiting && !cut) listOf(0, options.lastIndex).filter { it >= 0 && !isTypedOption(options[it]) }.distinct().forEach { i ->
+        if (waiting && !cut) listOf(0, options.lastIndex).filter { it in options.indices && !isTypedOption(options[it]) }.distinct().forEach { i ->
             b.addAction(Notification.Action.Builder(null, askLabel(options[i]).take(24), receiver(context, a.session, ACTION_ANSWER, i + 1, extra = i, requestId = requestId)).build())
         }
         if (!permission) b.addAction(

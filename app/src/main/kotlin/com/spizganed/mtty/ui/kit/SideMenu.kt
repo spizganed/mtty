@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -79,6 +80,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -88,6 +90,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.spizganed.mtty.App
+import com.spizganed.mtty.Motion
+import com.spizganed.mtty.agentName
 import com.spizganed.mtty.LogoHead
 import com.spizganed.mtty.folderName
 import com.spizganed.mtty.daemon.Mttyd
@@ -98,12 +102,23 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-/** Ours: the drag to the right that opens the menu, at the least; half of it is enough with a fast fling. */
-private val MENU_SWIPE = 56.dp
-/** Ours: the speed of a fling that opens or closes the menu, in dp per second. */
-private const val MENU_FLING_DP = 500f
-/** Ours: a menu swipe moves at least this many times more across than down, so a scroll never opens it. */
-private const val MENU_SLANT = 1.4f
+/** Where a swipe to the right opens the menu (Settings, Navigation). */
+enum class MenuArea(val label: String) { Anywhere("Anywhere"), Half("Left Half"), Edge("Left Edge") }
+
+/**
+ * How little of a swipe opens the menu (Settings, Navigation). [drag]: the least drag to the right in dp; half of it is enough with a fling of
+ * [fling] dp per second. [slant]: how many times more across than down it goes, so a scroll does not open it.
+ */
+enum class MenuTouch(val label: String, val drag: Float, val fling: Float, val slant: Float) {
+    Light("Light", 24f, 200f, 1f), Normal("Normal", 40f, 350f, 1.2f), Firm("Firm", 72f, 500f, 1.4f)
+}
+
+internal object MenuSwipe {
+    const val AREA = "menu_swipe_area"
+    const val TOUCH = "menu_swipe_touch"
+    fun area(p: SharedPreferences) = p.getString(AREA, null).let { k -> MenuArea.entries.firstOrNull { it.name == k } } ?: MenuArea.Anywhere
+    fun touch(p: SharedPreferences) = p.getString(TOUCH, null).let { k -> MenuTouch.entries.firstOrNull { it.name == k } } ?: MenuTouch.Light
+}
 /** Ours: a drag that moves the open menu this share of its width to the start closes it on release. */
 private const val MENU_CLOSE_SHARE = 0.33f
 /** Ours: the width of the menu, and its share of the screen width at most. */
@@ -162,8 +177,8 @@ internal fun rememberSideMenu(): SideMenu {
 
 /**
  * Lays [menu] over the page ([content]). The page and the menu move together with the finger, over any screen of the app.
- * [swipe]: a swipe to the right on the page opens the menu. With the bottom bar on ([slide]) only one from the left edge does, and any
- * other swipe across moves the pages of the bar.
+ * [swipe]: a swipe to the right that starts in the [MenuArea] opens the menu. With the bottom bar on ([slide]) every other swipe across moves
+ * the pages of the bar.
  */
 @Composable
 internal fun SideMenuHost(
@@ -247,16 +262,20 @@ private fun Modifier.menuSwipe(menu: SideMenu, enabled: Boolean, slide: PageSlid
     // The strip at the edge of the screen is the Back gesture of Android: the edge of the menu starts behind it.
     val edge by rememberUpdatedState(WindowInsets.systemGestures.getLeft(density, LayoutDirection.Ltr) + with(density) { UiTokens.menuEdge.toPx() })
     val child = remember { ChildScroll() }
-    return (if (slide != null) nestedScroll(child) else this).pointerInput(menu, slide) {
-        val far = MENU_SWIPE.toPx()
+    val prefs = LocalContext.current.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)
+    val area by rememberUpdatedState(rememberPref(prefs, MenuSwipe.AREA) { MenuSwipe.area(it) })
+    val touch = rememberPref(prefs, MenuSwipe.TOUCH) { MenuSwipe.touch(it) }
+    return nestedScroll(child).pointerInput(menu, slide, touch) {
+        val far = touch.drag * this.density
         val panel = minOf(size.width * MENU_SHARE, MENU_WIDTH.toPx())
-        val fling = MENU_FLING_DP * this.density
+        val fling = touch.fling * this.density
         val slop = viewConfiguration.touchSlop
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
             child.reset()
             val speed = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
             val wasOpen = menu.isOpen
+            val inArea = when (area) { MenuArea.Anywhere -> true; MenuArea.Half -> down.position.x <= maxOf(size.width / 2f, edge); MenuArea.Edge -> down.position.x <= edge }
             var from = menu.fraction
             var dx = 0f
             var dy = 0f
@@ -279,14 +298,16 @@ private fun Modifier.menuSwipe(menu: SideMenu, enabled: Boolean, slide: PageSlid
                     if (!c.pressed) break
                     speed.addPosition(c.uptimeMillis, c.position)
                     if (hand == Hand.Child) {
-                        if (slide == null || wasOpen) break
-                        if (!child.idle || !slide.can()) continue
-                        hand = Hand.Pages
+                        if (wasOpen) break
+                        if (!child.idle) continue
+                        if (on && inArea && dx > 0) { hand = Hand.Menu; from = menu.fraction }
+                        else if (slide == null) break
+                        else if (!slide.can()) continue
+                        else { hand = Hand.Pages; slide.hold() }
                         child.taken = true
-                        slide.hold()
                     } else if (hand == Hand.None && (abs(dx) > slop || abs(dy) > slop)) {
-                        val across = abs(dx) > abs(dy) * MENU_SLANT
-                        if (across && (if (wasOpen) dx < 0 else on && dx > 0 && (slide == null || down.position.x <= edge))) {
+                        val across = abs(dx) > abs(dy) * touch.slant
+                        if (across && (if (wasOpen) dx < 0 else on && dx > 0 && inArea)) {
                             hand = Hand.Menu
                             from = menu.fraction
                         } else if (across && !wasOpen && slide != null && slide.can()) {
@@ -402,20 +423,40 @@ internal object SwitchWays {
     fun on(p: SharedPreferences, key: String) = p.getBoolean(key, key != STRIP)
 }
 
-/** Every open chat as a face over the message box: one tap changes to it. */
+/** The open chats as tabs under the title bar: the agent in the ring of its state, and the title. The tab of the chat on screen is wider and comes into view. */
 @Composable
 internal fun ChatStrip(sessions: List<Session>, current: String?, onTab: (Session) -> Unit) {
     val p = uiPaletteOf()
     val unread = unreadSessions()
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-        // In the order they opened: a face does not jump when its state changes.
-        sessions.forEach { s ->
-            val here = s.name == current
-            Box(
-                Modifier.pressScale(UiMotion.PRESS_PILL).size(UiTokens.hit).clip(Corners.pill).background(if (here) p.bubble else p.group)
-                    .clickable(role = Role.Tab) { if (!here) onTab(s) }.semantics { contentDescription = s.title.ifBlank { s.name }; selected = here },
-                contentAlignment = Alignment.Center,
-            ) { ChatFace(s.window, s.path.takeIf { s.window != SHELL }, chatStatus(s, s.name in unread && !here), size = UiTokens.composerButton) }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val here = sessions.indexOfFirst { it.name == current }
+    // Twice: the tab grows to its full width after the first scroll, and also when the chat gets its title.
+    LaunchedEffect(here, sessions.getOrNull(here)?.title) {
+        if (here < 0) return@LaunchedEffect
+        repeat(2) { list.animateScrollToItem((here - 1).coerceAtLeast(0)); kotlinx.coroutines.delay(Motion.SCREEN.toLong()) }
+    }
+    // In the order they opened: a tab does not jump when its state changes.
+    androidx.compose.foundation.lazy.LazyRow(
+        Modifier.fillMaxWidth().padding(bottom = Space.xs), list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = UiTokens.margin),
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        items(sessions.size, { sessions[it].name }) { i ->
+            val s = sessions[i]
+            val on = i == here
+            val status = chatStatus(s, s.name in unread && !on)
+            val fill by androidx.compose.animation.animateColorAsState(if (on) p.control else p.content, UiMotion.fade(), label = "chatTab")
+            val wide by androidx.compose.animation.core.animateDpAsState(if (on) UiTokens.tabHere else UiTokens.tabOther, UiMotion.settle(), label = "chatTabWidth")
+            Row(
+                Modifier.animateItem(UiMotion.fade(), UiMotion.settle(), UiMotion.fade()).pressScale(UiMotion.PRESS_PILL).height(UiTokens.hit).glass(Corners.pill, tint = fill)
+                    .clickable(role = Role.Tab) { if (!on) onTab(s) }.semantics { selected = on }.padding(start = Space.xs, end = Space.md),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm),
+            ) {
+                ChatFace(s.window, s.path.takeIf { s.window != SHELL }, status, size = UiTokens.composerButton)
+                Text(
+                    s.title.ifBlank { agentName(s.window) }, Modifier.widthIn(max = wide), style = UiTokens.footnote.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal),
+                    color = if (status == ChatStatus.Idle || on) (if (on) p.label else p.secondary) else statusColor(status), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

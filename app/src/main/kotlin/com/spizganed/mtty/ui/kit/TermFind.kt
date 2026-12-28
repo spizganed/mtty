@@ -9,14 +9,10 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +24,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.alpha
 import androidx.compose.material3.MaterialTheme
@@ -42,7 +40,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -50,12 +47,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.dp
 
 /**
- * Search in the terminal: a bar over the top of the terminal, opened from the session menu. It finds the text in the history
+ * Search in the terminal: a bar over the top of the terminal, opened from the sheet of the title. It finds the text in the history
  * and on the screen (TermView.find), shows "3 of 12", and goes to the newer or older hit. Back or Close ends the search.
  */
 @Composable
@@ -89,12 +84,12 @@ private fun FindBar(term: Term) {
         count = term.view.find(query)
         index = term.view.findIndex
     }
-    val shape = Corners.pill
     Row(
-        Modifier.fillMaxWidth().padding(Space.sm).glass(Corners.pill).padding(start = UiTokens.margin),
+        Modifier.fillMaxWidth().padding(Space.sm).glass(Corners.pill).padding(start = UiTokens.margin, end = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.weight(1f).heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+        Icon(Icons.Rounded.Search, null, Modifier.padding(end = Space.sm).size(UiTokens.compactMark), tint = p.secondary)
+        Box(Modifier.weight(1f).heightIn(min = UiTokens.rowHeight), contentAlignment = Alignment.CenterStart) {
             if (query.isEmpty()) Text("Search terminal", style = UiTokens.body, color = p.secondary)
             BasicTextField(
                 query, { query = it },

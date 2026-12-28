@@ -101,7 +101,7 @@ class MttyDocumentsProvider : DocumentsProvider() {
 
     private fun existing(id: String): File = file(id).also { if (!it.exists()) throw FileNotFoundException(id) }
 
-    private fun title(r: Ref) = if (r.path != "/") r.path.substringAfterLast('/') else if (r.area.id == "linux") "mtty Linux" else "mtty output"
+    private fun title(r: Ref) = if (r.path != "/") r.path.substringAfterLast('/') else if (r.area.id == "linux") "mtty Ubuntu" else "mtty output"
 
     private fun checkName(n: String): String {
         if (n.isEmpty() || n == "." || n == ".." || n.contains('/') || n.contains('\u0000')) throw IllegalArgumentException("Bad name")
@@ -156,8 +156,8 @@ class MttyDocumentsProvider : DocumentsProvider() {
             .add(Root.COLUMN_ROOT_ID, rootId).add(Root.COLUMN_FLAGS, base).add(Root.COLUMN_TITLE, title)
             .add(Root.COLUMN_SUMMARY, summary).add(Root.COLUMN_DOCUMENT_ID, docId).add(Root.COLUMN_ICON, R.mipmap.ic_launcher)
         if ("linux" in have) {
-            add("linux", "mtty Linux", "The whole Linux system", "linux:/")
-            add("home", "mtty Home", "Home folder of the Linux system", "linux:/root")
+            add("linux", "mtty Ubuntu", "All files of Ubuntu", "linux:/")
+            add("home", "mtty Home", "Home folder of Ubuntu", "linux:/root")
         }
         add("logs", "mtty Logs", "Logs of the app", "logs:/")
         return c

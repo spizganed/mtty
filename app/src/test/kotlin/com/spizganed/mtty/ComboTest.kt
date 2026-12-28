@@ -59,6 +59,27 @@ class ComboTest {
         assertEquals(DEFAULT_KEYS, withSymbols(DEFAULT_KEYS))
     }
 
+    @Test fun theEditorOffersEveryDefaultKeyOnce() {
+        val offered = KEY_GROUPS.flatMap { it.second }
+        assertEquals(emptyList<KeyDef>(), DEFAULT_KEYS - offered.toSet())
+        assertEquals(offered.distinct(), offered)
+        assertEquals("\\", String(keyBytes(offered.first { it.label == "\\" }.send)))
+    }
+
+    @Test fun aKeyKnowsItsKindAndIfItRepeats() {
+        fun kinds(vararg k: KeyDef) = k.map { it.kind() }
+        assertEquals(List(4) { KeyKind.Control }, kinds(KeyDef("Esc", "\\e"), KeyDef("^C", "^C"), KeyDef("x", combo = "ctrl+shift+t"), KeyDef("Esc", combo = "esc")))
+        assertEquals(List(3) { KeyKind.Plain }, kinds(KeyDef("^", "^"), KeyDef("Tab", "\\t"), KeyDef("up", "^Up and away")))
+        assertEquals(listOf(KeyKind.Modifier, KeyKind.Navigation), kinds(KeyDef("Alt", latch = "alt"), KeyDef("↑", combo = "up")))
+        assertEquals(listOf(true, true, false), listOf(KeyDef("⌫", combo = "backspace"), KeyDef("w", combo = "ctrl+left"), KeyDef("c", combo = "ctrl+c")).map { it.repeats() })
+    }
+
+    @Test fun aMovedKeyKeepsTheOthersInOrder() {
+        val k = "abcd".map { KeyDef("$it", "$it") }
+        assertEquals("bcda", k.moved(0, 9).joinToString("") { it.label })
+        assertEquals("adbc", k.moved(3, 1).joinToString("") { it.label })
+    }
+
     @Test fun labels() {
         assertEquals("^⇧T", Combo.shortLabel("ctrl+shift+t"))
         assertEquals("Ctrl+Shift+T", Combo.pretty("ctrl+shift+t"))

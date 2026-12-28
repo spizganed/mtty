@@ -86,6 +86,18 @@ internal fun NavigationSettings() {
                 ToolEditor(null, ids, tools, free, ROW_MAX, chat = false) { new -> saveRows(prefs, layout.rows.mapIndexed { n, r -> if (n == i) new else r - new.toSet() }) }
             }
         }
+        row {
+            val area = rememberPref(prefs, MenuSwipe.AREA) { MenuSwipe.area(it) }
+            UiChoiceRow("Open With a Swipe From", Icons.Rounded.Swipe, MenuArea.entries.map { it.label }, area.label, info = "Swipe to the right to open the menu. With the bottom bar on, swipes outside this area change its pages, and a swipe to the left always goes to the next page.") { l ->
+                prefs.edit().putString(MenuSwipe.AREA, MenuArea.entries.first { it.label == l }.name).apply()
+            }
+        }
+        row {
+            val touch = rememberPref(prefs, MenuSwipe.TOUCH) { MenuSwipe.touch(it) }
+            UiChoiceRow("Swipe Feel", Icons.Rounded.TouchApp, MenuTouch.entries.map { it.label }, touch.label, info = "Light opens the menu with a short, loose swipe. Pick Firm if it opens when you do not want it.") { l ->
+                prefs.edit().putString(MenuSwipe.TOUCH, MenuTouch.entries.first { it.label == l }.name).apply()
+            }
+        }
         row { UiToggleRow("Second row", null, layout.second, icon = Icons.Rounded.TableRows) { saveSecond(prefs, it) } }
     }
     UiGroup(header = "Change Chats") {
@@ -96,7 +108,7 @@ internal fun NavigationSettings() {
         }
         row { way(SwitchWays.HOLD, "Hold menu button", "Slide to switch chats.", Icons.Rounded.TouchApp) }
         row { way(SwitchWays.TITLE, "Swipe title", null, Icons.Rounded.Swipe) }
-        row { way(SwitchWays.STRIP, "Chat strip", "Above the message box.", UiIcons.Chats) }
+        row { way(SwitchWays.STRIP, "Chat tabs", null, UiIcons.Chats) }
     }
 }
 

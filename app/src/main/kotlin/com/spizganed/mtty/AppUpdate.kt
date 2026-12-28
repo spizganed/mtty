@@ -293,7 +293,7 @@ private fun UpdateDialog(ui: UpdateUi) {
                     ui.error != null -> "The download failed: ${ui.error}. Try again later."
                     ui.progress == -1 -> "Downloading…"
                     ui.progress != null -> "Downloading: ${ui.progress}%"
-                    else -> "This phone has ${BuildConfig.VERSION_NAME}. Your chats and the Linux system stay."
+                    else -> "This phone has ${BuildConfig.VERSION_NAME}. Your chats and Ubuntu stay."
                 }
                 if (downloading) {
                     androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {

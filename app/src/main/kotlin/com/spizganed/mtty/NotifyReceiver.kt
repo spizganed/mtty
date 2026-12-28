@@ -50,7 +50,7 @@ class NotifyReceiver : BroadcastReceiver() {
         val pending = goAsync()
         app.scope.launch {
             try {
-                var error: String? = "No answer from the Linux system"
+                var error: String? = "No answer from Ubuntu"
                 withTimeoutOrNull(8_000) {
                     if (!mttyd.connected.value) {
                         app.connectLink(mttyd)

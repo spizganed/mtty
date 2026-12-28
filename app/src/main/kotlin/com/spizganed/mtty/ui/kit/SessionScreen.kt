@@ -93,6 +93,9 @@ class SessionWindow {
     /** The usage screen is open (the terminal bar, the Usage tile of the drawer). */
     var usageOpen by mutableStateOf(false)
 
+    /** The menu of the terminal title is open ([TerminalMenu]). */
+    var terminalMenu by mutableStateOf(false)
+
     private val states = mutableMapOf<String, SessionScreenState>()
 
     /** The message box of New Chat: its text and files stay while another screen shows ([KeepDraft]). */
@@ -426,13 +429,11 @@ internal fun ColumnScope.SessionColumnContent(
         usage = usage,
         headless = current?.headless == true,
         onUsage = { window.usageOpen = true },
-        // The session menu of the title: Close ends the agent. The chat stays in History.
-        onClose = { current?.name?.let(link::kill); host.onClosed() },
-        onSearch = if (terminalOnScreen) ({ term.finding.value = true }) else null,
+        onMenu = { if (terminalOnScreen) window.terminalMenu = true },
+        menu = { if (terminalOnScreen) TerminalMenu(link, term, window, host, current, onTab) },
         onTab = onTab,
         onNewTab = if (host.tabs && current?.window == "shell") ({ current?.let { openExtraShell(link, it, sessions, launch) } }) else null,
         onCloseTab = link::kill,
-        onZoom = term::zoomBy,
         onOpenApp = host.onOpenApp,
         inView = !covered,
     )

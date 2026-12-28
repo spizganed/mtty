@@ -136,6 +136,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.VisibilityThreshold
 
 /**
+ * The colors that tell things apart (a page of Settings, a permission mode, an effort level). Not for a state: that is `green`, `blue`, `accent` and
+ * `error` of the palette. Each reads on a dark and on a light ground.
+ */
+enum class Hue(private val dark: Color, private val light: Color) {
+    Blue(Color(0xFF7DB4F5), Color(0xFF1F6FC4)), Teal(Color(0xFF6CCFC9), Color(0xFF0F766E)), Green(Color(0xFF6FCF8A), Color(0xFF2E7D43)),
+    Amber(Color(0xFFF0B454), Color(0xFF8F5A00)), Red(Color(0xFFFF8A80), Color(0xFFB3261E)), Pink(Color(0xFFF29AC2), Color(0xFFB0286F)), Violet(Color(0xFFB79CF2), Color(0xFF6B46C1));
+
+    @Composable
+    fun ink() = if (uiPaletteOf().isDark) dark else light
+}
+
+/**
  * The tokens of the look of the app (docs/DESIGN.md).
  */
 object UiTokens {
@@ -202,8 +214,11 @@ object UiTokens {
     /** Apple, HIG Accessibility: a hit region is at least 44 x 44 pt. */
     val hit: Dp = 44.dp
     /** Voice mode: its two-way wave, compact height for landscape/bubbles, 48 dp actions, and live words alpha. */
-    /** The dock of a chat stands under the middle of More. */
-    val dockEdge = 18.dp
+    /** A button of the dock of a chat (subagents, test screen). */
+    val dockButton = 52.dp
+    /** The widest title of a chat tab: the chat on screen, and the others. */
+    val tabHere = 180.dp
+    val tabOther = 96.dp
     val voiceWave = 116.dp
     val voiceWaveCompact = 76.dp
     val voiceButton = 48.dp

@@ -276,7 +276,7 @@ fun UiRow(
     title: String, detail: String? = null, icon: ImageVector? = null, value: String? = null, chevron: Boolean = false,
     destructive: Boolean = false, enabled: Boolean = true, copy: Boolean = true, onLongClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null, trailing: (@Composable RowScope.() -> Unit)? = null, detailColor: Color? = null,
-    compact: Boolean = false, mono: Boolean = false, detailLines: Int = 3, detailIconPath: String? = null, detailMark: (@Composable () -> Unit)? = null, info: String? = null, onClick: (() -> Unit)? = null,
+    compact: Boolean = false, mono: Boolean = false, detailLines: Int = 3, detailIconPath: String? = null, detailMark: (@Composable () -> Unit)? = null, info: String? = null, iconTint: Color? = null, onClick: (() -> Unit)? = null,
 ) {
     val p = uiPaletteOf()
     @Suppress("NAME_SHADOWING") val enabled = enabled && LocalUiEnabled.current
@@ -289,7 +289,7 @@ fun UiRow(
     ) {
         leading?.let { it(); Spacer(Modifier.width(UiTokens.gap)) }
         icon?.let {
-            Icon(it, null, Modifier.size(if (compact) UiTokens.compactMark else 22.dp), tint = if (destructive) ink else p.secondary)
+            Icon(it, null, Modifier.size(if (compact) UiTokens.compactMark else 22.dp), tint = if (destructive) ink else iconTint ?: p.secondary)
             Spacer(Modifier.width(UiTokens.gap))
         }
         Column(Modifier.weight(1f)) {
@@ -322,7 +322,7 @@ private val MENU_MAX_WIDTH = 280.dp
 
 @Composable
 fun UiMenuItem(
-    label: String, icon: ImageVector, destructive: Boolean = false, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit,
+    label: String, icon: ImageVector, destructive: Boolean = false, trailing: (@Composable () -> Unit)? = null, tint: Color? = null, onClick: () -> Unit,
 ) {
     // Body text, a 20 dp icon and the hit height: the Material item (17 sp semibold, 48 dp, wide padding) was too big for a menu.
     val p = uiPaletteOf()
@@ -332,11 +332,15 @@ fun UiMenuItem(
             .padding(horizontal = UiTokens.chatMargin),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.composerGap),
     ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = if (destructive) red else p.label)
+        Icon(icon, null, Modifier.size(20.dp), tint = if (destructive) red else tint ?: p.label)
         Text(label, Modifier.weight(1f), style = UiTokens.body, color = if (destructive) red else p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         trailing?.let { Box(Modifier.heightIn(min = 20.dp), contentAlignment = Alignment.Center) { it() } }
     }
 }
+
+/** The line in a popup menu before what closes or deletes. */
+@Composable
+fun MenuLine() = Box(Modifier.fillMaxWidth().padding(horizontal = UiTokens.chatMargin, vertical = Space.xs).height(UiTokens.hairline).background(uiPaletteOf().separator))
 
 /**
  * A row that opens in place (Apple: an inline picker in a list). Closed, it shows the [title] and the current [value]; a tap opens
@@ -364,13 +368,16 @@ fun UiExpandRow(title: String, value: String?, open: Boolean, onToggle: () -> Un
  * One look for every choice in Settings; the value in use is the selected segment.
  */
 @Composable
-fun UiChoiceRow(title: String, icon: ImageVector?, options: List<String>, selected: String?, detail: String? = null, onPick: (String) -> Unit) {
+fun UiChoiceRow(title: String, icon: ImageVector?, options: List<String>, selected: String?, detail: String? = null, info: String? = null, onPick: (String) -> Unit) {
     val p = uiPaletteOf()
     Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad)) {
         Row(Modifier.heightIn(min = UiTokens.rowHeight - UiTokens.rowPad * 2), verticalAlignment = Alignment.CenterVertically) {
             icon?.let { Icon(it, null, Modifier.size(UiTokens.rowIcon), tint = p.secondary); Spacer(Modifier.width(UiTokens.gap)) }
             Column(Modifier.weight(1f)) {
-                Text(uiTitle(title), style = UiTokens.body, color = p.label)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(uiTitle(title), Modifier.weight(1f, fill = false), style = UiTokens.body, color = p.label)
+                    info?.let { UiInfoMark(uiTitle(title), it) }
+                }
                 detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = UiTokens.footnote, color = p.secondary) }
             }
         }
@@ -494,7 +501,7 @@ fun UiDownloadHead(name: String, line: String, button: String?, part: Float?, er
 
 /** A row that is one action, its label in the label color or red (Apple: a button in a list). */
 @Composable
-fun UiActionRow(label: String, icon: ImageVector? = null, destructive: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+fun UiActionRow(label: String, icon: ImageVector? = null, destructive: Boolean = false, enabled: Boolean = true, info: String? = null, onClick: () -> Unit) {
     val p = uiPaletteOf()
     @Suppress("NAME_SHADOWING") val enabled = enabled && LocalUiEnabled.current
     val ink = when { !enabled -> p.secondary; destructive -> MaterialTheme.colorScheme.error; else -> p.label }
@@ -503,7 +510,8 @@ fun UiActionRow(label: String, icon: ImageVector? = null, destructive: Boolean =
             .padding(horizontal = UiTokens.margin), verticalAlignment = Alignment.CenterVertically,
     ) {
         icon?.let { Icon(it, null, Modifier.size(UiTokens.rowIcon), tint = ink); Spacer(Modifier.width(UiTokens.gap)) }
-        Text(uiTitle(label), style = UiTokens.body.copy(fontWeight = FontWeight.SemiBold), color = ink)
+        Text(uiTitle(label), Modifier.weight(1f, fill = false), style = UiTokens.body.copy(fontWeight = FontWeight.SemiBold), color = ink)
+        info?.let { UiInfoMark(uiTitle(label), it) }
     }
 }
 
@@ -822,11 +830,34 @@ internal fun effortParts(level: String?, levels: List<String>): Pair<Int, Int>? 
     return all.count { l -> EFFORT_STEPS.indexOf(effortTag(l)).let { it in 0..rank } }.coerceAtLeast(1) to all.size
 }
 
-/** The effort as a ring with a part for each level of the model, full from the top on. All full, the highest level: the accent. */
+/** The colors of the effort levels, from cool to hot. */
+private val EFFORT_HUES = listOf(Hue.Blue, Hue.Teal, Hue.Green, Hue.Amber, Hue.Red, Hue.Pink, Hue.Violet)
+
+/** The color of the level [i] of [parts] (from 0), spread over the [EFFORT_HUES]: an agent has two levels or seven. */
+@Composable
+internal fun effortColor(i: Int, parts: Int): Color {
+    val at = if (parts < 2) 0f else i.coerceIn(0, parts - 1) * (EFFORT_HUES.size - 1f) / (parts - 1)
+    val low = at.toInt()
+    return androidx.compose.ui.graphics.lerp(EFFORT_HUES[low].ink(), EFFORT_HUES[minOf(low + 1, EFFORT_HUES.lastIndex)].ink(), at - low)
+}
+
+/** The colors of a ring with [full] of [parts] on, one for each part, in the look of Settings, Look, Effort Colors ([EffortColors]). The highest level is a rainbow. */
+@Composable
+internal fun effortColors(full: Int, parts: Int): List<Color> {
+    val p = uiPaletteOf()
+    val each = List(parts) { effortColor(it, parts) }
+    return when {
+        AppTheme.effortColors == EffortColors.Parts || full == parts && parts > 1 -> each
+        AppTheme.effortColors == EffortColors.Level -> List(parts) { effortColor(full - 1, parts) }
+        else -> List(parts) { p.accent.copy(alpha = 0.45f + 0.55f * full / parts) }
+    }
+}
+
+/** The effort as a ring with a part for each level of the model, full from the top on. */
 @Composable
 internal fun EffortRing(full: Int, parts: Int, label: String) {
     val p = uiPaletteOf()
-    val on = if (full == parts) p.accent else p.label
+    val on = effortColors(full, parts)
     val off = p.label.copy(alpha = UiTokens.SELECTED * 2)
     androidx.compose.foundation.Canvas(Modifier.size(UiTokens.pillIcon).semantics { contentDescription = "Effort $label" }) {
         // The line of our icons: 2 of 24.
@@ -837,7 +868,7 @@ internal fun EffortRing(full: Int, parts: Int, label: String) {
         val gap = if (parts == 1) 0f else cap + 360f * 0.035f
         val sweep = 360f / parts - gap
         for (i in 0 until parts) drawArc(
-            if (i < full) on else off, -90f + gap / 2 + i * 360f / parts, sweep.coerceAtLeast(1f), false,
+            if (i < full) on[i] else off, -90f + gap / 2 + i * 360f / parts, sweep.coerceAtLeast(1f), false,
             androidx.compose.ui.geometry.Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(r * 2, r * 2),
             style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round),
         )
@@ -864,10 +895,9 @@ internal fun effortText(level: String?): String? {
 @Composable
 internal fun EffortMark(level: String?, levels: List<String>) {
     val tag = effortTag(level) ?: return
-    val p = uiPaletteOf()
     val ring = effortParts(level, levels).takeIf { AppTheme.effortStyle == EffortStyle.Ring }
     if (ring != null) EffortRing(ring.first, ring.second, effortText(level) ?: tag)
-    else Text(effortText(level) ?: tag, style = UiTokens.subhead, color = p.secondary, maxLines = 1)
+    else Text(effortText(level) ?: tag, style = UiTokens.subhead, color = uiPaletteOf().secondary, maxLines = 1)
 }
 
 /**

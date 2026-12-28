@@ -495,7 +495,7 @@ fun harnessHint(id: String) = when (id) {
     "cursor" -> "Cursor's coding agent. Chat or terminal. Needs a Cursor account: run cursor-agent login in a Cursor terminal."
     "grok" -> "xAI's coding agent (Grok Build). Chat or terminal. Sign in once in a Grok terminal, or set XAI_API_KEY."
     "deepseek" -> "DeepSeek Harness, the agent of DeepSeek. Chat only. Put DEEPSEEK_API_KEY in ~/.dsh/.env, or another provider in ~/.dsh/cordis.patch.yml."
-    "shell" -> "A plain terminal in the Linux system."
+    "shell" -> "A plain terminal in Ubuntu."
     else -> ""
 }
 
@@ -1535,12 +1535,12 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         // No link: say so now. Requests for state wait for the link (PendingRequests); a message must not go in late unseen.
         // The link is starting or back in a moment: the message waits for it ([LINK_WAIT_MS]).
         if (!connected.value && !shut) return queue(json.toString(), cid)
-        if (!connected.value || ws?.send(json.toString()) != true) return sendState(cid, Send.Failed, "No link to the Linux system")
+        if (!connected.value || ws?.send(json.toString()) != true) return sendState(cid, Send.Failed, "No link to Ubuntu")
         awaitAck(cid, attempt)
     }
 
     private fun awaitAck(cid: String, attempt: Int) =
-        main.postDelayed({ if (outbox[cid]?.attempt == attempt) sendState(cid, Send.Failed, "No answer from the Linux system") }, SEND_ACK_MS)
+        main.postDelayed({ if (outbox[cid]?.attempt == attempt) sendState(cid, Send.Failed, "No answer from Ubuntu") }, SEND_ACK_MS)
 
     /** A command of [send] or [deliver] that waits for the link. [cid]: the message it carries, if any. */
     private class PendingCmd(val text: String, val cid: String?)
@@ -1552,7 +1552,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         synchronized(queued) { queued += item }
         main.postDelayed({
             if (synchronized(queued) { queued.remove(item) }) {
-                if (cid != null) sendState(cid, Send.Failed, "No link to the Linux system") else noLink()
+                if (cid != null) sendState(cid, Send.Failed, "No link to Ubuntu") else noLink()
             }
         }, LINK_WAIT_MS)
     }
@@ -1561,7 +1561,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
     private fun flushQueued(webSocket: WebSocket) {
         val items = synchronized(queued) { queued.toList().also { queued.clear() } }
         for (q in items) {
-            if (!webSocket.send(q.text)) { if (q.cid != null) sendState(q.cid, Send.Failed, "No link to the Linux system") else noLink(); continue }
+            if (!webSocket.send(q.text)) { if (q.cid != null) sendState(q.cid, Send.Failed, "No link to Ubuntu") else noLink(); continue }
             q.cid?.let { cid -> outbox[cid]?.let { awaitAck(cid, it.attempt) } }
         }
     }
@@ -1713,7 +1713,7 @@ class Mttyd(private val url: String, socket: () -> java.io.File? = { null }) {
         val now = System.currentTimeMillis()
         if (now - noLinkShown < 3_000) return
         noLinkShown = now
-        events.tryEmit(Event.Failed("No link to the Linux system. It is restarting; try again shortly."))
+        events.tryEmit(Event.Failed("No link to Ubuntu. It is restarting; try again shortly."))
     }
 
     /** Drops the decoded images. A screen that shows one asks again ([rememberPic]). */

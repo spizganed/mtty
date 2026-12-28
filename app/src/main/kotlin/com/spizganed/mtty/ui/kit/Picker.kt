@@ -280,7 +280,7 @@ internal fun folderChoices(mttyd: Mttyd): Pair<List<Project>, Map<String, Long>>
 
 /** The name of a folder that a chat can start in. */
 internal fun folderTitle(cwd: String?): String = when (cwd) {
-    "/" -> "Linux System"
+    "/" -> "Ubuntu"
     "/sdcard" -> "Phone Storage"
     "/root" -> "Home Folder"
     else -> folderName(cwd) ?: "Folder"
@@ -333,7 +333,7 @@ internal fun FolderList(
             UiActionRow(if (all.value) "Show Less" else "Show All ${projects.size} Folders", icon = if (all.value) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore) { all.value = !all.value }
         }
         row { PickRow("Phone Storage", null, !other && picked == "/sdcard", null, icon = Icons.Rounded.PhoneAndroid) { onPick("/sdcard") } }
-        row { PickRow("Linux System", null, !other && picked == "/", null, icon = UiIcons.Terminal) { onPick("/") } }
+        row { PickRow("Ubuntu", null, !other && picked == "/", null, icon = UiIcons.Terminal) { onPick("/") } }
         row { PickRow("Other Folder", null, other, null, icon = UiIcons.Folder, onClick = onOther) }
     }
 }
@@ -422,11 +422,11 @@ private fun FolderPill(icon: androidx.compose.ui.graphics.vector.ImageVector, te
 internal fun PickRow(
     title: String, detail: String?, on: Boolean, brand: String?,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-    onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null, hue: Hue? = null, onClick: () -> Unit,
 ) {
     val p = uiPaletteOf()
     UiRow(
-        title, detail, icon = icon, copy = false, onLongClick = onLongClick,
+        title, detail, icon = icon, iconTint = hue?.ink(), copy = false, onLongClick = onLongClick,
         leading = brand?.let { brandOfHarness(it) ?: it }?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 22.dp) } },
         trailing = { androidx.compose.animation.AnimatedVisibility(on, enter = fadeIn(UiMotion.fade()), exit = fadeOut(UiMotion.fade())) { Icon(Icons.Rounded.Check, "Picked", Modifier.size(UiTokens.rowChevron), tint = p.accent) } },
         onClick = onClick,

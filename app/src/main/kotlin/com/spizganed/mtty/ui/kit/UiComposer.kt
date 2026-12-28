@@ -16,6 +16,7 @@ import com.spizganed.mtty.platform.*
 
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PhotoCamera
@@ -248,13 +249,13 @@ internal fun UiComposer(
                 var modeMenu by remember { mutableStateOf(false) }
                 Box {
                     ComposerButton("Permission mode: $label", { if (fresh != null) onOpenModel() else modeMenu = true }) {
-                        Icon(modeIcon(m), null, Modifier.size(20.dp), tint = if (m == "bypassPermissions") p.accent else p.secondary)
+                        Icon(modeIcon(m), null, Modifier.size(20.dp), tint = modeHue(m).ink())
                     }
                     if (fresh == null) {
                         val bypassAllowed by remember { LaunchPrefs(context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE)) }.bypass.collectAsState()
                         UiDropdownMenu(modeMenu, { modeMenu = false }, offset = androidx.compose.ui.unit.DpOffset(0.dp, ATTACH_LIFT)) {
                             PERMISSION_MODES.filter { (it.first != "bypassPermissions" || bypassAllowed || m == it.first) && (window != "antigravity" || it.first != "auto") }.forEach { (id, name) ->
-                                UiMenuItem(if (id == m) "✓ $name" else name, modeIcon(id)) {
+                                UiMenuItem(name, modeIcon(id), tint = modeHue(id).ink(), trailing = if (id == m) ({ Icon(androidx.compose.material.icons.Icons.Rounded.Check, "In use", Modifier.size(20.dp), tint = modeHue(id).ink()) }) else null) {
                                     modeMenu = false
                                     if (id != m) mttyd.send("mode", "mode" to id)
                                 }
@@ -449,6 +450,15 @@ internal fun ComposerButton(label: String, onClick: () -> Unit, enabled: Boolean
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { content() }
+}
+
+/** The color of a permission mode, from careful to free. */
+internal fun modeHue(mode: String) = when (mode) {
+    "bypassPermissions" -> Hue.Red
+    "acceptEdits" -> Hue.Amber
+    "plan" -> Hue.Violet
+    "auto" -> Hue.Green
+    else -> Hue.Blue
 }
 
 /** The mark of a permission mode ([PERMISSION_MODES]) in the message box. */

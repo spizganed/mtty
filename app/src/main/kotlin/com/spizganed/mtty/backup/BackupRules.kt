@@ -10,7 +10,7 @@ enum class Why(val label: String) {
     Program("Programs and SDKs"),
     SignIn("Sign-ins and keys"),
     You("Unticked by you"),
-    System("Part of the Linux system"),
+    System("Part of Ubuntu"),
     Unread("Could not be read"),
 }
 

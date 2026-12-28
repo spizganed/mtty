@@ -111,7 +111,7 @@ internal object Logs {
             appendLine("mtty logs, ${Instant.now()}")
             appendLine("App: ${context.packageName} ${BuildConfig.VERSION_NAME} ${BuildConfig.BUILD_TYPE}")
             appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
-            appendLine("Linux system: ${distro ?: "none"}")
+            appendLine("Ubuntu: ${distro ?: "none"}")
             val parts = listOf("app.log", "mttyd.log", "fastroot.log").flatMap { listOf(File(d, "$it.1"), File(d, it)) } +
                 listOfNotNull(systemErrors) + Crashes.reports(context).take(3)
             for (f in parts) {

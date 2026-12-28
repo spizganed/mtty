@@ -33,8 +33,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.TextDecrease
-import androidx.compose.material.icons.rounded.TextIncrease
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -75,7 +76,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
@@ -137,7 +137,11 @@ internal fun UiSessionTop(
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 menu()
-                FadeText(title, "title", active, Modifier) { Text(it, style = UiTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xxs)) {
+                    FadeText(title, "title", active, Modifier.weight(1f, fill = false)) { Text(it, style = UiTokens.headline, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    // The sign that the title opens something.
+                    Icon(androidx.compose.material.icons.Icons.Rounded.ExpandMore, null, Modifier.size(UiTokens.rowChevron), tint = p.secondary)
+                }
                 if (sub.isNotEmpty() || subMark != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     ProjectIconAt(tabs.firstOrNull { it.name == current }?.path, UiTokens.detailIcon)
                     subMark?.invoke()
@@ -211,89 +215,133 @@ private fun FadeText(text: String, key: String, active: Boolean, modifier: Modif
 /** Ours: the longest shell name in the shells pill, in characters. */
 internal const val SESSION_TAB_MAX = 24
 
+/** The chat of the shell [session], when it is open. */
+private fun chatOf(session: Session?, sessions: List<Session>) =
+    if (session?.window != SHELL) null else sessions.firstOrNull { it.name == session.name.substringBefore("-shell") && it.window != SHELL }
+
+/** The other terminals of the chat or the folder of the shell [session], with itself. */
+private fun shellsOf(session: Session?, sessions: List<Session>): List<Session> {
+    if (session?.window != SHELL) return emptyList()
+    val base = session.name.substringBefore("-shell")
+    return sessions.filter { it.window == SHELL && (it.name == "$base-shell" || it.name.startsWith("$base-shell-") || it.path == session.path) }
+}
+
 /**
- * The top of the terminal screen in the Glass style: the same bar as the chat ([UiSessionTop]). The title opens
- * the session menu (Close Chat, search). A terminal window is a plain terminal: the bar has no way to a chat view.
- * No back button: system Back returns to Glass.
+ * The top of the terminal screen in the Glass style: the same bar as the chat ([UiSessionTop]). The title opens the menu with all
+ * actions ([TerminalMenu]), as in the chat. No back button: system Back returns to Glass.
  */
 @Composable
 internal fun UiTerminalBar(
     session: Session?, sessions: List<Session>, connected: Boolean, usage: Usage?, headless: Boolean,
-    onUsage: () -> Unit, onClose: () -> Unit, onSearch: (() -> Unit)?, onTab: (Session) -> Unit,
-    onCloseTab: (String) -> Unit, onZoom: (Int) -> Unit,
+    onUsage: () -> Unit, onMenu: () -> Unit, menu: @Composable () -> Unit, onTab: (Session) -> Unit,
+    onCloseTab: (String) -> Unit,
     onNewTab: (() -> Unit)? = null,
     onOpenApp: (() -> Unit)? = null, inView: Boolean = true,
 ) {
-    val p = uiPaletteOf()
-    var menu by remember { mutableStateOf(false) }
     // The terminal of a session shows its replies too: it is read.
     SeenEffect(session?.name.takeIf { inView })
-    val harness = session?.window?.takeIf { it != "shell" }
+    val harness = session?.window?.takeIf { it != SHELL }
     val status = session?.let { chatStatus(it, false) } ?: ChatStatus.Idle
     val sub = when {
         !connected -> "Not connected"
-        // A shell: the title is its folder already.
-        else -> if (harness == null) "Shell"
+        harness == null -> shortPath(session?.path)
         // The same words as the chat: a switch changes nothing in the bar. The agent's own screen shows its model.
-        else chatSubtitle(folderName(session?.path), session?.let { statusWords(it, status) })
+        else -> chatSubtitle(folderName(session?.path), session?.let { statusWords(it, status) })
     }
-    // The other terminals of the chat or the folder of this shell, and the chat it belongs to.
-    val base = session?.name?.substringBefore("-shell")
-    val shell = session != null && harness == null
-    val parentChat = if (shell) sessions.firstOrNull { it.name == base && it.window != "shell" } else null
-    val shellTabs = if (shell) sessions.filter {
-        it.window == "shell" && (it.name == "$base-shell" || it.name.startsWith("$base-shell-") || it.path == session?.path)
-    } else emptyList()
+    val parentChat = chatOf(session, sessions)
+    val shellTabs = shellsOf(session, sessions)
     Column(Modifier.fillMaxWidth()) {
         UiSessionTop(
             title = if (harness != null) chatTitle(session?.title) else session?.title?.ifBlank { null } ?: session?.name ?: "mtty",
             sub = sub, subColor = if (!connected) MaterialTheme.colorScheme.error else statusColor(status),
-            titleLabel = "Chat options", onTitle = { menu = true },
+            titleLabel = if (harness != null) "Chat options" else "Terminal options", onTitle = onMenu, menu = menu,
             tabs = sessions, current = session?.name, onTab = onTab,
-            menu = { SessionMenu(menu, { menu = false }, if (harness != null) "Close Chat" else "Close Shell", onClose, onSearch, parentChat?.let { { onTab(it) } }) },
         ) {
-            UiIconButton(Icons.Rounded.TextDecrease, "Smaller text", { onZoom(-1) })
-            UiIconButton(Icons.Rounded.TextIncrease, "Larger text", { onZoom(1) })
             if (onNewTab != null) UiIconButton(Icons.Rounded.Add, "New Terminal", onNewTab)
             // A bubble: the cat opens the app on this session (as in the bubble chat), before the usage ring.
             if (onOpenApp != null) UiOpenAppButton(onOpenApp)
             // A shell window has no chat and no usage: no usage button.
             if (harness != null && (headless || usage != null)) UiUsageButton(usage, onUsage)
         }
-        // One terminal needs no strip: its chat is in the title menu.
+        // One terminal needs no strip: its chat is in the sheet of the title.
         if (shellTabs.size > 1) Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = Space.xs),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = UiTokens.margin).padding(bottom = Space.sm),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (parentChat != null) TabPill("← Chat", false, { onTab(parentChat) })
+            if (parentChat != null) TabPill("Chat", UiIcons.Chat, false, { onTab(parentChat) })
             shellTabs.forEachIndexed { i, tab ->
                 val active = tab.name == session?.name
-                TabPill("Tab ${i + 1}", active, { if (!active) onTab(tab) }) {
+                TabPill("${i + 1}", UiIcons.Terminal, active, { if (!active) onTab(tab) }, if (!active) null else ({
                     // The tab in front closes: its neighbour shows first, so the terminal screen stays.
-                    if (active) onTab(shellTabs.getOrNull(i + 1) ?: shellTabs[i - 1])
+                    onTab(shellTabs.getOrNull(i + 1) ?: shellTabs[i - 1])
                     onCloseTab(tab.name)
-                }
+                }))
             }
         }
-        Box(Modifier.fillMaxWidth().height(UiTokens.hairline).background(p.separator))
+        Box(Modifier.fillMaxWidth().height(UiTokens.hairline).background(uiPaletteOf().separator))
     }
 }
 
-/** A tab of the terminal strip. [onClose]: the small x at its end. */
+/** A tab of the terminal strip. [onClose]: the small x at its end; only the tab in front has it, so a tap to switch never closes one. */
 @Composable
-private fun TabPill(label: String, active: Boolean, onClick: () -> Unit, onClose: (() -> Unit)? = null) {
+private fun TabPill(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, active: Boolean, onClick: () -> Unit, onClose: (() -> Unit)? = null) {
     val p = uiPaletteOf()
-    val ink = if (active) p.accentText else p.secondary
+    val ink by androidx.compose.animation.animateColorAsState(if (active) p.label else p.secondary, UiMotion.fade(), label = "tabInk")
+    val fill by androidx.compose.animation.animateColorAsState(if (active) p.control else p.control.copy(alpha = 0f), UiMotion.fade(), label = "tabFill")
+    val name = if (icon == UiIcons.Terminal) "Terminal $label" else label
     Row(
-        Modifier.pressScale().height(UiTokens.chip).clip(Corners.pill).background(if (active) p.accent.copy(alpha = UiTokens.BUTTON_ACCENT) else p.control)
-            .clickable(role = Role.Button, onClick = onClick).padding(start = Space.md, end = if (onClose == null) Space.md else 0.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.pressScale(UiMotion.PRESS_PILL).height(UiTokens.composerButton).glass(Corners.pill, tint = fill)
+            .selectable(active, role = Role.Tab, onClick = onClick).semantics { contentDescription = name }
+            .padding(start = Space.md, end = if (onClose == null) Space.md else 0.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(label, style = UiTokens.footnote, color = ink, maxLines = 1)
+        Icon(icon, null, Modifier.size(UiTokens.menuMark), tint = ink)
+        Text(label, style = UiTokens.subhead.copy(fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal), color = ink, maxLines = 1)
         if (onClose != null) Box(
-            Modifier.size(UiTokens.chip).clip(Corners.pill).clickable(role = Role.Button, onClick = onClose).semantics { contentDescription = "Close $label" },
+            Modifier.size(UiTokens.composerButton).clip(Corners.pill).clickable(role = Role.Button, onClick = onClose).semantics { contentDescription = "Close $name" },
             contentAlignment = Alignment.Center,
-        ) { Icon(UiIcons.Close, null, Modifier.size(UiTokens.pillIcon), tint = ink) }
+        ) { Icon(UiIcons.Close, null, Modifier.size(UiTokens.pillIcon), tint = p.secondary) }
     }
+}
+
+/** The menu of the terminal title: everything to do with this terminal, as the menu of a chat. */
+@Composable
+internal fun TerminalMenu(link: Mttyd, term: Term, window: SessionWindow, host: SessionHost, session: Session?, onTab: (Session) -> Unit) {
+    fun close() { window.terminalMenu = false }
+    // The terminal under the menu closed or changed by itself.
+    LaunchedEffect(session?.name) { close() }
+    UiDropdownMenu(window.terminalMenu, { close(); term.view.requestFocus() }) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val view = androidx.compose.ui.platform.LocalView.current
+        val sessions by link.sessions.collectAsState()
+        val shell = session?.window == SHELL
+        val pick = { go: () -> Unit -> { close(); go() } }
+        if (host.tabs) chatOf(session, sessions)?.let { chat -> UiMenuItem("Show Chat", UiIcons.Chat, onClick = pick { onTab(chat) }) }
+        UiMenuItem("Search", Icons.Rounded.Search, onClick = pick { term.finding.value = true })
+        UiMenuItem("Copy All", Icons.Rounded.ContentCopy, onClick = pick { term.copyAll(); Haptic.confirm(view); term.view.requestFocus() })
+        // Ctrl+L: the shell draws a clean screen and keeps the line in work. The program of an agent has its own screen.
+        if (shell) UiMenuItem("Clear Screen", Icons.Rounded.CleaningServices, onClick = pick { term.type(keyBytes("^L")); term.view.requestFocus() })
+        val (sp, set) = rememberTermSize(context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE))
+        UiMenuItem("Text Size", Icons.Rounded.FormatSize, trailing = { UiStepper(sp > TermPrefs.SIZES.first, sp < TermPrefs.SIZES.last, { set(sp - 1) }, { set(sp + 1) }) }) {}
+        UiMenuItem("Terminal Settings", UiIcons.Settings, onClick = pick { host.openSettings("Windows") })
+        MenuLine()
+        UiMenuItem(if (shell) "Close Terminal" else "Close Chat", UiIcons.Close, destructive = true, onClick = pick { session?.name?.let(link::kill); host.onClosed() })
+    }
+}
+
+/** The text size of the terminal in sp, and how to change it. */
+@Composable
+private fun rememberTermSize(prefs: android.content.SharedPreferences): Pair<Int, (Int) -> Unit> {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return TermPrefs.sp(context, rememberPref(prefs, TermPrefs.SIZE) { TermPrefs.px(context, it) }) to { to -> prefs.edit().putInt(TermPrefs.SIZE, TermPrefs.px(context, to)).apply() }
+}
+
+/** The text size of the terminal in Settings, in steps of 1 sp. */
+@Composable
+internal fun TermSizeRow(prefs: android.content.SharedPreferences) {
+    val (sp, set) = rememberTermSize(prefs)
+    UiRow("Text size", icon = Icons.Rounded.FormatSize, value = "$sp", trailing = {
+        UiStepper(sp > TermPrefs.SIZES.first, sp < TermPrefs.SIZES.last, { set(sp - 1) }, { set(sp + 1) })
+    })
 }

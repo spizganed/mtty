@@ -136,11 +136,11 @@ private fun UiAgents(mttyd: Mttyd, agents: List<Agent>, system: SystemUpdate, on
     UiGroup {
         row {
             if (system.running) UiRow(
-                "Update Agents and System", detailLines = 1, trailing = { WorkingSpinner() }, enabled = false,
+                "Update All Agents", detailLines = 1, trailing = { WorkingSpinner() }, enabled = false,
                 detail = listOfNotNull(if (system.steps > 0) "Step ${system.step.coerceAtMost(system.steps)} of ${system.steps}" else null, plainLogLine(system.line).ifBlank { null }).joinToString(" · ").ifEmpty { "Starting…" },
             )
-            else if (system.error != null) UiFailedRow("Update Log", logOf(system.error, system.log), again = "Update") { mttyd.agentSetup.updateAll() }
-            else UiActionRow("Update Agents and System", icon = Icons.Rounded.Refresh) { mttyd.agentSetup.updateAll() }
+            else if (system.error != null) UiFailedRow("Update Log", logOf(system.error, system.log), again = "Update") { mttyd.agentSetup.updateAgents() }
+            else UiActionRow("Update All Agents", icon = Icons.Rounded.Refresh) { mttyd.agentSetup.updateAgents() }
         }
         if (system.running) row { UiBar(if (system.steps > 0) system.step.toFloat() / system.steps else 0f, Modifier.padding(UiTokens.margin)) }
     }

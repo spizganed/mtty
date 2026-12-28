@@ -492,7 +492,7 @@ fun DesktopSettings(port: Int = DESKTOP_PORT) {
     androidx.compose.animation.Crossfade(loaded, animationSpec = UiMotion.fade(), label = "desktopLoaded") { ready ->
         val k = kind
         if (!ready) UiSkeletonRows(3)
-        else if (k == null) UiNote("No desktop fits this Linux system.")
+        else if (k == null) UiNote("No desktop fits Ubuntu.")
         else Column {
             UiDownloadHead(
                 k.label,

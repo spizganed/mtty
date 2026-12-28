@@ -121,6 +121,9 @@ val ACCENTS = listOf(
     "Blue" to 0xFF8AB4F8.toInt(), "Teal" to 0xFF6FD3C7.toInt(), "Lime" to 0xFFB5D96B.toInt(), "Silver" to 0xFFC9C9CE.toInt(),
 )
 
+/** The colors of the effort ring: each part its own, all parts in the color of the level, or the accent, brighter with each level. */
+enum class EffortColors(val label: String) { Parts("Each Part"), Level("By Level"), One("One Color") }
+
 /** How a pill shows the effort level: a text ("Medium"), a ring with a part for each level, or nothing. */
 enum class EffortStyle(val label: String, val key: String) { Tag("Tag", "tag"), Ring("Ring", "bars"), Hidden("Hidden", "hidden") }
 
@@ -158,6 +161,7 @@ object AppTheme {
     var toolSteps by mutableStateOf(Defaults.toolSteps)
         private set
     var effortStyle by mutableStateOf(Defaults.effortStyle)
+    var effortColors by mutableStateOf(EffortColors.Parts)
         private set
     var uiScale by mutableStateOf(Defaults.uiScale)
         private set
@@ -193,6 +197,7 @@ object AppTheme {
         mode = ThemeMode.entries.firstOrNull { it.name == p.getString(MODE, null) } ?: Defaults.theme
         chatText = ChatText.entries.firstOrNull { it.name == p.getString(CHAT_TEXT, null) } ?: Defaults.chatText
         toolSteps = ToolSteps.entries.firstOrNull { it.name == p.getString(TOOL_STEPS, null) } ?: Defaults.toolSteps
+        effortColors = EffortColors.entries.firstOrNull { it.name == p.getString(EFFORT_COLORS, null) } ?: EffortColors.Parts
         effortStyle = EffortStyle.entries.firstOrNull { it.key == p.getString(EFFORT_STYLE, null) } ?: Defaults.effortStyle
         // The pref keeps the factor; a factor that is not in the list gets the nearest step.
         uiScale = p.getFloat(UI_SCALE, Defaults.uiScale.factor).let { f -> UiScale.entries.minBy { kotlin.math.abs(it.factor - f) } }
@@ -247,6 +252,8 @@ object AppTheme {
     private const val CHAT_TEXT = "chat.text"
     private const val TOOL_STEPS = "chat.toolSteps"
     private const val EFFORT_STYLE = "effort_style"
+    private const val EFFORT_COLORS = "effort_colors"
+    fun pickEffortColors(e: EffortColors) { effortColors = e; prefs?.edit()?.putString(EFFORT_COLORS, e.name)?.apply() }
     private const val UI_SCALE = "ui_scale"
     fun pickEffortStyle(e: EffortStyle) { effortStyle = e; prefs?.edit()?.putString(EFFORT_STYLE, e.key)?.apply() }
     fun pickUiScale(u: UiScale) { uiScale = u; prefs?.edit()?.putFloat(UI_SCALE, u.factor)?.apply() }

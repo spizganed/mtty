@@ -94,7 +94,7 @@ internal fun SelfCheckPage(mttyd: Mttyd, onOpen: (String) -> Unit) {
     val lines = buildList {
         add(partLine("Engine", parts["engine"], late, "OK", "No response", ENGINE))
         add(partLine("Terminals", parts["host"], late, if (parts["host"]?.optBoolean("old") == true) "OK. Update pending" else "OK", "No response", ENGINE))
-        add(CheckLine("Linux system", linux, when (linux) { null -> "Checking…"; true -> "OK"; false -> "Failed to start. Send logs." }, "ErrorLogs".takeIf { linux == false }))
+        add(CheckLine("Ubuntu", linux, when (linux) { null -> "Checking…"; true -> "OK"; false -> "Failed to start. Send logs." }, "ErrorLogs".takeIf { linux == false }))
         add(partLine("Internet", parts["network"], late, "Connected", "Offline. Check Wi-Fi, data, or VPN.", null))
         addAll(phone)
     }

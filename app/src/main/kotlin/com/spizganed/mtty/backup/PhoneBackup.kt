@@ -184,7 +184,7 @@ object PhoneBackup {
     val FOLDER = if (BuildConfig.APPLICATION_ID == "com.spizganed.mtty") "mtty" else "mtty-dev-test"
 
     private fun place(c: Context): Place? {
-        if (allFiles()) return FilePlace(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER))
+        if (allFiles() && !ownFolder(c)) return FilePlace(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER))
         val tree = prefs(c).getString("backupDir", null)?.let(Uri::parse) ?: return null
         return if (c.contentResolver.persistedUriPermissions.any { it.uri == tree && it.isWritePermission }) TreePlace(c, tree) else null
     }
@@ -193,6 +193,22 @@ object PhoneBackup {
     fun allFiles() = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
 
     fun hasPlace(c: Context) = place(c) != null
+
+    private const val OWN_FOLDER = "phoneBackup.ownFolder"
+    /** The user picked a folder in place of Download/[FOLDER]. */
+    fun ownFolder(c: Context) = prefs(c).getBoolean(OWN_FOLDER, false)
+    /** [tree]: a folder with lasting access, or null for Download/[FOLDER]. The last backup stays where it is. */
+    fun setFolder(c: Context, tree: Uri?) {
+        prefs(c).edit().putBoolean(OWN_FOLDER, tree != null).apply { if (tree != null) putString("backupDir", tree.toString()) }.apply()
+    }
+    /** Where the backup goes, for people: "Download/mtty". Null: no place yet. */
+    fun folderName(c: Context): String? = when {
+        allFiles() && !ownFolder(c) -> "Download/$FOLDER"
+        !hasPlace(c) -> null
+        else -> prefs(c).getString("backupDir", null)?.let { DocumentsContract.getTreeDocumentId(Uri.parse(it)) }?.let { id -> id.substringAfter(':').ifEmpty { id.substringBefore(':') } }
+    }
+    /** The name of the archive that the next run writes. */
+    fun fileName(c: Context) = if (hasPassword(c)) LOCKED else PLAIN
 
     /** The backup in its folder, also the one of an earlier install of mtty. */
     fun file(c: Context): Uri? = runCatching { place(c)?.uri(c) }.getOrNull()
@@ -271,8 +287,8 @@ object PhoneBackup {
     fun look(app: App): BackupWalk.Scan = walk(app, system(app), emptySet()).scan()
 
     private fun system(app: App): Distro {
-        if (app.userland.halted) throw IOException("The Linux system is stopped. Restart the app.")
-        return app.userland.installed.value ?: throw IOException("Install a Linux system first.")
+        if (app.userland.halted) throw IOException("Ubuntu is stopped. Restart the app.")
+        return app.userland.installed.value ?: throw IOException("Install Ubuntu first.")
     }
 
     /** Makes the backup. Returns a line for the screen. Call it in [BackupJob]. */
@@ -537,7 +553,7 @@ object PhoneBackup {
         val warn = when (kind) {
             Kind.New -> restoreNew(app, open, null, ::stop)
             Kind.Locked -> restoreNew(app, open, typed.toCharArray(), ::stop)
-            Kind.Small -> SmallBackup.restore(app, d ?: throw IOException("Install a Linux system first, then restore this backup."), open, ::stop)
+            Kind.Small -> SmallBackup.restore(app, d ?: throw IOException("Install Ubuntu first, then restore this backup."), open, ::stop)
             Kind.OldPlain, Kind.OldLocked -> Backup.import(app, d, open, if (kind == Kind.OldPlain) CharArray(0) else Backup.passphraseFor(open, typed), ::stop) { pass, n -> BackupJob.progress("$pass · ${n shr 20} MB") }
             Kind.Unknown -> throw IOException("This file is not a mtty backup.")
         }

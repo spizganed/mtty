@@ -247,7 +247,7 @@ private fun KeyList(mttyd: Mttyd, desk: KeyDesk, scroll: ScrollState, note: Pair
         UiAlert(
             { shownLinux = null },
             { Text(fileName) },
-            { Text((listOf(l.what, l.path) + l.names).filter { it.isNotEmpty() }.joinToString("\n"), Modifier.verticalScroll(rememberScrollState()), style = UiTokens.footnote.copy(fontFamily = FontFamily.Monospace)) },
+            { Text((listOf(l.what, l.path) + l.names).filter { it.isNotEmpty() }.joinToString("\n"), style = UiTokens.footnote.copy(fontFamily = FontFamily.Monospace)) },
             {
                 if (file && !here) UiAlertButton("Copy") { shownLinux = null; onCopy(l) }
                 else UiAlertButton("Close") { shownLinux = null }

@@ -67,7 +67,7 @@ object CloudBackup {
     /** Installs rclone from the Linux system's packages. Returns an error text, or null. */
     fun install(c: Context, onLine: (String) -> Unit): String? {
         val u = (c.applicationContext as App).userland
-        val d = u.installed.value ?: return "No Linux system yet."
+        val d = u.installed.value ?: return "Ubuntu is not installed yet."
         val code = u.runIn(d, "(apt-get update && apt-get install -y rclone) 2>&1 || (dnf install -y rclone 2>&1) || (pacman -Sy --noconfirm rclone 2>&1)", onLine = onLine)
         return if (code == 0 && installed(c)) null else "The install of rclone failed. Run it in a terminal: apt install rclone"
     }
@@ -87,7 +87,7 @@ object CloudBackup {
      */
     private fun upload(c: Context, rel: String, kind: String, started: (Process) -> Unit, onLine: (String) -> Unit): String? {
         val u = (c.applicationContext as App).userland
-        val d = u.installed.value ?: return "No Linux system yet."
+        val d = u.installed.value ?: return "Ubuntu is not installed yet."
         if (remote(c) == null) return "Pick a remote first."
         val name = rel.substringAfterLast('/')
         val excludes = REPO_EXCLUDES.joinToString(" ") { "--exclude ${q(it)}" }
@@ -113,7 +113,7 @@ object CloudBackup {
     /** The full backup now: exports the `.mttybak` into the Linux system, uploads it, and removes the local copy. */
     fun backUpNow(c: Context, passphrase: CharArray?, progress: (String) -> Unit): String {
         val u = (c.applicationContext as App).userland
-        val d = u.installed.value ?: error("Install a Linux system first.")
+        val d = u.installed.value ?: error("Install Ubuntu first.")
         if (remote(c) == null) error("Pick a remote first.")
         val name = "mtty-${LocalDateTime.now().toString().take(16).replace(':', '-')}.mttybak"
         val file = File(File(u.root(d), "root"), "$WORK/$name").also { it.parentFile!!.mkdirs() }
@@ -133,7 +133,7 @@ object CloudBackup {
         if (remote(c) == null) return "Pick a remote first."
         val name = SMALL_PREFIX + LocalDateTime.now().toString().take(16).replace(':', '-') + ".tar.gz"
         val u = (c.applicationContext as App).userland
-        val home = File(u.root(u.installed.value ?: return "No Linux system yet."), "root")
+        val home = File(u.root(u.installed.value ?: return "Ubuntu is not installed yet."), "root")
         val moved = File(home, "$WORK/$name").also { it.parentFile!!.mkdirs() }
         return try {
             // The folder backup packs in the same work folder.

@@ -16,7 +16,7 @@ import java.security.SecureRandom
 class KeyFiles(private val root: () -> File?) {
     /** Writes [text] into a new file that only its owner can read, and gives its path in Linux. */
     @Synchronized fun write(text: String): String {
-        val dir = folder() ?: throw KeyError("Install a Linux system first.")
+        val dir = folder() ?: throw KeyError("Install Ubuntu first.")
         sweep()
         try {
             Files.createDirectories(dir.parent)

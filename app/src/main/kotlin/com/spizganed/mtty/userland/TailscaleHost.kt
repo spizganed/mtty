@@ -33,7 +33,7 @@ internal class TailscaleHost(private val u: Userland) {
     private val installing = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private fun installNow(onLine: (String) -> Unit): String? {
-        val d = u.installed.value ?: return "The Linux system is not installed."
+        val d = u.installed.value ?: return "Ubuntu is not installed."
         val script = """
             cd /tmp
             echo "Looking for the current version"
@@ -80,7 +80,7 @@ internal class TailscaleHost(private val u: Userland) {
 
     /** Switches Tailscale SSH on or off: `ssh root@<name>` from the tailnet opens a shell in the Linux system. Returns an error text, or null. */
     suspend fun ssh(on: Boolean): String? = withContext(Dispatchers.IO) {
-        val d = u.installed.value ?: return@withContext "The Linux system is not installed."
+        val d = u.installed.value ?: return@withContext "Ubuntu is not installed."
         runCatching {
             val p = u.nativeEnv(ProcessBuilder(u.linuxCmd(d, "/bin/bash", "-c", "$tsCli set --ssh=$on 2>&1"))).redirectErrorStream(true).start()
             val text = p.inputStream.bufferedReader().readText().trim()
@@ -104,7 +104,7 @@ internal class TailscaleHost(private val u: Userland) {
 
     /** Runs `tailscale up` (it wants every setting that is not at its default, so SSH goes along). [onUrl] gets the sign-in link; the call returns when the sign-in ends. Returns an error text, or null. */
     suspend fun login(onUrl: (String) -> Unit): String? = withContext(Dispatchers.IO) {
-        val d = u.installed.value ?: return@withContext "The Linux system is not installed."
+        val d = u.installed.value ?: return@withContext "Ubuntu is not installed."
         val p = u.nativeEnv(ProcessBuilder(u.linuxCmd(d, "/bin/bash", "-c", "$tsCli up --hostname=${BuildConfig.TS_HOSTNAME} --accept-dns=false --ssh=\$($tsCli debug prefs 2>/dev/null | grep -q 'RunSSH.: *true' && echo true || echo false) 2>&1")))
             .redirectErrorStream(true).start()
         loginProcess = p

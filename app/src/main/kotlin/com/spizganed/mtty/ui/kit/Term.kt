@@ -34,6 +34,24 @@ private const val HOLD_MAX_BYTES = 4 shl 20
 
 private val LINK = Regex("""https?://[^\s<>"\x60]+""")
 
+/** The settings of the terminal (Settings, Terminal), in the prefs file `mtty`. Each open [Term] follows a change at once; [HISTORY] waits for the next [Term.show]. */
+internal object TermPrefs {
+    const val SIZE = "term_text_size"
+    const val ZOOM_LOCK = "term_zoom_locked"
+    const val BLINK = "term_blink"
+    const val AWAKE = "term_awake"
+    const val BELL = "term_bell"
+    const val HISTORY = "term_history"
+    const val HISTORY_ROWS = 2000
+    val SIZES = 8..28
+
+    /** The text size in pixels, as the pinch saves it. */
+    fun px(context: Context, prefs: android.content.SharedPreferences) = prefs.getInt(SIZE, px(context, 15)).coerceIn(px(context, SIZES.first), px(context, SIZES.last))
+    fun px(context: Context, sp: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp.toFloat(), context.resources.displayMetrics).toInt()
+    /** The size in whole sp that is next to [px]. */
+    fun sp(context: Context, px: Int) = SIZES.minBy { kotlin.math.abs(px(context, it) - px) }
+}
+
 class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Client {
     /**
      * The view for a Compose host. There is one terminal view. When the screen tree changes (a style switch), the new host asks for
@@ -50,7 +68,19 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
     val finding = MutableStateFlow(false)
     val alt = MutableStateFlow(false)
     val shift = MutableStateFlow(false)
+    /** The modifiers ("ctrl", "alt", "shift") that a double tap locked: they hold until the next tap. */
+    val locked = MutableStateFlow(emptySet<String>())
+    private var latchedAt = 0L
 
+    /** A tap on Ctrl, Alt or Shift of the keys: it holds for the next key, a second tap at once locks it, any later tap lets it go. */
+    fun latch(name: String) {
+        val flow = when (name) { "ctrl" -> ctrl; "alt" -> alt; else -> shift }
+        val now = android.os.SystemClock.uptimeMillis()
+        val lock = flow.value && name !in locked.value && now - latchedAt < android.view.ViewConfiguration.getDoubleTapTimeout()
+        locked.value = if (lock) locked.value + name else locked.value - name
+        flow.value = lock || !flow.value
+        latchedAt = now
+    }
 
     /** The scroll state of the view's own history (rows up from the bottom, history size). A PTY host session scrolls here, not in tmux. */
     val localScroll = MutableStateFlow(0 to 0)
@@ -99,22 +129,35 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
     private var name: String? = null
     private var attached: String? = null
     private val prefs = context.getSharedPreferences("mtty", Context.MODE_PRIVATE)
-    private val minSize = sp(context, 8f)
-    private val maxSize = sp(context, 28f)
+    private val minSize = TermPrefs.px(context, TermPrefs.SIZES.first)
+    private val maxSize = TermPrefs.px(context, TermPrefs.SIZES.last)
     /** The last zoom stays for every session and every start of the app, until the user pinches again. */
-    private var textSize = prefs.getInt("term_text_size", sp(context, 15f)).coerceIn(minSize, maxSize)
+    private var textSize = TermPrefs.px(context, prefs)
 
     /** True when a pinch must not change the zoom. The chip in the terminal sets it ([zoomStamp] shows the chip). */
-    val zoomLocked = MutableStateFlow(prefs.getBoolean("term_zoom_locked", false))
+    val zoomLocked = MutableStateFlow(prefs.getBoolean(TermPrefs.ZOOM_LOCK, false))
     /** The time of the last pinch (also a pinch that the lock ignored): the chip shows for a few seconds after it. */
     val zoomStamp = MutableStateFlow(0L)
-    fun lockZoom(on: Boolean) { zoomLocked.value = on; prefs.edit().putBoolean("term_zoom_locked", on).apply(); zoomStamp.value = System.currentTimeMillis() }
+    fun lockZoom(on: Boolean) { zoomLocked.value = on; prefs.edit().putBoolean(TermPrefs.ZOOM_LOCK, on).apply(); zoomStamp.value = System.currentTimeMillis() }
     private val clipboard = context.getSystemService(ClipboardManager::class.java)
 
     private val host = object : TerminalHost {
         override fun write(text: String) = mttyd.keys(text.toByteArray())
         override fun clipboard(text: String) = clip(text)
         override fun colorsChanged() = view.invalidateAll()
+        override fun bell() { if (bell && view.isShown) view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
+    }
+    private var bell = false
+
+    /** Settings, Terminal: a change there shows here at once. A field: the prefs hold the listener weakly. */
+    private val prefsChanged = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key == null || key.startsWith("term_")) readPrefs() }
+
+    private fun readPrefs() {
+        TermPrefs.px(context, prefs).let { if (it != textSize) { textSize = it; view.setTextSize(it) } }
+        zoomLocked.value = prefs.getBoolean(TermPrefs.ZOOM_LOCK, false)
+        view.alwaysBlink = prefs.getBoolean(TermPrefs.BLINK, true)
+        view.keepScreenOn = prefs.getBoolean(TermPrefs.AWAKE, false)
+        bell = prefs.getBoolean(TermPrefs.BELL, false)
     }
 
     /** The byte sink that this terminal set on the link: [release] removes only its own. */
@@ -123,6 +166,8 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
     init {
         view.setTypeface(Typeface.MONOSPACE)
         view.setTextSize(textSize)
+        readPrefs()
+        prefs.registerOnSharedPreferenceChangeListener(prefsChanged)
         view.isFocusable = true
         view.isFocusableInTouchMode = true
         view.contentDescription = "Terminal"
@@ -145,6 +190,7 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
 
     /** Lets go of the link and the native terminal. A bubble calls it when it closes: its link lives on for a while. */
     fun release() {
+        prefs.unregisterOnSharedPreferenceChangeListener(prefsChanged)
         if (mttyd.onBytes === sink) mttyd.onBytes = {}
         sink = null
         choreographer.removeFrameCallback(frameCallback)
@@ -164,7 +210,7 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
         (terminal as? GhosttyTerminal)?.close()
         val cols = maxOf(view.columns, 2)
         val rows = maxOf(view.rows, 1)
-        val t: TermCore = GhosttyTerminal(cols, rows, 2000, host)
+        val t: TermCore = GhosttyTerminal(cols, rows, prefs.getInt(TermPrefs.HISTORY, TermPrefs.HISTORY_ROWS), host)
         terminal = t
         view.terminal = t
         if (view.columns > 0) onResize(view.columns, view.rows)
@@ -186,9 +232,6 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
     /** Sends bytes as if typed. Ctrl, Alt and Shift stay latched for the next typed key only. */
     /** Keys of the tray: the view goes to the live end, as for a key of the keyboard. */
     fun type(bytes: ByteArray) { mttyd.keys(bytes); view.scrollToBottom() }
-
-    private fun sp(context: Context, v: Float) =
-        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, context.resources.displayMetrics).toInt()
 
     // TermView.Client
 
@@ -233,13 +276,10 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
         if (!zoomLocked.value) setSize(px)
     }
 
-    /** The A- and A+ buttons: [step] is -1 or 1, for 2 sp. The lock only stops a pinch. */
-    fun zoomBy(step: Int) = setSize(textSize + sp(context, 2f) * step)
-
     private fun setSize(px: Int) {
         textSize = px.coerceIn(minSize, maxSize)
         view.setTextSize(textSize)
-        prefs.edit().putInt("term_text_size", textSize).apply()
+        prefs.edit().putInt(TermPrefs.SIZE, textSize).apply()
     }
 
     override fun onTap(column: Int, row: Int) {
@@ -290,9 +330,9 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
     override fun latchedModifiers(): Int = (if (ctrl.value) Keys.CTRL else 0) or (if (alt.value) Keys.ALT else 0) or (if (shift.value) Keys.SHIFT else 0)
 
     override fun onTyped() {
-        ctrl.value = false
-        alt.value = false
-        shift.value = false
+        ctrl.value = "ctrl" in locked.value
+        alt.value = "alt" in locked.value
+        shift.value = "shift" in locked.value
     }
 
     override fun copy(text: String) = clip(text)
@@ -313,5 +353,9 @@ class Term(private val context: Context, private val mttyd: Mttyd) : TermView.Cl
     override fun paste() {
         val text = clipboard.primaryClip?.getItemAt(0)?.coerceToText(view.context)?.toString() ?: return
         terminal?.paste(text)
+        view.scrollToBottom()
     }
+
+    /** The whole history and the screen, on the clipboard. */
+    fun copyAll() { terminal?.let { t -> clip(t.text(-t.historySize, 0, t.rows - 1, t.columns - 1).trimEnd()) } }
 }

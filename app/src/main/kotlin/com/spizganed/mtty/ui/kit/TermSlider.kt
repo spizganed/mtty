@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -69,7 +68,10 @@ fun TermSlider(term: Term, modifier: Modifier = Modifier) {
         val roomNow by rememberUpdatedState(room)
         val historyNow by rememberUpdatedState(history)
         Box(Modifier.fillMaxHeight().width(touchWidth).onSizeChanged { trackPx = it.height }) {
-            // The touch area is 72 x 96 dp; the drawn thumb is a bar in the accent colour at its right edge.
+            // The touch area is 72 x 96 dp; the drawn thumb is a slim bar at its right edge that grows under the finger.
+            val held = dragFraction != null
+            val width by androidx.compose.animation.core.animateDpAsState(if (held) 10.dp else 5.dp, UiMotion.settle(), label = "thumbWidth")
+            val ink by androidx.compose.animation.animateColorAsState(uiPaletteOf().let { if (held) it.accent else it.label.copy(alpha = 0.4f) }, UiMotion.fade(), label = "thumbInk")
             Box(
                 Modifier
                     .offset { IntOffset(0, (fraction * room).roundToInt()) }
@@ -89,11 +91,8 @@ fun TermSlider(term: Term, modifier: Modifier = Modifier) {
                     },
             ) {
                 Box(
-                    Modifier.align(Alignment.CenterEnd).padding(end = Space.xs).width(10.dp).fillMaxHeight()
-                        .background(
-                            MaterialTheme.colorScheme.primary.copy(alpha = if (dragFraction != null) 1f else 0.75f),
-                            Corners.small,
-                        ),
+                    Modifier.align(Alignment.CenterEnd).padding(vertical = Space.lg).padding(end = Space.xs).width(width).fillMaxHeight()
+                        .background(ink, Corners.pill),
                 )
             }
         }

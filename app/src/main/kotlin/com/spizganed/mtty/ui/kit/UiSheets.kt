@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
@@ -33,6 +34,10 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
+import androidx.compose.material.icons.rounded.RadioButtonChecked
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Person
@@ -345,72 +350,91 @@ internal fun promptLayout(options: List<String>): Pair<List<Pair<Int, String>>, 
     return buttons to all.filter { it !in buttons }
 }
 
+/** What the user picked and typed in a form, by the id of its prompt: it stays when the chat leaves the screen. One form for each chat waits, so few are here. */
+private class FormDraft {
+    var at by androidx.compose.runtime.mutableIntStateOf(0)
+    var picks by mutableStateOf<Map<String, Set<String>>>(emptyMap())
+    /** "Something else": the questions that take own words, with the words typed so far. */
+    var own by mutableStateOf<Map<String, String>>(emptyMap())
+    companion object { val kept = HashMap<String, FormDraft>() }
+}
+
 /**
- * The questions of a form (Claude Code asks several things at once). Each question has its options as capsules; one pick, or many for a
- * multi-select question. "Send" is prominent and needs an answer for every question. "Skip" closes the form with no answer.
+ * The questions of a form (Claude Code asks several things at once), one at a time: its pill on top, the question, the options as rows. One pick
+ * goes on to the next question by itself; a multi-select one waits for Next. "Send" needs an answer for every question. "Skip" closes the form
+ * with no answer.
  */
 @Composable
 private fun UiForm(prompt: Prompt, armed: Boolean, mttyd: Mttyd) {
     val p = uiPalette()
-    var picks by remember(prompt) { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
-    // "Something else": the questions that take own words, with the words typed so far.
-    var own by remember(prompt) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    val form = prompt.form
+    if (form.isEmpty()) return
+    val draft = remember(prompt.id) { prompt.id?.let { FormDraft.kept.getOrPut(it, ::FormDraft) } ?: FormDraft() }
     // One answer for each form, with its id: a fast second tap must not close the next question.
     var sent by remember(prompt) { mutableStateOf(false) }
     fun answer(answers: org.json.JSONObject?) {
         if (!armed || sent) return
         sent = true
+        prompt.id?.let(FormDraft.kept::remove)
         mttyd.send("answer", *listOfNotNull("index" to -1, prompt.id?.let { "id" to it }, answers?.let { "answers" to it }).toTypedArray())
     }
-    val answers = formAnswers(prompt.form.map { it.question }, picks, own)
-    Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
-        prompt.form.forEach { q ->
+    fun done(q: FormQuestion) = formAnswers(listOf(q.question), draft.picks, draft.own) != null
+    val at = draft.at.coerceIn(form.indices)
+    val answers = formAnswers(form.map { it.question }, draft.picks, draft.own)
+    if (form.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+        form.forEachIndexed { i, q -> UiChip(q.header.ifBlank { "${i + 1}" }, i == at, null, if (done(q)) Icons.Rounded.Check else null) { draft.at = i } }
+    }
+    val reduced = Motion.reduced()
+    androidx.compose.animation.AnimatedContent(at, transitionSpec = { UiMotion.push(targetState > initialState, reduced) }, label = "formQuestion") { shown ->
+        val q = form[shown.coerceIn(form.indices)]
+        Column(Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             Text(q.question, style = UiTokens.headline, color = p.label)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                q.options.forEach { o ->
-                    val on = o.label in picks[q.question].orEmpty()
-                    FormOption(o.label, o.description, on, q.multi) {
-                        val now = picks[q.question].orEmpty()
-                        picks = picks + (q.question to if (q.multi) (if (on) now - o.label else now + o.label) else setOf(o.label))
-                        if (!q.multi) own = own - q.question
-                    }
+            q.options.forEach { o ->
+                val on = o.label in draft.picks[q.question].orEmpty()
+                FormOption(o.label, o.description, on, q.multi) {
+                    val now = draft.picks[q.question].orEmpty()
+                    draft.picks += q.question to if (q.multi) (if (on) now - o.label else now + o.label) else setOf(o.label)
+                    if (!q.multi) { draft.own -= q.question; if (shown < form.lastIndex) draft.at = shown + 1 }
                 }
-                val typing = q.question in own
-                FormOption("Something else", "", typing, q.multi) {
-                    if (typing) own = own - q.question
-                    else {
-                        own = own + (q.question to "")
-                        if (!q.multi) picks = picks - q.question
-                    }
-                }
-                if (typing) UiField(own[q.question].orEmpty(), { own = own + (q.question to it) }, Modifier.fillMaxWidth(), placeholder = { Text("Your answer") })
             }
+            val typing = q.question in draft.own
+            FormOption("Something else", "", typing, q.multi) {
+                if (typing) draft.own -= q.question
+                else {
+                    draft.own += q.question to ""
+                    if (!q.multi) draft.picks -= q.question
+                }
+            }
+            if (typing) UiField(draft.own[q.question].orEmpty(), { draft.own += q.question to it }, Modifier.fillMaxWidth(), placeholder = { Text("Your answer") })
         }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         UiButton("Skip", Modifier.weight(1f)) { answer(null) }
-        UiButton("Send", Modifier.weight(1f), prominent = true, enabled = answers != null) {
-            answers?.let { answer(org.json.JSONObject(it)) }
-        }
+        // The last answer can come before the others: Send shows as soon as all are there.
+        if (answers != null || at == form.lastIndex) UiButton("Send", Modifier.weight(1f), prominent = true, enabled = answers != null) { answers?.let { answer(org.json.JSONObject(it)) } }
+        else UiButton("Next", Modifier.weight(1f), prominent = true, enabled = done(form[at])) { draft.at = at + 1 }
     }
 }
 
-/** One choice of a question: a capsule that shows its pick by the tint and a check. */
+/** One choice of a question: a row with a round mark (one pick) or a square one (many), filled when it is picked. */
 @Composable
 private fun FormOption(label: String, description: String, on: Boolean, multi: Boolean, onPick: () -> Unit) {
     val p = uiPalette()
-    val bg by androidx.compose.animation.animateColorAsState(if (on) p.accent.copy(alpha = UiTokens.FILL) else p.accent.copy(alpha = 0f), UiMotion.fade(), label = "formOption")
+    val bg by androidx.compose.animation.animateColorAsState(if (on) p.accent.copy(alpha = UiTokens.TINT) else p.accent.copy(alpha = 0f), UiMotion.fade(), label = "formOption")
     Row(
-        Modifier.fillMaxWidth().heightIn(min = UiTokens.hit).glass(Corners.row, tint = bg)
+        Modifier.fillMaxWidth().heightIn(min = UiTokens.rowHeight).glass(Corners.row, tint = bg)
             .toggleable(on, role = if (multi) Role.Checkbox else Role.RadioButton) { onPick() }
-            .padding(horizontal = UiTokens.margin, vertical = UiTokens.rowPad),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = UiTokens.gap, vertical = UiTokens.rowPad),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiTokens.gap),
     ) {
+        Icon(
+            if (multi) (if (on) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank) else if (on) Icons.Rounded.RadioButtonChecked else Icons.Rounded.RadioButtonUnchecked,
+            null, Modifier.size(UiTokens.rowIcon), tint = if (on) p.accentText else p.secondary,
+        )
         Column(Modifier.weight(1f)) {
-            Text(label, style = UiTokens.body, color = if (on) p.accentText else p.label)
+            Text(label, style = UiTokens.body, color = p.label)
             if (description.isNotBlank()) Text(description, style = UiTokens.footnote, color = p.secondary)
         }
-        if (on) Icon(Icons.Rounded.Check, null, Modifier.size(UiTokens.margin), tint = p.accentText)
     }
 }
 
@@ -423,148 +447,103 @@ internal fun formAnswers(questions: List<String>, picks: Map<String, Set<String>
     }
 
 /**
- * Two sheets of the chat. [focus] "model" (the model pill over the message box): the unified agent strip, model list,
- * effort and permission mode. Hidden models stay out, a long list gets a search field, effort shows only where the harness
- * has it. Else the chat options (the title in the bar): the account and the chat actions.
+ * The sheet of the model pill over the message box: the agent strip, the model list and the effort. Hidden models stay out, a long list gets
+ * a search field, effort shows only where the harness has it.
  */
 @Composable
 internal fun UiModels(
-    mttyd: Mttyd, window: String, usage: Usage?, models: Models?, levels: List<String>, mode: String?,
-    onAccounts: (() -> Unit)? = null,
-    session: Session? = null,
-    agents: List<Agent> = emptyList(), onMove: ((String) -> Unit)? = null, focus: String? = null,
-    /** Set when the commands of the agent no longer start ([shellBroken]). */
-    onRestart: (() -> Unit)? = null,
+    mttyd: Mttyd, window: String, usage: Usage?, models: Models?, levels: List<String>,
+    agents: List<Agent> = emptyList(), onMove: ((String) -> Unit)? = null,
     onDone: () -> Unit,
 ) {
     val p = uiPalette()
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
     val hidden by remember { HiddenModels(prefs) }.map.collectAsState()
-    val bypassAllowed by remember { LaunchPrefs(prefs) }.bypass.collectAsState()
     var query by remember { mutableStateOf("") }
     var allModels by remember { mutableStateOf(false) }
-    // The model pill over the message box opens the unified agent, model, effort and permission mode sheet.
-    val quick = focus == "model"
     // The list can be older than the chat (see SessionLinkEffects): the open sheet asks for the current one.
-    if (quick) LaunchedEffect(window) { mttyd.send("models", "harness" to window) }
+    LaunchedEffect(window) { mttyd.send("models", "harness" to window) }
     if (onMove != null) LaunchedEffect(Unit) { mttyd.agentSetup.refreshAgents() }
     val others = agents.filter { it.installed && it.caps?.has("chat") != false && brandOfHarness(it.id) != brandOfHarness(window) }
     Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin).padding(bottom = Space.lg).verticalScroll(rememberScrollState())) {
-        if (!quick && onRestart != null) UiGroup(footer = "Restarts the agent; running commands stop.") {
-            row { UiActionRow("Restart Agent", icon = Icons.Rounded.Refresh, onClick = onRestart) }
-        }
         val choices = models?.list.orEmpty().filter { it.usable && (it.id !in hidden[if (window.startsWith("claude_")) "claude" else window].orEmpty() || selected(it, usage?.modelId)) }
         val shown = choices.filter { query.isBlank() || selected(it, usage?.modelId) || it.name.contains(query, true) || it.id.contains(query, true) }
         val pi = isPiHarness(window)
-        val hasEffort = quick && levels.isNotEmpty()
+        val hasEffort = levels.isNotEmpty()
         // No effort set: the agent uses its own default, as the bar says ("default").
         val effort = usage?.effort ?: "default"
-        var part by remember(focus) { mutableStateOf<String?>(null) }
+        var part by remember { mutableStateOf<String?>(null) }
         fun toggle(k: String) { part = if (part == k) null else k }
-        val accounts by mttyd.accountSetup.claudeAccounts.collectAsState()
         val claude = window == "claude" || window.startsWith("claude_")
-        if (claude) LaunchedEffect(Unit) { mttyd.accountSetup.refreshClaude() }
-        val showAccount = claude && accounts.size > 1 && !quick
-        if (quick) {
-            if (onMove != null && others.isNotEmpty()) {
-                Text(uiTitle("Agent"), Modifier.padding(start = UiTokens.margin, top = UiTokens.gap, bottom = 8.dp), style = UiTokens.footnote, color = p.secondary)
-                AgentStrip(
-                    listOf(AgentChipItem(window, agentLabel(window))) + others.map { AgentChipItem(it.id, it.name) },
-                    window,
-                    Modifier.padding(bottom = 6.dp),
-                ) { onMove(it) }
-                Text("Another agent goes on in a new chat.", Modifier.padding(start = UiTokens.margin, end = UiTokens.margin, bottom = UiTokens.gap), style = UiTokens.caption1, color = p.secondary)
-            }
-            if (models == null) {
-                UiNote("Loading")
-            } else if (choices.isNotEmpty()) {
-                val currentModel = choices.firstOrNull { selected(it, usage?.modelId) }?.let { modelName(it.name) } ?: usage?.model?.let(::modelName) ?: "Default"
-                UiGroup {
-                    row {
-                        UiExpandRow("Model", currentModel, part == "model", { toggle("model") }, Icons.Rounded.AutoAwesome) {
-                            if (choices.size > 10) {
-                                Box(Modifier.padding(horizontal = UiTokens.margin, vertical = Space.xs)) {
-                                    UiTheme {
-                                        UiField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search models") }, singleLine = true)
-                                    }
-                                }
-                            }
-                            val short = if (allModels || query.isNotBlank() || shown.size <= MODELS_SHORT + 1) shown else shown.filterIndexed { i, m -> i < MODELS_SHORT || selected(m, usage?.modelId) }
-                            if (short.size < shown.size) UiActionRow("Show All ${shown.size} Models", icon = Icons.Rounded.ExpandMore) { allModels = true }
-                            short.forEach { m ->
-                                val on = selected(m, usage?.modelId)
-                                UiRow(modelName(m.name), detail = m.note.ifBlank { null }, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
-                                    if (!on) { mttyd.send("model", "model" to m.id); onDone() }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (hasEffort) {
-                val effortTitle = if (pi) "Thinking" else if (window == "opencode" || window == "codex") "Reasoning" else "Effort"
-                // The pick waits for Apply: a change makes the agent read the whole chat again, so no step on the way goes out.
-                var pick by remember(effort) { mutableStateOf(effort) }
-                val idx = levels.indexOf(pick).let { if (it < 0) 0 else it }
-                fun step(delta: Int) {
-                    val next = (idx + delta).coerceIn(0, levels.lastIndex)
-                    if (next != idx) pick = levels[next]
-                }
-                UiGroup(footer = "Next message re-reads the chat (uses more limit).".takeIf { claude && pick != effort }) {
-                    row {
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .pointerInput(levels, idx) {
-                                    var dx = 0f
-                                    detectHorizontalDragGestures(
-                                        onDragStart = { dx = 0f },
-                                        onDragEnd = { if (dx > 36f) step(1) else if (dx < -36f) step(-1) },
-                                    ) { c, d -> c.consume(); dx += d }
-                                }
-                                .padding(horizontal = UiTokens.margin, vertical = Space.sm),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(effortTitle, Modifier.weight(1f), style = UiTokens.body, color = p.label)
-                            UiIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Lower $effortTitle", { step(-1) }, tint = if (idx > 0) p.label else p.secondary.copy(alpha = 0.35f))
-                            Text(pick.replaceFirstChar { it.uppercase() }, style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.accentText, maxLines = 1)
-                            UiIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Higher $effortTitle", { step(1) }, tint = if (idx < levels.lastIndex) p.label else p.secondary.copy(alpha = 0.35f))
-                        }
-                    }
-                    if (pick != effort) row { UiActionRow("Apply", icon = Icons.Rounded.Check) { mttyd.send("effort", "level" to pick); onDone() } }
-                }
-            }
-            return@Column
-        }
-        if (showAccount) UiGroup {
-            // Claude Code with more than one account: the same chat goes on under another account (mttyd switchAccount).
-            row {
-                UiExpandRow("Account", accounts.firstOrNull { it.harness == window }?.name, part == "account", { toggle("account") }, Icons.Rounded.Person) {
-                    accounts.forEach { a ->
-                        val on = a.harness == window
-                        UiRow(a.name, detail = if (a.signedIn) null else "Not signed in yet", copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
-                            if (!on) { mttyd.send("account", "to" to a.harness); onDone() }
-                        }
-                    }
-                }
-            }
-        }
-        // Go on with another installed agent: the new chat gets this chat as its first message (Handoff.kt).
         if (onMove != null && others.isNotEmpty()) {
+            Text(uiTitle("Agent"), Modifier.padding(start = UiTokens.margin, top = UiTokens.gap, bottom = 8.dp), style = UiTokens.footnote, color = p.secondary)
+            AgentStrip(
+                listOf(AgentChipItem(window, agentLabel(window))) + others.map { AgentChipItem(it.id, it.name) },
+                window,
+                Modifier.padding(bottom = 6.dp),
+            ) { onMove(it) }
+            Text("Another agent goes on in a new chat.", Modifier.padding(start = UiTokens.margin, end = UiTokens.margin, bottom = UiTokens.gap), style = UiTokens.caption1, color = p.secondary)
+        }
+        if (models == null) {
+            UiNote("Loading")
+        } else if (choices.isNotEmpty()) {
+            val currentModel = choices.firstOrNull { selected(it, usage?.modelId) }?.let { modelName(it.name) } ?: usage?.model?.let(::modelName) ?: "Default"
             UiGroup {
                 row {
-                    UiExpandRow("Continue with Another Agent", null, part == "move", { toggle("move") }, Icons.Rounded.SwapHoriz) {
-                        others.forEach { a ->
-                            UiRow(a.name, copy = false, leading = brandOfHarness(a.id)?.takeIf { hasBrandIcon(it) }?.let { b -> { BrandIcon(b, p.label, 22.dp) } }) { onMove(a.id) }
+                    UiExpandRow("Model", currentModel, part == "model", { toggle("model") }, Icons.Rounded.AutoAwesome) {
+                        if (choices.size > 10) {
+                            Box(Modifier.padding(horizontal = UiTokens.margin, vertical = Space.xs)) {
+                                UiTheme {
+                                    UiField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search models") }, singleLine = true)
+                                }
+                            }
+                        }
+                        val short = if (allModels || query.isNotBlank() || shown.size <= MODELS_SHORT + 1) shown else shown.filterIndexed { i, m -> i < MODELS_SHORT || selected(m, usage?.modelId) }
+                        if (short.size < shown.size) UiActionRow("Show All ${shown.size} Models", icon = Icons.Rounded.ExpandMore) { allModels = true }
+                        short.forEach { m ->
+                            val on = selected(m, usage?.modelId)
+                            UiRow(modelName(m.name), detail = m.note.ifBlank { null }, copy = false, trailing = { if (on) Icon(Icons.Rounded.Check, "In use", Modifier.size(22.dp), tint = p.accent) }) {
+                                if (!on) { mttyd.send("model", "model" to m.id); onDone() }
+                            }
                         }
                     }
                 }
             }
         }
-        // OpenCode lists the models of the accounts that are connected: its chats get a way to the accounts page.
-        if (window == "opencode" && onAccounts != null) UiGroup {
-            row { UiRow("OpenCode Accounts", icon = Icons.Rounded.Key, chevron = true, onClick = onAccounts) }
+        if (hasEffort) {
+            val effortTitle = if (pi) "Thinking" else if (window == "opencode" || window == "codex") "Reasoning" else "Effort"
+            // The pick waits for Apply: a change makes the agent read the whole chat again, so no step on the way goes out.
+            var pick by remember(effort) { mutableStateOf(effort) }
+            val idx = levels.indexOf(pick).let { if (it < 0) 0 else it }
+            fun step(delta: Int) {
+                val next = (idx + delta).coerceIn(0, levels.lastIndex)
+                if (next != idx) pick = levels[next]
+            }
+            UiGroup(footer = "Next message re-reads the chat (uses more limit).".takeIf { claude && pick != effort }) {
+                row {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .pointerInput(levels, idx) {
+                                var dx = 0f
+                                detectHorizontalDragGestures(
+                                    onDragStart = { dx = 0f },
+                                    onDragEnd = { if (dx > 36f) step(1) else if (dx < -36f) step(-1) },
+                                ) { c, d -> c.consume(); dx += d }
+                            }
+                            .padding(horizontal = UiTokens.margin, vertical = Space.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(effortTitle, Modifier.weight(1f), style = UiTokens.body, color = p.label)
+                        UiIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Lower $effortTitle", { step(-1) }, tint = if (idx > 0) p.label else p.secondary.copy(alpha = 0.35f))
+                        effortParts(pick, levels)?.let { (full, parts) -> EffortRing(full, parts, pick) }
+                        Text(effortText(pick) ?: pick.replaceFirstChar { it.uppercase() }, style = UiTokens.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label, maxLines = 1)
+                        UiIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Higher $effortTitle", { step(1) }, tint = if (idx < levels.lastIndex) p.label else p.secondary.copy(alpha = 0.35f))
+                    }
+                }
+                if (pick != effort) row { UiActionRow("Apply", icon = Icons.Rounded.Check) { mttyd.send("effort", "level" to pick); onDone() } }
+            }
         }
     }
 }

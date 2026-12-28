@@ -454,7 +454,7 @@ internal fun UiChatItem(
                 item.ts?.let { Text(formatTime(it), style = UiTokens.caption1, color = p.secondary) }
             }
         }
-        // What the agent writes between tool calls: shown whole, as a response, in the grey of the agent bubble (dimmer text: it is not the answer).
+        // What the agent writes between tool calls: shown whole, in the look of a reply (plain or a bubble, Settings, Look, Replies), in dimmer text: it is not the answer.
         // With Settings, Look, Collapse thinking on, it folds into one row like a tool call.
         is ChatItem.Thinking -> {
             val fold = collapseThinking ?: run {
@@ -462,7 +462,7 @@ internal fun UiChatItem(
                 rememberPref(prefs, COLLAPSE_THINKING) { it.getBoolean(COLLAPSE_THINKING, false) }
             }
             if (fold) UiThinkingStep(item, thinkingLive || item.id == "live-think", p)
-            else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(Modifier.clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp)) {
+            else Box(Modifier.fillMaxWidth(LocalCardWidth.current)) { Box(if (AppTheme.replyStyle == ReplyStyle.Bubble) Modifier.clip20().background(p.label.copy(alpha = 0.10f)).padding(horizontal = UiTokens.margin, vertical = 10.dp) else Modifier) {
                 // Trimmed: the thinking text can end in blank lines.
                 val rising = rememberRisingText()
                 SelectionContainer { Text(item.text.trim().ifBlank { "Thinking" }, Modifier.risingText(rising), style = UiTokens.subhead, color = p.secondary, onTextLayout = { rising?.laidOut(it) }) }

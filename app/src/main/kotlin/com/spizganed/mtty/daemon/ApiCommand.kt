@@ -213,7 +213,7 @@ object ApiCommand {
                 "share" -> {
                     // The file lives in the Linux system: copy it to the share folder of the cache, then hand Android a content link.
                     val app = context.applicationContext as App
-                    val distro = app.userland.installed.value ?: return JSONObject().put("ok", false).put("error", "No Linux system is installed.")
+                    val distro = app.userland.installed.value ?: return JSONObject().put("ok", false).put("error", "Ubuntu is not installed.")
                     // resolveInRoot keeps a ".." or an absolute link inside the Linux system: no other file of the app leaves it.
                     val src = resolveInRoot(app.userland.root(distro), text) ?: return JSONObject().put("ok", false).put("error", "No such file: $text")
                     if (!src.isFile) return JSONObject().put("ok", false).put("error", "No such file: $text")

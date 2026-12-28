@@ -187,7 +187,7 @@ P
     }
 
     private fun importAll(context: Context, distro: Distro?, open: () -> InputStream, passphrase: CharArray, beforeWrite: () -> Unit, progress: (String, Long) -> Unit): String? {
-        fun folder(full: Boolean) = if (full) context.filesDir else home(context, distro ?: throw IOException("This backup is from an older version: install a Linux system first, then restore it."))
+        fun folder(full: Boolean) = if (full) context.filesDir else home(context, distro ?: throw IOException("This backup is from an older version: install Ubuntu first, then restore it."))
         val marks = mutableListOf<File>()
         open().use { input ->
             val (tar, full) = unpacked(Counting.reader(input) { progress("Checking", it) }, passphrase)

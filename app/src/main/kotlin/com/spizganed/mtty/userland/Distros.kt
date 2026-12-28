@@ -42,7 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What a confirm dialog of the Linux System page asks for. */
+/** What a confirm dialog of the Ubuntu page asks for. */
 private sealed interface DistroAsk {
     data object Install : DistroAsk
     data class Use(val d: Distro) : DistroAsk
@@ -51,12 +51,12 @@ private sealed interface DistroAsk {
 }
 
 /**
- * Settings, Advanced, Linux System: Ubuntu, its files and the fix of its file modes. A phone with an older system (Debian,
+ * Under Settings, Update Ubuntu: the install of Ubuntu and the fix of its file modes. A phone with an older system (Debian,
  * Fedora, Arch) sees that one too, with the way to Ubuntu: install it, use it (all sessions end and the app starts again),
  * copy the files, remove the old one.
  */
 @Composable
-internal fun ColumnScope.LinuxSystemsPanel() {
+internal fun LinuxSystemsPanel() {
     val context = LocalContext.current
     val app = context.applicationContext as App
     val userland = app.userland
@@ -67,7 +67,6 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     val scope = rememberCoroutineScope()
     var ask by remember { mutableStateOf<DistroAsk?>(null) }
     var done by remember { mutableStateOf<String?>(null) }
-    var filesMissing by remember { mutableStateOf(false) }
     var copyNow by remember { mutableLongStateOf(0L) }
     // The clock of the copy: one tick a second, so the user sees that it runs.
     LaunchedEffect(CopyJob.busy) { while (CopyJob.busy) { copyNow = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
@@ -77,9 +76,8 @@ internal fun ColumnScope.LinuxSystemsPanel() {
     val old = systems - Distro.Ubuntu
     val idle = !running && !CopyJob.busy
 
-    UiGroup(
+    if (systems != listOf(Distro.Ubuntu)) UiGroup(
         footer = when {
-            filesMissing -> "No Files app found."
             inUse in old -> "Ubuntu is now default; ${inUse?.label} keeps working."
             else -> null
         },
@@ -93,11 +91,6 @@ internal fun ColumnScope.LinuxSystemsPanel() {
             if (d != inUse) row { UiActionRow("Remove ${d.label}", icon = Icons.Rounded.Delete, destructive = true, enabled = idle) { ask = DistroAsk.Remove(d) } }
         }
         if (Distro.Ubuntu !in systems) row { UiActionRow("Install Ubuntu", icon = Icons.Rounded.Download, enabled = idle) { ask = DistroAsk.Install } }
-        row {
-            UiRow("Open in Files", icon = UiIcons.Folder, chevron = true, enabled = inUse != null) {
-                filesMissing = !openSystemFiles(context, "linux")
-            }
-        }
     }
     UiReveal(!running && remember(changes, running) { userland.needsModeFix() }) { Column {
         UiNote("Fixes old file permissions. Downloads 35 MB.")

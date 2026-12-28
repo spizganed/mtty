@@ -95,6 +95,13 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardHide
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.automirrored.rounded.KeyboardTab
+import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -857,20 +864,6 @@ internal fun Modifier.blockTouches() = pointerInput(Unit) { awaitPointerEventSco
 /** The title of an open session is its menu: a tap opens it. [label] is the action label for screen readers. */
 internal fun Modifier.sessionMenu(label: String, onOpen: () -> Unit) = clickable(role = Role.Button, onClickLabel = label, onClick = onOpen)
 
-/**
- * The menu of an open session, under its title. One item: [closeLabel] ends the agent; the chat stays in History.
- * The same action as the long press (or the swipe) in the session list.
- */
-@Composable
-internal fun SessionMenu(open: Boolean, onDismiss: () -> Unit, closeLabel: String, onClose: () -> Unit, onSearch: (() -> Unit)? = null, onChat: (() -> Unit)? = null) {
-    UiDropdownMenu(open, onDismiss) {
-        if (onChat != null) UiMenuItem("Show Chat", UiIcons.Chat) { onDismiss(); onChat() }
-        // Only while the terminal shows: the search finds text in its history.
-        if (onSearch != null) UiMenuItem("Find", androidx.compose.material.icons.Icons.Rounded.Search) { onDismiss(); onSearch() }
-        UiMenuItem(closeLabel, UiIcons.Close, destructive = true) { onDismiss(); onClose() }
-    }
-}
-
 /** The name of the folder of a session for the title of the top bar: "mtty", or "~" for the home folder. Null with no path. */
 internal fun folderName(path: String?): String? = when {
     path.isNullOrBlank() -> null
@@ -898,105 +891,107 @@ internal fun Chip(label: String, selected: Boolean, brand: String? = null, icon:
 }
 
 /**
- * The keys a phone keyboard lacks, in two rows ([KeysTray]): Paste and the button that hides the keyboard join the strip.
- * Ctrl, Alt and Shift latch for the next typed key.
+ * The keys a phone keyboard lacks, in two rows ([KeysTray]): Paste and the button that hides the keyboard join the upper one.
+ * Ctrl, Alt and Shift hold for the next typed key; a double tap locks them ([Term.latch]).
  */
 @Composable
 internal fun KeysRow(term: Term, keys: List<KeyDef>) {
     val ctrl by term.ctrl.collectAsState()
     val alt by term.alt.collectAsState()
     val shift by term.shift.collectAsState()
+    val locked by term.locked.collectAsState()
     val view = LocalView.current
     KeysTray(
         keys, latched = { k -> (k.latch == "ctrl" && ctrl) || (k.latch == "alt" && alt) || (k.latch == "shift" && shift) },
-        onPaste = {
-            val context = view.context
-            val clip = context.getSystemService(android.content.ClipboardManager::class.java)
-                ?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
-            if (!clip.isNullOrEmpty()) term.type(clip.toByteArray())
-        },
+        locked = { k -> k.latch in locked },
+        onPaste = term::paste,
         onHideKeyboard = {
             view.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
                 ?.hideSoftInputFromWindow(view.windowToken, 0)
         },
-    ) { k ->
-        when (k.latch) {
-            "ctrl" -> term.ctrl.value = !ctrl
-            "alt" -> term.alt.value = !alt
-            "shift" -> term.shift.value = !shift
-            else -> if (k.combo != null) term.combo(k.combo) else term.type(keyBytes(k.send))
-        }
-    }
+    ) { k -> if (k.latch != null) term.latch(k.latch) else if (k.combo != null) term.combo(k.combo) else term.type(keyBytes(k.send)) }
 }
 
 /**
- * The keys in a tray on the OLED card surface, rounded at the top: it reads as one panel under the terminal. Two rows at most: the
- * first line of [keys] stays in reach at the bottom, the rest is a strip over it that scrolls sideways.
+ * The keys in a tray, rounded at the top: it reads as one panel under the terminal. A grid of [KeysLayout.perRow] equal columns and two rows:
+ * the first line of [keys] stays in reach at the bottom, the rest is a strip over it that scrolls sideways. [picked]: the key that the
+ * editor changes ([KeysScreen]).
  */
 @Composable
 internal fun KeysTray(
     keys: List<KeyDef>, latched: (KeyDef) -> Boolean = { false }, hold: (KeyDef) -> ((Boolean) -> Unit)? = { null },
-    onPaste: (() -> Unit)? = null, onHideKeyboard: (() -> Unit)? = null, onKey: (KeyDef) -> Unit,
+    onPaste: (() -> Unit)? = null, onHideKeyboard: (() -> Unit)? = null, locked: (KeyDef) -> Boolean = { false },
+    shape: androidx.compose.ui.graphics.Shape = Corners.tray, picked: KeyDef? = null, repeat: Boolean = true, onKey: (KeyDef) -> Unit,
 ) {
-    val p = uiPaletteOf()
-    val top = Corners.tray
     val rest = keys.drop(KeysLayout.perRow)
-    Column(
-        Modifier.fillMaxWidth().glass(Corners.tray).padding(vertical = Space.sm),
-        verticalArrangement = Arrangement.spacedBy(KEY_GAP),
-    ) {
-        if (rest.isNotEmpty() || onPaste != null || onHideKeyboard != null) Row(verticalAlignment = Alignment.CenterVertically) {
-            val scroll = rememberScrollState()
-            Row(
-                Modifier.weight(1f).fadeEdges(scroll, horizontal = true).horizontalScroll(scroll).padding(horizontal = KEY_GAP),
-                horizontalArrangement = Arrangement.spacedBy(KEY_GAP),
-            ) {
-                val chip = Modifier.height(UiTokens.chip).widthIn(min = UiTokens.hit)
-                if (onPaste != null) Key("Paste", chip, inStrip = true, onClick = onPaste)
-                rest.forEach { k -> Key(k.label, chip, latched(k), repeats = k.repeats(), inStrip = true) { onKey(k) } }
-            }
-            if (onHideKeyboard != null) Key(HIDE_KEYBOARD, Modifier.padding(end = KEY_GAP).size(UiTokens.hit, UiTokens.chip), onClick = onHideKeyboard)
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().glass(shape).padding(horizontal = KEY_GAP, vertical = Space.sm)) {
+        val size = Modifier.size((maxWidth - KEY_GAP * (KeysLayout.perRow - 1)) / KeysLayout.perRow, KeysLayout.height.dp)
+        val key: @Composable (KeyDef, Boolean) -> Unit = { k, strip ->
+            // The key in work stays in view while it moves along the strip.
+            val seen = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+            if (k == picked) LaunchedEffect(keys) { seen.bringIntoView() }
+            KeyCap(k, size.bringIntoViewRequester(seen), latched(k) || k == picked, locked(k), hold(k), repeat && k.repeats(), strip) { onKey(k) }
         }
-        Row(Modifier.padding(horizontal = KEY_GAP), horizontalArrangement = Arrangement.spacedBy(KEY_GAP)) {
-            keys.take(KeysLayout.perRow).forEach { k -> Key(k.label, Modifier.weight(1f).height(KeysLayout.height.dp), latched(k), hold(k), k.repeats()) { onKey(k) } }
+        Column(verticalArrangement = Arrangement.spacedBy(KEY_GAP)) {
+            if (rest.isNotEmpty() || onPaste != null || onHideKeyboard != null) Row(horizontalArrangement = Arrangement.spacedBy(KEY_GAP)) {
+                val scroll = rememberScrollState()
+                Row(Modifier.weight(1f).fadeEdges(scroll, horizontal = true).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(KEY_GAP)) {
+                    if (onPaste != null) KeyCap(PASTE_KEY, size, inStrip = true, onClick = onPaste)
+                    rest.forEach { k -> androidx.compose.runtime.key(k) { key(k, true) } }
+                }
+                if (onHideKeyboard != null) KeyCap(HIDE_KEY, size, onClick = onHideKeyboard)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(KEY_GAP)) { keys.take(KeysLayout.perRow).forEach { k -> androidx.compose.runtime.key(k) { key(k, false) } } }
         }
     }
 }
 
-private val KEY_GAP = 6.dp
-private const val HIDE_KEYBOARD = "Hide keyboard"
+private val KEY_GAP = 5.dp
+private val PASTE_KEY = KeyDef("Paste")
+private val HIDE_KEY = KeyDef("Hide keyboard")
 
-/** The arrows and Enter as icons: the text arrows of the font are thin and small. */
-internal val KEY_ICONS = mapOf(
+/** The keys that have an icon, by their label: the arrows of the font are thin and small. */
+private val KEY_ICONS = mapOf(
     "↑" to Icons.Rounded.KeyboardArrowUp, "↓" to Icons.Rounded.KeyboardArrowDown,
     "←" to Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "→" to Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-    "⏎" to Icons.AutoMirrored.Rounded.KeyboardReturn, HIDE_KEYBOARD to Icons.Rounded.KeyboardHide,
+    "⏎" to Icons.AutoMirrored.Rounded.KeyboardReturn, "⌫" to Icons.AutoMirrored.Rounded.Backspace, "Tab" to Icons.AutoMirrored.Rounded.KeyboardTab,
+    PASTE_KEY.label to Icons.Rounded.ContentPaste, HIDE_KEY.label to Icons.Rounded.KeyboardHide,
 )
 
+/** The quiet color of a key: what it is for shows before its label is read. */
+@Composable
+private fun KeyKind.ink() = when (this) {
+    KeyKind.Modifier -> uiPaletteOf().accentText
+    KeyKind.Control -> Hue.Red.ink()
+    KeyKind.Navigation -> Hue.Blue.ink()
+    KeyKind.Plain -> uiPaletteOf().label
+}
+
 /**
- * One key: a cap that sinks under the finger and flashes the accent. A latched key (Ctrl, Alt) is filled with the accent.
- * [inStrip]: the key is in a row that scrolls, so it acts when the finger lifts: a touch that starts a scroll types nothing.
+ * One key: a cap that sinks under the finger and flashes its color ([KeyKind]). [lit]: a held Ctrl, Alt or Shift, filled with the accent; [locked]
+ * adds a bar under the label. [inStrip]: the key is in a row that scrolls, so it acts when the finger lifts: a touch that starts a scroll types nothing.
  */
 @Composable
-private fun Key(label: String, modifier: Modifier, latched: Boolean = false, hold: ((Boolean) -> Unit)? = null, repeats: Boolean = false, inStrip: Boolean = false, onClick: () -> Unit) {
+internal fun KeyCap(k: KeyDef, modifier: Modifier, lit: Boolean = false, locked: Boolean = false, hold: ((Boolean) -> Unit)? = null, repeats: Boolean = false, inStrip: Boolean = false, onClick: () -> Unit) {
     val view = LocalView.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val click by androidx.compose.runtime.rememberUpdatedState(onClick)
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    // A latched or pressed key takes the accent.
     val p = uiPaletteOf()
-    val cap = if (p.isDark) p.control else capColor()
-    val restEdge = p.edge
+    val kind = k.kind()
+    val ink = if (lit) p.accentText else kind.ink()
+    val cap = if (p.isDark) p.control else capColor().compositeOver(p.group)
     val fill by androidx.compose.animation.animateColorAsState(
-        when { latched -> p.accent.copy(alpha = UiTokens.FILL); pressed -> p.accent.copy(alpha = UiTokens.TINT); else -> cap },
+        when {
+            lit -> p.accent.copy(alpha = UiTokens.FILL)
+            pressed -> ink.copy(alpha = UiTokens.FILL)
+            kind == KeyKind.Plain -> Color.Transparent
+            else -> ink.copy(alpha = UiTokens.TAG)
+        }.compositeOver(cap),
         UiMotion.fade(if (pressed) Motion.PRESS else Motion.SMALL), label = "key",
     )
-    val edge by androidx.compose.animation.animateColorAsState(
-        if (latched || pressed) p.accent else restEdge,
-        UiMotion.fade(if (pressed) Motion.PRESS else Motion.SMALL), label = "keyEdge",
-    )
-    val ink = if (latched) p.accentText else p.label
+    val edge by androidx.compose.animation.animateColorAsState(if (lit) p.accent else p.accent.copy(alpha = 0f), UiMotion.fade(), label = "keyEdge")
     Box(
         modifier.pressScale(UiMotion.PRESS_BUTTON).clip(Corners.row).background(fill)
             .border(UiTokens.sheetBorderWidth, edge, Corners.row)
@@ -1029,20 +1024,24 @@ private fun Key(label: String, modifier: Modifier, latched: Boolean = false, hol
                     onClick()
                 },
             )
-            .then(if (inStrip) Modifier.padding(horizontal = Space.sm) else Modifier)
-            .semantics { contentDescription = label },
+            .semantics {
+                contentDescription = k.label; role = Role.Button
+                if (locked) stateDescription = "Locked" else if (lit) stateDescription = "On"
+            },
         contentAlignment = Alignment.Center,
     ) {
-        val icon = KEY_ICONS[label]
-        if (icon != null) Icon(icon, null, Modifier.size(22.dp), tint = ink)
+        val icon = KEY_ICONS[k.label]
+        if (icon != null) Icon(icon, null, Modifier.size(UiTokens.compactMark), tint = ink)
         else Text(
-            label,
+            k.label,
             color = ink,
-            fontSize = if (label.length > 2) TextSize.small else TextSize.body,
-            fontWeight = if (label.length > 1) FontWeight.SemiBold else FontWeight.Normal,
-            fontFamily = if (label.length > 2) FontFamily.Default else FontFamily.Monospace,
-            maxLines = 1,
+            // A symbol is large and in monospace; a word has to fit the column.
+            style = if (k.label.length > 4) UiTokens.caption2 else if (k.label.length > 2) UiTokens.caption1 else UiTokens.body,
+            fontWeight = if (k.label.length > 2) FontWeight.SemiBold else FontWeight.Medium,
+            fontFamily = if (k.label.length > 2) FontFamily.Default else FontFamily.Monospace,
+            maxLines = 1, softWrap = false,
         )
+        if (locked) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = Space.xs).size(Space.lg, Space.xxs).clip(Corners.pill).background(ink))
     }
 }
 

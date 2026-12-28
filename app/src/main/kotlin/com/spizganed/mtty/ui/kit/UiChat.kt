@@ -8,7 +8,10 @@ import com.spizganed.mtty.userland.*
 import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
@@ -48,6 +51,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudOff
@@ -208,8 +214,6 @@ internal fun UiChat(
     val usage = mttyd.usage.collectAsState().value.takeIf { fresh == null }
     val models by mttyd.models.collectAsState()
     var modelOpen by remember { mutableStateOf(false) }
-    // The row that the sheet opens with: "model" from the model text over the message box (a short sheet: model and effort only), none from the title.
-    var modelFocus by remember { mutableStateOf<String?>(null) }
     var menuOpen by remember(name) { mutableStateOf(false) }
     var renaming by remember(name) { mutableStateOf(false) }
     val attachments = state.attachments
@@ -312,50 +316,60 @@ internal fun UiChat(
             // box, where they change. The state of the chat comes before the folder, in its colour.
             val status = session?.let { chatStatus(it, false) } ?: ChatStatus.Idle
             traceBegin("UiChat:top")
+            val strip = onSwitch != null && sessions.any { it.name != name } && rememberPref(remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, SwitchWays.STRIP) { SwitchWays.on(it, SwitchWays.STRIP) }
+            // A bubble window floats under the system's own frame: no status bar inset there (onSwitch is null in a bubble).
+            Column(Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.then(if (onSwitch != null) Modifier.statusBarsPadding() else Modifier)) {
             UiSessionTop(
                 title = if (fresh != null) "New Chat" else chatTitle(session?.title),
                 sub = fresh?.folder ?: chatSubtitle(folderName(session?.path), session?.let { statusWords(it, status) }),
                 subColor = statusColor(status),
-                titleLabel = if (fresh != null) "Change folder" else "Chat options", onTitle = fresh?.onFolder ?: { modelFocus = null; modelOpen = true },
-                tabs = sessions, current = name, onTab = if (onSwitch != null) ::switchTo else null, active = fresh != null || attached == name,
-                // A bubble window floats under the system's own frame: no status bar inset there (onSwitch is null in a bubble).
-                modifier = Modifier.onSizeChanged { topBar = with(density) { it.height.toDp() } }.then(if (onSwitch != null) Modifier.statusBarsPadding() else Modifier),
-            ) {
-                // A bubble: the cat opens the app on this chat, before the usage ring (the user asked). Then the usage ring, then
-                // More: the actions with no button of their own.
-                if (onOpenApp != null) UiOpenAppButton(onOpenApp)
-                if (fresh == null) UiUsageButton(usage, onClick = { usageOpen = true })
-                if (fresh == null) Box {
-                    UiIconButton(Icons.Rounded.MoreVert, "More", { menuOpen = true })
-                    // A green dot: a server of this chat answers now.
-                    if (liveServers.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(Space.sm).clip(androidx.compose.foundation.shape.CircleShape).background(p.green))
+                titleLabel = if (fresh != null) "Change folder" else "Chat options", onTitle = fresh?.onFolder ?: { menuOpen = true },
+                // Everything to do with this chat. The model, the effort and another agent are in the sheet at the message box.
+                menu = {
                     UiDropdownMenu(menuOpen, { menuOpen = false }) {
                         val pick = { go: () -> Unit -> { menuOpen = false; go() } }
                         val app = context.applicationContext as App
                         val pins by app.pins.keys.collectAsState()
+                        val accounts by mttyd.accountSetup.claudeAccounts.collectAsState()
+                        val claude = session?.window?.let { it == "claude" || it.startsWith("claude_") } == true
+                        if (claude) LaunchedEffect(Unit) { mttyd.accountSetup.refreshClaude() }
+                        // The commands of the agent no longer start: a restart fixes that and keeps the chat.
+                        session?.takeIf { !it.external && shellBroken(done) }?.let { s -> s.chat?.let { chat -> UiMenuItem("Restart Agent", Icons.Rounded.Refresh, onClick = pick { restartAgent(app, mttyd, s, chat) }) } }
                         if (session != null) UiMenuItem(if (Pins.of(session) in pins) "Unpin" else "Pin", Icons.Rounded.PushPin, onClick = pick { app.pins.toggle(Pins.of(session)) })
                         if (session?.chat != null) UiMenuItem("Rename", UiIcons.Pen, onClick = pick { renaming = true })
                         if (localServers.isNotEmpty()) UiMenuItem("Servers", UiIcons.Servers, trailing = { Text("${liveServers.size}", style = UiTokens.subhead, color = if (liveServers.isEmpty()) p.secondary else p.green) }, onClick = pick { serversOpen = true })
                         if (session != null && canOpenTerminal(session)) UiMenuItem("Terminal Here", UiIcons.Terminal, onClick = pick(onTerminal))
                         summarize?.let { UiMenuItem("Summarize into New Chat", Icons.Rounded.AutoAwesome, onClick = pick(it)) }
-                        Box(Modifier.fillMaxWidth().padding(horizontal = UiTokens.chatMargin, vertical = Space.xs).height(UiTokens.hairline).background(p.separator))
-                        UiMenuItem("Close Chat", UiIcons.Close, onClick = pick { mttyd.kill(name); onClosed() })
+                        // The same chat goes on under another account of Claude Code (mttyd switchAccount).
+                        if (claude) accounts.filter { it.harness != session?.window && it.signedIn }.forEach { a -> UiMenuItem("Switch to ${a.name}", Icons.Rounded.Person, onClick = pick { mttyd.send("account", "to" to a.harness) }) }
+                        if (session?.window == "opencode") onAccounts?.let { UiMenuItem("OpenCode Accounts", Icons.Rounded.Key, onClick = pick(it)) }
+                        MenuLine()
+                        UiMenuItem("Close Chat", UiIcons.Close, destructive = true, onClick = pick { mttyd.kill(name); onClosed() })
                     }
-                }
-                else LocalSessionNav.current?.let { nav -> UiIconButton(UiIcons.Terminal, "New Terminal", { nav.newShell() }) }
+                },
+                // A green dot: a server of this chat answers now.
+                subMark = if (liveServers.isEmpty()) null else ({ Box(Modifier.size(6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(p.green)) }),
+                tabs = sessions, current = name, onTab = if (onSwitch != null) ::switchTo else null, active = fresh != null || attached == name,
+            ) {
+                // A bubble: the cat opens the app on this chat, before the usage ring (the user asked). Every other action is in the sheet of the title.
+                if (onOpenApp != null) UiOpenAppButton(onOpenApp)
+                if (fresh == null) UiUsageButton(usage, onClick = { usageOpen = true })
+                if (fresh != null) LocalSessionNav.current?.let { nav -> UiIconButton(UiIcons.Terminal, "New Terminal", { nav.newShell() }) }
+            }
+            if (strip) ChatStrip(sessions, name, ::switchTo)
             }
             traceEnd()
         }
-        if (fresh == null) Column(Modifier.align(Alignment.TopStart).padding(top = topBar, start = UiTokens.margin, end = if (subagents.isEmpty()) UiTokens.margin else UiTokens.dockEdge + UiTokens.composerButton + UiTokens.gap), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+        if (fresh == null) Column(Modifier.align(Alignment.TopStart).padding(top = topBar, start = UiTokens.margin, end = UiTokens.margin), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
             RunningPill(shells, { shellsOpen = true })
         }
-        if (fresh == null) SideDock(Modifier.align(Alignment.TopEnd).padding(top = topBar, end = UiTokens.dockEdge)) {
+        if (fresh == null) SideDock(topBar, bottomBar) {
             AnimatedVisibility(subagents.isNotEmpty(), enter = UiMotion.dockIn(), exit = UiMotion.dockOut()) {
                 val first = subagents.firstOrNull() ?: return@AnimatedVisibility
                 DockButton(
                     if (workingSubagents > 0) "Subagents: $workingSubagents working" else "Subagents: ${subagents.size} done", helperStatus(first), openHelpers,
                     count = (if (workingSubagents > 0) workingSubagents else subagents.size).takeIf { subagents.size > 1 },
-                ) { SubagentMark(first.tool.harness, p.secondary, UiTokens.toolIcon) }
+                ) { SubagentMark(first.tool.harness, p.label, UiTokens.rowIcon) }
             }
             ScreenButton(mttyd, name)
         }
@@ -444,13 +458,11 @@ internal fun UiChat(
                 }
             }
             if (fresh == null) SoundBar(name)
-            val strip = rememberPref(remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }, SwitchWays.STRIP) { SwitchWays.on(it, SwitchWays.STRIP) }
-            if (strip && onSwitch != null && sessions.any { it.name != name }) Box(Modifier.width(IntrinsicSize.Max).glass(Corners.pill)) { ChatStrip(sessions, name, ::switchTo) }
             if (talking) VoicePanel(voice) else CompositionLocalProvider(LocalMotionSpeed provides AppTheme.chatSpeed) { UiComposer(
                 mttyd = mttyd, state = state, session = session, working = working,
                 commands = commands, usage = usage, models = models, dictation = dictation, p = p,
                 fresh = fresh?.box, onVoice = if (fresh != null) ({ VoiceFirst.ask(); fresh.box.start() }).takeIf { fresh.box.ready } else startVoice.takeIf { session?.ready == true && session.window != SHELL },
-                onOpenModel = fresh?.onModel ?: { modelFocus = "model"; modelOpen = true },
+                onOpenModel = fresh?.onModel ?: { modelOpen = true },
                 onOpenImage = { viewing = it },
                 onSent = { pinned = true },
                 beforeSend = { text, files, send ->
@@ -488,14 +500,8 @@ internal fun UiChat(
         UiSheet(shellsOpen, onDismiss = { shellsOpen = false }) { _ -> UiShells(shells) }
         UiSheet(modelOpen, onDismiss = { modelOpen = false }) { _ ->
             UiModels(
-                mttyd, session?.window.orEmpty(), usage, modelsFor(models, session?.window), sessionEfforts(session?.window, session?.caps, usage?.modelId, models, usage?.efforts), session?.mode,
-                onAccounts = onAccounts?.let { go -> { modelOpen = false; go() } },
-                session = session,
+                mttyd, session?.window.orEmpty(), usage, modelsFor(models, session?.window), sessionEfforts(session?.window, session?.caps, usage?.modelId, models, usage?.efforts),
                 agents = mttyd.agentSetup.agents.collectAsState().value, onMove = { h -> modelOpen = false; moveTo(h, done) },
-                focus = modelFocus,
-                onRestart = session?.takeIf { !it.external && shellBroken(done) }?.let { s -> s.chat?.let { chat ->
-                    { modelOpen = false; restartAgent(context.applicationContext as App, mttyd, s, chat) }
-                } },
             ) { modelOpen = false }
         }
         // The usage lies over the chat, as every quick look: the chat stays where it is.
@@ -666,24 +672,56 @@ private object VoiceFirst {
 }
 
 /**
- * What works for this chat beside it (its subagents, the screen it tests on), under More and in line with it. It floats over the chat, so it is
- * of the same glass as the message box. Gone when it is empty.
+ * What works for this chat beside it (its subagents, the screen it tests on). It floats over the chat, so it is of the same glass as the message
+ * box. Drag it anywhere: it goes to the side that is nearer and stays there, in every chat. [top], [bottom]: the bars that it keeps clear of.
  */
 @Composable
-internal fun SideDock(modifier: Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    var empty by remember { mutableStateOf(true) }
-    Column(modifier.onSizeChanged { empty = it.height == 0 }.then(if (empty) Modifier else Modifier.glass(Corners.pill)), content = content)
+internal fun SideDock(top: androidx.compose.ui.unit.Dp, bottom: androidx.compose.ui.unit.Dp, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences("mtty", android.content.Context.MODE_PRIVATE) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val view = androidx.compose.ui.platform.LocalView.current
+    var dock by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    // The place: the side (0 the start, 1 the end) and the height, as a share of the room between the bars.
+    val side = remember { androidx.compose.animation.core.Animatable(prefs.getFloat(DOCK_SIDE, 1f)) }
+    var high by remember { mutableStateOf(prefs.getFloat(DOCK_HIGH, 0f)) }
+    val settle = UiMotion.settle<Float>()
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().padding(top = top, bottom = bottom, start = UiTokens.margin, end = UiTokens.margin)) {
+        fun roomX() = (constraints.maxWidth - dock.width).coerceAtLeast(1).toFloat()
+        fun roomY() = (constraints.maxHeight - dock.height).coerceAtLeast(1).toFloat()
+        Column(
+            Modifier.offset { androidx.compose.ui.unit.IntOffset((side.value * roomX()).toInt(), (high * roomY()).toInt()) }
+                .onSizeChanged { dock = it }
+                .pointerInput(constraints) {
+                    fun drop() {
+                        val to = if (side.value < 0.5f) 0f else 1f
+                        prefs.edit().putFloat(DOCK_SIDE, to).putFloat(DOCK_HIGH, high).apply()
+                        scope.launch { side.animateTo(to, settle) }
+                    }
+                    detectDragGestures(onDragStart = { Haptic.threshold(view) }, onDragEnd = ::drop, onDragCancel = ::drop) { c, d ->
+                        c.consume()
+                        high = (high + d.y / roomY()).coerceIn(0f, 1f)
+                        scope.launch { side.snapTo((side.value + d.x / roomX()).coerceIn(0f, 1f)) }
+                    }
+                }
+                .then(if (dock.height == 0) Modifier else Modifier.glass(Corners.pill)),
+            content = content,
+        )
+    }
 }
 
-/** One thing in the [SideDock]: its mark, and its status as a dot, or as a number when there are more. */
+private const val DOCK_SIDE = "dock.side"
+private const val DOCK_HIGH = "dock.high"
+
+/** One thing in the [SideDock]: its mark in a ring of its status, which turns while it works, and a number when there are more. */
 @Composable
 internal fun DockButton(label: String, status: ChatStatus, onClick: () -> Unit, count: Int? = null, mark: @Composable () -> Unit) {
     val p = uiPaletteOf()
-    Box(Modifier.pressScale().size(UiTokens.composerButton).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        mark()
-        val at = Modifier.align(Alignment.Center).offset(8.dp, 8.dp)
-        val ink = statusColor(status)
-        if (count != null) Text("$count", at.clip(Corners.pill).background(p.group).padding(horizontal = 2.dp), style = UiTokens.caption1.copy(fontWeight = FontWeight.SemiBold), color = ink)
-        else Box(at.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(p.group).padding(2.dp).clip(androidx.compose.foundation.shape.CircleShape).background(ink))
+    Box(Modifier.pressScale().size(UiTokens.dockButton).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        StatusRing(status, UiTokens.hit) { mark() }
+        if (count != null) Text(
+            "$count", Modifier.align(Alignment.TopEnd).clip(Corners.pill).background(statusColor(status)).widthIn(min = UiTokens.compactMark).padding(horizontal = Space.xs),
+            style = UiTokens.caption1.copy(fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center), color = p.content,
+        )
     }
 }

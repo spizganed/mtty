@@ -28,7 +28,7 @@ private class UnixSocket(private val path: () -> File?) : Socket() {
 
     /** [address] is the host of the URL: it names nothing here. */
     override fun connect(address: SocketAddress?, timeout: Int) {
-        val file = path() ?: throw java.net.ConnectException("No Linux system")
+        val file = path() ?: throw java.net.ConnectException("Ubuntu is not installed")
         s.connect(LocalSocketAddress(file.path, LocalSocketAddress.Namespace.FILESYSTEM))
         s.soTimeout = timeoutMs
     }

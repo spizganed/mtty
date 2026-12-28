@@ -9,17 +9,14 @@ import com.spizganed.mtty.backup.*
 import com.spizganed.mtty.platform.*
 
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.ui.draw.alpha
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.zIndex
-import androidx.compose.animation.core.animateFloat
-import kotlin.math.roundToInt
 import com.spizganed.mtty.term.Key as TKey
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,14 +31,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.animation.animateContentSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -51,7 +43,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
@@ -168,11 +159,23 @@ fun keyBytes(send: String): ByteArray {
     return out.toByteArray()
 }
 
+/** What a key is for: the tray gives each kind a quiet color ([KeyCap]). */
+internal enum class KeyKind { Modifier, Control, Navigation, Plain }
+
+private val NAVIGATION = setOf("up", "down", "left", "right", "home", "end", "pgup", "pgdn")
+
+internal fun KeyDef.kind() = when {
+    latch != null -> KeyKind.Modifier
+    send == "\\e" || combo == "esc" || combo?.startsWith("ctrl+") == true || Regex("\\^[@-_a-z]").matches(send) -> KeyKind.Control
+    combo in NAVIGATION -> KeyKind.Navigation
+    else -> KeyKind.Plain
+}
+
 /** The keys a phone keyboard lacks: the first line stays in reach, the rest scrolls over it ([KeysTray]). */
 val DEFAULT_KEYS = listOf(
-    KeyDef("Esc", "\\e"), KeyDef("Tab", "\\t"), KeyDef("Ctrl", latch = "ctrl"), KeyDef("Alt", latch = "alt"), KeyDef("^C", "^C"),
+    KeyDef("Esc", "\\e"), KeyDef("Tab", "\\t"), KeyDef("Ctrl", latch = "ctrl"), KeyDef("Alt", latch = "alt"),
     KeyDef("←", combo = "left"), KeyDef("↓", combo = "down"), KeyDef("↑", combo = "up"), KeyDef("→", combo = "right"),
-    KeyDef("/", "/"), KeyDef("~", "~"), KeyDef("-", "-"), KeyDef("_", "_"), KeyDef("|", "|"), KeyDef("&&", "&&"),
+    KeyDef("^C", "^C"), KeyDef("/", "/"), KeyDef("~", "~"), KeyDef("-", "-"), KeyDef("_", "_"), KeyDef("|", "|"), KeyDef("&&", "&&"),
     KeyDef("Home", combo = "home"), KeyDef("End", combo = "end"), KeyDef("PgUp", combo = "pgup"), KeyDef("PgDn", combo = "pgdn"), KeyDef("⇧Tab", "\\e[Z"),
 )
 
@@ -183,38 +186,51 @@ internal fun KeyDef.arrowAsCombo() = ARROWS[send]?.let { KeyDef(label, combo = i
 /** A row saved by an older version: / ~ - _ && were buttons beside it then, so they join it. */
 internal fun withSymbols(saved: List<KeyDef>) = (saved + DEFAULT_KEYS.filter { it.label in listOf("/", "~", "-", "_", "&&") }).distinct().take(MAX_KEYS)
 
-/** Keys that repeat while held: the arrows, Tab, Shift+Tab, Del and the page keys. Ctrl, Alt, Esc, Enter and symbols do not. */
-fun KeyDef.repeats() = send in REPEAT_SENDS || combo in REPEAT_COMBOS
+/** Keys that repeat while held, also with modifiers: the arrows, Tab, Shift+Tab, Backspace, Del and the page keys. Ctrl, Alt, Esc, Enter and symbols do not. */
+fun KeyDef.repeats() = send in REPEAT_SENDS || combo?.substringAfterLast('+') in REPEAT_COMBOS
 private val REPEAT_SENDS = setOf("\\t", "\\e[Z")
-private val REPEAT_COMBOS = setOf("up", "down", "left", "right", "pgup", "pgdn", "delete")
+private val REPEAT_COMBOS = setOf("up", "down", "left", "right", "pgup", "pgdn", "delete", "backspace")
 const val KEY_REPEAT_DELAY = 400L
 const val KEY_REPEAT_EVERY = 50L
 
-const val KEYS_PER_ROW = 9
+const val KEYS_PER_ROW = 8
+private const val KEY_HEIGHT = 44
+/** The columns before [KEYS_PER_ROW] was 8: a list saved then keeps its two lines. */
+private const val OLD_KEYS_PER_ROW = 9
 
-/** The size of the keys row, set in the keys editor: the keys in the line that stays (4 to 10) and the height of a key (32 to 56 dp). */
+/** The size of the keys, set in the keys editor: the columns (4 to 10) and the height of a key (32 to 56 dp). */
 object KeysLayout {
     var perRow by androidx.compose.runtime.mutableIntStateOf(KEYS_PER_ROW)
-    var height by androidx.compose.runtime.mutableIntStateOf(40)
+    var height by androidx.compose.runtime.mutableIntStateOf(KEY_HEIGHT)
 }
-/** The most keys in the row. */
+/** The most keys in the tray. */
 const val MAX_KEYS = 24
 
-/** Keys the editor offers to add, beside the defaults: more control keys, navigation and symbols. */
-val EXTRA_KEYS = listOf(
-    KeyDef("Shift", latch = "shift"), KeyDef("⏎", "\\r"),
-    KeyDef("Del", combo = "delete"), KeyDef("^D", "^D"), KeyDef("^Z", "^Z"), KeyDef("^L", "^L"), KeyDef("^R", "^R"),
-    KeyDef("^A", "^A"), KeyDef("^E", "^E"), KeyDef("^W", "^W"), KeyDef("\\", "\\\\"), KeyDef("*", "*"),
-    KeyDef("&", "&"), KeyDef(">", ">"), KeyDef("<", "<"), KeyDef("$", "$"), KeyDef("#", "#"), KeyDef("=", "="), KeyDef("'", "'"), KeyDef("\"", "\""),
+/** The keys the editor offers, by group. */
+internal val KEY_GROUPS = listOf(
+    "Modifiers" to listOf(KeyDef("Ctrl", latch = "ctrl"), KeyDef("Alt", latch = "alt"), KeyDef("Shift", latch = "shift")),
+    "Navigation" to listOf(
+        KeyDef("←", combo = "left"), KeyDef("↓", combo = "down"), KeyDef("↑", combo = "up"), KeyDef("→", combo = "right"),
+        KeyDef("Home", combo = "home"), KeyDef("End", combo = "end"), KeyDef("PgUp", combo = "pgup"), KeyDef("PgDn", combo = "pgdn"),
+    ),
+    "Editing" to listOf(KeyDef("Tab", "\\t"), KeyDef("⇧Tab", "\\e[Z"), KeyDef("⏎", "\\r"), KeyDef("⌫", combo = "backspace"), KeyDef("Del", combo = "delete")),
+    "Control" to listOf(
+        KeyDef("Esc", "\\e"), KeyDef("^C", "^C"), KeyDef("^D", "^D"), KeyDef("^Z", "^Z"), KeyDef("^L", "^L"), KeyDef("^R", "^R"),
+        KeyDef("^A", "^A"), KeyDef("^E", "^E"), KeyDef("^W", "^W"), KeyDef("^U", "^U"),
+    ),
+    "Symbols" to listOf("/", "~", "-", "_", "|", "&&", "\\", "*", "&", ">", "<", "$", "#", "=", "'", "\"").map { KeyDef(it, if (it == "\\") "\\\\" else it) },
 )
+
+/** This list with the key at [from] moved to [to]; the others make room. */
+internal fun List<KeyDef>.moved(from: Int, to: Int) = toMutableList().apply { add(to.coerceIn(0, lastIndex), removeAt(from)) }
 
 /** The keys row of the terminal tab, as the user set it. Without a saved list the defaults show. */
 class KeysPrefs(private val prefs: SharedPreferences) {
     val keys = MutableStateFlow(load())
 
     init {
-        KeysLayout.perRow = prefs.getInt(PER_ROW, KEYS_PER_ROW).coerceIn(4, 10)
-        KeysLayout.height = prefs.getInt(KEY_H, 40).coerceIn(32, 56)
+        KeysLayout.perRow = prefs.getInt(PER_ROW, if (prefs.contains(KEYS)) OLD_KEYS_PER_ROW else KEYS_PER_ROW).coerceIn(4, 10)
+        KeysLayout.height = prefs.getInt(KEY_H, KEY_HEIGHT).coerceIn(32, 56)
     }
 
     /** Sets the number of keys in a line and the height of a key, and saves both. */
@@ -236,12 +252,12 @@ class KeysPrefs(private val prefs: SharedPreferences) {
         keys.value = list
         val a = JSONArray()
         list.forEach { a.put(JSONObject().put("label", it.label).put("send", it.send).put("latch", it.latch ?: "").put("combo", it.combo ?: "")) }
-        prefs.edit().putString(KEYS, a.toString()).putBoolean(SYMBOLS, true).apply()
+        prefs.edit().putString(KEYS, a.toString()).putInt(PER_ROW, KeysLayout.perRow).putBoolean(SYMBOLS, true).apply()
     }
 
     fun reset() {
         keys.value = DEFAULT_KEYS
-        KeysLayout.perRow = KEYS_PER_ROW; KeysLayout.height = 40
+        KeysLayout.perRow = KEYS_PER_ROW; KeysLayout.height = KEY_HEIGHT
         prefs.edit().remove(KEYS).remove(PER_ROW).remove(KEY_H).apply()
     }
 
@@ -249,29 +265,83 @@ class KeysPrefs(private val prefs: SharedPreferences) {
 }
 
 /**
- * The editor of the keys row: the row as a grid in the edit mode (drag to move, tap to
- * remove), the keys that can go in, and your own keys: a combo from a PC keyboard or a text key.
+ * The editor of the keys: the tray itself stays on top ([KeysTray]). A tap picks a key there: the buttons under it move or remove it, and a
+ * key from the groups takes its place. With none picked, a key from the groups joins at the end.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
     val list by prefs.keys.collectAsState()
-    var label by remember { mutableStateOf("") }
-    var send by remember { mutableStateOf("") }
+    var picked by remember { mutableStateOf<KeyDef?>(null) }
+    val at = list.indexOf(picked)
+    val view = androidx.compose.ui.platform.LocalView.current
+    val p = uiPaletteOf()
+    val room = list.size < MAX_KEYS || at >= 0
+    var asking by remember { mutableStateOf(false) }
+    // A key that is in the tray gets picked there, another one takes the place of the picked key or joins.
+    fun put(k: KeyDef) {
+        if (k in list) { picked = k; return }
+        if (!room) return
+        Haptic.confirm(view)
+        prefs.set(if (at >= 0) list.toMutableList().also { it[at] = k } else list + k)
+        picked = null
+    }
+    UiFrame("Terminal Keys", onBack = onBack) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = UiTokens.margin)) {
+            KeysTray(list, onPaste = {}, onHideKeyboard = {}, shape = Corners.box, picked = picked, repeat = false) { k -> picked = if (k == picked) null else k }
+            Row(Modifier.fillMaxWidth().padding(vertical = Space.sm).height(UiTokens.hit), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                if (at < 0) Text("Tap a key to change it", Modifier.fillMaxWidth(), style = UiTokens.subhead, color = p.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                else {
+                    val cols = KeysLayout.perRow
+                    @Composable fun move(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, to: Int, can: Boolean) =
+                        UiIconButton(icon, label, { if (can) prefs.set(list.moved(at, to)) }, tint = if (can) p.label else p.secondary.copy(alpha = UiTokens.OFF))
+                    move(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Move left", at - 1, at > 0)
+                    move(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Move right", at + 1, at < list.lastIndex)
+                    // The first line of keys is the lower row of the tray.
+                    if (at < cols) move(Icons.Rounded.KeyboardArrowUp, "Move to the upper row", cols, list.size > cols)
+                    else move(Icons.Rounded.KeyboardArrowDown, "Move to the lower row", cols - 1, true)
+                    Spacer(Modifier.weight(1f))
+                    UiButton("Remove", icon = UiIcons.Close, destructive = true, small = true, enabled = list.size > 1) { prefs.set(list - list[at]); picked = null }
+                }
+            }
+        }
+        Column(Modifier.weight(1f).padding(horizontal = UiTokens.margin).scrollFaded().padding(bottom = Space.xxl)) {
+            UiSwapText(list.getOrNull(at)?.let { "Replace ${it.label}" } ?: if (room) "Add a Key" else "The Tray Is Full", UiTokens.headline, p.label, Modifier.padding(start = UiTokens.margin, top = Space.xs, bottom = Space.sm))
+            KEY_GROUPS.forEach { (name, keys) ->
+                UiGroup(header = name) {
+                    row {
+                        androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(UiTokens.margin), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                            keys.forEach { k -> KeyCap(k, Modifier.alpha(if (k in list || !room) UiTokens.OFF else 1f).size(UiTokens.rowHeight, UiTokens.hit)) { put(k) } }
+                        }
+                    }
+                }
+            }
+            OwnKeys(room, if (at >= 0) "Replace" else "Add", ::put)
+            UiGroup(header = "Size") {
+                row { UiRow("Keys in a row", value = "${KeysLayout.perRow}", trailing = { UiStepper(KeysLayout.perRow > 4, KeysLayout.perRow < 10, { prefs.setLayout(KeysLayout.perRow - 1, KeysLayout.height) }, { prefs.setLayout(KeysLayout.perRow + 1, KeysLayout.height) }) }) }
+                row { UiRow("Key height", value = "${KeysLayout.height}", trailing = { UiStepper(KeysLayout.height > 32, KeysLayout.height < 56, { prefs.setLayout(KeysLayout.perRow, KeysLayout.height - 4) }, { prefs.setLayout(KeysLayout.perRow, KeysLayout.height + 4) }) }) }
+            }
+            UiGroup { row { UiActionRow("Reset Keys", icon = Icons.Rounded.RestartAlt, destructive = true, enabled = list != DEFAULT_KEYS || KeysLayout.perRow != KEYS_PER_ROW || KeysLayout.height != KEY_HEIGHT) { asking = true } } }
+        }
+    }
+    if (asking) UiAlert(
+        { asking = false }, { Text("Reset Keys?") }, { Text("Your own keys and their order are lost.") },
+        { UiAlertButton("Reset", destructive = true) { asking = false; picked = null; prefs.reset() } }, { UiAlertButton("Cancel", main = true) { asking = false } },
+    )
+}
+
+/** The keys of your own: a combo from a PC keyboard, or a text that the key types. [verb] is the word of the button. */
+@Composable
+private fun OwnKeys(room: Boolean, verb: String, onKey: (KeyDef) -> Unit) {
+    var open by remember { mutableStateOf<String?>(null) }
     // The combo in work: the modifiers and one key.
     var mods by remember { mutableStateOf(emptySet<String>()) }
     var base by remember { mutableStateOf<String?>(null) }
     var comboLabel by remember { mutableStateOf("") }
+    var label by remember { mutableStateOf("") }
+    var send by remember { mutableStateOf("") }
+    var enter by remember { mutableStateOf(false) }
     val combo = base?.let { b -> (Combo.MODS.filter { it in mods } + b).joinToString("+") }
-    val cs = MaterialTheme.colorScheme
-    val muted = cs.onSurfaceVariant
-    val view = androidx.compose.ui.platform.LocalView.current
-    val room = list.size < MAX_KEYS
-    fun add(k: KeyDef) {
-        if (!room || k in list) return
-        view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
-        prefs.set(list + k)
-    }
     fun pick(name: String) {
         if (name in Combo.MODS) {
             val next = if (name in mods) mods - name else mods + name
@@ -282,156 +352,43 @@ fun KeysScreen(prefs: KeysPrefs, onBack: () -> Unit) {
         }
         comboLabel = ""
     }
-    // Glass: grouped lists; the two sizes are steppers (Apple: a stepper for a small range of values).
-    UiPage("Keys row") {
-        UiGroup(footer = if (!room) "Row is full." else null) {
-            row { Box(Modifier.padding(UiTokens.gap)) { KeyGrid(prefs) } }
-        }
-        UiGroup(header = "Size") {
-            row { UiRow("First row keys", value = "${KeysLayout.perRow}", trailing = { UiStepper(KeysLayout.perRow > 4, KeysLayout.perRow < 10, { prefs.setLayout(KeysLayout.perRow - 1, KeysLayout.height) }, { prefs.setLayout(KeysLayout.perRow + 1, KeysLayout.height) }) }) }
-            row { UiRow("Key height", value = "${KeysLayout.height} dp", trailing = { UiStepper(KeysLayout.height > 32, KeysLayout.height < 56, { prefs.setLayout(KeysLayout.perRow, KeysLayout.height - 4) }, { prefs.setLayout(KeysLayout.perRow, KeysLayout.height + 4) }) }) }
-        }
-        val rest = (DEFAULT_KEYS + EXTRA_KEYS).filter { it !in list }
-        UiGroup(header = "Add", footer = if (rest.isEmpty()) "All keys added." else null) {
-            if (rest.isNotEmpty()) row {
-                androidx.compose.foundation.layout.FlowRow(Modifier.animateContentSize(UiMotion.settle()).padding(UiTokens.gap), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    rest.forEach { k ->
-                        Box(
-                            Modifier.heightIn(min = UiTokens.hit).widthIn(min = UiTokens.hit).clip(Corners.row).background(uiPaletteOf().label.copy(alpha = 0.10f))
-                                .clickable(enabled = room) { add(k) }.padding(horizontal = Space.md).semantics { contentDescription = "Add ${k.label}" },
-                            contentAlignment = Alignment.Center,
-                        ) { KeyFace(k.label, uiPaletteOf().let { if (room) it.label else it.secondary }) }
+    UiGroup(header = "Your Own") {
+        row {
+            UiExpandRow("Key Combo", combo?.let { Combo.pretty(it) }, open == "combo", { open = if (open == "combo") null else "combo" }, Icons.Rounded.Keyboard) {
+                Column(Modifier.padding(horizontal = UiTokens.gap).padding(bottom = UiTokens.gap), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+                    ComboKeyboard(mods, base, ::pick)
+                    UiField(comboLabel, { comboLabel = it.take(MAX_LABEL) }, Modifier.fillMaxWidth(), singleLine = true, enabled = combo != null, placeholder = { Text(combo?.let { "Label: ${Combo.shortLabel(it)}" } ?: "Label") })
+                    UiButton(verb, Modifier.fillMaxWidth(), prominent = true, enabled = combo != null && room) {
+                        val c = combo ?: return@UiButton
+                        onKey(KeyDef(comboLabel.trim().ifEmpty { Combo.shortLabel(c) }, combo = c)); mods = emptySet(); base = null; comboLabel = ""
                     }
                 }
             }
         }
-        UiGroup(header = "Key Combo") {
-            row { Box(Modifier.padding(UiTokens.gap)) { ComboKeyboard(mods, base, ::pick) } }
-            row { UiRow("Combo", value = combo?.let { Combo.pretty(it) } ?: "None") }
-            row {
-                Box(Modifier.padding(UiTokens.gap)) {
-                    UiField(comboLabel, { comboLabel = it.take(6) }, Modifier.fillMaxWidth(), singleLine = true, enabled = combo != null, placeholder = { Text(combo?.let { "Label on the key: ${Combo.shortLabel(it)}" } ?: "Label on the key") })
+        row {
+            UiExpandRow("Text or Command", null, open == "text", { open = if (open == "text") null else "text" }, Icons.Rounded.TextFields) {
+                Column(Modifier.padding(horizontal = UiTokens.gap), verticalArrangement = Arrangement.spacedBy(UiTokens.gap)) {
+                    UiField(send, { send = it }, Modifier.fillMaxWidth(), placeholder = { Text("Text to type") }, singleLine = true)
+                    UiField(label, { label = it.take(MAX_LABEL) }, Modifier.fillMaxWidth(), placeholder = { Text("Label on the key") }, singleLine = true)
                 }
-            }
-            row {
-                UiActionRow("Add", enabled = combo != null && room) {
-                    val c = combo ?: return@UiActionRow
-                    add(KeyDef(comboLabel.trim().ifEmpty { Combo.shortLabel(c) }, combo = c)); mods = emptySet(); base = null; comboLabel = ""
+                UiToggleRow("Press Enter after it", null, enter, info = "The key types the text and runs it at once. The text can also hold special keys: \\e is Esc, \\t is Tab, \\r is Enter and ^C is Ctrl+C.") { enter = it }
+                UiButton(verb, Modifier.fillMaxWidth().padding(horizontal = UiTokens.gap).padding(bottom = UiTokens.gap), prominent = true, enabled = label.isNotBlank() && send.isNotEmpty() && room) {
+                    onKey(KeyDef(label.trim(), if (enter) "$send\\r" else send)); label = ""; send = ""; enter = false
                 }
             }
         }
-        UiGroup(header = "Text Key", footer = "\\e Esc, \\t Tab, \\r Enter") {
-            row { Box(Modifier.padding(UiTokens.gap)) { UiField(label, { label = it.take(5) }, Modifier.fillMaxWidth(), placeholder = { Text("Label (up to 5 characters)") }, singleLine = true) } }
-            row { Box(Modifier.padding(UiTokens.gap)) { UiField(send, { send = it }, Modifier.fillMaxWidth(), placeholder = { Text("Text to send") }, singleLine = true) } }
-            row { UiActionRow("Add", enabled = label.isNotBlank() && send.isNotEmpty() && room) { add(KeyDef(label.trim(), send)); label = ""; send = "" } }
-        }
-        UiGroup { row { UiActionRow("Reset Keys", icon = androidx.compose.material.icons.Icons.Rounded.RestartAlt, destructive = true, enabled = list != DEFAULT_KEYS) { prefs.reset() } } }
     }
 }
 
-/** The shape of a tray inside a group: concentric with the group edge. */
+/** The most characters of the label of a key: more do not fit a column. */
+private const val MAX_LABEL = 5
+
+/** The shape of the keyboard inside a group. */
 private val TrayShape = Corners.row
-
-/** The face of a key: an icon for the arrows and Enter, else its label. */
-@Composable
-private fun KeyFace(label: String, ink: androidx.compose.ui.graphics.Color) {
-    val icon = KEY_ICONS[label]
-    if (icon != null) Icon(icon, label, Modifier.size(20.dp), tint = ink)
-    else Text(label, color = ink, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold, maxLines = 1)
-}
-
-/**
- * The keys row in the edit mode, as the shortcut grid: the keys shake, a drag moves a key and the others make room,
- * a tap removes it. The tray and the key size match the row under the terminal.
- */
-@Composable
-private fun KeyGrid(prefs: KeysPrefs) {
-    val cs = MaterialTheme.colorScheme
-    val p = uiPaletteOf()
-    val view = androidx.compose.ui.platform.LocalView.current
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val list by prefs.keys.collectAsState()
-    val cap = capColor()
-    var dragging by remember { mutableStateOf<KeyDef?>(null) }
-    var drag by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    val shake = if (!Motion.reduced()) {
-        androidx.compose.animation.core.rememberInfiniteTransition(label = "shake")
-            .animateFloat(-1.5f, 1.5f, androidx.compose.animation.core.infiniteRepeatable(UiMotion.wiggle(), androidx.compose.animation.core.RepeatMode.Reverse), label = "angle").value
-    } else 0f
-    val cols = KeysLayout.perRow
-    val rows = ((list.size + cols - 1) / cols).coerceAtLeast(1)
-    val gap = Space.xs
-    val tileH = KeysLayout.height.dp
-    Box(Modifier.fillMaxWidth().animateContentSize(UiMotion.settle()).clip(TrayShape).background(trayColor()).padding(Space.sm)) {
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(tileH * rows + gap * (rows - 1))) {
-            val tileW = (maxWidth - gap * (cols - 1)) / cols
-            val stepX = with(density) { (tileW + gap).toPx() }
-            val stepY = with(density) { (tileH + gap).toPx() }
-            fun place(i: Int) = androidx.compose.ui.unit.IntOffset(((i % cols) * stepX).roundToInt(), ((i / cols) * stepY).roundToInt())
-            list.forEachIndexed { i, k ->
-                androidx.compose.runtime.key(k) {
-                    val moving = dragging == k
-                    val home by androidx.compose.animation.core.animateIntOffsetAsState(place(i), UiMotion.settle(), label = "key")
-                    Box(
-                        Modifier
-                            .zIndex(if (moving) 1f else 0f)
-                            .offset { if (moving) place(i) + androidx.compose.ui.unit.IntOffset(drag.x.roundToInt(), drag.y.roundToInt()) else home }
-                            .size(tileW, tileH)
-                            .graphicsLayer {
-                                rotationZ = if (moving) 0f else if (i % 2 == 0) shake else -shake
-                                val up = if (moving) 1.1f else 1f
-                                scaleX = up; scaleY = up
-                                shadowElevation = if (moving) 8.dp.toPx() else 0f
-                                shape = Corners.row; clip = false
-                            }
-                            .pointerInput(k) {
-                                detectDragGestures(
-                                    onDragStart = { dragging = k; drag = androidx.compose.ui.geometry.Offset.Zero; view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) },
-                                    onDragEnd = { dragging = null; drag = androidx.compose.ui.geometry.Offset.Zero },
-                                    onDragCancel = { dragging = null; drag = androidx.compose.ui.geometry.Offset.Zero },
-                                ) { change, amount ->
-                                    change.consume()
-                                    drag += amount
-                                    val now = prefs.keys.value
-                                    val at = now.indexOf(k)
-                                    // The place under the finger: the key goes there, and the others make room.
-                                    val col = ((at % cols) + (drag.x / stepX).roundToInt()).coerceIn(0, cols - 1)
-                                    val row = ((at / cols) + (drag.y / stepY).roundToInt()).coerceIn(0, (now.size - 1) / cols)
-                                    val to = (row * cols + col).coerceIn(0, now.size - 1)
-                                    if (to != at) {
-                                        prefs.set(now.toMutableList().apply { add(to, removeAt(at)) })
-                                        val from = place(at); val dest = place(to)
-                                        drag -= androidx.compose.ui.geometry.Offset((dest.x - from.x).toFloat(), (dest.y - from.y).toFloat())
-                                        view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-                                    }
-                                }
-                            },
-                    ) {
-                        Box(
-                            Modifier.fillMaxSize().clip(Corners.row).background(cap)
-                                .clickable {
-                                    view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
-                                    prefs.set(prefs.keys.value - k)
-                                }
-                                .semantics { contentDescription = "Remove ${k.label}" },
-                            contentAlignment = Alignment.Center,
-                        ) { KeyFace(k.label, p.label) }
-                        // The badge of the edit mode: minus removes the key.
-                        Box(
-                            Modifier.align(Alignment.TopEnd).offset(Space.xs, -Space.xs).size(16.dp).clip(androidx.compose.foundation.shape.CircleShape).background(cs.error.copy(alpha = UiTokens.FILL)),
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Rounded.Remove, null, Modifier.size(12.dp), tint = cs.error) }
-                    }
-                }
-            }
-        }
-    }
-}
 
 /** A PC keyboard to pick a combo from. Picked keys fill with the accent. */
 @Composable
 private fun ComboKeyboard(mods: Set<String>, base: String?, onKey: (String) -> Unit) {
-    val cs = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth().clip(TrayShape).background(trayColor()).padding(Space.xs),
         verticalArrangement = Arrangement.spacedBy(Space.xs),

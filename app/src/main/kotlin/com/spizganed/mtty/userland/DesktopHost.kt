@@ -105,7 +105,7 @@ internal class DesktopHost(private val u: Userland) {
      * /tmp/mtty-desktop-install.log. Returns an error text, or null.
      */
     suspend fun install(k: DesktopDef, onLine: (String) -> Unit): String? = withContext(Dispatchers.IO) {
-        val d = u.installed.value ?: return@withContext "No Linux system is installed."
+        val d = u.installed.value ?: return@withContext "Ubuntu is not installed."
         runCatching {
             val log = File(u.root(d), "tmp/mtty-desktop-install.log").apply { parentFile?.mkdirs(); writeText("") }
             val p = u.nativeEnv(ProcessBuilder(u.linuxCmd(d, "/bin/sh", "/root/.config/mtty/desktops/${k.id}/install.sh"))).redirectErrorStream(true).start()
