@@ -101,7 +101,9 @@ char fr_use_tpidr; /* 1 for glibc dynamic binaries with no raw svc in main: tpid
 #define NLVL 8 /* stub.S has it too (FR_NLVL). Half of them can be dead (drop_dead); the others are for nested signal handlers */
 #define STKSZ (64UL << 10)
 #define STKGUARD (16UL << 10) /* one page at any page size */
-static struct { unsigned long key, tid, top[NLVL], sp[NLVL]; int depth; } fr_stk[NSTK]; /* sp[NLVL] MUST stay immediately before depth (stub.S) */
+/* xtid: the vfork child that is in execve on the last level. After the exec nobody gives that level back, so the next call of another thread id (the
+   parent) does. The child does not do it before the execve: a signal handler in between would get the level that do_execve still runs on. */
+static struct { unsigned long key, tid, top[NLVL], sp[NLVL]; int depth, xtid; } fr_stk[NSTK]; /* sp[NLVL] MUST stay immediately before depth (stub.S) */
 typedef struct { unsigned long sp; int *depth; } stkres;
 static int tid_alive(unsigned long tid);
 static inline unsigned long stk_key(int *is_tp) {
@@ -191,6 +193,10 @@ stkres __attribute__((used)) fr_stack_for(unsigned long sp) {
   stkres own = {(unsigned long)__builtin_frame_address(0) & ~15UL, 0};
   if (unlikely(slot < 0)) return own;
   if (unlikely(fresh && !fr_stk[slot].top[0])) stacks_from_dead(slot);
+  int xt = __atomic_load_n(&fr_stk[slot].xtid, __ATOMIC_ACQUIRE);
+  if (unlikely(xt) && xt != (int)sc(178, 0, 0, 0, 0, 0, 0) && __atomic_compare_exchange_n(&fr_stk[slot].xtid, &xt, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)
+      && __atomic_load_n(&fr_stk[slot].depth, __ATOMIC_ACQUIRE) > 0)
+    __atomic_fetch_sub(&fr_stk[slot].depth, 1, __ATOMIC_ACQ_REL);
   /* Only when half of the levels are taken: a call with no nesting pays nothing, and the handlers that interrupt this call still find levels. */
   if (unlikely(__atomic_load_n(&fr_stk[slot].depth, __ATOMIC_ACQUIRE) >= NLVL / 2)) drop_dead(slot, sp);
   /* The depth first, then the stack: a signal that comes while the stack is made takes the next level. The sp before the depth and after it: a
@@ -1152,8 +1158,8 @@ static long do_execve(long *r, char *out, char *out2, char *rest, char *lnk) {
        shim on the old path) unblocks it, after the program is mapped (FR_TRAP=1). The mask goes through the exec, as on Linux. */
     unsigned long tset = 1UL << 4, told = 0; int trap = 0; /* SIGTRAP is 5 */
     if (path == fr_launch && sc(135, 0 /* SIG_BLOCK */, (long)&tset, (long)&told, 8, 0, 0) == 0 && !(told & tset)) { trap = 1; e[ne++] = (char *)"FR_TRAP=1"; e[ne] = 0; }
-    int vfork_slot = -1;
-    if (fr_switch && fr_use_tpidr) { /* vfork/posix_spawn child shares tpidr_el0 with parent: release its depth before execve */
+    int *xt = 0;
+    if (fr_switch && fr_use_tpidr) { /* a vfork or posix_spawn child has the tpidr_el0 of its parent: the parent gives this level back (fr_stk.xtid) */
       int is_tp = 0;
       unsigned long k = stk_key(&is_tp), h = k * 2654435761UL;
       if (is_tp) {
@@ -1161,10 +1167,7 @@ static long do_execve(long *r, char *out, char *out2, char *rest, char *lnk) {
         for (int i = 0; i < 64; i++) {
           unsigned long idx = (h + i) % NSTK;
           if (fr_stk[idx].key == k) {
-            if (me != fr_stk[idx].tid && __atomic_load_n(&fr_stk[idx].depth, __ATOMIC_ACQUIRE) > 0) {
-              __atomic_fetch_sub(&fr_stk[idx].depth, 1, __ATOMIC_ACQ_REL);
-              vfork_slot = (int)idx;
-            }
+            if (me != fr_stk[idx].tid) { xt = &fr_stk[idx].xtid; __atomic_store_n(xt, (int)me, __ATOMIC_RELEASE); }
             break;
           }
           if (!fr_stk[idx].key) break;
@@ -1172,7 +1175,7 @@ static long do_execve(long *r, char *out, char *out2, char *rest, char *lnk) {
       }
     }
     ret = sc(221, (long)path, (long)(a + s), (long)e, 0, 0, 0);
-    if (vfork_slot >= 0) __atomic_fetch_add(&fr_stk[vfork_slot].depth, 1, __ATOMIC_ACQ_REL);
+    if (xt) __atomic_store_n(xt, 0, __ATOMIC_RELEASE);
     if (trap) sc(135, 1 /* SIG_UNBLOCK */, (long)&tset, 0, 8, 0, 0);
   }
   exec_area_put(ea, area, len); /* only reached when the exec failed */
@@ -1262,9 +1265,8 @@ static void relpath(const char *linkp, const char *target, char *out) {
    of another thread can hold a copy of the fd. fd -1: no lock. */
 typedef struct { long fd; uint64_t mask; } l2slk;
 static l2slk l2s_lock(void) {
-  l2slk k = {-1, 0}; uint64_t all = ~(1UL << 30); /* not SIGSYS */
+  l2slk k = {-1, block()};
   char p[sizeof fr_root + 8]; mcopy(p, fr_root, fr_rootlen); mcopy(p + fr_rootlen, "/.l2s", 6);
-  sc(135, 2 /* SIG_SETMASK */, (long)&all, (long)&k.mask, 8, 0, 0);
   if (!fr_rootlen) return k;
   k.fd = sc(56, AT_FDCWD, (long)p, 040000 | 0x80000 /* O_DIRECTORY|O_CLOEXEC */, 0, 0, 0);
   if (k.fd == -2) { sc(34, AT_FDCWD, (long)p, 0700, 0, 0, 0); k.fd = sc(56, AT_FDCWD, (long)p, 040000 | 0x80000, 0, 0, 0); }
@@ -1273,7 +1275,7 @@ static l2slk l2s_lock(void) {
 }
 static void l2s_unlock(l2slk k) {
   if (k.fd >= 0) { sc(32, k.fd, 8 /* LOCK_UN */, 0, 0, 0, 0); sc(57, k.fd, 0, 0, 0, 0, 0); }
-  sc(135, 2, (long)&k.mask, 0, 8, 0, 0);
+  restore(k.mask);
 }
 /* Change the link count of the hidden file [p] by [d] under the store lock ([locked]: the caller has it): parallel ln and rm (npm, uv, dpkg) lose no
    update. d > 0: add, only when a count is kept. d < 0: subtract; the last name removes the file. Without it: flock of the hidden file itself; it is
@@ -1409,9 +1411,11 @@ static void l2s_moved(long od, const char *op, long nd, const char *np, char *ou
   if (fr_rootlen) {
     mcopy(rest, fr_root, fr_rootlen); mcopy(rest + fr_rootlen, "/.l2s/tmp.", 10); long k2 = (long)fr_rootlen + 10;
     put_dec(rest, &k2, (uint32_t)sc(178, 0, 0, 0, 0, 0, 0)); rest[k2] = 0; /* gettid */
+    uint64_t sm = block(); /* a handler that renames a link uses the same tmp.<tid> */
     sc(35, AT_FDCWD, (long)rest, 0, 0, 0, 0); /* left by a kill */
     long e = sc(36, (long)lnk, AT_FDCWD, (long)rest, 0, 0, 0);
     if (e == 0 && (e = sc(276, AT_FDCWD, (long)rest, nd, (long)np, 0, 0)) < 0) sc(35, AT_FDCWD, (long)rest, 0, 0, 0, 0);
+    restore(sm);
     if (e != -18 && e != -2) return; /* on an error the old text stays: it still names the file of the store */
   }
   if (sc(35, nd, (long)np, 0, 0, 0, 0) == 0) sc(36, (long)lnk, nd, (long)np, 0, 0, 0);
@@ -1624,10 +1628,11 @@ static unsigned long ino_of(int fd) { /* st_ino of an fd, 0 when closed */
 }
 /* The table is shared by all threads (Go: many). Without a lock: two threads dropped the same entry, nfake went to -1, and the next
    fake[nfake] write landed on fr_rootlen (syncthing 2.1.7, Go 1.27: SIGSEGV in the first path call). A lock keeps nfake from going to -1: nfake never
-   goes below 0 or above MAXFAKE. The lock spins a short time only: a signal handler that makes a call while the thread holds it
-   must not wait for ever, so after the spin the table is used without the lock (the clamps keep it inside the array). */
+   goes below 0 or above MAXFAKE. The signals are blocked while a thread holds it: a handler that makes such a call would spin, then use the
+   half-written table and unlock it. The lock spins a short time only; then the table is read without it (the clamps keep it inside the array). */
 static volatile int fake_lk;
-static int fake_lock(void) {
+static int fake_lock(uint64_t *m) {
+  *m = block();
   int me = (int)sc(178, 0, 0, 0, 0, 0, 0);
   if (!me) me = 1;
   for (int n = 0; n < 20000; n++) {
@@ -1636,13 +1641,13 @@ static int fake_lock(void) {
     if (n > 100) sc(124, 0, 0, 0, 0, 0, 0);
   }
   int holder = __atomic_load_n(&fake_lk, __ATOMIC_ACQUIRE);
-  if (holder == me) return 1;
+  if (holder == me) return 1; /* a dead thread had this id */
   if (holder > 0 && sc(131, sc(172, 0, 0, 0, 0, 0, 0), holder, 0, 0, 0, 0) == -3 /* ESRCH: dead or parent thread after fork */
       && __atomic_compare_exchange_n(&fake_lk, &holder, me, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
     return 1;
   return 0;
 }
-static void fake_unlock(int held) { if (held) __atomic_store_n(&fake_lk, 0, __ATOMIC_RELEASE); }
+static void fake_unlock(int held, uint64_t m) { if (held) __atomic_store_n(&fake_lk, 0, __ATOMIC_RELEASE); restore(m); }
 static void drop_fake(int i) {
   int n = nfake;
   if (n <= 0 || n > MAXFAKE || i < 0 || i >= n) return;
@@ -1652,20 +1657,19 @@ static void drop_fake(int i) {
   if (n == 1 && !fr_errs) fr_tab[64] = 0; /* the last one: write needs no hook again */
 }
 static void purge_fake(void) { /* entries whose fd was closed (or reused by another file) go, with their peer fd */
-  int held = fake_lock();
-  if (!held) return;
-  for (int i = 0; i < nfake && i < MAXFAKE;) { if (ino_of(fake[i].fd) == fake[i].ino) i++; else drop_fake(i); }
-  fake_unlock(held);
+  uint64_t m; int held = fake_lock(&m);
+  for (int i = 0; held && i < nfake && i < MAXFAKE;) { if (ino_of(fake[i].fd) == fake[i].ino) i++; else drop_fake(i); }
+  fake_unlock(held, m);
 }
 /* e: a copy of the entry. Another thread can close a fake socket at any time, so an index is good only under the lock. */
 static int is_fake(long fd, fakent *e) { /* a closed fd that was reused is dropped from the table; the entry of the new socket can follow it */
-  int found = 0, held = fake_lock();
+  uint64_t m; int found = 0, held = fake_lock(&m);
   for (int i = 0; i < nfake && i < MAXFAKE;) {
     if (fake[i].fd != (int)fd) { i++; continue; }
     if (ino_of(fake[i].fd) == fake[i].ino) { found = 1; *e = fake[i]; break; }
     if (held) drop_fake(i); else i++; /* the entry that took its place is checked next */
   }
-  fake_unlock(held);
+  fake_unlock(held, m);
   return found;
 }
 static void put32(unsigned char *p, unsigned v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
@@ -3120,6 +3124,7 @@ static int hook(long *r, char *scr) {
     if ((uint32_t)r[1] != 0 && (uint32_t)r[1] != 1030) return 0; /* FR_ERRS sends the others too */
     /* fall through */
   case 23: case 24: {                                           /* dup dup3: propagate special-dir fd bits */
+    if (nr == 24 && r[1] >= 0 && r[1] < 1024) FD_CLR(fd_known, r[1]); /* before the call: getdents64 in another thread sees no bits of the old folder */
     long n = sc(nr, r[0], r[1], r[2], 0, 0, 0);
     fd_note_dup(r[0], n);
     r[0] = n; return 1;
@@ -3631,7 +3636,6 @@ static int hook(long *r, char *scr) {
         if (nm[0] == '/' && d + t + 1 < PATHMAX) { mcopy(rest, nm, d); mcopy(rest + d, lnk, t + 1); mcopy(lnk, rest, d + t + 1); } else hid = 0;
       }
     }
-    long n;
     if (hid && !(nr == 276 && (r[4] & 1))) { /* two names of one file: Linux does nothing. Without it: the old name was gone. NOREPLACE: EEXIST from the kernel */
       long m = sc(78, r[0], r[1], (long)rest, PATHMAX - 1, 0, 0); uint64_t a[16], b[16];
       if (m > 0) rest[m] = 0;
@@ -3640,10 +3644,8 @@ static int hook(long *r, char *scr) {
         if (sym ? streq(rest, lnk) : sc(79, r[0], r[1], (long)b, 0, 0, 0) == 0 && a[0] == b[0] && a[1] == b[1]) { r[0] = 0; return 1; }
       }
     }
-    if (hid) { /* run_root writes into its buffers when the call fails with EACCES: then the path is lost, and the count stays as before */
-      n = sc(nr, r[0], r[1], r[2], r[3], r[4], r[5]);
-      if (n == -13 && fid[0][1] == 0) { hid = 0; n = run_root(nr, r, rest, lnk); }
-    } else n = run_root(nr, r, rest, lnk);
+    char b2[PATHMAX]; /* run_root writes into its buffers, and [lnk] has the path. Without it: a rename in a folder 0555 left the count and the old data */
+    long n = run_root(nr, r, rest, b2);
     if (n == 0 && hid) l2s_count(lnk, -1, 0);
     if (n == 0 && r[1] && r[3] && !(nr == 276 && (r[4] & 2))) l2s_moved(r[0], (const char *)r[1], r[2], (const char *)r[3], out, rest, lnk); /* not RENAME_EXCHANGE */
     r[0] = n; return 1;
@@ -3788,12 +3790,12 @@ static int hook(long *r, char *scr) {
       purge_fake(); /* a program (Go) opens and closes one socket for each request: the table must not fill up */
       int sv[2]; long t = (r[1] & 0x80800) | 2; /* SOCK_DGRAM + CLOEXEC/NONBLOCK of the request */
       long e2 = sc(199, 1, t, 0, (long)sv, 0, 0);
-      int held = fake_lock();
+      uint64_t sm; int held = fake_lock(&sm);
       int slot = nfake;
-      if (!held || e2 < 0 || slot < 0 || slot >= MAXFAKE) { fake_unlock(held); if (e2 >= 0) { sc(57, sv[0], 0, 0, 0, 0, 0); sc(57, sv[1], 0, 0, 0, 0, 0); } r[0] = !held ? -11 : e2 < 0 ? e2 : -24; return 1; }
+      if (!held || e2 < 0 || slot < 0 || slot >= MAXFAKE) { fake_unlock(held, sm); if (e2 >= 0) { sc(57, sv[0], 0, 0, 0, 0, 0); sc(57, sv[1], 0, 0, 0, 0, 0); } r[0] = !held ? -11 : e2 < 0 ? e2 : -24; return 1; }
       fake[slot].fd = sv[0]; fake[slot].peer = sv[1]; fake[slot].ino = ino_of(sv[0]); fake[slot].pino = ino_of(sv[1]); nfake = slot + 1;
       fake_mask_sync();
-      fr_tab[64] = fr_errs ? 1 : 5; fake_unlock(held); /* write goes through the hook (fast-masked in stub.S) from now on */
+      fr_tab[64] = fr_errs ? 1 : 5; fake_unlock(held, sm); /* write goes through the hook (fast-masked in stub.S) from now on */
       r[0] = sv[0]; return 1;
     }
     if ((r[0] & 0xffffffff) == 16) { /* another netlink protocol: SELinux says EACCES. libaudit (groupadd, useradd, su) goes on

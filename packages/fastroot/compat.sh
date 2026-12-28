@@ -1067,6 +1067,69 @@ int main(void) {
 EOF
 gcc -o rln rln.c && ./rln' '^-1 14 -1 14$'
 
+# A rename over a hard link in a folder 0555: the fake root lends w, and the count goes down once. Without it: the count stayed, and the old data
+# stayed in /.l2s.
+check hardlink-rename-ro - 'mkdir xrd; echo a > xra; ln xra xrc; ln xra xrd/y; echo b > xrd/z; chmod 555 xrd; mv -f xrd/z xrd/y; chmod 755 xrd; stat -c %h xra; cat xrd/y xrc' '^2 b a'
+# Signal handlers inside the locks and the execve of the hook. fake: a netlink socket in both (Without it: no answer, or a wait of 20 ms). map: a map
+# of a library in both (Without it: SIGSEGV with kexec). exec: a vfork child whose execve fails late, with signals (Without it: the handler
+# wrote over the stack of do_execve). k: the new program gets the signal mask of the caller, also after a failed execve.
+cat > lsg.c <<'EOF'
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+static volatile long bad; static int fd; static long len, off; static char mode, big[200000]; static timer_t tm; static struct itimerspec iv = {{0, 0}, {0, 300000}};
+static void work(void) {
+  struct stat s; unsigned short a[8] = {0}; socklen_t l = 12;
+  if (mode == 'f') { int k = socket(AF_NETLINK, SOCK_RAW, 0); if (k < 0 || getsockname(k, (void *)a, &l) || a[0] != AF_NETLINK) bad++; close(k); }
+  else if (mode == 'm') { void *p = mmap(0, len, PROT_READ | PROT_EXEC, MAP_PRIVATE, fd, off); if (p == MAP_FAILED) bad++; else munmap(p, len); }
+  else if (stat("/usr/lib/../../etc/passwd", &s)) bad++;
+}
+static void h(int s) { int e = errno; work(); if (mode != 'e') timer_settime(tm, 0, &iv, 0); errno = e; }
+int main(int c, char **v) {
+  char *a[] = {"true", big, 0}; mode = v[1][0]; memset(big, 'x', sizeof big - 1); time_t end = time(0) + 3;
+  if (mode == 'k') {
+    sigset_t u, o; sigemptyset(&u); sigaddset(&u, SIGUSR2);
+    for (int i = 0; i < 40; i++) {
+      int pf[2], m = i & 1; char b[64] = {0}; pipe(pf); sigprocmask(SIG_SETMASK, 0, &o); if (m) sigprocmask(SIG_SETMASK, &u, 0); pid_t p = vfork();
+      if (!p) { execv("/bin/true", a); dup2(pf[1], 1); execl("/bin/grep", "grep", "SigBlk", "/proc/self/status", (char *)0); _exit(9); }
+      sigprocmask(SIG_SETMASK, &o, 0); close(pf[1]); read(pf[0], b, 63); close(pf[0]); waitpid(p, 0, 0);
+      if (strncmp(b, "SigBlk", 6) || strtoul(b + 7, 0, 16) != (m ? 1UL << (SIGUSR2 - 1) : 0)) bad++;
+    }
+  } else if (mode == 'e') {
+    signal(SIGUSR1, h); volatile pid_t *sh = mmap(0, 4096, 3, MAP_SHARED | MAP_ANONYMOUS, -1, 0); pid_t k = fork(), p; int w;
+    if (!k) for (;;) { if (sh[0]) kill(sh[0], SIGUSR1); usleep(20 + rand() % 60); }
+    while (time(0) < end) {
+      if (!(p = vfork())) { sh[0] = getpid(); for (int i = 0; i < 100; i++) if (execv("/bin/true", a) != -1 || errno != E2BIG) bad++; sh[0] = 0; _exit(7); }
+      waitpid(p, &w, 0); if (!WIFEXITED(w) || WEXITSTATUS(w) != 7) { bad++; sh[0] = 0; }
+    }
+    kill(k, SIGKILL); waitpid(k, 0, 0);
+  } else {
+    if (mode == 'm') {
+      char b[4096]; fd = open(v[2], O_RDONLY); pread(fd, b, 4096, 0);
+      for (int i = 0; i < *(unsigned short *)(b + 56); i++) { long *p = (long *)(b + 64 + i * 56); if ((int)p[0] == 1 && (p[0] >> 32 & 1)) { off = p[1] & ~4095L; len = p[4] + (p[1] & 4095); } }
+    }
+    signal(SIGUSR1, h); struct sigevent e = {.sigev_notify = SIGEV_SIGNAL, .sigev_signo = SIGUSR1}; timer_create(CLOCK_MONOTONIC, &e, &tm); timer_settime(tm, 0, &iv, 0);
+    while (time(0) < end) work();
+    signal(SIGUSR1, SIG_IGN);
+  }
+  printf("bad %ld\n", bad); return 0;
+}
+EOF
+check signal-lock-netlink gcc 'gcc -w -o lsg lsg.c && ./lsg fake' '^bad 0'
+check signal-lock-map gcc 'gcc -w -o lsg lsg.c && ./lsg map "$(readlink -f "$(gcc -print-file-name=libc.so.6)")"' '^bad 0'
+check signal-vfork-exec gcc 'gcc -w -o lsg lsg.c && ./lsg exec' '^bad 0'
+check exec-sigmask gcc 'gcc -w -o lsg lsg.c && ./lsg k' '^bad 0'
+
 # No program of this run stays behind.
 for e in /proc/[0-9]*/exe; do case $(readlink "$e" 2>/dev/null) in "$W"/*) p=${e#/proc/}; kill -9 "${p%/exe}" 2>/dev/null ;; esac; done
 cd / && rm -rf "$W"

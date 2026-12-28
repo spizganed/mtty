@@ -482,7 +482,8 @@ static int img_ok(void) {
   return 1;
 #endif
 }
-/* One patch at a time (dlopen in two threads). The lock holds the thread id: a fork child of a thread that held it takes it over. */
+/* One patch at a time (dlopen in two threads), with the signals blocked. The lock holds the thread id: a fork child of a process where another
+   thread held it takes it over. [z == me]: a dead thread had this id. Without the block: a handler that mapped a text used the same tables, and unlocked. */
 static volatile long map_lk;
 static int task_alive(long tid) {
   char p[40] = "/proc/self/task/"; u64 k = 16; char d[24]; int dn = 0;
@@ -491,16 +492,17 @@ static int task_alive(long tid) {
   p[k] = 0;
   return sc(48, -100, (long)p, 0, 0, 0, 0) == 0;
 }
-static void map_lock(void) {
+static uint64_t map_lock(void) {
+  uint64_t m = block();
   long me = sc(178, 0, 0, 0, 0, 0, 0);
   for (int n = 1;; n++) {
     long z = 0;
-    if (__atomic_compare_exchange_n(&map_lk, &z, me, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return;
-    if (z == me || (n % 256 == 0 && !task_alive(z) && __atomic_compare_exchange_n(&map_lk, &z, me, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))) return;
+    if (__atomic_compare_exchange_n(&map_lk, &z, me, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return m;
+    if (z == me || (n % 256 == 0 && !task_alive(z) && __atomic_compare_exchange_n(&map_lk, &z, me, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))) return m;
     sc(124, 0, 0, 0, 0, 0, 0); /* sched_yield */
   }
 }
-static void map_unlock(void) { __atomic_store_n(&map_lk, 0, __ATOMIC_RELEASE); }
+static void map_unlock(uint64_t m) { __atomic_store_n(&map_lk, 0, __ATOMIC_RELEASE); restore(m); }
 
 /* Compact index of < 128 KB texts with 0 syscall sites: one 4 KB read per process avoids scanning small .so files. */
 #define Z0_CAP 512
@@ -624,17 +626,17 @@ static int map_sites(u64 addr, u64 len, long fd, u64 off) {
    that the last call patched: an mprotect then does the same. Without it: libc is patched twice in each process. */
 int fr_patched(u64 addr, u64 len, long fd, u64 off) {
   fst st;
-  map_lock();
+  uint64_t m = map_lock();
   int y = lastp.hi && addr >= lastp.lo && addr + len <= lastp.hi && addr - off == lastp.base && !sc(80, fd, (long)&st, 0, 0, 0, 0)
     && st.dev == lastp.dev && st.ino == lastp.ino;
-  map_unlock();
+  map_unlock(m);
   return y;
 }
 /* Patch the text that the file mapping [addr, addr + len) at file offset off holds. Returns the number of sites patched, -1 for an error. */
 int fr_patch_map(u64 addr, u64 len, long fd, u64 off) {
-  map_lock();
+  uint64_t m = map_lock();
   int d = map_patch(addr, len, fd, off);
-  map_unlock();
+  map_unlock(m);
   return d;
 }
 

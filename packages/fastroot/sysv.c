@@ -56,10 +56,6 @@ static int gone_pid(int p) { return p > 0 && sc(129, p, 0, 0, 0, 0, 0) == -3; }
    does not block the object for ever: a waiter checks the owner every second and takes the lock of a dead owner. Without it: 0, 1, 2 (no
    owner), and PostgreSQL hung on the old semaphores after a kill. Values 1 and 2 of an old version count as an owner that is gone. */
 #define WAITERS 0x80000000u
-/* Signals are blocked while a lock is held (not SIGSYS: the seccomp filter of Android sends it). A handler that called semop or
-   _exit inside the lock of its own thread waited for itself for ever. */
-static uint64_t block(void) { uint64_t all = ~(1ULL << (31 - 1)), old = 0; sc(135, 0 /* SIG_BLOCK */, (long)&all, (long)&old, 8, 0, 0); return old; }
-static void restore(uint64_t m) { sc(135, 2 /* SIG_SETMASK */, (long)&m, 0, 8, 0, 0); }
 /* Returns the signal mask for unlock. */
 static uint64_t lock(hdr *h) {
   uint64_t m = block(); uint32_t me = (uint32_t)pid(), c = 0;
